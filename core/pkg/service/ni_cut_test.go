@@ -100,6 +100,7 @@ var _ = Describe("NI cut", func() {
 			resource.ID{Type: resource.TypeSiftEnvironment},
 			resource.ID{Type: resource.TypeSerialPort},
 			resource.ID{Type: resource.TypeTCPServer},
+			resource.ID{Type: resource.TypeUDPSocket},
 		))
 	})
 })

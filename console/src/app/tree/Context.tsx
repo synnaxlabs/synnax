@@ -35,7 +35,6 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
@@ -69,7 +68,7 @@ const TREE_ITEMS: Tree.Items = {
   ...Modbus.TREE_ITEMS,
   ...TCP.TREE_ITEMS,
   ...Serial.TREE_ITEMS,
-  ...(FLAGS.typedUDPSockets ? UDP.Socket.TREE_ITEMS : {}),
+  ...UDP.TREE_ITEMS,
   ...CAN.TREE_ITEMS,
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
