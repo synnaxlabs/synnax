@@ -540,7 +540,7 @@ var _ = Describe("Meta backup", func() {
 			blocked := cesium.Channel{Key: 5, IsIndex: true, DataType: telem.TimestampT}
 			db = openDBOnFS(ctx, fs)
 			Expect(db.CreateChannel(ctx, blocked, metaIndexCh, metaDataCh)).
-				To(MatchError(ContainSubstring("not a directory")))
+				To(MatchError(syscall.ENOTDIR))
 			Expect(db.Close()).To(Succeed())
 			expectUndone(fs, files)
 		})
