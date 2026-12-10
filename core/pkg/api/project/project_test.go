@@ -218,7 +218,7 @@ var _ = Describe("Import", func() {
 		files["Metrics.json"] = []byte(
 			`{"version":99,"type":"log","name":"Metrics","channels":[]}`,
 		)
-		writing := db.OpenTx()
+		writing := DeferClose(db.OpenTx())
 		errs := make(chan error, 1)
 		go func() {
 			_, err := importBundle(importCtx(ctx, u), files)

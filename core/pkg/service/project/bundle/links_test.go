@@ -263,31 +263,42 @@ var _ = Describe("Channel links", func() {
 var _ = Describe("Channel links during a concurrent rename", func() {
 	var (
 		folder, first, second string
+		oldFolder             group.Key
 		oldFirst, oldSecond   channel.Key
 		files                 zip.Files
 	)
+	// createFolder makes a channel folder named folder that holds the channels first
+	// and second, and returns the key of the folder and the keys of the channels.
+	createFolder := func(
+		ctx SpecContext,
+		tx gorp.Tx,
+	) (group.Key, []channel.Key, error) {
+		g := group.Group{Name: folder, Scope: resource.TypeChannel}
+		if err := groupSvc.NewWriter(tx).Create(ctx, &g); err != nil {
+			return group.Key{}, nil, err
+		}
+		chs := []channel.Channel{{Name: first}, {Name: second}}
+		for i := range chs {
+			chs[i].DataType, chs[i].Virtual, chs[i].Group = telem.Float32T, true, &g.Key
+		}
+		if err := channelSvc.NewWriter(tx).CreateMany(ctx, &chs); err != nil {
+			return group.Key{}, nil, err
+		}
+		return g.Key, []channel.Key{chs[0].Key(), chs[1].Key()}, nil
+	}
+
 	BeforeEach(func(ctx SpecContext) {
 		folder = "links_" + uuid.New().String()[:8]
 		first, second = folder+"_first", folder+"_second"
-		oldFirst = createFolderChannel(ctx, folder, first)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			var ch channel.Channel
-			if err := channelSvc.NewRetrieve().
-				Where(channel.MatchKeys(oldFirst)).
-				Entry(&ch).
-				Exec(ctx, tx); err != nil {
+			var (
+				keys []channel.Key
+				err  error
+			)
+			if oldFolder, keys, err = createFolder(ctx, tx); err != nil {
 				return err
 			}
-			moved := channel.Channel{
-				Name:     second,
-				DataType: telem.Float32T,
-				Virtual:  true,
-				Group:    ch.Group,
-			}
-			if err := channelSvc.NewWriter(tx).Create(ctx, &moved); err != nil {
-				return err
-			}
-			oldSecond = moved.Key()
+			oldFirst, oldSecond = keys[0], keys[1]
 			return nil
 		})).To(Succeed())
 		files = zip.Files{
@@ -307,15 +318,8 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 	// remake renames the folder and its channels, then makes a new folder with the old
 	// name that holds new channels with the old names, and returns their keys.
 	remake := func(ctx SpecContext, tx gorp.Tx) ([]channel.Key, error) {
-		var old channel.Channel
-		if err := channelSvc.NewRetrieve().
-			Where(channel.MatchKeys(oldFirst)).
-			Entry(&old).
-			Exec(ctx, tx); err != nil {
-			return nil, err
-		}
 		if err := groupSvc.NewWriter(tx).
-			Rename(ctx, *old.Group, folder+"_old"); err != nil {
+			Rename(ctx, oldFolder, folder+"_old"); err != nil {
 			return nil, err
 		}
 		if err := channelSvc.NewWriter(tx).RenameMany(
@@ -326,18 +330,8 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 		); err != nil {
 			return nil, err
 		}
-		g := group.Group{Name: folder, Scope: resource.TypeChannel}
-		if err := groupSvc.NewWriter(tx).Create(ctx, &g); err != nil {
-			return nil, err
-		}
-		chs := []channel.Channel{{Name: first}, {Name: second}}
-		for i := range chs {
-			chs[i].DataType, chs[i].Virtual, chs[i].Group = telem.Float32T, true, &g.Key
-		}
-		if err := channelSvc.NewWriter(tx).CreateMany(ctx, &chs); err != nil {
-			return nil, err
-		}
-		return []channel.Key{chs[0].Key(), chs[1].Key()}, nil
+		_, keys, err := createFolder(ctx, tx)
+		return keys, err
 	}
 
 	importDecoded := func(ctx SpecContext, b bundle.Bundle) []channel.Key {
@@ -380,7 +374,7 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 	)
 
 	It(
-		"Should resolve every path as after a rename that the decode starts during",
+		"Should wait for an open rename and resolve every path as after it",
 		func(ctx SpecContext) {
 			type result struct {
 				b   bundle.Bundle
@@ -399,8 +393,7 @@ var _ = Describe("Channel links during a concurrent rename", func() {
 			Expect(writing.Commit(ctx)).To(Succeed())
 			var res result
 			Eventually(decoded).WithTimeout(10 * time.Second).Should(Receive(&res))
-			Expect(res.err).ToNot(HaveOccurred())
-			Expect(importDecoded(ctx, res.b)).To(Equal(remade))
+			Expect(importDecoded(ctx, MustSucceed(res.b, res.err))).To(Equal(remade))
 		},
 		SpecTimeout(30*time.Second),
 	)
