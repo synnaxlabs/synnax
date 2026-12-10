@@ -10,7 +10,7 @@
 import { uuid } from "@synnaxlabs/x";
 import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { OPTIONS as handoffPreflight, POST as handoffRoute } from "@/pages/api/handoff";
 import { POST as activateRoute } from "@/pages/api/licenses/[key]/activate";
@@ -22,7 +22,7 @@ import { POST as restoreRoute } from "@/pages/api/licenses/[key]/restore";
 import { POST as revokeRoute } from "@/pages/api/licenses/[key]/revoke";
 import { POST as issueRoute } from "@/pages/api/licenses/index";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, type Team } from "@/server/directory";
 import { MAX_LABEL_LENGTH } from "@/server/license/limits";
 import { issued, restored, revoked } from "@/server/license/notice";
@@ -60,16 +60,11 @@ const ACME_ADMIN: Team = { ...ACME_MEMBER, role: ADMIN_ROLE };
 const seconds = (date: Date): number => Math.floor(date.getTime() / 1000);
 
 describe("license routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
     h.directory.organizations.push({ clerkOrgID: ACME, name: "Acme" });
     addPerson(STAFF, [STAFF_TEAM]);

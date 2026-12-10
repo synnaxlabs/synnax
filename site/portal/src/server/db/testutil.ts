@@ -10,7 +10,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { inject } from "vitest";
+import { beforeAll, beforeEach, inject } from "vitest";
 
 import { schema, type Store } from "@/server/db";
 
@@ -34,6 +34,19 @@ export const openMemory = async (): Promise<Memory> => {
       );
     },
   };
+};
+
+/**
+ * useMemory opens a store before the tests of the calling describe block, and clears it
+ * before each test, ahead of the hooks that the block adds after the call.
+ */
+export const useMemory = (): Memory => {
+  const store = {} as Memory;
+  beforeAll(async () => {
+    Object.assign(store, await openMemory());
+  });
+  beforeEach(async () => await store.clear());
+  return store;
 };
 
 /** failingEvents runs `body` while recording an event of `kind` fails. */

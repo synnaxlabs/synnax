@@ -9,14 +9,14 @@
 
 import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { POST as banRoute } from "@/pages/api/users/[id]/ban";
 import { POST as channelsRoute } from "@/pages/api/users/[id]/channels";
 import { POST as deleteRoute } from "@/pages/api/users/[id]/delete";
 import { POST as unbanRoute } from "@/pages/api/users/[id]/unban";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, type Team } from "@/server/directory";
 import { HASH_B, NOW } from "@/server/license/testutil";
 import {
@@ -47,16 +47,11 @@ const STAFF_TEAM: Team = {
 };
 
 describe("user routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
     h.directory.organizations.push({ clerkOrgID: ACME, name: "Acme" });
     addPerson(ADA, "Ada", [ACME_ADMIN]);

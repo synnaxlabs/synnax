@@ -9,10 +9,10 @@
 
 import { compare, uuid } from "@synnaxlabs/x";
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import {
   type Cursor,
   findActivatable,
@@ -30,14 +30,10 @@ import { createActivation, createLicense, createOrganization } from "@/testutil"
 const PAGE_SIZE = 50;
 
 describe("list", () => {
-  let store: Memory;
+  const store = useMemory();
   let acme: schema.Organization;
   let globex: schema.Organization;
-  beforeAll(async () => {
-    store = await openMemory();
-  });
   beforeEach(async () => {
-    await store.clear();
     acme = await createOrganization(store, {
       kind: "team",
       name: "Acme",
