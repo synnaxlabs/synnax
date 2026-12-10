@@ -210,7 +210,7 @@ var _ = Describe("Timed read", func() {
 					}
 				}
 				Expect(iter.Close()).To(Succeed())
-				var want []telem.TimeStamp
+				want := make([]telem.TimeStamp, 0, 20)
 				for _, s := range readWhole(db, cesium.IteratorConfig{
 					Channels: []cesium.ChannelKey{timedIdx},
 				}).Get(timedIdx).Series {
@@ -281,17 +281,18 @@ var _ = Describe("Timed read", func() {
 		)).To(Succeed())
 		close(fs.g.release)
 		Eventually(next).Should(Receive(BeFalse()))
-		Expect(iter.Error()).To(MatchError(fmt.Sprintf(
+		msg := fmt.Sprintf(
 			"channel <%d>: channel <%d>: has no stamps for the samples in %s",
 			timedData,
 			timedIdx,
 			(10 * telem.SecondTS).Range(19*telem.SecondTS+1),
-		)))
+		)
+		Expect(iter.Error()).To(MatchError(msg))
 		dataErr := MustBeOk(errors.AsType[cesium.ChannelError](iter.Error()))
 		Expect(dataErr.Key).To(Equal(timedData))
 		clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
 		Expect(clockErr.Key).To(Equal(timedIdx))
-		Expect(iter.Close()).To(MatchError(dataErr))
+		Expect(iter.Close()).To(MatchError(msg))
 	})
 })
 

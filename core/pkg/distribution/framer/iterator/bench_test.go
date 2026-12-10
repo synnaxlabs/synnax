@@ -153,6 +153,34 @@ func BenchmarkStream(b *testing.B) {
 	}
 }
 
+// readTimed reads cfg through one iterator with one Next of its bounds, and returns the
+// samples of index and the samples of the other channels.
+func readTimed(
+	b *testing.B,
+	dist testutil.Node,
+	cfg iterator.Config,
+	index channel.Key,
+) (stamps, held int64) {
+	b.Helper()
+	iter, err := dist.Framer.OpenIterator(b.Context(), cfg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if iter.SeekFirst() && iter.Next(cfg.Bounds.Span()) {
+		for key, s := range iter.Value().Entries() {
+			if key == index {
+				stamps += s.Len()
+			} else {
+				held += s.Len()
+			}
+		}
+	}
+	if err = iter.Close(); err != nil {
+		b.Fatal(err)
+	}
+	return stamps, held
+}
+
 // BenchmarkTimed reads data channels without their index through the framer's iterator,
 // with one Next of the whole range, so each frame holds the stamps of its series. A
 // limited read reduces the stamps as it reduces the data.
@@ -173,23 +201,7 @@ func BenchmarkTimed(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
 				for range b.N {
-					iter, err := dist.Framer.OpenIterator(b.Context(), cfg)
-					if err != nil {
-						b.Fatal(err)
-					}
-					var held, stamps int64
-					if iter.SeekFirst() && iter.Next(tr.Span()) {
-						for key, s := range iter.Value().Entries() {
-							if key == keys[0] {
-								stamps += s.Len()
-							} else {
-								held += s.Len()
-							}
-						}
-					}
-					if err = iter.Close(); err != nil {
-						b.Fatal(err)
-					}
+					stamps, held := readTimed(b, dist, cfg, keys[0])
 					if stamps == 0 || stamps*int64(data) != held {
 						b.Fatalf(
 							"read %d stamps for %d samples of %d channels",

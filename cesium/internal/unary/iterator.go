@@ -773,7 +773,7 @@ func (i *Iterator) read(
 			if err != nil {
 				return 0, err
 			}
-			used += i.consumed(i.track.append(i.Channel.Key, res), res.srcLen)
+			used += i.consumed(i.append(i.Channel.Key, res), res.srcLen)
 			if i.Timed {
 				if res, err = i.readTime(ctx, seg, tr); err != nil {
 					return 0, err
@@ -790,7 +790,7 @@ func (i *Iterator) read(
 		if err != nil {
 			return 0, err
 		}
-		used += i.consumed(i.track.prepend(i.Channel.Key, res), res.srcLen)
+		used += i.consumed(i.prepend(i.Channel.Key, res), res.srcLen)
 		if i.Timed {
 			if res, err = i.readTime(ctx, seg, tr); err != nil {
 				return 0, err
