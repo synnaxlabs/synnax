@@ -85,8 +85,8 @@ flow.
   stage or sequence, the flow stops the top-level one that holds it. With `inline`, the
   stage or sequence runs in place and stops when its holder stops. See
   [conditions and transitions](/reference/control/arc/execution-model#conditions-and-transitions).
-- `-> name` starts a stage or sequence on each new value, also a false one. `=> name`
-  starts it only on a true value.
+- `=> name` starts a stage or sequence only on a true value. `-> name` fails with
+  `invalid flow operator: '->' cannot start a stage or sequence, use '=>'`.
 - A stage or sequence with [parameters](#stage-and-sequence-parameters) starts with a
   call, such as `=> fill(tank_pt, press_vlv_cmd)`.
 - `next` outside a stage or sequence fails with

@@ -666,8 +666,9 @@ The `update` command updates the Core to a new version. Run it as an administrat
 <UpdateCommand os="linux" target="release" />
 
 The command downloads the Core for the computer from the Synnax releases and checks its
-signature. It does not install a file that fails the check. To update without internet
-access, download the binary on another computer and pass it with `--file`:
+minisign and ML-DSA signatures. It does not install a file unless both are valid. To
+update without internet access, download the binary on another computer and pass it with
+`--file`:
 
 <Releases.Code
   lang="bash"
