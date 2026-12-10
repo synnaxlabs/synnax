@@ -74,6 +74,45 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Expect(i.Close()).To(Succeed())
 				})
 
+				DescribeTable(
+					"Should step again after a step that found no domain, once a "+
+						"domain is written past its domain",
+					func(
+						ctx SpecContext,
+						seek telem.TimeStamp,
+						step func(*domain.Iterator) bool,
+						written telem.TimeRange,
+					) {
+						i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+						Expect(i.SeekGE(ctx, seek)).To(BeTrue())
+						Expect(step(i)).To(BeFalse())
+						Expect(i.Valid()).To(BeFalse())
+						writeDomain(ctx, db, written, []byte{3})
+						Expect(step(i)).To(BeTrue())
+						Expect(i.Valid()).To(BeTrue())
+						Expect(i.TimeRange()).To(Equal(written))
+						Expect(i.Close()).To(Succeed())
+					},
+					Entry(
+						"on Next",
+						second.Start,
+						(*domain.Iterator).Next,
+						(60*telem.SecondTS).SpanRange(5*telem.Second),
+					),
+					Entry("on Prev", first.Start, (*domain.Iterator).Prev, early),
+				)
+
+				It("Should not step after a seek that found no domain", func(
+					ctx SpecContext,
+				) {
+					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
+					Expect(i.SeekGE(ctx, 100*telem.SecondTS)).To(BeFalse())
+					Expect(i.Next()).To(BeFalse())
+					Expect(i.Prev()).To(BeFalse())
+					Expect(i.Close()).To(Succeed())
+				})
+
 				It("Should skip the rest of a domain after its head is deleted", func(
 					ctx SpecContext,
 				) {

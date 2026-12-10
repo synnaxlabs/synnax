@@ -2634,6 +2634,58 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								)).To(Succeed())
 							}
 
+							DescribeTable(
+								"Should read on a chunk move the new samples past the "+
+									"old samples that a chunk move read to the end",
+								func(
+									ctx SpecContext,
+									start telem.TimeStamp,
+									prev bool,
+									want []int64,
+								) {
+									Expect(unary.Write(
+										ctx,
+										db,
+										start,
+										telem.NewSeriesV[int64](1, 2, 3, 4, 5),
+									)).To(Succeed())
+									i := MustSucceed(
+										db.OpenIterator(
+											unary.IterRange(telem.TimeRangeMax),
+										),
+									)
+									seek, move := i.SeekFirst, i.Next
+									if prev {
+										seek, move = i.SeekLast, i.Prev
+									}
+									Expect(seek(ctx)).To(BeTrue())
+									Expect(move(ctx, unary.AutoSpan)).To(BeTrue())
+									Expect(
+										i.Value().SeriesAt(0),
+									).To(MatchSeriesDataV[int64](1, 2, 3, 4, 5))
+									rewrite(ctx, start.SpanRange(5*telem.Second))
+									Expect(move(ctx, unary.AutoSpan)).To(BeTrue())
+									Expect(i.Value().Count()).To(Equal(1))
+									Expect(
+										i.Value().SeriesAt(0),
+									).To(MatchSeriesDataV(want...))
+									Expect(move(ctx, unary.AutoSpan)).To(BeFalse())
+									Expect(i.Close()).To(Succeed())
+								},
+								Entry(
+									"forward",
+									10*telem.SecondTS,
+									false,
+									[]int64{105, 106, 107, 108, 109},
+								),
+								Entry(
+									"backward",
+									15*telem.SecondTS,
+									true,
+									[]int64{100, 101, 102, 103, 104},
+								),
+							)
+
 							It(
 								"Should read on Next the old samples, then the new samples "+
 									"after them",

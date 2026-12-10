@@ -58,6 +58,10 @@ type Iterator struct {
 	rewrites uint64
 	// valid stores whether the iterator is currently valid.
 	valid bool
+	// placed is true from a seek that found a domain until a seek that finds none. A
+	// step that finds no domain keeps the iterator placed on its domain, so a later
+	// step goes on from its read part.
+	placed bool
 	// closed is true once the iterator is closed.
 	closed bool
 }
@@ -77,7 +81,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) *Iterator {
 // valid until a seeking call is made.
 func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	i.Bounds = bounds
-	i.valid = false
+	i.valid, i.placed = false, false
 }
 
 // SeekFirst seeks to the first domain in the iterator's bounds. If no such domain
@@ -111,9 +115,11 @@ func (i *Iterator) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
 
 // Next advances the iterator to the first domain that ends after the end of ReadRange.
 // ReadRange then starts at that end, or at the start of the domain when it is after
-// that end. If the iterator has been exhausted, Next returns false.
+// that end. If no such domain exists, Next returns false and keeps the iterator on its
+// domain, so a later Next or Prev goes on from ReadRange. After a seek that found no
+// domain, Next returns false.
 func (i *Iterator) Next() bool {
-	if !i.valid {
+	if !i.placed {
 		return false
 	}
 	from := i.readRange.End
@@ -124,9 +130,9 @@ func (i *Iterator) Next() bool {
 
 // Prev advances the iterator to the last domain that starts before the start of
 // ReadRange. ReadRange then ends at that start, or at the end of the domain when it is
-// before that start. If the iterator has been exhausted, Prev returns false.
+// before that start. Prev mirrors Next when no such domain exists.
 func (i *Iterator) Prev() bool {
-	if !i.valid {
+	if !i.placed {
 		return false
 	}
 	to := i.readRange.Start
@@ -172,18 +178,19 @@ func (i *Iterator) Close() error {
 		return nil
 	}
 	i.closed = true
-	i.valid = false
+	i.valid, i.placed = false, false
 	i.db.unpin()
 	return nil
 }
 
-// load moves the iterator to ptr at position. An invalid load keeps the last domain.
+// load seeks the iterator to ptr at position.
 func (i *Iterator) load(position int, ptr pointer, rewrites uint64, ok bool) bool {
-	return i.loadRange(position, ptr, rewrites, ok, ptr.TimeRange)
+	i.placed = i.loadRange(position, ptr, rewrites, ok, ptr.TimeRange)
+	return i.placed
 }
 
 // loadRange loads ptr, of which a read takes read, when read overlaps the bounds of the
-// iterator.
+// iterator. Else it keeps the last domain.
 func (i *Iterator) loadRange(
 	position int,
 	ptr pointer,
