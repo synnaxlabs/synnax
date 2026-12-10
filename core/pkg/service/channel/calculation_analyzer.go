@@ -11,7 +11,6 @@ package channel
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
@@ -128,7 +127,7 @@ func (a *CalculationAnalyzer) Analyze(
 	a.resolver.SymbolResolver = NewConsistentResolver(a.symbols)
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
-	t, err := parser.ParseBlock(fmt.Sprintf("{%s}", ch.Expression), a.cfg)
+	t, err := parser.ParseBlock(parser.WrapBlock(ch.Expression), a.cfg)
 	if err != nil {
 		return CalculationAnalysisResult{}, err
 	}

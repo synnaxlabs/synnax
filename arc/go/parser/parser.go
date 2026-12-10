@@ -171,6 +171,11 @@ func ParseBlock(
 	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Block)
 }
 
+// WrapBlock returns body, the statements of a block with no braces, as a block that
+// ParseBlock parses. The closing brace goes on a line of its own, so a comment on the
+// last line of body does not hide it.
+func WrapBlock(body string) string { return "{" + body + "\n}" }
+
 // parseWithContext executes the parsing with proper error handling.
 // It sets up the lexer, parser, and error listener, then invokes the provided
 // parse function to generate the appropriate parse tree node.

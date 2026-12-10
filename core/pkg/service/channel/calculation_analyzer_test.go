@@ -64,6 +64,17 @@ var _ = Describe("Analyze", func() {
 		Expect(res.Unresolved).To(BeEmpty())
 	})
 
+	It("Should analyze an expression whose last line ends in a comment", func(
+		ctx SpecContext,
+	) {
+		a := channel.NewCalculationAnalyzer(StaticResolver{})
+		res := MustSucceed(a.Analyze(ctx, channel.Channel{
+			Name:       "calc",
+			Expression: "return 1 + 1 // two",
+		}))
+		Expect(res.ChanDataType).To(Equal(telem.Int64T))
+	})
+
 	It("Should reject an expression that returns no value", func(ctx SpecContext) {
 		a := channel.NewCalculationAnalyzer(StaticResolver{})
 		Expect(a.Analyze(ctx, channel.Channel{Name: "calc", Expression: "1 + 1"})).

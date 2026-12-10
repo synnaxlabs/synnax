@@ -1447,6 +1447,29 @@ func broken() {
 				block := MustSucceed(parser.ParseBlock("{}"))
 				Expect(block).NotTo(BeNil())
 			})
+		})
+
+		Context("WrapBlock", func() {
+			DescribeTable(
+				"Should wrap a body that ParseBlock parses",
+				func(body string, statements int) {
+					block := MustSucceed(parser.ParseBlock(parser.WrapBlock(body)))
+					Expect(block.AllStatement()).To(HaveLen(statements))
+				},
+				Entry("with a comment on its last line", "return 4 // four", 1),
+				Entry(
+					"with a block comment on its last line",
+					"return 4 /* four */",
+					1,
+				),
+				Entry(
+					"with a comment on each line",
+					"x := 4 // x\nreturn x // four",
+					2,
+				),
+				Entry("with no comment", "x := 4\nreturn x", 2),
+				Entry("that is empty", "", 0),
+			)
 
 			It("Should handle block without braces", func() {
 				Expect(parser.ParseBlock("x := 42")).

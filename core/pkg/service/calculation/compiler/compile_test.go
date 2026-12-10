@@ -77,6 +77,25 @@ var _ = Describe("Compile", func() {
 		Expect(mod.Dependencies.Writes.Slice()).To(ContainElement(calc.Key()))
 	})
 
+	It("Should compile an expression whose last line ends in a comment", func(
+		ctx SpecContext,
+	) {
+		base := channel.Channel{Name: "base", DataType: telem.Int64T, Virtual: true}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &base)
+		})).To(Succeed())
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "calc",
+			DataType:   telem.Int64T,
+			Expression: "return base * 2 // doubled",
+		}))
+		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        calc,
+		}))
+		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(base.Key()))
+	})
+
 	It("Should compile expression with operations", func(ctx SpecContext) {
 		base := channel.Channel{Name: "base2", DataType: telem.Int64T, Virtual: true}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
