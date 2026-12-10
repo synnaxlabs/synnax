@@ -221,6 +221,7 @@ export type Scope = {
   strata: Members[];
   steps: Members;
   transitions: Transition[];
+  label: string;
 };
 export const scopeZ: z.ZodType<Scope> = z.object({
   /** key is the scope identifier. */
@@ -253,6 +254,11 @@ export const scopeZ: z.ZodType<Scope> = z.object({
    * only exits.
    */
   transitions: transitionZ.array().default(() => []),
+  /**
+   * label is the text that a status shows for the scope. A scope with no label is not
+   * shown.
+   */
+  label: z.string(),
 });
 
 /**

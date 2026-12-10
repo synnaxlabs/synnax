@@ -70,8 +70,10 @@ func (t DataType) bits() int {
 	case Int64, UInt64:
 		return 64
 	case Float, Double, Boolean, String, DateTime, Text, UUID:
+		fallthrough
+	default:
+		panic("bits of non-integer type " + t.String())
 	}
-	panic("bits of non-integer type " + t.String())
 }
 
 // Metric is one value of one tag.
@@ -220,6 +222,8 @@ func decodeValue(m *pb.Payload_Metric, dt DataType) Value {
 		if v, ok := m.GetValue().(*pb.Payload_Metric_StringValue); ok {
 			return StringValue(v.StringValue)
 		}
+	default:
+		return nil
 	}
 	return nil
 }

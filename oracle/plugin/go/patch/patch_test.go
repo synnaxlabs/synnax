@@ -792,6 +792,42 @@ var _ = Describe("Go Patch Plugin", func() {
 				ToNotContain("HashContent", "x/content")
 		})
 
+		It("Should name the entries of a map with string keys by their key", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/port"
+
+				Pair struct {
+					a uint32
+				}
+
+				Port struct {
+					reads  map<string, Pair> = {} {
+						@patch
+					}
+					names  map<string, string> {
+						@patch
+					}
+					counts map<uint16, Pair> {
+						@patch
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "port", loader, p)
+			ExpectContent(resp, "core/pkg/service/port/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"return patch.Defaulted(&p.Reads, c, func(def *Port) {",
+					"return patch.Map(&p.Reads, c)",
+					"return patch.Value(&p.Names, c)",
+					"return patch.Map(&p.Names, c)",
+					"return patch.Value(&p.Counts, c.Next())",
+				).
+				ToNotContain("patch.Map(&p.Counts")
+		})
+
 		DescribeTable("Should reject a value that the hash cannot write",
 			func(field, msg string) {
 				req := MustGenerateRequest(`
