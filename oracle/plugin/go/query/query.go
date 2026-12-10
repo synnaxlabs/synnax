@@ -706,7 +706,10 @@ func extractRetrieveInfo(
 	}
 	keyType, ok := retrieveKeyType(typ, allFields, r, ctx)
 	if !ok {
-		return nil, nil
+		return nil, errors.Newf(
+			"%s: @retrieve needs a @key field or a @retrieve key",
+			typ.QualifiedName,
+		)
 	}
 	name := naming.GetGoName(typ)
 	anyArgs, typeArgs, typeParams, err := retrieveTypeArgs(typ, indexesOnly)
