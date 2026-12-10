@@ -138,11 +138,12 @@ func (e *UndefinedSymbolError) GetHint() string {
 // name.
 func (e *UndefinedSymbolError) hiddenHint() string {
 	if !e.channel {
-		var names []string
-		for _, sym := range e.scope.suggestSimilar(e.ctx, e.Name, 2, isNotChannel) {
-			names = append(names, sym.Name)
-		}
-		if len(names) > 0 {
+		similar := e.scope.suggestSimilar(e.ctx, e.Name, 2, isNotChannel)
+		if len(similar) > 0 {
+			names := make([]string, len(similar))
+			for i, sym := range similar {
+				names[i] = sym.Name
+			}
 			return fmt.Sprintf("did you mean: %s?", strings.Join(names, ", "))
 		}
 	}
