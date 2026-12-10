@@ -663,6 +663,7 @@ x::errors::Error Writer::end_segment() {
     this->spool.close(this->key, this->size + CLOSE_RECORD_SIZE, this->held);
     this->ended.push_back(this->key);
     this->size = 0;
+    this->unflushed = 0;
     return err;
 }
 

@@ -1161,6 +1161,36 @@ TEST_F(SpoolTest, KeepsTheFramesOfAFailedCloseSync) {
 }
 
 #ifndef _WIN32
+/// @brief it should count only the buffered frames of the current segment as lost when
+/// the write of its buffer fails after a rollover.
+TEST_F(SpoolTest, LosesOnlyTheBufferedFramesOfTheCurrentSegment) {
+    std::uint64_t two = 0;
+    {
+        const auto spool = this->open_spool();
+        this->write_frames(*spool, header_of(1), 2);
+        two = std::filesystem::file_size(this->dir / "0.seg");
+        ASSERT_NIL(spool->remove(0));
+    }
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(Config{.dir = this->dir, .segment_bytes = two})
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    // The third frame starts a new segment.
+    for (int i = 1; i <= 3; i++)
+        ASSERT_NIL(writer->write(frame_of(i)));
+    ASSERT_EQ(writer->segments().size(), 1);
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(journal::HEADER_SIZE);
+        err = writer->close();
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_EQ(writer->lost(), 1);
+    EXPECT_EQ(spool->refused(), 1);
+}
+#endif
+
+#ifndef _WIN32
 /// @brief it should count the buffered frames of a held segment as lost, and remove
 /// the segment, when the write of the buffer at its close fails.
 TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
