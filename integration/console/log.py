@@ -92,10 +92,13 @@ class Log(ConsolePage):
         bbox = pane.bounding_box()
         if bbox is None:
             return ""
-        x = bbox["x"] + 40
-        self.page.mouse.move(x, bbox["y"] + 10)
+        # A drag selects characters, so it starts left of the first character and
+        # ends right of the last one to take whole lines.
+        self.page.mouse.move(bbox["x"] + 2, bbox["y"] + 10)
         self.page.mouse.down()
-        self.page.mouse.move(x, bbox["y"] + bbox["height"] - 10, steps=5)
+        self.page.mouse.move(
+            bbox["x"] + bbox["width"] - 10, bbox["y"] + bbox["height"] - 10, steps=5
+        )
         self.page.mouse.up()
         pane.click(button="right", position={"x": 40, "y": 10})
         copy = self.page.get_by_role("menu").get_by_role(
