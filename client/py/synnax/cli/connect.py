@@ -143,6 +143,8 @@ def log_in(prompt: Prompt, clusters: Clusters) -> bool:
         notes = getattr(e, "__notes__", [])
         prompt.error(" ".join([f"Cannot save the API key: {e}", *notes]))
         return False
+    finally:
+        synnax.close()
     prompt.info(_SUCCESSFUL_LOGIN)
     return True
 

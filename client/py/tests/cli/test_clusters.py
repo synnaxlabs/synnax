@@ -321,6 +321,24 @@ class TestLogin:
         client.users.delete(other.key)
         delete_new_keys(client, before)
 
+    def test_ends_its_session(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should end the session it logged in with once the key is saved."""
+        host, port, _, _ = login_info
+        username = f"cli-{uuid4()}"
+        user = create_user(client, username, "password123", empty_role.key)
+        subject = sy.user.resource_id(user.key)
+        assert connect.log_in(
+            Scripted(host, port, username, "password123", "y").prompt, clusters
+        )
+        assert client.auth.sessions.retrieve([subject]) == []
+        client.users.delete(user.key)
+
     def test_rejects_invalid_credentials(
         self,
         clusters: Clusters,
