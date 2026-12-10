@@ -11,7 +11,6 @@ import asyncio
 import base64
 import threading
 import warnings
-from contextlib import suppress
 from contextvars import ContextVar
 from uuid import UUID
 
@@ -78,6 +77,8 @@ class _APIKeyRotateRequest(BaseModel):
 class _APIKeyRotateResponse(BaseModel):
     token: str
     key: apikey.APIKey
+    session_token: str
+    session: Session
 
 
 _METHODS_ENDPOINT = "/auth/methods"
@@ -155,11 +156,10 @@ class Client:
         return res.session
 
     def rotate_api_key(self) -> tuple[str, apikey.APIKey]:
-        """Gives the API key that the client logged in with a new secret, then logs in
-        with the new token, so the old token stops working, and ends the old session.
-        The key lasts as long as it did before, at most the Core's lifetime limit. When
-        that login fails, the client keeps the old token and session, which still
-        work, and the error is raised.
+        """Gives the API key that the client logged in with a new secret. The Core ends
+        the client's session and opens a new one on the new secret, which the client
+        then holds. Later logins use the new token. The key lasts as long as it did
+        before, at most the Core's lifetime limit.
 
         :returns: the new token, the only copy of the new secret, and the key.
         :raises ValidationError: if the client did not log in with an API key.
@@ -171,25 +171,11 @@ class Client:
             _APIKeyRotateRequest(token=token),
             _APIKeyRotateResponse,
         )
-        old_token, old_session = self.token, self.session
-        # The old token logs in until the new token does, so log in with it now.
         with self._login_lock:
-            old, self.proof = self.proof, APIKeyProof(key=res.token)
-            try:
-                self.authenticate()
-            except Exception:
-                # The old token still logs in, so a later rotation can try again.
-                self.proof = old
-                raise
-        if old_session is not None:
-            reset = self._logout_token.set(old_token)
-            # The caller must get the new token, its only copy. An old session left
-            # open idles out.
-            try:
-                with suppress(Exception):
-                    self.sessions.delete(old_session.key)
-            finally:
-                self._logout_token.reset(reset)
+            self.proof = APIKeyProof(key=res.token)
+            self.token = res.session_token
+            self.session = res.session
+            self.authenticated = True
         return res.token, res.key
 
     def _on_username(self, key: password.Key, username: str) -> None:
