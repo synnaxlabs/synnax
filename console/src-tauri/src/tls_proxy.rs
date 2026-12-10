@@ -17,9 +17,10 @@
 //! cannot reach the Core or the TLS handshake fails, it closes the connection without a
 //! response. The webview then reports the same failure as a direct connection.
 
+use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -43,6 +44,7 @@ use rustls::pki_types::{CertificateDer, ServerName};
 use rustls_platform_verifier::Verifier;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
+use tokio::task::JoinSet;
 use tokio_rustls::TlsConnector;
 
 type Body = BoxBody<Bytes, hyper::Error>;
@@ -53,6 +55,13 @@ pub const GLOBAL: &str = "__SYNNAX_TLS_PROXY__";
 /// The buffer of each direction of a WebSocket, sized to carry a frame of telemetry in
 /// few reads.
 const SOCKET_BUFFER: usize = 64 * 1024;
+
+/// How long a connection attempt to one address of a Core runs before the next address
+/// starts, as RFC 8305 advises.
+const CONNECT_STAGGER: Duration = Duration::from_millis(250);
+
+/// How long the proxy tries to reach a Core before it gives up.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Returns the CNSA 2.0 crypto provider: ML-KEM-1024 key exchange and the
 /// TLS_AES_256_GCM_SHA384 suite only.
@@ -306,17 +315,22 @@ async fn handle(
         return upgrade(req, &shared, &target).await;
     }
     let mut upstream = upstream.lock().await;
-    let reusable = match upstream.as_mut() {
-        Some(u) if u.target == target => u.sender.ready().await.is_ok(),
-        _ => false,
-    };
-    if !reusable {
-        let sender = open(&shared, &target).await?;
-        *upstream = Some(Upstream { target, sender });
+    let mut req = req;
+    if let Some(u) = upstream.as_mut().filter(|u| u.target == target)
+        && u.sender.ready().await.is_ok()
+    {
+        // The Core can close an idle connection while the request is on its way. Then
+        // the request was not sent, so it goes on a new connection.
+        match u.sender.try_send_request(req).await {
+            Ok(res) => return Ok(res.map(BodyExt::boxed)),
+            Err(mut e) => match e.take_message() {
+                Some(unsent) => req = unsent,
+                None => return Err(io::Error::other(e.into_error())),
+            },
+        }
     }
-    let Some(Upstream { sender, .. }) = upstream.as_mut() else {
-        unreachable!("the upstream was just set");
-    };
+    let sender = open(&shared, &target).await?;
+    let Upstream { sender, .. } = upstream.insert(Upstream { target, sender });
     let res = sender.send_request(req).await.map_err(io::Error::other)?;
     Ok(res.map(BodyExt::boxed))
 }
@@ -367,7 +381,7 @@ async fn open(shared: &Shared, target: &Target) -> io::Result<SendRequest<Incomi
     let name = target
         .server_name()
         .ok_or_else(|| io::Error::other("invalid host"))?;
-    let tcp = TcpStream::connect((target.bare_host(), target.port))
+    let tcp = connect(target.bare_host(), target.port)
         .await
         .map_err(|e| {
             io::Error::new(
@@ -391,6 +405,56 @@ async fn open(shared: &Shared, target: &Target) -> io::Result<SendRequest<Incomi
         }
     });
     Ok(sender)
+}
+
+/// Connects to the first address of host that answers, in the manner of RFC 8305: the
+/// addresses alternate between IPv6 and IPv4, and each one starts when the one before
+/// fails or after [`CONNECT_STAGGER`].
+async fn connect(host: &str, port: u16) -> io::Result<TcpStream> {
+    let attempt = async {
+        let addrs = tokio::net::lookup_host((host, port)).await?.collect();
+        race(interleave(addrs), CONNECT_STAGGER).await
+    };
+    tokio::time::timeout(CONNECT_TIMEOUT, attempt)
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connect timed out"))?
+}
+
+/// Orders addrs so that the families alternate, starting with the family of the first.
+fn interleave(addrs: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    let first_v6 = addrs.first().is_some_and(SocketAddr::is_ipv6);
+    let (mut first, mut second): (VecDeque<_>, VecDeque<_>) =
+        addrs.into_iter().partition(|a| a.is_ipv6() == first_v6);
+    let mut ordered = Vec::with_capacity(first.len() + second.len());
+    while !first.is_empty() || !second.is_empty() {
+        ordered.extend(first.pop_front());
+        ordered.extend(second.pop_front());
+    }
+    ordered
+}
+
+/// Connects to addrs in order, starting each one when the one before fails or after
+/// stagger. Returns the first connection, or the last error when all fail.
+async fn race(addrs: Vec<SocketAddr>, stagger: Duration) -> io::Result<TcpStream> {
+    let mut pending = addrs.into_iter();
+    let mut attempts = JoinSet::new();
+    let mut last = io::Error::new(io::ErrorKind::NotFound, "no address");
+    loop {
+        if let Some(addr) = pending.next() {
+            attempts.spawn(TcpStream::connect(addr));
+        } else if attempts.is_empty() {
+            return Err(last);
+        }
+        let more = pending.len() > 0;
+        tokio::select! {
+            Some(done) = attempts.join_next() => match done {
+                Ok(Ok(tcp)) => return Ok(tcp),
+                Ok(Err(e)) => last = e,
+                Err(e) => last = io::Error::other(e),
+            },
+            _ = tokio::time::sleep(stagger), if more => {}
+        }
+    }
 }
 
 fn empty(status: StatusCode) -> Response<Body> {
@@ -419,10 +483,21 @@ mod tests {
     const CONSOLE: &str = "tauri://localhost";
 
     /// A test Core: HTTP/1.1 over TLS. It answers with the body it received and the TLS
-    /// parameters of the connection, and echoes five bytes after an upgrade.
+    /// parameters of the connection, and echoes five bytes after an upgrade. It refuses
+    /// an upgrade to the protocol "refuse" with 400.
     struct Core {
         port: u16,
         connections: Arc<AtomicUsize>,
+        tasks: Arc<std::sync::Mutex<Vec<tokio::task::AbortHandle>>>,
+    }
+
+    impl Core {
+        /// Closes each open connection, as a Core does to an idle one.
+        fn close_connections(&self) {
+            for task in self.tasks.lock().unwrap().drain(..) {
+                task.abort();
+            }
+        }
     }
 
     async fn start_core(provider: CryptoProvider) -> Core {
@@ -441,14 +516,20 @@ mod tests {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let connections = Arc::new(AtomicUsize::new(0));
-        let counted = connections.clone();
+        let tasks = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (counted, spawned) = (connections.clone(), tasks.clone());
         tokio::spawn(async move {
             loop {
                 let (tcp, _) = listener.accept().await.unwrap();
-                tokio::spawn(serve_core(acceptor.clone(), tcp, counted.clone()));
+                let task = tokio::spawn(serve_core(acceptor.clone(), tcp, counted.clone()));
+                spawned.lock().unwrap().push(task.abort_handle());
             }
         });
-        Core { port, connections }
+        Core {
+            port,
+            connections,
+            tasks,
+        }
     }
 
     async fn serve_core(acceptor: TlsAcceptor, tcp: TcpStream, connections: Arc<AtomicUsize>) {
@@ -474,6 +555,12 @@ mod tests {
         group: String,
         suite: String,
     ) -> Result<Response<Full<Bytes>>, Infallible> {
+        if req.headers().get(UPGRADE).is_some_and(|u| u == "refuse") {
+            return Ok(Response::builder()
+                .status(StatusCode::BAD_REQUEST)
+                .body(Full::default())
+                .unwrap());
+        }
         if req.headers().contains_key(UPGRADE) {
             let upgraded = hyper::upgrade::on(&mut req);
             tokio::spawn(async move {
@@ -513,9 +600,14 @@ mod tests {
 
     /// Starts a proxy that trusts the certificates of roots and returns its base URL.
     fn start_proxy(roots: &[u8]) -> String {
+        start_proxy_with(roots, None)
+    }
+
+    /// Starts a proxy as start_proxy does, that also serves the dev server at dev.
+    fn start_proxy_with(roots: &[u8], dev: Option<&str>) -> String {
         let provider = Arc::new(provider());
         let config = config_with(provider.clone(), verifier(roots, &provider)).unwrap();
-        let proxy = Proxy::bind(origins(None), config).unwrap();
+        let proxy = Proxy::bind(origins(dev.map(str::to_string)), config).unwrap();
         let url = proxy.url().unwrap();
         tokio::spawn(proxy.serve());
         url
@@ -584,6 +676,76 @@ mod tests {
             assert_eq!(text(res).await, body);
         }
         assert_eq!(core.connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn reopens_the_connection_after_the_core_closes_it() {
+        let core = start_core(provider()).await;
+        let base = start_proxy(CA);
+        let mut sender = connect(&base).await;
+        let path = format!("/localhost/{}/a", core.port);
+        for body in ["one", "two"] {
+            let res = sender
+                .send_request(request(&base, &path, Some(CONSOLE), body))
+                .await
+                .unwrap();
+            assert_eq!(text(res).await, body);
+            core.close_connections();
+            // Nothing tells the test when the proxy reads the close, as with an idle
+            // connection that a Core closes long before the next request.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(core.connections.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn opens_a_new_connection_for_another_core() {
+        let (first, second) = (start_core(provider()).await, start_core(provider()).await);
+        let base = start_proxy(CA);
+        let mut sender = connect(&base).await;
+        for core in [&first, &second, &first] {
+            let path = format!("/localhost/{}/a", core.port);
+            let res = sender
+                .send_request(request(&base, &path, Some(CONSOLE), ""))
+                .await
+                .unwrap();
+            let host = res.headers()["x-host"].to_str().unwrap().to_string();
+            assert_eq!(host, format!("localhost:{}", core.port));
+        }
+        assert_eq!(first.connections.load(Ordering::SeqCst), 2);
+        assert_eq!(second.connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn serves_the_dev_server_in_a_dev_build() {
+        let core = start_core(provider()).await;
+        let dev = "http://localhost:1420";
+        let base = start_proxy_with(CA, Some(dev));
+        let path = format!("/localhost/{}/a", core.port);
+        for origin in [dev, CONSOLE] {
+            let mut sender = connect(&base).await;
+            let res = sender
+                .send_request(request(&base, &path, Some(origin), "dev"))
+                .await
+                .unwrap();
+            assert_eq!(text(res).await, "dev");
+        }
+    }
+
+    #[tokio::test]
+    async fn gives_the_answer_of_a_core_that_refuses_an_upgrade() {
+        let core = start_core(provider()).await;
+        let base = start_proxy(CA);
+        let mut sender = connect(&base).await;
+        let path = format!("/localhost/{}/api/v1/frame/stream", core.port);
+        let mut req = request(&base, &path, Some(CONSOLE), "");
+        *req.method_mut() = hyper::Method::GET;
+        req.headers_mut()
+            .insert(UPGRADE, HeaderValue::from_static("refuse"));
+        req.headers_mut()
+            .insert(CONNECTION, HeaderValue::from_static("Upgrade"));
+        let res = sender.send_request(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
@@ -675,6 +837,65 @@ mod tests {
         drop(free);
         let base = start_proxy(CA);
         assert!(closes_without_answer(&base, &format!("/localhost/{port}/a")).await);
+    }
+
+    #[test]
+    fn alternates_the_address_families() {
+        let v4 = |n: u8| SocketAddr::from(([10, 0, 0, n], 1));
+        let v6 = |n: u16| SocketAddr::from(([n, 0, 0, 0, 0, 0, 0, 1], 1));
+        assert_eq!(
+            interleave(vec![v6(1), v6(2), v6(3), v4(1)]),
+            [v6(1), v4(1), v6(2), v6(3)]
+        );
+        assert_eq!(
+            interleave(vec![v4(1), v4(2), v6(1), v6(2)]),
+            [v4(1), v6(1), v4(2), v6(2)]
+        );
+        assert!(interleave(Vec::new()).is_empty());
+    }
+
+    /// Returns a listener on 127.0.0.1 and the address of a port where none listens.
+    async fn listener_and_closed_port() -> (TcpListener, SocketAddr) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let closed = free.local_addr().unwrap();
+        drop(free);
+        (listener, closed)
+    }
+
+    #[tokio::test]
+    async fn connects_to_the_next_address_at_once_when_one_refuses() {
+        let (listener, refused) = listener_and_closed_port().await;
+        let open = listener.local_addr().unwrap();
+        let start = std::time::Instant::now();
+        let tcp = race(vec![refused, open], Duration::from_secs(60))
+            .await
+            .unwrap();
+        assert_eq!(tcp.peer_addr().unwrap(), open);
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn connects_to_the_next_address_when_one_does_not_answer() {
+        let (listener, _) = listener_and_closed_port().await;
+        let open = listener.local_addr().unwrap();
+        // TEST-NET-1 has no hosts, so a connection to it hangs or fails.
+        let blackholed = SocketAddr::from(([192, 0, 2, 1], 9));
+        let start = std::time::Instant::now();
+        let tcp = race(vec![blackholed, open], Duration::from_millis(50))
+            .await
+            .unwrap();
+        assert_eq!(tcp.peer_addr().unwrap(), open);
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn gives_the_last_error_when_no_address_answers() {
+        let (_, refused) = listener_and_closed_port().await;
+        let err = race(vec![refused], CONNECT_STAGGER).await.unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::ConnectionRefused);
+        let err = race(Vec::new(), CONNECT_STAGGER).await.unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
     }
 
     #[test]
