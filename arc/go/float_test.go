@@ -319,7 +319,7 @@ var _ = Describe("NaN and infinity", func() {
 				1 -> out
 			}
 		}
-		x => main`, channelSymbols(map[string]channelDef{
+		true => main`, channelSymbols(map[string]channelDef{
 			"x":   {types.F64(), 100},
 			"out": {types.U8(), 200},
 		}),

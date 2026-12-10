@@ -64,8 +64,9 @@ func (e encoding) kind() payload.Kind {
 		return payload.KindUnsigned
 	case encodingFloat32, encodingFloat64:
 		return payload.KindFloat
+	default:
+		panic(errors.Newf("codec: unknown encoding %d", e))
 	}
-	panic(errors.Newf("codec: unknown encoding %d", e))
 }
 
 // value returns raw, the bits of a field of encoding e, as a number before the field's
@@ -80,8 +81,9 @@ func (e encoding) value(raw uint64) float64 {
 		return float64(math.Float32frombits(uint32(raw)))
 	case encodingFloat64:
 		return math.Float64frombits(raw)
+	default:
+		panic(errors.Newf("codec: unknown encoding %d", e))
 	}
-	panic(errors.Newf("codec: unknown encoding %d", e))
 }
 
 // defaultRaw returns the raw bits of the default of f, of encoding e, and false when f
