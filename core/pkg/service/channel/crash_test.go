@@ -318,7 +318,7 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 	}); err != nil {
 		return err
 	}
-	e.closers = append(e.closers, e.svc.Close)
+	e.closers = append(e.closers, e.svc.Close, goRun(ctx, e.svc.Run))
 	return nil
 }
 

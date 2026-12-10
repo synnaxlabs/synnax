@@ -117,7 +117,7 @@ var _ = Describe("Storage", func() {
 			Expect(stopped.Close()).To(Succeed())
 			Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
 			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
-			openService(ctx, node)
+			StartRun(MustOpen(channel.OpenService(ctx, cfg)).Run)
 			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
 			Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
