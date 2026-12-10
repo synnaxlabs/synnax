@@ -382,16 +382,16 @@ func editDocument(
 	doc calculationDocument,
 	a channel.Action,
 ) (calculationDocument, error) {
-	var apply func(map[string]any) error
+	var action patch.Action
 	switch {
 	case a.Set != nil:
-		apply = patch.Set(*a.Set).Apply
+		action = patch.Set(*a.Set)
 	case a.Remove != nil:
-		apply = patch.Remove(*a.Remove).Apply
+		action = patch.Remove(*a.Remove)
 	case a.Insert != nil:
-		apply = patch.Insert(*a.Insert).Apply
+		action = patch.Insert(*a.Insert)
 	case a.Move != nil:
-		apply = patch.Move(*a.Move).Apply
+		action = patch.Move(*a.Move)
 	}
-	return patch.Edit(doc, apply)
+	return patch.Edit(doc, action)
 }
