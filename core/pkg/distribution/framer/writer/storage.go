@@ -241,19 +241,27 @@ func leaveClocks(ctx context.Context, ws []*clockWriter) error {
 		if c.shares {
 			err = errors.Join(err, c.entry.leave(ctx, c.member))
 		}
-		if c.synced {
-			delete(c.entry.own, c.member)
-		}
 	}
 	return err
 }
 
-// closeOwn closes the own writer of each handle of ws.
+// closeOwn closes the own writer of each handle of ws. A writer of the clock in its
+// entry's own closes under the entry's read lock, as it writes, and leaves the entry
+// only once closed, so a sync of the clock for a writer of data waits for its close.
+// The caller holds no lock of the entries.
 func closeOwn(ws []*clockWriter) error {
 	var err error
 	for _, c := range ws {
-		if c.own != nil {
-			err = errors.Join(err, c.own.Close())
+		if c.own == nil {
+			continue
+		}
+		c.lock()
+		err = errors.Join(err, c.own.Close())
+		c.unlock()
+		if c.synced {
+			c.entry.mu.Lock()
+			delete(c.entry.own, c.member)
+			c.entry.mu.Unlock()
 		}
 	}
 	return err
