@@ -80,13 +80,16 @@ const createGrouped = async (): Promise<Grouped> => {
 const createView = async (
   layout: view.ChannelLayout,
   where?: channel.Where,
-): Promise<view.View> =>
-  await client.views.create({
+): Promise<view.View> => {
+  const created = await client.views.create({
     name: uniqueName("view"),
     type: "channel",
     where,
     layout,
   });
+  onTestFinished(async () => await client.views.delete(created.key));
+  return created;
+};
 
 /** @returns whether the element a comes before the element b in the document. */
 const isBefore = (a: Element, b: Element): boolean =>

@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { color, id, uuid, zod } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
-import { NotFoundError, PathError } from "@/index";
+import { type channel, NotFoundError, PathError, type Synnax } from "@/index";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 import { view } from "@/view";
 
@@ -206,12 +206,21 @@ describe("View", () => {
   });
 
   describe("channel view", () => {
+    // Each spec deletes its view, so a long-lived Core keeps no channel views.
+    const createChannelView = async (
+      client: Synnax,
+      props: { name: string; where?: channel.Where; layout?: view.ChannelLayout },
+    ): Promise<view.View> => {
+      const v = await client.views.create({ ...props, type: "channel" });
+      onTestFinished(async () => await createTestClient().views.delete(v.key));
+      return v;
+    };
+
     it("should store a channel view with its where and layout", async () => {
       const client = createTestClient();
       const where = { name: { contains: "pt" }, virtual: false };
-      const v = await client.views.create({
+      const v = await createChannelView(client, {
         name: "Pressures",
-        type: "channel",
         where,
         layout: "list",
       });
@@ -220,16 +229,13 @@ describe("View", () => {
     });
 
     it("should start a channel view in the tree layout", async () => {
-      const v = await createTestClient().views.create({
-        name: "Channels",
-        type: "channel",
-      });
+      const v = await createChannelView(createTestClient(), { name: "Channels" });
       expect(v).toMatchObject({ type: "channel", layout: "tree" });
     });
 
     it("should set the where and layout of a channel view", async () => {
       const client = createTestClient();
-      const v = await client.views.create({ name: "Channels", type: "channel" });
+      const v = await createChannelView(client, { name: "Channels" });
       await client.views.dispatch(v.key, [
         view.set({
           path: ["where"],
@@ -261,7 +267,7 @@ describe("View", () => {
 
     it("should refuse an invalid layout before it sends the edit", async () => {
       const client = createTestClient();
-      const v = await client.views.create({ name: "Channels", type: "channel" });
+      const v = await createChannelView(client, { name: "Channels" });
       await expect(
         client.views.dispatch(v.key, view.set({ path: ["layout"], value: "grid" })),
       ).rejects.toSatisfy((e) => zod.ParseError.matches(e));
