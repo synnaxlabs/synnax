@@ -92,10 +92,10 @@ func chain(
 
 // Within returns the keys of the groups with keys and of every group under them, as
 // seen by snap. A key with no group is left out. A group that allowed refuses is left
-// out with every group under it, even one that allowed accepts. A nil allowed accepts
-// every group. It reads one level of groups at a time through the index of parents and
-// takes each group once, so a stored chain of parents that comes back to a group it
-// passed ends the walk.
+// out, and the walk does not go below it, even to a group that allowed accepts. A nil
+// allowed accepts every group. It reads one level of groups at a time through the index
+// of parents and takes each group once, so a stored chain of parents that comes back to
+// a group it passed ends the walk.
 func (s *Service) Within(
 	ctx context.Context,
 	snap gorp.Snapshot,

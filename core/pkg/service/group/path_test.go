@@ -191,13 +191,15 @@ var _ = Describe("Within", Ordered, func() {
 		Expect(svc.Within(ctx, db, nil, uuid.New())).To(BeEmpty())
 	})
 
-	It("Should leave out a refused group and every group under it", func(
+	It("Should leave out a refused group and not walk below it", func(
 		ctx SpecContext,
 	) {
-		hidden := func(id resource.ID) bool { return id != rig.ResourceID() }
-		Expect(svc.Within(ctx, db, hidden, plant.Key)).To(Equal([]group.Key{plant.Key}))
-		Expect(svc.Within(ctx, db, hidden, rig.Key)).To(BeEmpty())
-		Expect(svc.Within(ctx, db, hidden, sensors.Key)).
+		allowed := func(id resource.ID) bool { return id != rig.ResourceID() }
+		Expect(
+			svc.Within(ctx, db, allowed, plant.Key),
+		).To(Equal([]group.Key{plant.Key}))
+		Expect(svc.Within(ctx, db, allowed, rig.Key)).To(BeEmpty())
+		Expect(svc.Within(ctx, db, allowed, sensors.Key)).
 			To(ConsistOf(sensors.Key, pressure.Key))
 	})
 

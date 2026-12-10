@@ -383,13 +383,13 @@ var _ = Describe("Group", Ordered, func() {
 		It("Should not walk a group that AllowFolders refuses", func(ctx SpecContext) {
 			inTop, inMid, inLow := create(ctx, &top.Key), create(ctx, &mid.Key),
 				create(ctx, &low.Key)
-			hidden := func(id resource.ID) bool { return id != mid.ResourceID() }
+			allowed := func(id resource.ID) bool { return id != mid.ResourceID() }
 			within := func(key group.Key) []channel.Key {
 				GinkgoHelper()
 				var res []channel.Channel
 				Expect(svc.NewRetrieve().
 					Where(channel.MatchWithin(key)).
-					AllowFolders(hidden).
+					AllowFolders(allowed).
 					Entries(&res).
 					Exec(ctx, db)).To(Succeed())
 				return channel.KeysFromChannels(res)

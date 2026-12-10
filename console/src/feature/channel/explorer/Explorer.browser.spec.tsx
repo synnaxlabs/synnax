@@ -41,10 +41,6 @@ const ITEMS: Tree.Items = {
   ...Group.createTreeItems([Channel.GROUP_MEMBER]),
 };
 
-/**
- * Renders the explorer in a tab that shows the saved view, or all channels, in a pane
- * of the given width.
- */
 interface RenderOptions {
   /** The width of the pane. */
   width?: number;
@@ -52,6 +48,10 @@ interface RenderOptions {
   viewer?: Synnax;
 }
 
+/**
+ * Renders the explorer in a tab that shows the saved view, or all channels, in a pane
+ * of the given width.
+ */
 const renderExplorer = async (
   shown?: view.View,
   { width, viewer = client }: RenderOptions = {},
@@ -200,7 +200,7 @@ describe("channel explorer", () => {
       );
     });
 
-    it("should not call the groups of a filter deleted while it reads them", async () => {
+    it("should not say that the groups of a filter are deleted while it reads them", async () => {
       const { inner } = await createGrouped();
       const shown = await createView("list", { within: [inner.key] });
       // A new client has no groups cached, so the chip reads them from the Core.
