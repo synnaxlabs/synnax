@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
+
 import pytest
 
 import synnax as sy
@@ -73,10 +75,13 @@ class TestCalculationCreateCheck:
         src = _virtual(client)
         out = _virtual(client)
         name = random_name()
+        # Both arguments on purpose: the Core must refuse what the overloads forbid.
+        both: dict[str, Any] = {
+            "output": out.key,
+            "name": name,
+            "expression": f"return {src.name} * 2",
+        }
         with pytest.raises(sy.ValidationError):
-            # Both arguments on purpose: the Core must refuse what the overloads forbid.
-            client.calculations.create(  # type: ignore[call-overload]
-                output=out.key, name=name, expression=f"return {src.name} * 2"
-            )
+            client.calculations.create(**both)
         assert _calculated_keys(client, out.key) == set()
         assert client.channels.retrieve(name=[name]) == []
