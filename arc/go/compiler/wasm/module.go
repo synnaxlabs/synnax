@@ -147,8 +147,8 @@ func (m *Module) EnableMemory() {
 	m.memory = true
 }
 
-// AddData adds a data segment to the module and returns its offset in linear memory.
-// The data will be placed at the current dataOffset, which is then incremented.
+// AddData adds a data segment after the last segment of the module, and returns its
+// offset in linear memory.
 func (m *Module) AddData(bytes []byte) uint32 {
 	offset := m.dataOffset
 	m.data = append(m.data, dataSegment{

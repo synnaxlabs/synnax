@@ -30,18 +30,9 @@ const (
 	scaleRatioThresholdF32 = 1e5
 )
 
-// checkAdditiveScaleSafety checks if combining two units in an additive operation
-// (+, -) may cause precision loss. Adds a warning to the context if there's a
-// potential problem.
-//
-// For additive operations, values must be converted to a common unit before adding.
-// If the scale ratio is too large, the smaller value may lose precision in the
-// floating-point representation.
-//
-// Example: 5000K + 6pK
-//   - K scale: 1.0, pK scale: 1e-12
-//   - Scale ratio: 1e12
-//   - Warning: adding values with 12 orders of magnitude difference may lose precision
+// checkAdditiveScaleSafety warns when a sum or difference of left and right can lose
+// precision, because the ratio of their unit scales is too large for the float type,
+// such as 5000K + 6pK.
 func checkAdditiveScaleSafety[AST antlr.ParserRuleContext](
 	ctx context.Context[AST],
 	left, right types.Type,
@@ -55,7 +46,6 @@ func checkAdditiveScaleSafety[AST antlr.ParserRuleContext](
 		return
 	}
 
-	// Calculate scale ratio
 	leftScale := left.Unit.Scale
 	rightScale := right.Unit.Scale
 
@@ -66,7 +56,6 @@ func checkAdditiveScaleSafety[AST antlr.ParserRuleContext](
 		scaleRatio = rightScale / leftScale
 	}
 
-	// Determine threshold based on numeric type (use stricter threshold for f32)
 	threshold := scaleRatioThresholdF64
 	if left.Kind == types.KindF32 || right.Kind == types.KindF32 {
 		threshold = scaleRatioThresholdF32
@@ -104,7 +93,6 @@ func CheckAssignmentScaleSafety[AST antlr.ParserRuleContext](
 	// Calculate scale conversion factor: value_in_target = value_in_source * factor
 	scaleFactor := sourceType.Unit.Scale / targetType.Unit.Scale
 
-	// Check for potential overflow (scaling up to very large values)
 	if scaleFactor > 1.0 {
 		maxVal := targetType.IntegerMaxValue()
 

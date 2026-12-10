@@ -333,12 +333,10 @@ func Convert(
 // parseIntegerLiteral converts an integer value to the target type.
 // It takes int64 directly to preserve full precision for large integer literals.
 func parseIntegerLiteral(intValue int64, targetType types.Type) (ParsedValue, error) {
-	// If no target type specified, default to i64
 	if !targetType.IsValid() {
 		return ParsedValue{Value: intValue, Type: types.I64()}, nil
 	}
 
-	// Convert to appropriate type with overflow checking
 	switch targetType.Kind {
 	case types.KindI8:
 		if intValue < math.MinInt8 || intValue > math.MaxInt8 {

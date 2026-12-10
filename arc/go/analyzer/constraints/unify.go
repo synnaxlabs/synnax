@@ -204,8 +204,7 @@ func (s *System) unifyTypesWithVisited(
 	source Constraint,
 	visiting set.Set[string],
 ) error {
-	// Check for type variables BEFORE applying substitutions
-	// This preserves the original type variable for updating
+	// Unify a type variable before substitution, so that the variable gets the binding.
 	if t1.Kind == types.KindVariable {
 		if visiting.Contains(t1.Name) {
 			return nil
@@ -223,7 +222,6 @@ func (s *System) unifyTypesWithVisited(
 		return s.unifyTypeVariableWithVisited(t2, t1, source, visiting)
 	}
 
-	// Now apply substitutions for non-type-variable types
 	t1 = s.ApplySubstitutions(t1)
 	t2 = s.ApplySubstitutions(t2)
 	if types.Equal(t1, t2) {
@@ -295,7 +293,8 @@ func (s *System) openIntegerTarget(a, b types.Type) (types.Type, bool) {
 	return types.Type{}, false
 }
 
-// unifyTypeVariableWithVisited is the internal recursive function with cycle detection.
+// unifyTypeVariableWithVisited unifies tv with other. visiting holds the type variables
+// on the current path, which stops a cycle.
 func (s *System) unifyTypeVariableWithVisited(
 	tv, other types.Type,
 	source Constraint,
