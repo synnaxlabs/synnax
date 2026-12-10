@@ -87,7 +87,8 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 // a bare name reads, when only that channel holds the name (channel.ImportRename). It
 // returns the lists of a: the channels in folders that the texts still read and write
 // by a bare name (channelv1.Rewriter.Held). For each name that several channels hold
-// and that a text that analyzes reads or writes, it writes a warning status.
+// and that a text reads or writes, it writes a warning status. Of a text that does not
+// analyze, each bare name counts.
 func (s *Service) writePaths(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -111,12 +112,15 @@ func (s *Service) writePaths(
 		}
 		reads = append(reads, r...)
 		writes = append(writes, wr...)
-		allReads, allWrites, _, err := w.Channels(ctx, src)
+		allReads, allWrites, analyzed, err := w.Channels(ctx, src)
 		if err != nil {
 			return err
 		}
 		used.Add(allReads...)
 		used.Add(allWrites...)
+		if !analyzed {
+			used.Add(w.Named(src)...)
+		}
 		return nil
 	}
 	b := a.Base()
