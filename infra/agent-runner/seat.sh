@@ -31,6 +31,19 @@ action=$1
 seat=$2
 export AWS_REGION=${AWS_REGION:-us-east-1}
 
+# The account that holds the seats and the logins. A command in another account would
+# store a login or start a seat where no runner reads it.
+account=004704223095
+current=$(aws sts get-caller-identity --query Account --output text) || {
+    echo "Not signed in to AWS: run aws sso login with the profile of $account" >&2
+    exit 1
+}
+if [ "$current" != "$account" ]; then
+    echo "Signed in to account $current, but the runners use account $account." \
+        "Run aws sso login with the right profile, or set AWS_PROFILE." >&2
+    exit 1
+fi
+
 # Each Claude subscription is one login: a secret that holds its one-year token. The
 # fleet controller reads the tags of the secret, never its value.
 if [ "$action" = token ]; then
