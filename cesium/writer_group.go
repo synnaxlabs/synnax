@@ -136,6 +136,10 @@ func (w *idxWriter) write(
 		alignment              = idx.alignment
 		alignmentSet           = idx.written
 		incrementedSampleCount = idx.written
+		// position is the first position of each data series of the write in a group
+		// that does not write its index. The first data series moves sampleCount past
+		// it.
+		position = w.sampleCount
 	)
 	// Pass 2: every data channel is stamped with the index's alignment rather than its
 	// own position in its own domain. The alignment is resolved lazily so a frame that
@@ -171,6 +175,7 @@ func (w *idxWriter) write(
 				uWriter,
 				series,
 				alignment,
+				position,
 				idx.last,
 				skip,
 			)
@@ -214,10 +219,19 @@ func (w *idxWriter) writeAfterGap(
 	uWriter *unaryWriterState,
 	series telem.Series,
 	a telem.Alignment,
+	position int64,
 	last telem.TimeStamp,
 	skip func(ChannelKey) bool,
 ) (telem.Alignment, bool, error) {
-	written, skipped, err := w.restartAt(ctx, uWriter, series, a, last, skip)
+	written, skipped, err := w.restartAt(
+		ctx,
+		uWriter,
+		series,
+		a,
+		position,
+		last,
+		skip,
+	)
 	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
 		errors.Is(unstamped, domain.ErrRangeNotFound) {
 		written, skipped, err = uWriter.AppendAtUnless(series, a, last, skip)
@@ -247,13 +261,15 @@ func (w *idxWriter) writeAfterGap(
 // end through the committed index. It returns an error that wraps
 // index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no domain of a data
 // channel, when the index does not stamp the samples of the domain or the first stamp
-// of the new domain yet. It returns the alignment of the first sample written, and true
-// when skip holds a channel.
+// of the new domain yet. A group that does not write its index starts the new domain at
+// the stamp of position, the position of the first sample of series. It returns the
+// alignment of the first sample written, and true when skip holds a channel.
 func (w *idxWriter) restartAt(
 	ctx context.Context,
 	uWriter *unaryWriterState,
 	series telem.Series,
 	a telem.Alignment,
+	position int64,
 	last telem.TimeStamp,
 	skip func(ChannelKey) bool,
 ) (written telem.Alignment, skipped bool, err error) {
@@ -261,8 +277,8 @@ func (w *idxWriter) restartAt(
 	var start telem.TimeStamp
 	if !w.writingToIdx {
 		start = w.start
-		if w.sampleCount > 0 {
-			if start, err = w.stamp(ctx, w.sampleCount); err != nil {
+		if position > 0 {
+			if start, err = w.stamp(ctx, position); err != nil {
 				return 0, false, err
 			}
 		}
