@@ -14,7 +14,7 @@ import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/feature/device/Connect";
 import { useSearch } from "@/feature/device/search";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
 import { Rack } from "@/platform/rack";
@@ -35,10 +35,10 @@ const listTreeRoot = (client: Synnax): Tree.Source[] => [
 
 const Content = (): ReactElement => {
   const openConnect = useConnectModal();
-  const canCreate = Access.useCreateGranted(PlatformDevice.SCOPE_RESOURCE_ID);
+  const canCreate = Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
   const canCreateRack = Access.useCreateGranted(rack.TYPE_RESOURCE_ID);
   const openCreateRack = Rack.useCreateModal();
-  const search = useSearch(PlatformDevice.SCOPE_RESOURCE_ID);
+  const search = useSearch(Device.SCOPE_RESOURCE_ID);
   return (
     <Toolbar.Content>
       <Toolbar.Header>
@@ -72,7 +72,7 @@ const Content = (): ReactElement => {
       </Toolbar.Header>
       <Toolbar.Body>
         <Tree.Tree
-          root={PlatformDevice.SCOPE_RESOURCE_ID}
+          root={Device.SCOPE_RESOURCE_ID}
           listRoot={listTreeRoot}
           emptyContent={
             <Empty.Action
@@ -97,5 +97,5 @@ export const TOOLBAR: Nav.Toolbar = {
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 600 },
   keys: ["D"],
-  useVisible: () => Access.useRetrieveGranted(PlatformDevice.SCOPE_RESOURCE_ID),
+  useVisible: () => Access.useRetrieveGranted(Device.SCOPE_RESOURCE_ID),
 };

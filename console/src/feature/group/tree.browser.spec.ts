@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, device, group, rack, resource } from "@synnaxlabs/client";
+import { channel, DataType, group, rack, resource } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
@@ -16,10 +16,10 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device } from "@/platform/device";
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
+import { Device } from "@/platform/device";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 import {

@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, sift, type Synnax } from "@synnaxlabs/client";
+import { sift, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device } from "@/platform/device";
 import { Sift } from "@/feature/sift";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
+import { Device } from "@/platform/device";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
 import {

@@ -27,12 +27,12 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device as PlatformDevice } from "@/platform/device";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import { Rack } from "@/feature/rack";
 import { Arc } from "@/platform/arc";
+import { Device as PlatformDevice } from "@/platform/device";
 import { answerNextCommand } from "@/platform/task/testutil";
 import {
   createResource,

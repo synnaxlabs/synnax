@@ -7,16 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, group, rack as rackClient } from "@synnaxlabs/client";
+import { group, rack as rackClient } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device as PlatformDevice } from "@/platform/device";
 import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
+import { Device as PlatformDevice } from "@/platform/device";
 import {
   findTreeRow,
   itemName,

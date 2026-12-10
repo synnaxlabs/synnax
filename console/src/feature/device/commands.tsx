@@ -14,10 +14,10 @@ import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 import { useConnectModal } from "@/feature/device/Connect";
 import { FIND_HARDWARE } from "@/feature/device/integrations";
 import { Command } from "@/platform/command";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 
-const useVisible = () => Access.useCreateGranted(PlatformDevice.SCOPE_RESOURCE_ID);
+const useVisible = () => Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
 
 const ConnectCommand = Command.create({
   key: "device_connect",

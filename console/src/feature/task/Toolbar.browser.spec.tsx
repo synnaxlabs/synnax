@@ -11,7 +11,6 @@ import {
   access,
   arc,
   channel,
-  device,
   lineplot,
   NotFoundError,
   panel,
@@ -44,7 +43,6 @@ import {
   onTestFinished,
 } from "vitest";
 
-import { Device } from "@/platform/device";
 import { EtherCAT } from "@/feature/ethercat";
 import {
   createBusSlave,
@@ -56,6 +54,7 @@ import { createNIDevice } from "@/feature/ni/task/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import {

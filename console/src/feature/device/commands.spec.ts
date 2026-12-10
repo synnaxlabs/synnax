@@ -7,16 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack } from "@synnaxlabs/client";
+import { rack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Access } from "@synnaxlabs/pluto";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device as PlatformDevice } from "@/platform/device";
 import { Device } from "@/feature/device";
 import { findCommand } from "@/platform/command/testutil";
+import { Device as PlatformDevice } from "@/platform/device";
 import {
   createTestClientWithGrants,
   type Grants,
