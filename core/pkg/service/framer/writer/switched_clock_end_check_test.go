@@ -47,6 +47,7 @@ var _ = Describe(
 			w := MustSucceed(writers.Open(ctx, writer.Config{
 				ControlSubject:   testSubject,
 				Keys:             channel.Keys{data.Key()},
+				Clocks:           channel.Keys{idx.Key()},
 				Start:            10 * telem.SecondTS,
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
