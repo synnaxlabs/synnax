@@ -338,7 +338,7 @@ TEST(StatesTest, RouteKeepsTheChannelsThatTheSubjectMayWrite) {
     });
     ASSERT_TRUE(routed.checked);
     ASSERT_TRUE(routed.kept.has_value());
-    ASSERT_EQ(*routed.kept->channels, (std::vector<synnax::channel::Key>{1}));
+    ASSERT_EQ(*routed.kept.value().channels, (std::vector<synnax::channel::Key>{1}));
     ASSERT_EQ(published, (std::vector<synnax::channel::Key>{1}));
 }
 
@@ -353,8 +353,8 @@ TEST(StatesTest, RouteKeepsAnEmptyFrameWhenTheSubjectMayWriteNone) {
     });
     ASSERT_TRUE(routed.checked);
     ASSERT_TRUE(routed.kept.has_value());
-    ASSERT_TRUE(routed.kept->empty());
-    ASSERT_EQ(routed.kept->channels, nullptr);
+    ASSERT_TRUE(routed.kept.value().empty());
+    ASSERT_EQ(routed.kept.value().channels, nullptr);
     ASSERT_EQ(published, 0);
 }
 
