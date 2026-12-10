@@ -70,6 +70,7 @@ const std::vector<std::pair<x::errors::Error, Kind>> KINDS = {
     {LICENSE, Kind::REJECTED},
     {auth::ERR, Kind::REJECTED},
     {x::errors::VALIDATION, Kind::REJECTED},
+    {x::errors::DECODE, Kind::REJECTED},
     {x::errors::QUERY, Kind::REJECTED},
     {x::errors::CONTROL, Kind::REJECTED},
     {x::errors::NOT_SUPPORTED, Kind::REJECTED},

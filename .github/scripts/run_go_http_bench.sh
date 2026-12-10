@@ -12,10 +12,12 @@
 # Runs the base and head echo servers in alternating order for each round. A server
 # runs on cores 4 to 7 and the load generator on cores 2 and 3, so neither takes
 # cores from the other or from the runner agent on cores 0 and 1. Each run appends one
-# line to results.txt. The core variant serves TLS only, and the load generator acts as
-# a browser: it offers h2 and http/1.1, opens at most 6 connections, and runs again
-# with 50 ms added to each round trip.
-# Usage: run.sh <directory> <rounds> <calls>
+# line to results.txt. Each server prints the protocols it serves with -protocols, and
+# the run measures each of them. A freighter server that serves h2 also gets a TLS
+# address and a certificate file. The core server serves TLS only as alpn, and the load
+# generator acts as a browser: it offers h2 and http/1.1, opens at most 6 connections,
+# and runs again with 50 ms added to each round trip.
+# Usage: run_go_http_bench.sh <directory> <rounds> <calls>
 
 set -euo pipefail
 
@@ -30,15 +32,12 @@ for round in $(seq 1 "$rounds"); do
     for side in "${order[@]}"; do
         variant=$(cat "$dir/$side-variant")
         log="$dir/$side-server.log"
+        read -r -a protos <<< "$("$dir/$side-server" -protocols)"
         args=(-addr 127.0.0.1:9090)
-        protos=(h1)
-        if [ "$variant" = nethttp ]; then
-            args+=(-tls-addr 127.0.0.1:9443 -cert "$dir/cert.pem")
-            protos=(h1 h2c h2)
-        elif [ "$variant" = core ]; then
+        if [ "$variant" = core ]; then
             args=(-addr localhost:9443 -cert "$dir/cert.pem")
-            if [ -f "$dir/$side-grpc-first" ]; then args+=(-grpc-first); fi
-            protos=(alpn)
+        elif [[ " ${protos[*]} " == *" h2 "* ]]; then
+            args+=(-tls-addr 127.0.0.1:9443 -cert "$dir/cert.pem")
         fi
         GOMAXPROCS=4 taskset -c 4-7 "$dir/$side-server" "${args[@]}" > "$log" 2>&1 &
         pid=$!
