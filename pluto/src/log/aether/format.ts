@@ -9,7 +9,7 @@
 
 import { log } from "@synnaxlabs/client";
 import { DataType, notation, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export const formatZ = log.channelEntryZ
   .pick({ notation: true, precision: true, timestampConfig: true })
