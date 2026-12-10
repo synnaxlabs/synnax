@@ -464,7 +464,8 @@ const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number 
  * the clock of a series of y. Each y sample takes x's last value at or before its
  * stamp, for at most x's hold limit: 3 times the median of x's last 16 intervals, as
  * the calculation join holds an input. Those intervals count x's look-back, the samples
- * before its first. With no interval, or no steady rate, where fewer than 3 in 4 of the
+ * before its first, when x's first series with a sample is at full resolution, as the
+ * look-back is. With no interval, or no steady rate, where fewer than 3 in 4 of the
  * intervals lie within a factor of 2 of their median, x holds with no limit. A y sample
  * before x's first sample and before the look-back's end holds the look-back, at the
  * look-back's own limit. A y sample with no sample of x at or before it, or past the
@@ -488,8 +489,8 @@ export class Hold {
    * @param y - the y series of the line.
    * @param yTime - the time of each series of y, or undefined when unknown.
    * @param lookBack - x's samples before its first sample. A y sample before x's first
-   * sample and the look-back's end holds them, and their intervals count in x's hold
-   * limit.
+   * sample and the look-back's end holds them. Their intervals count in x's hold limit
+   * when x's first series with a sample is at full resolution.
    * @returns the x series that pair with the series of y by alignment: those of x on a
    * clock of y, and held series for each y series that no x series pairs with. It
    * returns x when every y series has a series of x to pair with, or a time is unknown.

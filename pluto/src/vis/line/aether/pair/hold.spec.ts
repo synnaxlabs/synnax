@@ -41,14 +41,14 @@ const values = (
     clock,
   });
 
-// A channel's series: the values of each series, and the stamp in seconds of each
-// value.
-type Channel = Array<[number[], number[]]>;
+// A channel's series: the values of each series, the stamp in seconds of each value,
+// and the alignment multiple of the series: more than 1 for a reduced read, and 1 when
+// left out.
+type Channel = Array<[number[], number[], bigint?]>;
 
-// alignmentMultiple is more than 1 for the series of a reduced read.
-const multi = (ch: Channel, clock: number, alignmentMultiple = 1n) => ({
-  series: new MultiSeries(ch.map(([v]) => values(v, clock, 0n, alignmentMultiple))),
-  time: new MultiSeries(ch.map(([, t]) => stamps(t, clock, alignmentMultiple))),
+const multi = (ch: Channel, clock: number) => ({
+  series: new MultiSeries(ch.map(([v, , m]) => values(v, clock, 0n, m))),
+  time: new MultiSeries(ch.map(([, t, m]) => stamps(t, clock, m))),
 });
 
 // Returns the values of the held series in out, in alignment order.
@@ -67,15 +67,14 @@ const held = (x: Channel, ySeconds: number[]): number[] => {
 };
 
 // Returns the held x value of each y stamp, from a new hold given x's look-back, which
-// ends at endSeconds. The series of x have xMultiple as their alignment multiple.
+// ends at endSeconds.
 const heldBack = (
   x: Channel,
   back: Channel,
   ySeconds: number[],
   endSeconds = x[0][1][0],
-  xMultiple = 1n,
 ): number[] => {
-  const xs = multi(x, X_CLOCK, xMultiple);
+  const xs = multi(x, X_CLOCK);
   const ys = multi([[ySeconds.map(() => 0), ySeconds]], Y_CLOCK);
   const lookBack = multi(back, X_CLOCK);
   const out = new pair.Hold().x(xs.series, xs.time, ys.series, ys.time, {
@@ -284,24 +283,56 @@ describe("Hold", () => {
       },
     );
 
-    // A look-back of 17 samples 1 ms apart, then x's samples 1.8 s apart.
-    it.each([
-      ["at full resolution from the look-back's intervals", 1n, NaN],
-      ["that is reduced from its own intervals", 1800n, 101],
-    ])("should take the limit of an x %s", (_, multiple, want) => {
+    // A look-back of 17 samples 1 ms apart, then x's samples 1.8 s apart. Only x's
+    // first series with a sample sets whether the look-back's intervals count.
+    it.each<[string, Channel, number]>([
+      [
+        "at full resolution from the look-back's intervals",
+        [
+          [
+            [100, 101, 102],
+            [20, 21.8, 23.6],
+          ],
+        ],
+        NaN,
+      ],
+      [
+        "that is reduced from its own intervals",
+        [[[100, 101, 102], [20, 21.8, 23.6], 1800n]],
+        101,
+      ],
+      [
+        "whose first series is reduced from its own intervals",
+        [
+          [[100, 101], [20, 21.8], 1800n],
+          [[102], [23.6]],
+        ],
+        101,
+      ],
+      [
+        "whose first series is at full resolution from the look-back's intervals",
+        [
+          [[100], [20]],
+          [[101, 102], [21.8, 23.6], 1800n],
+        ],
+        NaN,
+      ],
+      [
+        "whose first series with a sample is reduced from its own intervals",
+        [
+          [[], []],
+          [[100, 101, 102], [20, 21.8, 23.6], 1800n],
+        ],
+        101,
+      ],
+    ])("should take the limit of an x %s", (_, x, want) => {
       const back: Channel = [
         [
           Array.from({ length: 17 }, (_, i) => i),
           Array.from({ length: 17 }, (_, i) => 20 - 0.001 * (17 - i)),
         ],
       ];
-      const x: Channel = [
-        [
-          [100, 101, 102],
-          [20, 21.8, 23.6],
-        ],
-      ];
-      expect(heldBack(x, back, [22.8], 20, multiple)).toEqual([want]);
+      expect(heldBack(x, back, [22.8], 20)).toEqual([want]);
     });
 
     it("should hold a look-back of one sample with no limit", () => {
