@@ -39,6 +39,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import { WebSocketServer } from "ws";
@@ -612,6 +613,48 @@ describe("tlsProxy", () => {
     expect(
       () =>
         new Synnax({ host: "core.lan", port: 9090, insecure: true, tlsProxy: base }),
+    ).toThrow("tlsProxy requires TLS; leave insecure out or set it to false");
+  });
+
+  it("should not read the TLS variables with a proxy", async () => {
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", "/missing/ca.pem");
+    vi.stubEnv("SYNNAX_CLIENT_INSECURE", "true");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const client = new Synnax({
+      host: "core.lan",
+      port: 9090,
+      tlsProxy: base,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    await expect(client.connect()).rejects.toThrow("HTTP 500");
+    expect(requests).toContain("/secret/core.lan/9090/api/v1/auth/session/create");
+    await client.close();
+  });
+
+  it("should fail a check through a proxy with insecure true", async () => {
+    const status = await connection.check({
+      host: "core.lan",
+      port: 9090,
+      insecure: true,
+      tlsProxy: base,
+    });
+    expect(status.variant).toEqual("error");
+    expect(requests).toEqual([]);
+  });
+
+  it("should reject a tokenless client through a proxy with insecure true", () => {
+    expect(() =>
+      auth.createTokenlessClient({
+        host: "core.lan",
+        port: 9090,
+        insecure: true,
+        tlsProxy: base,
+      }),
     ).toThrow("tlsProxy requires TLS; leave insecure out or set it to false");
   });
 
