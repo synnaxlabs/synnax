@@ -4040,15 +4040,12 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
-						Expect(
-							w.Commit(ctx, nil),
-						).Error().
-							To(MatchError(index.ErrDiscontinuous))
-						Expect(
-							w.Commit(ctx, nil),
-						).Error().
-							To(MatchError(index.ErrDiscontinuous))
+						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 						Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
+						Expect(MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, disc1),
+						).Get(disc1).Series).To(BeEmpty())
 					})
 					Specify("Index not defined at all", func(ctx SpecContext) {
 						createWithIndex(ctx, db, disc2Index, disc2, telem.Int64T)
@@ -4066,17 +4063,15 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
-						Expect(
-							w.Commit(ctx, nil),
-						).Error().
-							To(MatchError(index.ErrDiscontinuous))
-						Expect(
-							w.Commit(ctx, nil),
-						).Error().
-							To(MatchError(index.ErrDiscontinuous))
-						Expect(
-							w.Close(),
-						).To(MatchError(ContainSubstring("does not exist in the index")))
+						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+						Expect(w.Close()).To(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("the index holds no stamps")),
+						))
+						Expect(MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, disc2),
+						).Get(disc2).Series).To(BeEmpty())
 					})
 				})
 				Context("Index Behind Written Data", func() {
