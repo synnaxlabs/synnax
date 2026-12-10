@@ -14,6 +14,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "httplib.h"
+
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/transport.h"
 #include "freighter/cpp/grpc/grpc.h"
@@ -150,4 +152,72 @@ void assert_frames_equal(
             )
         );
     }
+}
+
+std::pair<x::json::json, x::errors::Error>
+post_api(const std::string &path, const x::json::json &body) {
+    const auto cfg = test_client_config();
+    httplib::Client http(cfg.host, cfg.port);
+    const auto send = [&http](
+                          const std::string &route,
+                          const httplib::Headers &headers,
+                          const x::json::json &req
+                      ) -> std::pair<x::json::json, x::errors::Error> {
+        const auto
+            res = http.Post("/api/v1" + route, headers, req.dump(), "application/json");
+        if (!res)
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::UNEXPECTED,
+                    "POST " + route + " failed: " + httplib::to_string(res.error())
+                )
+            };
+        if (res->status != 200)
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::UNEXPECTED,
+                    "POST " + route + " answered " + std::to_string(res->status) +
+                        ": " + res->body
+                )
+            };
+        return {x::json::json::parse(res->body), x::errors::NIL};
+    };
+    httplib::Headers headers{{"Accept", "application/json"}};
+    const x::json::json proof{
+        {"method", "password"},
+        {"username", cfg.username},
+        {"password", cfg.password},
+    };
+    const auto [session, err] = send(
+        "/auth/session/create",
+        headers,
+        x::json::json{{"proof", proof}}
+    );
+    if (err) return {{}, err};
+    headers.emplace(
+        "Authorization",
+        "Bearer " + session.at("token").get<std::string>()
+    );
+    return send(path, headers, body);
+}
+
+std::pair<synnax::channel::Channel, x::errors::Error> create_calculated_channel(
+    const synnax::Synnax &client,
+    const std::string &name,
+    const std::string &expression
+) {
+    const x::json::json input{
+        {"name", name},
+        {"calculation", {{"expression", expression}}},
+    };
+    const auto [res, err] = post_api(
+        "/calculation/create",
+        x::json::json{{"calculations", x::json::json::array({input})}}
+    );
+    if (err) return {{}, err};
+    return client.channels.retrieve(
+        res.at("calculations").at(0).at("output").get<synnax::channel::Key>()
+    );
 }

@@ -663,11 +663,7 @@ describe("channel/tree", () => {
     });
 
     it("opens the calculation editor for a calculated channel", async () => {
-      const calc = await createChannel({
-        isIndex: false,
-        virtual: true,
-        expression: "return 1",
-      });
+      const calc = await createTestCalculatedChannel(client);
       const host = hostChannels(calc);
       await renderChannelTree(host);
       await openTreeRowContextMenu(calc.name);

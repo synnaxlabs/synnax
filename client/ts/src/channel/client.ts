@@ -49,8 +49,6 @@ import {
   type Key,
   keyZ,
   type Name,
-  type Operation,
-  operationZ,
   type Payload,
   payloadZ,
   resourceID,
@@ -81,10 +79,6 @@ import { util } from "@/util";
 export const SET_CHANNEL_NAME = "sy_channel_set";
 export const ACTION_CHANNEL_NAME = "sy_channel_action_set";
 export const DELETE_CHANNEL_NAME = "sy_channel_delete";
-
-// A compiled Zod schema generates code on its first parse, so the constructor shares
-// one schema instead of building one for each channel.
-const operationsZ = operationZ.array();
 
 interface CreateOptions {
   retrieveIfNameExists?: boolean;
@@ -131,12 +125,6 @@ export class Channel {
    */
   readonly virtual: boolean;
   /**
-   * Only used for calculated channels. Specifies the Arc expression used to evaluate
-   * the calculated value
-   */
-  readonly expression: string;
-  readonly operations: Operation[];
-  /**
    * Whether a calculation writes the channel, even one the caller cannot retrieve.
    */
   readonly calculated: boolean;
@@ -176,8 +164,6 @@ export class Channel {
     builtin = false,
     virtual = false,
     frameClient,
-    expression = "",
-    operations = [],
     calculated = false,
     calculation,
     concurrency = control.Concurrency.exclusive,
@@ -194,10 +180,6 @@ export class Channel {
     this.isIndex = isIndex;
     this.builtin = builtin;
     this.virtual = virtual;
-    this.expression = expression;
-    this.operations = zod.parse(operationsZ, operations, {
-      label: "channel operations",
-    });
     this.calculated = calculated;
     this.calculationKey = calculation;
     this.concurrency = concurrency;
@@ -231,8 +213,6 @@ export class Channel {
         isIndex: this.isIndex,
         builtin: this.builtin,
         virtual: this.virtual,
-        expression: this.expression,
-        operations: this.operations,
         calculated: this.calculated,
         calculation: this.calculationKey,
         concurrency: this.concurrency,
@@ -289,16 +269,8 @@ type OneParams = query.OneInput<typeof retrieveParamsZ>;
 const isOneParams = (params: object): params is RetrieveSingleParams | OneParams =>
   query.addressesOne(params);
 
-/**
- * Uses and paths are composed on read. A calculation's status belongs to the
- * calculation, so a channel never holds one.
- */
-const stripComposed = ({
-  status: _status,
-  uses: _uses,
-  path: _path,
-  ...rest
-}: Payload): Payload => rest;
+/** Uses and paths are composed on read. */
+const stripComposed = ({ uses: _uses, path: _path, ...rest }: Payload): Payload => rest;
 
 const singleParamsZ = z.union([
   z.strictObject({ key: z.uint32(), includePath: z.boolean().optional() }),

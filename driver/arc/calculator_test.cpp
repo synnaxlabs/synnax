@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -37,38 +36,26 @@ protected:
         ));
     }
 
-    /// @brief creates a calculated int64 channel that returns expression.
+    /// @brief creates a calculated channel that returns expression.
     [[nodiscard]] synnax::channel::Channel
     create_calculated(const std::string &name, const std::string &expression) const {
-        synnax::channel::Channel ch{
-            .name = make_unique_channel_name(name),
-            .data_type = x::telem::INT64_T,
-            .is_virtual = true,
-            .expression = "return " + expression,
-        };
-        EXPECT_NIL(this->client->channels.create(ch));
-        return ch;
+        return ASSERT_NIL_P(create_calculated_channel(
+            *this->client,
+            make_unique_channel_name(name),
+            "return " + expression
+        ));
     }
 
-    /// @brief loads a calculator for an automation that reads ch.
+    /// @brief loads a calculator for a program that reads ch.
     [[nodiscard]] Calculator load(
         const synnax::channel::Channel &ch,
         const std::int64_t loop_budget = ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
         ::arc::runtime::scheduler::ErrorHandler on_error =
             ::arc::runtime::scheduler::noop_handler
     ) const {
-        const auto out = this->create_base("calc_out");
-        synnax::arc::Arc arc = synnax::arc::AutomationArc{{
-            .name = make_unique_channel_name("calculator"),
-            .source = synnax::arc::TextSource{
-                .text = {.raw = ch.name + " -> " + out.name}
-            },
-        }};
-        EXPECT_NIL(this->client->arcs.create(arc));
-        const auto retrieved = ASSERT_NIL_P(this->client->arcs.retrieve(
-            synnax::arc::base(arc).key,
-            synnax::arc::RetrieveOptions{.include_program = true}
-        ));
+        const auto calculations = ASSERT_NIL_P(
+            this->client->arcs.calculations({ch.key})
+        );
         const ::arc::runtime::Config cfg{
             .retrieve_channels = [client = this->client](
                                      const std::vector<::arc::types::ChannelKey> &keys
@@ -87,11 +74,7 @@ protected:
             .loop_budget = loop_budget,
         };
         return ASSERT_NIL_P(
-            Calculator::load(
-                std::get<synnax::arc::AutomationArc>(retrieved).calculations,
-                cfg,
-                std::move(on_error)
-            )
+            Calculator::load(calculations.calculations, cfg, std::move(on_error))
         );
     }
 };

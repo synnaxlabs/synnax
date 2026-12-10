@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <thread>
@@ -112,7 +113,8 @@ struct Compiled {
     std::vector<synnax::arc::Calculation> calculations;
 };
 
-/// @brief retrieves and compiles the automation with the given key.
+/// @brief retrieves and compiles the automation with the given key, and the calculated
+/// channels that its program reads.
 inline std::pair<Compiled, x::errors::Error>
 retrieve_automation(const synnax::Synnax &client, const x::uuid::UUID &key) {
     auto [arc_data, err] = client.arcs.retrieve(
@@ -135,10 +137,17 @@ retrieve_automation(const synnax::Synnax &client, const x::uuid::UUID &key) {
             {},
             x::errors::Error(x::errors::INTERNAL, "The Arc program is not compiled.")
         };
+    std::set<synnax::channel::Key> reads;
+    for (const auto &n: automation->program->nodes) {
+        const auto keys = std::views::keys(n.channels.read);
+        reads.insert(keys.begin(), keys.end());
+    }
+    auto [calcs, calcs_err] = client.arcs.calculations({reads.begin(), reads.end()});
+    if (calcs_err) return {{}, calcs_err};
     return {
         Compiled{
             .program = std::move(*automation->program),
-            .calculations = std::move(automation->calculations),
+            .calculations = std::move(calcs.calculations),
         },
         x::errors::NIL,
     };

@@ -37,8 +37,6 @@ const RENAMED: channel.Payload = {
   index: 0,
   virtual: true,
   builtin: false,
-  expression: "",
-  operations: [],
   calculated: false,
   concurrency: control.Concurrency.exclusive,
   description: "",
@@ -58,8 +56,6 @@ const CREATED: channel.Stored = {
   localIndex: 5,
   virtual: false,
   concurrency: control.Concurrency.exclusive,
-  operations: undefined,
-  expression: "",
   group: undefined,
   description: "",
 };
@@ -305,15 +301,11 @@ describe("channel.Client", () => {
     const setOf = (path: string, value: unknown): channel.Action =>
       channel.set({ path: [path], value });
 
-    it("should not mark a channel calculated by its expression", async () => {
+    it("should not mark a virtual channel calculated by its create", async () => {
       const client = await createStreamedClient();
-      await pushActions(client, RENAMED.key, setOf("expression", "return 1"));
-      const edited = client.channels.store.get(RENAMED.key);
-      expect(edited?.expression).toEqual("return 1");
-      expect(edited?.calculated).toBe(false);
       await pushActions(client, CREATED_KEY, {
         type: "create",
-        create: { channel: { ...CREATED, virtual: true, expression: "return 1" } },
+        create: { channel: { ...CREATED, virtual: true } },
       });
       const created = client.channels.store.get(CREATED_KEY);
       expect(created?.calculated).toBe(false);
@@ -322,14 +314,9 @@ describe("channel.Client", () => {
     it("should mark and unmark a channel only when the Core sets calculated", async () => {
       const client = await createStreamedClient();
       const calculated = () => client.channels.store.get(RENAMED.key)?.calculated;
-      await pushActions(
-        client,
-        RENAMED.key,
-        setOf("calculated", true),
-        setOf("expression", "return 1"),
-      );
+      await pushActions(client, RENAMED.key, setOf("calculated", true));
       expect(calculated()).toBe(true);
-      await pushActions(client, RENAMED.key, setOf("expression", ""));
+      await pushActions(client, RENAMED.key, setOf("data_type", "float64"));
       expect(calculated()).toBe(true);
       await pushActions(client, RENAMED.key, setOf("calculated", false));
       expect(calculated()).toBe(false);
@@ -342,7 +329,6 @@ describe("channel.Client", () => {
         client,
         RENAMED.key,
         setOf("calculated", true),
-        setOf("expression", "return 1"),
         setOf("calculation", calculation),
       );
       await pushActions(
@@ -350,13 +336,9 @@ describe("channel.Client", () => {
         RENAMED.key,
         setOf("group", G1),
         setOf("data_type", "float64"),
-        setOf("operations", [
-          { type: "max", reset_channel: 0, duration: "1000000000" },
-        ]),
         { type: "create", create: { channel: RENAMED_STORED } },
       );
       const next = client.channels.store.get(RENAMED.key);
-      expect(next?.expression).toEqual("return 1");
       expect(next?.payload.calculation).toEqual(calculation);
       expect(next?.calculated).toBe(true);
     });

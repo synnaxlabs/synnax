@@ -65,7 +65,6 @@ export interface UploadModalParams {
 const CHANNEL_QUERY: Channel.ListQuery = {
   where: {
     virtual: false,
-    calculated: false,
     isIndex: { eq: false },
     builtin: { eq: false },
   },

@@ -23,7 +23,7 @@ describe("resolveKindName", () => {
   });
 
   it("should name a calculated channel", () => {
-    const ch = parse({ calculated: true, expression: "return x + 1", virtual: true });
+    const ch = parse({ calculated: true, virtual: true });
     expect(Channel.resolveKindName(ch)).toBe("Calculated");
   });
 

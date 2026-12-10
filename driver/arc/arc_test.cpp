@@ -25,8 +25,8 @@
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "httplib.h"
 
+#include "client/cpp/arc/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/testutil/testutil.h"
@@ -225,6 +225,73 @@ TEST(TaskConfigParsing, Module) {
     };
     auto parser = x::json::Parser(cfg);
     ASSERT_OCCURRED_AS_P(arc::TaskConfig::parse(client, parser), x::errors::VALIDATION);
+}
+
+/// @brief it should load the calculated channels that the program reads through the
+/// calculations route, nested ones included, with dependencies first.
+TEST(TaskConfigParsing, NestedCalculations) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto base_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("config_base"),
+        x::telem::FLOAT32_T
+    ));
+    const auto inner = ASSERT_NIL_P(create_calculated_channel(
+        *client,
+        make_unique_channel_name("config_inner"),
+        "return " + base_ch.name + " * 2"
+    ));
+    const auto outer = ASSERT_NIL_P(create_calculated_channel(
+        *client,
+        make_unique_channel_name("config_outer"),
+        "return " + inner.name + " + 1"
+    ));
+    const auto out = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("config_out"),
+        x::telem::FLOAT32_T
+    ));
+    synnax::arc::Arc automation = synnax::arc::AutomationArc{{
+        .name = make_unique_channel_name("config_calculations"),
+        .source = synnax::arc::TextSource{
+            .text = {.raw = outer.name + " -> " + out.name}
+        },
+    }};
+    ASSERT_NIL(client->arcs.create(automation));
+    nlohmann::json cfg{{"arc_key", synnax::arc::base(automation).key.to_string()}};
+    auto parser = x::json::Parser(cfg);
+    const auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    ASSERT_EQ(task_cfg.calculations.size(), 2);
+    ASSERT_EQ(task_cfg.calculations[0].channel, inner.key);
+    ASSERT_EQ(task_cfg.calculations[1].channel, outer.key);
+}
+
+/// @brief it should fail the config with the error of the calculations route.
+TEST(TaskConfigParsing, CalculationsRouteError) {
+    synnax::arc::AutomationArc automation{{.name = "calculations_route"}};
+    automation.program = ::arc::program::Program{};
+    const auto res = ASSERT_NIL_P(
+        synnax::arc::RetrieveResponse{.arcs = {automation}}.to_proto()
+    );
+    const auto calculations = std::make_shared<freighter::testutil::UnaryClient<
+        ::grpc::arc::CalculationsRequest,
+        ::grpc::arc::CalculationsResponse>>(
+        ::grpc::arc::CalculationsResponse{},
+        freighter::UNREACHABLE
+    );
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    client->arcs = synnax::arc::Client(
+        std::make_shared<freighter::testutil::UnaryClient<
+            ::grpc::arc::RetrieveRequest,
+            ::api::arc::pb::RetrieveResponse>>(res, x::errors::NIL),
+        nullptr,
+        calculations
+    );
+    nlohmann::json cfg{{"arc_key", automation.key.to_string()}};
+    auto parser = x::json::Parser(cfg);
+    ASSERT_OCCURRED_AS_P(
+        arc::TaskConfig::parse(client, parser),
+        freighter::UNREACHABLE
+    );
+    ASSERT_EQ(calculations->sent().size(), 1);
 }
 
 TEST(ArcTests, testCalcDoubling) {
@@ -5273,17 +5340,14 @@ protected:
         );
     }
 
-    /// @brief creates a calculated float32 channel that returns expression.
+    /// @brief creates a calculated channel that returns expression.
     [[nodiscard]] synnax::channel::Channel
     create_calculated(const std::string &name, const std::string &expression) const {
-        synnax::channel::Channel ch{
-            .name = make_unique_channel_name(name),
-            .data_type = x::telem::FLOAT32_T,
-            .is_virtual = true,
-            .expression = "return " + expression,
-        };
-        EXPECT_NIL(this->client->channels.create(ch));
-        return ch;
+        return ASSERT_NIL_P(create_calculated_channel(
+            *this->client,
+            make_unique_channel_name(name),
+            "return " + expression
+        ));
     }
 
     /// @brief creates a task that runs source and reads inputs from the bus.
@@ -5352,60 +5416,21 @@ protected:
         );
     }
 
-    /// @brief sends body to the Core's HTTP API at path, as the test user, and stores
-    /// the response body in out when out is set. The C++ client cannot edit or delete a
-    /// channel or a calculation.
-    static void post(
-        const std::string &path,
-        const nlohmann::json &body,
-        nlohmann::json *out = nullptr
-    ) {
-        const auto cfg = test_client_config();
-        httplib::Client http(cfg.host, cfg.port);
-        const httplib::Headers accept{{"Accept", "application/json"}};
-        const auto login = http.Post(
-            "/api/v1/auth/session/create",
-            accept,
-            nlohmann::json{
-                {"proof",
-                 {{"method", "password"},
-                  {"username", cfg.username},
-                  {"password", cfg.password}}}
-            }.dump(),
-            "application/json"
-        );
-        ASSERT_TRUE(login);
-        ASSERT_EQ(login->status, 200) << login->body;
-        auto headers = accept;
-        headers.emplace(
-            "Authorization",
-            "Bearer " +
-                nlohmann::json::parse(login->body).at("token").get<std::string>()
-        );
-        const auto
-            res = http.Post("/api/v1" + path, headers, body.dump(), "application/json");
-        ASSERT_TRUE(res);
-        ASSERT_EQ(res->status, 200) << res->body;
-        if (out != nullptr) *out = nlohmann::json::parse(res->body);
-    }
-
     /// @brief applies action to the channel ch.
     static void dispatch(const synnax::channel::Channel &ch, nlohmann::json action) {
-        post(
+        ASSERT_NIL_P(post_api(
             "/channel/dispatch",
             {{"key", ch.key}, {"actions", nlohmann::json::array({std::move(action)})}}
-        );
+        ));
     }
 
     /// @brief sets the expression of the calculation whose output is the calculated
     /// channel ch.
     static void
     set_expression(const synnax::channel::Channel &ch, const std::string &expression) {
-        nlohmann::json found;
-        ASSERT_NO_FATAL_FAILURE(post(
+        const auto found = ASSERT_NIL_P(post_api(
             "/calculation/retrieve",
-            {{"where", {{"output", {{"eq", ch.key}}}}}},
-            &found
+            {{"where", {{"output", {{"eq", ch.key}}}}}}
         ));
         const auto &calculations = found.at("calculations");
         ASSERT_EQ(calculations.size(), 1) << found;
@@ -5413,11 +5438,11 @@ protected:
             {"type", "set_expression"},
             {"set_expression", {{"expression", "return " + expression}}},
         };
-        post(
+        ASSERT_NIL_P(post_api(
             "/calculation/dispatch",
             {{"key", calculations.at(0).at("key")},
              {"actions", nlohmann::json::array({std::move(action)})}}
-        );
+        ));
     }
 
     /// @brief waits out the reload that the watch of a task asks for when it opens, so
@@ -5633,7 +5658,9 @@ TEST_F(OutageTest, StreamsCalculationOfDeletedChannel) {
     this->start(*task);
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
-    this->post("/channel/delete", {{"keys", nlohmann::json::array({inner.key})}});
+    ASSERT_NIL_P(
+        post_api("/channel/delete", {{"keys", nlohmann::json::array({inner.key})}})
+    );
     ASSERT_EVENTUALLY_TRUE([&] {
         x::telem::Frame frame(2);
         frame.emplace(outer.index, x::telem::Series(x::telem::Timestamp::now()));

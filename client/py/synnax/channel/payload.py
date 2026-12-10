@@ -15,7 +15,6 @@ from typing import TypeAlias
 from synnax import resource
 from synnax.channel.types_gen import (
     Key as Key,
-    Operation as Operation,
     Payload as Payload,
 )
 

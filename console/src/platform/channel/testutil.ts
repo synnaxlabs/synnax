@@ -43,10 +43,10 @@ export const createTestIndexedPair = async (
 /** Creates a calculated channel that holds a constant. */
 export const createTestCalculatedChannel = async (
   client: Synnax,
-): Promise<channel.Channel> =>
-  await client.channels.create({
+): Promise<channel.Channel> => {
+  const { output } = await client.calculations.create({
     name: uniqueName("calc"),
-    dataType: DataType.FLOAT32,
-    virtual: true,
     expression: "return 1",
   });
+  return await client.channels.retrieve(output);
+};
