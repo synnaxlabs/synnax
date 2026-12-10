@@ -15,7 +15,8 @@ request.
 Under ALLGREEN, an entry whose merge group failed stays in the queue as UNMERGEABLE
 until it reaches the front, and the groups behind it build on its changes. The script
 looks at the UNMERGEABLE entry with the lowest position. An entry behind it can fail
-only because of it, so the script never looks further. It removes the entry when:
+only because of it, so the script never looks further. It leaves a stacked pull request,
+one whose base is not main, to its stack. It removes the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
 - the Review gate or the CodeQL gate of its merge group failed, or
@@ -51,7 +52,7 @@ QUERY = """query($owner: String!, $name: String!) {
         nodes {
           position
           state
-          pullRequest { id number mergeable }
+          pullRequest { id number mergeable baseRefName }
           headCommit {
             oid
             status { context(name: "Review gate") { state } }
@@ -110,6 +111,10 @@ def choose(
     for entry in sorted(entries, key=lambda e: e["position"]):
         if entry["state"] != "UNMERGEABLE":
             continue
+        # GitHub removes a stacked pull request only with the stack, and the API
+        # cannot remove it alone.
+        if entry["pullRequest"]["baseRefName"] != "main":
+            return None
         commit = entry["headCommit"]
         if entry["pullRequest"]["mergeable"] == "CONFLICTING" or commit is None:
             return entry, None

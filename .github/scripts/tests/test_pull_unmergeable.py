@@ -26,7 +26,9 @@ OLD = "2026-12-07T06:30:00Z"
 RECENT = "2026-12-07T06:55:00Z"
 
 
-def entry(position: int, state: str, *, mergeable: str = "MERGEABLE") -> dict[str, Any]:
+def entry(
+    position: int, state: str, *, mergeable: str = "MERGEABLE", base: str = "main"
+) -> dict[str, Any]:
     return {
         "position": position,
         "state": state,
@@ -34,6 +36,7 @@ def entry(position: int, state: str, *, mergeable: str = "MERGEABLE") -> dict[st
             "id": f"PR_{position}",
             "number": 10000 + position,
             "mergeable": mergeable,
+            "baseRefName": base,
         },
         "headCommit": {"oid": f"sha{position}"},
     }
@@ -85,6 +88,11 @@ class TestChoose:
     def test_should_pick_an_entry_with_no_merge_group(self) -> None:
         orphan = {**entry(1, "UNMERGEABLE"), "headCommit": None}
         assert choose([orphan], lambda _: None, NOW) == (orphan, None)
+
+    def test_should_leave_a_stacked_entry_and_the_entries_behind_it(self) -> None:
+        child = {**entry(2, "UNMERGEABLE", base="parent"), "headCommit": None}
+        entries = [entry(1, "MERGEABLE"), child, entry(3, "UNMERGEABLE")]
+        assert choose(entries, lambda _: run(), NOW) is None
 
     def test_should_pick_the_lowest_position_first(self) -> None:
         first, second = entry(3, "UNMERGEABLE"), entry(5, "UNMERGEABLE")
