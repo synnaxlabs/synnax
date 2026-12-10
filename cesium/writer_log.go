@@ -409,8 +409,8 @@ func (w *logWriter) write(
 		return fr, false, err
 	}
 	if taking {
-		if refused, err := w.takeClock(ctx, first, skip); err != nil || refused {
-			return fr, refused, err
+		if err = w.takeClock(ctx, first); err != nil {
+			return fr, false, err
 		}
 	}
 	if refused, err := w.stretch(ctx, n, first, skip); err != nil || refused {
@@ -450,23 +450,20 @@ func (w *logWriter) write(
 }
 
 // takeClock makes w, a writer of data against the stored stamps of its clock, a writer
-// of its clock from first, the first stamp of the current write. It first commits the
-// samples written before with skip, and returns true when skip refuses that commit. It
-// then claims the clock as an open at first does, and returns the error of that open.
-// The pin of the clock stays until a sync makes the commits before first durable, and
-// that sync waits for their stamps. With no such commit pending, the pin goes at once.
-func (w *logWriter) takeClock(
-	ctx context.Context,
-	first telem.TimeStamp,
-	skip func(ChannelKey) bool,
-) (bool, error) {
-	if _, refused, err := w.commit(ctx, skip); err != nil || refused {
-		return refused, err
+// of its clock from first, the first stamp of the current write. The take ends the
+// writes of w against the stored stamps, so it first commits the samples of each
+// channel that w wrote, with no skip, and returns the error of that commit. It then
+// claims the clock as an open at first does, and returns the error of that open. The
+// pin of the clock stays until a sync makes the commits before first durable, and that
+// sync waits for their stamps. With no such commit pending, the pin goes at once.
+func (w *logWriter) takeClock(ctx context.Context, first telem.TimeStamp) error {
+	if _, _, err := w.commit(ctx, nil); err != nil {
+		return err
 	}
 	lk := w.clockKey
 	if !w.unstored {
 		if err := w.st.TakeClock(ctx, first, uint8(lk.code)); err != nil {
-			return false, err
+			return err
 		}
 	}
 	w.keys = slices.Insert(w.keys, 0, lk)
@@ -474,16 +471,16 @@ func (w *logWriter) takeClock(
 	w.against = len(w.logged)
 	w.stamps, w.clockKey = nil, nil
 	if w.unstored {
-		return false, nil
+		return nil
 	}
 	if err := w.takeOverKey(lk, first); err != nil {
-		return false, err
+		return err
 	}
 	if w.against == 0 {
-		return false, w.st.Unpin()
+		return w.st.Unpin()
 	}
 	w.pinned = true
-	return false, nil
+	return nil
 }
 
 // advance makes last, the last of the n stamps of clock from first, the last stamp of
