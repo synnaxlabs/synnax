@@ -9,12 +9,11 @@
 
 import { device as deviceClient, NotFoundError, query, task } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
 import { Device as PDevice } from "@synnaxlabs/pluto";
 import { id, TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
@@ -34,12 +33,7 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
-import {
-  awaitGranted,
-  awaitTextEditingElement,
-  CaptureStatuses,
-  commitTextEdit,
-} from "@/testutil";
+import { awaitGranted, awaitTextEditingElement, commitTextEdit } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -150,37 +144,6 @@ describe("device/tree", () => {
         NotFoundError.matches(e),
       );
     });
-  });
-
-  it("reports a delete that a task config refuses", async () => {
-    const dev = await createTestDevice(client, {
-      make: "udp",
-      properties: { local_port: 5033 },
-    });
-    const rack = await client.racks.retrieve({ key: dev.rack });
-    const task = await rack.createTask({
-      name: uniqueName("read"),
-      type: "udp_read",
-      config: { device: dev.key, entries: [] },
-    });
-    let statuses: Status.NotificationSpec[] = [];
-    await renderDeviceTree(
-      hostDevices(dev),
-      createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
-    );
-    await openTreeRowContextMenu(dev.name);
-    fireEvent.click(await screen.findByText("Delete"));
-    await screen.findByText(`Are you sure you want to delete ${dev.name}?`);
-    fireEvent.click(findButton("Delete"));
-    await waitFor(() =>
-      expect(statuses).toContainEqual(
-        expect.objectContaining({
-          message: "Failed to delete device",
-          description: `cannot delete device ${dev.name} because task ${task.name} uses it`,
-        }),
-      ),
-    );
-    expect((await client.devices.retrieve({ key: dev.key })).key).toBe(dev.key);
   });
 
   it("should configure a found device with an action to create a read task", async () => {

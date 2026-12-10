@@ -17,11 +17,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Writer is used to create, update, and delete devices within Synnax. The writer
@@ -33,40 +31,6 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, Device]
 	dispatcher actions.Dispatcher[Key, Action]
-	properties map[string]func(msgpack.EncodedJSON) error
-}
-
-// CheckProperties returns a check of the properties of a device that decodes them into
-// P, validates the result, and then runs each of checks on it.
-func CheckProperties[P interface{ Validate() error }](
-	checks ...func(P) error,
-) func(msgpack.EncodedJSON) error {
-	return func(props msgpack.EncodedJSON) error {
-		var p P
-		if err := props.Unmarshal(&p); err != nil {
-			return errors.Wrap(validate.ErrValidation, err.Error())
-		}
-		if err := p.Validate(); err != nil {
-			return err
-		}
-		for _, check := range checks {
-			if err := check(p); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-}
-
-// validate checks d and the properties of d against the check of its make.
-func (w Writer) validate(d Device) error {
-	if err := d.Validate(); err != nil {
-		return err
-	}
-	if check, ok := w.properties[d.Make]; ok {
-		return validate.PathedError(check(d.Properties), "properties")
-	}
-	return nil
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -126,7 +90,7 @@ func (w Writer) writeStatus(ctx context.Context, d *Device) error {
 // Create returns an error wrapping validate.ErrValidation when the device or its
 // properties fail to validate, or when a device with the key exists.
 func (w Writer) Create(ctx context.Context, device *Device) error {
-	if err := w.validate(*device); err != nil {
+	if err := device.Validate(); err != nil {
 		return err
 	}
 	providedStatus := device.Status
@@ -215,7 +179,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err != nil {
 		return err
 	}
-	if err = w.validate(next); err != nil {
+	if err = next.Validate(); err != nil {
 		return err
 	}
 	if err = w.checkGroup(ctx, next.Group, next); err != nil {
