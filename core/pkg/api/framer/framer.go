@@ -484,18 +484,20 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
-// unopenedIndexes returns the index of each stored data channel in channels that
-// channels does not hold, once each.
+// unopenedIndexes returns each index that a writer of channels that auto indexes
+// stamps and that channels does not hold, once each.
 func unopenedIndexes(channels []channel.Channel) channel.Keys {
-	keys := channel.KeysFromChannels(channels)
-	var indexes channel.Keys
-	for _, ch := range channels {
-		index := ch.Index()
-		if ch.IsIndex || ch.Virtual || index == 0 || keys.Contains(index) ||
-			indexes.Contains(index) {
-			continue
+	var (
+		keys    = channel.KeysFromChannels(channels)
+		stored  = channel.ToStorage(channels)
+		stamped = channel.StampedIndexes(stored)
+		indexes channel.Keys
+	)
+	for _, ch := range stored {
+		index, ok := stamped[ch.Key]
+		if k := channel.Key(index); ok && !keys.Contains(k) && !indexes.Contains(k) {
+			indexes = append(indexes, k)
 		}
-		indexes = append(indexes, index)
 	}
 	return indexes
 }
