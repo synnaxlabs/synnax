@@ -64,7 +64,7 @@ int32_t synnax_writer_open(
         if (channels != nullptr) wc.channels.assign(channels, channels + channel_count);
         if (authorities != nullptr && authority_count > 0)
             wc.authorities.assign(authorities, authorities + authority_count);
-        wc.start = x::telem::TimeStamp(start);
+        wc.start = x::telem::Timestamp(start);
         wc.subject = x::control::Subject{
             .key = x::uuid::create().to_string(),
             .name = str_or(subject_name, ""),

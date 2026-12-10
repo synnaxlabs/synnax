@@ -244,7 +244,7 @@ class JSONEncoder {
         /// @brief now writes the time that NOW writes.
         x::json::Encoder now;
         /// @brief sample is scratch space for the time that NOW writes.
-        x::telem::Series sample = x::telem::Series(x::telem::TimeStamp(0));
+        x::telem::Series sample = x::telem::Series(x::telem::Timestamp(0));
 
         /// @brief returns the default of f, or no default when f has none. A field with
         /// words sends the first word whose entry has the default's value. A default
