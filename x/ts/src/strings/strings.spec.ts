@@ -286,6 +286,15 @@ describe("formatFloat", () => {
     },
   );
 
+  it.each([
+    [Infinity, "Infinity"],
+    [-Infinity, "-Infinity"],
+    [1e39, "Infinity"],
+    [-1e39, "-Infinity"],
+  ])("should format the float32 overflow %s as %s", (value, expected) => {
+    expect(strings.formatFloat(value, 32)).toEqual(expected);
+  });
+
   it("should keep the sign of a value that rounds to float32 zero", () => {
     expect(strings.formatFloat(-1e-50, 32)).toEqual("-0");
   });
