@@ -110,7 +110,7 @@ export class Damage<C extends LayoutContext, L extends BoxedLayout | null> {
     elements: readonly KeyedElement<C, L>[],
     ctx: C,
     damage: readonly box.Box[],
-    renderCtx: Pick<Context, Canvas2DVariant>,
+    renderCtx: Pick<Context, Canvas2DVariant | "stats">,
   ): unknown[] {
     this.takeAll();
     const drawn: Entry[] = [];

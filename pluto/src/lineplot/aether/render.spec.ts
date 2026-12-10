@@ -39,6 +39,17 @@ const SEGMENT_BYTES = 112;
 const SAMPLE = TimeSpan.milliseconds(1);
 // The frames a live sample has to land in, one stream yield before each.
 const LIVE_FRAMES = 20;
+// The tick labels of both axes, over a static day and over a live 10 minute window.
+const STATIC_LABELS = 14;
+const LIVE_LABELS = 18;
+
+// passes returns the pass records of a plot frame that draws the axes and the lines,
+// where the axes draw the given number of labels.
+const passes = (labels: number) => ({
+  axes: { renders: 1, cpu: expect.any(Number), text: labels },
+  lines: { renders: 1, cpu: expect.any(Number), text: 0 },
+  breaks: { renders: 1, cpu: expect.any(Number), text: 0 },
+});
 
 const mount = async (lines: number, live = false) => {
   const now = live ? START.add(TimeSpan.hours(1)) : DAY.end;
@@ -124,6 +135,8 @@ describe("line plot render counts", () => {
         deleted: 0,
       });
       expect(countDraws(m.calls)).toBe(DRAWS * lines);
+      // The axes draw the same labels at any line count.
+      expect(requests[KEY].passes).toEqual(passes(STATIC_LABELS));
     },
   );
 
@@ -147,6 +160,7 @@ describe("line plot render counts", () => {
         created: 0,
         deleted: 0,
       });
+      expect(requests[KEY].passes).toEqual(passes(LIVE_LABELS));
     },
   );
 
@@ -202,5 +216,6 @@ describe("line plot render counts", () => {
     expect(countDraws(m.calls)).toBe(0);
     expect(m.recorder.lower2d.calls).toHaveLength(0);
     expect(m.recorder.upper2d.calls.length).toBeGreaterThan(0);
+    expect(Object.keys(requests[KEY].passes)).toEqual(["breaks", "tooltips"]);
   });
 });

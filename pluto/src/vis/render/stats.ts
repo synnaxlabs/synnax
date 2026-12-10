@@ -18,6 +18,16 @@ const FRAMES = 600;
 
 const REASON_BITS: Record<RenderReason, number> = { layout: 1, data: 2, tool: 4 };
 
+export const passStatsZ = z.object({
+  /** The number of times the pass drew. */
+  renders: z.number(),
+  /** The CPU time of the pass, in milliseconds. */
+  cpu: z.number(),
+  /** The number of 2D text draws. */
+  text: z.number(),
+});
+export type PassStats = z.infer<typeof passStatsZ>;
+
 export const requestStatsZ = z.object({
   /** The number of times the request drew. */
   renders: z.number(),
@@ -37,6 +47,8 @@ export const requestStatsZ = z.object({
   deleted: z.number(),
   /** The number of 2D text draws. */
   text: z.number(),
+  /** The totals of each pass that the request drew, by pass key. */
+  passes: z.record(z.string(), passStatsZ),
 });
 export type RequestStats = z.infer<typeof requestStatsZ>;
 
@@ -50,6 +62,14 @@ const createRequestStats = (): RequestStats => ({
   created: 0,
   deleted: 0,
   text: 0,
+  passes: {},
+});
+
+const copyRequestStats = (s: RequestStats): RequestStats => ({
+  ...s,
+  passes: Object.fromEntries(
+    Object.entries(s.passes).map(([key, p]) => [key, { ...p }]),
+  ),
 });
 
 export const frameStatsZ = z.object({
@@ -109,6 +129,14 @@ export class Stats {
   private readonly requests = new Map<string, RequestStats>();
   private outside = createRequestStats();
   private current = this.outside;
+  private pass: PassStats | null = null;
+  private passStart = 0;
+  private readonly now: () => number;
+
+  /** @param now - The clock that times each pass, in milliseconds. */
+  constructor(now: () => number = () => performance.now()) {
+    this.now = now;
+  }
 
   /** While false, stats count nothing. */
   get enabled(): boolean {
@@ -161,6 +189,29 @@ export class Stats {
   }
 
   /**
+   * Sends the text draws made from now until {@link endPass} to the pass of key, in the
+   * current request, and starts its clock.
+   */
+  beginPass(key: string): void {
+    if (!this._enabled) return;
+    let s = this.current.passes[key];
+    if (s == null) {
+      s = { renders: 0, cpu: 0, text: 0 };
+      this.current.passes[key] = s;
+    }
+    s.renders++;
+    this.pass = s;
+    this.passStart = this.now();
+  }
+
+  /** Ends the pass that {@link beginPass} started. */
+  endPass(): void {
+    if (this.pass == null) return;
+    this.pass.cpu += this.now() - this.passStart;
+    this.pass = null;
+  }
+
+  /**
    * Ends the frame that {@link beginFrame} started, which drew the given number of
    * requests and left the deferred number for a later frame.
    */
@@ -204,7 +255,9 @@ export class Stats {
 
   /** Counts a 2D text draw. */
   addText(): void {
-    if (this._enabled) this.current.text++;
+    if (!this._enabled) return;
+    this.current.text++;
+    if (this.pass != null) this.pass.text++;
   }
 
   /**
@@ -235,9 +288,9 @@ export class Stats {
       idleFrames: this.idle,
       frames,
       requests: Object.fromEntries(
-        [...this.requests].map(([key, s]) => [key, { ...s }]),
+        [...this.requests].map(([key, s]) => [key, copyRequestStats(s)]),
       ),
-      outside: { ...this.outside },
+      outside: copyRequestStats(this.outside),
     };
     if (reset) this.reset();
     return report;
@@ -247,6 +300,7 @@ export class Stats {
     this.requests.clear();
     this.outside = createRequestStats();
     this.current = this.outside;
+    this.pass = null;
     this.idle = 0;
     this.first = this.drawn;
   }

@@ -140,30 +140,41 @@ export const findHit = (
  * Draws entries pass by pass, in order inside each pass, on canvases only. After each
  * element, it puts back the transform, clip, and styles of the 2D canvas of the pass,
  * so an element can leave them set. An element that throws does not stop the others.
+ * Each pass that draws an entry counts in the render stats.
  * @returns the errors that the draws threw, in draw order.
  */
 export const drawPasses = (
   passes: readonly Pass[],
   entries: readonly Entry[],
   canvases: readonly CanvasVariant[],
-  renderCtx: Pick<Context, Canvas2DVariant>,
+  renderCtx: Pick<Context, Canvas2DVariant | "stats">,
 ): unknown[] => {
   const errors: unknown[] = [];
+  const { stats } = renderCtx;
   passes.forEach((pass) => {
     if (!canvases.includes(pass.canvas)) return;
     const canvas = pass.canvas === "gl" ? null : renderCtx[pass.canvas];
-    entries.forEach((en) => {
-      if (!en.passes.includes(pass)) return;
-      const saves = canvas?.saves ?? 0;
-      canvas?.save();
-      try {
-        en.draw(pass);
-      } catch (e) {
-        errors.push(e);
-      } finally {
-        while (canvas != null && canvas.saves > saves) canvas.restore();
-      }
-    });
+    let begun = false;
+    try {
+      entries.forEach((en) => {
+        if (!en.passes.includes(pass)) return;
+        if (!begun) {
+          stats.beginPass(pass.key);
+          begun = true;
+        }
+        const saves = canvas?.saves ?? 0;
+        canvas?.save();
+        try {
+          en.draw(pass);
+        } catch (e) {
+          errors.push(e);
+        } finally {
+          while (canvas != null && canvas.saves > saves) canvas.restore();
+        }
+      });
+    } finally {
+      if (begun) stats.endPass();
+    }
   });
   return errors;
 };

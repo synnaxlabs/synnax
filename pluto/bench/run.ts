@@ -457,6 +457,26 @@ const countsOf = (report: render.StatsReport): Record<string, number> => {
   };
 };
 
+/** @returns the CPU time and text draws of each pass over every request, per frame. */
+const passesOf = (report: render.StatsReport): Record<string, number> => {
+  const frames = Math.max(report.frames.length, 1);
+  const totals = new Map<string, { cpu: number; text: number }>();
+  for (const r of Object.values(report.requests))
+    // A build from before pass stats reports no passes.
+    for (const [key, p] of Object.entries(r.passes ?? {})) {
+      const t = totals.get(key) ?? { cpu: 0, text: 0 };
+      t.cpu += p.cpu;
+      t.text += p.text;
+      totals.set(key, t);
+    }
+  const measures: Record<string, number> = {};
+  totals.forEach((t, key) => {
+    measures[`${key} pass cpu ms per frame`] = t.cpu / frames;
+    measures[`${key} pass text per frame`] = t.text / frames;
+  });
+  return measures;
+};
+
 const measuresOf = (
   report: render.StatsReport,
   seconds: number,
@@ -527,7 +547,11 @@ const measure = async (
     const seconds = (performance.now() - start) / 1000;
     const [m1, t1] = [await messagesOf(page), await metricsOf(cdp)];
     const report = await statsOf(page, true);
-    const measures = { ...measuresOf(report, seconds), ...countsOf(report) };
+    const measures = {
+      ...measuresOf(report, seconds),
+      ...countsOf(report),
+      ...passesOf(report),
+    };
     // The hover case reads the stats between moves, which posts messages of its own.
     if (c.name !== "hover") measures["messages per s"] = (m1 - m0) / seconds;
     if (cdp != null) {

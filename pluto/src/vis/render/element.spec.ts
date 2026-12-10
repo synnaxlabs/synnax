@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { box, scale, xy } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
@@ -214,6 +214,101 @@ describe("render.Element", () => {
       expect(log).toEqual(["c lines"]);
       expect(r.upper2d.calls).toEqual([]);
       expect(r.lower2d.calls).toEqual([]);
+    });
+
+    describe("stats", () => {
+      // timed returns the 2D canvases of a recorder and stats that read clock.
+      const timed = (clock: () => number) => {
+        const r = canvasTest.record();
+        return {
+          lower2d: r.lower2d,
+          upper2d: r.upper2d,
+          stats: new render.Stats(clock),
+        };
+      };
+
+      // texts returns an element that draws count texts in the pass ABOVE.
+      const texts = (stats: render.Stats, count: number): render.Entry =>
+        render.entry(
+          {
+            passes: [ABOVE],
+            layout: () => null,
+            draw: () => {
+              for (let i = 0; i < count; i++) stats.addText();
+            },
+          },
+          null,
+        );
+
+      it("should time each pass that draws an entry in the request that draws it", () => {
+        const times = [0, 1, 3, 6, 10, 15];
+        const ctx = timed(() => times.shift() ?? 0);
+        ctx.stats.enabled = true;
+        ctx.stats.beginRequest("plot");
+        const e = entries(
+          new Stub("a", [BELOW, ABOVE], []),
+          new Stub("c", [LINES], []),
+        );
+        render.drawPasses(PASSES, e, CTX.canvases, ctx);
+        ctx.stats.endRequest(15);
+        expect(ctx.stats.read().requests.plot.passes).toEqual({
+          below: { renders: 1, cpu: 1, text: 0 },
+          lines: { renders: 1, cpu: 3, text: 0 },
+          above: { renders: 1, cpu: 5, text: 0 },
+        });
+      });
+
+      it("should count the text of a pass in the pass and in its request", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        ctx.stats.beginRequest("plot");
+        render.drawPasses(PASSES, [texts(ctx.stats, 3)], CTX.canvases, ctx);
+        ctx.stats.addText();
+        ctx.stats.endRequest(0);
+        const { plot } = ctx.stats.read().requests;
+        expect(plot.passes.above.text).toBe(3);
+        expect(plot.text).toBe(4);
+      });
+
+      it("should add up the draws of a pass over frames", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        for (let i = 0; i < 2; i++) {
+          ctx.stats.beginRequest("plot");
+          render.drawPasses(PASSES, [texts(ctx.stats, 2)], CTX.canvases, ctx);
+          ctx.stats.endRequest(0);
+        }
+        expect(ctx.stats.read().requests.plot.passes).toEqual({
+          above: { renders: 2, cpu: 0, text: 4 },
+        });
+      });
+
+      it("should end a pass when its entry throws", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        const e = entries(new Stub("a", [ABOVE], [], { throws: true }));
+        render.drawPasses(PASSES, e, CTX.canvases, ctx);
+        ctx.stats.addText();
+        expect(ctx.stats.read().outside.passes).toEqual({
+          above: { renders: 1, cpu: 0, text: 0 },
+        });
+      });
+
+      it("should record nothing and read no clock while stats are off", () => {
+        const clock = vi.fn(() => 0);
+        const ctx = timed(clock);
+        render.drawPasses(PASSES, [texts(ctx.stats, 1)], CTX.canvases, ctx);
+        expect(clock).not.toHaveBeenCalled();
+        expect(ctx.stats.read().outside.passes).toEqual({});
+      });
+
+      it("should give a copy of the passes on a read, and clear them on a reset", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        render.drawPasses(PASSES, [texts(ctx.stats, 1)], CTX.canvases, ctx);
+        ctx.stats.read(true).outside.passes.above.text = 10;
+        expect(ctx.stats.read().outside.passes).toEqual({});
+      });
     });
   });
 

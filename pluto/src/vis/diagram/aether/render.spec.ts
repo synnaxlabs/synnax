@@ -111,6 +111,9 @@ describe("diagram render counts", () => {
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);
     expect(requests[KEY]).toMatchObject({ renders: 1, text: 1 });
+    expect(requests[KEY].passes).toEqual({
+      upper2d: { renders: 1, cpu: expect.any(Number), text: 1 },
+    });
     // Each value is one glyph, which the text atlas copies onto the canvas.
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(1);
   });
@@ -122,7 +125,11 @@ describe("diagram render counts", () => {
       position: { x: 10, y: 0 },
     });
     m.frame();
-    expect(m.stats().requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
+    const { requests } = m.stats();
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
+    expect(requests[KEY].passes).toEqual({
+      upper2d: { renders: 1, cpu: expect.any(Number), text: VALUES },
+    });
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
   });
 
