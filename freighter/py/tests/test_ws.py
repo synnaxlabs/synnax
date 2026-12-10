@@ -32,7 +32,13 @@ from freighter.websocket import (
 )
 from x.codec import Codec, JSONCodec
 
-from .interface import Error, Message, create_registry
+from .interface import (
+    Error,
+    Message,
+    create_async_ws_client,
+    create_http_client,
+    create_ws_client,
+)
 from .ws_server import serve_in_thread
 
 
@@ -59,24 +65,18 @@ class MyVerySpecialCustomCodec(Codec):
 @pytest.fixture
 def async_client(endpoint: URL) -> AsyncWebsocketClient:
     ws_endpoint = endpoint.child("stream")
-    return AsyncWebsocketClient(
-        encoder=JSONCodec(), registry=create_registry(), base_url=ws_endpoint
-    )
+    return create_async_ws_client(ws_endpoint)
 
 
 @pytest.fixture
 def sync_client(endpoint: URL) -> WebsocketClient:
     ws_endpoint = endpoint.child("stream")
-    return WebsocketClient(
-        encoder=JSONCodec(), registry=create_registry(), base_url=ws_endpoint
-    )
+    return create_ws_client(ws_endpoint)
 
 
 @pytest.fixture
 def unary_client(endpoint: URL) -> HTTPClient:
-    return HTTPClient(
-        url=endpoint.child("unary"), codec=JSONCodec(), registry=create_registry()
-    )
+    return create_http_client(endpoint.child("unary"))
 
 
 @pytest.fixture
@@ -98,11 +98,7 @@ class TestServerCloseWithoutError:
     @pytest.mark.asyncio
     async def test_async(self, errorless_close_endpoint: URL) -> None:
         """Should raise EOF when the server closes without an error."""
-        client = AsyncWebsocketClient(
-            encoder=JSONCodec(),
-            registry=create_registry(),
-            base_url=errorless_close_endpoint,
-        )
+        client = create_async_ws_client(errorless_close_endpoint)
         stream = await client.stream("/", Empty, Empty)
         with pytest.raises(freighter.EOF):
             await stream.receive()
@@ -111,11 +107,7 @@ class TestServerCloseWithoutError:
 
     def test_sync(self, errorless_close_endpoint: URL) -> None:
         """Should raise EOF when the server closes without an error."""
-        client = WebsocketClient(
-            encoder=JSONCodec(),
-            registry=create_registry(),
-            base_url=errorless_close_endpoint,
-        )
+        client = create_ws_client(errorless_close_endpoint)
         stream = client.stream("/", Empty, Empty)
         with pytest.raises(freighter.EOF):
             stream.receive()
@@ -146,9 +138,7 @@ class TestAsyncServerCloseConnection:
     ) -> None:
         """Should raise EOF when the server closes the connection."""
         url, _ = server_close_endpoint
-        client = AsyncWebsocketClient(
-            encoder=JSONCodec(), registry=create_registry(), base_url=url
-        )
+        client = create_async_ws_client(url)
         stream = await client.stream("/", Empty, Empty)
         with pytest.raises(freighter.EOF):
             await stream.receive()
@@ -159,9 +149,7 @@ class TestAsyncServerCloseConnection:
         """Should raise EOF when closing the send side after the server closes the
         connection."""
         url, closed = server_close_endpoint
-        client = AsyncWebsocketClient(
-            encoder=JSONCodec(), registry=create_registry(), base_url=url
-        )
+        client = create_async_ws_client(url)
         stream = await client.stream("/", Empty, Empty)
         assert await asyncio.to_thread(closed.wait, 2)
         with pytest.raises(freighter.EOF):
@@ -192,9 +180,7 @@ class TestFailedOpen:
     ) -> None:
         """Should close the connection when the server does not ack the open."""
         url, closed = failed_open_endpoint
-        client = AsyncWebsocketClient(
-            encoder=JSONCodec(), registry=create_registry(), base_url=url
-        )
+        client = create_async_ws_client(url)
         with pytest.raises(RuntimeError):
             await client.stream("/", Empty, Empty)
         assert await asyncio.to_thread(closed.wait, 2)
@@ -202,9 +188,7 @@ class TestFailedOpen:
     def test_sync(self, failed_open_endpoint: tuple[URL, threading.Event]) -> None:
         """Should close the connection when the server does not ack the open."""
         url, closed = failed_open_endpoint
-        client = WebsocketClient(
-            encoder=JSONCodec(), registry=create_registry(), base_url=url
-        )
+        client = create_ws_client(url)
         with pytest.raises(RuntimeError):
             client.stream("/", Empty, Empty)
         assert closed.wait(2)
@@ -214,22 +198,16 @@ class TestWithCodec:
     @pytest.mark.asyncio
     async def test_async_max_message_size(self, errorless_close_endpoint: URL) -> None:
         """Should keep the maximum message size of the original client."""
-        client = AsyncWebsocketClient(
-            encoder=JSONCodec(),
-            registry=create_registry(),
-            base_url=errorless_close_endpoint,
-            max_message_size=8,
+        client = create_async_ws_client(
+            errorless_close_endpoint, max_message_size=8
         ).with_codec(JSONCodec())
         with pytest.raises(ConnectionClosedError):
             await client.stream("/", Empty, Empty)
 
     def test_sync_max_message_size(self, errorless_close_endpoint: URL) -> None:
         """Should keep the maximum message size of the original client."""
-        client = WebsocketClient(
-            encoder=JSONCodec(),
-            registry=create_registry(),
-            base_url=errorless_close_endpoint,
-            max_message_size=8,
+        client = create_ws_client(
+            errorless_close_endpoint, max_message_size=8
         ).with_codec(JSONCodec())
         with pytest.raises(ConnectionClosedError):
             client.stream("/", Empty, Empty)
@@ -274,9 +252,7 @@ class TestParts:
         """Should join the parts of a message."""
         url, resume = parts_endpoint
         resume.set()
-        client = AsyncWebsocketClient(
-            encoder=JSONCodec(), registry=create_registry(), base_url=url
-        )
+        client = create_async_ws_client(url)
         stream = await client.stream("/", Message, Message)
         assert await stream.receive() == Message(id=1, message=_LONG)
         assert await stream.receive() == Message(id=2, message="done")
@@ -288,9 +264,7 @@ class TestParts:
     ) -> None:
         """Should keep the parts of a message across a canceled receive."""
         url, resume = parts_endpoint
-        client = AsyncWebsocketClient(
-            encoder=JSONCodec(), registry=create_registry(), base_url=url
-        )
+        client = create_async_ws_client(url)
         stream = await client.stream("/", Message, Message)
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(stream.receive(), 0.1)
@@ -303,9 +277,7 @@ class TestParts:
         """Should join the parts of a message."""
         url, resume = parts_endpoint
         resume.set()
-        client = WebsocketClient(
-            encoder=JSONCodec(), registry=create_registry(), base_url=url
-        )
+        client = create_ws_client(url)
         stream = client.stream("/", Message, Message)
         assert stream.receive(timeout=5) == Message(id=1, message=_LONG)
         assert stream.receive() == Message(id=2, message="done")
@@ -314,9 +286,7 @@ class TestParts:
     def test_sync_timeout(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
         """Should keep the parts of a message across a receive that times out."""
         url, resume = parts_endpoint
-        client = WebsocketClient(
-            encoder=JSONCodec(), registry=create_registry(), base_url=url
-        )
+        client = create_ws_client(url)
         stream = client.stream("/", Message, Message)
         with pytest.raises(TimeoutError):
             stream.receive(timeout=0.1)
