@@ -80,14 +80,18 @@ var _ = Describe("Compile", func() {
 	It("Should compile an expression whose last line ends in a comment", func(
 		ctx SpecContext,
 	) {
-		base := channel.Channel{Name: "base", DataType: telem.Int64T, Virtual: true}
+		base := channel.Channel{
+			Name:     "comment_base",
+			DataType: telem.Int64T,
+			Virtual:  true,
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &base)
 		})).To(Succeed())
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "calc",
+			Name:       "comment_calc",
 			DataType:   telem.Int64T,
-			Expression: "return base * 2 // doubled",
+			Expression: "return comment_base * 2 // doubled",
 		}))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channelSvc,
