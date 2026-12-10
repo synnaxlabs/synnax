@@ -19,14 +19,17 @@ export interface EngineRef {
   coreEmbedded?: boolean;
   /** Overrides CORE_SELECTABLE when set, to drive the dev server branches. */
   coreSelectable?: boolean;
+  /** Overrides TLS_PROXY when set, to drive the CNSA 2.0 branches. */
+  tlsProxy?: string;
 }
 
 /**
  * Mocks the `Runtime` namespace of `@/session/runtime`, so that ENGINE, CORE_EMBEDDED,
- * CORE_SELECTABLE, and isMainWindow read the ref on each call. Every other export stays
- * real. A browser mock reads each export of a module once, so only a namespace property
- * can change between tests. vi.mock factories run before imports: create the ref with
- * vi.hoisted, and load this helper with a dynamic import inside the factory.
+ * CORE_SELECTABLE, TLS_PROXY, and isMainWindow read the ref on each call. Every other
+ * export stays real. A browser mock reads each export of a module once, so only a
+ * namespace property can change between tests. vi.mock factories run before imports:
+ * create the ref with vi.hoisted, and load this helper with a dynamic import inside the
+ * factory.
  */
 export const mockRuntimeEngine = async (
   importOriginal: () => Promise<{ Runtime: typeof Runtime }>,
@@ -44,6 +47,9 @@ export const mockRuntimeEngine = async (
       },
       get CORE_SELECTABLE() {
         return ref.coreSelectable ?? ref.engine === "tauri";
+      },
+      get TLS_PROXY() {
+        return ref.tlsProxy ?? original.TLS_PROXY;
       },
       isMainWindow: () => original.isMainWindow(ref.engine),
     },

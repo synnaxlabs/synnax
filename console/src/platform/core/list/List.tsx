@@ -62,9 +62,7 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
     if (core == null) return;
     setTesting(key);
     const status = await connection.check({
-      host: core.host,
-      port: core.port,
-      insecure: core.insecure,
+      ...Session.Core.reachParamsOf(core),
       name: core.name,
     });
     setTesting(null);
