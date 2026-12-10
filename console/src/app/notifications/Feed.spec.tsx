@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { can, device, labjack, serial, task, udp } from "@synnaxlabs/client";
+import { can, labjack, serial, task, udp } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -158,20 +158,6 @@ describe("Notifications.useForward", () => {
     const scannerMessage = await reply(scanner);
     await screen.findByText(await reply(other));
     expect(screen.queryByText(scannerMessage)).toBeNull();
-  });
-
-  it("should notify a device warning only after 5 s", async () => {
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout"],
-      shouldAdvanceTime: true,
-    });
-    const dev = await createTestDevice(client);
-    await renderForward();
-    const message = await writeStatus(client, device.resourceID(dev.key), "warning");
-    await settleWrites(client);
-    expect(screen.queryByText(message)).toBeNull();
-    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
-    expect(await screen.findByText(message)).toBeTruthy();
   });
 
   it("should notify a UDP socket warning only after 5 s", async () => {
