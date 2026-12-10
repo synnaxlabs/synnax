@@ -149,7 +149,8 @@ describe("channel explorer", () => {
       const { inner, zulu, alpha } = await createGrouped();
       await renderExplorer(await createView("tree", { within: [inner.key] }));
       await screen.findByRole("treeitem", { name: new RegExp(alpha.name) });
-      expect(screen.queryByLabelText("Loading")).toBeNull();
+      // A read that the new channels started may still run.
+      await waitFor(() => expect(screen.queryByLabelText("Loading")).toBeNull());
       const { release } = holdResponses(client, "/channel/retrieve");
       fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
         target: { value: zulu.name },
@@ -285,7 +286,8 @@ describe("channel explorer", () => {
       const { inner, zulu, alpha } = await createGrouped();
       await renderExplorer(await createView("list", { within: [inner.key] }));
       await screen.findByRole("listitem", { name: alpha.name });
-      expect(screen.queryByLabelText("Loading")).toBeNull();
+      // A read that the new channels started may still run.
+      await waitFor(() => expect(screen.queryByLabelText("Loading")).toBeNull());
       const { release } = holdResponses(client, "/channel/retrieve");
       fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
         target: { value: zulu.name },
