@@ -2055,6 +2055,25 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"",
 					),
 					Entry(
+						"which the index stamps, and a holder that is not the last stores "+
+							"as it closes",
+						func(ctx SpecContext, iw, _ *unary.Writer) {
+							w3 := MustSucceed(dataDB.OpenWriter(
+								ctx,
+								unary.WriterConfig{Start: 10 * telem.SecondTS},
+							))
+							MustSucceed2(
+								iw.WriteUnless(ctx, telem.NewSeriesSecondsTSV(12), nil),
+							)
+							Expect(MustSucceed(iw.Commit(ctx))).
+								To(Equal(12*telem.SecondTS + 1))
+							Expect(w3.Close()).To(Succeed())
+							Expect(stored(ctx)).To(Equal([]int64{0, 1, 2}))
+						},
+						[]int64{0, 1, 2},
+						"",
+					),
+					Entry(
 						"which the last writer closes with no commit",
 						func(SpecContext, *unary.Writer, *unary.Writer) {},
 						[]int64{0, 1},
@@ -3405,6 +3424,44 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(handed).To(BeFalse())
 							Expect(skipped).To(BeFalse())
 							Expect(read(ctx, 20, 21)).To(BeEmpty())
+						},
+					)
+					It(
+						"Should store the handed samples of the later domain, and return "+
+							"the end of the domain of the last write",
+						func(ctx SpecContext) {
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								10*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(10, 11),
+							)).To(Succeed())
+							d := open(ctx, 10*telem.SecondTS)
+							write(ctx, d, 100, 110)
+							Expect(MustSucceed(d.Commit(ctx))).
+								To(Equal(11*telem.SecondTS + 1))
+							x := open(ctx, 15*telem.SecondTS)
+							Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+							g := MustSucceed(dataDB.OpenWriter(
+								ctx,
+								unary.WriterConfig{Start: 20 * telem.SecondTS},
+							))
+							write(ctx, g, 200)
+							MustSucceed2(
+								g.CommitHeldUnless(ctx, 20*telem.SecondTS+1, nil, nil),
+							)
+							Expect(g.Close()).To(Succeed())
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								20*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(20),
+							)).To(Succeed())
+							Expect(read(ctx, 20, 21)).To(BeEmpty())
+							Expect(MustSucceed(d.Commit(ctx))).
+								To(Equal(11*telem.SecondTS + 1))
+							Expect(read(ctx, 10, 12)).To(Equal([]int64{100, 110}))
+							Expect(read(ctx, 20, 21)).To(Equal([]int64{200}))
 						},
 					)
 					It(
