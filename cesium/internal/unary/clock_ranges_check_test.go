@@ -137,6 +137,7 @@ func (s ckSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 type ckIndexes map[uint32]*index.Domain
 
 func (x ckIndexes) Of(clock uint32) *index.Domain {
+	GinkgoHelper()
 	defer GinkgoRecover()
 	idx, ok := x[clock]
 	Expect(ok).To(BeTrue(), "the read asked for the index of clock %d", clock)
@@ -246,6 +247,7 @@ var _ = Describe("Ranges on two clocks", func() {
 			},
 		}
 		open = func(cfg unary.IteratorConfig) *unary.Iterator {
+			GinkgoHelper()
 			cfg.Bounds = every
 			if cfg.Index == nil {
 				cfg.Index = ckIndexes{ckClockA: idxA, ckClockB: idxB}
@@ -417,85 +419,71 @@ var _ = Describe("Ranges on two clocks", func() {
 			}}
 		}
 
-		It(
-			"Should not merge the cut group of one clock into the group of the next",
-			func() {
-				it := open(limit())
+		// move seeks to the first sample when forward, or the last when backward, and
+		// returns the call that moves the iterator in that direction.
+		move := func(
+			it *unary.Iterator,
+			forward bool,
+		) func(context.Context, telem.TimeSpan) bool {
+			GinkgoHelper()
+			if forward {
 				Expect(it.SeekFirst(ctx)).To(BeTrue())
-				Expect(it.Next(ctx, unary.AutoSpan)).To(BeTrue())
-				Expect(ckFrame(it)).To(Equal([]ckSeries{
-					{
-						Clock:    ckClockA,
-						TR:       telem.TimeRange{Start: 10, End: 20},
-						Values:   []float64{1.5, 5.5, 8.5},
-						Multiple: 4,
-					},
-					{
-						Clock:    ckClockB,
-						TR:       telem.TimeRange{Start: 20, End: 39},
-						Values:   []float64{100.5, 103.5, 107.5},
-						Multiple: 4,
-					},
-				}))
-			},
-		)
-
-		It(
-			"Should not merge the cut group of one clock into the group before it",
-			func() {
-				it := open(limit())
-				Expect(it.SeekLast(ctx)).To(BeTrue())
-				Expect(it.Prev(ctx, unary.AutoSpan)).To(BeTrue())
-				Expect(ckFrame(it)).To(Equal([]ckSeries{
-					{
-						Clock:    ckClockA,
-						TR:       telem.TimeRange{Start: 10, End: 20},
-						Values:   []float64{1.5, 5.5, 8.5},
-						Multiple: 4,
-					},
-					{
-						Clock:    ckClockB,
-						TR:       telem.TimeRange{Start: 20, End: 39},
-						Values:   []float64{100.5, 103.5, 107.5},
-						Multiple: 4,
-					},
-				}))
-			},
-		)
-
-		It("Should end a full forward chunk at the clock change", func() {
-			cfg := limit()
-			cfg.AutoChunkSize = 3
-			it := open(cfg)
-			Expect(it.SeekFirst(ctx)).To(BeTrue())
-			Expect(it.Next(ctx, unary.AutoSpan)).To(BeTrue())
-			first := ckFrame(it)
-			Expect(first).To(HaveLen(1))
-			Expect(first[0].Clock).To(Equal(ckClockA))
-			Expect(first[0].Values).To(Equal([]float64{1.5, 5.5, 8.5}))
-			Expect(it.Next(ctx, unary.AutoSpan)).To(BeTrue())
-			second := ckFrame(it)
-			Expect(second).To(HaveLen(1))
-			Expect(second[0].Clock).To(Equal(ckClockB))
-			Expect(second[0].Values).To(Equal([]float64{100.5, 103.5, 107.5}))
-		})
-
-		It("Should end a full backward chunk at the clock change", func() {
-			cfg := limit()
-			cfg.AutoChunkSize = 3
-			it := open(cfg)
+				return it.Next
+			}
 			Expect(it.SeekLast(ctx)).To(BeTrue())
-			Expect(it.Prev(ctx, unary.AutoSpan)).To(BeTrue())
-			first := ckFrame(it)
-			Expect(first).To(HaveLen(1))
-			Expect(first[0].Clock).To(Equal(ckClockB))
-			Expect(first[0].Values).To(Equal([]float64{100.5, 103.5, 107.5}))
-			Expect(it.Prev(ctx, unary.AutoSpan)).To(BeTrue())
-			second := ckFrame(it)
-			Expect(second).To(HaveLen(1))
-			Expect(second[0].Clock).To(Equal(ckClockA))
-			Expect(second[0].Values).To(Equal([]float64{1.5, 5.5, 8.5}))
-		})
+			return it.Prev
+		}
+
+		DescribeTable(
+			"Should not merge the cut group of one clock into the group of the other "+
+				"clock",
+			func(forward bool) {
+				it := open(limit())
+				Expect(move(it, forward)(ctx, unary.AutoSpan)).To(BeTrue())
+				Expect(ckFrame(it)).To(Equal([]ckSeries{
+					{
+						Clock:    ckClockA,
+						TR:       telem.TimeRange{Start: 10, End: 20},
+						Values:   []float64{1.5, 5.5, 8.5},
+						Multiple: 4,
+					},
+					{
+						Clock:    ckClockB,
+						TR:       telem.TimeRange{Start: 20, End: 39},
+						Values:   []float64{100.5, 103.5, 107.5},
+						Multiple: 4,
+					},
+				}))
+			},
+			Entry("when the read moves forward", true),
+			Entry("when the read moves backward", false),
+		)
+
+		DescribeTable(
+			"Should end a full chunk at the clock change",
+			func(forward bool) {
+				cfg := limit()
+				cfg.AutoChunkSize = 3
+				it := open(cfg)
+				next := move(it, forward)
+				chunks := []ckSeries{
+					{Clock: ckClockA, Values: []float64{1.5, 5.5, 8.5}},
+					{Clock: ckClockB, Values: []float64{100.5, 103.5, 107.5}},
+				}
+				if !forward {
+					slices.Reverse(chunks)
+				}
+				for _, want := range chunks {
+					Expect(next(ctx, unary.AutoSpan)).To(BeTrue())
+					got := ckFrame(it)
+					Expect(got).To(HaveLen(1))
+					Expect(got[0].Clock).To(Equal(want.Clock))
+					Expect(got[0].Values).To(Equal(want.Values))
+				}
+			},
+			Entry("when the read moves forward", true),
+			Entry("when the read moves backward", false),
+		)
 
 		It(
 			"Should size the groups of each clock from its own index over the bounds",
