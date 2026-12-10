@@ -33,6 +33,8 @@ import { Flux } from "@/flux";
 import { Schematic } from "@/schematic";
 import {
   createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
   renderHookSuspended,
   renderSuspendable,
 } from "@/testutil";
@@ -133,15 +135,7 @@ describe("schematic queries", () => {
         createTestSchematic(proj.key),
         createTestSchematic(proj.key),
       ]);
-      const { result } = await renderHookSuspended(
-        () => Schematic.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper: Wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(Schematic.useMultiple, [a.key, b.key], Wrapper);
     });
 
     it("should update when one of the schematics changes", async () => {
@@ -149,18 +143,11 @@ describe("schematic queries", () => {
         createTestSchematic(proj.key),
         createTestSchematic(proj.key),
       ]);
-      const { result } = await renderHookSuspended(
-        () => Schematic.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper: Wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      await act(async () => {
-        await client.schematics.rename(a.key, "renamed_schematic");
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name: "renamed_schematic" }),
-        ),
+      await expectMultipleRename(
+        Schematic.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.schematics.rename(key, name),
+        Wrapper,
       );
     });
   });
