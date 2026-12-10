@@ -96,8 +96,11 @@ jobs:
           VERSION_SKEW: true
         run: integration/scripts/download_artifacts.sh
 
+      # A failed download falls back to the script, which retries a throttled store
+      # for longer and clears a partial download first.
       - name: Download the Core artifact
         id: core
+        continue-on-error: true
         if:
           inputs.ref_run_id == github.run_id && steps.present-windows.outputs.present !=
           'true' && steps.present-ubuntu.outputs.present != 'true'
@@ -107,6 +110,8 @@ jobs:
           path: binaries
 
       - name: Download the Driver artifact
+        id: driver
+        continue-on-error: true
         if: steps.core.outcome == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -114,6 +119,8 @@ jobs:
           path: driver-binaries
 
       - name: Download the release-stamped Driver artifact
+        id: release
+        continue-on-error: true
         if: steps.core.outcome == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -125,7 +132,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         env:
-          ARTIFACTS: ${{ steps.core.outcome == 'success' && 'local' || '' }}
+          ARTIFACTS:
+            ${{ steps.core.outcome == 'success' && steps.driver.outcome == 'success' &&
+            steps.release.outcome == 'success' && 'local' || '' }}
           GH_TOKEN: ${{ github.token }}
           REF_RUN_ID: ${{ inputs.ref_run_id }}
           VERSION_SKEW: true
@@ -134,7 +143,9 @@ jobs:
       - name: Download and setup artifacts (Ubuntu)
         if: runner.os == 'Linux'
         env:
-          ARTIFACTS: ${{ steps.core.outcome == 'success' && 'local' || '' }}
+          ARTIFACTS:
+            ${{ steps.core.outcome == 'success' && steps.driver.outcome == 'success' &&
+            steps.release.outcome == 'success' && 'local' || '' }}
           GH_TOKEN: ${{ github.token }}
           REF_RUN_ID: ${{ inputs.ref_run_id }}
           VERSION_SKEW: true
