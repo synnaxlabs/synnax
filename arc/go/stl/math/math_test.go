@@ -913,6 +913,33 @@ var _ = Describe("Avg", func() {
 			},
 		)
 
+		It(
+			"Should not restart a window that started after the stamp of a reset that "+
+				"arrives after it",
+			func(ctx SpecContext) {
+				s := openMathWithReset(
+					ctx,
+					"avg",
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithSampleTime(),
+				)
+				push(s, []float64{10, 20, 30}, 1, 2, 6)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 15, stamp: 2 * telem.SecondTS},
+					{value: 30, stamp: 6 * telem.SecondTS},
+				}))
+				reset := s.state.Node("reset_signal")
+				*reset.Output(0) = telem.NewSeriesV(true)
+				*reset.OutputTime(0) = telem.NewSeriesSecondsTSV(2)
+				reset.MarkFresh(0)
+				push(s, []float64{40}, 7)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 35, stamp: 7 * telem.SecondTS},
+				}))
+			},
+		)
+
 		DescribeTable(
 			"Should apply each of several resets at its own stamp inside one series",
 			func(ctx SpecContext, op string, values, want []float64) {
@@ -1116,6 +1143,32 @@ var _ = Describe("Avg", func() {
 				send(s, []float64{40}, 4)
 				nextChanged(ctx, s.n)
 				expectOutput(s.state, 40.0)
+			},
+		)
+
+		It(
+			"Should not restart a reduction that started at the stamp of a reset that "+
+				"arrives after it",
+			func(ctx SpecContext) {
+				s := openMathWithReset(
+					ctx,
+					"avg",
+					types.F64(),
+					nil,
+					stlmath.WithSampleTime(),
+				)
+				send(s, []float64{10, 20}, 1, 2)
+				nextChanged(ctx, s.n)
+				signal(s, 3)
+				nextChanged(ctx, s.n)
+				send(s, []float64{40}, 4)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 40.0)
+				signal(s, 4)
+				nextChanged(ctx, s.n)
+				send(s, []float64{50}, 5)
+				nextChanged(ctx, s.n)
+				expectOutput(s.state, 45.0)
 			},
 		)
 

@@ -341,8 +341,9 @@ type Option func(*Host)
 // window gives the value of each, one per pass, with the stamp and bounds of its last
 // sample in that window. A true reset sample applies at the first input sample at or
 // after its own stamp. A reset that arrives after such a sample applies at the next
-// input sample, since the samples before it are already folded. Without the option, a
-// reset applies when it arrives, as an Arc flow needs.
+// input sample, since the samples before it are already folded, unless the reduction
+// started at or after its stamp. Without the option, a reset applies when it arrives,
+// as an Arc flow needs.
 func WithSampleTime() Option { return func(h *Host) { h.sampleTime = true } }
 
 // NewHost registers math's WASM host bindings with rt and returns a Host
@@ -477,6 +478,8 @@ type avgNode struct {
 	// resets holds the stamps of the true reset samples that no input sample has
 	// reached yet, oldest first.
 	resets []telem.TimeStamp
+	// firstStamp is the stamp of the first sample of the reduction by sample time.
+	firstStamp telem.TimeStamp
 	// sampleTime reduces by sample time: see WithSampleTime.
 	sampleTime bool
 	// acc holds the reduction of the current absolute window.
@@ -504,6 +507,7 @@ func (r *avgNode) Reset(ctx node.Context) {
 	r.startTime = 0
 	r.lastResetTime = 0
 	r.resets = r.resets[:0]
+	r.firstStamp = 0
 	r.acc = r.acc.Resized(0)
 	r.windows = r.windows.Resized(0)
 	r.ends, r.emitted = r.ends[:0], 0
@@ -579,6 +583,9 @@ func (r *avgNode) reduceRunning(
 			stamp = telem.TimeStampMax
 		}
 		r.restart(stamp, count, out)
+		if byStamp && r.sampleCount == 0 {
+			r.firstStamp = stamp
+		}
 		end := r.partEnd(stamps, first, n, count)
 		if duration > 0 && timed {
 			boundary := r.startTime + telem.TimeStamp(duration)
@@ -610,6 +617,9 @@ func (r *avgNode) reduceWindows(ctx node.Context, duration telem.TimeSpan) {
 			r.startTime, r.sampleCount, r.acc = start, 0, r.acc.Resized(0)
 		}
 		r.restart(stamp, count, &r.acc)
+		if r.sampleCount == 0 {
+			r.firstStamp = stamp
+		}
 		boundary := r.startTime + telem.TimeStamp(duration)
 		end := first + sort.Search(n-first, func(i int) bool {
 			return stamps.ValueAt[telem.TimeStamp](first+i) >= boundary
@@ -694,21 +704,23 @@ func (r *avgNode) takeResets(ctx node.Context) {
 }
 
 // resetAt reports whether a pending reset applies at a sample stamped stamp: a reset
-// applies at the first sample at or after its own stamp. It drops the resets it
-// applies.
+// applies at the first sample at or after its own stamp. It drops each reset at or
+// before stamp. One at or before firstStamp changes nothing, since the reduction
+// starts at or after the sample it applies at.
 func (r *avgNode) resetAt(stamp telem.TimeStamp) bool {
 	n := 0
 	for n < len(r.resets) && r.resets[n] <= stamp {
 		n++
 	}
-	// Slicing past the applied resets copies nothing, and an empty queue keeps its
+	applies := n > 0 && r.resets[n-1] > r.firstStamp
+	// Slicing past the dropped resets copies nothing, and an empty queue keeps its
 	// buffer for the next append.
 	if n == len(r.resets) {
 		r.resets = r.resets[:0]
 	} else {
 		r.resets = r.resets[n:]
 	}
-	return n > 0
+	return applies
 }
 
 // restart clears the reduction in out before the sample stamped stamp when a pending
