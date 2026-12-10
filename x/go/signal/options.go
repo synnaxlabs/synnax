@@ -11,7 +11,6 @@ package signal
 
 import (
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/x/fault"
 	"go.uber.org/zap"
 )
 
@@ -19,7 +18,6 @@ type Option func(o *options)
 
 type options struct {
 	alamos.Instrumentation
-	faultGuard fault.Guard
 }
 
 func WithInstrumentation(i alamos.Instrumentation) Option {
@@ -27,12 +25,6 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 		i.L = i.L.WithOptions(zap.AddCallerSkip(0))
 		o.Instrumentation = i
 	}
-}
-
-// WithFaultGuard sets the guard that checks each panic that a routine recovers. It
-// defaults to the zero fault.Guard.
-func WithFaultGuard(g fault.Guard) Option {
-	return func(o *options) { o.faultGuard = g }
 }
 
 func newOptions(opts []Option) options {

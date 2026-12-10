@@ -10,8 +10,6 @@
 package testutil_test
 
 import (
-	"runtime"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/x/testutil"
@@ -20,8 +18,7 @@ import (
 var _ = Describe("Fault", func() {
 	Describe("HardwareFault", func() {
 		It("Should be the runtime error of a nil pointer dereference", func() {
-			var rErr runtime.Error = HardwareFault
-			Expect(rErr).To(MatchError(
+			Expect(HardwareFault).To(MatchError(
 				"runtime error: invalid memory address or nil pointer dereference",
 			))
 		})

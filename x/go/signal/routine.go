@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"go.uber.org/zap"
 )
 
@@ -302,7 +303,7 @@ func (r *routine) maybeRecover(panicReason any) error {
 	}
 	r.ctx.L.Error("routine panicked", zapFields...)
 	r.ctx.L.Debugf(routineFailedFormat, r.key, panicReason, r.ctx.routineDiagnostics())
-	r.ctx.faultGuard.Check(panicReason)
+	fault.Guard{}.Check(panicReason)
 
 	switch r.panicPolicy {
 	case propagatePanic:
