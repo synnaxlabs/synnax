@@ -1557,9 +1557,9 @@ const Dialog = ({
     refocus.current?.focus();
     refocus.current = null;
   }, [applying]);
-  // done holds the applied plan once the apply succeeds. A dialog that showed a spinner,
-  // for the first plan or for a slow unseen apply, stays for that spinner's minimum
-  // before it closes, so it never flashes.
+  // done holds the applied plan once the apply succeeds. A dialog that showed a
+  // spinner, for the first plan or for a slow unseen apply, stays for that spinner's
+  // minimum before it closes, so it never flashes.
   const [done, setDone] = useState<impact.Plan | null>(null);
   const busy = applying || done != null;
   Modals.useBusy(busy);
