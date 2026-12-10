@@ -2103,6 +2103,16 @@ describe("log/aether/Log", () => {
       expect(selection(leaf)).toEqual([1, 3]);
     });
 
+    it("should request no render for a drag that stays on its line", () => {
+      const { leaf, recorder, at } = open(6);
+      leaf.press(at(1), false);
+      leaf.drag(at(3));
+      recorder.clear();
+      leaf.drag({ ...at(3), y: at(3).y + 1 });
+      expect(recorder.loopCalls).toEqual([]);
+      expect(selection(leaf)).toEqual([1, 3]);
+    });
+
     it("should stop selecting when the button comes up", () => {
       const { leaf, at } = open(6);
       leaf.press(at(1), false);

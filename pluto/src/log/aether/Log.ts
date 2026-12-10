@@ -153,7 +153,7 @@ interface InternalState extends Paint {
 }
 
 // What one frame draws.
-interface Frame {
+interface Layout {
   lines: Lines;
   rows: Row[];
   scrollbar: Scrollbar | null;
@@ -164,7 +164,7 @@ export class Log
   extends aether.Leaf<typeof logStateZ, InternalState, typeof methodsZ>
   implements
     aether.HandlersFromSchema<typeof methodsZ>,
-    render.Element<render.LayoutContext, Frame>
+    render.Element<render.LayoutContext, Layout>
 {
   static readonly TYPE = "log";
   static readonly z = logStateZ;
@@ -303,12 +303,14 @@ export class Log
     if (!this.dragging) return;
     const past = pastEdge(this.state.region, y);
     if (past < 0 && !this.state.scrolling) this.pause();
-    if (past !== 0 && this.state.scrolling) this.scrollBy(past * EDGE_SCROLL_RATE);
+    const scrolls = past !== 0 && this.state.scrolling;
+    if (scrolls) this.scrollBy(past * EDGE_SCROLL_RATE);
     const { selectionStart, selectionEnd } = this.state;
     // A click that cleared the selection drags nothing.
     const entry = selectionStart < 0 ? null : hit(this.lines, this.viewRows(), y);
-    if (entry == null || entry === selectionEnd) return this.moved();
-    this.select({ selectionStart, selectionEnd: entry });
+    if (entry != null && entry !== selectionEnd)
+      this.select({ selectionStart, selectionEnd: entry });
+    else if (scrolls) this.moved();
   }
 
   release(): void {
@@ -440,7 +442,7 @@ export class Log
     if (errors.length > 0) handleError(errors[0], "Failed to render log");
   }
 
-  layout(): Frame {
+  layout(): Layout {
     const { lines } = this;
     const rows = this.viewRows(lines);
     const { scrolling } = this.state;
@@ -456,7 +458,7 @@ export class Log
     };
   }
 
-  draw({ lines, rows, scrollbar }: Frame): void {
+  draw({ lines, rows, scrollbar }: Layout): void {
     const { internal: paint } = this;
     const canvas = paint.render[CANVAS];
     const selected = selectedOf(this.state);
@@ -465,7 +467,7 @@ export class Log
     if (scrollbar != null) drawScrollbar(canvas, lines, paint, scrollbar);
   }
 
-  afterDraw({ position }: Frame): void {
+  afterDraw({ position }: Layout): void {
     if (this.state.position === position) return;
     this.setState((p) => ({ ...p, position }));
   }
