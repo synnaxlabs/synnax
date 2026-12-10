@@ -65,8 +65,10 @@ type idxWriter struct {
 	// advances the domain writer's prevCommit beyond this writer's highWaterMark.
 	hasUncommittedData bool
 	// pending holds each channel whose samples a skip held back. A skipped index holds
-	// back every channel of the group. A later Commit with no new samples commits only
-	// these channels, and leaves each one that another holder's commit stored.
+	// back every channel of the group. A write that skips a channel while a skip holds
+	// samples back holds back each channel with uncommitted samples. A later Commit
+	// with no new samples commits only these channels, and leaves each one that another
+	// holder's commit stored.
 	pending set.Set[ChannelKey]
 	// writeSkipped is true when a write skipped a channel of the group and no later
 	// write landed in it. The next Commit then commits nothing.
@@ -116,6 +118,7 @@ func (w *idxWriter) write(
 	fr Frame,
 ) (Frame, error) {
 	w.numWriteCalls++
+	uncommitted := w.hasUncommittedData
 	if err := w.validateWrite(fr); err != nil {
 		return fr, err
 	}
@@ -174,16 +177,26 @@ func (w *idxWriter) write(
 		fr.SetRawSeriesAt(i, series)
 	}
 	if skipped {
-		w.holdBack(idx.skipped)
+		w.holdBack(idx.skipped, uncommitted, *excluded)
 	}
 	return fr, nil
 }
 
 // holdBack ends the uncommitted data of a write that skipped a channel. The data that a
-// skipped index held back stays pending for a later commit.
-func (w *idxWriter) holdBack(indexSkipped bool) {
-	if indexSkipped && w.hasUncommittedData {
+// skipped index held back stays pending for a later commit. While a skip holds samples
+// back, a commit of them also commits the index past this write, so each channel with
+// uncommitted samples becomes pending too. uncommitted is true when a write landed in
+// the group since the last commit, before this write.
+func (w *idxWriter) holdBack(indexSkipped, uncommitted bool, excluded []ChannelKey) {
+	switch {
+	case uncommitted && (indexSkipped || len(w.pending) > 0):
 		w.holdAll()
+	case !indexSkipped && len(w.pending) > 0:
+		for key := range w.internal {
+			if !slices.Contains(excluded, key) {
+				w.pending.Add(key)
+			}
+		}
 	}
 	w.hasUncommittedData = false
 	w.writeSkipped = true
@@ -365,8 +378,8 @@ func (w *idxWriter) Commit(
 // commitData commits every data channel of the group with end, except the channels for
 // which skip returns true. With onlyPending, it commits only the pending channels. It
 // leaves a channel as Commit does. It returns the channels that it skipped, and true
-// for committed when it committed one. It commits every channel, and returns the first
-// error.
+// for committed when it committed one. It does not stop at an error, and returns the
+// first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
