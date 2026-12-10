@@ -1375,6 +1375,50 @@ var _ = Describe("Writer Behavior", func() {
 						return data, iw, dw
 					}
 
+					// openPairBehindClock opens a writer of an index that writes the
+					// stamps 10s to 13s with no commit, and a writer of two of its data
+					// channels,
+					// a and b, that each hold the samples 1 to 3.
+					openPairBehindClock := func(
+						ctx SpecContext,
+					) (a, b cesium.ChannelKey, iw, dw *cesium.Writer) {
+						GinkgoHelper()
+						idx := GenerateChannelKey()
+						a, b = GenerateChannelKey(), GenerateChannelKey()
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+							cesium.Channel{Key: b, Index: idx, DataType: telem.Int64T},
+						)).To(Succeed())
+						iw = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{idx},
+							Clock:    idx,
+							Start:    10 * telem.SecondTS,
+						}))
+						dw = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{a, b},
+							Clock:    idx,
+							Start:    10 * telem.SecondTS,
+						}))
+						mustWrite(ctx, iw, telem.MultiFrame(
+							[]cesium.ChannelKey{idx},
+							[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12, 13)},
+						))
+						mustWrite(ctx, dw, telem.MultiFrame(
+							[]cesium.ChannelKey{a, b},
+							[]telem.Series{
+								telem.NewSeriesV[int64](1, 2, 3),
+								telem.NewSeriesV[int64](1, 2, 3),
+							},
+						))
+						return a, b, iw, dw
+					}
+
 					DescribeTable(
 						"Should hold a commit until the clock commits its stamps",
 						func(ctx SpecContext, committed int, later bool) {
@@ -1519,7 +1563,8 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					It(
-						"Should not fail Close when a skipped write ends a held commit",
+						"Should store the held samples at Close after a write that skips "+
+							"every channel",
 						func(ctx SpecContext) {
 							data, iw, dw := openBehindClock(ctx, false)
 							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
@@ -1532,67 +1577,90 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
-							expectNoData(ctx, data)
+							expectData(ctx, data)
 						},
 					)
 
 					It(
-						"Should commit at Close under the control decision of the held commit",
+						"Should fail Close after a write that skips some channels of a held "+
+							"commit",
 						func(ctx SpecContext) {
-							var (
-								idx  = GenerateChannelKey()
-								a, b = GenerateChannelKey(), GenerateChannelKey()
-							)
-							Expect(db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      idx,
-									IsIndex:  true,
-									DataType: telem.TimestampT,
-								},
-								cesium.Channel{
-									Key:      a,
-									Index:    idx,
-									DataType: telem.Int64T,
-								},
-								cesium.Channel{
-									Key:      b,
-									Index:    idx,
-									DataType: telem.Int64T,
-								},
-							)).To(Succeed())
-							iw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{idx},
-								Clock:    idx,
-								Start:    10 * telem.SecondTS,
-							}))
-							dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{a, b},
-								Clock:    idx,
-								Start:    10 * telem.SecondTS,
-							}))
-							mustWrite(ctx, iw, telem.MultiFrame(
-								[]cesium.ChannelKey{idx},
-								[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
-							))
-							mustWrite(ctx, dw, telem.MultiFrame(
+							a, b, iw, dw := openPairBehindClock(ctx)
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							_, skipped := MustSucceed2(dw.Write(ctx, telem.MultiFrame(
 								[]cesium.ChannelKey{a, b},
 								[]telem.Series{
-									telem.NewSeriesV[int64](1, 2, 3),
-									telem.NewSeriesV[int64](4, 5, 6),
+									telem.NewSeriesV[int64](4),
+									telem.NewSeriesV[int64](4),
 								},
+							), set.New(b).Contains))
+							Expect(skipped).To(BeTrue())
+							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+							Expect(dw.Close()).To(SatisfyAll(
+								MatchError(index.ErrDiscontinuous),
+								MatchError(ContainSubstring(
+									"every sample written from 1970-01-01T00:00:10Z",
+								)),
 							))
+							Expect(iw.Close()).To(Succeed())
+							expectNoData(ctx, a)
+							expectNoData(ctx, b)
+						},
+					)
+
+					It(
+						"Should commit at Close under the skip of the held commit",
+						func(ctx SpecContext) {
+							a, b, iw, dw := openPairBehindClock(ctx)
 							lost := set.New(b)
 							end, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
 							Expect(end).To(BeZero())
 							Expect(skipped).To(BeTrue())
+							// The held commit records the answers of skip, so a later
+							// change to lost does not reach Close.
 							lost.Add(a)
-							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
 							expectData(ctx, a)
 							expectNoData(ctx, b)
 						},
+					)
+
+					DescribeTable(
+						"Should answer a later commit after a held commit skips",
+						func(
+							ctx SpecContext,
+							all bool,
+							end telem.TimeStamp,
+							expect func(SpecContext, cesium.ChannelKey),
+						) {
+							a, b, iw, dw := openPairBehindClock(ctx)
+							lost := set.New(b)
+							if all {
+								lost.Add(a)
+							}
+							_, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
+							Expect(skipped).To(BeTrue())
+							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+							Expect(mustCommit(ctx, dw)).To(Equal(end))
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							expect(ctx, a)
+							expect(ctx, b)
+						},
+						Entry(
+							"when it skipped one channel, under the later skip",
+							false,
+							12*telem.SecondTS+1,
+							expectData,
+						),
+						Entry(
+							"when it skipped every channel, with nothing to commit",
+							true,
+							10*telem.SecondTS,
+							expectNoData,
+						),
 					)
 
 					It(
