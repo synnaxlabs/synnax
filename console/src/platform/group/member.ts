@@ -28,6 +28,6 @@ export interface CreateItemProps {
 export interface Member {
   type: group.MemberType;
   children: (client: Synnax, group: group.Key) => Tree.Source;
-  /** The item of a group's menu that creates a record of the type in the group. */
+  /** The items of a group's menu that create records of the type in the group. */
   CreateItem?: FC<CreateItemProps>;
 }
