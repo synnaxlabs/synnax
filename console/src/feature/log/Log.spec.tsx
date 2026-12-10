@@ -10,13 +10,14 @@
 import { DataType, log } from "@synnaxlabs/client";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { Log } from "@/feature/log";
 import { client, renderLog } from "@/feature/log/toolbar/testutil";
 import { Vis } from "@/platform/vis";
+import { Session } from "@/session";
 import { installMissingGPU } from "@/testutil";
 
 const stateZ = z.looseObject({});
@@ -74,5 +75,27 @@ describe("Log tab content", () => {
       ).toBeDefined();
       expect(screen.queryByText("No channels configured")).toBeNull();
     });
+  });
+
+  it("names a filter that matches nothing", async () => {
+    const ch = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    });
+    const { key, store } = await renderLog(Content, {
+      additionalRegistry: REGISTRY,
+      log: {
+        channels: [log.channelEntryZ.parse({ channel: ch.key })],
+      },
+    });
+    act(() => {
+      store.dispatch(Session.Log.setSearch({ key, text: "err", filtered: true }));
+    });
+    expect(await screen.findByText("No matching lines")).toBeDefined();
+    act(() => {
+      store.dispatch(Session.Log.setSearch({ key, text: "(", mode: "regex" }));
+    });
+    expect(await screen.findByText("No data received yet")).toBeDefined();
   });
 });

@@ -591,6 +591,186 @@ describe("log/aether/Log", () => {
       expect(keys).toContain(2);
       expect(keys).not.toContain(99);
     });
+
+    // A search with its filter on, which reloads the entries of the source.
+    const FILTERED = { text: "1", filtered: true };
+
+    it("should return a paused view to its time when the filter changes", () => {
+      const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
+      const { leaf, source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 2000, scrolling: true });
+      const time = leaf.entries[leaf.scrollState.offset - 1].timestamp.valueOf();
+      // The source reloads only its newest entries when the filter changes.
+      source.setEntries(entries.slice(300));
+      updateState({ ...base, wheelPos: 2000, scrolling: true, search: FILTERED });
+      expect(source.loadOlderCalls).toBeGreaterThan(0);
+      source.setEntries(entries);
+      source.notify();
+      const shown = leaf.entries.filter((e) => e.timestamp.valueOf() <= time);
+      expect(leaf.scrollState.offset).toBe(shown.length);
+    });
+
+    it("should stay paused when the filter keeps no lines", () => {
+      const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
+      const { leaf, source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 2000, scrolling: true });
+      source.setEntries([]);
+      const filtered = { ...base, wheelPos: 2000, scrolling: true, search: FILTERED };
+      updateState(filtered);
+      updateState(filtered);
+      expect(leaf.state.scrolling).toBe(true);
+      expect(source.resumeCalls).toBe(0);
+    });
+
+    it("should resume on a scroll down after a reload lands on the newest entry", () => {
+      const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
+      const { leaf, source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 2000, scrolling: true });
+      source.setEntries(entries.slice(394));
+      source.exhausted = true;
+      const filtered = { ...base, scrolling: true, search: FILTERED };
+      updateState({ ...filtered, wheelPos: 2000 });
+      updateState({ ...filtered, wheelPos: 2000 });
+      updateState({ ...filtered, wheelPos: 1900 });
+      expect(leaf.state.scrolling).toBe(false);
+    });
+
+    it("should stay paused when the kept entries fit on one screen", () => {
+      const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
+      const { leaf, source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 2000, scrolling: true });
+      source.setEntries(entries.slice(394));
+      source.exhausted = true;
+      const filtered = { ...base, wheelPos: 2000, scrolling: true, search: FILTERED };
+      updateState(filtered);
+      updateState(filtered);
+      expect(leaf.state.scrolling).toBe(true);
+      expect(source.resumeCalls).toBe(0);
+    });
+  });
+
+  describe("search", () => {
+    it("should filter the source by a search with its filter on", () => {
+      const { source, updateState } = setup();
+      updateState({ search: { text: "err", filtered: true } });
+      expect(source.filter?.search).toEqual({ text: "err", mode: "text" });
+      updateState({ search: { text: "err" } });
+      expect(source.filter?.search).toBeNull();
+    });
+
+    it("should hand the source the format each channel draws with", () => {
+      const { source, updateState } = setup();
+      const channels = [clientLog.channelEntryZ.parse({ channel: 1, precision: 2 })];
+      const channelDataTypes = { "1": "float64" };
+      updateState({
+        channels,
+        channelDataTypes,
+        search: { text: "1.50", filtered: true },
+      });
+      expect(source.filter.formats["1"]).toMatchObject({
+        precision: 2,
+        dataType: "float64",
+      });
+    });
+
+    it("should filter nothing with an invalid regex", () => {
+      const { source, updateState } = setup();
+      updateState({ search: { text: "(", mode: "regex", filtered: true } });
+      expect(source.filter?.search).toBeNull();
+    });
+
+    it("should report how far back a filtered log has searched", () => {
+      const { leaf, source, updateState } = setup([makeEntry(5)]);
+      source.reached = TimeStamp.seconds(3);
+      updateState({ search: { text: "5", filtered: true } });
+      expect(leaf.state.searchedTo).toBe(TimeStamp.seconds(3).valueOf().toString());
+      source.exhausted = true;
+      source.notify();
+      expect(leaf.state.searchedTo).toBe("");
+    });
+  });
+
+  describe("drawn values", () => {
+    const BARE = { timestampsHidden: true, channelNamesHidden: true };
+
+    // Returns the text the log copies for one line of the value.
+    const drawn = (value: string, overrides: Record<string, unknown> = {}): string => {
+      const { leaf } = setup([{ ...makeEntry(0), value }], REGION_500, {
+        ...BARE,
+        ...overrides,
+        selectionStart: 0,
+        selectionEnd: 0,
+      });
+      return leaf.selection().lines[0].text;
+    };
+
+    const entry = (overrides: Partial<clientLog.ChannelEntry> = {}) =>
+      clientLog.channelEntryZ.parse({ channel: 1, ...overrides });
+
+    it("should draw a value with no format as it arrives", () => {
+      expect(drawn("3.14159")).toBe("3.14159");
+    });
+
+    it("should draw a number at its precision", () => {
+      const props = {
+        channels: [entry({ precision: 2 })],
+        channelDataTypes: { "1": "float64" },
+      };
+      expect(drawn("3.14159", props)).toBe("3.14");
+    });
+
+    it("should draw a number as it arrives with no precision or notation", () => {
+      const props = { channels: [entry()], channelDataTypes: { "1": "float64" } };
+      expect(drawn("3.14159", props)).toBe("3.14159");
+    });
+
+    it("should draw a number as it arrives before its data type loads", () => {
+      expect(drawn("3.14159", { channels: [entry({ precision: 2 })] })).toBe("3.14159");
+    });
+
+    it("should draw a value that is not a number as it arrives", () => {
+      const props = {
+        channels: [entry({ precision: 2 })],
+        channelDataTypes: { "1": "float64" },
+      };
+      expect(drawn("n/a", props)).toBe("n/a");
+    });
+
+    it("should draw a timestamp in the format of its channel", () => {
+      const time = TimeStamp.seconds(86_400);
+      const props = {
+        channels: [entry({ timestampConfig: { format: "dateTime", timeZone: "UTC" } })],
+        channelDataTypes: { "1": "timestamp" },
+      };
+      expect(drawn(time.valueOf().toString(), props)).toBe(
+        time.toString("dateTime", "UTC"),
+      );
+    });
+
+    it("should draw a timestamp in the default format for a channel with no entry", () => {
+      const time = TimeStamp.seconds(86_400);
+      const { format, timeZone } = entry().timestampConfig;
+      const props = { channelDataTypes: { "1": "timestamp" } };
+      expect(drawn(time.valueOf().toString(), props)).toBe(
+        time.toString(format, timeZone),
+      );
+    });
+
+    it("should draw a timestamp that does not parse as it arrives", () => {
+      expect(drawn("soon", { channelDataTypes: { "1": "timestamp" } })).toBe("soon");
+    });
   });
 
   describe("color handling", () => {
@@ -1035,6 +1215,39 @@ describe("log/aether/Log", () => {
       expect(pause(20_000).loadOlderCalls).toBeGreaterThan(0);
     });
 
+    it("should read no older entries while the log is out of view", () => {
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: false };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 20_000, scrolling: true });
+      source.notify();
+      expect(source.loadOlderCalls).toBe(0);
+    });
+
+    it("should read on after a change that adds no lines", () => {
+      const source = pause(20_000);
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBeGreaterThan(calls);
+    });
+
+    it("should wait for a scroll after a page the filter kept no lines of", () => {
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 20_000, scrolling: true });
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBe(calls);
+      updateState({ ...base, wheelPos: 20_100, scrolling: true });
+      expect(source.loadOlderCalls).toBeGreaterThan(calls);
+    });
+
     it("should read newer entries when the paused view nears the newest", () => {
       expect(pause(0).loadNewerCalls).toBeGreaterThan(0);
     });
@@ -1111,12 +1324,36 @@ describe("log/aether/Log", () => {
       expect(leaf.scrollState.offset).toBe(101);
     });
 
+    it("should keep reading toward the position through a stalled page", () => {
+      const { source } = setup(entries.slice(50), REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[100]),
+      });
+      source.stalled = true;
+      source.setEntries(entries.slice(150));
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBeGreaterThan(calls);
+    });
+
     it("should show the oldest entries when no stored sample reaches back", () => {
       const { leaf, source } = setup(entries.slice(150), REGION_500, {
         scrolling: true,
         position: positionOf(entries[100]),
       });
       source.exhausted = true;
+      source.notify();
+      leaf.render();
+      const bottom = leaf.state.rowEntries.at(-1) ?? -1;
+      expect(leaf.state.position).toBe(positionOf(entries[150 + bottom]));
+    });
+
+    it("should stop at the oldest entry once the reads pass the position", () => {
+      const { leaf, source } = setup(entries.slice(150), REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[100]),
+      });
+      source.reached = entries[90].timestamp;
       source.notify();
       leaf.render();
       const bottom = leaf.state.rowEntries.at(-1) ?? -1;

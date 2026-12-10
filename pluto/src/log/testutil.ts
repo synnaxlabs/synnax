@@ -31,6 +31,7 @@ export const DEFAULT_STATE = {
   computedLineHeight: 16,
   rowEntries: [],
   newLines: 0,
+  searchedTo: "",
 };
 
 const LINES = [

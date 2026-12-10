@@ -10,6 +10,8 @@
 import type { channel, TimeRange, TimeStamp } from "@synnaxlabs/client";
 import * as z from "zod";
 
+import { formatZ } from "@/log/aether/format";
+import { searchZ } from "@/log/aether/search";
 import { telem } from "@/telem/aether";
 
 export interface LogEntry {
@@ -22,8 +24,22 @@ export interface LogEntry {
   alignment?: bigint;
 }
 
+const filterZ = z.object({
+  /** Keeps only the lines that match, when set. */
+  search: searchZ.nullable().default(null),
+  /** The format of each channel, which a search matches against. */
+  formats: z.record(z.string(), formatZ).default({}),
+});
+
+/** Which entries a log holds. An entry the filter rejects takes no space. */
+export interface Filter extends z.infer<typeof filterZ> {}
+
+export const ZERO_FILTER: Filter = filterZ.parse({});
+
 export interface LogSource extends telem.Source<LogEntry[]> {
   setChannels?: (channels: channel.Key[]) => void;
+  /** Reads the entries again with the filter, from the newest samples. */
+  setFilter?: (filter: Filter) => void;
   /** Reads entries older than the oldest one, if the channels store any. */
   loadOlder?: () => void;
   /** Reads entries newer than the newest one, when the source is not live. */
@@ -33,6 +49,16 @@ export interface LogSource extends telem.Source<LogEntry[]> {
   /** Whether the entries hold the oldest stored sample of each channel. A source
    * without it holds all it has. */
   readonly exhausted?: boolean;
+  /**
+   * The oldest time the reads of every channel reached. Null before any read, or once
+   * the reads hold the oldest stored sample of each channel.
+   */
+  readonly reached?: TimeStamp | null;
+  /**
+   * Whether the last page read kept no lines under the filter. The log then reads the
+   * next page only when a scroll asks for it.
+   */
+  readonly stalled?: boolean;
   /** Whether the entries end at the newest samples. A source without it is live. */
   readonly live?: boolean;
   /** Moves a source that is not live back to the newest samples. */
