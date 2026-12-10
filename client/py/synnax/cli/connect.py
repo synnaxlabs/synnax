@@ -124,6 +124,15 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     return client
 
 
+def _close(prompt: Prompt, client: Synnax) -> None:
+    try:
+        client.close()
+    except Error as e:
+        prompt.error(
+            f"Cannot end the login session, so it stays until it idles out: {e}"
+        )
+
+
 def log_in(prompt: Prompt, clusters: Clusters) -> bool:
     """Prompts for connection parameters, connects, and saves an API key for the
     logged-in user to clusters. Prints why a login fails.
@@ -144,7 +153,7 @@ def log_in(prompt: Prompt, clusters: Clusters) -> bool:
         prompt.error(" ".join([f"Cannot save the API key: {e}", *notes]))
         return False
     finally:
-        synnax.close()
+        _close(prompt, synnax)
     prompt.info(_SUCCESSFUL_LOGIN)
     return True
 
