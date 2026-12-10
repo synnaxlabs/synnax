@@ -18,10 +18,10 @@ export interface File {
 }
 
 /**
- * @returns the shard, from 0, of each file. Each project gives its files to the shards
- * largest first, each file to the shard with the fewest bytes of that project, and no
- * shard gets more than its share of the project's files. Every shard so gets about the
- * same count and bytes of each project.
+ * @returns the shard, from 0, of each file. Each shard gets the same count of each
+ * project's files, plus or minus one, and the same total count, plus or minus one. Each
+ * project gives its files to the shards largest first, each file to the shard with the
+ * fewest bytes of that project that still has room.
  */
 export const deal = (files: File[], count: number): number[] => {
   const byProject = new Map<string, number[]>();
@@ -32,31 +32,30 @@ export const deal = (files: File[], count: number): number[] => {
   });
   const shards = new Array<number>(files.length);
   const totals = new Array<number>(count).fill(0);
+  const ids = [...totals.keys()];
   [...byProject.keys()].sort().forEach((project) => {
     const indices = byProject.get(project) ?? [];
     indices.sort(
       (a, b) =>
         files[b].size - files[a].size || files[a].path.localeCompare(files[b].path),
     );
-    const cap = Math.ceil(indices.length / count);
+    // The shards with the fewest files take the extra files, so the totals stay even.
+    const targets = new Array<number>(count).fill(Math.floor(indices.length / count));
+    [...ids]
+      .sort((a, b) => totals[a] - totals[b] || a - b)
+      .slice(0, indices.length % count)
+      .forEach((s) => targets[s]++);
     const bytes = new Array<number>(count).fill(0);
     const counts = new Array<number>(count).fill(0);
     indices.forEach((i) => {
       let best = -1;
-      for (let s = 0; s < count; s++) {
-        if (counts[s] >= cap) continue;
-        if (
-          best === -1 ||
-          bytes[s] < bytes[best] ||
-          (bytes[s] === bytes[best] && totals[s] < totals[best])
-        )
-          best = s;
-      }
+      for (let s = 0; s < count; s++)
+        if (counts[s] < targets[s] && (best === -1 || bytes[s] < bytes[best])) best = s;
       shards[i] = best;
       bytes[best] += files[i].size;
       counts[best]++;
-      totals[best]++;
     });
+    ids.forEach((s) => (totals[s] += targets[s]));
   });
   return shards;
 };

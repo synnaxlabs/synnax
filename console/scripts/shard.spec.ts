@@ -44,6 +44,26 @@ describe("deal", () => {
     });
   });
 
+  it("should give a shard its share of files when one file outweighs the rest", () => {
+    const fs = files("chromium", [100, 1, 1, 1, 1, 1, 1]);
+    const shards = deal(fs, 3);
+    expect([0, 1, 2].map((s) => count(shards, fs, s, "chromium"))).toEqual([3, 2, 2]);
+  });
+
+  it("should give each shard the same total count, plus or minus one", () => {
+    const fs = [
+      ...files(
+        "webkit",
+        Array.from({ length: 277 }, (_, i) => 1000 - i),
+      ),
+      ...files("desktop-webkit", [500, 400]),
+    ];
+    const shards = deal(fs, 35);
+    const totals = Array.from({ length: 35 }, (_, s) => shards.filter((x) => x === s));
+    expect(Math.max(...totals.map((t) => t.length))).toBe(8);
+    expect(Math.min(...totals.map((t) => t.length))).toBe(7);
+  });
+
   it("should give each shard the same bytes of a project when the sizes allow", () => {
     const fs = files("chromium", [8, 7, 6, 5, 4, 3, 2, 1]);
     const shards = deal(fs, 2);
