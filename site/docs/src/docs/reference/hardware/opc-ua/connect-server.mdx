@@ -42,8 +42,10 @@ Synnax, an OPC UA server is one endpoint with its login and security settings. T
    `opc.tcp://192.168.1.50:4840`.
 4. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has OPC UA enabled, the Console selects it for you.
-5. If the server needs a login, enter the **Username**. Under **Password**, select the
-   secret that holds the password. To add one, select **New secret** and paste it.
+5. In **Login**, select **Anonymous**, **User name**, or **Certificate**. For **User
+   name**, enter the user name. Under **Password**, select the secret that holds the
+   password. To add one, select **New secret** and paste it. For **Certificate**, select
+   a **User certificate** that has a private key.
 6. Set the [security](#security).
 7. Click **Connect**.
 
@@ -195,8 +197,8 @@ connects only to a server that sends the trusted certificate.
   expiry date. Make sure that the thumbprint is the same as the one the server shows,
   then click **Trust and connect**. The dialog saves the certificate with the name of
   the device, such as "Line 1 PLC server certificate", and connects again.
-- To trust a certificate that you have, select it in **Server certificate**, or click
-  **New certificate** to add it.
+- To trust a certificate that you have, set **Trust** to **Pinned certificate**. Then
+  select it in **Server certificate**, or click **New certificate** to add it.
 - A device made in Python or TypeScript without a server certificate trusts the
   certificate that the server sends on the first connection. The Driver saves that
   certificate with the name of the device, and the device trusts it.
@@ -209,40 +211,41 @@ connects only to a server that sends the trusted certificate.
   label="Trust the certificate of an OPC UA server"
 />
 
-### Validate server certificate
+### Trust
 
-**Validate server certificate** is on by default. Turn it off only to troubleshoot a
-connection. When it is off, the Driver accepts any server certificate, and the device
-shows the warning "Connected without certificate validation". Turn it on again when you
-finish.
+**Trust** is **First certificate** by default. Set it to **Any certificate** only to
+troubleshoot a connection. The Driver then accepts any server certificate, and the
+device shows the warning "Connected without certificate validation". Set it back to
+**First certificate** or **Pinned certificate** when you finish.
 
 ### Login
 
-The Driver logs in to the server as an anonymous user, or with the **Username** and
-**Password** when you enter one of them. Synnax keeps the password as a secret, never in
-plain text. The Driver cannot log in with a user certificate.
+The Driver logs in to the server as an anonymous user, with a **User name** and
+**Password**, or with a user certificate that has a private key. Synnax keeps the
+password as a secret, never in plain text.
 
 <Divider.Divider x />
 
 ## Connection options
 
-| Console label               | Python field                             | Default    | Notes                                                                       |
-| --------------------------- | ---------------------------------------- | ---------- | --------------------------------------------------------------------------- |
-| Connect from                | `rack`                                   |            | The key of the rack that runs the Driver.                                   |
-| Endpoint                    | `connection.endpoint`                    |            | Required.                                                                   |
-| Username                    | `connection.auth.username`               |            | Set `auth` to `UsernameAuth`. The default `auth` logs in anonymously.       |
-| Password                    | `connection.auth.password`               | Empty      | The key of the secret that holds the password.                              |
-| Mode                        | `connection.security.mode`               | `"none"`   | `"none"`, `"sign"`, or `"sign_and_encrypt"`.                                |
-| Policy                      | `connection.security.policy`             |            | Required when the mode is not `"none"`. See [policies](#security-policies). |
-| Certificate                 | `connection.security.client_certificate` | Empty      | The key of a certificate with a private key. Empty uses the Driver one.     |
-| Server certificate          | `connection.security.server_trust`       | First use  | `pinned` with the key of the trusted certificate, or `first_use`.           |
-| Validate server certificate | `connection.security.server_trust`       | On         | `validation_disabled` clears the checkbox.                                  |
-| Request timeout             | `connection.client_timeout`              | 5 s        | The wait for a reply to each request and connection attempt.                |
-| Session timeout             | `connection.session_timeout`             | 20 minutes | How long the server keeps a session that gets no requests.                  |
-| Channel lifetime            | `connection.secure_channel_lifetime`     | 10 minutes | How long the keys of the connection last before the Driver renews them.     |
-| Node read timeout           | `connection.read_node_timeout`           | 20 s       | The longest time to read the details of one node.                           |
+| Console label      | Python field                                   | Default           | Notes                                                                         |
+| ------------------ | ---------------------------------------------- | ----------------- | ----------------------------------------------------------------------------- |
+| Connect from       | `rack`                                         |                   | The key of the rack that runs the Driver.                                     |
+| Endpoint           | `connection.endpoint`                          |                   | Required.                                                                     |
+| User name          | `connection.auth.username`                     |                   | Set `auth` to `UsernameAuth`. The default `auth` logs in anonymously.         |
+| User certificate   | `connection.auth.certificate`                  |                   | Set `auth` to `CertificateAuth`. The key of a certificate with a private key. |
+| Password           | `connection.auth.password`                     | Empty             | The key of the secret that holds the password.                                |
+| Mode               | `connection.security.mode`                     | `"none"`          | `"none"`, `"sign"`, or `"sign_and_encrypt"`.                                  |
+| Policy             | `connection.security.policy`                   |                   | Required when the mode is not `"none"`. See [policies](#security-policies).   |
+| Certificate        | `connection.security.client_certificate`       | Empty             | The key of a certificate with a private key. Empty uses the Driver one.       |
+| Trust              | `connection.security.server_trust`             | First certificate | `first_use`, `pinned`, or `validation_disabled` (**Any certificate**).        |
+| Server certificate | `connection.security.server_trust.certificate` |                   | The key of the trusted certificate when the trust is `pinned`.                |
+| Request timeout    | `connection.client_timeout`                    | 5 s               | The wait for a reply to each request and connection attempt.                  |
+| Session timeout    | `connection.session_timeout`                   | 20 minutes        | How long the server keeps a session that gets no requests.                    |
+| Channel lifetime   | `connection.secure_channel_lifetime`           | 10 minutes        | How long the keys of the connection last before the Driver renews them.       |
+| Node read timeout  | `connection.read_node_timeout`                 | 20 s              | The longest time to read the details of one node. Code only.                  |
 
-The timeouts are in the **Advanced** section of the dialog. In Python, they are
+The other timeouts are in the **Advanced** section of the dialog. In Python, they are
 `sy.TimeSpan` values. In TypeScript, they are in nanoseconds, and the fields are in
 camel case, such as `clientCertificate`, `serverTrust`, and `clientTimeout`.
 
@@ -387,12 +390,13 @@ The Driver could not read, make, or save its certificate.
 <Problem.Item message={"Connected without certificate validation"}>
 <Problem.Cause>
 
-**Validate server certificate** is off, so the Driver accepts any server certificate.
+**Trust** is **Any certificate**, so the Driver accepts any server certificate.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Turn on **Validate server certificate** when you finish troubleshooting.
+Set **Trust** back to **First certificate** or **Pinned certificate** when you finish
+troubleshooting.
 
 </Problem.Fix>
 </Problem.Item>
@@ -427,13 +431,13 @@ Create a certificate whose URI matches the server configuration.
 <Problem.Item message={"User does not have permission to perform the requested operation."}>
 <Problem.Cause>
 
-The server rejected the **Username** or the **Password**. Some servers show "The user
+The server rejected the **User name** or the **Password**. Some servers show "The user
 identity token is valid but the server has rejected it." for the same cause.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Enter a **Username** and a **Password** that the server accepts.
+Enter a **User name** and a **Password** that the server accepts.
 
 </Problem.Fix>
 </Problem.Item>
@@ -446,7 +450,7 @@ The server does not accept an anonymous login.
 </Problem.Cause>
 <Problem.Fix>
 
-Enter a **Username** and a **Password**.
+Enter a **User name** and a **Password**.
 
 </Problem.Fix>
 </Problem.Item>
