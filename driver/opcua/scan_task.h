@@ -21,7 +21,6 @@
 #include "nlohmann/json.hpp"
 #include "open62541/types.h"
 
-#include "client/cpp/device/device.h"
 #include "client/cpp/opcua/server/server.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/task/task.h"
@@ -112,9 +111,8 @@ public:
     [[nodiscard]] common::ScannerConfig config() const override;
 
     /// @brief checks the health of each OPC UA server on the rack and sets its
-    /// status. Returns no devices.
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const common::ScannerContext &scan_ctx) override;
+    /// status.
+    x::errors::Error scan(const common::ScannerContext &scan_ctx) override;
 
     /// @brief Handle OPC-specific commands (scan nodes, test connection).
     bool exec(

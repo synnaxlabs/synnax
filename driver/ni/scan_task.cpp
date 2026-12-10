@@ -212,13 +212,12 @@ Scanner::find(const common::ScannerContext &ctx) {
     return {std::move(found), this->syscfg->CloseHandle(handles)};
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &ctx) {
+x::errors::Error Scanner::scan(const common::ScannerContext &ctx) {
     auto [found, err] = this->find(ctx);
-    if (err) return {{}, err};
+    if (err) return err;
     for (auto &dev: found)
         if (!dev.is_chassis) this->read_hardware(dev);
-    return {{}, this->resources->sync(found)};
+    return this->resources->sync(found);
 }
 
 void Scanner::read_hardware(Device &dev) {

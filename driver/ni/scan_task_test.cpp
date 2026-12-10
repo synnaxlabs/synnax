@@ -383,7 +383,7 @@ TEST(ScannerTest, testLogsIgnoredDeviceOnce) {
     );
     CaptureSink sink;
     for (std::size_t i = 0; i < 3; i++)
-        ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{.count = i}));
+        ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = i}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
@@ -398,7 +398,7 @@ TEST(ScannerTest, testOpensSessionWithoutForcedRefresh) {
         {unique_serial(), "NI 9485"},
     });
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->refresh, NISysCfgBoolFalse);
 }
 
@@ -408,7 +408,7 @@ TEST(ScannerTest, testSearchesOnlyDaqmxExpert) {
         {unique_serial(), "NI 9485"},
     });
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->searched_experts, "daqmx");
 }
 
@@ -420,7 +420,7 @@ TEST(ScannerTest, testSearchesPxiExpertWhereInstalled) {
     });
     api->experts = {"ni-pxi", "nisyscfg", "daqmx", "network"};
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->searched_experts, "daqmx,ni-pxi");
 }
 
@@ -432,7 +432,7 @@ TEST(ScannerTest, testFailsWithoutDaqmxExpert) {
     });
     api->experts = {"nisyscfg", "network"};
     CoreScanner s(api);
-    const auto err = s.scanner.scan(common::ScannerContext{}).second;
+    const auto err = s.scanner.scan(common::ScannerContext{});
     ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
     EXPECT_EQ(
         err.message(),
@@ -450,9 +450,9 @@ TEST(ScannerTest, testFindsDevicesOnceDaqmxExpertInstalls) {
     });
     api->experts = {"nisyscfg", "network"};
     CoreScanner s(api);
-    ASSERT_OCCURRED_AS_P(s.scanner.scan(common::ScannerContext{}), x::lib::LOAD_ERROR);
+    ASSERT_OCCURRED_AS(s.scanner.scan(common::ScannerContext{}), x::lib::LOAD_ERROR);
     api->experts = {"nisyscfg", "network", "daqmx"};
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{.count = 1}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = 1}));
     EXPECT_EQ(api->searched_experts, "daqmx");
     EXPECT_EQ(s.devices().size(), 1);
 }
@@ -467,7 +467,7 @@ TEST(ScannerTest, testReadsOneLinkPerResource) {
         {module, "NI 9211", false, "link", ""},
     });
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->reads_of(chassis, NISysCfgResourcePropertyProvidesLinkName), 1);
     EXPECT_EQ(api->reads_of(chassis, NISysCfgResourcePropertyConnectsToLinkName), 0);
     EXPECT_EQ(api->reads_of(module, NISysCfgResourcePropertyConnectsToLinkName), 1);
@@ -489,7 +489,7 @@ TEST(ScannerTest, testReadsNoLinksOfIgnoredModels) {
         {crio, "NI cRIO-9041", true, "", "link"},
     });
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->reads_of(crio, NISysCfgResourcePropertyIsChassis), 0);
     EXPECT_EQ(api->reads_of(crio, NISysCfgResourcePropertyProvidesLinkName), 0);
     EXPECT_EQ(api->reads_of(crio, NISysCfgResourcePropertyConnectsToLinkName), 0);
@@ -500,7 +500,7 @@ TEST(ScannerTest, testReadsNoLinksOfIgnoredModels) {
 TEST(ScannerTest, testSessionTimeoutAtFastRate) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{});
     CoreScanner s(api, std::make_shared<daqmx::MockAPI>(), {{"rate", 10.0}});
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->session_timeout_ms, 1000);
 }
 
@@ -509,7 +509,7 @@ TEST(ScannerTest, testSessionTimeoutAtFastRate) {
 TEST(ScannerTest, testSessionTimeoutAtOneHz) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{});
     CoreScanner s(api, std::make_shared<daqmx::MockAPI>(), {{"rate", 1.0}});
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->session_timeout_ms, 1000);
 }
 
@@ -523,7 +523,7 @@ TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
         });
         api->fail_after = fail_after;
         CoreScanner s(api);
-        ASSERT_OCCURRED_AS_P(
+        ASSERT_OCCURRED_AS(
             s.scanner.scan(common::ScannerContext{}),
             x::errors::Error(
                 "failed to retrieve error message for status code -2147467263"
@@ -544,7 +544,7 @@ TEST(ScannerTest, testSkipsDeviceWithUnreadableSimulatedProperty) {
     });
     api->unreadable_serial = unreadable;
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
@@ -565,7 +565,7 @@ TEST(ScannerTest, testSkipsIgnoredModels) {
             {serial, "NI 9485"},
         })
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
@@ -584,7 +584,7 @@ TEST(ScannerTest, testKeepsOtherModels) {
             {unique_serial(), "Regular-Device"},
         })
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(
         s.models(),
         std::vector<std::string>({"NI-DAQ", "PXI-6255", "Regular-Device", "cDAQ-9178"})
@@ -603,7 +603,7 @@ TEST(ScannerTest, testIgnoresSavedPatterns) {
         std::make_shared<daqmx::MockAPI>(),
         {{"ignored_models", x::json::json::array({"^Test.*", "^Mock.*", "PXI-.*"})}}
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(
         s.models(),
         std::vector<std::string>({"MockDevice123", "PXI-6255", "TestDevice"})
@@ -617,7 +617,7 @@ TEST(ScannerTest, testStoresAlias) {
             {unique_serial(), "NI 9485"},
         })
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].alias, "Dev1");
@@ -632,8 +632,7 @@ TEST(ScannerTest, testWritesNoLegacyDevices) {
             {unique_serial(), "NI 9485"},
         })
     );
-    const auto legacy = ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
-    EXPECT_TRUE(legacy.empty());
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto stored = ASSERT_NIL_P(s.client->devices.retrieve(
         synnax::device::Where{.rack = s.rack.key},
         synnax::device::RetrieveOptions{}
@@ -647,10 +646,10 @@ TEST(ScannerTest, testMarksMissingDeviceDisconnected) {
         {unique_serial(), "NI 9485"},
     });
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     ASSERT_TRUE(s.devices().at(0).status.value().details.connected);
     api->resources.clear();
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].status.value().message, "Device disconnected");
@@ -797,7 +796,7 @@ struct HardwareScanner {
 
     /// @brief scans once and returns the stored hardware of the device.
     std::optional<::synnax::ni::device::Hardware> scan() {
-        ASSERT_NIL_P(this->core.scanner.scan(common::ScannerContext{}));
+        EXPECT_NIL(this->core.scanner.scan(common::ScannerContext{}));
         const auto devices = this->core.devices();
         EXPECT_EQ(devices.size(), 1);
         if (devices.empty()) return std::nullopt;

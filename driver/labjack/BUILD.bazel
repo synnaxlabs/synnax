@@ -36,7 +36,6 @@ cc_library(
         ":names",
         ":store",
         "//client/cpp:synnax",
-        "//client/cpp/device",
         "//client/cpp/labjack",
         "//client/cpp/labjack/device",
         "//client/cpp/task",
