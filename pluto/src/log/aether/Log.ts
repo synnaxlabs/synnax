@@ -7,35 +7,62 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log, type status } from "@synnaxlabs/client";
+import { log } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import {
-  array,
-  bounds,
-  box,
-  color,
-  DataType,
-  type destructor,
-  notation,
-  text,
-  TimeSpan,
-  TimeStamp,
-  type TimeZone,
-  xy,
-} from "@synnaxlabs/x";
+import { array, box, color, type destructor, text, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
+import {
+  drawRows,
+  drawScrollbar,
+  drawSelection,
+  inkOffsetY,
+  type Paint,
+  paletteOf,
+} from "@/log/aether/draw";
+import {
+  type Anchors,
+  anchorsOf,
+  copyLines,
+  follow,
+  hit,
+  locate,
+  pastEdge,
+  pressAt,
+  reanchor,
+  rebase,
+  type ScrollState,
+  SELECT_ALL_END,
+  selectedOf,
+  type Selection,
+  type SelectionState,
+  selectionZ,
+  ZERO_SCROLL_STATE,
+} from "@/log/aether/input";
+import {
+  layoutRows,
+  layoutScrollbar,
+  type Lines,
+  moveView,
+  namesOf,
+  type Row,
+  rowCapacity,
+  type Scrollbar,
+  topOf,
+} from "@/log/aether/layout";
 import { noopLogSourceSpec } from "@/log/aether/telem/noop";
 import {
   type LogEntry,
   type LogSource,
   logSourceSpecZ,
 } from "@/log/aether/telem/types";
+import { status } from "@/status/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
-import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
+
+export type { Line, Selection } from "@/log/aether/input";
 
 export const logStateZ = log.logZ
   .pick({
@@ -47,9 +74,8 @@ export const logStateZ = log.logZ
   })
   .extend({
     region: box.box,
-    wheelPos: z.number(),
+    // Whether the view is paused. Main sets it only when it creates the log.
     scrolling: z.boolean(),
-    resumedAt: z.number().default(0),
     // The count of lines that streamed in since the log paused.
     newLines: z.number().default(0),
     empty: z.boolean(),
@@ -68,246 +94,86 @@ export const logStateZ = log.logZ
     color: color.colorZ.optional(),
     overshoot: xy.xyZ.default({ x: 0, y: 0 }),
     // position is the time of the entry at the bottom of a paused view: a decimal count
-    // of nanoseconds, since a number cannot hold it exactly. Empty while live.
+    // of nanoseconds, since a number cannot hold it exactly. Empty while live. Main
+    // sets it only when it creates the log.
     position: z.string().default(""),
     selectionStart: z.number().default(-1),
     selectionEnd: z.number().default(-1),
-    // While a drag selects, a selection end at a row of the view keeps following the
-    // view. It turns into an entry once the drag ends.
-    selecting: z.boolean().default(false),
-    visibleStart: z.number().default(0),
-    computedLineHeight: z.number().default(0),
-    // The entry index of each row on screen, top to bottom.
-    rowEntries: z.array(z.number()).default([]),
   });
 
-const lineZ = z.object({ text: z.string(), color: z.string() });
-
-/** A selected line as a copy writes it. An empty color follows the theme. */
-export interface Line extends z.infer<typeof lineZ> {}
-
-const selectionZ = z.object({ lines: z.array(lineZ), partial: z.boolean() });
-
-/**
- * The selected lines as a copy writes them. partial is true when the selection is a
- * select-all and the channels store values the log does not hold.
- */
-export interface Selection extends z.infer<typeof selectionZ> {}
+const VOID = z.void();
 
 export const methodsZ = {
   /** Returns the selection at the time of the call. */
   selection: z.function({ input: z.tuple([]), output: selectionZ }),
+  /**
+   * Pauses the view, or resumes live. Returns whether the view is paused. The reply
+   * comes after every push the worker sent before it applied the hold.
+   */
+  hold: z.function({ input: z.tuple([z.boolean()]), output: z.boolean() }),
+  /** Scrolls by a wheel delta in pixels, down when positive. A scroll up pauses. */
+  wheel: z.function({ input: z.tuple([z.number()]), output: VOID }),
+  /**
+   * Presses at a position in the region and starts a drag. A click selects its line,
+   * or clears it when it alone is selected. A shift-click moves the end of the
+   * selection to its line.
+   */
+  press: z.function({ input: z.tuple([xy.xyZ, z.boolean()]), output: VOID }),
+  /** Moves the end of the selection to the line at a position. Past an edge, it
+   * scrolls. */
+  drag: z.function({ input: z.tuple([xy.xyZ]), output: VOID }),
+  /** Ends the drag of the last press. */
+  release: z.function({ input: z.tuple([]), output: VOID }),
+  /** Selects every line, the lines that arrive later included. */
+  selectAll: z.function({ input: z.tuple([]), output: VOID }),
+  clearSelection: z.function({ input: z.tuple([]), output: VOID }),
 };
 
-/**
- * A selection end that follows the newest entry, so select-all needs no entry count
- * from the worker.
- */
-export const SELECT_ALL_END = Number.MAX_SAFE_INTEGER;
-
-const MAX_ROWS = 1_000_000;
-const SELECT_ROW = SELECT_ALL_END - MAX_ROWS;
-
-/**
- * Returns a selection end at a row of the view, counted from the top. While the state
- * is selecting, the end follows the view. The first render after that turns it into
- * the entry the row shows. A row past the last row is the last row.
- */
-export const selectRow = (row: number): number =>
-  SELECT_ROW + Math.min(Math.max(0, row), MAX_ROWS - 1);
-
-const SCROLLBAR_RENDER_THRESHOLD = 0.98;
-const SCROLLBAR_WIDTH = 6;
-// Floor on the thumb so it stays visible at the entry cap, where the proportional
-// height falls below a pixel.
-const SCROLLBAR_MIN_HEIGHT = 32;
 const CANVAS: render.Canvas2DVariant = "lower2d";
+const CANVASES: render.CanvasVariant[] = [CANVAS];
+const PASSES = [render.LOWER_2D];
 // A paused view this many lines or fewer from either end of the entries reads more.
 const LOAD_MARGIN = 200;
-const CONTENT_PADDING = 6;
-// The fewest characters of a value beside its prefix. With less room, the value starts
-// on the row below its prefix and uses the full width.
-const MIN_VALUE_COLUMNS = 16;
+// Pixels the view scrolls for each pixel that a selection drag is past its edge.
+const EDGE_SCROLL_RATE = 0.2;
 
-// Per-theme prefix color muting — multiplied with the base color's HSLA.
-const DARK_PREFIX = { hue: 1, saturation: 0.8, lightness: 0.85, alpha: 0.95 };
-const LIGHT_PREFIX = { hue: 1, saturation: 0.8, lightness: 0.8, alpha: 0.8 };
-
-interface InternalState {
-  theme: theme.Theme;
+interface InternalState extends Paint {
   render: render.Context;
-  // The code font of the entries.
-  font: string;
+  handleError: status.ErrorHandler;
   telem: telem.MemoizedSource<LogEntry[], LogSource>;
   configs: Record<string, log.ChannelEntry>;
-  textColor: color.Color;
-  prefixColors: Record<string, color.Color>;
-  defaultPrefixColor: color.Color;
-  // Cached per-channel value colors to avoid repeated lookups in render loop.
-  valueColors: Record<string, color.Color>;
   // Display name per channel (alias if set, otherwise server name).
   displayNames: Record<string, string>;
   // Padding to align channel names to the same width in the log.
   namePadding: Record<string, string>;
   charWidth: number;
   lineHeight: number;
-  // Downward nudge aligning the selection band with glyph ink (see inkOffsetY).
-  selectionOffsetY: number;
-  selectionColor: color.Color;
   stopListeningTelem?: destructor.Destructor;
   stopListeningRestore?: destructor.Destructor;
 }
 
-// One line of pixels on screen. A wrapped entry has one row per piece of its value. A
-// day row shows its text in prefix, above entry.
-interface Row {
-  entry: number;
-  prefix: string;
-  value: string;
-  channelKey: string;
-  first: boolean;
-  day?: boolean;
+// What one frame draws.
+interface Frame {
+  lines: Lines;
+  rows: Row[];
+  scrollbar: Scrollbar | null;
+  position: string;
 }
-
-// How an entry splits into rows. The first lead rows hold no value.
-interface EntryLayout {
-  entry: number;
-  prefix: string;
-  value: string;
-  channelKey: string;
-  indent: string;
-  columns: number;
-  lead: number;
-  rows: number;
-  // starts holds where each row of a value with wide characters starts.
-  starts?: number[];
-}
-
-interface ScrollbackState {
-  offset: number;
-  // tail is the rows of the entry at offset that sit below the view.
-  tail: number;
-  scrollRef: number;
-  // moved is the rows the wheel has already moved the view.
-  moved: number;
-  // Whether the viewport has moved off the newest entry since the pause began.
-  awayFromEnd: boolean;
-}
-
-// The entries at the selection ends and at the bottom of the paused view.
-interface Anchors {
-  start?: LogEntry;
-  end?: LogEntry;
-  scroll?: LogEntry;
-}
-
-const ZERO_SCROLLBACK: ScrollbackState = {
-  offset: 0,
-  tail: 0,
-  scrollRef: 0,
-  moved: 0,
-  awayFromEnd: false,
-};
-
-// Returns the offset that centers code-font ink in a row drawn from its top. Canvas
-// positions the em box, not the ink, which sits a few pixels lower.
-const inkOffsetY = (m: TextMetrics, rowHeight: number): number => {
-  const inkTop = m.fontBoundingBoxAscent - m.actualBoundingBoxAscent;
-  const inkHeight = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-  return inkTop - (rowHeight - inkHeight) / 2;
-};
-
-const muteColor = (c: color.Crude, theme: theme.Theme): color.Color => {
-  const p = theme.dark ? DARK_PREFIX : LIGHT_PREFIX;
-  const [h, s, l, a] = color.hsla(c);
-  return color.fromHSLA([
-    Math.min(360, Math.round(h * p.hue)),
-    Math.min(100, Math.round(s * p.saturation)),
-    Math.min(100, Math.round(l * p.lightness)),
-    Math.min(1, a * p.alpha),
-  ]);
-};
-
-const SECOND_NANOS = TimeSpan.SECOND.valueOf();
-
-const lineTime = (stamp: TimeStamp, precision: number, timeZone: TimeZone): string => {
-  const nanos = ((stamp.valueOf() % SECOND_NANOS) + SECOND_NANOS) % SECOND_NANOS;
-  const time = new TimeStamp(stamp.valueOf() - nanos).toString("time", timeZone);
-  if (precision === 0) return time;
-  return `${time}.${String(nanos).padStart(9, "0").slice(0, precision)}`;
-};
-
-const dayText = ({ timestamp }: LogEntry, timeZone: TimeZone): string =>
-  new Date(new TimeStamp(timestamp).milliseconds).toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: timeZone === "UTC" ? "UTC" : undefined,
-  });
-
-const sameDay = (a: LogEntry, b: LogEntry, timeZone: TimeZone): boolean =>
-  new TimeStamp(a.timestamp).isSameDay(new TimeStamp(b.timestamp), timeZone);
-
-// East Asian characters take two columns of a monospace font. An emoji takes two
-// already, as a surrogate pair.
-const WIDE =
-  /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/;
-
-// Returns where each row of a value with wide characters starts.
-const wrapStarts = (value: string, columns: number): number[] => {
-  const starts = [0];
-  let used = 0;
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    const width = WIDE.test(value[i]) ? 2 : 1;
-    if (used > 0 && used + width > columns && (code < 0xdc00 || code > 0xdfff)) {
-      starts.push(i);
-      used = 0;
-    }
-    used += width;
-  }
-  return starts;
-};
-
-const INTEGER = /^-?\d+$/;
-
-// Returns the sample in the number format of its channel. A sample shows as it arrives
-// when the channel holds no numbers, its data type has not loaded, or a calculated
-// channel changed type after the sample arrived.
-const formatNumber = (
-  value: string,
-  dataType: string | undefined,
-  { precision, notation: valueNotation }: log.ChannelEntry,
-): string => {
-  if (dataType == null) return value;
-  const type = new DataType(dataType);
-  if (type.isInteger && INTEGER.test(value))
-    return notation.stringifyNumber(BigInt(value), precision, valueNotation);
-  if (!type.isFloat || value.trim() === "") return value;
-  const number = Number(value);
-  if (Number.isNaN(number)) return value;
-  return notation.stringifyNumber(number, precision, valueNotation);
-};
-
-// Moves a wrap point off the second half of a surrogate pair, so a row never splits an
-// emoji.
-const wrapPoint = (value: string, at: number): number => {
-  const code = value.charCodeAt(at);
-  return code >= 0xdc00 && code <= 0xdfff ? at + 1 : at;
-};
 
 export class Log
   extends aether.Leaf<typeof logStateZ, InternalState, typeof methodsZ>
-  implements aether.HandlersFromSchema<typeof methodsZ>
+  implements
+    aether.HandlersFromSchema<typeof methodsZ>,
+    render.Element<render.LayoutContext, Frame>
 {
   static readonly TYPE = "log";
   static readonly z = logStateZ;
   override schema = Log.z;
   override methods = methodsZ;
+  readonly passes = PASSES;
   entries: LogEntry[] = [];
-  // Copied, not shared: the scrollback branch mutates this in place.
-  scrollState: ScrollbackState = { ...ZERO_SCROLLBACK };
+  // Copied, not shared: the wheel moves it in place.
+  scrollState: ScrollState = { ...ZERO_SCROLL_STATE };
   // Render key for requestRender — allocated once, not per call.
   private renderKey: string = "";
   // A source change can insert or evict entries before the anchors, so their positions
@@ -316,11 +182,10 @@ export class Log
   // The position to return to, until the entries reach it.
   private seeking: bigint | null = null;
   // The source and its streamed line count when the log paused. Null while live.
-  private pause: { source: LogSource; streamed: number } | null = null;
-  private readonly wideRows = new WeakMap<
-    LogEntry,
-    { columns: number; starts: number[] }
-  >();
+  private pausedAt: { source: LogSource; streamed: number } | null = null;
+  private readonly wideRows: Lines["wideRows"] = new WeakMap();
+  // Whether a press drags the end of the selection.
+  private dragging = false;
 
   get lineHeight(): number {
     return this.internal.lineHeight;
@@ -331,148 +196,176 @@ export class Log
   }
 
   get visibleLineCount(): number {
-    return this.calcVisibleLineCount(this.internal.lineHeight);
+    return Math.min(rowCapacity(this.lines), this.entries.length);
+  }
+
+  private get lines(): Lines {
+    const { state: s, internal: i } = this;
+    return {
+      entries: this.entries,
+      region: s.region,
+      charWidth: i.charWidth,
+      lineHeight: i.lineHeight,
+      timestampPrecision: s.timestampPrecision,
+      channelNamesHidden: s.channelNamesHidden,
+      timestampsHidden: s.timestampsHidden,
+      timeZone: s.timeZone,
+      configs: i.configs,
+      channelDataTypes: s.channelDataTypes,
+      displayNames: i.displayNames,
+      namePadding: i.namePadding,
+      wideRows: this.wideRows,
+    };
   }
 
   override afterUpdate(ctx: aether.Context): void {
-    const { internal: i } = this;
+    const { internal: i, state: s, prevState: prev } = this;
     i.render = render.Context.use(ctx);
+    i.handleError = status.useErrorHandler(ctx);
     i.stopListeningRestore?.();
     i.stopListeningRestore = i.render.on2DRestore(() => {
       if (this.state.visible) this.requestRender("layout");
     });
     i.theme = theming.use(ctx);
-    i.font = theme.fontString(i.theme, { level: this.state.font, variant: "code" });
+    i.font = theme.fontString(i.theme, { level: s.font, variant: "code" });
     if (this.renderKey === "") {
       this.renderKey = `${this.type}-${this.key}`;
-      if (this.state.scrolling && this.state.position !== "")
-        this.seeking = BigInt(this.state.position);
+      if (s.scrolling && s.position !== "") this.seeking = BigInt(s.position);
     }
-
-    i.textColor = this.state.color ?? i.theme.colors.gray.l11;
-
-    i.lineHeight = i.theme.typography[this.state.font].size * i.theme.sizes.base;
+    i.textColor = s.color ?? i.theme.colors.gray.l11;
+    i.lineHeight = i.theme.typography[s.font].size * i.theme.sizes.base;
     i.charWidth = i.render.text.width("M", i.font);
-    i.selectionOffsetY = inkOffsetY(
-      i.render.text.metrics("0M[]g_", i.font),
-      i.lineHeight,
-    );
-
-    const channelEntries = this.state.channels;
-    const prevEntries = this.prevState.channels;
-    const channelsChanged = channelEntries !== prevEntries;
-    const channelKeys = channelEntries.map((e) => e.channel);
-    const configs: Record<string, log.ChannelEntry> = {};
-    for (const entry of channelEntries) configs[entry.channel] = entry;
-
+    const metrics = i.render.text.metrics("0M[]g_", i.font);
+    i.selectionOffsetY = inkOffsetY(metrics, i.lineHeight);
     const colorChanged =
-      !color.equals(this.state.color, this.prevState.color) ||
-      this.state.channelColors !== this.prevState.channelColors;
-    if (colorChanged || i.prefixColors == null) {
-      i.defaultPrefixColor = muteColor(i.textColor, i.theme);
-      i.prefixColors = {};
-      i.valueColors = {};
-      for (const [key, c] of Object.entries(this.state.channelColors)) {
-        i.prefixColors[key] = muteColor(c, i.theme);
-        i.valueColors[key] = c;
-      }
-    }
-    i.configs = configs;
-
+      !color.equals(s.color, prev.color) || s.channelColors !== prev.channelColors;
+    if (colorChanged || i.prefixColors == null)
+      Object.assign(i, paletteOf(i.theme, i.textColor, s.channelColors));
     i.selectionColor = color.setOpacity(i.theme.colors.primary.z, 0.25);
-
-    i.telem = telem.useSource(ctx, this.state.telem, i.telem);
-
+    i.configs = {};
+    for (const entry of s.channels) i.configs[entry.channel] = entry;
+    if (
+      s.channels !== prev.channels ||
+      s.channelNames !== prev.channelNames ||
+      i.displayNames == null
+    )
+      Object.assign(i, namesOf(s.channels, s.channelNames));
+    i.telem = telem.useSource(ctx, s.telem, i.telem);
     // The source skips an unchanged set, so each update calls setChannels, the first
     // included.
-    i.telem.wrapped.setChannels?.(channelKeys);
-    const { data } = i.telem.value();
-    this.entries = data;
-
-    const namesChanged =
-      channelsChanged ||
-      this.state.channelNames !== this.prevState.channelNames ||
-      i.displayNames == null;
-    if (namesChanged) {
-      i.displayNames = {};
-      for (const [key, cfg] of Object.entries(configs))
-        i.displayNames[key] = cfg.alias || this.state.channelNames[key] || String(key);
-      const maxLen = Math.max(0, ...Object.values(i.displayNames).map((n) => n.length));
-      i.namePadding = {};
-      for (const [key, name] of Object.entries(i.displayNames))
-        i.namePadding[key] = " ".repeat(maxLen - name.length);
-    }
-
-    const { scrolling, wheelPos } = this.state;
-    const lh = i.lineHeight;
-
-    const justEnteredScrollback = this.state.scrolling && !this.prevState.scrolling;
-    if (justEnteredScrollback) {
-      this.seeking = null;
-      const off = this.entries.length;
-      this.scrollState = {
-        offset: off,
-        tail: 0,
-        scrollRef: this.state.wheelPos,
-        moved: 0,
-        awayFromEnd: false,
-      };
-    } else if (scrolling) {
-      const { scrollState } = this;
-      const dist = Math.ceil((wheelPos - scrollState.scrollRef) / lh);
-      if (dist !== scrollState.moved) this.seeking = null;
-      this.moveView(dist - scrollState.moved, lh);
-      scrollState.moved = dist;
-      // At the top, lock the wheel position to prevent over-scroll.
-      if (this.atTop(this.calcTop(lh))) {
-        const { wheelPos: locked } = this.prevState;
-        scrollState.moved = Math.ceil((locked - scrollState.scrollRef) / lh);
-        this.setState((s) => ({ ...s, wheelPos: locked }));
-      }
-      // Auto-resume live mode when the viewport is back on the newest entry. A pause
-      // taken at the bottom starts there, so it takes a return or a downward scroll. A
-      // drag selection that reaches the bottom counts as a pause taken there.
-      if (scrollState.offset < this.entries.length || scrollState.tail > 0)
-        scrollState.awayFromEnd = true;
-      else if (this.state.selecting)
-        Object.assign(scrollState, {
-          scrollRef: wheelPos,
-          moved: 0,
-          awayFromEnd: false,
-        });
-      else if (
-        i.telem.wrapped.live !== false &&
-        (scrollState.awayFromEnd || dist < 0)
-      ) {
-        this.setState((s) => ({
-          ...s,
-          scrolling: false,
-          resumedAt: performance.now(),
-        }));
-        i.telem.wrapped.resume?.();
-      }
-    }
-
-    this.setAnchors(this.state.selectionStart, this.state.selectionEnd);
-    this.syncStatus(i.telem.value().status);
+    i.telem.wrapped.setChannels?.(s.channels.map((e) => e.channel));
+    this.entries = i.telem.value().data;
+    if (s.scrolling) this.scrollBy(0);
+    this.setAnchors();
+    this.syncStatus();
     i.stopListeningTelem?.();
-    i.stopListeningTelem = i.telem.onChange(() => {
-      const { data, status } = this.internal.telem.value();
-      this.entries = data;
-      this.reanchor();
-      this.syncStatus(status);
-      this.syncNewLines();
-      this.loadNearEdges();
-      if (this.state.visible) this.requestRender("data");
-    });
-    if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();
+    i.stopListeningTelem = i.telem.onChange(() => this.handleChange());
     this.syncNewLines();
     this.loadNearEdges();
-    if (!this.state.visible) {
-      i.render.loop.remove(this.renderKey);
-      return;
-    }
+    if (!this.state.visible) return i.render.loop.remove(this.renderKey);
     this.requestRender("layout");
+  }
+
+  private handleChange(): void {
+    this.entries = this.internal.telem.value().data;
+    this.reanchor();
+    this.syncStatus();
+    this.syncNewLines();
+    this.loadNearEdges();
+    if (this.state.visible) this.requestRender("data");
+  }
+
+  hold(paused: boolean): boolean {
+    if (paused === this.state.scrolling) return paused;
+    if (paused) this.pause();
+    else this.resume();
+    this.moved();
+    return this.state.scrolling;
+  }
+
+  wheel(deltaY: number): void {
+    if (deltaY < 0 && !this.state.scrolling) this.pause();
+    if (!this.state.scrolling) return;
+    this.scrollBy(deltaY);
+    this.moved();
+  }
+
+  press({ y }: xy.XY, shift: boolean): void {
+    const entry = hit(this.lines, this.viewRows(), y);
+    if (entry == null) return;
+    this.dragging = true;
+    this.select(pressAt(this.state, entry, shift));
+  }
+
+  // Past an edge, a drag scrolls a step toward the pointer and ends on the top or the
+  // bottom row. Main repeats the drag each frame while the pointer stays there.
+  drag({ y }: xy.XY): void {
+    if (!this.dragging) return;
+    const past = pastEdge(this.state.region, y);
+    if (past < 0 && !this.state.scrolling) this.pause();
+    if (past !== 0 && this.state.scrolling) this.scrollBy(past * EDGE_SCROLL_RATE);
+    const { selectionStart, selectionEnd } = this.state;
+    // A click that cleared the selection drags nothing.
+    const entry = selectionStart < 0 ? null : hit(this.lines, this.viewRows(), y);
+    if (entry == null || entry === selectionEnd) return this.moved();
+    this.select({ selectionStart, selectionEnd: entry });
+  }
+
+  release(): void {
+    this.dragging = false;
+  }
+
+  selectAll(): void {
+    this.select({ selectionStart: 0, selectionEnd: SELECT_ALL_END });
+  }
+
+  clearSelection(): void {
+    this.select({ selectionStart: -1, selectionEnd: -1 });
+  }
+
+  private select(next: SelectionState): void {
+    this.setState((p) => ({ ...p, ...next }));
+    this.moved();
+  }
+
+  // Anchors the view and the selection, reads the pages near the view, and draws. The
+  // status syncs after the reads start, and after a resume that cancels one.
+  private moved(): void {
+    this.setAnchors();
+    this.syncNewLines();
+    this.loadNearEdges();
+    this.syncStatus();
+    if (this.state.visible) this.requestRender("layout");
+  }
+
+  // Pauses the view at the newest entry.
+  private pause(): void {
+    this.seeking = null;
+    this.scrollState = { ...ZERO_SCROLL_STATE, offset: this.entries.length };
+    this.setState((s) => ({ ...s, scrolling: true }));
+  }
+
+  private resume(): void {
+    this.setState((s) => ({ ...s, scrolling: false }));
+    this.internal.telem.wrapped.resume?.();
+  }
+
+  // Moves a paused view by a wheel delta. A view back on the newest entry resumes live.
+  // A pause taken at the bottom starts there, so it takes a return or a downward
+  // scroll. A drag that reaches the bottom counts as a pause taken there.
+  private scrollBy(deltaY: number): void {
+    const view = this.scrollState;
+    const prev = view.wheelPos;
+    view.wheelPos -= deltaY;
+    const { dist, changed } = follow(this.lines, view, prev);
+    if (changed) this.seeking = null;
+    if (view.offset < this.entries.length || view.tail > 0) view.awayFromEnd = true;
+    else if (this.dragging) rebase(view);
+    else if (
+      this.internal.telem.wrapped.live !== false &&
+      (view.awayFromEnd || dist < 0)
+    )
+      this.resume();
   }
 
   private loadNearEdges(): void {
@@ -486,24 +379,20 @@ export class Log
   private syncNewLines(): void {
     const source = this.internal.telem.wrapped;
     const streamed = source.streamedLines ?? 0;
-    if (!this.state.scrolling) this.pause = null;
+    if (!this.state.scrolling) this.pausedAt = null;
     // A new source counts from zero, so the count restarts from it.
-    else if (this.pause?.source !== source) this.pause = { source, streamed };
-    const newLines = this.pause == null ? 0 : streamed - this.pause.streamed;
+    else if (this.pausedAt?.source !== source) this.pausedAt = { source, streamed };
+    const newLines = this.pausedAt == null ? 0 : streamed - this.pausedAt.streamed;
     if (newLines !== this.state.newLines) this.setState((s) => ({ ...s, newLines }));
   }
 
   // A loading log is not empty, since its stored entries have not arrived yet.
-  private syncStatus(s: status.Status): void {
-    const loading = s.variant === "loading";
+  private syncStatus(): void {
+    const loading = this.internal.telem.value().status.variant === "loading";
     const empty = this.entries.length === 0 && !loading;
     const blank = this.entries.length === 0 && loading;
-    if (
-      empty === this.state.empty &&
-      loading === this.state.loading &&
-      blank === this.state.blank
-    )
-      return;
+    const s = this.state;
+    if (empty === s.empty && loading === s.loading && blank === s.blank) return;
     this.setState((p) => ({ ...p, empty, loading, blank }));
   }
 
@@ -519,523 +408,122 @@ export class Log
       key: this.renderKey,
       render: () => this.render(),
       priority: render.priorityOf(reason),
-      canvases: [CANVAS],
+      canvases: CANVASES,
       region: this.state.region,
       overscan: this.state.overshoot,
       reason,
     });
   }
 
-  private calcRowCapacity(lh: number): number {
-    return Math.floor((box.height(this.state.region) - CONTENT_PADDING * 2) / lh);
-  }
-
-  private calcVisibleLineCount(lh: number): number {
-    return Math.min(this.calcRowCapacity(lh), this.entries.length);
-  }
-
-  // Returns the view that starts at the first row of the oldest entry.
-  private calcTop(lh: number): { offset: number; tail: number } {
-    const capacity = this.calcRowCapacity(lh);
-    let rows = 0;
-    for (let end = 1; end <= this.entries.length; end++) {
-      const { rows: entryRows } = this.layoutEntry(end - 1);
-      const total = rows + entryRows + (this.startsDay(end - 1) ? 1 : 0);
-      if (total > capacity) {
-        if (total - capacity >= entryRows)
-          return { offset: Math.max(1, end - 1), tail: 0 };
-        return { offset: end, tail: total - capacity };
-      }
-      rows = total;
-    }
-    return { offset: this.entries.length, tail: 0 };
-  }
-
-  private position(offset: number, tail: number): number {
-    if (tail === 0) return offset;
-    return offset - tail / this.layoutEntry(offset - 1).rows;
-  }
-
-  private calcMinOffset(lh: number): number {
-    return this.calcTop(lh).offset;
-  }
-
-  private atTop(top: { offset: number; tail: number }): boolean {
-    const { offset, tail } = this.scrollState;
-    return offset < top.offset || (offset === top.offset && tail >= top.tail);
-  }
-
-  // Moves the paused view by rows, up when rows is positive, and stops at either end.
-  private moveView(rows: number, lh: number): void {
-    const view = this.scrollState;
-    if (view.offset > this.entries.length)
-      [view.offset, view.tail] = [this.entries.length, 0];
-    if (view.offset > 0)
-      view.tail = Math.min(view.tail, this.layoutEntry(view.offset - 1).rows - 1);
-    const top = this.calcTop(lh);
-    if (view.offset < top.offset) [view.offset, view.tail] = [top.offset, top.tail];
-    for (; rows > 0 && !this.atTop(top); rows--)
-      if (view.tail < this.layoutEntry(view.offset - 1).rows - 1) view.tail++;
-      else [view.offset, view.tail] = [view.offset - 1, 0];
-    for (; rows < 0 && (view.offset < this.entries.length || view.tail > 0); rows++)
-      if (view.tail > 0) view.tail--;
-      else {
-        view.offset++;
-        view.tail = this.layoutEntry(view.offset - 1).rows - 1;
-      }
-  }
-
-  private layoutEntry(entry: number): EntryLayout {
-    const { prefix, value, channelKey } = this.formatEntry(this.entries[entry]);
-    const width = box.width(this.state.region) - CONTENT_PADDING * 2 - SCROLLBAR_WIDTH;
-    const fullColumns = Math.floor(width / this.internal.charWidth);
-    const columns = fullColumns - prefix.length;
-    const base = { entry, prefix, value, channelKey };
-    const wide = WIDE.test(value);
-    const startsOf = (cols: number): number[] => this.wrapStarts(entry, value, cols);
-    const rowsOf = (cols: number): { rows: number; starts?: number[] } => {
-      if (value.length === 0) return { rows: 1 };
-      if (!wide) return { rows: Math.ceil(value.length / cols) };
-      const starts = startsOf(cols);
-      return { rows: starts.length, starts };
-    };
-    const fits =
-      value.length === 0 ||
-      (wide ? startsOf(columns).length === 1 : value.length <= columns);
-    if (fits || columns >= MIN_VALUE_COLUMNS)
-      return {
-        ...base,
-        indent: " ".repeat(prefix.length),
-        columns,
-        lead: 0,
-        ...rowsOf(columns),
-      };
-    const ownColumns = Math.max(1, fullColumns);
-    const own = rowsOf(ownColumns);
-    return {
-      ...base,
-      indent: "",
-      columns: ownColumns,
-      lead: 1,
-      ...own,
-      rows: 1 + own.rows,
-    };
-  }
-
-  // Returns the row starts of a wide value, which only change with the width.
-  private wrapStarts(entry: number, value: string, columns: number): number[] {
-    const key = this.entries[entry];
-    const held = this.wideRows.get(key);
-    if (held?.columns === columns) return held.starts;
-    const starts = wrapStarts(value, columns);
-    this.wideRows.set(key, { columns, starts });
-    return starts;
-  }
-
-  private rowOf(layout: EntryLayout, row: number): Row {
-    const { entry, prefix, value, channelKey, indent, columns, lead, starts } = layout;
-    const start = (row - lead) * columns;
-    const text =
-      starts != null
-        ? value.slice(starts[row - lead], starts[row - lead + 1])
-        : value.slice(wrapPoint(value, start), wrapPoint(value, start + columns));
-    return {
-      entry,
-      prefix: row === 0 ? prefix : indent,
-      value: row < lead ? "" : text,
-      channelKey,
-      first: row === 0,
-    };
-  }
-
-  // Returns whether a day row sits above the entry. Times with no date need no day.
-  private startsDay(entry: number): boolean {
-    if (this.state.timestampsHidden) return false;
-    return (
-      entry === 0 ||
-      !sameDay(this.entries[entry], this.entries[entry - 1], this.state.timeZone)
-    );
-  }
-
-  private dayRow(entry: number): Row {
-    const prefix = dayText(this.entries[entry], this.state.timeZone);
-    return { entry, prefix, value: "", channelKey: "", first: false, day: true };
-  }
-
-  // Lays out the rows that fit above the entry at end, less its bottom tail rows, and
-  // cuts the top entry to fit.
-  private fitRows(end: number, tail: number, capacity: number): Row[] {
-    const rows: Row[] = [];
-    let last = tail;
-    for (let i = end - 1; i >= 0 && rows.length < capacity; i--) {
-      const layout = this.layoutEntry(i);
-      const bottom = layout.rows - 1 - Math.min(last, layout.rows - 1);
-      const top = Math.max(0, bottom + 1 - (capacity - rows.length));
-      for (let row = bottom; row >= top; row--) rows.push(this.rowOf(layout, row));
-      if (rows.length < capacity && this.startsDay(i)) rows.push(this.dayRow(i));
-      last = 0;
-    }
-    return rows.reverse();
-  }
-
-  // The top row always names the day of the rows below it.
-  private layoutRows(end: number, tail: number, lh: number): Row[] {
-    const capacity = this.calcRowCapacity(lh);
-    const rows = this.fitRows(end, tail, capacity);
-    if (this.state.timestampsHidden || capacity < 2 || rows.length === 0) return rows;
-    if (rows[0].day) return rows;
-    const pinned = this.fitRows(end, tail, capacity - 1);
-    if (pinned[0].day) return pinned;
-    return [this.dayRow(pinned[0].entry), ...pinned];
+  // Returns the rows of the view over the current entries.
+  private viewRows(lines: Lines = this.lines): Row[] {
+    const { scrolling } = this.state;
+    const end = scrolling ? this.scrollState.offset : this.entries.length;
+    return layoutRows(lines, end, scrolling ? this.scrollState.tail : 0);
   }
 
   render(): void {
-    const { render: renderCtx, lineHeight: lh } = this.internal;
-    const canvas = renderCtx[CANVAS];
-    if (this.deleted || !this.state.visible || box.areaIsZero(this.state.region))
-      return;
-
-    const end = this.state.scrolling ? this.scrollState.offset : this.entries.length;
-    const tail = this.state.scrolling ? this.scrollState.tail : 0;
-    const rows = this.layoutRows(end, tail, lh);
-    const sliceStart = rows.length > 0 ? rows[0].entry : end;
-    const rowEntries = rows.map((row) => row.entry);
-    const selectionEnd = this.resolveRow(rowEntries);
-    const resolved = !this.state.selecting && selectionEnd !== this.state.selectionEnd;
-    const shown = this.seeking ?? this.entries[end - 1]?.timestamp.valueOf() ?? "";
-    const position = this.state.scrolling ? shown.toString() : "";
-
-    if (
-      this.state.position !== position ||
-      this.state.visibleStart !== sliceStart ||
-      this.state.computedLineHeight !== lh ||
-      resolved ||
-      !array.equal(this.state.rowEntries, rowEntries)
-    )
-      this.setState((s) => ({
-        ...s,
-        position,
-        visibleStart: sliceStart,
-        computedLineHeight: lh,
-        rowEntries,
-        selectionEnd: resolved ? selectionEnd : s.selectionEnd,
-      }));
-    if (resolved) this.setAnchors(this.state.selectionStart, selectionEnd);
-
-    const reg = this.state.region;
-    const clearScissor = renderCtx.scissor(reg, xy.ZERO, [CANVAS]);
-    this.renderSelection(canvas, rowEntries, lh);
-    this.renderElements(canvas, rows, lh);
-    this.renderScrollbar(canvas, rows);
-    clearScissor();
-  }
-
-  // Returns the selection end, with a row of the view turned into its entry.
-  private resolveRow(rowEntries: number[] = this.state.rowEntries): number {
-    const { selectionEnd } = this.state;
-    if (selectionEnd < SELECT_ROW || selectionEnd === SELECT_ALL_END)
-      return selectionEnd;
-    const row = Math.min(selectionEnd - SELECT_ROW, rowEntries.length - 1);
-    return rowEntries.at(row) ?? -1;
-  }
-
-  // Returns where the rows sit in the times the source stores, from 0 to 1, or null
-  // when the source does not know its oldest time.
-  private timeShare(rows: Row[]): { top: number; bottom: number } | null {
-    const range = this.internal.telem.wrapped.timeRange;
-    if (range == null || rows.length === 0) return null;
-    const start = range.start.valueOf();
-    const total = Number(range.end.valueOf() - start);
-    if (total <= 0) return null;
-    const share = (row: Row): number =>
-      Number(this.entries[row.entry].timestamp.valueOf() - start) / total;
-    const clamp = (value: number): number =>
-      bounds.clamp({ lower: 0, upper: 1 }, value);
-    return { top: clamp(share(rows[0])), bottom: clamp(share(rows[rows.length - 1])) };
-  }
-
-  private renderScrollbar(canvas: draw2d.Canvas, rows: Row[]): void {
-    if (!this.state.scrolling) return;
-    const reg = this.state.region;
-    const regHeight = box.height(reg);
-    const shown = this.timeShare(rows);
-    // A view that spans the stored times can still hide lines, which only line counts
-    // can place.
-    if (shown != null && shown.bottom - shown.top < SCROLLBAR_RENDER_THRESHOLD) {
-      const proportional = (shown.bottom - shown.top) * regHeight;
-      const height = Math.min(Math.max(proportional, SCROLLBAR_MIN_HEIGHT), regHeight);
-      const outside = shown.top + 1 - shown.bottom;
-      const progress = outside <= 0 ? 0 : shown.top / outside;
-      this.drawThumb(canvas, box.top(reg) + progress * (regHeight - height), height);
-      return;
+    const { region, visible } = this.state;
+    if (this.deleted || !visible || box.areaIsZero(region)) return;
+    const { render: renderCtx, handleError } = this.internal;
+    const clearScissor = renderCtx.scissor(region, xy.ZERO, CANVASES);
+    let errors: unknown[];
+    try {
+      const entry = render.entry(this, this.layout());
+      errors = render.drawPasses(PASSES, [entry], CANVASES, renderCtx);
+      entry.afterDraw();
+    } catch (e) {
+      errors = [e];
+    } finally {
+      clearScissor();
     }
-    const { totalHeight } = this;
-    if (totalHeight <= 0) return;
-    const top = this.calcTop(this.internal.lineHeight);
-    // Wrapped rows fit fewer entries on screen, so they shrink the thumb.
-    const proportionalHeight =
-      (regHeight / totalHeight) * regHeight * (top.offset / this.visibleLineCount);
-    const upper = regHeight * SCROLLBAR_RENDER_THRESHOLD;
-    if (proportionalHeight >= upper && top.tail === 0) return;
-    const height = bounds.clamp(
-      { lower: Math.min(SCROLLBAR_MIN_HEIGHT, upper), upper },
-      proportionalHeight,
-    );
-    // The thumb travels the track less its own height, over the entries that sit
-    // outside the viewport. Rows below the view count as a part of their entry.
-    const { offset, tail } = this.scrollState;
-    const scrollRange = this.entries.length - this.position(top.offset, top.tail);
-    const distFromEnd = this.entries.length - this.position(offset, tail);
-    const progress =
-      scrollRange <= 0
-        ? 0
-        : bounds.clamp({ lower: 0, upper: 1 }, distFromEnd / scrollRange);
-    this.drawThumb(
-      canvas,
-      box.bottom(reg) - height - progress * (regHeight - height),
-      height,
-    );
+    if (errors.length > 0) handleError(errors[0], "Failed to render log");
   }
 
-  private drawThumb(canvas: draw2d.Canvas, y: number, height: number): void {
-    const reg = this.state.region;
-    const t = this.internal.theme;
-    canvas.box({
-      region: box.construct(
-        { x: box.right(reg) - SCROLLBAR_WIDTH, y },
-        { width: SCROLLBAR_WIDTH, height },
-      ),
-      fill: t.colors.gray.l6,
-      radius: Math.round(t.sizes.border.radius.tiny * t.sizes.base),
-    });
-  }
-
-  // A selection endpoint past the last entry anchors to the last entry, unless it is
-  // SELECT_ALL_END or a row of the view, which stay open. A select-all leaves its
-  // start open too, so it covers the entries that older pages add.
-  private setAnchors(selectionStart: number, selectionEnd: number): void {
-    const last = this.entries.length - 1;
-    const anchor = (i: number): LogEntry | undefined =>
-      i >= SELECT_ROW ? undefined : this.entries[Math.min(i, last)];
-    const all = selectionStart === 0 && selectionEnd === SELECT_ALL_END;
-    this.anchors = {
-      start: all ? undefined : anchor(selectionStart),
-      end: anchor(selectionEnd),
-      scroll: this.state.scrolling
-        ? this.entries[this.scrollState.offset - 1]
-        : undefined,
+  layout(): Frame {
+    const { lines } = this;
+    const rows = this.viewRows(lines);
+    const { scrolling } = this.state;
+    const view = this.scrollState;
+    const end = scrolling ? view.offset : this.entries.length;
+    const shown = this.seeking ?? this.entries[end - 1]?.timestamp.valueOf() ?? "";
+    const stored = this.internal.telem.wrapped.timeRange;
+    return {
+      lines,
+      rows,
+      scrollbar: scrolling ? layoutScrollbar(lines, view, rows, stored) : null,
+      position: scrolling ? shown.toString() : "",
     };
   }
 
-  // Returns the position of the entry, or -1 when it was evicted.
-  private locate(entry: LogEntry): number {
-    const time = entry.timestamp.valueOf();
-    const lo = array.partitionPoint(
-      this.entries.length,
-      (i) => this.entries[i].timestamp.valueOf() >= time,
-    );
-    for (let i = lo; i < this.entries.length; i++) {
-      if (this.entries[i] === entry) return i;
-      if (this.entries[i].timestamp.valueOf() !== time) break;
-    }
-    return -1;
+  draw({ lines, rows, scrollbar }: Frame): void {
+    const { internal: paint } = this;
+    const canvas = paint.render[CANVAS];
+    const selected = selectedOf(this.state);
+    if (selected != null) drawSelection(canvas, lines, paint, rows, selected);
+    drawRows(canvas, lines, paint, rows);
+    if (scrollbar != null) drawScrollbar(canvas, lines, paint, scrollbar);
+  }
+
+  afterDraw({ position }: Frame): void {
+    if (this.state.position === position) return;
+    this.setState((p) => ({ ...p, position }));
+  }
+
+  // Anchors the selection and the bottom of a paused view to their entries.
+  private setAnchors(): void {
+    const { entries, state } = this;
+    const scroll = state.scrolling ? entries[this.scrollState.offset - 1] : undefined;
+    this.anchors = { ...anchorsOf(entries, state), scroll };
   }
 
   // Moves the paused view and the selection back onto their anchored entries. An
   // evicted anchor maps to the oldest entry.
   private reanchor(): void {
-    const { start, end, scroll } = this.anchors;
-    if (this.seeking != null && this.state.scrolling) this.seek(this.seeking);
-    else if (scroll != null && this.state.scrolling) {
-      const offset = Math.max(
-        this.calcMinOffset(this.internal.lineHeight),
-        this.locate(scroll) + 1,
+    const { scrolling } = this.state;
+    const { scroll } = this.anchors;
+    const view = this.scrollState;
+    if (this.seeking != null && scrolling) this.seek(this.seeking);
+    else if (scroll != null && scrolling)
+      view.offset = Math.max(
+        topOf(this.lines).offset,
+        locate(this.entries, scroll) + 1,
       );
-      this.scrollState.offset = offset;
-      this.anchors.scroll = this.entries[offset - 1];
-    } else if (this.state.scrolling) {
-      this.moveView(0, this.internal.lineHeight);
-      this.anchors.scroll = this.entries[this.scrollState.offset - 1];
-    }
-    const { selectionStart, selectionEnd } = this.state;
-    if (selectionStart < 0 || selectionEnd < 0 || (start == null && end == null))
-      return;
-    const newStart = start == null ? selectionStart : this.locate(start);
-    const newEnd = end == null ? selectionEnd : this.locate(end);
-    if (newStart < 0 && newEnd < 0) {
-      this.anchors = { scroll: this.anchors.scroll };
-      this.setState((s) => ({ ...s, selectionStart: -1, selectionEnd: -1 }));
-      return;
-    }
-    const [nextStart, nextEnd] = [Math.max(0, newStart), Math.max(0, newEnd)];
-    this.setAnchors(nextStart, nextEnd);
-    if (nextStart === selectionStart && nextEnd === selectionEnd) return;
-    this.setState((s) => ({ ...s, selectionStart: nextStart, selectionEnd: nextEnd }));
+    else if (scrolling) moveView(this.lines, view, 0);
+    const next = reanchor(this.entries, this.anchors, this.state);
+    if (next != null) this.setState((p) => ({ ...p, ...next }));
+    this.setAnchors();
   }
 
   // Waits at the oldest entry while older pages can still reach the time. When no
   // stored sample does, the view stays there. Entries that share the time all show.
   private seek(time: bigint): void {
-    const { lineHeight, telem } = this.internal;
-    this.moveView(0, lineHeight);
-    if (this.entries.length === 0) return;
-    const reached = time >= this.entries[0].timestamp.valueOf();
-    if (!reached && telem.wrapped.exhausted === false) return;
+    const { lines, entries, scrollState: view } = this;
+    moveView(lines, view, 0);
+    if (entries.length === 0) return;
+    const reached = time >= entries[0].timestamp.valueOf();
+    if (!reached && this.internal.telem.wrapped.exhausted === false) return;
     if (reached) {
       const lo = array.partitionPoint(
-        this.entries.length,
-        (i) => this.entries[i].timestamp.valueOf() > time,
+        entries.length,
+        (i) => entries[i].timestamp.valueOf() > time,
       );
-      this.scrollState.offset = Math.max(this.calcMinOffset(lineHeight), lo);
-      this.scrollState.tail = 0;
+      view.offset = Math.max(topOf(lines).offset, lo);
+      view.tail = 0;
     }
     this.seeking = null;
-    this.anchors.scroll = this.entries[this.scrollState.offset - 1];
-  }
-
-  private renderSelection(
-    canvas: draw2d.Canvas,
-    rowEntries: number[],
-    lh: number,
-  ): void {
-    const { selectionStart } = this.state;
-    const selectionEnd = this.resolveRow(rowEntries);
-    if (selectionStart < 0 || selectionEnd < 0) return;
-    const selMin = Math.min(selectionStart, selectionEnd);
-    const selMax = Math.max(selectionStart, selectionEnd);
-    const selected = (entry: number) => entry >= selMin && entry <= selMax;
-    const highlightStart = rowEntries.findIndex(selected);
-    if (highlightStart === -1) return;
-    const highlightEnd = rowEntries.findLastIndex(selected);
-    const reg = this.state.region;
-    const rowCount = highlightEnd - highlightStart + 1;
-    canvas.box({
-      region: box.construct(
-        xy.translate(box.topLeft(reg), {
-          x: 0,
-          y: highlightStart * lh + CONTENT_PADDING + this.internal.selectionOffsetY,
-        }),
-        { width: box.width(reg), height: rowCount * lh },
-      ),
-      fill: this.internal.selectionColor,
-    });
-  }
-
-  // channelNamesHidden comes from state, since a scan of every entry would double the
-  // work of each frame.
-  private formatEntry(
-    entry: LogEntry,
-    dated = false,
-  ): {
-    prefix: string;
-    value: string;
-    line: string;
-    channelKey: string;
-  } {
-    const { channelNamesHidden, timestampsHidden, channelDataTypes, timeZone } =
-      this.state;
-    const { configs } = this.internal;
-    const chKeyStr = String(entry.channelKey);
-    const cfg = configs[chKeyStr];
-    const ts = !timestampsHidden
-      ? lineTime(
-          new TimeStamp(entry.timestamp),
-          this.state.timestampPrecision,
-          timeZone,
-        )
-      : "";
-    let value = entry.value;
-    const isTimestampChannel = channelDataTypes[chKeyStr] === "timestamp";
-    if (isTimestampChannel) {
-      const { format, timeZone: valueTimeZone } = cfg?.timestampConfig ?? {
-        format: "preciseDate",
-        timeZone: "local",
-      };
-      try {
-        value = new TimeStamp(BigInt(value)).toString(format, valueTimeZone);
-      } catch {
-        // Leave value as-is if it can't be parsed as a bigint.
-      }
-    } else if (cfg != null && (cfg.precision != null || cfg.notation !== "standard"))
-      value = formatNumber(value, channelDataTypes[chKeyStr], cfg);
-    const { displayNames, namePadding } = this.internal;
-    const name = displayNames[chKeyStr] ?? chKeyStr;
-    const pad = namePadding[chKeyStr] ?? "";
-    let prefix: string;
-    if (!timestampsHidden && !channelNamesHidden) prefix = `${ts}  ${name}${pad}   `;
-    else if (!timestampsHidden) prefix = `${ts}   `;
-    else if (!channelNamesHidden) prefix = `${name}${pad}   `;
-    else prefix = "";
-    if (dated && ts !== "") {
-      const date = new TimeStamp(entry.timestamp).toString("ISODate", timeZone);
-      prefix = `${date} ${prefix}`;
-    }
-    // Continuation lines (\n) keep the prefix's alignment width as whitespace.
-    if (entry.continuation) prefix = " ".repeat(prefix.length);
-    return { prefix, value, line: prefix + value, channelKey: chKeyStr };
   }
 
   selection(): Selection {
-    const { selectionStart } = this.state;
-    const selectionEnd = this.resolveRow();
-    if (selectionStart < 0 || selectionEnd < 0) return { lines: [], partial: false };
-    const selMin = Math.min(selectionStart, selectionEnd);
-    const selMax = Math.max(selectionStart, selectionEnd);
+    const selected = selectedOf(this.state);
+    if (selected == null) return { lines: [], partial: false };
     const { valueColors, telem } = this.internal;
-    const lines = this.entries.slice(selMin, selMax + 1).map((entry) => {
-      const { line, channelKey } = this.formatEntry(entry, true);
-      const lineColor = valueColors[channelKey];
-      return { text: line, color: lineColor == null ? "" : color.hex(lineColor) };
-    });
     const { exhausted, live } = telem.wrapped;
     const partial =
-      selMin === 0 &&
-      selMax === SELECT_ALL_END &&
+      selected[0] === 0 &&
+      selected[1] === SELECT_ALL_END &&
       (exhausted === false || live === false);
-    return { lines, partial };
-  }
-
-  private renderElements(canvas: draw2d.Canvas, rows: Row[], lh: number): void {
-    const reg = this.state.region;
-    const {
-      font,
-      prefixColors,
-      defaultPrefixColor,
-      textColor,
-      valueColors,
-      charWidth,
-    } = this.internal;
-    const regTopX = box.left(reg);
-    const regTopY = box.top(reg);
-    for (let i = 0; i < rows.length; i++) {
-      const { prefix, value, channelKey, first } = rows[i];
-      const entryColor = valueColors[channelKey] ?? textColor;
-      const prefixColor = prefixColors[channelKey] ?? defaultPrefixColor;
-      const posX = regTopX + CONTENT_PADDING;
-      const posY = regTopY + i * lh + CONTENT_PADDING;
-      canvas.text({
-        text: prefix,
-        font,
-        color: prefixColor,
-        position: { x: posX, y: posY },
-      });
-      const valueX = posX + prefix.length * charWidth;
-      const isNegative = first && value[0] === "-";
-      const displayValue = isNegative ? value.slice(1) : value;
-      if (isNegative)
-        canvas.text({
-          text: "-",
-          font,
-          color: entryColor,
-          position: { x: valueX - charWidth, y: posY },
-        });
-      canvas.text({
-        text: displayValue,
-        font,
-        color: entryColor,
-        position: { x: valueX, y: posY },
-      });
-    }
+    return { lines: copyLines(this.lines, selected, valueColors), partial };
   }
 }
 

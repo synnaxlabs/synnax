@@ -15,7 +15,7 @@ import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { log, type LogEntry } from "@/log/aether";
 import { logTest } from "@/log/aether/testutil";
 import { telem } from "@/telem/aether";
-import { renderAether } from "@/testutil/internal";
+import { type Handle, renderAether } from "@/testutil/internal";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -42,6 +42,9 @@ const findThumb = (recorder: ReturnType<typeof canvasTest.record>) => {
   return { x, y, width, height };
 };
 
+// The entry of each row of the view, from the top.
+const rowEntries = (leaf: log.Log): number[] => leaf.layout().rows.map((r) => r.entry);
+
 const selectedText = (leaf: log.Log): string =>
   leaf
     .selection()
@@ -56,13 +59,39 @@ const baseInput = (
   overrides: Record<string, unknown>,
 ): Record<string, unknown> => ({
   region,
-  wheelPos: 0,
   scrolling: false,
   empty: true,
   visible: true,
   telem: logTest.mockSourceSpec(testId),
   ...overrides,
 });
+
+// Sets the state that main writes, and turns the scrolling and wheelPos of the
+// overrides into the hold and wheel calls that main makes. A pause starts at the wheel
+// position of its update, a missing wheel position is 0, and a live log takes no wheel.
+// Main holds the selection the worker last pushed, unless the overrides set it.
+const drive = (h: Handle<typeof log.Log>, testId: string, region: box.Box) => {
+  let wheel = 0;
+  return (overrides: Record<string, unknown>): void => {
+    const { scrolling, wheelPos = 0, ...rest } = overrides;
+    const leaf = h.component;
+    const { selectionStart, selectionEnd } = leaf.state;
+    const input = {
+      selectionStart,
+      selectionEnd,
+      ...rest,
+      scrolling: leaf.state.scrolling,
+    };
+    h.setState(() => log.logStateZ.parse(baseInput(testId, region, input)));
+    const next = Number(wheelPos);
+    if (typeof scrolling === "boolean" && scrolling !== leaf.state.scrolling) {
+      leaf.hold(scrolling);
+      wheel = next;
+    }
+    if (leaf.state.scrolling && next !== wheel) leaf.wheel(wheel - next);
+    wheel = next;
+  };
+};
 
 // Mounts a Log under the real provider stack. The mock source is registered before
 // mount so the telem TestFactory resolves it on the first afterUpdate; a second update
@@ -77,22 +106,16 @@ const setup = (
   const source = new logTest.MockSource();
   logTest.registerMockSource(testId, source);
   const recorder = canvasTest.record();
-  const input = baseInput(testId, region, stateOverrides);
+  const { wheelPos: _, ...created } = stateOverrides;
   const h = renderAether(log.Log, {
-    state: log.logStateZ.parse(input),
+    state: log.logStateZ.parse(baseInput(testId, region, created)),
     theming: { theme, fontURLs: [] },
     render: recorder,
   });
   source.push(...entries);
-  h.setState(() => log.logStateZ.parse(input));
-  return {
-    h,
-    leaf: h.component,
-    source,
-    recorder,
-    updateState: (overrides: Record<string, unknown>) =>
-      h.setState(() => log.logStateZ.parse(baseInput(testId, region, overrides))),
-  };
+  const updateState = drive(h, testId, region);
+  updateState(stateOverrides);
+  return { h, leaf: h.component, source, recorder, updateState };
 };
 
 describe("log/aether/Log", () => {
@@ -297,7 +320,9 @@ describe("log/aether/Log", () => {
 
       expect(leaf.scrollState.offset).toBe(entries.length);
       expect(leaf.scrollState.tail).toBe(0);
-      expect(leaf.scrollState.scrollRef).toBe(100);
+      // The wheel counts from where the pause began.
+      expect(leaf.scrollState.wheelPos).toBe(0);
+      expect(leaf.scrollState.scrollRef).toBe(0);
     });
 
     it("should not carry scrollback state into a later log", () => {
@@ -308,6 +333,7 @@ describe("log/aether/Log", () => {
       expect(leaf.scrollState).toEqual({
         offset: 0,
         tail: 0,
+        wheelPos: 0,
         scrollRef: 0,
         moved: 0,
         awayFromEnd: false,
@@ -350,8 +376,10 @@ describe("log/aether/Log", () => {
       const { leaf, updateState } = setup(entries);
       updateState({ scrolling: false, empty: false });
       updateState({ scrolling: true, empty: false, wheelPos: 300 });
-      updateState({ scrolling: true, empty: false, wheelPos: 0, selecting: true });
+      leaf.press({ x: 20, y: 20 }, false);
+      updateState({ scrolling: true, empty: false, wheelPos: 0 });
       expect(leaf.state.scrolling).toBe(true);
+      leaf.release();
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
       expect(leaf.state.scrolling).toBe(true);
     });
@@ -382,15 +410,14 @@ describe("log/aether/Log", () => {
       expect(leaf.state.loading).toBe(false);
     });
 
-    it("should stamp resumedAt only when it resumes on its own", () => {
+    it("should resume live and the source when the hold ends", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { leaf, updateState } = setup(entries);
-      updateState({ scrolling: false, empty: false });
+      const { leaf, source, updateState } = setup(entries);
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
-      updateState({ scrolling: true, empty: false, wheelPos: 300 });
-      expect(leaf.state.resumedAt).toBe(0);
-      updateState({ scrolling: true, empty: false, wheelPos: 0 });
-      expect(leaf.state.resumedAt).toBeGreaterThan(0);
+      expect(source.resumeCalls).toBe(0);
+      leaf.hold(false);
+      expect(leaf.state.scrolling).toBe(false);
+      expect(source.resumeCalls).toBeGreaterThan(0);
     });
   });
 
@@ -469,20 +496,17 @@ describe("log/aether/Log", () => {
     it("should provide defaults for new selection fields", () => {
       const parsed = log.logStateZ.parse({
         region: REGION_500,
-        wheelPos: 0,
         scrolling: false,
         empty: true,
         visible: true,
       });
       expect(parsed.selectionStart).toBe(-1);
       expect(parsed.selectionEnd).toBe(-1);
-      expect(parsed.computedLineHeight).toBe(0);
     });
 
     it("should provide defaults for channel-related fields", () => {
       const parsed = log.logStateZ.parse({
         region: REGION_500,
-        wheelPos: 0,
         scrolling: false,
         empty: true,
         visible: true,
@@ -496,7 +520,6 @@ describe("log/aether/Log", () => {
     it("should accept explicit channel config values", () => {
       const parsed = log.logStateZ.parse({
         region: REGION_500,
-        wheelPos: 0,
         scrolling: false,
         empty: true,
         visible: true,
@@ -647,7 +670,7 @@ describe("log/aether/Log", () => {
     it("should request a high render when its state changes", () => {
       const { h, recorder } = setup([makeEntry(0)]);
       recorder.clear();
-      h.setState((s) => ({ ...s, wheelPos: 10 }));
+      h.setState((s) => ({ ...s, timestampsHidden: true }));
       expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
         priority: "high",
         reason: "layout",
@@ -657,7 +680,7 @@ describe("log/aether/Log", () => {
     // A paused log whose entries all fit clamps its wheel position on every update.
     it("should leave the canvas when a paused log hides", () => {
       const { h, recorder } = setup([makeEntry(0)]);
-      h.setState((s) => ({ ...s, scrolling: true }));
+      h.component.hold(true);
       recorder.clear();
       h.setState((s) => ({ ...s, visible: false }));
       expect(recorder.loopCalls).toHaveLength(0);
@@ -855,115 +878,103 @@ describe("log/aether/Log", () => {
       expect(leaf.state.selectionEnd).toBe(16);
     });
 
+    // The middle of a row of the view, counted from the top, below the padding.
+    const rowY = (leaf: log.Log, row: number): number =>
+      6 + (row + 0.5) * leaf.lineHeight;
+    const BELOW = { x: 20, y: box.bottom(REGION_500) + 10 };
+    const ABOVE = { x: 20, y: -10 };
+
     it("should end a selection at the top row of a scrolled view", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
       updateState({ scrolling: true, empty: false });
-      updateState({
-        scrolling: true,
-        empty: false,
-        wheelPos: 10 * leaf.lineHeight,
-        selectionStart: 90,
-        selectionEnd: log.selectRow(0),
-      });
-      leaf.render();
-      expect(leaf.state.selectionEnd).toBe(leaf.state.rowEntries[0]);
-      expect(leaf.state.rowEntries.at(-1)).toBe(89);
+      updateState({ scrolling: true, empty: false, wheelPos: 10 * leaf.lineHeight });
+      expect(rowEntries(leaf).at(-1)).toBe(89);
+      leaf.press({ x: 20, y: rowY(leaf, rowEntries(leaf).length - 1) }, false);
+      expect(leaf.state.selectionStart).toBe(89);
+      leaf.drag(ABOVE);
+      expect(leaf.state.selectionEnd).toBe(rowEntries(leaf)[0]);
     });
 
-    it("should keep a row end following the view until the drag ends", () => {
+    it("should keep the end of a drag above the view on its top row", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
       updateState({ scrolling: true, empty: false });
-      const drag = {
-        scrolling: true,
-        empty: false,
-        selecting: true,
-        selectionStart: 90,
-        selectionEnd: log.selectRow(0),
-      };
-      updateState({ ...drag, wheelPos: 5 * leaf.lineHeight });
-      leaf.render();
-      const firstTop = leaf.state.rowEntries[0];
-      expect(leaf.state.selectionEnd).toBe(log.selectRow(0));
-      updateState({ ...drag, wheelPos: 10 * leaf.lineHeight });
-      leaf.render();
-      const top = leaf.state.rowEntries[0];
+      updateState({ scrolling: true, empty: false, wheelPos: 5 * leaf.lineHeight });
+      leaf.press({ x: 20, y: rowY(leaf, rowEntries(leaf).length - 1) }, false);
+      const start = leaf.state.selectionStart;
+      leaf.drag(ABOVE);
+      const firstTop = rowEntries(leaf)[0];
+      expect(leaf.state.selectionEnd).toBe(firstTop);
+      for (let i = 0; i < 20; i++) leaf.drag(ABOVE);
+      const top = rowEntries(leaf)[0];
       expect(top).toBeLessThan(firstTop);
-      expect(leaf.selection().lines).toHaveLength(90 - top + 1);
-      updateState({ ...drag, wheelPos: 10 * leaf.lineHeight, selecting: false });
-      leaf.render();
+      expect(leaf.state.selectionEnd).toBe(top);
+      expect(leaf.selection().lines).toHaveLength(start - top + 1);
+      leaf.release();
+      leaf.drag(ABOVE);
+      expect(rowEntries(leaf)[0]).toBe(top);
       expect(leaf.state.selectionEnd).toBe(top);
     });
 
-    it("should end a selection at the last row for a row past it", () => {
+    it("should end a drag below a live view at its last row", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
-      updateState({
-        empty: false,
-        selectionStart: 50,
-        selectionEnd: log.selectRow(1_000),
-      });
-      leaf.render();
+      updateState({ empty: false });
+      leaf.press({ x: 20, y: rowY(leaf, 0) }, false);
+      leaf.drag(BELOW);
       expect(leaf.state.selectionEnd).toBe(99);
+      expect(leaf.state.scrolling).toBe(false);
     });
 
-    it("should end a selection at a row inside the view", () => {
+    it("should end a drag at the row under the pointer", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
-      updateState({ empty: false, selectionStart: 50, selectionEnd: log.selectRow(3) });
-      leaf.render();
-      expect(leaf.state.selectionEnd).toBe(leaf.state.rowEntries[3]);
+      updateState({ empty: false });
+      leaf.press({ x: 20, y: rowY(leaf, 0) }, false);
+      leaf.drag({ x: 20, y: rowY(leaf, 3) });
+      expect(leaf.state.selectionEnd).toBe(rowEntries(leaf)[3]);
     });
 
-    it("should keep select-all open while rendering", () => {
+    it("should keep select-all on every entry while rendering", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
-      const { leaf, updateState } = setup(entries);
-      updateState({
-        empty: false,
-        selectionStart: 0,
-        selectionEnd: log.SELECT_ALL_END,
-      });
-      leaf.render();
-      expect(leaf.state.selectionEnd).toBe(log.SELECT_ALL_END);
-    });
-
-    it("should keep a selection end at a row open while entries arrive", () => {
-      const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
-      updateState({
-        empty: false,
-        selectionStart: 5,
-        selectionEnd: log.selectRow(1_000),
-      });
-      source.setEntries([...entries, makeEntry(20)]);
+      updateState({ empty: false });
+      leaf.selectAll();
+      leaf.render();
+      source.push(makeEntry(100));
       source.notify();
       leaf.render();
+      expect(leaf.selection().lines).toHaveLength(101);
+    });
+
+    it("should move a drag below a live view to each entry that arrives", () => {
+      const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
+      const { leaf, source, updateState } = setup(entries);
+      updateState({ empty: false });
+      leaf.press({ x: 20, y: rowY(leaf, 5) }, false);
+      leaf.drag(BELOW);
+      expect(leaf.state.selectionEnd).toBe(19);
+      source.setEntries([...entries, makeEntry(20)]);
+      source.notify();
+      leaf.drag(BELOW);
       expect(leaf.state.selectionEnd).toBe(20);
     });
 
-    it("should keep select-all open while entries are evicted", () => {
+    it("should keep select-all on every entry while entries are evicted", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
-      const { leaf, source, updateState } = setup(entries);
-      updateState({
-        region: REGION_500,
-        wheelPos: 0,
-        scrolling: false,
-        empty: true,
-        visible: true,
-        selectionStart: 0,
-        selectionEnd: log.SELECT_ALL_END,
-      });
+      const { leaf, source } = setup(entries);
+      leaf.selectAll();
       source.setEntries([...entries.slice(3), makeEntry(20)]);
       source.notify();
       expect(leaf.state.selectionStart).toBe(0);
-      expect(leaf.state.selectionEnd).toBe(log.SELECT_ALL_END);
+      expect(leaf.selection().lines).toHaveLength(18);
     });
 
     it("should keep select-all on every entry when older entries land", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i + 5));
-      const { leaf, source, updateState } = setup(entries);
-      updateState({ selectionStart: 0, selectionEnd: log.SELECT_ALL_END });
+      const { leaf, source } = setup(entries);
+      leaf.selectAll();
       const older = Array.from({ length: 5 }, (_, i) => makeEntry(i));
       source.setEntries([...older, ...entries]);
       source.notify();
@@ -1069,7 +1080,13 @@ describe("log/aether/Log", () => {
     });
 
     it("should not read newer entries after the view moves far from the newest", () => {
-      expect(pause(20_000).loadNewerCalls).toBe(1);
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { leaf, source, updateState } = setup(entries);
+      updateState({ region: REGION_500, empty: false, visible: true, scrolling: true });
+      const calls = source.loadNewerCalls;
+      leaf.wheel(-20_000);
+      source.notify();
+      expect(source.loadNewerCalls).toBe(calls);
     });
 
     it("should stay paused at the newest entry of a source that is not live", () => {
@@ -1148,17 +1165,17 @@ describe("log/aether/Log", () => {
       source.exhausted = true;
       source.notify();
       leaf.render();
-      const bottom = leaf.state.rowEntries.at(-1) ?? -1;
+      const bottom = rowEntries(leaf).at(-1) ?? -1;
       expect(leaf.state.position).toBe(positionOf(entries[150 + bottom]));
     });
 
     it("should leave the view to a wheel that moves while the log waits", () => {
-      const { h, leaf, source } = setup(entries.slice(150), REGION_500, {
+      const { leaf, source } = setup(entries.slice(150), REGION_500, {
         scrolling: true,
         position: positionOf(entries[100]),
       });
       source.notify();
-      h.setState((s) => ({ ...s, wheelPos: s.wheelPos - leaf.lineHeight }));
+      leaf.wheel(leaf.lineHeight);
       source.setEntries([...entries]);
       source.notify();
       expect(leaf.scrollState.offset).not.toBe(101);
@@ -1170,23 +1187,23 @@ describe("log/aether/Log", () => {
       });
       source.notify();
       leaf.render();
-      expect(leaf.state.rowEntries.at(-1)).toBe(199);
+      expect(rowEntries(leaf).at(-1)).toBe(199);
       expect(leaf.state.position).toBe("");
     });
 
     it("should report the entry at the bottom of a paused view", () => {
       const { h, leaf } = setup(entries);
-      h.setState((s) => ({ ...s, scrolling: true }));
-      h.setState((s) => ({ ...s, wheelPos: s.wheelPos + leaf.lineHeight * 3 }));
+      h.component.hold(true);
+      leaf.wheel(-leaf.lineHeight * 3);
       leaf.render();
       expect(leaf.state.position).toBe(positionOf(entries[196]));
     });
 
     it("should clear the position when the log resumes", () => {
       const { h, leaf } = setup(entries);
-      h.setState((s) => ({ ...s, scrolling: true }));
+      h.component.hold(true);
       leaf.render();
-      h.setState((s) => ({ ...s, scrolling: false }));
+      h.component.hold(false);
       leaf.render();
       expect(leaf.state.position).toBe("");
     });
@@ -1239,19 +1256,13 @@ describe("log/aether/Log", () => {
       expect(recorder.lower2d.calls).not.toEqual([]);
     });
 
-    it("should update visibleStart state during render", () => {
+    it("should fill a live view up to the newest entry, under a day row", () => {
       const entries = Array.from({ length: 50 }, (_, i) => makeEntry(i));
       const { leaf } = setup(entries);
-      leaf.render();
-      const expectedStart = entries.length - leaf.visibleLineCount + 1;
-      expect(leaf.state.visibleStart).toBe(expectedStart);
-    });
-
-    it("should update computedLineHeight state during render", () => {
-      const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
-      const { leaf } = setup(entries);
-      leaf.render();
-      expect(leaf.state.computedLineHeight).toBe(leaf.lineHeight);
+      const { rows } = leaf.layout();
+      expect(rows).toHaveLength(leaf.visibleLineCount);
+      expect(rows[0].day).toBe(true);
+      expect(rows.at(-1)?.entry).toBe(49);
     });
   });
 
@@ -1267,11 +1278,11 @@ describe("log/aether/Log", () => {
       logTest.registerMockSource(testId, source);
       h.setState(() =>
         log.logStateZ.parse(
-          baseInput(testId, REGION_500, { empty: false, wheelPos: 0, scrolling: true }),
+          baseInput(testId, REGION_500, { empty: false, scrolling: true }),
         ),
       );
       leaf.render();
-      expect(leaf.state.rowEntries).toEqual([0, 0, 1]);
+      expect(rowEntries(leaf)).toEqual([0, 0, 1]);
     });
 
     it("should render the correct slice when scrolled back", () => {
@@ -1294,8 +1305,9 @@ describe("log/aether/Log", () => {
         visible: true,
       });
 
+      leaf.wheel(-10 * leaf.lineHeight);
       leaf.render();
-      expect(leaf.state.visibleStart).toBeLessThan(entries.length);
+      expect(rowEntries(leaf).at(-1)).toBe(89);
     });
   });
 
@@ -1750,7 +1762,7 @@ describe("log/aether/Log", () => {
     const rowsOf = (value: string): number => {
       const { leaf } = setup([{ ...makeEntry(0), value }]);
       leaf.render();
-      return leaf.state.rowEntries.length;
+      return rowEntries(leaf).length;
     };
 
     it("should keep an empty value at every width", () => {
@@ -1758,7 +1770,7 @@ describe("log/aether/Log", () => {
         const region = box.construct({ x: 0, y: 0 }, { width, height: 500 });
         const { leaf } = setup([{ ...makeEntry(0), value: "" }], region);
         leaf.render();
-        expect(leaf.state.rowEntries).toContain(0);
+        expect(rowEntries(leaf)).toContain(0);
       }
     });
 
@@ -1842,7 +1854,7 @@ describe("log/aether/Log", () => {
         scrolling: true,
       });
       leaf.render();
-      expect(leaf.state.rowEntries).toContain(1);
+      expect(rowEntries(leaf)).toContain(1);
     });
 
     it("should show entries that reach a log mounted paused", () => {
@@ -1850,12 +1862,12 @@ describe("log/aether/Log", () => {
       source.setEntries([makeEntry(0), makeEntry(1)]);
       source.notify();
       leaf.render();
-      expect(leaf.state.rowEntries).toContain(1);
+      expect(rowEntries(leaf)).toContain(1);
     });
 
     it("should reach the entry above the value", () => {
       const { leaf } = pausedRows(100_000);
-      expect(leaf.state.rowEntries[0]).toBe(0);
+      expect(rowEntries(leaf)[0]).toBe(0);
     });
   });
 
@@ -1964,8 +1976,8 @@ describe("log/aether/Log", () => {
 
   describe("per-frame selection cost", () => {
     it("should cover entries that arrive after a select-all", () => {
-      const { leaf, source, updateState } = setup([makeEntry(0)]);
-      updateState({ selectionStart: 0, selectionEnd: log.SELECT_ALL_END });
+      const { leaf, source } = setup([makeEntry(0)]);
+      leaf.selectAll();
       source.push(makeEntry(1));
       source.notify();
       expect(leaf.selection().lines).toHaveLength(2);
@@ -1988,15 +2000,235 @@ describe("log/aether/Log", () => {
       const small = countReads(1_000);
       const large = countReads(20_000);
       const frameReads = ({ reads, entries }: typeof small): number => {
-        const { leaf } = setup(entries, REGION_500, {
-          selectionStart: 0,
-          selectionEnd: log.SELECT_ALL_END,
-        });
+        const { leaf } = setup(entries);
+        leaf.selectAll();
         reads.count = 0;
         leaf.render();
         return reads.count;
       };
       expect(frameReads(large)).toBe(frameReads(small));
+    });
+  });
+
+  describe("wheel", () => {
+    it("should pause a live log and scroll it up on a wheel up", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, REGION_500, { empty: false });
+      leaf.wheel(-3 * leaf.lineHeight);
+      expect(leaf.state.scrolling).toBe(true);
+      expect(rowEntries(leaf).at(-1)).toBe(96);
+    });
+
+    it("should leave a live log live on a wheel down", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, REGION_500, { empty: false });
+      const before = { ...leaf.state };
+      leaf.wheel(3 * leaf.lineHeight);
+      expect(leaf.state).toEqual(before);
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
+
+    it("should stay at the top and write no state for a wheel past it", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, REGION_500, { empty: false });
+      leaf.wheel(-2 * entries.length * leaf.lineHeight);
+      leaf.render();
+      const before = { ...leaf.state };
+      const { wheelPos } = leaf.scrollState;
+      leaf.wheel(-1_000 * leaf.lineHeight);
+      leaf.render();
+      expect(rowEntries(leaf)[0]).toBe(0);
+      expect(leaf.state).toEqual(before);
+      expect(leaf.scrollState.wheelPos).toBe(wheelPos);
+    });
+  });
+
+  describe("hold", () => {
+    it("should return whether the log is paused", () => {
+      const { leaf } = setup([makeEntry(0)]);
+      expect(leaf.hold(true)).toBe(true);
+      expect(leaf.hold(true)).toBe(true);
+      expect(leaf.hold(false)).toBe(false);
+    });
+
+    it("should pause at the newest entry", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf, source } = setup(entries, REGION_500, { empty: false });
+      leaf.hold(true);
+      source.push(makeEntry(100));
+      source.notify();
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
+  });
+
+  describe("press and drag", () => {
+    const BARE = { timestampsHidden: true, channelNamesHidden: true };
+
+    const open = (count: number, overrides: Record<string, unknown> = {}) => {
+      const entries = Array.from({ length: count }, (_, i) => makeEntry(i));
+      const handle = setup(entries, REGION_500, { ...BARE, ...overrides });
+      handle.leaf.render();
+      // The middle of a row of the view, counted from the top, below the padding.
+      const at = (row: number) => ({
+        x: 20,
+        y: 6 + (row + 0.5) * handle.leaf.lineHeight,
+      });
+      return { ...handle, entries, at };
+    };
+
+    const selection = (leaf: log.Log) => {
+      const { selectionStart, selectionEnd } = leaf.state;
+      return [selectionStart, selectionEnd];
+    };
+
+    it("should select the whole line a click lands on", () => {
+      const { leaf, at } = open(6);
+      leaf.press(at(2), false);
+      leaf.release();
+      expect(selection(leaf)).toEqual([2, 2]);
+    });
+
+    it("should clear a line that alone is selected when clicked again", () => {
+      const { leaf, at } = open(6);
+      leaf.press(at(2), false);
+      leaf.release();
+      leaf.press(at(2), false);
+      expect(selection(leaf)).toEqual([-1, -1]);
+    });
+
+    it("should move the end of the selection to the line under a drag", () => {
+      const { leaf, at } = open(6);
+      leaf.press(at(1), false);
+      leaf.drag(at(3));
+      expect(selection(leaf)).toEqual([1, 3]);
+    });
+
+    it("should stop selecting when the button comes up", () => {
+      const { leaf, at } = open(6);
+      leaf.press(at(1), false);
+      leaf.release();
+      leaf.drag(at(3));
+      expect(selection(leaf)).toEqual([1, 1]);
+    });
+
+    it("should return to the pressed line when a drag comes back to its start", () => {
+      const { leaf, at } = open(6);
+      leaf.press(at(1), false);
+      leaf.drag(at(3));
+      leaf.drag(at(1));
+      expect(selection(leaf)).toEqual([1, 1]);
+    });
+
+    it("should keep the start of a drag on its entry as entries shift", () => {
+      const { leaf, source, entries, at } = open(6);
+      leaf.press(at(3), false);
+      leaf.drag(at(5));
+      source.setEntries(entries.slice(2));
+      source.notify();
+      expect(selection(leaf)).toEqual([1, 3]);
+      leaf.drag(at(2));
+      expect(selection(leaf)).toEqual([1, 2]);
+    });
+
+    it("should keep a drag at the oldest line when its start is evicted", () => {
+      const { leaf, source, entries, at } = open(6);
+      leaf.press(at(0), false);
+      leaf.drag(at(2));
+      source.setEntries(entries.slice(1));
+      source.notify();
+      leaf.drag(at(3));
+      expect(selection(leaf)).toEqual([0, 3]);
+    });
+
+    it("should end a drag whose selection the worker cleared", () => {
+      const { leaf, source, entries, at } = open(6);
+      leaf.press(at(0), false);
+      source.setEntries(entries.slice(1));
+      source.notify();
+      expect(selection(leaf)).toEqual([-1, -1]);
+      leaf.drag(at(2));
+      expect(selection(leaf)).toEqual([-1, -1]);
+    });
+
+    it("should start no drag from a click that clears its line", () => {
+      const { leaf, at } = open(6, { selectionStart: 2, selectionEnd: 2 });
+      leaf.press(at(2), false);
+      leaf.drag(at(4));
+      expect(selection(leaf)).toEqual([-1, -1]);
+    });
+
+    it("should move the end of a shift-click selection with the drag", () => {
+      const { leaf, at } = open(6, { selectionStart: 1, selectionEnd: 1 });
+      leaf.press(at(4), true);
+      expect(selection(leaf)).toEqual([1, 4]);
+      leaf.drag(at(5));
+      expect(selection(leaf)).toEqual([1, 5]);
+    });
+
+    it("should select the entry of a wrapped row", () => {
+      const value = Array.from({ length: 60 }, (_, i) => `w${i}`).join(" ");
+      const entries = [makeEntry(0), { ...makeEntry(1), value }, makeEntry(2)];
+      const { leaf } = setup(entries, REGION_500, BARE);
+      const rows = rowEntries(leaf);
+      expect(rows.filter((e) => e === 1).length).toBeGreaterThan(1);
+      const at = (row: number) => ({ x: 20, y: 6 + (row + 0.5) * leaf.lineHeight });
+      leaf.press(at(rows.indexOf(1) + 1), false);
+      expect(selection(leaf)).toEqual([1, 1]);
+    });
+
+    it("should select the last line for a press below the last row", () => {
+      const { leaf } = open(3);
+      leaf.press({ x: 20, y: 400 }, false);
+      expect(selection(leaf)).toEqual([2, 2]);
+    });
+
+    it("should hit the rows of a region below the top of the canvas", () => {
+      const region = box.construct({ x: 0, y: 100 }, { width: 400, height: 500 });
+      const entries = Array.from({ length: 6 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, region, BARE);
+      leaf.press({ x: 20, y: 100 + 6 + 1.5 * leaf.lineHeight }, false);
+      expect(selection(leaf)).toEqual([1, 1]);
+    });
+
+    it("should select nothing for a press on a log with no lines", () => {
+      const { leaf, at } = open(0);
+      leaf.press(at(0), false);
+      leaf.drag(at(2));
+      expect(selection(leaf)).toEqual([-1, -1]);
+    });
+
+    describe("past an edge", () => {
+      const BELOW = { x: 20, y: box.bottom(REGION_500) + 100 };
+
+      it("should pause a live log and select the top row", () => {
+        const { leaf, at } = open(100);
+        leaf.press(at(5), false);
+        leaf.drag({ x: 20, y: -50 });
+        expect(leaf.state.scrolling).toBe(true);
+        expect(leaf.state.selectionEnd).toBe(rowEntries(leaf)[0]);
+      });
+
+      it("should scroll down and select the bottom row", () => {
+        const { leaf, at } = open(100);
+        leaf.wheel(-40 * leaf.lineHeight);
+        const bottom = rowEntries(leaf).at(-1) ?? -1;
+        leaf.press(at(0), false);
+        for (let i = 0; i < 5; i++) leaf.drag(BELOW);
+        expect(rowEntries(leaf).at(-1)).toBeGreaterThan(bottom);
+        expect(leaf.state.selectionEnd).toBe(rowEntries(leaf).at(-1));
+      });
+
+      it("should scroll faster the farther the pointer is past the edge", () => {
+        const scrolled = (y: number): number => {
+          const { leaf, at } = open(100);
+          leaf.press(at(5), false);
+          leaf.drag({ x: 20, y: -1 });
+          const top = rowEntries(leaf)[0];
+          leaf.drag({ x: 20, y });
+          return top - rowEntries(leaf)[0];
+        };
+        expect(scrolled(-400)).toBeGreaterThan(scrolled(-50));
+      });
     });
   });
 
@@ -2079,25 +2311,25 @@ describe("log/aether/Log", () => {
 
   describe("selection partial", () => {
     const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
-    const SELECT_ALL = { selectionStart: 0, selectionEnd: log.SELECT_ALL_END };
 
     it("should be true for a select-all when older values are stored", () => {
-      const { leaf } = setup(entries, REGION_500, SELECT_ALL);
+      const { leaf } = setup(entries);
+      leaf.selectAll();
       expect(leaf.selection().partial).toBe(true);
     });
 
     it("should be true for a select-all when newer values are stored", () => {
-      const { leaf, source, updateState } = setup(entries, REGION_500, SELECT_ALL);
+      const { leaf, source } = setup(entries);
       source.exhausted = true;
       source.live = false;
-      updateState(SELECT_ALL);
+      leaf.selectAll();
       expect(leaf.selection().partial).toBe(true);
     });
 
     it("should be false for a select-all of a log that holds every value", () => {
-      const { leaf, source, updateState } = setup(entries, REGION_500, SELECT_ALL);
+      const { leaf, source } = setup(entries);
       source.exhausted = true;
-      updateState(SELECT_ALL);
+      leaf.selectAll();
       expect(leaf.selection().partial).toBe(false);
     });
 
