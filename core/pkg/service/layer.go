@@ -22,7 +22,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -908,17 +907,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.OIDC) {
 		return nil, err
 	}
-	authenticators := map[auth.Method]auth.Authenticator{
-		auth.MethodPassword: l.Password,
-		auth.MethodAPIKey:   l.APIKey,
+	pick := func(m auth.Method, a auth.Authenticator) auth.Authenticator {
+		if len(cfg.AuthMethods) > 0 && !slices.Contains(cfg.AuthMethods, m) {
+			return nil
+		}
+		return a
+	}
+	authenticators := auth.Authenticators{
+		Password: pick(auth.MethodPassword, l.Password),
+		APIKey:   pick(auth.MethodAPIKey, l.APIKey),
 	}
 	if len(cfg.OIDCProviders) > 0 {
-		authenticators[auth.MethodOIDC] = l.OIDC
+		authenticators.OIDC = pick(auth.MethodOIDC, l.OIDC)
 	}
-	if len(cfg.AuthMethods) > 0 {
-		authenticators = lo.PickByKeys(authenticators, cfg.AuthMethods)
-	}
-	if len(authenticators) == 0 {
+	if len(authenticators.Methods()) == 0 {
 		return nil, errors.Wrap(
 			validate.ErrValidation,
 			"no login method is accepted: oidc needs at least one provider",

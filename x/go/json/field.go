@@ -11,6 +11,7 @@ package json
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/base64"
 	"encoding/json/jsontext"
 	"fmt"
@@ -69,6 +70,8 @@ func (t Type) String() string {
 		panic(fmt.Sprintf("json: invalid type %d", t))
 	}
 }
+
+var _ encoding.TextMarshaler = Type(0)
 
 // MarshalText implements encoding.TextMarshaler.
 func (t Type) MarshalText() ([]byte, error) { return []byte(t.String()), nil }

@@ -8,8 +8,10 @@
 # included in the file licenses/APL.txt.
 
 # Requeues the pull request of a merge group for which GitHub started no workflow, so
-# the queue does not wait 120 minutes for checks that never come. requeue_stalled.py
-# holds the rule. It runs apart from Relay - Sweep, which runs only every 15 minutes.
+# the queue does not wait 120 minutes for checks that never come. Then removes the first
+# entry that cannot merge, and comments why, so no person must find and pull it.
+# requeue_stalled.py and pull_unmergeable.py hold the rules. It runs apart from Relay -
+# Sweep, which runs only every 15 minutes.
 
 name: Relay - Queue
 
@@ -37,6 +39,7 @@ jobs:
         with:
           client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
           private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          permission-actions: read
           permission-checks: read
           permission-contents: write
           permission-pull-requests: write
@@ -55,9 +58,20 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
         run: python3 -I .github/scripts/requeue_stalled.py | tee "$RUNNER_TEMP/line.txt"
 
+      # A removal by the App token starts Cancel - Merge group, which frees the runners
+      # of the group.
+      - name: Remove the first entry that cannot merge
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run:
+          python3 -I .github/scripts/pull_unmergeable.py | tee -a
+          "$RUNNER_TEMP/line.txt"
+
       # It also runs after a failure, which can print the pull request it left out of
       # the queue.
-      - name: Post the requeue to Slack
+      - name: Post the requeue and the removal to Slack
         if: ${{ !cancelled() && github.event_name == 'schedule' }}
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}

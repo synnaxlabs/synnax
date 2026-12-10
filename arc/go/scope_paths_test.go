@@ -117,4 +117,129 @@ var _ = Describe("Scope paths", func() {
 		flow.Tick(ctx, telem.Millisecond)
 		Expect(called).To(BeFalse())
 	})
+
+	// write is a value that a spec writes to the channel a, b, or go.
+	type write struct {
+		key   uint32
+		value uint8
+	}
+	const a, b, g uint32 = 100, 101, 102
+
+	DescribeTable("Should report the label of each copy",
+		func(ctx SpecContext, source string, writes []write, expected [][][]string) {
+			copies := newRuntimeHarness(ctx, source, channelSymbols(
+				map[string]channelDef{
+					"a":  {types.U8(), int(a)},
+					"b":  {types.U8(), int(b)},
+					"go": {types.U8(), int(g)},
+				},
+			),
+				channels.Digest{Key: a, DataType: telem.Uint8T},
+				channels.Digest{Key: b, DataType: telem.Uint8T},
+				channels.Digest{Key: g, DataType: telem.Uint8T},
+			)
+			DeferCleanup(copies.Close)
+			var got [][][]string
+			copies.scheduler.SetScopeHandler(func(_ context.Context, p [][]string) {
+				got = append(got, p)
+			})
+			for _, w := range writes {
+				copies.Ingest(w.key, telem.NewSeriesV(w.value))
+				copies.Tick(ctx, telem.Millisecond)
+				copies.channelState.ClearReads()
+			}
+			Expect(got).To(Equal(expected))
+		},
+		Entry("one line with no number", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("two lines with the line of each", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+a == 1 => main
+b == 1 => main`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[9]", "first"}},
+				{{"main[9]", "first"}, {"main[10]", "first"}},
+				{{"main[9]", "second"}, {"main[10]", "second"}},
+			},
+		),
+		Entry("one line that exits and comes back", `sequence main {
+    stage first {
+        go == 1 => abort
+    }
+}
+stage abort {
+    go == 2 => main
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}, {g, 2}},
+			[][][]string{{{"main", "first"}}, {{"main", "abort"}}, {{"main", "first"}}},
+		),
+		Entry("one line that starts again after an exit", `sequence main {
+    stage first {
+        go == 1 => abort
+    }
+}
+stage abort {
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}, {a, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "abort"}}, {{"main", "first"}}},
+		),
+		Entry("two lines that keep their line through an exit", `sequence main {
+    stage first {
+        go == 1 => abort
+    }
+}
+stage abort {
+    go == 2 => main
+}
+a == 1 => main
+b == 1 => main`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[9]", "first"}},
+				{{"main[9]", "first"}, {"main[10]", "first"}},
+				{{"main[9]", "abort"}, {"main[10]", "abort"}},
+			},
+		),
+		Entry("an anonymous stage that exits", `stage abort {
+    go == 2 => next
+}
+inline stage {
+    go == 1 => abort
+}`,
+			[]write{{g, 0}, {g, 1}},
+			[][][]string{{{"stage_0"}}, {{"abort"}}},
+		),
+		Entry("an inline copy as a step", `stage watch {
+    go == 1 => next
+}
+sequence main {
+    inline watch
+    stage last {
+        go == 2 => next
+    }
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
+		),
+	)
 })

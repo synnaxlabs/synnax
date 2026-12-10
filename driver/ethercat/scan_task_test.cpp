@@ -2088,12 +2088,12 @@ TEST_F(EtherCATScanModeTest, SetStandaloneWritesTheSwitchToTheSlave) {
 /// @brief it should write the time of a switch to the slave at each scan.
 TEST_F(EtherCATScanModeTest, ScansWriteTheSwitchTime) {
     this->start(true);
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     ASSERT_EQ(this->set_standalone().variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_NIL_P(this->scanner->scan({.count = 1}));
     const auto at = this->slave_at(1).switched_at.value();
     EXPECT_GE(at, before);
-    EXPECT_LE(at, x::telem::TimeStamp::now());
+    EXPECT_LE(at, x::telem::Timestamp::now());
 }
 
 /// @brief it should write the switch time of a module whose serial number needs more
