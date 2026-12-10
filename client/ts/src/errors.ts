@@ -403,6 +403,9 @@ const encode: errors.Encoder = (error) => {
 /** Registers the decoders of the Core's errors, so each one survives the wire. */
 export const registerErrors = (): void => errors.register({ encode, decode });
 
+const CERTIFICATE_DOCS =
+  "https://docs.synnaxlabs.com/reference/enterprise/certificates#install-the-certificate";
+
 /**
  * @returns a middleware that decodes the errors of a transport to the Core at address,
  * and says in each connection error what the user can do about it.
@@ -419,9 +422,12 @@ export const createErrorsMiddleware =
         err.message = err.hint == null ? message : `${message}. ${err.hint}`;
       }
       const core = `${address.host}:${address.port}`;
-      // A request can carry the error of a nested request, such as a login.
-      // A browser has no insecure setting or environment to name.
+      // A browser has no insecure or caCert setting to name.
       const browser = runtime.RUNTIME !== "node";
+      const trust = caCertUnsupported
+        ? "Start Deno with --cert, or set DENO_CERT,"
+        : "Set caCert or SYNNAX_CLIENT_CA_CERT";
+      // A request can carry the error of a nested request, such as a login.
       if (err instanceof NoTLS && !(err.cause instanceof NoTLS)) {
         const fix = browser
           ? "Connect without TLS."
@@ -430,23 +436,30 @@ export const createErrorsMiddleware =
         throw new NoTLS(`The Core at ${core} does not use TLS. ${fix}`, { cause: err });
       }
       if (err instanceof RequiresTLS && !(err.cause instanceof RequiresTLS)) {
-        const fix = browser
-          ? "Connect with TLS."
-          : "Set insecure: false or SYNNAX_CLIENT_INSECURE=false.";
-        throw new RequiresTLS(`The Core at ${core} uses TLS. ${fix}`, { cause: err });
+        const untrusted = UntrustedCertificate.matches(err.cause);
+        let text = `The Core at ${core} uses TLS.`;
+        if (browser && untrusted)
+          text =
+            `The Core at ${core} uses TLS, but this computer does not trust its ` +
+            "certificate. Install the Core's CA certificate, then connect with TLS. " +
+            `See ${CERTIFICATE_DOCS}.`;
+        else if (browser) text += " Connect with TLS.";
+        else {
+          text += " Set insecure: false or SYNNAX_CLIENT_INSECURE=false.";
+          if (untrusted) text += ` ${trust} to the CA certificate that signed it.`;
+        }
+        throw new RequiresTLS(text, { cause: err });
       }
       if (
         err instanceof UntrustedCertificate &&
         !(err.cause instanceof UntrustedCertificate)
       ) {
-        const trust = caCertUnsupported
-          ? "Start Deno with --cert, or set DENO_CERT,"
-          : "Set caCert or SYNNAX_CLIENT_CA_CERT";
-        throw new UntrustedCertificate(
-          `The certificate of the Core at ${core} is not trusted. ${trust} to the CA ` +
-            "certificate that signed it.",
-          { cause: err },
-        );
+        const text = browser
+          ? `This computer does not trust the certificate of the Core at ${core}. ` +
+            `Install the Core's CA certificate. See ${CERTIFICATE_DOCS}.`
+          : `The certificate of the Core at ${core} is not trusted. ${trust} to the CA ` +
+            "certificate that signed it.";
+        throw new UntrustedCertificate(text, { cause: err });
       }
       throw errors.fromUnknown(err);
     }

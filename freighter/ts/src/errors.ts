@@ -85,7 +85,10 @@ export class UntrustedCertificate
 /** Thrown when a client that uses TLS reaches a target that does not. */
 export class NoTLS extends /* @__PURE__ */ FreighterError.sub("no_tls") {}
 
-/** Thrown when a client without TLS reaches a target that uses TLS. */
+/**
+ * Thrown when a client without TLS reaches a target that uses TLS. Its cause is an
+ * UntrustedCertificate when the runtime does not trust the certificate of the target.
+ */
 export class RequiresTLS extends /* @__PURE__ */ FreighterError.sub("requires_tls") {}
 
 // Node and Bun give an OpenSSL code. Deno gives only a message.
@@ -122,20 +125,23 @@ const isNoTLS = (err: object): boolean =>
 /**
  * @returns an UntrustedCertificate for the target when the error, or a cause of it, is
  * a certificate that the runtime does not trust, or a NoTLS when it is a target that
- * does not use TLS. A certificate error for a target without TLS is a RequiresTLS,
- * because only a redirect to HTTPS can cause it. Otherwise null.
+ * does not use TLS. A certificate error for a target without TLS is a RequiresTLS
+ * caused by an UntrustedCertificate, because only a redirect to HTTPS can cause it.
+ * Otherwise null.
  */
 export const asTLSFailure = (
   err: unknown,
   target: url.URL,
 ): UntrustedCertificate | NoTLS | RequiresTLS | null => {
-  if (causedBy(err, isUntrusted) && target.protocol === "http")
-    return new RequiresTLS(`${target.toString()} uses TLS`, { cause: err });
-  if (causedBy(err, isUntrusted))
-    return new UntrustedCertificate(
-      `The certificate of ${target.toString()} is not trusted`,
+  if (causedBy(err, isUntrusted)) {
+    const secure = target.replace({ protocol: "https" }).toString();
+    const untrusted = new UntrustedCertificate(
+      `The certificate of ${secure} is not trusted`,
       { cause: err },
     );
+    if (target.protocol === "https") return untrusted;
+    return new RequiresTLS(`${target.toString()} uses TLS`, { cause: untrusted });
+  }
   if (causedBy(err, isNoTLS))
     return new NoTLS(`${target.toString()} does not use TLS`, { cause: err });
   return null;

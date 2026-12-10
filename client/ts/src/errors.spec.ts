@@ -14,6 +14,7 @@ import {
   RequiresTLS,
   Timeout,
   Unreachable,
+  UntrustedCertificate,
 } from "@synnaxlabs/freighter";
 import { errors, id, runtime, TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, test } from "vitest";
@@ -293,6 +294,37 @@ describe("TLS mismatch", () => {
       ),
     );
     expect(err).toHaveProperty("cause", cause);
+  });
+
+  test("should name a Core with TLS and a certificate that is not trusted", async () => {
+    const untrusted = new UntrustedCertificate("not trusted");
+    const err = await failWith(new RequiresTLS("uses TLS", { cause: untrusted }));
+    expect(RequiresTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringContaining(
+        node
+          ? " uses TLS. Set insecure: false or SYNNAX_CLIENT_INSECURE=false. Set " +
+              "caCert or SYNNAX_CLIENT_CA_CERT to the CA certificate that signed it."
+          : " uses TLS, but this computer does not trust its certificate. Install " +
+              "the Core's CA certificate, then connect with TLS. See " +
+              "https://docs.synnaxlabs.com/reference/enterprise/certificates" +
+              "#install-the-certificate.",
+      ),
+    );
+  });
+
+  test("should name a certificate that is not trusted", async () => {
+    const err = await failWith(new UntrustedCertificate("not trusted"));
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringMatching(
+        node
+          ? /^The certificate of the Core at .+ is not trusted\. Set caCert/
+          : /^This computer does not trust the certificate of the Core at .+\. Install the Core's CA certificate\. See https:/,
+      ),
+    );
   });
 
   test("should name a Core without TLS", async () => {

@@ -30,6 +30,7 @@ import {
   RequiresTLS,
   Timeout,
   Unreachable,
+  UntrustedCertificate,
 } from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
@@ -144,6 +145,9 @@ const browserHint = (target: url.URL, err: Error, delivered: boolean) => {
 };
 
 const PROBE_TIMEOUT = TimeSpan.seconds(2);
+
+const isRedirect = ({ type, status }: FetchResponse): boolean =>
+  type === "opaqueredirect" || (status >= 300 && status < 400);
 
 const HTTP_STATUS_BAD_REQUEST = 400;
 
@@ -278,7 +282,8 @@ export class HTTPClient
    * @throws {UntrustedCertificate} if the runtime does not trust the certificate of
    * the target.
    * @throws {NoTLS} if the request uses TLS and the target does not.
-   * @throws {RequiresTLS} if the request does not use TLS and the target does.
+   * @throws {RequiresTLS} if the request does not use TLS and the target does. Its
+   * cause is an UntrustedCertificate when the runtime does not trust the certificate.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -456,34 +461,55 @@ export class HTTPClient
     };
   }
 
-  // A browser hides why a request failed. A request with the other protocol tells
-  // whether the target uses TLS: in no-cors mode, it resolves for any HTTP response,
-  // even one without CORS headers. A Core with TLS redirects a request without TLS, and
-  // a CORS preflight cannot follow a redirect.
-  private async tlsMismatch(
+  // A browser hides why a request failed, so two more requests find the TLS setting
+  // of the target. A CORS preflight cannot follow a redirect, so the failed request
+  // cannot show the redirect from a Core with TLS. A GET without TLS that does not
+  // follow redirects can: it gets a redirect from a Core with TLS, and a response from a
+  // Core without TLS. A no-cors GET with TLS settles only when the browser trusts the
+  // certificate.
+  private async tlsMismatch(target: url.URL, cause: Error): Promise<Error | null> {
+    if (this.connector.proxied === true) return null;
+    const name = target.toString();
+    const plainProbe = this.probe(target, "http", { redirect: "manual" });
+    if (target.protocol === "https") {
+      const plain = await plainProbe;
+      if (plain == null) return null;
+      if (!isRedirect(plain)) return new NoTLS(`${name} does not use TLS`, { cause });
+      return new UntrustedCertificate(`The certificate of ${name} is not trusted`, {
+        cause,
+      });
+    }
+    const [plain, secure] = await Promise.all([
+      plainProbe,
+      this.probe(target, "https", { mode: "no-cors" }),
+    ]);
+    if (secure != null) return new RequiresTLS(`${name} uses TLS`, { cause });
+    if (plain == null || !isRedirect(plain)) return null;
+    const untrusted = new UntrustedCertificate(
+      `The certificate of ${target.replace({ protocol: "https" }).toString()} is not ` +
+        "trusted",
+      { cause },
+    );
+    return new RequiresTLS(`${name} uses TLS`, { cause: untrusted });
+  }
+
+  // Sends a GET to the root of the target with the protocol. Returns null if it fails.
+  private async probe(
     target: url.URL,
-    cause: Error,
-  ): Promise<NoTLS | RequiresTLS | null> {
-    const secure = target.protocol === "https";
-    const other = new url.URL({
-      host: target.host,
-      port: target.port,
-      protocol: secure ? "http" : "https",
-    });
+    protocol: string,
+    init: Pick<FetchInit, "mode" | "redirect">,
+  ): Promise<FetchResponse | null> {
+    const root = new url.URL({ host: target.host, port: target.port, protocol });
     try {
-      await this.connector.fetch(other.toString(), {
+      return await this.connector.fetch(root.toString(), {
+        ...init,
         method: "GET",
         headers: {},
-        mode: "no-cors",
         signal: AbortSignal.timeout(PROBE_TIMEOUT.milliseconds),
       });
     } catch {
       return null;
     }
-    const name = target.toString();
-    return secure
-      ? new NoTLS(`${name} does not use TLS`, { cause })
-      : new RequiresTLS(`${name} uses TLS`, { cause });
   }
 
   private decodeError(

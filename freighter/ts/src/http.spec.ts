@@ -17,6 +17,7 @@ import * as z from "zod";
 import {
   type Connector,
   defaultConnector,
+  type FetchResponse,
   HTTPClient,
   NoTLS,
   RequiresTLS,
@@ -24,6 +25,7 @@ import {
   unaryWithBreaker,
   Unreachable,
   UntrustedCertificate,
+  viaTLSProxy,
 } from "@/index";
 
 const ENDPOINT = new url.URL({
@@ -156,6 +158,7 @@ describe("http", () => {
         "message",
         "http://127.0.0.1:8080/unary/echo uses TLS",
       );
+      expect(UntrustedCertificate.matches((err as Error).cause)).toBe(true);
     });
 
     test.each(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT"])(
@@ -254,47 +257,126 @@ describe("http", () => {
       expect(err).toHaveProperty("message", PLAIN);
     });
 
-    describe("when the target answers the other protocol", () => {
-      const probes: Array<[string, unknown]> = [];
-      beforeEach(() => {
-        probes.length = 0;
+    describe("when probes find the TLS setting of the target", () => {
+      const CERTIFICATE =
+        "Unreachable. The server may be down, may not use TLS, or the browser may " +
+        "not trust its certificate";
+
+      const respond = (type: string, status: number): FetchResponse => ({
+        ok: status === 200,
+        status,
+        statusText: "",
+        type,
+        body: null,
+        arrayBuffer: async () => new ArrayBuffer(0),
       });
 
-      // Answers only a no-cors request, as a browser does for a Core with the other
-      // TLS setting.
-      const answerNoCORS: Connector["fetch"] = async (target, init) => {
-        if (init.mode !== "no-cors") throw browserFailure();
-        probes.push([target, init.method]);
-        return {
-          ok: false,
-          status: 0,
-          statusText: "",
-          body: null,
-          arrayBuffer: noBody,
+      interface Core {
+        // The Core uses TLS, so it redirects a request without TLS.
+        tls: boolean;
+        // The browser trusts the certificate of the Core.
+        trusted?: boolean;
+        // The redirect has a CORS header, as from a Core with this change.
+        corsRedirect?: boolean;
+      }
+
+      let probes: string[] = [];
+      beforeEach(() => {
+        probes = [];
+      });
+
+      // Fails the request, as a browser does, and answers each probe as a browser that
+      // talks to the Core would.
+      const browserTo =
+        ({ tls, trusted = false, corsRedirect = true }: Core): Connector["fetch"] =>
+        async (target, init) => {
+          if (init.method !== "GET") throw browserFailure();
+          probes.push(`${target} ${init.mode ?? "cors"} ${init.redirect ?? "follow"}`);
+          const secure = target.startsWith("https");
+          if (secure && tls && trusted) return respond("opaque", 0);
+          if (secure) throw browserFailure();
+          if (!tls) return respond("cors", 200);
+          if (corsRedirect) return respond("opaqueredirect", 0);
+          throw browserFailure();
         };
-      };
 
-      const noBody = async (): Promise<ArrayBuffer> => new ArrayBuffer(0);
-
-      test("throw RequiresTLS for a target with TLS", async () => {
-        const err = await sendWith(answerNoCORS, false);
+      test("throw RequiresTLS without TLS for a Core with a trusted certificate", async () => {
+        const err = await sendWith(browserTo({ tls: true, trusted: true }), false);
         expect(RequiresTLS.matches(err)).toBe(true);
         expect(err).toHaveProperty(
           "message",
           "http://127.0.0.1:8080/unary/echo uses TLS",
         );
         expect(err).toHaveProperty("cause", browserFailure());
-        expect(probes).toEqual([["https://127.0.0.1:8080", "GET"]]);
+        expect(probes).toEqual([
+          "http://127.0.0.1:8080 cors manual",
+          "https://127.0.0.1:8080 no-cors follow",
+        ]);
       });
 
-      test("throw NoTLS for a target without TLS", async () => {
-        const err = await sendWith(answerNoCORS, true);
+      test("throw RequiresTLS caused by an untrusted certificate without TLS", async () => {
+        const err = await sendWith(browserTo({ tls: true }), false);
+        expect(RequiresTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "http://127.0.0.1:8080/unary/echo uses TLS",
+        );
+        expect(UntrustedCertificate.matches((err as Error).cause)).toBe(true);
+        expect(err).toHaveProperty(
+          "cause.message",
+          "The certificate of https://127.0.0.1:8080/unary/echo is not trusted",
+        );
+      });
+
+      test("name TLS as a cause when a redirect has no CORS header", async () => {
+        const err = await sendWith(
+          browserTo({ tls: true, corsRedirect: false }),
+          false,
+        );
+        expect(err).toHaveProperty("message", PLAIN);
+      });
+
+      test("throw NoTLS with TLS for a Core without TLS", async () => {
+        const err = await sendWith(browserTo({ tls: false }), true);
         expect(NoTLS.matches(err)).toBe(true);
         expect(err).toHaveProperty(
           "message",
           "https://127.0.0.1:8080/unary/echo does not use TLS",
         );
-        expect(probes).toEqual([["http://127.0.0.1:8080", "GET"]]);
+        expect(probes).toEqual(["http://127.0.0.1:8080 cors manual"]);
+      });
+
+      test("throw UntrustedCertificate with TLS for an untrusted certificate", async () => {
+        const err = await sendWith(browserTo({ tls: true }), true);
+        expect(UntrustedCertificate.matches(err)).toBe(true);
+        expect(err).toHaveProperty(
+          "message",
+          "The certificate of https://127.0.0.1:8080/unary/echo is not trusted",
+        );
+      });
+
+      test("name all causes with TLS when a redirect has no CORS header", async () => {
+        const err = await sendWith(browserTo({ tls: true, corsRedirect: false }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("send no probe through a TLS proxy", async () => {
+        const fetch = browserTo({ tls: false });
+        const err = await new HTTPClient({
+          endpoint: ENDPOINT,
+          codec: new binary.JSONCodec(),
+          secure: true,
+          connector: viaTLSProxy("http://127.0.0.1:5000/secret", {
+            fetch,
+            dial: async () => {
+              throw new Error("unused");
+            },
+          }),
+        })
+          .send("/echo", {}, messageZ, messageZ)
+          .catch((e: unknown) => e);
+        expect(Unreachable.matches(err)).toBe(true);
+        expect(probes).toEqual([]);
       });
     });
 
