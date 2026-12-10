@@ -42,6 +42,17 @@ bool retries(const x::errors::Error &err) {
     return synnax::errors::classify(err) != synnax::errors::Kind::REJECTED ||
            err.matches(x::errors::UNAUTHORIZED) || err.matches(synnax::auth::ERR);
 }
+
+/// @brief removes from fr the series of the channels that prune removed from header.
+void keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
+    if (header.channels.size() == reader.header.channels.size()) return;
+    const std::set<std::uint32_t> kept(header.channels.begin(), header.channels.end());
+    x::telem::Frame out(fr.size());
+    for (std::size_t i = 0; i < fr.size(); i++)
+        if (kept.contains(fr.channels->at(i)))
+            out.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
+    fr = std::move(out);
+}
 }
 
 std::optional<x::telem::Timestamp>
@@ -147,7 +158,40 @@ x::errors::Error Drainer::check_cluster() const {
 }
 
 std::pair<synnax::framer::Writer, x::errors::Error>
-Drainer::open(const Header &header, const x::telem::Timestamp start) const {
+Drainer::open(Header &header, const x::telem::Timestamp start) const {
+    auto res = this->open_writer(header, start);
+    if (!res.second.matches(x::errors::NOT_FOUND) || !this->prune(header)) return res;
+    return this->open_writer(header, start);
+}
+
+bool Drainer::prune(Header &header) const {
+    std::set<std::uint32_t> missing;
+    for (const auto key: header.channels)
+        if (const auto [_, err] = this->cfg.client->channels.retrieve(key);
+            err.matches(x::errors::NOT_FOUND))
+            missing.insert(key);
+    if (missing.empty()) return false;
+    Header kept = header;
+    kept.channels.clear();
+    kept.indexes.clear();
+    kept.data_types.clear();
+    for (std::size_t i = 0; i < header.channels.size(); i++) {
+        if (missing.contains(header.channels[i]) || missing.contains(header.indexes[i]))
+            continue;
+        kept.channels.push_back(header.channels[i]);
+        kept.indexes.push_back(header.indexes[i]);
+        kept.data_types.push_back(header.data_types[i]);
+    }
+    if (kept.channels.empty()) return false;
+    LOG(WARNING) << "[spool.drainer] dropping the samples of "
+                 << header.channels.size() - kept.channels.size()
+                 << " deleted channels of " << header.subject.name;
+    header = std::move(kept);
+    return true;
+}
+
+std::pair<synnax::framer::Writer, x::errors::Error>
+Drainer::open_writer(const Header &header, const x::telem::Timestamp start) const {
     return this->cfg.client->telem.open_writer(
         {
             .channels = header.channels,
@@ -168,19 +212,20 @@ Drainer::open(const Header &header, const x::telem::Timestamp start) const {
 }
 
 x::errors::Error Drainer::flush_each(
-    const Header &header,
+    Header &header,
     std::vector<x::telem::Frame> &frames,
     const std::vector<std::uint64_t> &ends,
     Reader &reader
 ) {
     for (std::size_t i = 0; i < frames.size(); i++) {
-        const auto &fr = frames[i];
+        auto &fr = frames[i];
         const auto start = first_timestamp(header, fr);
         x::errors::Error err;
         if (start) {
             auto [writer, open_err] = this->open(header, *start);
             err = open_err;
             if (!err) {
+                keep_channels(header, reader, fr);
                 err = writer.write(fr);
                 if (!err) err = writer.commit().second;
                 if (const auto close_err = writer.close(); !err) err = close_err;
@@ -202,7 +247,7 @@ x::errors::Error Drainer::flush_each(
 }
 
 x::errors::Error Drainer::flush(
-    const Header &header,
+    Header &header,
     std::optional<synnax::framer::Writer> &writer,
     std::vector<x::telem::Frame> &frames,
     const std::vector<std::uint64_t> &ends,
@@ -221,8 +266,10 @@ x::errors::Error Drainer::flush(
     }
     auto &w = writer.value();
     x::errors::Error err;
-    for (std::size_t i = 0; !err && i < frames.size(); i++)
+    for (std::size_t i = 0; !err && i < frames.size(); i++) {
+        keep_channels(header, reader, frames[i]);
         err = w.write(frames[i]);
+    }
     if (!err) err = w.commit().second;
     if (!err) {
         frames.clear();
@@ -256,7 +303,7 @@ x::errors::Error Drainer::drain(const std::uint64_t key) {
         this->count(&Losses::segments, 1);
         return x::errors::NIL;
     }
-    const auto header = reader->header;
+    auto header = reader->header;
     std::optional<synnax::framer::Writer> writer;
     std::vector<x::telem::Frame> frames;
     std::vector<std::uint64_t> ends;
