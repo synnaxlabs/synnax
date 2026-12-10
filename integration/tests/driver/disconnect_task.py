@@ -13,11 +13,9 @@ Task Disconnect/Reconnect Base Class
 Provides generic disconnect/reconnect test behavior that can be mixed into
 any task-specific test class via multiple inheritance.
 
-This base class should be used with task-specific classes (ModbusRead, OpcuaRead, etc.)
-to create disconnect tests like:
-
-    class DisconnectModbus(DisconnectTask, ModbusRead):
-        pass
+Mix it into a task-specific class (ModbusReadMixed, OPCUAReadMixed, etc.) and implement
+device_key, delete_device, and assert_device_kept. DisconnectModbus and DisconnectOpcua
+below are examples.
 
 The base class provides the run() method that tests:
 1. The Core refuses to delete a device that a task uses
@@ -44,13 +42,11 @@ class DisconnectTask[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]
     common test utilities. Overrides the run() method to execute a
     disconnect/reconnect test sequence.
 
-    Usage:
-        class DisconnectModbus(DisconnectTask, ModbusRead):
-            pass
+    A subclass must implement device_key, delete_device, and assert_device_kept.
+    Otherwise it stays abstract, and the conductor skips it.
 
     The class uses these methods from TaskCase:
     - self.assert_sample_count(): Verify task operation
-    - self.assert_device_exists(): Verify device existence
     - self.fail(): Fail the test with a message
     - self.log(): Log test progress
     - self.cleanup_simulator(): Kill simulator process
