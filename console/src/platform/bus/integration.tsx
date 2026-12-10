@@ -24,9 +24,9 @@ export interface CreateIntegrationParams {
   prefix: string;
   /** The make's name inside a sentence, such as "serial" or "TCP". */
   name: string;
-  network: Pick<Device.Network, "icon" | "make">;
-  /** Lists the devices a new task can run on. Legacy devices of the make by default. */
-  retrieveDevices?: Task.CreateUseCreateParams["retrieveDevices"];
+  network: Pick<Device.Network, "icon">;
+  /** Lists the devices a new task can run on. */
+  retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"];
   read: ReadSchemas;
   write: WriteSchemas;
 }
@@ -41,7 +41,7 @@ const useVisible = () => Access.useCreateGranted(task.TYPE_RESOURCE_ID);
 export const createIntegration = ({
   prefix,
   name,
-  network: { icon, make },
+  network: { icon },
   retrieveDevices,
   read,
   write,
@@ -58,7 +58,6 @@ export const createIntegration = ({
         if (deviceKey != null) cfg.device = deviceKey;
         return { name: title, type, config: cfg };
       },
-      deviceMake: make,
       retrieveDevices,
     });
     const selectable: Selector.Selectable = {

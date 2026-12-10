@@ -15,7 +15,7 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
-import { Access, Device, type Location } from "@synnaxlabs/pluto";
+import { Access, type Device } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { type ComponentType, type ReactElement, useState } from "react";
 
@@ -70,7 +70,7 @@ export interface SelectListProps extends Pick<
   | "triggerProps"
 > {}
 
-/** Where a select lists and reads devices that live outside the generic table. */
+/** Where a select lists and reads its devices. */
 export interface SelectSource {
   /** Lists the devices to select from. */
   List: ComponentType<SelectListProps>;
@@ -78,56 +78,45 @@ export interface SelectSource {
   retrieve: RetrieveSelected;
 }
 
-export interface SelectProps
-  extends
-    Pick<Device.SelectSingleProps, "filter">,
-    Pick<Input.ItemProps, "showLabel" | "showHelpText"> {
+export interface SelectProps extends Pick<
+  Input.ItemProps,
+  "showLabel" | "showHelpText"
+> {
   onConfigure: (deviceKey: device.Key) => void;
   emptyContent?: string;
   label?: string;
   /** What the select calls a device, such as "connection". */
   resourceName?: string;
-  make: string;
-  model?: string;
   path?: deep.Target<device.Key | undefined>;
   icon: Icon.ReactElement;
-  /** How the location of each listed device reads. */
-  locationFormat?: Location.Format;
   /** Adds an action below the list that connects a device and selects it. */
   connect?: SelectConnect;
   /** Runs after the task form handles a change of device. */
   onChange?: (key: device.Key, ctx: Form.ContextValue) => void;
-  /** Lists and reads the devices from another table. Absent for the generic table. */
-  source?: SelectSource;
+  /** Lists and reads the devices to select from. */
+  source: SelectSource;
   /** How the trigger looks, such as "shadow" in a table cell. */
   variant?: Input.Variant;
-  /** Hides the status of each device, for devices with no connection to report. */
-  statusHidden?: boolean;
 }
 
 export const Select = ({
   onConfigure,
   emptyContent = "No devices connected",
-  filter: filterProp,
   label = "Device",
   resourceName,
-  make,
-  model,
   path = root.config.device,
   icon,
-  locationFormat,
   connect,
   onChange,
   source,
   showLabel,
   showHelpText,
   variant,
-  statusHidden,
 }: SelectProps) => {
   const canConnect = Access.useCreateGranted(
     connect?.resource ?? device.TYPE_RESOURCE_ID,
   );
-  const handleChange = useHandleChange(onConfigure, path, source?.retrieve);
+  const handleChange = useHandleChange(onConfigure, path, source.retrieve);
   const [visible, setVisible] = useState(false);
   Form.useFocusHandler(path, () => setVisible(true));
   return (
@@ -162,21 +151,7 @@ export const Select = ({
           icon,
           triggerProps: { variant },
         };
-        if (source != null) return <source.List {...shared} />;
-        return (
-          <Device.SelectSingle
-            {...shared}
-            query={{
-              where: {
-                make: { eq: make },
-                ...(model != null && { model: { eq: model } }),
-              },
-            }}
-            filter={filterProp}
-            locationFormat={locationFormat}
-            statusHidden={statusHidden}
-          />
-        );
+        return <source.List {...shared} />;
       }}
     </Form.Field>
   );
