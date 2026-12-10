@@ -276,6 +276,16 @@ const renameRow = async (from: string, to: string): Promise<void> => {
 const nameOf = async (g: group.Group): Promise<string> =>
   (await client.groups.retrieve({ key: g.key })).name;
 
+/** The note of a dialog whose plan the Core refused as stale. */
+const CHANGED = "These records changed. Check them again.";
+
+/** Renames folder to name as another viewer does, through its own plan. */
+const renameElsewhere = async (folder: group.Group, name: string): Promise<void> => {
+  const change = impact.renameGroup(folder.key, name);
+  const { token } = await client.impact.plan(change);
+  await client.impact.apply(change, { token });
+};
+
 const channelKeysIn = async (g: group.Group): Promise<channel.Key[]> =>
   (await client.channels.retrieve({ where: { groups: [g.key] } })).map(
     ({ key }) => key,
@@ -568,6 +578,25 @@ describe("folder impact dialog", () => {
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
     });
 
+    it("should note a rename by another viewer while the dialog asks", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      const name = uniqueName("folder");
+      await renameRow(folder.name, name);
+      await findEnabled("Rename");
+      const other = uniqueName("folder");
+      await renameElsewhere(folder, other);
+      fireEvent.click(findLastButton("Rename"));
+      await screen.findByText(CHANGED);
+      expect(await nameOf(folder)).toBe(other);
+      fireEvent.click(await findEnabled("Rename"));
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
+      expect(await textOf(program)).toBe(programText(pathOf(top.name, name, ch.name)));
+    });
+
     it("should show the new name while the dialog asks, and the old one after Cancel", async () => {
       const top = await createFolder();
       const folder = await createFolder(top);
@@ -678,6 +707,31 @@ describe("folder impact dialog", () => {
       expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual([
         folder.key,
       ]);
+    });
+
+    it("should note a rename by another viewer while the move dialog asks", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      await findTreeRow(folder.name);
+      dragOnto(getTreeRow(folder.name), getTreeRow(to.name));
+      await findEnabled("Move");
+      const other = uniqueName("folder");
+      await renameElsewhere(folder, other);
+      fireEvent.click(findLastButton("Move"));
+      await screen.findByText(CHANGED);
+      expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual(
+        [],
+      );
+      fireEvent.click(await findEnabled("Move"));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.name, to.name, other, ch.name)),
+        ),
+      );
     });
 
     it("should leave the folder where it was when the user cancels the move", async () => {

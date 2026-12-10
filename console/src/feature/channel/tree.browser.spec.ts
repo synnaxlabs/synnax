@@ -11,6 +11,7 @@ import {
   type arc,
   channel as channelClient,
   DataType,
+  impact,
   lineplot,
   type resource,
   task as taskClient,
@@ -326,6 +327,32 @@ describe("channel/tree", () => {
         name: "Text edited to the new name",
       });
       await within(edited).findByText(program.name);
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
+      );
+      expect(await textOf(program)).toBe(programText(renamed));
+    });
+
+    it("notes a rename by another viewer while the dialog asks", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      await screen.findByRole("region", { name: "Text edited to the new name" });
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      const other = uniqueName("other");
+      const change = impact.renameChannel(ch.key, other);
+      const { token } = await client.impact.plan(change);
+      await client.impact.apply(change, { token });
+      fireEvent.click(findLastButton("Rename"));
+      await screen.findByText("These records changed. Check them again.");
+      expect((await client.channels.retrieve(ch.key)).name).toBe(other);
       await waitFor(() =>
         expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
       );
