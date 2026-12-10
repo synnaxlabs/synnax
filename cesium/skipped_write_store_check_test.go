@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -100,6 +101,94 @@ var _ = Describe("Check: a later commit after a write that skipped a channel", f
 					[]int64{10, 11, 13},
 				),
 			)
+		})
+	}
+})
+
+var _ = Describe("Check: a later commit after a commit and a write that skipped a "+
+	"channel", func() {
+	for fsName, openFS := range FileSystems {
+		Context("FS: "+fsName, func() {
+			var (
+				db               *cesium.DB
+				w                *cesium.Writer
+				idx, held, other cesium.ChannelKey
+			)
+			BeforeEach(func(ctx SpecContext) {
+				db = mustOpenDBOnFS(ctx, openFS())
+				idx = GenerateChannelKey()
+				held, other = GenerateChannelKey(), GenerateChannelKey()
+				Expect(db.CreateChannel(
+					ctx,
+					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+					cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+					cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
+				)).To(Succeed())
+				w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{idx, held, other},
+					Clock:    idx,
+					Start:    10 * telem.SecondTS,
+				}))
+			})
+			skip := func(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
+				if len(keys) == 0 {
+					return nil
+				}
+				return set.New(keys...).Contains
+			}
+			// write writes values to both data channels, at one stamp a second from
+			// the second first, and skips the channels in skipped.
+			write := func(
+				ctx SpecContext,
+				first int64,
+				skipped []cesium.ChannelKey,
+				values ...int64,
+			) bool {
+				GinkgoHelper()
+				stamps := make([]telem.TimeStamp, len(values))
+				for i := range values {
+					stamps[i] = telem.TimeStamp(first + int64(i))
+				}
+				_, out := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{idx, held, other},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(stamps...),
+						telem.NewSeriesV(values...),
+						telem.NewSeriesV(values...),
+					},
+				), skip(skipped...)))
+				return out
+			}
+			stored := func(
+				ctx SpecContext,
+				key cesium.ChannelKey,
+				values []int64,
+				end telem.TimeStamp,
+			) {
+				GinkgoHelper()
+				ms := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
+				got := make([]int64, 0, len(values))
+				for _, s := range ms.Series {
+					got = append(got, s.Unmarshal[int64]()...)
+				}
+				Expect(got).To(Equal(values))
+				Expect(ms.TimeRange()).To(Equal((10 * telem.SecondTS).Range(end)))
+			}
+
+			It("Should store the samples that a skipped commit left through their own "+
+				"last stamp, when a later write skips the channel", func(
+				ctx SpecContext,
+			) {
+				write(ctx, 10, nil, 1, 2)
+				_, first := MustSucceed2(w.Commit(ctx, skip(other)))
+				written := write(ctx, 12, []cesium.ChannelKey{other}, 3, 4)
+				MustSucceed2(w.Commit(ctx, nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				stored(ctx, held, []int64{1, 2, 3, 4}, 13*telem.SecondTS+1)
+				stored(ctx, other, []int64{1, 2}, 11*telem.SecondTS+1)
+				Expect(first).To(BeTrue())
+				Expect(written).To(BeTrue())
+			})
 		})
 	}
 })
