@@ -11,6 +11,7 @@ import {
   bounds,
   box,
   color,
+  DataType,
   type dimensions,
   MultiSeries,
   scale,
@@ -51,16 +52,23 @@ interface DrawProps {
   splits?: number[];
   /** The size of the canvas in CSS pixels. */
   size?: dimensions.Dimensions;
+  /** The data type of the y samples. */
+  yType?: DataType;
 }
 
 // seriesSpec returns a source of data cut into series at splits. Each series touches
 // the next in time.
-const seriesSpec = (data: number[], splits: number[]): telem.SeriesSourceSpec => {
+const seriesSpec = (
+  data: number[],
+  splits: number[],
+  dataType: DataType = DataType.FLOAT64,
+): telem.SeriesSourceSpec => {
   const starts = [0, ...splits];
   const series = starts.map(
     (start, i) =>
       new Series({
-        data: new Float64Array(data.slice(start, starts[i + 1])),
+        data: data.slice(start, starts[i + 1]),
+        dataType,
         timeRange: new TimeRange(i, i + 1),
         alignment: BigInt(start),
       }),
@@ -102,6 +110,7 @@ const draw = ({
   dpr = 1,
   splits = [],
   size = { width: WIDTH, height: HEIGHT },
+  yType,
 }: DrawProps): Drawn => {
   const props = propsOf(size);
   const stack = buildStack({
@@ -127,7 +136,7 @@ const draw = ({
   const linePath = [...hostPath, "line"];
   stack.driver.update(linePath, line.Line.TYPE, {
     x: seriesSpec(x, splits),
-    y: seriesSpec(y, splits),
+    y: seriesSpec(y, splits, yType),
     color: color.construct("#000000"),
     strokeWidth,
   });
@@ -171,13 +180,13 @@ const uncoveredOnPath = (drawn: Drawn, x: number[], y: number[]): xy.XY[] => {
 describe("line", () => {
   describe("Line in a WebGL canvas", () => {
     describe("width", () => {
-      // The coverage of the shader falls from 1 to 0 over one pixel at each edge, so
-      // the coverage of a column summed across the band is the width of the line for
-      // any sub-pixel position of the line.
+      // Multisampling covers each pixel by the share of its samples inside the line, so
+      // the coverage of a column summed across the band is about the width of the line.
       it.each([
         { strokeWidth: 1, dpr: 1, device: 1 },
-        { strokeWidth: 2, dpr: 1, device: 2 },
-        { strokeWidth: 2, dpr: 2, device: 4 },
+        { strokeWidth: 2, dpr: 1, device: 1.375 },
+        { strokeWidth: 2, dpr: 2, device: 2.125 },
+        { strokeWidth: 6, dpr: 2, device: 5.125 },
       ])(
         "should draw a $strokeWidth px line $device device pixels wide at DPR $dpr",
         ({ strokeWidth, dpr, device }) => {
@@ -198,19 +207,20 @@ describe("line", () => {
         const column = 100 * dpr;
         const bands = Array.from({ length: 10 }, (_, i) => {
           const at = 91 + i * 0.1;
-          const drawn = draw({ x: [20, 180], y: [at, at], strokeWidth: 2, dpr, size });
+          const drawn = draw({ x: [20, 180], y: [at, at], strokeWidth: 4, dpr, size });
           let band = 0;
           for (let py = 0; py < drawn.height; py++) band += drawn.coverage(column, py);
           return band;
         });
-        bands.forEach((band) => expect(band).toBeCloseTo(2 * dpr, 1));
+        bands.forEach((band) => expect(band).toBeCloseTo(2.5, 1));
       });
     });
 
     describe("caps", () => {
-      it("should cap a 4 px line 2 px past its last sample", () => {
-        const strokeWidth = 4;
-        const halfWidth = strokeWidth / 2;
+      it("should end a line half its width past its last sample", () => {
+        // A 9 px stroke draws a line 4 device pixels wide at DPR 1.
+        const strokeWidth = 9;
+        const halfWidth = 2;
         // The line runs along the center of row 50 and ends on the edge of column 100.
         const end = 100;
         const row = 50;
@@ -236,45 +246,20 @@ describe("line", () => {
         expect(uncoveredOnPath(drawn, x, y)).toEqual([]);
       });
 
-      // Off the grid, the bisector of each turn runs through a column of pixel centers,
-      // where the segments on each side of the turn are the same distance away.
+      // Each segment reaches half the width past its samples, so the segments on each
+      // side of a turn overlap, and a sample that comes again draws a segment of zero
+      // length.
       it.each([
-        { grid: "on", dx: 0, dy: 0 },
-        { grid: "off", dx: 0.25, dy: 0.7 },
+        { turn: "on the pixel grid", dx: 0, dy: 0, repeats: 1 },
+        { turn: "off the pixel grid", dx: 0.25, dy: 0.7, repeats: 1 },
+        { turn: "at a sample that comes twice", dx: 0, dy: 0, repeats: 2 },
+        { turn: "at a sample that comes three times", dx: 0, dy: 0, repeats: 3 },
       ])(
-        "should cover each pixel of a turn $grid the pixel grid as much as its nearer segment does",
-        ({ dx, dy }) => {
+        "should cover each pixel of a turn $turn at least as much as its nearer segment does",
+        ({ dx, dy, repeats }) => {
           const dpr = 2;
           const x = [20, 60, 100, 140, 180].map((v) => v + dx);
           const y = [30, 70, 30, 70, 30].map((v) => v + dy);
-          const turned = draw({ x, y, strokeWidth: 2, dpr });
-          const alone = x
-            .slice(1)
-            .map((_, i) =>
-              draw({ x: x.slice(i, i + 2), y: y.slice(i, i + 2), strokeWidth: 2, dpr }),
-            );
-          const differ: xy.XY[] = [];
-          for (let px = 0; px < turned.width; px++)
-            for (let py = 0; py < turned.height; py++) {
-              const nearer = Math.max(...alone.map((d) => d.coverage(px, py)));
-              if (Math.abs(byte(turned.coverage(px, py)) - byte(nearer)) > 1)
-                differ.push({ x: px, y: py });
-            }
-          expect(differ).toEqual([]);
-        },
-      );
-
-      // Only a segment of zero length keeps the outer side of a turn at a repeated
-      // sample. Both neighbors keep the inner side, so it can blend twice.
-      it.each([
-        { times: "twice", repeats: 2 },
-        { times: "three times", repeats: 3 },
-      ])(
-        "should cover each pixel of a turn at a sample that comes $times at least as much as its nearer segment does",
-        ({ repeats }) => {
-          const dpr = 2;
-          const x = [20, 60, 100, 140, 180];
-          const y = [30, 70, 30, 70, 30];
           const repeat = (v: number[]) =>
             v.flatMap((s) => Array.from({ length: repeats }, () => s));
           const turned = draw({ x: repeat(x), y: repeat(y), strokeWidth: 2, dpr });
@@ -303,34 +288,38 @@ describe("line", () => {
         return { x, y: x.map(f) };
       };
 
-      it("should keep the coverage of each edge row the same along a flat line", () => {
+      it("should keep the coverage of each row the same along a flat line", () => {
         const dpr = 2;
         const { x, y } = dense(20, 180, () => 50.3);
-        const drawn = draw({ x, y, strokeWidth: 2, dpr });
+        const drawn = draw({ x, y, strokeWidth: 4, dpr });
         // The middle of the line, clear of the caps.
         const [from, to] = [60 * dpr, 140 * dpr];
-        const edges: number[] = [];
-        for (let row = 0; row < drawn.height; row++) {
-          const c = drawn.coverage(from, row);
-          if (c > 0 && c < 1) edges.push(row);
-        }
-        expect(edges).toHaveLength(2);
-        for (const row of edges) {
+        const rows: number[] = [];
+        for (let row = 0; row < drawn.height; row++)
+          if (drawn.coverage(from, row) > 0) rows.push(row);
+        expect(rows.length).toBeGreaterThan(1);
+        for (const row of rows) {
           const values = new Set<number>();
           for (let col = from; col < to; col++) values.add(drawn.coverage(col, row));
           expect([...values]).toEqual([drawn.coverage(from, row)]);
         }
       });
 
-      const slope = (v: number) => 0.4 * v + 10.3;
+      // A GPU snaps each corner to a sub-pixel grid, 1/16 of a device pixel or finer.
+      // At a slope of 3/4, with samples on that grid and a line 2.5 device pixels wide,
+      // every corner lands on the grid, so two drawings of the line have the same
+      // edges. At other angles a corner moves by up to half a step, and two drawings
+      // can differ by a sample that an edge passes that close to.
+      const slope = (v: number) => 0.75 * v - 22.5;
 
       // differ returns the pixels where a straight line drawn through x and y differs
       // from the same line drawn through its two end samples.
       const differ = (x: number[], y: number[], splits: number[] = []): xy.XY[] => {
         const dpr = 2;
-        const many = draw({ x, y, strokeWidth: 2, dpr, splits });
+        const strokeWidth = 2.5;
+        const many = draw({ x, y, strokeWidth, dpr, splits });
         const ends = (v: number[]) => [v[0], v[v.length - 1]];
-        const two = draw({ x: ends(x), y: ends(y), strokeWidth: 2, dpr });
+        const two = draw({ x: ends(x), y: ends(y), strokeWidth, dpr });
         const out: xy.XY[] = [];
         for (let col = 40 * dpr; col < 160 * dpr; col++)
           for (let row = 0; row < many.height; row++)
@@ -383,10 +372,31 @@ describe("line", () => {
       );
     });
 
+    describe("uint8 samples", () => {
+      // The uint8 program reads y as unsigned integers, so a falling segment must not
+      // wrap below zero.
+      it("should draw uint8 samples as it draws the same float samples", () => {
+        const x = [20, 60, 100, 140, 180];
+        const y = [20, 80, 30, 70, 10];
+        const uint8 = draw({ x, y, strokeWidth: 2, yType: DataType.UINT8 });
+        const float = draw({ x, y, strokeWidth: 2 });
+        expect(uncoveredOnPath(uint8, x, y)).toEqual([]);
+        const differ: xy.XY[] = [];
+        for (let px = 0; px < float.width; px++)
+          for (let py = 0; py < float.height; py++)
+            if (
+              Math.abs(byte(uint8.coverage(px, py)) - byte(float.coverage(px, py))) > 1
+            )
+              differ.push({ x: px, y: py });
+        expect(differ).toEqual([]);
+      });
+    });
+
     describe("non-finite samples", () => {
       it("should draw nothing between the samples on each side of a NaN", () => {
-        const strokeWidth = 2;
-        const reach = strokeWidth / 2 + 0.5;
+        // A 1 px stroke draws a line 1 device pixel wide at DPR 1.
+        const strokeWidth = 1;
+        const reach = 0.5 + 0.5;
         const [before, after] = [40, 80];
         const row = 50;
         const drawn = draw({

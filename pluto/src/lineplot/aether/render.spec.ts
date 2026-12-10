@@ -30,12 +30,11 @@ const CONTAINER = box.construct(0, 0, 1000, 500);
 const KEY = `${lineplot.LinePlot.TYPE}-plot`;
 const LINE_COUNTS = [1, 10, 50];
 const PAN_LINES = 10;
-// A day of 1 kHz data draws as seven strips per line. Six are long enough to draw their
-// middle segments from their series, and one more draw holds the edge segments.
-const DRAWS = 7;
-// Each frame uploads the edge segments of a line, 40 bytes each: the first and last
-// segment of six strips, the one segment of the seventh, and the six that join them.
-const SEGMENT_BYTES = 19 * 40;
+// A day of 1 kHz data draws as seven strips per line, and one draw of the segments
+// that join them.
+const DRAWS = 8;
+// Each frame uploads the segments that join the strips of a line.
+const SEGMENT_BYTES = 96;
 const SAMPLE = TimeSpan.milliseconds(1);
 // The frames a live sample has to land in, one stream yield before each.
 const LIVE_FRAMES = 20;
@@ -90,7 +89,7 @@ describe("line plot render counts", () => {
   );
 
   it.each(LINE_COUNTS)(
-    "should upload only the edge segments in a static frame with %i lines",
+    "should upload only the joining segments in a static frame with %i lines",
     async (lines) => {
       const m = await mount(lines);
       m.plot.setViewport(box.DECIMAL);
@@ -121,17 +120,17 @@ describe("line plot render counts", () => {
       const { frames, idleFrames, requests } = m.stats();
       expect(frames).toHaveLength(1);
       expect(idleFrames).toBe(0);
-      // The new tail of each line draws in its edge segments, so it needs no buffer.
+      // The tail of x and of y each go to a new buffer, beside the joining segments.
       expect(requests[KEY]).toMatchObject({
         renders: 1,
-        uploads: lines,
-        created: 0,
-        deleted: 0,
+        uploads: 3 * lines,
+        created: 2 * lines,
+        deleted: 2 * lines,
       });
     },
   );
 
-  it("should upload only the edge segments when it pans over cached data", async () => {
+  it("should upload only the joining segments when it pans over cached data", async () => {
     const m = await mount(PAN_LINES);
     const step = box.translate(box.DECIMAL, xy.construct(0.01, 0));
     m.plot.setViewport(step);
