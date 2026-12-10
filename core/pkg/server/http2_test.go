@@ -105,13 +105,23 @@ var _ = Describe("HTTP/2", func() {
 								return
 							}
 							// Outlast the body timeout, and fail if it ended the
-							// request.
+							// request or changed the result of a later read.
 							select {
 							case <-r.Context().Done():
 								w.WriteHeader(http.StatusServiceUnavailable)
+								return
 							case <-time.After(300 * time.Millisecond):
-								w.WriteHeader(http.StatusOK)
 							}
+							_, again := r.Body.Read(make([]byte, 1))
+							want := io.EOF
+							if err != nil {
+								want = os.ErrDeadlineExceeded
+							}
+							if !errors.Is(again, want) {
+								w.WriteHeader(http.StatusInternalServerError)
+								return
+							}
+							w.WriteHeader(http.StatusOK)
 						},
 					),
 					BodyReadTimeout: 100 * time.Millisecond,
@@ -156,25 +166,33 @@ var _ = Describe("HTTP/2", func() {
 		},
 	)
 
-	It(
+	DescribeTable(
 		"Should not end an HTTP/2 handler that runs past the body timeout",
-		func(ctx SpecContext) {
+		func(ctx SpecContext, stalls bool) {
 			t := &http.Transport{
 				TLSClientConfig:   &tls.Config{RootCAs: anchors},
 				ForceAttemptHTTP2: true,
 			}
 			DeferCleanup(t.CloseIdleConnections)
+			var body io.Reader = strings.NewReader("body")
+			if stalls {
+				r, stall := io.Pipe()
+				DeferCleanup(stall.Close)
+				body = io.MultiReader(strings.NewReader("partial"), r)
+			}
 			req := MustSucceed(http.NewRequestWithContext(
 				ctx,
 				http.MethodPost,
 				base+"/slow",
-				strings.NewReader("body"),
+				body,
 			))
 			res := MustSucceed(t.RoundTrip(req))
 			Expect(res.Body.Close()).To(Succeed())
 			Expect(res.ProtoMajor).To(Equal(2))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 		},
+		Entry("when its body reaches EOF", false),
+		Entry("when the timer closes its body", true),
 	)
 
 	DescribeTable("Should end a request whose body stalls", func(
