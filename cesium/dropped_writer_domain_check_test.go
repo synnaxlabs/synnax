@@ -123,18 +123,24 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				writers = nil
 				return errs
 			}
-			// at returns the samples of the data channel in the second that starts at
+			// samplesOf returns the samples of the channel in the second that starts at
 			// second s.
-			at := func(ctx SpecContext, s int) []int64 {
+			samplesOf := func(ctx SpecContext, key cesium.ChannelKey, s int) []int64 {
 				GinkgoHelper()
 				series := MustSucceed(
-					db.Read(ctx, telem.NewRangeSeconds(s, s+1), data),
-				).Get(data)
+					db.Read(ctx, telem.NewRangeSeconds(s, s+1), key),
+				).Get(key)
 				out := make([]int64, 0, series.Len())
 				for _, s := range series.Series {
 					out = append(out, s.Unmarshal[int64]()...)
 				}
 				return out
+			}
+			// at returns the samples of the data channel in the second that starts at
+			// second s.
+			at := func(ctx SpecContext, s int) []int64 {
+				GinkgoHelper()
+				return samplesOf(ctx, data, s)
 			}
 			type result struct {
 				end     telem.TimeStamp
@@ -144,6 +150,34 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 			commit := func(ctx SpecContext, w *cesium.Writer) result {
 				end, skipped, err := w.Commit(ctx, nil)
 				return result{end: end, skipped: skipped, err: err}
+			}
+			// heldAt13 returns a writer of the index and the data channels that
+			// committed 10 s to 12 s, after a closed writer of the data channel alone
+			// committed 130 at 13 s, which the index does not stamp.
+			heldAt13 := func(
+				ctx SpecContext,
+				keys ...cesium.ChannelKey,
+			) *cesium.Writer {
+				GinkgoHelper()
+				all := append([]cesium.ChannelKey{idx}, keys...)
+				series := make([]telem.Series, 0, 1+len(keys))
+				series = append(series, telem.NewSeriesSecondsTSV(10, 11, 12))
+				for i := range keys {
+					v := int64(100 * (i + 1))
+					series = append(series, telem.NewSeriesV(v, v+10, v+20))
+				}
+				a := open(ctx, 10, all...)
+				MustSucceed2(a.Write(ctx, telem.MultiFrame(all, series), nil))
+				Expect(commit(ctx, a)).To(Equal(result{end: 12*telem.SecondTS + 1}))
+				d := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{data},
+					Clock:    idx,
+					Start:    13 * telem.SecondTS,
+				}))
+				write(ctx, d, 130)
+				MustSucceed2(d.Commit(ctx, nil))
+				Expect(d.Close()).To(Succeed())
+				return a
 			}
 
 			DescribeTable(
@@ -506,6 +540,120 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					"before their domain ended",
 				),
 			)
+
+			DescribeTable(
+				"Should return the end of the last commit with no skip, and store "+
+					"nothing, when a writer with no new samples commits with a skip "+
+					"while samples of a closed writer wait for their stamps",
+				func(ctx SpecContext, skipped cesium.ChannelKey) {
+					create(ctx)
+					a := heldAt13(ctx, data)
+					end, didSkip, err := a.Commit(ctx, func(k cesium.ChannelKey) bool {
+						return k == skipped
+					})
+					got := result{end: end, skipped: didSkip, err: err}
+					at13, afterCommit := at(ctx, 13), reports()
+					Expect(closeAll()).To(HaveEach(Succeed()))
+					Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
+					Expect(at13).To(BeEmpty())
+					Expect(afterCommit).To(BeEmpty())
+				},
+				Entry("when the skip holds the data channel", data),
+				Entry("when the skip holds the index", idx),
+			)
+
+			It("Should not store the stamp that another open writer of the index did "+
+				"not commit, when a writer with no new samples commits", func(
+				ctx SpecContext,
+			) {
+				create(ctx)
+				a := heldAt13(ctx, data)
+				c := open(ctx, 13, idx)
+				MustSucceed2(c.Write(
+					ctx,
+					telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(13)),
+					nil,
+				))
+				got := commit(ctx, a)
+				stamps, at13 := samplesOf(ctx, idx, 13), at(ctx, 13)
+				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
+				Expect(stamps).To(BeEmpty())
+				Expect(at13).To(BeEmpty())
+			})
+
+			It("Should not store the samples that another open writer of a data "+
+				"channel did not commit, when a writer with no new samples commits "+
+				"after the stamp", func(ctx SpecContext) {
+				create(ctx)
+				const other cesium.ChannelKey = 3
+				Expect(db.CreateChannel(ctx, cesium.Channel{
+					Key:      other,
+					Index:    idx,
+					DataType: telem.Int64T,
+				})).To(Succeed())
+				a := heldAt13(ctx, data, other)
+				e := open(ctx, 13, other)
+				MustSucceed2(e.Write(
+					ctx,
+					telem.UnaryFrame(other, telem.NewSeriesV[int64](230)),
+					nil,
+				))
+				stamp(ctx, 13)
+				got := commit(ctx, a)
+				at13, otherAt13 := at(ctx, 13), samplesOf(ctx, other, 13)
+				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
+				Expect(at13).To(Equal([]int64{130}))
+				Expect(otherAt13).To(BeEmpty())
+			})
+
+			It("Should store the samples of a closed writer with no report when the "+
+				"index stamps them and a writer of the data channel that wrote "+
+				"nothing commits", func(ctx SpecContext) {
+				create(ctx)
+				heldAt13(ctx, data)
+				stamp(ctx, 13)
+				got := commit(ctx, open(ctx, 13, data))
+				at13 := at(ctx, 13)
+				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(got.err).ToNot(HaveOccurred())
+				Expect(got.skipped).To(BeFalse())
+				Expect(at13).To(Equal([]int64{130}))
+				Expect(reports()).To(BeEmpty())
+			})
+
+			It("Should store the samples of a closed writer in a later domain with no "+
+				"report when the index stamps them and a writer whose last write is "+
+				"in the ended domain commits", func(ctx SpecContext) {
+				create(ctx)
+				a := open(ctx, 10, idx, data)
+				MustSucceed2(a.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{idx, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11, 12),
+						telem.NewSeriesV[int64](100, 110, 120),
+					},
+				), nil))
+				Expect(commit(ctx, a)).To(Equal(result{end: 12*telem.SecondTS + 1}))
+				endDomain(ctx, open(ctx, 15, idx, data))
+				stamp(ctx, 20, 21)
+				d := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{data},
+					Clock:    idx,
+					Start:    20 * telem.SecondTS,
+				}))
+				write(ctx, d, 200, 210, 220)
+				MustSucceed2(d.Commit(ctx, nil))
+				Expect(d.Close()).To(Succeed())
+				stamp(ctx, 22)
+				got := commit(ctx, a)
+				stored := [][]int64{at(ctx, 20), at(ctx, 21), at(ctx, 22)}
+				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
+				Expect(stored).To(Equal([][]int64{{200}, {210}, {220}}))
+				Expect(reports()).To(BeEmpty())
+			})
 		})
 	}
 })
