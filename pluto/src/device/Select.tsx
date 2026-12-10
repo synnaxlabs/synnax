@@ -22,7 +22,6 @@ import { type RetrieveMultipleQuery, useList } from "@/device/queries";
 import type { Flux } from "@/flux";
 import { Location } from "@/location";
 import { Status } from "@/status";
-import { ConnectionBadge } from "@/status/ConnectionBadge";
 
 interface ListItemProps extends List.ItemRenderProps<device.Key> {
   locationFormat?: Location.Format;
@@ -75,7 +74,7 @@ const DIALOG_PROPS = { className: CSS.BE("device-select", "dialog") };
 
 const renderStatus = (entry: unknown): ReactElement | undefined =>
   entry == null ? undefined : (
-    <ConnectionBadge status={(entry as device.Device).status} />
+    <Status.ConnectionBadge status={(entry as device.Device).status} />
   );
 
 export interface SelectSingleProps
