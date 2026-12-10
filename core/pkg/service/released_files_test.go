@@ -238,7 +238,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 
 		It("Should clear the channel input of a graph Arc", func(ctx SpecContext) {
 			Expect(arcInput(ctx, importReleased(ctx, "arc_graph.json", false))).
-				To(BeNil())
+				To(BeNumerically("==", 0))
 		})
 	})
 })
