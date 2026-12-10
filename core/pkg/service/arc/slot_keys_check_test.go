@@ -147,7 +147,6 @@ sequence main {
 				DB:      db,
 				Channel: channelSvc,
 				Framer:  framerSvc,
-				Status:  statusSvc,
 			}))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				created, err := calcSvc.NewWriter(tx).CreateOutput(

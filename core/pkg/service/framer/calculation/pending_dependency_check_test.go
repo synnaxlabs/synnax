@@ -67,7 +67,6 @@ var _ = Describe("Requests that wait on a dependency", Ordered, func() {
 			DB:      dist.DB,
 			Channel: channelSvc,
 			Framer:  dist.Framer,
-			Status:  statusSvc,
 		}))
 		writerSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
 			DB:      dist.DB,

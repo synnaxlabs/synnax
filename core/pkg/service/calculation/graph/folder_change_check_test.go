@@ -67,7 +67,6 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 						DB:      db,
 						Channel: svc,
 						Framer:  node.Framer,
-						Status:  statusSvc,
 					},
 				)),
 			}
