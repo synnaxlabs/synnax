@@ -93,17 +93,23 @@ var _ = Describe("Dispatch", func() {
 		}}))
 	})
 
-	DescribeTable("Should refuse an edit", func(
-		ctx SpecContext,
-		act view.Action,
-		matcher string,
-	) {
-		err := apply(ctx, act)
-		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(err).To(MatchError(ContainSubstring(matcher)))
-		Expect(retrieve(ctx)).To(Equal(v))
-	},
-		Entry("of the type", set("type", "range"), `unknown object member name "type"`),
+	DescribeTable(
+		"Should refuse an edit",
+		func(
+			ctx SpecContext,
+			act view.Action,
+			matcher string,
+		) {
+			err := apply(ctx, act)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring(matcher)))
+			Expect(retrieve(ctx)).To(Equal(v))
+		},
+		Entry(
+			"of the type",
+			set("type", "range"),
+			`[type]: the path names no editable field`,
+		),
 		Entry(
 			"to a where that does not decode",
 			set("where", 1),

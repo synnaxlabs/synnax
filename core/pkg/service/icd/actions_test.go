@@ -32,14 +32,28 @@ var _ = Describe("Actions", func() {
 			MatchError(ContainSubstring("decoding document")),
 		))
 	},
-		Entry("a path to the key", set([]string{"key"}, uuid.New().String())),
 		Entry("a value the name cannot hold", set([]string{"name"}, 1)),
+	)
+
+	DescribeTable("Should refuse a path outside the editable fields", func(
+		act icd.Action,
+		field string,
+	) {
+		Expect(icd.Reduce(base, act)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"["+field+"]: the path names no editable field",
+			)),
+		))
+	},
+		Entry("a path to the key", set([]string{"key"}, uuid.New().String()), "key"),
 		Entry(
 			"a list the ICD does not declare",
 			icd.NewInsertAction(icd.InsertPayload{
 				Path:  []string{"tags"},
 				Value: map[string]any{"key": "a"},
 			}),
+			"tags",
 		),
 	)
 

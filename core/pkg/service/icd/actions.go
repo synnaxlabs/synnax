@@ -25,22 +25,22 @@ func (CreatePayload) Handle(ICD) (ICD, error) {
 
 // Handle applies the set to the ICD's name, messages, or framing.
 func (p SetPayload) Handle(ic ICD) (ICD, error) {
-	return edit(ic, patch.Set(p).Apply)
+	return edit(ic, patch.Set(p))
 }
 
 // Handle applies the remove to the ICD's name, messages, or framing.
 func (p RemovePayload) Handle(ic ICD) (ICD, error) {
-	return edit(ic, patch.Remove(p).Apply)
+	return edit(ic, patch.Remove(p))
 }
 
 // Handle applies the insert to the ICD's name, messages, or framing.
 func (p InsertPayload) Handle(ic ICD) (ICD, error) {
-	return edit(ic, patch.Insert(p).Apply)
+	return edit(ic, patch.Insert(p))
 }
 
 // Handle applies the move to the ICD's name, messages, or framing.
 func (p MovePayload) Handle(ic ICD) (ICD, error) {
-	return edit(ic, patch.Move(p).Apply)
+	return edit(ic, patch.Move(p))
 }
 
 // document is the part of an ICD that path actions edit.
@@ -50,12 +50,12 @@ type document struct {
 	Framing  *Framing  `json:"framing,omitzero"`
 }
 
-// edit applies a path action to a copy of the ICD's document. A document that gains a
-// member it does not declare, such as a path to the ICD's key, is rejected.
-func edit(ic ICD, apply func(map[string]any) error) (ICD, error) {
+// edit applies a path action to a copy of the ICD's document. An action outside the
+// document, such as a path to the ICD's key, is rejected.
+func edit(ic ICD, a patch.Action) (ICD, error) {
 	d, err := patch.Edit(
 		document{Name: ic.Name, Messages: ic.Messages, Framing: ic.Framing},
-		apply,
+		a,
 	)
 	if err != nil {
 		return ICD{}, err
