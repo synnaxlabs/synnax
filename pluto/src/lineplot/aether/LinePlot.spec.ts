@@ -712,10 +712,11 @@ describe("LinePlot break hits", () => {
 
   // mount mounts x1 with a label and two minutes a day apart from start, and draws it.
   // The range strip draws every range in its window, so start is a random day in years
-  // that the ranges of other specs never reach.
+  // that the ranges of other specs never reach. The specs of the strip use 1975 on, and
+  // the ranges of the other specs on the Core sit within seconds of 1970 or near now.
   const mount = (core = false): { p: GLPlot; start: TimeStamp } => {
-    const start = new TimeStamp([1975, 1, 1]).add(
-      TimeSpan.days(Math.floor(Math.random() * 7000)),
+    const start = new TimeStamp([1971, 1, 1]).add(
+      TimeSpan.days(Math.floor(Math.random() * 1400)),
     );
     const p = mountGLPlot(teardowns, core);
     p.setAxes("x1", { type: "time", autoBoundPadding: 0, label: "Time" });

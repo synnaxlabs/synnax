@@ -916,6 +916,7 @@ describe("LinePlot", () => {
     interface FrameOptions {
       initialOpenBreaks?: number[];
       breaksHidden?: boolean;
+      tracksPointer?: boolean;
       x1?: { label?: string; children?: ReactNode };
       /** Returns more children of the frame, such as a viewport or a second x axis. */
       extra?: () => ReactNode;
@@ -926,6 +927,7 @@ describe("LinePlot", () => {
     const renderFrame = async ({
       initialOpenBreaks = [],
       breaksHidden = false,
+      tracksPointer = true,
       x1 = {},
       extra = () => null,
     }: FrameOptions = {}) => {
@@ -951,6 +953,7 @@ describe("LinePlot", () => {
               onViewportChange={onViewportChange}
               onBreakCountsChange={onBreakCountsChange}
               breaksHidden={breaksHidden}
+              tracksPointer={tracksPointer}
               initialOpenBreaks={initialOpenBreaks}
               onOpenBreaksChange={onOpenBreaksChange}
             >
@@ -1127,6 +1130,44 @@ describe("LinePlot", () => {
       // The measure places a point on each click that reaches the viewport handlers.
       expect(onViewport).not.toHaveBeenCalledWith(CLICK);
       expect(onViewportChange).not.toHaveBeenCalledWith(CLICK);
+    });
+
+    it("should open the break under a press on a plot with no pointer tool", async () => {
+      const { result, plot, pointer, seamX, onViewport } = await renderFrame({
+        tracksPointer: false,
+        extra: () => <LinePlot.Viewport />,
+      });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      // A tap sends no move, so the press alone tells the plot where the pointer is.
+      const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+      const at = { x: seamX(), y: box.center(region).y };
+      fireEvent.pointerDown(viewport, { clientX: at.x, clientY: at.y });
+      await waitFor(() => expect(pointer.value.position).toEqual(at));
+      act(() => recorder.renderLast(lineplot.LinePlot.TYPE));
+      await waitFor(() => expect(result.current.hoveredBreak).toBe(GAP));
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      expect(onViewport).not.toHaveBeenCalledWith(CLICK);
+    });
+
+    it("should send no pointer over the plot with no pointer tool while no break is closed", async () => {
+      const { pointer, hover, ticksY } = await renderFrame({
+        tracksPointer: false,
+        initialOpenBreaks: [GAP],
+        extra: () => <LinePlot.Viewport />,
+      });
+      const targets: (readonly string[] | null)[] = [];
+      const stop = pointer.onChange(({ target }) => targets.push(target));
+      const axis = document.querySelector(".pluto-x-axis");
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(axis != null && viewport != null);
+      fireEvent.pointerMove(viewport, { clientX: 300, clientY: 200 });
+      fireEvent.pointerDown(viewport, { clientX: 300, clientY: 200 });
+      // x1 still shows the open break, so the axis sends its pointer.
+      await hover(axis, { x: 300, y: ticksY().ticks });
+      stop();
+      expect(targets).toHaveLength(1);
     });
 
     it("should not close a break on a click on the plot before the next frame", async () => {

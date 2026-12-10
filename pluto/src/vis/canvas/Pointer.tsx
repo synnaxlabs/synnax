@@ -46,7 +46,8 @@ export interface PointerProps extends PropsWithChildren {
 
 /**
  * Sends the pointer of one canvas to the worker in canvas pixels. It sends at most one
- * move per frame, with the latest point. A press, a release, a wheel turn, or a leave
+ * move per frame, with the latest point. A press sends its own point at once, so a tap
+ * with no move before it still reaches the worker. A release, a wheel turn, or a leave
  * sends any pending move first.
  */
 export const Pointer = ({ container, children }: PointerProps): ReactElement => {
@@ -130,16 +131,20 @@ export const usePointer = (
     const handleMove = (e: PointerEvent): void => {
       if (enabledRef.current) move(target, xy.construct(e));
     };
+    const handleDown = (e: PointerEvent): void => {
+      handleMove(e);
+      flush();
+    };
     const handleLeave = (): void => leave(target);
     el.addEventListener("pointermove", handleMove);
     el.addEventListener("pointerleave", handleLeave);
-    el.addEventListener("pointerdown", flush);
+    el.addEventListener("pointerdown", handleDown);
     el.addEventListener("pointerup", flush);
     el.addEventListener("wheel", flush, { passive: true });
     return () => {
       el.removeEventListener("pointermove", handleMove);
       el.removeEventListener("pointerleave", handleLeave);
-      el.removeEventListener("pointerdown", flush);
+      el.removeEventListener("pointerdown", handleDown);
       el.removeEventListener("pointerup", flush);
       el.removeEventListener("wheel", flush);
     };
