@@ -1211,9 +1211,9 @@ func (w *Writer) stampedEnd(
 	return max(approx.Lower+1, dw.CommitEnd()), nil
 }
 
-// reportUnstamped reports an error that wraps index.ErrDiscontinuous when a commit or
-// an end that keeps the first kept samples of the session of dw leaves out samples of
-// the writer's last write.
+// reportUnstamped reports an error that wraps index.ErrDiscontinuous when an end that
+// keeps the first kept samples of the session of dw drops samples of the writer's last
+// write.
 func (w *Writer) reportUnstamped(dw *sharedWriter, kept int64) {
 	if w.wrote != dw.session || kept >= w.wroteTo {
 		return
@@ -1513,8 +1513,7 @@ func (w *Writer) commitTo(
 // the stamps of its index series in the session, its group commits that index first,
 // with every stamp of the index domain, so the samples through the last write that
 // landed at the positions of its stamps count as stamped. A lookup cannot see that
-// commit before its Group publishes. It reports the samples of the writer's last write
-// before limit that the count leaves out.
+// commit before its Group publishes.
 func (w *Writer) commitCount(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -1534,9 +1533,6 @@ func (w *Writer) commitCount(
 			return 0, err
 		}
 		k = max(k, stamped)
-	}
-	if !w.pastCap(dw, limit) {
-		w.reportUnstamped(dw, k)
 	}
 	return k, nil
 }

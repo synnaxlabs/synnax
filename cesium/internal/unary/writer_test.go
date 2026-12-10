@@ -1507,6 +1507,46 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"Commit of the samples that an earlier commit held, after the index "+
+						"stamps them",
+					func(ctx SpecContext) {
+						idx := MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(idx.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						MustSucceed(idx.Commit(ctx))
+						w := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(
+							w.WriteUnless(ctx, telem.NewSeries([]int64{1, 2, 3}), nil),
+						)
+						Expect(
+							MustSucceed(w.Commit(ctx)),
+						).To(Equal(11*telem.SecondTS + 1))
+						Expect(stored(ctx)).To(Equal([]int64{1, 2}))
+						MustSucceed2(idx.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(12),
+							nil,
+						))
+						MustSucceed(idx.Commit(ctx))
+						Expect(
+							MustSucceed(w.Commit(ctx)),
+						).To(Equal(12*telem.SecondTS + 1))
+						Expect(w.Close()).To(Succeed())
+						Expect(idx.Close()).To(Succeed())
+						Expect(stored(ctx)).To(Equal([]int64{1, 2, 3}))
+						Expect(reports).To(BeEmpty())
+					},
+				)
+				Specify(
 					"Held commit of a data series with stamps that starts the domain at "+
 						"its own first stamp, in an index domain that starts before it",
 					func(ctx SpecContext) {
@@ -1815,7 +1855,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				)
 				Specify(
 					"Held commit of a sample of the writer that the index does not "+
-						"stamp, in a domain that another writer shares",
+						"stamp, in a domain that another writer shares, which reports the "+
+						"sample at Close",
 					func(ctx SpecContext) {
 						Expect(unary.Write(
 							ctx,
@@ -1823,10 +1864,10 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							10*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(10, 11),
 						)).To(Succeed())
-						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+						w1 := MustSucceed(dataDB.OpenWriter(
 							ctx,
 							unary.WriterConfig{Start: 10 * telem.SecondTS},
-						)))
+						))
 						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
 							ctx,
 							unary.WriterConfig{Start: 10 * telem.SecondTS},
@@ -1850,9 +1891,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w1.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
 						)
 						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
-						Expect(
-							reports,
-						).To(ConsistOf(MatchError(index.ErrDiscontinuous)))
+						Expect(reports).To(BeEmpty())
+						Expect(w1.Close()).To(Succeed())
+						Expect(reports).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 2 to 2")),
+							MatchError(ContainSubstring("before it closed")),
+						)))
 					},
 				)
 				Specify(
@@ -2081,6 +2126,36 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							values = append(values, s.Unmarshal[int64]()...)
 						}
 						Expect(values).To(Equal([]int64{0, 1}))
+					},
+				)
+				Specify(
+					"End of a domain that drops samples of the last write of the "+
+						"writer, which reports them once",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						w := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(w.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{0, 1, 2}),
+							telem.NewAlignment(5, 0),
+							unary.Stamps{},
+							nil,
+						))
+						Expect(reports).To(BeEmpty())
+						Expect(MustSucceed(w.EndDomainUnless(ctx, nil))).To(BeFalse())
+						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
+						Expect(reports).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 2 to 2")),
+						)))
 					},
 				)
 				Specify(
