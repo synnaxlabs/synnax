@@ -12,6 +12,7 @@ package cmd_test
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,6 +35,14 @@ var _ = Describe("Cmd", func() {
 		root.SetOut(&buf)
 		Expect(root.Execute()).To(Succeed())
 		Expect(buf.String()).To(Equal("Synnax " + version.Full() + "\n"))
+	})
+
+	It("Should run the command named by the process arguments", func() {
+		cfg := filepath.Join(GinkgoT().TempDir(), "empty.yaml")
+		Expect(os.WriteFile(cfg, nil, 0o600)).To(Succeed())
+		c := exec.Command(MustSucceed(os.Executable()), "--version", "--config", cfg)
+		c.Env = append(os.Environ(), runMainEnv+"=1")
+		Expect(c.Output()).To(BeEquivalentTo("Synnax " + version.Full() + "\n"))
 	})
 
 	It("Should report a flag that does not parse as a validation error", func() {

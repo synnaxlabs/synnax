@@ -12,9 +12,6 @@
 package cmd
 
 import (
-	"fmt"
-	"os"
-
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
@@ -29,9 +26,6 @@ func RunMain(opts start.Options) {
 	isService, err := service.Is()
 	cobra.CheckErr(err)
 	if isService {
-		if _, err = fmt.Fprintln(os.Stdout, "Running as service"); err != nil {
-			cobra.CheckErr(err)
-		}
 		cobra.CheckErr(service.Run())
 		return
 	}
