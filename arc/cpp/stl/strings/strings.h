@@ -188,8 +188,8 @@ inline std::string apply_width(
     return std::string(pad, ' ') + sign + prefix + body;
 }
 
-/// Pads body to the spec width as Go's fmt does for %c, %s, and %q: width counts
-/// runes, and the 0 flag pads on the left with zeros.
+/// Pads body to the spec width as Go's fmt does for %c, %s, %q, and string %x: width
+/// counts runes, and the 0 flag pads on the left with zeros.
 inline std::string pad_runes(const std::string &body, const FormatSpec &f) {
     const int pad = f.width - utf8_rune_count(body);
     if (pad <= 0) return body;
@@ -514,15 +514,7 @@ inline std::string format_str_value(const std::string &spec_str, const std::stri
         default:
             return "%!" + std::string(1, f.verb) + "(string=" + v + ")";
     }
-    // Width compares against rune count for %s/%q, byte count for %x/%X.
-    if (f.width <= 0) return body;
-    const int body_len = (f.verb == 's' || f.verb == 'q')
-                           ? utf8_rune_count(body)
-                           : static_cast<int>(body.size());
-    if (body_len >= f.width) return body;
-    const int pad = f.width - body_len;
-    if (f.minus) return body + std::string(pad, ' ');
-    return std::string(pad, ' ') + body;
+    return pad_runes(body, f);
 }
 
 class Module : public stl::Module {

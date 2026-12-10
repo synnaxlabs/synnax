@@ -635,6 +635,19 @@ TEST(StrModule, FormatStringWithXVerbHexEncodesBytes) {
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "X"), "DEAD");
 }
 
+/// @brief it should pad strings with zeros for the 0 flag as Go's fmt does.
+TEST(StrModule, FormatStringZeroFlagMatchesGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto h = static_cast<int32_t>(f.state->create("ab"));
+    EXPECT_EQ(call_format_str(f, h, "05s"), "000ab");
+    EXPECT_EQ(call_format_str(f, h, "05.1s"), "0000a");
+    EXPECT_EQ(call_format_str(f, h, "-05s"), "ab   ");
+    EXPECT_EQ(call_format_str(f, h, "05q"), "0\"ab\"");
+    EXPECT_EQ(call_format_str(f, h, "08x"), "00006162");
+    const auto h_utf8 = static_cast<int32_t>(f.state->create("h\xC3\xA9"));
+    EXPECT_EQ(call_format_str(f, h_utf8, "04s"), "00h\xC3\xA9");
+}
+
 TEST(FormatSpec, ParsesAllSpecComponents) {
     EXPECT_EQ(parse_format_spec("d").verb, 'd');
     EXPECT_EQ(parse_format_spec("5d").width, 5);
