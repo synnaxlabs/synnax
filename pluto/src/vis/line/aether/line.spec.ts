@@ -875,23 +875,45 @@ describe("line", () => {
         m.line.render(showing(0, N - 1));
         expect(m.runs()).toEqual([[0, N / 16]]);
         const before = uploads(m).length;
+        const ran = m.runs().length;
+        const bridged = m.bridges().length;
         // A complete group reduced again would upload the change.
         (y.data as Float32Array)[0] = 1000;
         write(x, indexes(N / 2, N / 2 + 10));
         const tail = indexes(N / 2, N / 2 + 9).map(wave);
         write(y, [...tail, -5]);
         m.line.render(showing(0, N - 1));
-        expect(m.runs().slice(-2)).toEqual([
-          [0, N / 16],
-          [0, 3],
-        ]);
-        const top = N / 2 + tail.indexOf(Math.max(...tail));
-        const [xs, ys] = uploads(m).slice(before);
+        // The tail draws its two segments with the bridges, from no buffer of its own.
+        expect(m.runs().slice(ran)).toEqual([[0, N / 16]]);
+        expect(m.bridges().slice(bridged)).toEqual([2]);
+        expect(uploads(m).slice(before)).toEqual([]);
         // The tail starts at the last complete point.
-        expect(xs).toEqual([Math.max(...uploads(m)[before - 2]), top, N / 2 + 9]);
-        expect(ys.slice(1)).toEqual([Math.fround(Math.max(...tail)), -5]);
-        write(x, indexes(N / 2 + 10, N / 2 + 16));
-        write(y, indexes(N / 2 + 10, N / 2 + 16).map(wave));
+        const top = N / 2 + tail.indexOf(Math.max(...tail));
+        const segments = m.calls.findLast(
+          (c) =>
+            c.op === "bufferData" && c.args[2] === canvasTest.GL_ENUMS.DYNAMIC_DRAW,
+        );
+        const [x0, , x1, y1, , , x2, y2] = Array.from(
+          segments?.args[1] as Float32Array,
+          // x shows from 0 to N - 1 in decimal space.
+          (v, i) => (i % 2 === 0 ? v * (N - 1) : v),
+        );
+        expect(x0).toBeCloseTo(Math.max(...uploads(m)[before - 2]), 1);
+        expect(x1).toBeCloseTo(top, 1);
+        expect(x2).toBeCloseTo(N / 2 + 9, 1);
+        expect([y1, y2]).toEqual([Math.fround(Math.max(...tail)), -5]);
+        // A tail built again for a new sample makes and frees no buffer.
+        const called = m.calls.length;
+        write(x, [N / 2 + 10]);
+        write(y, [wave(N / 2 + 10)]);
+        m.line.render(showing(0, N - 1));
+        const ops = m.calls.slice(called).map((c) => c.op);
+        expect(m.bridges().slice(bridged)).toEqual([2, 2]);
+        expect(ops).not.toContain("createBuffer");
+        expect(ops).not.toContain("deleteBuffer");
+        expect(uploads(m).slice(before)).toEqual([]);
+        write(x, indexes(N / 2 + 11, N / 2 + 16));
+        write(y, indexes(N / 2 + 11, N / 2 + 16).map(wave));
         const grown = uploads(m).length;
         m.line.render(showing(0, N - 1));
         expect(
@@ -899,6 +921,8 @@ describe("line", () => {
             .slice(grown)
             .map((u) => u.length),
         ).toEqual([2, 2]);
+        // The group that completes replaces a tail that owns no buffer to free.
+        expect(deletes(m)).toBe(0);
       });
 
       it("should release its reduced series when deleted", () => {

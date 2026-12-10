@@ -315,7 +315,7 @@ var _ = Describe("Dispatch", func() {
 		err := apply(ctx, pair.GorpKey(), set("key", "other"))
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(err).
-			To(MatchError(ContainSubstring(`unknown object member name "key"`)))
+			To(MatchError(ContainSubstring(`[key]: the path names no editable field`)))
 		Expect(retrieve(ctx)).To(Equal([]kv.Pair{pair}))
 	})
 

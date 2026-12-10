@@ -11,7 +11,6 @@ package compiler
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/samber/lo"
@@ -189,7 +188,8 @@ type AnalysisResult struct {
 // type. kept holds the channels that the stored calculation reads: an expression that
 // reads a channel in a folder of kept by a bare name fails, as resolver.BareGuard
 // describes. Analyzing with kept needs WithChannels. An expression that fails analysis
-// returns *diagnostics.Diagnostics. A channel read that fails returns its error.
+// returns *diagnostics.Diagnostics, with positions in the expression. A channel read
+// that fails returns its error.
 func (a *Analyzer) AnalyzeExpression(
 	ctx context.Context,
 	output channel.Channel,
@@ -204,9 +204,9 @@ func (a *Analyzer) AnalyzeExpression(
 	a.resolver.SymbolResolver = guard
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
-	t, parseErr := parser.ParseBlock(fmt.Sprintf("{%s}", expression), a.cfg)
+	t, parseErr := parser.ParseBlock(parser.WrapBlock(expression), a.cfg)
 	if parseErr != nil {
-		return AnalysisResult{}, parseErr
+		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
 	}
 	root := a.analysisRoot()
 	guard.Bind(root)
@@ -223,14 +223,14 @@ func (a *Analyzer) AnalyzeExpression(
 		return AnalysisResult{
 			Deps:       reads(aCtx, t),
 			Unresolved: a.resolver.unresolved.Slice(),
-		}, failed
+		}, parser.UnwrapDiagnostics(failed, expression)
 	}
 	inferredDataType, ok := dataType.ToTelem()
 	if !ok {
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
 			t, "the expression of calculated channel %q returns no value", output.Name,
 		))
-		return AnalysisResult{}, aCtx.Diagnostics
+		return AnalysisResult{}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	chanType := types.Chan(dataType)
 	if output.LocalKey != 0 {
