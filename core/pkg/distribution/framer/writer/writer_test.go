@@ -1301,6 +1301,38 @@ var _ = Describe("Writer", func() {
 					expectLengths(ctx, 4, 4)
 				},
 			)
+			It(
+				"Should commit the stamps of a writer that does not control its data, so "+
+					"a writer of the data alone stores its samples at them",
+				func(ctx SpecContext) {
+					clock := open(ctx, "clock", 100, keys)
+					values := open(ctx, "values", 200, channel.Keys{keys[1]})
+					Expect(clock.Write(both([]int64{1, 2}, 10, 11))).To(BeFalse())
+					Expect(values.Write(frame.NewUnary(
+						keys[1],
+						telem.NewSeriesV[int64](100, 110),
+					))).To(BeTrue())
+					end, authorized := MustSucceed2(clock.Commit())
+					Expect(authorized).To(BeFalse())
+					Expect(end).To(BeZero())
+					expectLengths(ctx, 2, 0)
+					Expect(MustCommit(values)).To(Equal(11*telem.SecondTS + 1))
+					Expect(values.Close()).To(Succeed())
+					Expect(clock.Close()).To(Succeed())
+					fr := MustSucceed(host.Storage.TS.Read(
+						ctx,
+						telem.TimeRangeMax,
+						uint32(keys[1]),
+					))
+					Expect(fr.Get(uint32(keys[1])).Series).To(HaveLen(1))
+					series := fr.Get(uint32(keys[1])).Series[0]
+					Expect(series).To(MatchSeriesDataV[int64](100, 110))
+					Expect(series.TimeRange).To(Equal(telem.TimeRange{
+						Start: 10 * telem.SecondTS,
+						End:   11*telem.SecondTS + 1,
+					}))
+				},
+			)
 		})
 	})
 

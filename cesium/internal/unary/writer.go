@@ -581,9 +581,10 @@ func (w *Writer) lastStamp(
 }
 
 // commitTo commits the written series of dw with end as the end of the domain, and
-// returns that end. A zero end commits to the last written sample. The commit ends past
-// the last stamp that a holder of the claim gave, and, for data samples past it, past
-// the stamp of the last one once the index holds it. The caller holds the claim's lock.
+// returns that end. A zero end commits to the last written sample, and commits nothing
+// when the session holds no sample. The commit ends past the last stamp that a holder
+// of the claim gave, and, for data samples past it, past the stamp of the last one once
+// the index holds it. The caller holds the claim's lock.
 func (w *Writer) commitTo(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -591,16 +592,15 @@ func (w *Writer) commitTo(
 	g *domain.Group,
 ) (telem.TimeStamp, error) {
 	if end.IsZero() && !w.Channel.IsIndex {
+		n := dw.tracker.count(dw.Writer)
+		if n == 0 {
+			return 0, nil
+		}
 		// Subtract 1 because we want the timestamp of the last written sample. Anchor
 		// on the session start with the cumulative session sample count, since after a
 		// rollover the per-domain start is "previous commit end + 1ns" which is not a
 		// sample boundary in the index.
-		approx, err := w.idx.Stamp(
-			ctx,
-			dw.sessionStart,
-			dw.tracker.count(dw.Writer)-1,
-			index.MustBeContinuous,
-		)
+		approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
 		if err != nil {
 			return 0, err
 		}
