@@ -28,8 +28,8 @@ import (
 )
 
 var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
-	It("Should keep refusing the bare name after a rename makes the folder readable, "+
-		"while the text still reads the bare name",
+	It("Should keep refusing the bare name of the one channel that holds it after a "+
+		"rename makes its folder readable and a top-level channel takes the name",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
 			stand := MustSucceed(groupSvc.CreateOrRetrieve(
@@ -37,21 +37,14 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 				"Stand "+rand.Text(),
 				resource.TypeChannel,
 			))
-			chs := []channel.Channel{
-				{
-					Name:        name,
-					DataType:    telem.Float32T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				},
-				{
-					Name:        name,
-					DataType:    telem.Float32T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-					Group:       &stand.Key,
-				},
-			}
+			chs := make([]channel.Channel, 0, 2)
+			chs = append(chs, channel.Channel{
+				Name:        name,
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+				Group:       &stand.Key,
+			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channelSvc.NewWriter(tx)
 				for i := range chs {
@@ -72,7 +65,6 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 					return nil
 				})).To(Succeed())
 			})
-			Expect(chs[1].Key()).To(BeNumerically(">", chs[0].Key()))
 			raw := "func f() f32 { return " + name + " }"
 			file := MustSucceed(json.Marshal(map[string]any{
 				"version": 4,
@@ -114,6 +106,17 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 			Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
 				To(Succeed())
 			Expect(textOf(a.Base()).Materialize().Raw).To(Equal(raw))
+			Expect(svc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring(renamed + "." + name)))
+			chs = append(chs, channel.Channel{
+				Name:        name,
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &chs[1])
+			})).To(Succeed())
 			Expect(svc.CompileProgram(ctx, key)).Error().To(MatchError(SatisfyAll(
 				ContainSubstring(`"`+name+`"`),
 				ContainSubstring(`"`+renamed+"."+name+`"`),
