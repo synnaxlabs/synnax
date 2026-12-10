@@ -19,6 +19,9 @@ Terminal 1 - Start the TPC simulator:
 Terminal 2 - Run the control sequence:
     cd client/py
     uv run python -m examples.control.tpc.control_sequence
+
+When the Core has a Sift environment, each Test range uploads to Sift after its
+analysis.
 """
 
 import dataclasses
@@ -124,15 +127,19 @@ SIFT_ASSET = "tpc_test_stand"
 SIFT_CHANNELS = [*SENSORS, *VALVES.values()]
 
 
-def sift_environment() -> sy.sift.environment.Environment:
-    environments = client.sift.environments.retrieve()
+def sift_environment() -> sy.sift.environment.Environment | None:
+    """Returns the first Sift environment in the Core, or None when it has none."""
+    environments = client.sift.environments.retrieve(limit=1)
     if len(environments) == 0:
-        raise RuntimeError("No Sift environment in the Core. Add one in the Console.")
+        print("No Sift environment in the Core, so no ranges upload to Sift.")
+        return None
     return environments[0]
 
 
-def upload_to_sift(env: sy.sift.environment.Environment, rng: sy.Range) -> None:
+def upload_to_sift(env: sy.sift.environment.Environment | None, rng: sy.Range) -> None:
     """Queues an upload of the range to Sift. Its labels become tags in Sift."""
+    if env is None:
+        return
     channels = client.channels.retrieve(SIFT_CHANNELS)
     status = sy.sift.upload(
         client.tasks,
