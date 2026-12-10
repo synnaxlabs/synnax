@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
@@ -221,7 +220,10 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				mustWrite(ctx, a, dataOf(111))
 				b = open(ctx, 15*telem.SecondTS, false, d)
 				mustWrite(ctx, b, dataOf(115))
-				Expect(errs).To(Receive(MatchError(domain.ErrRangeNotFound)))
+				Expect(errs).To(Receive(SatisfyAll(
+					MatchError(index.ErrDiscontinuous),
+					MatchError(ContainSubstring("time range not found")),
+				)))
 				closeWriters(a, b)
 				Expect(errs).ToNot(Receive())
 			},

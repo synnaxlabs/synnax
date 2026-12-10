@@ -186,7 +186,9 @@ func (w *idxWriter) write(
 			skipped = true
 			continue
 		}
-		if !uWriter.Dropped() {
+		// A dropped write lands when it joined a domain that holds samples, as the
+		// commits of the writer still commit that domain.
+		if _, n := uWriter.WrittenTo(); !uWriter.Dropped() || n > 0 {
 			w.landed()
 		}
 		series.Alignment = written
@@ -220,11 +222,12 @@ func (w *idxWriter) writeAfterGap(
 	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
 		errors.Is(unstamped, domain.ErrRangeNotFound) {
 		return uWriter.AppendAtUnless(ctx, series, a, stamps, skip, errors.Wrapf(
-			unstamped,
+			index.ErrDiscontinuous,
 			"wrote samples of the writer that starts at %s at the next position of a "+
-				"domain, as the index does not stamp them or the domain yet, so they "+
-				"read at the wrong stamps",
+				"domain, as the index does not stamp them or the domain yet (%v), so "+
+				"they read at the wrong stamps",
 			w.start,
+			unstamped,
 		))
 	}
 	if err != nil || skipped {
@@ -415,7 +418,7 @@ func (w *idxWriter) Commit(
 		return w.lastCommitEnd, false, nil
 	}
 	heldBack := !w.hasUncommittedData
-	end, err := w.resolveCommitEnd(ctx)
+	end, partial, err := w.resolveCommitEnd(ctx)
 	if err != nil {
 		return 0, false, err
 	}
@@ -464,7 +467,7 @@ func (w *idxWriter) Commit(
 	// ends its uncommitted data: the writer that commits it may advance its domain past
 	// this writer's high water mark.
 	w.dataPending = indexSkipped
-	w.hasUncommittedData = false
+	w.hasUncommittedData = partial
 	if indexSkipped || dataSkipped {
 		return 0, true, nil
 	}
@@ -732,12 +735,13 @@ func (w *idxWriter) validateIndexSeries(s telem.Series) error {
 // returns the high watermark. For a group that does not write its index, it returns the
 // latest stamp of the last sample that each data channel stored, at the position where
 // the channel stored it, or of the last sample before it that the index stamps when the
-// continuous index ends before it.
+// continuous index ends before it. It returns true for partial in that last case, as
+// the commit holds the samples past that stamp for a later commit.
 func (w *idxWriter) resolveCommitEnd(
 	ctx context.Context,
-) (index.TimeStampApproximation, error) {
+) (_ index.TimeStampApproximation, partial bool, err error) {
 	if w.writingToIdx {
-		return index.Exactly(w.idx.highWaterMark), nil
+		return index.Exactly(w.idx.highWaterMark), false, nil
 	}
 	var (
 		end, ref telem.TimeStamp
@@ -751,18 +755,18 @@ func (w *idxWriter) resolveCommitEnd(
 		approx, err := w.idx.Stamp(ctx, chRef, chN-1, index.MustBeContinuous)
 		if errors.Is(err, index.ErrDiscontinuous) {
 			approx, err = w.lastStamped(ctx, chRef, chN, err)
+			partial = err == nil
 		}
 		if err != nil {
-			return index.TimeStampApproximation{}, err
+			return index.TimeStampApproximation{}, false, err
 		}
 		if !approx.Exact() {
-			return index.TimeStampApproximation{}, index.NewDiscontinuousStampError(
-				chRef,
-			)
+			return index.TimeStampApproximation{}, false,
+				index.NewDiscontinuousStampError(chRef)
 		}
 		end, ref, n = max(end, approx.Lower), chRef, chN
 	}
-	return index.Exactly(end), nil
+	return index.Exactly(end), partial, nil
 }
 
 // lastStamped returns the stamp of the last of the n samples from the stamp ref that

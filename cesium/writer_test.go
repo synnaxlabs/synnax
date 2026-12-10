@@ -5189,12 +5189,13 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 	}
 
 	DescribeTable("Should drop the writes of a writer of the data alone that joins a "+
-		"shared domain at stamps that are not its own, with one report",
+		"shared domain at stamps that are not its own, with one report, and commit the "+
+		"domain through its last sample at the drop",
 		func(
 			ctx SpecContext,
 			dStart, eStart telem.TimeStamp,
 			first []int64,
-			end telem.TimeStamp,
+			end, eEnd telem.TimeStamp,
 		) {
 			stampIndex(
 				ctx,
@@ -5208,7 +5209,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(dropped[0]).To(MatchSeriesDataV[int64](999))
 			mustWrite(ctx, d, dataFrame(1000))
 			Expect(mustCommit(ctx, d)).To(Equal(end))
-			Expect(mustCommit(ctx, e)).To(Equal(eStart))
+			Expect(mustCommit(ctx, e)).To(Equal(eEnd))
 			Expect(e.Close()).To(Succeed())
 			Expect(d.Close()).To(Succeed())
 			Expect(reports).To(Receive(matchDiscontinuous("dropped the samples")))
@@ -5223,6 +5224,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			10*telem.SecondTS,
 			[]int64{200},
 			21*telem.SecondTS+1,
+			20*telem.SecondTS+1,
 		),
 		Entry(
 			"from a start before the domain, where the index stamps no sample",
@@ -5230,6 +5232,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			15*telem.SecondTS,
 			[]int64{200},
 			21*telem.SecondTS+1,
+			20*telem.SecondTS+1,
 		),
 		Entry(
 			"from a start between two stamps before the domain",
@@ -5237,6 +5240,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			10*telem.SecondTS+500*telem.MillisecondTS,
 			[]int64{120},
 			20*telem.SecondTS+1,
+			12*telem.SecondTS+1,
 		),
 		Entry(
 			"from a start after the stamp of the next position",
@@ -5244,6 +5248,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			15*telem.SecondTS,
 			[]int64{100},
 			11*telem.SecondTS+1,
+			10*telem.SecondTS+1,
 		),
 		Entry(
 			"from a start between two stamps in the domain",
@@ -5251,6 +5256,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			15*telem.SecondTS,
 			[]int64{100, 110, 120},
 			20*telem.SecondTS+1,
+			12*telem.SecondTS+1,
 		),
 	)
 
@@ -5340,6 +5346,87 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 		Entry("with the clock open, after the commit of the first", true, true),
 		Entry("with the clock closed, before either commit", false, false),
 		Entry("with the clock closed, after the commit of the first", false, true),
+	)
+
+	DescribeTable("Should store the samples of a writer of the data alone through the "+
+		"commit of a writer that takes the channel from it, and drop the samples of the "+
+		"taker with one report",
+		func(ctx SpecContext, clockOpen, takerWritesFirst bool) {
+			clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(
+				ctx,
+				clock,
+				telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10, 11, 12)),
+			)
+			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
+			if !clockOpen {
+				Expect(clock.Close()).To(Succeed())
+			}
+			skipData := func(k cesium.ChannelKey) bool { return k == data }
+			first := dataAt(ctx, 10*telem.SecondTS)
+			mustWrite(ctx, first, dataFrame(1, 2, 3))
+			taker := dataAt(ctx, 10*telem.SecondTS)
+			if takerWritesFirst {
+				mustWrite(ctx, taker, dataFrame(7))
+			}
+			end, skipped := MustSucceed2(first.Commit(ctx, skipData))
+			Expect(skipped).To(BeTrue())
+			Expect(end).To(BeZero())
+			if !takerWritesFirst {
+				mustWrite(ctx, taker, dataFrame(7))
+			}
+			Expect(mustCommit(ctx, taker)).To(Equal(12*telem.SecondTS + 1))
+			Expect(first.Close()).To(Succeed())
+			Expect(taker.Close()).To(Succeed())
+			if clockOpen {
+				Expect(clock.Close()).To(Succeed())
+			}
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 2, 3}))
+			Expect(values(ctx, telem.NewRangeSeconds(12, 13), data)).
+				To(Equal([]int64{3}))
+			Expect(reports).To(Receive(matchDiscontinuous("")))
+			Expect(reports).ToNot(Receive())
+		},
+		Entry("with the clock open, when the taker writes first", true, true),
+		Entry("with the clock open, after the skipped commit", true, false),
+		Entry("with the clock closed, when the taker writes first", false, true),
+		Entry("with the clock closed, after the skipped commit", false, false),
+	)
+
+	It(
+		"Should store the samples that a commit of a writer of the data alone held, at a "+
+			"later commit after the index stamps them",
+		func(ctx SpecContext) {
+			clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(
+				ctx,
+				clock,
+				telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10, 11)),
+			)
+			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
+			w := dataAt(ctx, 10*telem.SecondTS)
+			mustWrite(ctx, w, dataFrame(1, 2, 3))
+			Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 2}))
+			mustWrite(
+				ctx,
+				clock,
+				telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(12)),
+			)
+			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, w)).To(Equal(12*telem.SecondTS + 1))
+			Expect(w.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 2, 3}))
+		},
 	)
 
 	DescribeTable("Should keep a data channel readable when a writer of the data "+

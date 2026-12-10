@@ -2353,6 +2353,32 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(n).To(Equal(int64(4)))
 						},
 					)
+					It(
+						"Should return the position of the last sample of the domain at "+
+							"the drop of the last write of the writer",
+						func(ctx SpecContext) {
+							w1, w2 := open(ctx), open(ctx)
+							MustSucceed2(
+								w1.WriteUnless(
+									ctx,
+									telem.NewSeriesV[int64](1, 2, 3),
+									nil,
+								),
+							)
+							MustSucceed2(w2.RestartAtUnless(
+								ctx,
+								10*telem.SecondTS,
+								telem.NewSeriesV[int64](7),
+								telem.NewAlignment(9, 0),
+								unary.Stamps{},
+								nil,
+							))
+							Expect(w2.Dropped()).To(BeTrue())
+							ref, n := w2.WrittenTo()
+							Expect(ref).To(Equal(10 * telem.SecondTS))
+							Expect(n).To(Equal(int64(3)))
+						},
+					)
 				})
 				Specify(
 					"Append into the domain of another writer from the stamp after "+
@@ -3956,6 +3982,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Error().
 							To(MatchError(unary.ErrWriterClosed))
 						Expect(w.Persist()).To(MatchError(unary.ErrWriterClosed))
+						Expect(w.Undecided()).Error().To(
+							MatchError(unary.ErrWriterClosed),
+						)
 						Expect(
 							w.CommitIndexHeldUnless(
 								ctx,
