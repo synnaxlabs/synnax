@@ -351,9 +351,10 @@ TEST(StreamerStream, CancelsOpenToSilentCore) {
     ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
 }
 
-/// @brief it should fail the open with a DECODE error that names both versions when
-/// the Core at another version sends a channel this client does not know.
-TEST(StreamerStream, OpenFailsOnAChannelFromAnotherVersion) {
+/// @brief it should open a streamer on a channel from another version, since the open
+/// retrieves no channels, and fail set_channels with a DECODE error that names both
+/// versions when the Core sends a channel this client does not know.
+TEST(StreamerStream, SetChannelsFailsOnAChannelFromAnotherVersion) {
     const auto versions = skewed_versions();
     const Client client{
         std::make_unique<KeyChangeThenMissedClient>(),
@@ -369,7 +370,8 @@ TEST(StreamerStream, OpenFailsOnAChannelFromAnotherVersion) {
         ),
         versions
     };
-    const auto [_, err] = client.open_streamer(StreamerConfig{.channels = {1}});
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto err = streamer.set_channels({1});
     ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
     ASSERT_TRUE(err.data().ends_with(std::string(SKEW) + ")")) << err.data();
 }
