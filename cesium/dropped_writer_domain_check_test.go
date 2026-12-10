@@ -256,31 +256,48 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 			)
 
 			It("Should report the samples of the writer that no commit stored before "+
-				"their domain ended once, at the first write of the writer in a new "+
-				"domain, when that write drops", func(ctx SpecContext) {
-				create(ctx)
-				stamp(ctx, 10, 11)
-				stamp(ctx, 20, 21, 22, 23)
-				d := open(ctx, 10, data)
-				write(ctx, d, 100, 110, 120)
-				Expect(commit(ctx, d)).To(Equal(result{end: 11*telem.SecondTS + 1}))
-				endDomain(ctx, open(ctx, 15, idx, data))
-				beforeWrite := reports()
-				write(ctx, open(ctx, 22, data), 220)
-				By("Writing in the new domain of another writer")
-				write(ctx, d, 130)
-				afterWrite := reports()
-				closeErrs := closeAll()
-				afterClose := reports()
-				Expect(closeErrs).To(HaveEach(Succeed()))
-				Expect(beforeWrite).To(BeEmpty())
-				Expect(afterWrite).To(HaveEach(MatchError(index.ErrDiscontinuous)))
-				Expect(held(afterWrite)).To(ConsistOf(SatisfyAll(
-					MatchError(index.ErrDiscontinuous),
-					MatchError(ContainSubstring("samples 2 to 2")),
-				)))
-				Expect(afterClose).To(HaveLen(len(afterWrite)), "reports at Close")
-			})
+				"their domain ended once, and the drop of the writer's write once, at "+
+				"the first write of the writer in a new domain, when that write drops",
+				func(ctx SpecContext) {
+					create(ctx)
+					stamp(ctx, 10, 11)
+					stamp(ctx, 20, 21, 22, 23)
+					d := open(ctx, 10, data)
+					write(ctx, d, 100, 110, 120)
+					Expect(commit(ctx, d)).To(Equal(result{end: 11*telem.SecondTS + 1}))
+					endDomain(ctx, open(ctx, 15, idx, data))
+					beforeWrite := reports()
+					write(ctx, open(ctx, 22, data), 220)
+					By("Writing in the new domain of another writer")
+					write(ctx, d, 130)
+					afterWrite := reports()
+					By("Writing again in the same new domain")
+					write(ctx, d, 140)
+					afterSecond := reports()
+					closeErrs := closeAll()
+					afterClose := reports()
+					Expect(closeErrs).To(HaveEach(Succeed()))
+					Expect(beforeWrite).To(BeEmpty())
+					Expect(afterWrite).To(ConsistOf(
+						SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 2 to 2")),
+							MatchError(ContainSubstring("before their domain ended")),
+						),
+						SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							Not(
+								MatchError(
+									ContainSubstring("before their domain ended"),
+								),
+							),
+						),
+					))
+					Expect(
+						afterSecond,
+					).To(HaveLen(len(afterWrite)), "reports at the second write")
+					Expect(afterClose).To(HaveLen(len(afterWrite)), "reports at Close")
+				})
 
 			DescribeTable(
 				"Should report the unstamped samples of the writer that another "+
@@ -337,6 +354,158 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				Expect(at(ctx, 10)).To(BeEmpty())
 				Expect(at(ctx, 11)).To(BeEmpty())
 			})
+
+			// What the writer of both channels does after the first close, in the
+			// checks of the samples that a commit of a writer of the data channel alone
+			// asked for and the index did not stamp.
+			const (
+				stampsAndCommits = iota
+				closes
+				endsDomain
+				closesFirst
+			)
+
+			DescribeTable(
+				"Should report the samples that the commit of a closed writer asked "+
+					"for and the index did not stamp only where they can no longer "+
+					"store",
+				func(ctx SpecContext, then int, atEnd, atClose string) {
+					create(ctx)
+					a := open(ctx, 10, idx, data)
+					MustSucceed2(a.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{idx, data},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							telem.NewSeriesV[int64](100, 110, 120),
+						},
+					), nil))
+					MustSucceed2(a.Commit(ctx, nil))
+					d := open(ctx, 13, data)
+					write(ctx, d, 130)
+					MustSucceed2(d.Commit(ctx, nil))
+					first, last := d, a
+					if then == closesFirst {
+						first, last = a, d
+					}
+					Expect(first.Close()).To(Succeed())
+					afterFirst := reports()
+					switch then {
+					case stampsAndCommits:
+						c := open(ctx, 13, idx)
+						MustSucceed2(c.Write(
+							ctx,
+							telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(13)),
+							nil,
+						))
+						MustSucceed2(c.Commit(ctx, nil))
+						MustSucceed2(a.Commit(ctx, nil))
+					case endsDomain:
+						endDomain(ctx, a)
+					}
+					beforeLast := reports()
+					Expect(last.Close()).To(Succeed())
+					afterLast := reports()
+					at13 := at(ctx, 13)
+					Expect(closeAll()).To(HaveEach(Succeed()))
+					afterClose := reports()
+					expectReport := func(got []error, when string) {
+						GinkgoHelper()
+						if when == "" {
+							Expect(got).To(BeEmpty())
+							return
+						}
+						Expect(got).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 3 to 3")),
+							MatchError(ContainSubstring(when)),
+						)))
+					}
+					Expect(afterFirst).To(BeEmpty(), "reports at the first close")
+					expectReport(beforeLast, atEnd)
+					expectReport(afterLast[len(beforeLast):], atClose)
+					Expect(afterClose).To(HaveLen(len(afterLast)), "reports at Close")
+					if atEnd == "" && atClose == "" {
+						Expect(at13).To(Equal([]int64{130}))
+					} else {
+						Expect(at13).To(BeEmpty())
+					}
+				},
+				Entry(
+					"never, when the index stamps them and the other writer commits",
+					stampsAndCommits,
+					"",
+					"",
+				),
+				Entry(
+					"once at the release, when the other writer closes with no commit",
+					closes,
+					"",
+					"before the domain closed",
+				),
+				Entry(
+					"once at the end, when the other writer ends the domain first",
+					endsDomain,
+					"before their domain ended",
+					"",
+				),
+				Entry(
+					"once at the close of the writer, when it is the last holder",
+					closesFirst,
+					"",
+					"before the domain closed",
+				),
+			)
+
+			DescribeTable(
+				"Should report the samples that the commits of several closed writers "+
+					"asked for and the index did not stamp in one report over their "+
+					"range, when they can no longer store",
+				func(ctx SpecContext, ends bool, when string) {
+					create(ctx)
+					a := open(ctx, 10, idx, data)
+					MustSucceed2(a.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{idx, data},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							telem.NewSeriesV[int64](100, 110, 120),
+						},
+					), nil))
+					MustSucceed2(a.Commit(ctx, nil))
+					d := open(ctx, 13, data)
+					write(ctx, d, 130)
+					MustSucceed2(d.Commit(ctx, nil))
+					e := open(ctx, 14, data)
+					write(ctx, e, 140)
+					MustSucceed2(e.Commit(ctx, nil))
+					Expect(d.Close()).To(Succeed())
+					Expect(e.Close()).To(Succeed())
+					afterClose := reports()
+					if ends {
+						endDomain(ctx, a)
+					}
+					Expect(a.Close()).To(Succeed())
+					afterLast := reports()
+					at13, at14 := at(ctx, 13), at(ctx, 14)
+					Expect(afterClose).To(BeEmpty(), "reports at the closes of d and e")
+					Expect(afterLast).To(ConsistOf(SatisfyAll(
+						MatchError(index.ErrDiscontinuous),
+						MatchError(ContainSubstring("samples 3 to 4")),
+						MatchError(ContainSubstring(when)),
+					)))
+					Expect(at13).To(BeEmpty())
+					Expect(at14).To(BeEmpty())
+				},
+				Entry(
+					"at the close of the last holder",
+					false,
+					"before the domain closed",
+				),
+				Entry(
+					"at the end, when the last holder ends the domain",
+					true,
+					"before their domain ended",
+				),
+			)
 		})
 	}
 })
