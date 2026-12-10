@@ -617,7 +617,9 @@ public:
                 << "[bus.writer] dropped " << frame.size() - filtered.size() << " of "
                 << frame.size() << " channels from bus for " << subject.name
                 << ": no authority. This is normal when another writer holds control.";
-        if (!filtered.empty()) publish(filtered);
+        // An empty frame without buffers, so this thread frees them, not the forwarder.
+        if (filtered.empty()) return {.checked = true, .kept = x::telem::Frame()};
+        publish(filtered);
         return {.checked = true, .kept = std::move(filtered)};
     }
 
