@@ -27,7 +27,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import device as device_, framer, rack as rack_
+from synnax import framer, rack as rack_
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -387,7 +387,6 @@ class Client:
     _client: UnaryClient
     _frame_client: framer.Client
     _racks: rack_.Client
-    _device_client: device_.Client
     instrumentation: Instrumentation = NOOP
 
     def __init__(
@@ -396,13 +395,11 @@ class Client:
         client: UnaryClient,
         frame_client: framer.Client,
         rack_client: rack_.Client,
-        device_client: device_.Client,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
         self._client = client
         self._frame_client = frame_client
         self._racks = rack_client
-        self._device_client = device_client
         self.instrumentation = instrumentation
 
     @overload

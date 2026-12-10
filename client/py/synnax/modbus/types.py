@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import Literal, get_args, override
+from typing import override
 
 from freighter import UnaryClient
 from synnax import task
@@ -25,11 +25,6 @@ from synnax.telem import CrudeRate, Rate
 # Device identifiers - must match Console expectations
 MAKE = "Modbus"
 MODEL = "Modbus"
-
-# The rates libmodbus sets on Linux, macOS, and Windows. The Driver and the Console
-# accept the same list.
-_BaudRate = Literal[1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400]
-_BAUD_RATES: tuple[int, ...] = get_args(_BaudRate)
 
 
 class ReadTask(
