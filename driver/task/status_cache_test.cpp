@@ -670,7 +670,7 @@ TEST_F(DeviceStatusCacheTest, ResendWritesEveryDevice) {
     released.details.connected = false;
     this->cache->set(released);
     ASSERT_NIL(this->cache->flush());
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     ASSERT_NIL(this->cache->resend());
     auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 4);
