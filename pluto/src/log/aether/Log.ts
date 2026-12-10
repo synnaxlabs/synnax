@@ -9,7 +9,7 @@
 
 import { log } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { array, box, color, type destructor, text, xy } from "@synnaxlabs/x";
+import { array, box, color, type destructor, text, TimeStamp, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -127,6 +127,8 @@ export const methodsZ = {
   /** Selects every line, the lines that arrive later included. */
   selectAll: z.function({ input: z.tuple([]), output: VOID }),
   clearSelection: z.function({ input: z.tuple([]), output: VOID }),
+  /** Moves the view to a time, a decimal count of nanoseconds, and pauses it. */
+  seek: z.function({ input: z.tuple([z.string()]), output: VOID }),
 };
 
 const CANVAS: render.Canvas2DVariant = "lower2d";
@@ -231,9 +233,10 @@ export class Log
     });
     i.theme = theming.use(ctx);
     i.font = theme.fontString(i.theme, { level: s.font, variant: "code" });
+    let restored: string | null = null;
     if (this.renderKey === "") {
       this.renderKey = `${this.type}-${this.key}`;
-      if (s.scrolling && s.position !== "") this.seeking = BigInt(s.position);
+      if (s.scrolling && s.position !== "") restored = s.position;
     }
     i.textColor = s.color ?? i.theme.colors.gray.l11;
     i.lineHeight = i.theme.typography[s.font].size * i.theme.sizes.base;
@@ -257,6 +260,7 @@ export class Log
     // The source skips an unchanged set, so each update calls setChannels, the first
     // included.
     i.telem.wrapped.setChannels?.(s.channels.map((e) => e.channel));
+    if (restored != null) this.seek(restored);
     this.entries = i.telem.value().data;
     if (s.scrolling) this.scrollBy(0);
     this.setAnchors();
@@ -504,7 +508,7 @@ export class Log
     const { scrolling } = this.state;
     const { scroll } = this.anchors;
     const view = this.scrollState;
-    if (this.seeking != null && scrolling) this.seek(this.seeking);
+    if (this.seeking != null && scrolling) this.reach(this.seeking);
     else if (scroll != null && scrolling)
       view.offset = Math.max(
         topOf(this.lines).offset,
@@ -518,7 +522,7 @@ export class Log
 
   // Waits at the oldest entry while older pages can still reach the time. When no
   // stored sample does, the view stays there. Entries that share the time all show.
-  private seek(time: bigint): void {
+  private reach(time: bigint): void {
     const { lines, entries, scrollState: view } = this;
     moveView(lines, view, 0);
     if (entries.length === 0) return;
@@ -533,6 +537,18 @@ export class Log
       view.tail = 0;
     }
     this.seeking = null;
+  }
+
+  seek(time: string): void {
+    if (!this.state.scrolling) this.pause();
+    const t = BigInt(time);
+    const { telem } = this.internal;
+    this.seeking = t;
+    this.scrollState = { ...ZERO_SCROLL_STATE };
+    telem.wrapped.seek?.(new TimeStamp(t));
+    this.entries = telem.value().data;
+    this.reanchor();
+    this.moved();
   }
 
   selection(): Selection {

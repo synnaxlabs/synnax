@@ -78,6 +78,7 @@ export interface UseReturn {
     release: () => void;
     selectAll: () => void;
     clearSelection: () => void;
+    seek: (time: string) => void;
   };
 }
 
