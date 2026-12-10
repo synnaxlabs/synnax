@@ -84,11 +84,12 @@ type BranchRouting struct {
 	// Matchers returns a list of cmux matchers that will be used to determine
 	// which requests should be handled by this branch.
 	Matchers []cmux.Matcher
-	// SettingsMatchers match an HTTP/2 connection by its first headers. To reach them,
-	// each matcher answers the client SETTINGS frames with SETTINGS of its own, which
-	// the client acknowledges. The Server drops those acknowledgements on the
-	// connections that it hands to the Branches after this one. A Branch sets Matchers
-	// or SettingsMatchers.
+	// SettingsMatchers match a connection by the bytes it sends first, and may write
+	// to it. A matcher that reads the first headers of an HTTP/2 connection answers
+	// the client SETTINGS frames with SETTINGS of its own, which the client
+	// acknowledges. The Server drops those acknowledgements on the connections that
+	// it hands to the Branches after this one. A Branch sets Matchers or
+	// SettingsMatchers.
 	SettingsMatchers []SettingsMatcher
 	// Policy determines how this branch should be served depending on the current
 	// security configuration of the server.

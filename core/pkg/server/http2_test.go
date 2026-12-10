@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -97,9 +98,20 @@ var _ = Describe("HTTP/2", func() {
 				&server.SecureHTTPBranch{
 					Router: router,
 					Fallback: http.HandlerFunc(
-						func(_ http.ResponseWriter, r *http.Request) {
+						func(w http.ResponseWriter, r *http.Request) {
 							_, err := io.ReadAll(r.Body)
-							bodies <- bodyRead{Proto: r.ProtoMajor, Err: err}
+							if r.URL.Path != "/slow" {
+								bodies <- bodyRead{Proto: r.ProtoMajor, Err: err}
+								return
+							}
+							// Outlast the body timeout, and fail if it ended the
+							// request.
+							select {
+							case <-r.Context().Done():
+								w.WriteHeader(http.StatusServiceUnavailable)
+							case <-time.After(300 * time.Millisecond):
+								w.WriteHeader(http.StatusOK)
+							}
 						},
 					),
 					BodyReadTimeout: 100 * time.Millisecond,
@@ -141,6 +153,27 @@ var _ = Describe("HTTP/2", func() {
 			}
 			DeferCleanup(t.CloseIdleConnections)
 			post(ctx, &http.Client{Transport: t}, 100, 2)
+		},
+	)
+
+	It(
+		"Should not end an HTTP/2 handler that runs past the body timeout",
+		func(ctx SpecContext) {
+			t := &http.Transport{
+				TLSClientConfig:   &tls.Config{RootCAs: anchors},
+				ForceAttemptHTTP2: true,
+			}
+			DeferCleanup(t.CloseIdleConnections)
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				base+"/slow",
+				strings.NewReader("body"),
+			))
+			res := MustSucceed(t.RoundTrip(req))
+			Expect(res.Body.Close()).To(Succeed())
+			Expect(res.ProtoMajor).To(Equal(2))
+			Expect(res.StatusCode).To(Equal(http.StatusOK))
 		},
 	)
 
