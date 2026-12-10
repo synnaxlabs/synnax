@@ -2528,7 +2528,8 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSubjectIsTaken) {
 }
 
 /// @brief it should send an authority change that it took from the queue during a
-/// spooled backoff after the frames before it, and report the open once it sends it.
+/// spooled backoff after the frames before it, open at no more than that authority,
+/// and report the open once it sends the change.
 TEST_F(ForwarderSpoolTest, SendsTheAuthoritiesOfASpooledBackoffAfterItsFrames) {
     const auto server = factory({freighter::UNREACHABLE});
     std::promise<void> gate;
@@ -2547,7 +2548,7 @@ TEST_F(ForwarderSpoolTest, SendsTheAuthoritiesOfASpooledBackoffAfterItsFrames) {
     gate.set_value();
     ASSERT_EVENTUALLY_EQ(opens.load(), 1);
     ASSERT_EQ(server->writer_opens.load(), 2);
-    ASSERT_TRUE(server->config.authorities.empty());
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{100}));
     ASSERT_EQ(server->authority_changes->size(), 1);
     ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
     ASSERT_NIL(forwarder.close());
@@ -5096,5 +5097,35 @@ TEST_F(ForwarderSpoolTest, SpillsNoFrameOfWhichTheTaskHeldNoChannel) {
     ASSERT_NIL(forwarder.close());
     ASSERT_TRUE(this->spool->segments().empty());
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should open after an outage at the authority that the task lowered to
+/// during the outage, and replay the changes of the outage at most at it, so the
+/// reconnect does not take back a channel that the task gave up.
+TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityItLoweredToDuringAnOutage) {
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{freighter::UNREACHABLE}
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .authorities = {200}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.set_authority({.authorities = {50}}));
+    ASSERT_NIL(forwarder.set_authority({.authorities = {150}}));
+    ASSERT_NIL(forwarder.write(frame(2)));
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 2);
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{150}));
+    ASSERT_NIL(forwarder.close());
+    std::vector<x::control::Authority> sent;
+    for (const auto &auth: server->authority_changes->snapshot())
+        sent.insert(sent.end(), auth.authorities.begin(), auth.authorities.end());
+    ASSERT_EQ(sent, (std::vector<x::control::Authority>{50, 150}));
 }
 }

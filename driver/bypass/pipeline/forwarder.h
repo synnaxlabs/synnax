@@ -946,10 +946,62 @@ class Forwarder {
         (*last)->keys.insert((*last)->keys.end(), keys.begin(), keys.end());
     }
 
+    /// @returns the authority of each channel of config, in the order of its
+    /// channels.
+    static std::vector<x::control::Authority>
+    per_channel(const synnax::framer::WriterConfig &config) {
+        if (config.authorities.size() == config.channels.size())
+            return config.authorities;
+        return std::vector(
+            config.channels.size(),
+            config.authorities.empty() ? x::control::AUTHORITY_ABSOLUTE
+                                       : config.authorities[0]
+        );
+    }
+
+    /// @returns the authority of each channel after every change that the Core has
+    /// not taken: those of the outage, then those of the queue.
+    std::vector<x::control::Authority> newest_authorities() {
+        auto config = this->config;
+        for (const auto &op: this->outage)
+            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op))
+                auth->apply(config);
+        std::lock_guard lock(this->mu);
+        for (const auto &entry: this->queue)
+            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(
+                    &entry.op
+                ))
+                auth->apply(config);
+        return per_channel(config);
+    }
+
+    /// @brief lowers each authority of config to at most newest, so a reconnect never
+    /// takes a channel back that the task gave up during the outage.
+    static void
+    cap(synnax::framer::WriterConfig &config,
+        const std::vector<x::control::Authority> &newest) {
+        auto authorities = per_channel(config);
+        for (size_t i = 0; i < authorities.size(); i++)
+            authorities[i] = std::min(authorities[i], newest[i]);
+        config.authorities = std::move(authorities);
+    }
+
     /// @brief queues the segments and authority changes of outage before every other
-    /// op, in order, so the open Core writer sends them first.
-    void replay_outage() {
+    /// op, in order, so the open Core writer sends them first. Each change sets the
+    /// authority of every channel, at most newest, from opened, the config that the
+    /// writer opened with.
+    void replay_outage(
+        synnax::framer::WriterConfig opened,
+        const std::vector<x::control::Authority> &newest
+    ) {
         if (this->outage.empty()) return;
+        for (auto &op: this->outage) {
+            auto *auth = std::get_if<::driver::pipeline::Authorities>(&op);
+            if (auth == nullptr) continue;
+            auth->apply(opened);
+            cap(opened, newest);
+            *auth = {.keys = opened.channels, .authorities = opened.authorities};
+        }
         {
             std::lock_guard lock(this->mu);
             // The replay is backlog, so writes do not wait for it.
@@ -2010,6 +2062,8 @@ class Forwarder {
         while (true) {
             this->report();
             auto config = this->config;
+            const auto newest = this->newest_authorities();
+            cap(config, newest);
             // The writer starts at the oldest outage frame, so its claim covers the
             // replay. After a segment that it gave to the drainer, it starts at the
             // next frame, so the drainer can write the segment in the gap.
@@ -2074,7 +2128,7 @@ class Forwarder {
             }
             this->skipped = false;
             this->end_segment();
-            this->replay_outage();
+            this->replay_outage(config, newest);
             this->report();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
