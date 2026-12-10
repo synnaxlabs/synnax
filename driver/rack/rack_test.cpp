@@ -412,7 +412,7 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
     {
         std::filesystem::create_directories(dir);
         const auto spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
-        const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+        const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
         // The Core stores the first segment and refuses the second as an overlap.
         for (int segment = 0; segment < 2; segment++) {
             const auto writer = ASSERT_NIL_P(spool->open_writer({

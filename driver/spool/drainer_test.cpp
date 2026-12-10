@@ -277,7 +277,7 @@ TEST_F(DrainerTest, ReportsADamagedTailItFindsWhileItRuns) {
             this->spool->open_writer(this->header(this->cluster))
         );
         x::telem::Frame fr;
-        fr.emplace(this->index.key, x::telem::Series(x::telem::TimeStamp::now()));
+        fr.emplace(this->index.key, x::telem::Series(x::telem::Timestamp::now()));
         fr.emplace(this->data.key, x::telem::Series(1.5f));
         ASSERT_NIL(writer->write(fr));
         *failing = true;
