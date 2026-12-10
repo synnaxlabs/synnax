@@ -5388,7 +5388,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 2, 3}))
 			Expect(values(ctx, telem.NewRangeSeconds(12, 13), data)).
 				To(Equal([]int64{3}))
-			Expect(reports).To(Receive(matchDiscontinuous("")))
+			Expect(reports).To(Receive(matchDiscontinuous("dropped the samples")))
 			Expect(reports).ToNot(Receive())
 		},
 		Entry("with the clock open, when the taker writes first", true, true),

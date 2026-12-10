@@ -465,7 +465,8 @@ func (w *idxWriter) Commit(
 	}
 	// A skipped index holds the data back until a later commit. A skipped data channel
 	// ends its uncommitted data: the writer that commits it may advance its domain past
-	// this writer's high water mark.
+	// this writer's high water mark. Samples past the last stamp of the index stay for
+	// a later commit, even when the commit skipped a channel.
 	w.dataPending = indexSkipped
 	w.hasUncommittedData = partial
 	if indexSkipped || dataSkipped {

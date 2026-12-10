@@ -892,7 +892,8 @@ func (w *Writer) place(
 // count of the session before the write, before is the last stamp of the domain before
 // it, and paired is true when its samples landed at the positions of the stamps of the
 // index series written with it. An unstored write gives zero for from and before, and
-// false for paired.
+// false for paired. The first write of the writer in a session reports the samples of
+// its last session that no commit stored, as reportHeld does.
 func (w *Writer) noteWrite(
 	dw *sharedWriter,
 	from int64,
@@ -900,6 +901,7 @@ func (w *Writer) noteWrite(
 	paired bool,
 ) {
 	if w.wrote != dw.session {
+		w.reportHeld("before their domain ended")
 		w.stamped = false
 	}
 	w.wrote, w.wroteFrom, w.wroteTo, w.before = dw.session, from, from, before
@@ -1269,16 +1271,21 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 }
 
 // stored reports whether the series of the writer's last write is stored through a
-// non-zero end. It is not while no commit of the domain of the write holds every sample
-// of the write. When the domain of the write ended, it is if a commit of the domain
-// held the write. Otherwise it is when a commit of another holder after the write
-// stored the domain that the writer shares with the other holders of its claim, and the
-// domain reaches end or starts at or after it.
+// non-zero end. When the last write dropped, the samples of its domain at the drop
+// stand in for the series. It is not while no commit of the domain of the write holds
+// every sample of the write. When the domain of the write ended, it is if a commit of
+// the domain held the write. Otherwise it is when a commit of another holder after the
+// write stored the domain that the writer shares with the other holders of its claim,
+// and the domain reaches end or starts at or after it.
 func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
-	if end.IsZero() || w.wrote != nil && w.wrote.committed.Load() < w.wroteTo {
+	s, to := w.wrote, w.wroteTo
+	if w.dropped {
+		s, to = w.dropping, w.dropTo
+	}
+	if end.IsZero() || s != nil && s.committed.Load() < to {
 		return false
 	}
-	if w.wrote != nil && w.wrote.ended {
+	if s != nil && s.ended {
 		return true
 	}
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
@@ -1291,7 +1298,8 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 // last write is stored through a non-zero end: the end of the domain of the write
 // committed it, or a commit of another holder after the write stored the domain that
 // the writer shares with the other holders of its claim, and the domain reaches end or
-// starts at or after it. When g is not nil, readers see the commit only once g
+// starts at or after it. When the last write dropped, the samples of its domain at the
+// drop stand in for the series. When g is not nil, readers see the commit only once g
 // publishes. It calls a non-nil skip first with no lock and skips at once on true.
 // Otherwise it calls skip again under the claim's lock, so the decision holds for the
 // commit. It returns true for left when it leaves the commit, and true for skipped when
@@ -1644,7 +1652,7 @@ func (w *Writer) Close() error {
 		return nil
 	}
 	w.closed = true
-	w.reportHeld()
+	w.reportHeld("before it closed")
 	dw, last := w.claim.Release()
 	if last {
 		return w.wrapError(dw.Close())
@@ -1652,11 +1660,12 @@ func (w *Writer) Close() error {
 	return nil
 }
 
-// reportHeld reports an error that wraps index.ErrDiscontinuous when the writer closes
-// with samples of its last write that no commit stored, after a commit left samples of
-// their session that the index did not stamp. It does not wait for the claim's lock, so
-// a close never waits for a write of another holder.
-func (w *Writer) reportHeld() {
+// reportHeld reports an error that wraps index.ErrDiscontinuous when samples of the
+// writer's last write that no commit stored can no longer store, as the writer closes
+// or their domain ended, after a commit left samples of their session that the index
+// did not stamp. when names the event. It does not wait for the claim's lock, so a
+// close never waits for a write of another holder.
+func (w *Writer) reportHeld(when string) {
 	s := w.wrote
 	if s == nil {
 		return
@@ -1668,10 +1677,11 @@ func (w *Writer) reportHeld() {
 	w.report(s, errors.Wrapf(
 		index.ErrDiscontinuous,
 		"no commit stored samples %d to %d of the domain that starts at %s, which "+
-			"hold samples of the writer, before it closed, as the index did not stamp "+
-			"them as their own",
+			"hold samples of the writer, %s, as the index did not stamp them as "+
+			"their own",
 		committed,
 		w.wroteTo-1,
 		w.wroteStart,
+		when,
 	))
 }

@@ -2129,6 +2129,65 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"End by another holder of a domain that drops samples that a "+
+						"commit of the writer held, which reports them once at the "+
+						"next write of the writer",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							20*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(20),
+						)).To(Succeed())
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a := telem.NewAlignment(1, 0)
+						MustSucceed2(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{0, 1}),
+							a,
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed2(w1.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{2}),
+							a.AddSamples(2),
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed2(
+							w1.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
+						)
+						Expect(
+							MustSucceed(w2.EndDomainUnless(ctx, nil)),
+						).To(BeFalse())
+						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
+						Expect(reports).To(BeEmpty())
+						w1.SetDomainStart(20 * telem.SecondTS)
+						MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeries([]int64{3}), nil),
+						)
+						Expect(reports).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 2 to 2")),
+							MatchError(ContainSubstring("before their domain ended")),
+						)))
+					},
+				)
+				Specify(
 					"End of a domain that drops samples of the last write of the "+
 						"writer, which reports them once",
 					func(ctx SpecContext) {
@@ -2772,6 +2831,58 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								telem.NewSeries([]int64{0}),
 								telem.TimeStamp(0),
 							),
+						)
+						Specify(
+							"Over the samples of another holder after a domain that "+
+								"the writer wrote ended, which commits the live "+
+								"domain at the drop",
+							func(ctx SpecContext) {
+								Expect(unary.Write(
+									ctx,
+									indexDB,
+									20*telem.SecondTS,
+									telem.NewSeriesSecondsTSV(20, 21),
+								)).To(Succeed())
+								MustSucceed2(w2.WriteAtUnless(
+									ctx,
+									telem.NewSeries([]int64{5}),
+									a.AddSamples(2),
+									unary.Stamps{},
+									nil,
+								))
+								c := telem.NewAlignment(6, 0)
+								Expect(MustSucceed2(w1.RestartAtUnless(
+									ctx,
+									20*telem.SecondTS,
+									telem.NewSeries([]int64{6, 7}),
+									c,
+									unary.Stamps{},
+									nil,
+								))).To(Equal(c))
+								MustSucceed2(w2.RestartAtUnless(
+									ctx,
+									20*telem.SecondTS,
+									telem.NewSeries([]int64{8}),
+									c.AddSamples(5),
+									unary.Stamps{},
+									nil,
+								))
+								Expect(w2.Dropped()).To(BeTrue())
+								Expect(MustSucceed2(w2.CommitHeldUnless(
+									ctx,
+									21*telem.SecondTS+1,
+									nil,
+									nil,
+								))).To(BeFalse())
+								Expect(values(ctx, telem.NewRangeSeconds(20, 22))).
+									To(Equal([]int64{6, 7}))
+								Expect(reports).To(ConsistOf(SatisfyAll(
+									MatchError(index.ErrDiscontinuous),
+									MatchError(
+										ContainSubstring("dropped the samples"),
+									),
+								)))
+							},
 						)
 						Specify("Past a gap at a start that no index domain holds",
 							func(ctx SpecContext) {
