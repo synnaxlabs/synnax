@@ -87,7 +87,7 @@ first.
 import synnax as sy
 from synnax import udp
 
-dev = client.devices.retrieve(name="Controller")
+socket = client.udp.sockets.retrieve(name="Controller")
 time = client.channels.create(
     name="setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -105,7 +105,7 @@ ic = client.icds.create(sy.icd.ICD(name="Controller", messages=[message]))
 
 task = udp.WriteTask(
     name="Controller",
-    device=dev.key,
+    device=socket.key,
     targets=[
         sy.bus.WriteTarget(
             icd=ic.key,
@@ -137,7 +137,7 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
 
 | Console label | Python field | Default | Notes                                        |
 | ------------- | ------------ | ------- | -------------------------------------------- |
-| UDP device    | `device`     |         | The key of the device.                       |
+| UDP device    | `device`     |         | The key of the socket.                       |
 | Auto start    | `auto_start` | Off     | Starts the task each time the Driver starts. |
 
 A target has these settings:
@@ -161,7 +161,7 @@ with no binding sends its default.
 
 <Problem.Item
   message={
-    "The device '<name>' has no remote to send to. Set a remote on the device."
+    "The socket '<name>' has no remote to send to. Set a remote on the socket."
   }
 >
 <Problem.Cause>
