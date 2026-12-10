@@ -19,7 +19,12 @@ import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ICD } from "@/icd";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -49,32 +54,16 @@ describe("ICD queries", () => {
   describe("useMultiple", () => {
     it("should retrieve the ICDs with the keys", async () => {
       const [a, b] = await Promise.all([createICD(), createICD()]);
-      const { result } = await renderHookSuspended(
-        () => ICD.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(ICD.useMultiple, [a.key, b.key], wrapper);
     });
 
     it("should update when one of the ICDs is renamed", async () => {
       const [a, b] = await Promise.all([createICD(), createICD()]);
-      const { result } = await renderHookSuspended(
-        () => ICD.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      const name = `renamed_${a.key}`;
-      await act(async () => {
-        await client.icds.rename(a.key, name);
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name }),
-        ),
+      await expectMultipleRename(
+        ICD.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.icds.rename(key, name),
+        wrapper,
       );
     });
   });

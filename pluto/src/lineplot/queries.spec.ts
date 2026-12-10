@@ -21,7 +21,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
 import { LinePlot } from "@/lineplot";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -120,32 +125,16 @@ describe("lineplot queries", () => {
 
     it("should retrieve the line plots with the keys", async () => {
       const [a, b] = await Promise.all([createPlot(), createPlot()]);
-      const { result } = await renderHookSuspended(
-        () => LinePlot.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(LinePlot.useMultiple, [a.key, b.key], wrapper);
     });
 
     it("should update when one of the line plots is renamed", async () => {
       const [a, b] = await Promise.all([createPlot(), createPlot()]);
-      const { result } = await renderHookSuspended(
-        () => LinePlot.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      const name = `renamed_${a.key}`;
-      await act(async () => {
-        await client.lineplots.rename(a.key, name);
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name }),
-        ),
+      await expectMultipleRename(
+        LinePlot.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.lineplots.rename(key, name),
+        wrapper,
       );
     });
   });

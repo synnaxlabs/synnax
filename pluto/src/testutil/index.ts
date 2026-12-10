@@ -10,6 +10,7 @@
 export * from "@/aether/testutil";
 export * from "@/testutil/Aether";
 export * from "@/testutil/form";
+export * from "@/testutil/multiple";
 export * from "@/testutil/render";
 export * from "@/testutil/resize";
 export * from "@/testutil/select";
