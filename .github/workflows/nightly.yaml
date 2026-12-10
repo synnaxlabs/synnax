@@ -95,24 +95,15 @@ jobs:
 
   # Outside CI, so a new major or pre-release of a dependency fails neither PRs nor a
   # Release that reuses this run. The published packages set no upper bound on their
-  # runtime dependencies, so this run catches a break before users install it.
+  # runtime dependencies, so these jobs catch a break before users install it.
   newest-python:
     name: Test ${{ matrix.name }} on the newest dependencies
-    needs: ci
-    if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Alamos
             directory: alamos/py
-          - name: Freighter
-            directory: freighter/py
-            freighter_image: ${{ needs.ci.outputs.freighter_image }}
-          - name: the Python client
-            directory: client/py
-            core_image: ${{ needs.ci.outputs.core_image }}
-            type_check_dir: ./synnax ./examples ./tests
           - name: X
             directory: x/py
     permissions:
@@ -120,11 +111,35 @@ jobs:
       packages: read
     uses: ./.github/workflows/test.py.yaml
     with:
-      core_image: ${{ matrix.core_image || '' }}
       directory: ${{ matrix.directory }}
-      freighter_image: ${{ matrix.freighter_image || '' }}
       newest: true
-      type_check_dir: ${{ matrix.type_check_dir || '.' }}
+
+  newest-python-freighter:
+    name: Test Freighter on the newest dependencies
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.freighter_image != '' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      directory: freighter/py
+      freighter_image: ${{ needs.ci.outputs.freighter_image }}
+      newest: true
+
+  newest-python-client:
+    name: Test the Python client on the newest dependencies
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.py.yaml
+    with:
+      core_image: ${{ needs.ci.outputs.core_image }}
+      directory: client/py
+      newest: true
+      type_check_dir: ./synnax ./examples ./tests
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
@@ -226,6 +241,8 @@ jobs:
       - typescript-window
       - latest-runtimes
       - newest-python
+      - newest-python-freighter
+      - newest-python-client
       - prune
       - triage-prompt
       - triage
