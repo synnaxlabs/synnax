@@ -2000,6 +2000,65 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))
 					},
 				)
+				Describe("WrittenTo", func() {
+					BeforeEach(func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+						)).To(Succeed())
+					})
+					open := func(ctx SpecContext) *unary.Writer {
+						GinkgoHelper()
+						return DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+					}
+					It("Should return a zero count for a writer that stored no sample",
+						func(ctx SpecContext) {
+							ref, n := open(ctx).WrittenTo()
+							Expect(ref).To(BeZero())
+							Expect(n).To(BeZero())
+						},
+					)
+					It("Should return the position of the last sample of the writer",
+						func(ctx SpecContext) {
+							w := open(ctx)
+							MustSucceed2(
+								w.WriteUnless(
+									ctx,
+									telem.NewSeriesV[int64](1, 2, 3),
+									nil,
+								),
+							)
+							ref, n := w.WrittenTo()
+							Expect(ref).To(Equal(10 * telem.SecondTS))
+							Expect(n).To(Equal(int64(3)))
+						},
+					)
+					It(
+						"Should return the position where a writer joined the domain of "+
+							"another writer",
+						func(ctx SpecContext) {
+							w1, w2 := open(ctx), open(ctx)
+							MustSucceed2(
+								w1.WriteUnless(
+									ctx,
+									telem.NewSeriesV[int64](1, 2, 3),
+									nil,
+								),
+							)
+							MustSucceed2(
+								w2.WriteUnless(ctx, telem.NewSeriesV[int64](4), nil),
+							)
+							ref, n := w2.WrittenTo()
+							Expect(ref).To(Equal(10 * telem.SecondTS))
+							Expect(n).To(Equal(int64(4)))
+						},
+					)
+				})
 				Specify(
 					"Append into the domain of another writer from the stamp after "+
 						"the last sample of the writer",

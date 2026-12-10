@@ -1178,9 +1178,7 @@ var _ = Describe("Writer Behavior", func() {
 								By(
 									"Refusing the commit and every later call of the writer",
 								)
-								refused := matchDiscontinuous(
-									"index does not stamp samples 5 to 6",
-								)
+								refused := MatchError(index.ErrDiscontinuous)
 								Expect(wData.Commit(ctx, nil)).Error().To(refused)
 								Expect(
 									wData.Write(ctx, dataFrame(8), nil),
