@@ -179,7 +179,7 @@ var _ = Describe("Imports", Ordered, func() {
 		dropped := createChannel(ctx)
 		lost := createChannel(ctx)
 		deleteChannel(ctx, lost.Key())
-		u := createImporter(ctx, kept.Key(), dropped.Key())
+		u := createImporter(ctx, kept.Key(), dropped.Key(), lost.Key())
 		change := apiimpact.Change{
 			Variant: importOf(kept.Key(), dropped.Key(), lost.Key()),
 		}
@@ -235,34 +235,32 @@ var _ = Describe("Imports", Ordered, func() {
 		})).Error().To(BeAssignableToTypeOf(impact.PlanChangedError{}))
 	})
 
-	It(
-		"Should refuse to plan a file that links a channel that the subject cannot "+
-			"retrieve, and name no record",
-		func(ctx SpecContext) {
-			hidden := createChannel(ctx)
+	DescribeTable(
+		"Should refuse to plan a file that links a key that the subject cannot "+
+			"retrieve, and name no record, whether or not a channel holds it",
+		func(ctx SpecContext, keyOf func(SpecContext) channel.Key) {
+			k := keyOf(ctx)
 			u := createImporter(ctx)
 			Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
-				Change: apiimpact.Change{Variant: importOf(hidden.Key())},
+				Change: apiimpact.Change{Variant: importOf(k)},
 			})).Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
-				Not(MatchError(ContainSubstring(hidden.ResourceID().String()))),
+				Not(MatchError(ContainSubstring(channel.ResourceID(k).String()))),
 			))
 		},
-	)
-
-	It(
-		"Should plan a key of no channel for a subject that can retrieve no channel",
-		func(ctx SpecContext) {
+		Entry("a live channel", func(ctx SpecContext) channel.Key {
+			GinkgoHelper()
+			return createChannel(ctx).Key()
+		}),
+		Entry("a deleted channel", func(ctx SpecContext) channel.Key {
+			GinkgoHelper()
 			lost := createChannel(ctx)
 			deleteChannel(ctx, lost.Key())
-			u := createImporter(ctx)
-			p := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
-				Change: apiimpact.Change{Variant: importOf(lost.Key())},
-			}))
-			Expect(p.Entries).To(Equal([]impact.Entry{
-				{Record: lost.ResourceID(), Effect: impact.EffectDrop},
-			}))
-		},
+			return lost.Key()
+		}),
+		Entry("a key that this Core never issued", func(SpecContext) channel.Key {
+			return 4_000_000
+		}),
 	)
 
 	DescribeTable(

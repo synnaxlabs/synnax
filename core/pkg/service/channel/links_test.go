@@ -271,6 +271,23 @@ var _ = Describe("Links", Ordered, func() {
 			},
 		)
 
+		It(
+			"Should keep the raw key of no live channel that the subject cannot "+
+				"retrieve",
+			func(ctx SpecContext) {
+				r := svc.NewLinkReader(ctx, db, func(id resource.ID) bool {
+					return id != channel.ResourceID(deleted) &&
+						id != channel.ResourceID(4_000_000)
+				})
+				Expect(read(r, `{"channel": 4000000, "list": [`+
+					deleted.String()+`, `+root.Key().String()+`]}`)).To(Equal(linkHolder{
+					Channel: 4_000_000,
+					List:    []channel.Key{deleted, root.Key()},
+				}))
+				Expect(r.RawKeys()).To(Equal(sorted(root.Key(), deleted, 4_000_000)))
+			},
+		)
+
 		It("Should refuse a number that is not a channel key", func(ctx SpecContext) {
 			var v linkHolder
 			Expect(json.Unmarshal(

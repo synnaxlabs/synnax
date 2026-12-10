@@ -280,18 +280,29 @@ func (r *LinkReader) readRaw(dec *jsontext.Decoder, k *Key) error {
 	key := Key(raw)
 	if key != 0 && !r.raw.Contains(key) {
 		r.raw.Add(key)
-		live, err := r.svc.NewRetrieve().Where(MatchKeys(key)).Exists(r.ctx, r.snap)
-		if err != nil {
+		if err = r.zeroDead(key); err != nil {
 			return err
-		}
-		if !live {
-			r.zero.Add(key)
 		}
 	}
 	if r.zero.Contains(key) {
 		key = 0
 	}
 	*k = key
+	return nil
+}
+
+// zeroDead makes r read key as 0 when no live channel holds it. A key that the subject
+// cannot retrieve stays as it is, so that the write refuses it whether or not a channel
+// holds it.
+func (r *LinkReader) zeroDead(key Key) error {
+	if !r.readable(ResourceID(key)) {
+		return nil
+	}
+	live, err := r.svc.NewRetrieve().Where(MatchKeys(key)).Exists(r.ctx, r.snap)
+	if err != nil || live {
+		return err
+	}
+	r.zero.Add(key)
 	return nil
 }
 

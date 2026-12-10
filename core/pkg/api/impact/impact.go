@@ -300,12 +300,12 @@ func (s *Service) refuse(
 }
 
 // refuseImport returns a denial that names no record when p, the plan of an import,
-// holds the entry of a live channel that the subject of ctx cannot retrieve by allowed,
-// or nil. The entry of a raw key of no live channel offers no choice and names no
-// stored record, so it refuses nothing.
+// holds the entry of a raw key that the subject of ctx cannot retrieve by allowed, or
+// nil. It refuses a key of no live channel too, so that a denial does not show which
+// keys hold a channel.
 func refuseImport(ctx context.Context, p impact.Plan, allowed bind.Retrievable) error {
 	for _, e := range p.Entries {
-		if len(e.Choices) > 0 && !allowed(e.Record) {
+		if !allowed(e.Record) {
 			return deny(ctx, e.Record, allowed)
 		}
 	}
