@@ -369,6 +369,30 @@ var _ = Describe("Links", Ordered, func() {
 				))
 			})
 
+		It(
+			"Should read a path through a kept folder, then a hidden folder, as missing "+
+				"after it reads the path again",
+			func(ctx SpecContext) {
+				secretPath := stand + "." + hush + "." + inSecret.Name
+				missReads := func(keep bool) int {
+					GinkgoHelper()
+					snap := &countingSnapshot{Snapshot: db}
+					r := svc.NewLinkReader(ctx, snap, readable)
+					if keep {
+						read(r, `{"channel": "`+stand+"."+top.Name+`"}`)
+					}
+					snap.reads = 0
+					Expect(read(r, `{"channel": "`+secretPath+`"}`).Channel).
+						To(BeZero())
+					Expect(r.Err()).To(MatchError(
+						ContainSubstring(`"` + secretPath + `"`),
+					))
+					return snap.reads
+				}
+				Expect(missReads(true)).To(BeNumerically(">", missReads(false)))
+			},
+		)
+
 		It("Should fail a value that is not a key, a path, or null", func(
 			ctx SpecContext,
 		) {

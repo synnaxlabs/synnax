@@ -139,11 +139,10 @@ func (w *linkWriter) prefix(folder group.Key) (link, error) {
 
 // LinkReader decodes the channel links of imported files. A JSON number is a raw key,
 // as every file of core/v0.62.0 and older holds. A JSON string is always the exact path
-// of a channel, also one of digits only, which it resolves once against the snapshot
-// that it was made with. A path that matches no channel, or that passes a folder or
-// names a channel that the importer cannot retrieve, decodes as 0, and Err then fails,
-// so an import never shows that a hidden path exists. A LinkReader is not safe for
-// concurrent use.
+// of a channel, also one of digits only, which it resolves once, as of its first read.
+// A path that matches no channel, or that passes a folder or names a channel that the
+// importer cannot retrieve, decodes as 0, and Err then fails, so an import never shows
+// that a hidden path exists. A LinkReader is not safe for concurrent use.
 type LinkReader struct {
 	ctx      context.Context
 	snap     gorp.Snapshot
@@ -157,7 +156,10 @@ type LinkReader struct {
 // NewLinkReader returns a LinkReader that resolves paths against snap through the
 // folders and channels that readable allows, or through every one when readable is
 // nil. Pass one value to every file of one import, so that Err lists every path that
-// matches nothing.
+// matches nothing. snap may be the live database. The reader keeps each folder that a
+// path passes, so a later path through it reads it no more, and a path that matches
+// nothing through a kept folder reads again without the kept folders before it counts
+// as missing, as another writer can remake a folder during the import.
 func (s *Service) NewLinkReader(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -213,24 +215,51 @@ func (r *LinkReader) resolve(path string) (Key, error) {
 	if k, ok := r.keys[path]; ok {
 		return k, nil
 	}
-	var found []Channel
-	if err := r.svc.NewRetrieve().
-		AllowFolders(r.readable).
-		Where(matchNamedPaths(r.folders, path)).
-		Entries(&found).
-		Exec(r.ctx, r.snap); err != nil {
+	kept := r.passesKept(path)
+	k, err := r.find(path, r.folders)
+	if err == nil && k == 0 && kept {
+		k, err = r.find(path, nil)
+	}
+	if err != nil {
 		return 0, err
 	}
-	var k Key
-	if i := slices.IndexFunc(found, func(ch Channel) bool {
-		return r.readable(ch.ResourceID())
-	}); i >= 0 {
-		k = found[i].Key()
-	} else {
+	if k == 0 {
 		r.missing.Add(path)
 	}
 	r.keys[path] = k
 	return k, nil
+}
+
+// find returns the key of the channel at path that r can retrieve, or 0, reading each
+// folder of known from known.
+func (r *LinkReader) find(path string, known map[string]group.Key) (Key, error) {
+	var found []Channel
+	if err := r.svc.NewRetrieve().
+		AllowFolders(r.readable).
+		Where(matchNamedPaths(known, path)).
+		Entries(&found).
+		Exec(r.ctx, r.snap); err != nil {
+		return 0, err
+	}
+	if i := slices.IndexFunc(found, func(ch Channel) bool {
+		return r.readable(ch.ResourceID())
+	}); i >= 0 {
+		return found[i].Key(), nil
+	}
+	return 0, nil
+}
+
+// passesKept reports whether path passes a folder that r keeps.
+func (r *LinkReader) passesKept(path string) bool {
+	for i := range len(path) {
+		if path[i] != pathSeparator {
+			continue
+		}
+		if _, ok := r.folders[path[:i]]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // allowAll returns readable, or a function that allows every record when readable is
