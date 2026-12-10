@@ -595,6 +595,48 @@ func (r *reference[K, E, T]) Referenced(
 	return held, nil
 }
 
+// AllReferenced returns each target that at least one entry holds. It sees the changes
+// staged against snap, and like Get, it counts the entries of a commit in flight, which
+// can fail.
+//
+// AllReferenced waits for the index to populate, or for ctx to end. It scans the table
+// when the index failed to populate.
+func (r *reference[K, E, T]) AllReferenced(
+	ctx context.Context,
+	snap Snapshot,
+) ([]T, error) {
+	if err := checkOpen(snap); err != nil {
+		return nil, err
+	}
+	if err := r.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
+		return r.scanAllReferenced(ctx, snap)
+	} else if err != nil {
+		return nil, err
+	}
+	committing := r.store.CommittingValues()
+	held, err := r.store.Values(scopeOf(snap))
+	if err != nil {
+		return nil, err
+	}
+	return held.Add(committing...).Slice(), nil
+}
+
+// scanAllReferenced is AllReferenced for an index that failed to populate.
+func (r *reference[K, E, T]) scanAllReferenced(
+	ctx context.Context,
+	snap Snapshot,
+) ([]T, error) {
+	var holders []E
+	if err := NewRetrieve[K, E]().Entries(&holders).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	held := make(set.Set[T])
+	for i := range holders {
+		held.Add(r.targetsOf(&holders[i])...)
+	}
+	return held.Slice(), nil
+}
+
 // scanReferenced is Referenced for an index that failed to populate.
 func (r *reference[K, E, T]) scanReferenced(
 	ctx context.Context,

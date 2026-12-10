@@ -388,6 +388,59 @@ func (m *Multi[S, K, V]) HeldValues(
 	return held, nil
 }
 
+// Values returns every value that at least one key holds, with the changes of scope
+// applied. It blocks until the bulk load finishes. The caller owns the returned set.
+func (m *Multi[S, K, V]) Values(scope S) (set.Set[V], error) {
+	<-m.population.done
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if err := m.population.err; err != nil {
+		return nil, err
+	}
+	d, staged := m.overlay.get(scope)
+	// kept reports whether a committed holder keeps its values under the changes.
+	kept := func(k K) bool {
+		if staged {
+			if _, changed := d.state[k]; changed {
+				return false
+			}
+		}
+		return true
+	}
+	values := make(set.Set[V], len(m.forward))
+	for v, h := range m.forward {
+		if h.some(kept) {
+			values.Add(v)
+		}
+	}
+	if staged {
+		for v, h := range d.forward {
+			if h.len() > 0 {
+				values.Add(v)
+			}
+		}
+	}
+	return values, nil
+}
+
+// CommittingValues returns the values that a transaction in its commit maps to at least
+// one key. See Lookup.Committing for its contract.
+func (m *Multi[S, K, V]) CommittingValues() []V {
+	m.overlay.mu.RLock()
+	defer m.overlay.mu.RUnlock()
+	d, ok := m.overlay.committing()
+	if !ok {
+		return nil
+	}
+	var values []V
+	for v, h := range d.forward {
+		if h.len() > 0 {
+			values = append(values, v)
+		}
+	}
+	return values
+}
+
 // Held returns the values that key holds, with the changes of scope applied. It
 // returns false when the bulk load has not finished or failed.
 func (m *Multi[S, K, V]) Held(scope S, key K) ([]V, bool) {
