@@ -11,7 +11,7 @@ import { NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { caseconv, deep, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/platform/device";
 import { createTestDevice } from "@/platform/device/testutil";

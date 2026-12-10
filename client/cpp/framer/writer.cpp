@@ -67,7 +67,7 @@ x::errors::Error Writer::write(const x::telem::Frame &fr) {
     return this->exec(*this->cached_write_req, false).second;
 }
 
-std::pair<x::telem::TimeStamp, x::errors::Error> Writer::commit() {
+std::pair<x::telem::Timestamp, x::errors::Error> Writer::commit() {
     const auto [res, err] = this->commit_result();
     return {res.end, err};
 }
@@ -83,7 +83,7 @@ std::pair<CommitResult, x::errors::Error> Writer::commit_result() {
 
 CommitResult CommitResult::from_proto(const grpc::framer::WriterResponse &res) {
     return CommitResult{
-        .end = x::telem::TimeStamp(res.end()),
+        .end = x::telem::Timestamp(res.end()),
         .authorized = !res.unauthorized(),
     };
 }

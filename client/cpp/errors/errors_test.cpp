@@ -124,6 +124,7 @@ TEST(ErrorsTest, ClassifyTable) {
         {auth::ERR_INVALID_CREDENTIALS, Kind::REJECTED},
         {auth::ERR_ACCESS_DENIED, Kind::REJECTED},
         {x::errors::VALIDATION, Kind::REJECTED},
+        {x::errors::DECODE, Kind::REJECTED},
         {x::errors::NOT_FOUND, Kind::REJECTED},
         {x::errors::UNAUTHORIZED, Kind::REJECTED},
         {x::errors::NOT_SUPPORTED, Kind::REJECTED},

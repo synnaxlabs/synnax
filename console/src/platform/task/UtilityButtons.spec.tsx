@@ -15,7 +15,7 @@ import { deep } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, type Mock } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Link } from "@/platform/link";
 import { Task } from "@/platform/task";
