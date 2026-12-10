@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { task } from "@synnaxlabs/client";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 
@@ -97,12 +96,5 @@ export const createIntegration = ({
       useCreate,
     }),
   );
-  const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-    <>
-      <Device.EditConnectionMenuItem {...props} />
-      <Menu.Divider />
-      <Device.TaskContextMenuItems {...props} items={taskItems} />
-    </>
-  );
-  return { INTEGRATION, COMMANDS, ContextMenuItems, TASK_ITEMS: taskItems };
+  return { INTEGRATION, COMMANDS, TASK_ITEMS: taskItems };
 };
