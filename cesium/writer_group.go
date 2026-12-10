@@ -90,8 +90,8 @@ type idxWriter struct {
 type promise struct {
 	// start is the start of the held commit.
 	start telem.TimeStamp
-	// count is the sample count of the group at the held commit. The samples commit
-	// through the stamp of sample count-1.
+	// count is the number of the samples of the channel that the promise covers. They
+	// commit through the stamp of sample count-1.
 	count int64
 	// changed is true when a write landed in the channel after the held commit. The
 	// samples then commit only under the answer of a later commit.
@@ -224,11 +224,12 @@ func (w *idxWriter) holdBack() {
 }
 
 // heldSamples locates the end of the own samples of a held channel. While count is not
-// zero, the end is past the stamp of the last of the first count samples of a group
-// that does not write the index. Otherwise it is end.
+// zero and found is false, the end is past the stamp of the last of the first count
+// samples of a group that does not write the index. Otherwise it is end.
 type heldSamples struct {
 	end   telem.TimeStamp
 	count int64
+	found bool
 }
 
 // hold records that a write skipped the data channel key, whose own samples end where
@@ -357,9 +358,8 @@ func (w *idxWriter) landed(key ChannelKey) {
 // channel held back, and a commit of a group whose clock has not committed the stamps
 // of its samples yet. A data channel that a write skipped commits through the stamp of
 // its own last sample until a later write lands in it. A channel that a held commit
-// promised commits through the end of that commit until a write lands in it, as a
-// prompt commit would have committed it. A later commit asks skip for each other
-// channel.
+// promised commits its promised samples until a write lands in it, as a prompt commit
+// would have committed them. A later commit asks skip for each other channel.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -377,7 +377,7 @@ func (w *idxWriter) Commit(
 		return 0, false, err
 	}
 	if !stamped {
-		return w.holdUnstamped(skip)
+		return w.holdUnstamped(ctx, skip)
 	}
 	// because the range is exclusive, we need to add 1 nanosecond to the end
 	end.Lower++
@@ -417,21 +417,33 @@ func (w *idxWriter) Commit(
 
 // holdUnstamped holds the samples of the group until the clock stamps them. It keeps
 // the promise of each channel that an earlier held commit made and that no write
-// changed since. It asks skip once for each other channel, with no lock, and promises
-// each channel that skip does not hold. A channel that a write held is promised through
-// its own last sample, and left with no skip call when it holds no samples of its own.
-// It returns as with nothing to commit, or true when skip holds a channel.
+// changed since. It leaves a held channel whose own samples a commit already stored, as
+// commitHeld does, with no skip call. It asks skip once for each other channel, with no
+// lock, and promises each channel that skip does not hold, a held channel through its
+// own last sample. It returns as with nothing to commit, or true when skip holds a
+// channel.
 func (w *idxWriter) holdUnstamped(
+	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
 	var refused bool
-	for key := range w.internal {
+	for key, chW := range w.internal {
 		if p, ok := w.promised[key]; ok && !p.changed {
 			continue
 		}
 		count := w.sampleCount
 		if samples, held := w.held[key]; held {
-			if samples.count == 0 {
+			end, stamped, err := w.heldEnd(ctx, key)
+			if err != nil {
+				return 0, false, err
+			}
+			left := stamped && end <= w.lastCommitEnd
+			if stamped && !left {
+				if left, err = chW.Stored(end); err != nil {
+					return 0, false, err
+				}
+			}
+			if left {
 				continue
 			}
 			count = samples.count
@@ -487,8 +499,8 @@ func (w *idxWriter) commitUnstamped(ctx context.Context) error {
 }
 
 // commitPromised commits the samples of the data channel key that a held commit
-// promised, through the end of that commit, under no skip. end is the end of a commit
-// of count samples of the group. It returns true when it committed them.
+// promised, under no skip, through the stamp of the last of them. end is the end of a
+// commit of count samples of the group. It returns true when it committed them.
 func (w *idxWriter) commitPromised(
 	ctx context.Context,
 	key ChannelKey,
@@ -551,7 +563,7 @@ func (w *idxWriter) commitGroup(
 
 // commitData commits every data channel of the group with end, except the held channels
 // and the channels for which skip returns true. A channel that a held commit promised,
-// with no write in it since, commits through the end of that commit without skip. With
+// with no write in it since, commits its promised samples without skip. With
 // onlyPending, it commits only the promised and pending channels. It leaves a channel
 // as Commit does. It returns the channels that it skipped, and true for committed when
 // it committed one. It does not stop at an error, and returns the first error.
@@ -612,7 +624,10 @@ func (w *idxWriter) commitHeld(
 		if onlyPending && !w.pending.Contains(key) {
 			continue
 		}
-		end, cErr := w.heldEnd(ctx, key)
+		end, stamped, cErr := w.heldEnd(ctx, key)
+		if cErr == nil && !stamped {
+			cErr = index.NewDiscontinuousStampError(w.start)
+		}
 		var left, keySkipped bool
 		switch {
 		case cErr != nil:
@@ -640,24 +655,24 @@ func (w *idxWriter) commitHeld(
 	return skipped, committed, err
 }
 
-// heldEnd returns the end of the own samples of the held channel key. It keeps the
-// count of the record, which a held commit promises.
+// heldEnd returns the end of the own samples of the held channel key, and false when
+// the clock does not stamp them yet. It keeps an end that it finds through the index,
+// and the count that a held commit promises.
 func (w *idxWriter) heldEnd(
 	ctx context.Context,
 	key ChannelKey,
-) (telem.TimeStamp, error) {
+) (telem.TimeStamp, bool, error) {
 	samples := w.held[key]
-	if samples.count == 0 {
-		return samples.end, nil
+	if samples.count == 0 || samples.found {
+		return samples.end, true, nil
 	}
 	approx, stamped, err := w.resolveCommitEnd(ctx, samples.count)
-	if err == nil && !stamped {
-		err = unstampedError(w.start)
+	if err != nil || !stamped {
+		return 0, false, err
 	}
-	if err != nil {
-		return 0, err
-	}
-	return approx.Lower + 1, nil
+	samples.end, samples.found = approx.Lower+1, true
+	w.held[key] = samples
+	return samples.end, true, nil
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and

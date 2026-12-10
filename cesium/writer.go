@@ -194,15 +194,16 @@ func (w *Writer) Write(
 // sample once the index stamps them, until a later write lands in the channel.
 //
 // On the old layout, a writer of data channels without their clock commits nothing
-// while the clock does not stamp all its samples yet. It calls skip once for each
-// channel, with no lock held, and returns as with nothing to commit, or true when it
-// skipped a channel. A later commit or Close commits each channel that this commit did
-// not skip through the end of this commit, and a channel that a write held through the
-// stamp of its own last sample, until a write lands in that channel. A later commit
-// calls skip again for each channel that this commit skipped. The commit fails when the
-// start of the writer lies inside a committed domain of the clock and is not a stamp.
-// Only a writer of the clock that stamps the start ends the wait, so a start before the
-// start of each writer of the clock holds until Close.
+// while the clock does not stamp all its samples yet. It leaves a channel whose own
+// samples a commit already stored, as a prompt commit does. It calls skip at most once
+// for each other channel, with no lock held, and returns as with nothing to commit, or
+// true when it skipped a channel. A later commit or Close commits each channel that
+// this commit did not skip through the end of this commit, and a channel that a write
+// held through the stamp of its own last sample, until a write lands in that channel. A
+// later commit calls skip again for each channel that this commit skipped. The commit
+// fails when the start of the writer lies inside a committed domain of the clock and is
+// not a stamp. Only a writer of the clock that stamps the start ends the wait, so a
+// start before the start of each writer of the clock holds until Close.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

@@ -479,6 +479,22 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
 
+// Stored reports whether a commit after the writer's last write stored its series
+// through end, as CommitHeldUnless checks before it leaves a commit. It fails when the
+// writer is closed.
+func (w *Writer) Stored(end telem.TimeStamp) (stored bool, err error) {
+	if w.closed {
+		return false, w.wrapError(ErrWriterClosed)
+	}
+	if err = w.claim.Use(func(dw *sharedWriter) error {
+		stored = w.stored(dw, end)
+		return nil
+	}); err != nil {
+		return false, w.wrapError(err)
+	}
+	return stored, nil
+}
+
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. The commit ends past the stamp of the last sample
 // of the domain when that is after end. It leaves the commit when a commit after the

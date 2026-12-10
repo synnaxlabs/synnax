@@ -1378,6 +1378,66 @@ var _ = Describe("Writer Behavior", func() {
 					// openPairBehindClock opens a writer of an index that writes the
 					// stamps 10s to 13s with no commit, and a writer of two of its data
 					// channels, a and b, that each hold the samples 1 to 3.
+					// openTriple creates an index and two of its data channels a and b,
+					// and opens a writer of the index and a writer of a and b at 10 s.
+					openTriple := func(ctx SpecContext) (
+						idx, a, b cesium.ChannelKey,
+						iw, dw *cesium.Writer,
+					) {
+						GinkgoHelper()
+						idx = GenerateChannelKey()
+						a, b = GenerateChannelKey(), GenerateChannelKey()
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+							cesium.Channel{Key: b, Index: idx, DataType: telem.Int64T},
+						)).To(Succeed())
+						iw = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{idx},
+							Clock:    idx,
+							Start:    10 * telem.SecondTS,
+						}))
+						dw = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{a, b},
+							Clock:    idx,
+							Start:    10 * telem.SecondTS,
+						}))
+						return idx, a, b, iw, dw
+					}
+					mustStamp := func(
+						ctx SpecContext,
+						iw *cesium.Writer,
+						idx cesium.ChannelKey,
+						seconds ...telem.TimeStamp,
+					) {
+						GinkgoHelper()
+						mustWrite(ctx, iw, telem.UnaryFrame(
+							idx,
+							telem.NewSeriesSecondsTSV(seconds...),
+						))
+					}
+					// mustSkipB writes v to a and b with a skip of b.
+					mustSkipB := func(
+						ctx SpecContext,
+						dw *cesium.Writer,
+						a, b cesium.ChannelKey,
+						v int64,
+					) {
+						GinkgoHelper()
+						fr := telem.MultiFrame(
+							[]cesium.ChannelKey{a, b},
+							[]telem.Series{telem.NewSeriesV(v), telem.NewSeriesV(v)},
+						)
+						_, skipped := MustSucceed2(
+							dw.Write(ctx, fr, set.New(b).Contains),
+						)
+						Expect(skipped).To(BeTrue())
+					}
 					openPairBehindClock := func(
 						ctx SpecContext,
 					) (a, b cesium.ChannelKey, iw, dw *cesium.Writer) {
@@ -1898,6 +1958,118 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(f.SeriesAt(0).TimeRange.End).
 								To(Equal(12*telem.SecondTS + 1))
 						},
+					)
+
+					DescribeTable(
+						"Should leave at a held commit a skipped channel with no "+
+							"samples of the writer left to commit",
+						func(
+							ctx SpecContext,
+							open func(
+								SpecContext,
+							) (*cesium.Writer, cesium.ChannelKey, telem.TimeStamp),
+						) {
+							dw, b, end := open(ctx)
+							for range 2 {
+								committed, refused := MustSucceed2(
+									dw.Commit(ctx, set.New(b).Contains),
+								)
+								Expect(refused).To(BeFalse())
+								Expect(committed).To(Equal(end))
+							}
+						},
+						Entry(
+							"when no write landed in it",
+							func(
+								ctx SpecContext,
+							) (*cesium.Writer, cesium.ChannelKey, telem.TimeStamp) {
+								GinkgoHelper()
+								idx, a, b, iw, dw := openTriple(ctx)
+								mustSkipB(ctx, dw, a, b, 1)
+								DeferCleanup(func(ctx SpecContext) {
+									mustStamp(ctx, iw, idx, 10)
+									Expect(mustCommit(ctx, iw)).
+										To(Equal(10*telem.SecondTS + 1))
+									Expect(dw.Close()).To(Succeed())
+									Expect(iw.Close()).To(Succeed())
+								})
+								return dw, b, 10 * telem.SecondTS
+							},
+						),
+						Entry(
+							"when a commit of the writer stored its samples",
+							func(
+								ctx SpecContext,
+							) (*cesium.Writer, cesium.ChannelKey, telem.TimeStamp) {
+								GinkgoHelper()
+								idx, a, b, iw, dw := openTriple(ctx)
+								mustStamp(ctx, iw, idx, 10, 11, 12)
+								Expect(mustCommit(ctx, iw)).
+									To(Equal(12*telem.SecondTS + 1))
+								mustWrite(ctx, dw, telem.MultiFrame(
+									[]cesium.ChannelKey{a, b},
+									[]telem.Series{
+										telem.NewSeriesV[int64](1, 2, 3),
+										telem.NewSeriesV[int64](1, 2, 3),
+									},
+								))
+								Expect(mustCommit(ctx, dw)).
+									To(Equal(12*telem.SecondTS + 1))
+								mustSkipB(ctx, dw, a, b, 4)
+								mustStamp(ctx, iw, idx, 13)
+								DeferCleanup(func(ctx SpecContext) {
+									Expect(mustCommit(ctx, iw)).
+										To(Equal(13*telem.SecondTS + 1))
+									Expect(dw.Close()).To(Succeed())
+									Expect(iw.Close()).To(Succeed())
+								})
+								return dw, b, 12*telem.SecondTS + 1
+							},
+						),
+						Entry(
+							"when another writer's commit stored its samples",
+							func(
+								ctx SpecContext,
+							) (*cesium.Writer, cesium.ChannelKey, telem.TimeStamp) {
+								GinkgoHelper()
+								idx, a, b, iw, dw := openTriple(ctx)
+								mustStamp(ctx, iw, idx, 10, 11, 12, 13)
+								mustWrite(ctx, dw, telem.MultiFrame(
+									[]cesium.ChannelKey{a, b},
+									[]telem.Series{
+										telem.NewSeriesV[int64](1, 2, 3),
+										telem.NewSeriesV[int64](1, 2, 3),
+									},
+								))
+								mustSkipB(ctx, dw, a, b, 4)
+								mustSkipB(ctx, dw, a, b, 5)
+								Expect(mustCommit(ctx, iw)).
+									To(Equal(13*telem.SecondTS + 1))
+								other := MustSucceed(db.OpenWriter(
+									ctx,
+									cesium.WriterConfig{
+										Channels: []cesium.ChannelKey{b},
+										Clock:    idx,
+										Start:    13 * telem.SecondTS,
+									},
+								))
+								mustWrite(ctx, other, telem.UnaryFrame(
+									b,
+									telem.NewSeriesV[int64](100),
+								))
+								Expect(mustCommit(ctx, other)).
+									To(Equal(13*telem.SecondTS + 1))
+								Expect(other.Close()).To(Succeed())
+								DeferCleanup(func(ctx SpecContext) {
+									mustStamp(ctx, iw, idx, 14)
+									Expect(mustCommit(ctx, iw)).
+										To(Equal(14*telem.SecondTS + 1))
+									Expect(dw.Close()).To(Succeed())
+									Expect(iw.Close()).To(Succeed())
+								})
+								return dw, b, 10 * telem.SecondTS
+							},
+						),
 					)
 
 					It(
