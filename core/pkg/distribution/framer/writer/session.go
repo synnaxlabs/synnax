@@ -116,9 +116,10 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 }
 
 // close releases the control of the session, leaves its shared clocks, and releases its
-// hold on the leased virtual channels, then closes its own Cesium writers, so that no
-// other session waits on the persist of the close for control, and then releases its
-// hold on the stored channels. It returns the first error of the session or of its
+// hold on the leased virtual channels, then closes its own Cesium writers, and then
+// releases its hold on the stored channels. Of the other sessions, only one that locks
+// the entry of a clock that an own writer writes waits on the persist of the close. It
+// returns the first error of the session or of its
 // Cesium writers, and otherwise cause.
 func (s *session) close(ctx context.Context, cause error) error {
 	unlock := lockEntries(s.ws)
