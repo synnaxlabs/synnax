@@ -289,10 +289,7 @@ export abstract class BaseAxis<
     return [clipped, err, loading ? null : { segments: clipped, collapsed }];
   }
 
-  /**
-   * @returns the segments of dataBounds on the axis, clipped to its manual bounds. It
-   * keeps no snapshot for a hold.
-   */
+  /** @returns the segments of dataBounds on the axis, clipped to its manual bounds. */
   protected segments(
     dataBounds: line.DataBounds[],
     collapsed: boolean,

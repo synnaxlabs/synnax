@@ -79,16 +79,13 @@ const across = (b: bounds.Bounds): lineplot.Coordinates =>
 // The passes of an x axis and its children, in the order that the plot draws them.
 const PASSES = [lineplot.AXES, line.LINES, line.RAISED_LINES, lineplot.BREAKS];
 
-// frame draws one frame of the x axis of m and its children on canvases, as the plot
-// does.
-const frame = (
-  m: Mount,
+// xCtx returns the context of a frame of an x axis on canvases.
+const xCtx = (
   canvases: render.CanvasVariant[],
   hold: boolean = false,
-): lineplot.XAxisLayout => {
-  const x = m.xAxis;
+): lineplot.AxisLayoutContext => {
   const region = box.construct(0, 0, 800, 600);
-  const layout = x.layout({
+  return {
     tracks: {},
     plot: region,
     viewport: box.DECIMAL,
@@ -99,7 +96,18 @@ const frame = (
     region,
     canvases,
     pointer: null,
-  });
+  };
+};
+
+// frame draws one frame of the x axis of m and its children on canvases, as the plot
+// does.
+const frame = (
+  m: Mount,
+  canvases: render.CanvasVariant[],
+  hold: boolean = false,
+): lineplot.XAxisLayout => {
+  const x = m.xAxis;
+  const layout = x.layout(xCtx(canvases, hold));
   const entries = [render.entry(x, layout), ...layout.children];
   expect(render.drawPasses(PASSES, entries, canvases, m)).toEqual([]);
   entries.forEach((e) => e.afterDraw());
@@ -476,19 +484,7 @@ describe("YAxis", () => {
       const m = mount();
       frame(m, ["lower2d"]);
       m.setVisible("railed", false);
-      const region = box.construct(0, 0, 800, 600);
-      m.xAxis.layout({
-        tracks: {},
-        plot: region,
-        viewport: box.DECIMAL,
-        container: region,
-        hold: false,
-        breaksHidden: false,
-        openBreaks: [],
-        region,
-        canvases: ["lower2d"],
-        pointer: null,
-      });
+      m.xAxis.layout(xCtx(["lower2d"]));
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
         lower: 1,
         upper: 100,

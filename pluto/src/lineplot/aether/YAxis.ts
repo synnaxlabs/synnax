@@ -45,7 +45,7 @@ export interface YAxisLayout {
   lines: Map<string, line.Layout>;
   /** The first error that the bounds of the axis or a child met. */
   error: Error | null;
-  /** The bounds that a hold keeps once the frame draws, or null to keep the kept. */
+  /** The bounds for a hold once the frame draws, or null to keep the last ones. */
   segmentSnapshot: SegmentSnapshot | null;
 }
 

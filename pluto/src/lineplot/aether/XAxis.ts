@@ -106,7 +106,7 @@ export interface XAxisLayout {
   children: render.Entry[];
   /** The first error that the axis or a child met. */
   error: Error | null;
-  /** The segments that a hold keeps once the frame draws, or null to keep the kept. */
+  /** The segments for a hold once the frame draws, or null to keep the last ones. */
   segmentSnapshot: SegmentSnapshot | null;
 }
 
