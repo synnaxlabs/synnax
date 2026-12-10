@@ -1168,14 +1168,28 @@ class Forwarder {
         const auto *auth = std::get_if<::driver::pipeline::Authorities>(&entry.op);
         if (auth == nullptr) return true;
         const auto channels = this->changed_channels(*auth);
-        const auto mark = entry.mark();
-        const auto time = mark != 0              ? this->order->change_time(mark)
-                        : entry.extra != nullptr ? entry.extra->changed_at
-                                                 : x::telem::TimeStamp(0);
+        auto time = entry.extra != nullptr ? entry.extra->changed_at
+                                           : x::telem::TimeStamp(0);
+        if (const auto mark = entry.mark(); mark != 0)
+            time = this->order->change_time(mark);
         return this->wait_turn(
             [&] { return this->order->blocked(this->owner, channels, time, false); },
             time
         );
+    }
+
+    /// @returns the time of the oldest frame in the queue, which has no mark yet, or
+    /// now when it is earlier.
+    x::telem::TimeStamp queued_from(const x::telem::TimeStamp now) {
+        const auto *header = this->channel_header();
+        if (header == nullptr) return now;
+        std::lock_guard lock(this->mu);
+        for (const auto &entry: this->queue)
+            if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
+                const auto time = spool::first_timestamp(*header, *fr);
+                return time && *time < now ? *time : now;
+            }
+        return now;
     }
 
     /// @brief waits before an open until no other writer has frames of a channel of
@@ -1189,7 +1203,7 @@ class Forwarder {
             return this->order->blocked_open(
                 this->owner,
                 this->config.channels,
-                x::telem::TimeStamp::now()
+                this->queued_from(x::telem::TimeStamp::now())
             );
         };
         if (!blocked()) return true;
