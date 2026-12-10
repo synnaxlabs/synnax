@@ -16,11 +16,12 @@ import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
-const createDevice = async () => {
+const createDevice = async (identifier = "") => {
   const rack = await client.racks.create({ name: uniqueName("labjack_rack") });
   return await client.labjack.devices.create({
     rack: rack.key,
     name: uniqueName("t7"),
+    identifier,
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
     connection: "LJM_ctUSB",
     model: "t7",
@@ -29,6 +30,26 @@ const createDevice = async () => {
 };
 
 describe("LabJack.Task create", () => {
+  it("should start a read task on the only configured LabJack on its rack", async () => {
+    const dev = await createDevice(uniqueName("lj"));
+    const tsk = await createWithHook(
+      LabJack.Task.useCreateRead,
+      LabJack.Task.READ_SCHEMAS,
+      { rackKey: dev.rack },
+    );
+    expect(tsk.config.device).toBe(dev.key);
+  });
+
+  it("should leave the device empty when the only LabJack on its rack has no identifier", async () => {
+    const dev = await createDevice();
+    const tsk = await createWithHook(
+      LabJack.Task.useCreateWrite,
+      LabJack.Task.WRITE_SCHEMAS,
+      { rackKey: dev.rack },
+    );
+    expect(tsk.config.device).toBeFalsy();
+  });
+
   it("should create a read task on the given device", async () => {
     const dev = await createDevice();
     const tsk = await createWithHook(
