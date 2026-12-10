@@ -144,7 +144,8 @@ public:
             }
             if (count > 0) {
                 if (this->sample_count >= count) this->restart();
-                end = std::min(end, first + count - this->sample_count);
+                if (const auto rem = count - this->sample_count; rem < end - first)
+                    end = first + rem;
             }
             this->fold(input_data, first, end);
             first = end;

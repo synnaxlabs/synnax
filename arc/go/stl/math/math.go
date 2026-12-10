@@ -340,8 +340,9 @@ type Option func(*Host)
 // samples however its input splits into series. A series that reaches more than one
 // window gives the value of each, one per pass, with the stamp and bounds of its last
 // sample in that window. A true reset sample applies at the first input sample at or
-// after its own stamp. Without the option, a reset applies when it arrives, as an Arc
-// flow needs.
+// after its own stamp. A reset that arrives after such a sample applies at the next
+// input sample, since the samples before it are already folded. Without the option, a
+// reset applies when it arrives, as an Arc flow needs.
 func WithSampleTime() Option { return func(h *Host) { h.sampleTime = true } }
 
 // NewHost registers math's WASM host bindings with rt and returns a Host
@@ -728,8 +729,8 @@ func (r *avgNode) partEnd(stamps telem.Series, first, end int, count int64) int 
 			return stamps.ValueAt[telem.TimeStamp](first+i) >= reset
 		})
 	}
-	if count > 0 {
-		end = min(end, first+int(count-r.sampleCount))
+	if rem := count - r.sampleCount; count > 0 && rem < int64(end-first) {
+		end = first + int(rem)
 	}
 	return end
 }

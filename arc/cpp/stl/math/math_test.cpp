@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -361,34 +362,79 @@ TEST(MathAvgTest, ResetsWithCountInput) {
     EXPECT_DOUBLE_EQ(checker2.output(0)->at<double>(0), 50.0);
 }
 
+/// @brief A reduction, the values of one series, and its value after it restarts at
+/// the third value.
+struct SplitCase {
+    std::string op;
+    std::vector<double> values;
+    double expected;
+};
+
+class MathSplitTest : public testing::TestWithParam<SplitCase> {};
+
 /// @brief it should restart a count inside a series that crosses it.
-TEST(MathAvgTest, RestartsACountInsideASeriesThatCrossesIt) {
+TEST_P(MathSplitTest, RestartsACountInsideASeriesThatCrossesIt) {
     types::Param count_param;
     count_param.name = "count";
     count_param.type = types::Type{.kind = types::Kind::I64};
     count_param.value = static_cast<int64_t>(2);
 
-    TestSetup setup(types::Kind::F64, "avg", {count_param});
+    TestSetup setup(types::Kind::F64, GetParam().op, {count_param});
     auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
-    write_source_f64(source, {10.0, 20.0, 30.0}, {sec, 2 * sec, 3 * sec});
+    write_source_f64(source, GetParam().values, {sec, 2 * sec, 3 * sec});
     auto ctx = make_context();
     ASSERT_NIL(node->next(ctx));
 
     auto checker = setup.make_target_node();
-    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 30.0);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), GetParam().expected);
 }
 
 /// @brief it should start a window inside a series that crosses its end.
-TEST(MathAvgTest, StartsAWindowInsideASeriesThatCrossesItsEnd) {
+TEST_P(MathSplitTest, StartsAWindowInsideASeriesThatCrossesItsEnd) {
     types::Param duration_param;
     duration_param.name = "duration";
     duration_param.type = types::Type{.kind = types::Kind::I64};
     duration_param.value = 5 * x::telem::SECOND.nanoseconds();
 
-    TestSetup setup(types::Kind::F64, "avg", {duration_param});
+    TestSetup setup(types::Kind::F64, GetParam().op, {duration_param});
+    auto node = setup.create_node();
+
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(source, GetParam().values, {sec, 2 * sec, 7 * sec});
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), GetParam().expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Ops,
+    MathSplitTest,
+    testing::Values(
+        SplitCase{"avg", {10.0, 20.0, 30.0}, 30.0},
+        SplitCase{"min", {10.0, 20.0, 30.0}, 30.0},
+        SplitCase{"max", {30.0, 20.0, 10.0}, 10.0}
+    ),
+    [](const testing::TestParamInfo<SplitCase> &info) { return info.param.op; }
+);
+
+/// @brief it should split a series at a window end when count is the largest i64.
+TEST(MathAvgTest, SplitsASeriesAtAWindowEndWithTheLargestCount) {
+    types::Param duration_param;
+    duration_param.name = "duration";
+    duration_param.type = types::Type{.kind = types::Kind::I64};
+    duration_param.value = 5 * x::telem::SECOND.nanoseconds();
+    types::Param count_param;
+    count_param.name = "count";
+    count_param.type = types::Type{.kind = types::Kind::I64};
+    count_param.value = std::numeric_limits<int64_t>::max();
+
+    TestSetup setup(types::Kind::F64, "avg", {duration_param, count_param});
     auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
