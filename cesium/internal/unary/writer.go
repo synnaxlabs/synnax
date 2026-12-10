@@ -460,11 +460,16 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	if w.closed {
 		return 0, w.wrapError(ErrWriterClosed)
 	}
-	ts, _, _, err := w.commitWithEnd(ctx, telem.TimeStamp(0), nil, nil, false)
+	var end telem.TimeStamp
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		var cErr error
+		end, cErr = w.commitTo(ctx, dw, 0, nil)
+		return cErr
+	})
 	if err != nil {
 		return 0, w.wrapError(err)
 	}
-	return ts, nil
+	return end, nil
 }
 
 // stored reports whether a commit after the writer's last write stored its series
@@ -489,11 +494,7 @@ func (w *Writer) CommitHeldUnless(
 	g *domain.Group,
 	skip func(channel.Key) bool,
 ) (left, skipped bool, err error) {
-	if w.closed {
-		return false, false, w.wrapError(ErrWriterClosed)
-	}
-	_, skipped, left, err = w.commitWithEnd(ctx, end, g, skip, true)
-	return left, skipped, w.wrapError(err)
+	return w.CommitIndexHeldUnless(ctx, end, g, skip, func() error { return nil })
 }
 
 // CommitIndexHeldUnless commits the written series as CommitHeldUnless does, then calls
@@ -533,33 +534,6 @@ func (w *Writer) CommitIndexHeldUnless(
 		return false, false, thenErr
 	}
 	return left, skipped, nil
-}
-
-func (w *Writer) commitWithEnd(
-	ctx context.Context,
-	end telem.TimeStamp,
-	g *domain.Group,
-	skip func(channel.Key) bool,
-	leaveHeld bool,
-) (telem.TimeStamp, bool, bool, error) {
-	skipped, left := false, false
-	err := w.claim.Use(func(dw *sharedWriter) error {
-		if leaveHeld && w.stored(dw, end) {
-			left = true
-			return nil
-		}
-		if skip != nil && skip(w.Channel.Key) {
-			skipped = true
-			return nil
-		}
-		var err error
-		end, err = w.commitTo(ctx, dw, end, g)
-		return err
-	})
-	if err != nil {
-		return 0, false, false, err
-	}
-	return end, skipped, left, nil
 }
 
 // lastStamp returns the stamp of sample n-1 of the session of dw, the last sample of
