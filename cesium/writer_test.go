@@ -5157,7 +5157,9 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			mustWrite(ctx, c, telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(13)))
 			Expect(mustCommit(ctx, c)).To(Equal(13*telem.SecondTS + 1))
 			Expect(values(ctx, telem.NewRangeSeconds(13, 14), data)).To(BeEmpty())
-			MustSucceed2(a.Commit(ctx, nil))
+			end, skipped := MustSucceed2(a.Commit(ctx, nil))
+			Expect(skipped).To(BeFalse())
+			Expect(end).To(Equal(12*telem.SecondTS + 1))
 			Expect(values(ctx, telem.NewRangeSeconds(13, 14), data)).
 				To(Equal([]int64{130}))
 			Expect(c.Close()).To(Succeed())

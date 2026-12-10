@@ -176,23 +176,21 @@ type session struct {
 	// the most samples of the domain that a commit asked to store. Holders change them
 	// under the claim's lock, and a closing writer reads them with no lock.
 	committed, asked atomic.Int64
-	// ended is true once the domain ended, and end is then the end of its last commit.
-	// A closing writer reads ended with no lock.
-	ended atomic.Bool
-	end   telem.TimeStamp
-	// mu guards closedTo and closedStart against the end of the domain, so a writer
-	// that closes never waits for the claim's lock. closedTo is the most samples of the
-	// domain that a closed writer wrote, and closedStart is the start of the domain.
-	mu          sync.Mutex
-	closedTo    int64
-	closedStart telem.TimeStamp
+	// end is the end of the last commit of the domain once it ended.
+	end telem.TimeStamp
+	// mu guards ended and closedTo, so a writer that closes never waits for the claim's
+	// lock. ended is true once the domain ended, and closedTo is the most samples of
+	// the domain that a closed writer wrote.
+	mu       sync.Mutex
+	ended    bool
+	closedTo int64
 	// joins are the writes that joined the session with no final verdict at the write,
 	// in the order of their positions. No commit stores a sample from the first one
 	// that the index does not stamp as its own.
 	joins []join
 	// pairings are the writes with stamps that the index could not place at the write,
 	// in the order of their positions. No commit stores a sample from the first one
-	// that the index cannot place yet.
+	// that the index does not place at its own position.
 	pairings []pairing
 }
 
@@ -266,7 +264,7 @@ func (w *sharedWriter) endDomain(ctx context.Context) error {
 	w.tracker.reset()
 	w.stamped, w.first, w.shared = 0, nil, false
 	w.session.finish(end)
-	w.session.reportClosed(w.handleError, "before their domain ended")
+	w.reportClosed("before their domain ended")
 	w.session = &session{}
 	w.storeAlignment(a)
 	return nil
@@ -284,40 +282,41 @@ func (s *session) finish(end telem.TimeStamp) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.end = end
-	s.ended.Store(true)
+	s.ended = true
 }
 
 // hand records that a closing writer leaves its samples to n of the live domain of s,
-// which starts at start, so that s reports them if no commit stores them. It returns
-// false when the domain ended.
-func (s *session) hand(start telem.TimeStamp, n int64) bool {
+// so that s reports them if no commit stores them. It returns false when the domain
+// ended.
+func (s *session) hand(n int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ended.Load() {
+	if s.ended {
 		return false
 	}
-	s.closedTo, s.closedStart = max(s.closedTo, n), start
+	s.closedTo = max(s.closedTo, n)
 	return true
 }
 
-// reportClosed sends to handle an error that wraps index.ErrDiscontinuous for the
-// samples that closed writers left in the domain of s, which no commit stored after a
-// commit asked to store samples past them. when tells what lost them. The caller holds
-// the claim's lock, or is the last holder of the claim after its release, so no commit
-// changes s.
-func (s *session) reportClosed(handle func(error), when string) {
+// reportClosed sends to the error handler of w an error that wraps
+// index.ErrDiscontinuous for the samples that closed writers left in the domain of w,
+// which no commit stored after a commit asked to store samples past them. when tells
+// what lost them. The caller holds the claim's lock, or is the last holder of the claim
+// after its release, so no commit changes the session of w.
+func (w *sharedWriter) reportClosed(when string) {
+	s := w.session
 	committed := s.committed.Load()
 	if s.closedTo <= committed || s.asked.Load() <= committed {
 		return
 	}
-	handle(errors.Wrapf(
+	w.handleError(errors.Wrapf(
 		index.ErrDiscontinuous,
 		"no commit stored samples %d to %d of the domain that starts at %s, which "+
 			"hold samples of a closed writer, %s, as the index did not stamp them as "+
 			"their own",
 		committed,
 		s.closedTo-1,
-		s.closedStart,
+		w.sessionStart,
 		when,
 	))
 }
@@ -1077,7 +1076,8 @@ func unstamped(err error) bool {
 // with stamps that the index does not place at their own position, and true when the
 // verdict on that join or write is final. It judges the pending joins and pairings of
 // the session again, and drops each join that the index now stamps as its own and each
-// pairing that the index now places. The caller holds the claim's lock.
+// pairing that the index now places at its own position. The caller holds the claim's
+// lock.
 func (w *Writer) capAt(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -1772,12 +1772,12 @@ func (w *Writer) Close() error {
 		return nil
 	}
 	w.closed = true
-	if s := w.wrote; s != nil && s != w.reported && !s.hand(w.wroteStart, w.wroteTo) {
+	if s := w.wrote; s != nil && s != w.reported && !s.hand(w.wroteTo) {
 		w.reportHeld()
 	}
 	dw, last := w.claim.Release()
 	if last {
-		dw.session.reportClosed(w.handleError, "before the domain closed")
+		dw.reportClosed("before the domain closed")
 		return w.wrapError(dw.Close())
 	}
 	return nil
