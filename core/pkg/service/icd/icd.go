@@ -9,7 +9,7 @@
 
 // Package icd stores interface control documents (ICDs): the messages a device sends
 // and receives on a bus or byte stream. It checks each ICD and imports messages from
-// DBC files and field tables.
+// DBC files, XTCE files, and field tables.
 package icd
 
 import (
@@ -20,7 +20,7 @@ import (
 // parse parses data in the given format into ICD messages. Every message and field gets
 // a new key, so references between fields resolve. It returns an error scoped to the
 // "format" path when the format is unknown, and one scoped to the "data" path, naming
-// the line or row, when data is invalid.
+// the line, row, or container, when data is invalid.
 func parse(format ImportFormat, data []byte) ([]Message, error) {
 	switch format {
 	case ImportFormatDBC:

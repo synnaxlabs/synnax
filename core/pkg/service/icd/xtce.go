@@ -23,8 +23,14 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// xtceMaxBits bounds the bits a packet can hold, as a field's start bit is a uint16.
-const xtceMaxBits = 1 << 16
+const (
+	// xtceMaxBits bounds the bits a packet can hold, as a field's start bit is a
+	// uint16.
+	xtceMaxBits = 1 << 16
+	// xtceMaxEntries bounds the entries that an import lays out across its messages,
+	// as containers that include each other twice can double the entries at each level.
+	xtceMaxEntries = 1 << 20
+)
 
 // The structs below read an XTCE document by the local names of its elements, so a
 // document in the XTCE 1.2 namespace, an older one, or none reads the same. A pointer
@@ -392,12 +398,13 @@ func xtceMessages(order []*xtceSeq) ([]Message, error) {
 		)
 	}
 	messages := make([]Message, 0, len(seqs))
+	budget := xtceMaxEntries
 	for _, c := range seqs {
 		name := c.def.Name
 		if names[name] > 1 {
 			name = strings.TrimPrefix(c.path, "/")
 		}
-		m, err := xtceMessage(c, name)
+		m, err := xtceMessage(c, name, &budget)
 		if err != nil {
 			return nil, err
 		}
@@ -424,10 +431,13 @@ type xtceLayout struct {
 	// end is the bit after the last bit that a field holds.
 	end      int
 	visiting set.Set[*xtceSeq]
+	// budget is the number of entries that the import can still lay out.
+	budget *int
 }
 
-func xtceMessage(c *xtceSeq, name string) (Message, error) {
+func xtceMessage(c *xtceSeq, name string, budget *int) (Message, error) {
 	l := &xtceLayout{
+		budget:   budget,
 		path:     c.path,
 		byParam:  make(map[*xtceParam]xtcePlaced),
 		names:    make(set.Set[string]),
@@ -473,6 +483,13 @@ func (l *xtceLayout) addContainer(c *xtceSeq, start int) error {
 		}
 	}
 	for _, e := range c.def.EntryList.Entries {
+		if *l.budget--; *l.budget < 0 {
+			return dataErrorf(
+				"%s: the document lays out more than %d entries",
+				l.path,
+				xtceMaxEntries,
+			)
+		}
 		kind := e.XMLName.Local
 		if e.Repeat != nil {
 			return l.unsupported("the RepeatEntry of a %s in %s", kind, c.path)

@@ -15,6 +15,8 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -103,6 +105,21 @@ func xtceRestricted(typ, restriction string) []byte {
     </BaseContainer>
   </SequenceContainer>
 </ContainerSet>`)
+}
+
+// xtceNested is a document whose container C<depth> includes C<depth-1> twice, down to
+// an empty C0, so a full layout visits 2^depth containers.
+func xtceNested(depth int) []byte {
+	var b strings.Builder
+	b.WriteString(`<ContainerSet><SequenceContainer name="C0"><EntryList/>`)
+	b.WriteString(`</SequenceContainer>`)
+	for i := 1; i <= depth; i++ {
+		inner := `<ContainerRefEntry containerRef="C` + strconv.Itoa(i-1) + `"/>`
+		b.WriteString(`<SequenceContainer name="C` + strconv.Itoa(i) + `"><EntryList>`)
+		b.WriteString(inner + inner + `</EntryList></SequenceContainer>`)
+	}
+	b.WriteString(`</ContainerSet>`)
+	return xtceDoc(b.String())
 }
 
 func importXTCE(ctx SpecContext, data []byte) []icd.Message {
@@ -789,6 +806,8 @@ name="T"><IntegerDataEncoding sizeInBits="12" byteOrder="leastSignificantByteFir
 name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 			"EnumeratedParameterType T with no IntegerDataEncoding is not supported",
 		),
+		Entry("containers that include each other into too many entries",
+			xtceNested(40), "lays out more than"),
 	)
 
 	It("Should name messages that share a container name by their path",
