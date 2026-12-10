@@ -265,8 +265,8 @@ const desktopFiles = (env: Env, platform: string): string[] => {
   return [`${current}/desktop.json`, "~/.synnax/desktop.json"];
 };
 
-// Reads the file that was modified last. A missing file or a Deno permission error
-// means no Synnax Desktop that the script can see, so the message does not name it.
+// Reads the file that was modified last. A missing file means no Synnax Desktop, so the
+// message does not name it. A Deno permission error names the flag that hid it.
 const readDesktopFile = (system: System, env: Env): [string, string] => {
   // Synnax Desktop 1.1 writes only the legacy file, so the newer copy is the current
   // one. Read only the first path when 0.62 support ends.
@@ -288,7 +288,13 @@ const readDesktopFile = (system: System, env: Env): [string, string] => {
       latest = [read[0], path, read[1]];
   }
   if (latest != null) return [latest[1], latest[2]];
-  if (failed.length === 0) throw new ValidationError(NO_HOST_MSG, { cause: denied });
+  if (failed.length === 0 && denied != null)
+    throw new ValidationError(
+      `${NO_HOST_MSG}. Deno has no permission to look for Synnax Desktop: ` +
+        denied.message,
+      { cause: denied },
+    );
+  if (failed.length === 0) throw new ValidationError(NO_HOST_MSG);
   throw new ValidationError(
     failed.map(([path, err]) => `Cannot read ${path}: ${err.message}`).join(". "),
     { cause: failed[failed.length - 1][1] },
@@ -499,7 +505,7 @@ export const nodeSystem = (
  * PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be read, or
  * if Synnax Desktop is too old. Reads the desktop.json of the config directory of the
  * OS or of ~/.synnax that was modified last. In Deno, a missing permission to read the
- * file is the same as no file.
+ * file is the same as no file, and the message names the permission.
  */
 export const resolveParams = <P extends Given>(
   params: P,

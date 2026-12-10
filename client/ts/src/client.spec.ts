@@ -50,6 +50,7 @@ import {
   DisconnectedError,
   InvalidCredentialsError,
   Synnax,
+  UnsupportedRuntimeError,
   ValidationError,
 } from "@/index";
 import { label } from "@/label";
@@ -119,6 +120,31 @@ describe("constructor", () => {
     } finally {
       rmSync(home, { recursive: true });
     }
+  });
+});
+
+describe("constructor in an edge runtime", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each<[string, () => void, string]>([
+    [
+      "Cloudflare Workers",
+      () => vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" }),
+      "Cloudflare Workers cannot run the Synnax client",
+    ],
+    [
+      "the Vercel Edge runtime",
+      () => vi.stubGlobal("EdgeRuntime", "edge-runtime"),
+      "The Vercel Edge runtime cannot run the Synnax client",
+    ],
+  ])("should throw in %s", (_, stub, message) => {
+    stub();
+    const construct = () => new Synnax({ host: "localhost", port: 9090 });
+    expect(construct).toThrow(UnsupportedRuntimeError);
+    expect(construct).toThrow(message);
+    expect(construct).toThrow(
+      "https://docs.synnaxlabs.com/reference/client#typescript-client-support",
+    );
   });
 });
 
