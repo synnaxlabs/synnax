@@ -173,15 +173,13 @@ func (w *linkWriter) prefix(folder group.Key) (link, error) {
 }
 
 // LinkReader decodes the channel links of imported files. A JSON number is a raw key,
-// as every file of core/v0.62.0 and older holds, and a raw key of no live channel in
-// the
-// snapshot that it was made with decodes as 0, so the importer drops the link. A JSON
+// as every file of core/v0.62.0 and older holds. A raw key of no live channel in the
+// snapshot that it was made with decodes as 0, as does each key passed to Drop. A JSON
 // string is always the exact path of a channel, also one of digits only, which it
 // resolves once against that snapshot. A path that matches no channel, or that passes a
-// folder or
-// names a channel that the importer cannot retrieve, decodes as 0, and Err then fails,
-// so an import never shows that a hidden path exists. A LinkReader is not safe for
-// concurrent use.
+// folder or names a channel that the importer cannot retrieve, decodes as 0, and Err
+// then fails, so an import never shows that a hidden path exists. A LinkReader is not
+// safe for concurrent use.
 type LinkReader struct {
 	ctx      context.Context
 	snap     gorp.Snapshot

@@ -475,9 +475,8 @@ type Importer interface {
 	// with no typeless legacy formats return false.
 	Match(data map[string]any) bool
 	// KeepsZeroLinks reports whether the Write that Decode returns keeps a channel link
-	// that holds 0, as an unbound slot, where other importers remove the link. An
-	// import
-	// plan offers to drop a channel link only in the file of an Importer that does not.
+	// that holds 0 as an unbound slot. Other importers remove such a link. An import
+	// plan offers to drop a channel link only for an Importer that does not keep it.
 	KeepsZeroLinks() bool
 }
 
