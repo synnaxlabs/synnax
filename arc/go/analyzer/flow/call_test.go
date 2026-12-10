@@ -1138,6 +1138,40 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			),
 		)
 
+		DescribeTable(
+			"Should report a stage or sequence parameter at its line, with no fix",
+			func(bCtx SpecContext, source, message string, line, character int) {
+				ctx, _ := analyze(bCtx, source)
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				d := (*ctx.Diagnostics)[0]
+				Expect(d.Code).To(Equal(codes.InlineRequired.Code))
+				Expect(d.Message).To(Equal("missing inline: " + message))
+				Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
+				Expect(d.Range.Start.Character).To(BeEquivalentTo(character))
+				Expect(d.Fixes).To(BeEmpty())
+			},
+			Entry(
+				"a sequence parameter in a stage",
+				"stage holder(run sequence) {\n    run\n}",
+				"'run' needs a trigger or inline", 8, 4,
+			),
+			Entry(
+				"a step of a sequence parameter",
+				"stage holder(run sequence) {\n    run.press\n}",
+				"'run.press' needs a trigger or inline", 8, 4,
+			),
+			Entry(
+				"a sequence parameter as a step of a sequence",
+				"sequence outer(last sequence) {\n  stage first {\n  }\n  last\n}",
+				"'last' needs a trigger or inline", 10, 2,
+			),
+			Entry(
+				"a stage parameter in a stage",
+				"stage holder(target stage) {\n  target\n}",
+				"'target' needs a trigger or inline", 8, 2,
+			),
+		)
+
 		It("Should report a member that the body of the variable does not have", func(
 			bCtx SpecContext,
 		) {

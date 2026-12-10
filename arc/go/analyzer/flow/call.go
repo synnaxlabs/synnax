@@ -168,6 +168,13 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 		ctx.Diagnostics.Add(d)
 		return true
 	}
+	// A parameter alone on a line needs a trigger or inline. SY-7475 will allow it.
+	if ctx.Scope.BodyInput(n.Head) != nil {
+		ctx.Diagnostics.Add(codes.InlineRequired.Atf(
+			ctx.AST, "'%s' needs a trigger or inline", name,
+		))
+		return true
+	}
 	// ResolveQualified would warn about a deprecated name a second time.
 	body, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
 	if err != nil ||
