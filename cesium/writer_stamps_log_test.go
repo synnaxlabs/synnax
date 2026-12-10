@@ -497,6 +497,12 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		_, _, err := w.Commit(cCtx, nil)
 		return err
 	}
+	// syncWithin syncs w with a context that ends after five seconds.
+	syncWithin := func(ctx context.Context, w *cesium.Writer) error {
+		sCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return w.Sync(sCtx)
+	}
 
 	It("Should keep its commits visible and its writer open when the context ends "+
 		"in the wait for stamps", func(ctx SpecContext) {
@@ -547,11 +553,11 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 			Expect(clock.Sync(ctx)).To(Succeed())
 		})
 		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
-		Expect(w.Sync(ctx)).To(Succeed())
+		Expect(syncWithin(ctx, w)).To(Succeed())
 		Expect(calls).To(Equal(1))
 		Expect(commitOne(ctx, w, 2, 5*time.Second)).To(Succeed())
 		Expect(clock.Sync(ctx)).To(Succeed())
-		Expect(w.Sync(ctx)).To(Succeed())
+		Expect(syncWithin(ctx, w)).To(Succeed())
 		Expect(calls).To(Equal(1))
 		Expect(w.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
