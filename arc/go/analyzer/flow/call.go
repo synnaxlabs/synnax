@@ -273,7 +273,41 @@ func checkInlineCopy(
 		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
 			node, "cannot inline '%s', which is not a stage or sequence", name,
 		))
+		return
 	}
+	if d, ok := partialStart(ctx, node, name); ok {
+		ctx.Diagnostics.Add(d)
+	}
+}
+
+// partialStart returns the diagnostic for name if it names a member inside a stage.
+func partialStart[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node antlr.ParserRuleContext,
+	name parser.Name,
+) (diagnostics.Diagnostic, bool) {
+	if name.Tail == "" {
+		return diagnostics.Diagnostic{}, false
+	}
+	variable, tail, err := ctx.Scope.CopyVariable(ctx, name)
+	if err != nil || variable == nil {
+		return diagnostics.Diagnostic{}, false
+	}
+	stage, to := variable.Target.StageHolder(tail)
+	if stage == nil {
+		return diagnostics.Diagnostic{}, false
+	}
+	use, rest := strings.TrimSuffix(name.String(), "."+tail), tail
+	if to != "" {
+		use, rest = use+"."+to, strings.TrimPrefix(tail, to+".")
+	}
+	member, _, _ := strings.Cut(rest, ".")
+	return codes.PartialStart.Atf(
+		node, "'%s.%s' is inside the stage '%s'", use, member, stage.Name,
+	).WithNote(
+		"sequence steps can be reached at any depth, but a stage must start as a " +
+			"whole. Use " + use,
+	), true
 }
 
 // notCallable returns the diagnostic for a call of name, which names sym.

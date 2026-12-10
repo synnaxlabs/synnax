@@ -184,6 +184,14 @@ func (s *Symbol) NamesBodyCopy() bool {
 	return s.Kind == KindVariable && s.Target != nil
 }
 
+// CopyOrigin returns the variable that declares the copy of a body that s names.
+func (s *Symbol) CopyOrigin() *Symbol {
+	if s.Origin != nil {
+		return s.Origin
+	}
+	return s
+}
+
 // IsParameterized reports whether s is a sequence or a top-level stage with parameters.
 func (s *Symbol) IsParameterized() bool {
 	return s.isBody() && len(s.Type.Inputs) > 0
@@ -297,6 +305,8 @@ type Symbol struct {
 	// Target is the aliased symbol for KindModuleAlias, which member resolution goes
 	// through. For a variable, it is the stage or sequence that it names a copy of.
 	Target *Symbol
+	// Origin is the variable whose copy of a body this variable names, if not its own.
+	Origin *Symbol
 	// Used reports whether this alias has been consulted by a Resolve call.
 	// Drives unused-import diagnostics. Only set on KindModuleAlias symbols;
 	// other Kinds leave it false because nothing reads it and writing to
@@ -928,7 +938,7 @@ func (s *Symbol) copyVariable(
 	opts resolveOpts,
 ) (*Symbol, string, error) {
 	if variable := s.bodyCopy(n.Head); variable != nil {
-		return variable, n.Tail, nil
+		return variable.CopyOrigin(), n.Tail, nil
 	}
 	module := s.findModule(n.Head)
 	if module == nil || module.Target == nil || n.Tail == "" {
@@ -940,10 +950,13 @@ func (s *Symbol) copyVariable(
 		return nil, "", nil
 	}
 	variable, err := module.Resolve(ctx, name)
-	if err == nil && !opts.suppressUsage {
+	if err != nil {
+		return variable, path, err
+	}
+	if !opts.suppressUsage {
 		module.Used = true
 	}
-	return variable, path, err
+	return variable.CopyOrigin(), path, nil
 }
 
 // BodyMembers returns the named stages and sequences that the body s holds.
@@ -951,17 +964,39 @@ func (s *Symbol) BodyMembers() []*Symbol {
 	return lo.Filter(s.children, func(c *Symbol, _ int) bool { return c.isNamedBody() })
 }
 
+// namedBody returns the named stage or sequence called name that s holds, or nil.
+func (s *Symbol) namedBody(name string) *Symbol {
+	return s.findChild(
+		func(c *Symbol) bool { return c.Name == name && c.isNamedBody() },
+	)
+}
+
 // bodyMember returns the named stage or sequence at the dotted path under s, or nil.
 func (s *Symbol) bodyMember(path string) *Symbol {
 	for segment := range strings.SplitSeq(path, ".") {
-		s = s.findChild(func(c *Symbol) bool {
-			return c.Name == segment && c.isNamedBody()
-		})
-		if s == nil {
+		if s = s.namedBody(segment); s == nil {
 			return nil
 		}
 	}
 	return s
+}
+
+// StageHolder returns the first stage that path goes into under s and the path to it.
+func (s *Symbol) StageHolder(path string) (*Symbol, string) {
+	if path == "" {
+		return nil, ""
+	}
+	var to []string
+	for segment := range strings.SplitSeq(path, ".") {
+		if s.Kind == KindStage {
+			return s, strings.Join(to, ".")
+		}
+		if s = s.namedBody(segment); s == nil {
+			return nil, ""
+		}
+		to = append(to, segment)
+	}
+	return nil, ""
 }
 
 // ResolveChannelKey finds the channel with key that s or an ancestor holds, or that a

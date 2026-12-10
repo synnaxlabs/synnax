@@ -353,6 +353,12 @@
     "problem": "A stage or sequence that runs in place has no `inline` in front of it. This is an anonymous stage or sequence, or the name of one with no trigger.",
     "example": "sensor > 1 => stage {\n    1 -> valve_cmd\n}"
   },
+  "E5019": {
+    "severity": "error",
+    "message": "partial start of a stage",
+    "problem": "A line names a member inside a stage. Sequence steps can be reached at any depth, but a stage must start as a whole.",
+    "example": "sequence main {\n    stage hold {\n        sensor -> sensor_avg\n        stage watch {\n            1 -> valve_cmd\n        }\n    }\n}\n\nm := main\nsensor > 10 => m.hold.watch"
+  },
   "W2000": {
     "severity": "warning",
     "message": "non-boolean condition",

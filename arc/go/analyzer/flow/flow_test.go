@@ -3797,6 +3797,16 @@ var _ = Describe("Routing entry strictness", func() {
 			"sequence alarm {\n    stage active {}\n}\n"+
 				"flag -> select() -> { true: true => alarm }",
 		),
+		Entry(
+			"a variable that names a copy of a sequence",
+			"sequence main {\n    stage a {}\n}\nm := main\nflag -> m",
+			"sequence main {\n    stage a {}\n}\nm := main\nflag => m",
+		),
+		Entry(
+			"a stage of a variable that names a copy of a sequence",
+			"sequence main {\n    stage a {}\n}\nm := main\nflag -> m.a",
+			"sequence main {\n    stage a {}\n}\nm := main\nflag => m.a",
+		),
 	)
 
 	It("Should reject '->' in front of next, with a fix", func(bCtx SpecContext) {

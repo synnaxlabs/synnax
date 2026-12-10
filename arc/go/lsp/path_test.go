@@ -264,6 +264,39 @@ vent_cmd == 1 => lib.tank_a.vent
 			[]string{"press", "vent"}, nil),
 	)
 
+	DescribeTable(
+		"Should complete no member inside a stage",
+		func(ctx SpecContext, declared, typed string) {
+			content := `sequence outer {
+    stage hold {
+        sequence inner {
+            stage low {
+                1 -> press_a_cmd
+            }
+        }
+    }
+}
+stage monitor {
+    stage watch {
+        1 -> vent_a_cmd
+    }
+}
+` + declared + "\n"
+			OpenArcDocument(server, ctx, docURI, content+typed)
+			items := Completion(server, ctx, docURI, 15, uint32(len(typed))).Items
+			for _, label := range []string{"watch", "inner", "low"} {
+				Expect(HasCompletion(items, label)).To(BeFalse(), label)
+			}
+		},
+		Entry("of the body of the variable", "m := monitor", "vent_cmd == 1 => m."),
+		Entry("of a stage of a sequence", "a := outer", "vent_cmd == 1 => a.hold."),
+		Entry(
+			"two bodies into a stage",
+			"a := outer",
+			"vent_cmd == 1 => a.hold.inner.",
+		),
+	)
+
 	It("Should keep the variable in the text of a completion", func(ctx SpecContext) {
 		typed := "vent_cmd == 1 => tank_a.v"
 		OpenArcDocument(server, ctx, docURI, body+declaration+typed)

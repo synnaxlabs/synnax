@@ -11705,39 +11705,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Entry("at a stage", "a.idle", "a", "idle"),
 	)
 
-	DescribeTable(
-		"Should start a member of a stage from a line in the stage with no exit",
-		func(ctx SpecContext, source string, path ...string) {
-			scope := findTopLevelScope(analyze(ctx, source), "a")
-			Expect(scope.Activations).To(ContainElement(HaveField("Path", path)))
-			Expect(scope.Transitions).To(BeEmpty())
-		},
-		Entry("of the copy of a stage", `
-			a := monitor
-			stage monitor {
-				stage watch {
-					1.0 -> valve
-				}
-				pressure > 80.0 => a.watch
-			}
-			start => a
-		`, "watch"),
-		Entry("of a stage of the copy of a sequence", `
-			a := outer
-			sequence outer {
-				stage hold {
-					sequence inner {
-						stage low {
-							0.0 -> valve
-						}
-					}
-					pressure > 80.0 => a.hold.inner
-				}
-			}
-			start => a
-		`, "hold", "inner"),
-	)
-
 	It(
 		"Should give each variable of one name that two stages declare its own scope",
 		func(
@@ -11819,28 +11786,17 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			a := main(50.0, valve)
 			start => a.vent
 		`, "vent"),
-		Entry("a member of a stage", `
-			stage monitor {
-				stage watch {
-					1.0 -> valve
-				}
-			}
-			a := monitor
-			start => a.watch
-		`, "watch"),
-		Entry("a member of a member", `
+		Entry("a stage two sequences down", `
 			sequence outer {
-				stage hold {
-					sequence inner {
-						stage low {
-							0.0 -> valve
-						}
+				sequence phase {
+					stage hold {
+						1.0 -> valve
 					}
 				}
 			}
 			a := outer
-			start => a.hold.inner
-		`, "hold", "inner"),
+			start => a.phase.hold
+		`, "phase", "hold"),
 	)
 
 	It("Should put the copy of a body first in the path when it has an exit", func(
@@ -11938,28 +11894,21 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Expect(flows).To(HaveLen(2))
 		})
 
-		DescribeTable(
-			"Should hold them in one scope only for an inline copy at a member",
-			func(ctx SpecContext, use string, start []string, flows int) {
-				inter := analyze(ctx, monitor+`
-					a := monitor
-					stage holder {
-						`+use+`
-					}
-					start => holder
-				`)
-				_, held := split(findTopLevelScope(inter, "holder"))
-				Expect(held).To(HaveLen(1))
-				Expect(held[0].Key).To(HavePrefix("$monitor"))
-				Expect(held[0].Start).To(Equal(start))
-				_, scopes := split(held[0])
-				Expect(lo.CountBy(scopes, func(s ir.Scope) bool {
-					return strings.HasPrefix(s.Key, "$flows")
-				})).To(Equal(flows))
-			},
-			Entry("that starts at a member", "inline a.watch", []string{"watch"}, 1),
-			Entry("that starts at no member", "inline a", nil, 0),
-		)
+		It("Should hold them in no scope for an inline copy", func(ctx SpecContext) {
+			inter := analyze(ctx, monitor+`
+				a := monitor
+				stage holder {
+					inline a
+				}
+				start => holder
+			`)
+			_, held := split(findTopLevelScope(inter, "holder"))
+			Expect(held).To(HaveLen(1))
+			Expect(held[0].Key).To(HavePrefix("$monitor"))
+			Expect(held[0].Start).To(BeNil())
+			_, scopes := split(held[0])
+			Expect(scopes).ToNot(ContainElement(HaveField("Key", HavePrefix("$flows"))))
+		})
 
 		DescribeTable("Should keep them in a stage that needs no scope for them",
 			func(ctx SpecContext, source, key string) {

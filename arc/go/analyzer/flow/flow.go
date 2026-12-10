@@ -163,6 +163,10 @@ func isBody[T antlr.ParserRuleContext](
 	default:
 		return false
 	}
+	if variable, _, err := ctx.Scope.CopyVariable(ctx, name); err == nil &&
+		variable != nil {
+		return true
+	}
 	sym, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
 	return err == nil &&
 		(sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence)
@@ -477,6 +481,10 @@ func analyzeIdentifier(
 	sym, err := ctx.ResolveName(parser.IdentifierName(ctx.AST))
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return
+	}
+	if d, ok := partialStart(ctx, ctx.AST, parser.IdentifierName(ctx.AST)); ok {
+		ctx.Diagnostics.Add(d)
 		return
 	}
 

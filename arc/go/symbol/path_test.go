@@ -270,6 +270,41 @@ var _ = Describe("Paths", func() {
 			})
 		})
 
+		Describe("StageHolder", func() {
+			DescribeTable("Should return the first stage that the path goes into",
+				func(ctx SpecContext, path string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					stage, to := fill.StageHolder(path)
+					Expect(stage).To(BeIdenticalTo(fill.FindChild("open")))
+					Expect(to).To(Equal("open"))
+				},
+				Entry("a member of a stage", "open.inner"),
+				Entry("a member two levels into a stage", "open.inner.low"),
+				Entry("a member that the stage does not hold", "open.nope"),
+			)
+
+			It("Should return a body that is a stage with an empty path", func(
+				ctx SpecContext,
+			) {
+				open := MustSucceed(root.Resolve(ctx, "a")).Target.FindChild("open")
+				stage, to := open.StageHolder("inner")
+				Expect(stage).To(BeIdenticalTo(open))
+				Expect(to).To(BeEmpty())
+			})
+
+			DescribeTable("Should return no stage",
+				func(ctx SpecContext, path string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					stage, to := fill.StageHolder(path)
+					Expect(stage).To(BeNil())
+					Expect(to).To(BeEmpty())
+				},
+				Entry("a step of a sequence", "open"),
+				Entry("a missing step of a sequence", "nope.inner"),
+				Entry("no path", ""),
+			)
+		})
+
 		Describe("CopyVariable", func() {
 			BeforeEach(func(ctx SpecContext) {
 				alias.Target.AddChild(&symbol.Symbol{
@@ -309,6 +344,24 @@ var _ = Describe("Paths", func() {
 				Entry("a missing member of a module",
 					parser.Name{Head: "valves", Tail: "nope"}),
 			)
+
+			It("Should return the variable that a second variable names", func(
+				ctx SpecContext,
+			) {
+				a := MustSucceed(root.Resolve(ctx, "a"))
+				MustSucceed(root.Add(ctx, symbol.Symbol{
+					Name:   "b",
+					Kind:   symbol.KindVariable,
+					Type:   a.Type,
+					Target: a.Target,
+					Origin: a,
+				}))
+				variable, tail := MustSucceed2(
+					root.CopyVariable(ctx, parser.Name{Head: "b", Tail: "open"}),
+				)
+				Expect(variable).To(BeIdenticalTo(a))
+				Expect(tail).To(Equal("open"))
+			})
 
 			It("Should mark the module of the variable as used", func(ctx SpecContext) {
 				MustSucceed2(

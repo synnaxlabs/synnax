@@ -89,8 +89,56 @@ func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bo
 		return false
 	}
 	body := flow.AnalyzeBodyCopy(ctx.Child(local.Expression()))
-	if body == nil {
+	origin := copyOrigin(ctx, local.Expression(), body)
+	if body == nil && origin == nil {
 		return false
+	}
+	// CollectBodyCopies declares a variable at the top level.
+	if ctx.Scope != ctx.Scope.Root() {
+		addBodyCopy(ctx, local, body, origin)
+	}
+	return true
+}
+
+// CollectBodyCopies declares each top-level variable that names a copy of a body.
+func CollectBodyCopies(ctx context.Context[parser.IProgramContext]) {
+	var locals []parser.ILocalVariableContext
+	for _, item := range ctx.AST.AllTopLevelItem() {
+		decl := item.VariableDeclaration()
+		if decl == nil {
+			continue
+		}
+		if local := decl.LocalVariable(); local != nil && local.Type_() == nil {
+			locals = append(locals, local)
+		}
+	}
+	// A variable can name the copy of a variable below it, so a pass can find more.
+	for declared := true; declared; {
+		declared = false
+		locals = slices.DeleteFunc(
+			locals,
+			func(local parser.ILocalVariableContext) bool {
+				body, _, _ := flow.CopiedBody(ctx, local.Expression())
+				origin := copyOrigin(ctx, local.Expression(), body)
+				if body == nil && origin == nil {
+					return false
+				}
+				addBodyCopy(ctx, local, body, origin)
+				declared = true
+				return true
+			},
+		)
+	}
+}
+
+// addBodyCopy declares the variable of local, which names body or the copy of origin.
+func addBodyCopy[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	local parser.ILocalVariableContext,
+	body, origin *symbol.Symbol,
+) {
+	if origin != nil {
+		body = origin.Target
 	}
 	if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
 		Name:   local.IDENTIFIER().GetText(),
@@ -98,10 +146,27 @@ func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bo
 		Type:   body.Type,
 		AST:    local,
 		Target: body,
+		Origin: origin,
 	}); err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, local))
 	}
-	return true
+}
+
+// copyOrigin returns the variable of a copy of a body that expr names, or nil.
+func copyOrigin[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	expr parser.IExpressionContext,
+	body *symbol.Symbol,
+) *symbol.Symbol {
+	name := parser.ExpressionName(expr)
+	if body != nil || name.Head == "" {
+		return nil
+	}
+	variable, member, err := ctx.Scope.CopyVariable(ctx, name)
+	if err != nil || member != "" {
+		return nil
+	}
+	return variable
 }
 
 // reportShadowers reports each nested declaration that reuses the name ctx declares.

@@ -1673,7 +1673,7 @@ func analyzeIdentifierByRole(
 		symbol.KindLoop, symbol.KindLoopVariable, symbol.KindModule,
 		symbol.KindModuleAlias, symbol.KindAmbient:
 		if sym.NamesBodyCopy() {
-			intent := shell.startVariable(sym)
+			intent := shell.startVariable(sym.CopyOrigin())
 			return flowNodeResult{transition: &intent}, true
 		}
 		if isSink && sym.Root().UserDefined && sym.Root() != ctx.Scope.Root() {
@@ -1912,6 +1912,9 @@ func lowerVarDecl(
 	}
 	sym, err := ctx.Scope.Resolve(ctx, ident)
 	if err != nil || expr == nil {
+		return varEntry{}, true
+	}
+	if sym.Origin != nil {
 		return varEntry{}, true
 	}
 	if sym.NamesBodyCopy() {

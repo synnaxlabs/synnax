@@ -231,31 +231,59 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			start => a
 			pressure > 80.0 => a
 		`),
+		Entry("a flow above the variable that it names", `
+			start => a
+			a := main(50.0, valve_a)
+		`),
+		Entry("a flow in a stage above the variable that it names", `
+			stage user {
+				start => a
+			}
+			a := main(50.0, valve_a)
+		`),
+		Entry("a flow in a stage above the variable that starts a stage of it", `
+			stage user {
+				start => a.vent
+			}
+			a := main(50.0, valve_a)
+		`),
+		Entry("a variable above the variable that it names", `
+			b := a
+			a := main(50.0, valve_a)
+			start => b
+		`),
+		Entry("a variable that names the copy of a second variable", `
+			a := main(50.0, valve_a)
+			b := a
+			start => b
+		`),
+		Entry("a flow that starts a stage of the copy that a second variable names", `
+			a := main(50.0, valve_a)
+			b := a
+			start => b.vent
+		`),
+		Entry("a variable that names the copy of a variable of a variable", `
+			a := main(50.0, valve_a)
+			b := a
+			c := b
+			start => c.vent
+		`),
 		Entry("a flow that starts a stage of the copy of a sequence", `
 			a := main(50.0, valve_a)
 			start => a.vent
 		`),
-		Entry("a flow that starts a member of the copy of a stage", `
-			stage monitor {
-				stage watch {
-					1.0 -> valve_a
-				}
-			}
-			a := monitor
-			start => a.watch
-		`),
-		Entry("a flow that starts a member of a member", `
+		Entry("a flow that starts a stage two sequences down", `
 			sequence outer {
-				stage hold {
-					sequence inner {
-						stage low {
-							0.0 -> valve_a
+				sequence phase {
+					stage hold {
+						stage watch {
+							1.0 -> valve_a
 						}
 					}
 				}
 			}
 			a := outer
-			start => a.hold.inner
+			start => a.phase.hold
 		`),
 		Entry("an inline copy of the body that a variable names", `
 			a := main(50.0, valve_a)
@@ -283,17 +311,87 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			a := main(50.0, valve_a)
 			inline a.vent
 		`),
-		Entry("an inline copy that starts at a member of a stage", `
-			stage monitor {
-				stage watch {
-					1.0 -> valve_a
+		Entry("an inline copy that starts at a stage two sequences down", `
+			sequence outer {
+				sequence phase {
+					stage hold {
+						stage watch {
+							1.0 -> valve_a
+						}
+					}
 				}
 			}
-			a := monitor
+			a := outer
 			stage holder {
-				inline a.watch
+				inline a.phase.hold
 			}
 		`),
+	)
+
+	DescribeTable("Should report a member inside a stage with the name to use",
+		func(bCtx SpecContext, line, member, stage, use string) {
+			ctx := analyze(bCtx, `
+				stage monitor {
+					stage watch {
+						1.0 -> valve_a
+					}
+				}
+				sequence outer {
+					stage hold {
+						sequence inner {
+							sequence deep {
+								stage low {
+									0.0 -> valve_a
+								}
+							}
+						}
+					}
+					sequence phase {
+						stage soak {
+							stage watch {
+								1.0 -> valve_b
+							}
+						}
+					}
+				}
+				m := monitor
+				a := outer
+				b := a
+			`+line)
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.PartialStart.Code))
+			Expect(d.Message).To(Equal(
+				"partial start of a stage: '" + member + "' is inside the stage '" +
+					stage + "'",
+			))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"sequence steps can be reached at any depth, but a stage must start " +
+					"as a whole. Use " + use,
+			))
+		},
+		Entry("a member of the copy of a stage",
+			"start => m.watch", "m.watch", "monitor", "m"),
+		Entry("a member of a stage of a sequence",
+			"start => a.hold.inner", "a.hold.inner", "hold", "a.hold"),
+		Entry(
+			"a member of a stage two sequences down",
+			"start => a.phase.soak.watch",
+			"a.phase.soak.watch",
+			"soak",
+			"a.phase.soak",
+		),
+		Entry("a name that goes three bodies into a stage",
+			"start => a.hold.inner.deep.low", "a.hold.inner", "hold", "a.hold"),
+		Entry("a member through a second variable",
+			"start => b.hold.inner", "b.hold.inner", "hold", "b.hold"),
+		Entry("an inline copy at a member of a stage",
+			"stage holder {\ninline a.hold.inner\n}", "a.hold.inner", "hold", "a.hold"),
+		Entry("an inline copy at the top level",
+			"inline m.watch", "m.watch", "monitor", "m"),
+		Entry("an inline copy after a trigger",
+			"start => inline m.watch", "m.watch", "monitor", "m"),
 	)
 
 	DescribeTable(

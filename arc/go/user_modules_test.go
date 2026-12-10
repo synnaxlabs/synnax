@@ -1024,6 +1024,39 @@ export scaled := fill(fn_out2, gain * 2)
 				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
 			})
 
+			It("Should use the copy of the module for a variable of the program", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, "u := m.a\ntrig == 1 => m.a\ntrig2 == 1 => u.close")
+				out := send(ctx, h, trig, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+				out = send(ctx, h, trig2, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
+			})
+
+			It(
+				"Should use the copy of a module for a variable that a second exports",
+				func(
+					ctx SpecContext,
+				) {
+					h := newModuleRuntimeHarness(ctx, `
+import (m c)
+
+trig == 1 => m.a
+trig2 == 1 => c.u.close
+`, map[string]string{"m": modules["m"], "c": `
+import m
+
+export u := m.a
+`}, resolver, digests...)
+					defer h.Close(ctx)
+					out := send(ctx, h, trig, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+					out = send(ctx, h, trig2, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
+				},
+			)
+
 			It("Should bind an argument that reads a variable the module keeps", func(
 				ctx SpecContext,
 			) {
