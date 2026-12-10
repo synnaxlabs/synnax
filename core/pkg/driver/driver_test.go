@@ -503,6 +503,32 @@ var _ = Describe("Open", func() {
 			Expect(buffer.String()).To(ContainSubstring("debug mode enabled"))
 		})
 
+		It("Should log the time of each launch stage", func(ctx SpecContext) {
+			logger, buffer := newTestLogger()
+			d := openMockDriver(ctx, logger)
+			Expect(d.Close()).To(Succeed())
+			Expect(buffer.String()).To(And(
+				MatchRegexp(`"extracted Driver binary".*"size":\d+,"reused":false`),
+				MatchRegexp(`"started Driver process","pid":\d+,"duration"`),
+				ContainSubstring(`"Driver wrote its first output","since_start"`),
+			))
+		})
+
+		It("Should log the first output when it is a loader message", func(
+			ctx SpecContext,
+		) {
+			Expect(os.Setenv("MOCK_LOADER_ERROR", "1")).To(Succeed())
+			defer func() { Expect(os.Unsetenv("MOCK_LOADER_ERROR")).To(Succeed()) }()
+			logger, buffer := newTestLogger()
+			Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+				License:     openUnlicensed(ctx),
+				StopTimeout: 500 * time.Millisecond,
+			})).Error().To(MatchError(notLoaded, "driver.ErrNotLoaded"))
+			Expect(buffer.String()).To(
+				ContainSubstring(`"Driver wrote its first output","since_start"`),
+			)
+		})
+
 		It("Should point the Driver at the trust anchors it is given", func(
 			ctx SpecContext,
 		) {

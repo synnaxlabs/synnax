@@ -120,7 +120,14 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		ctx:  ctx,
 		node: node,
 		closer: io.MultiCloser{
-			calc, calcSvc, channelSvc, statusSvc, labelSvc, groupSvc, node,
+			node,
+			groupSvc,
+			labelSvc,
+			statusSvc,
+			channelSvc,
+			calcSvc,
+			channelGraph,
+			calc,
 		},
 		channelSvc: channelSvc,
 		creator: calctestutil.Creator{
