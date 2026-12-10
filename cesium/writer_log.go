@@ -450,8 +450,8 @@ func (w *logWriter) write(
 // of its clock from first, the first stamp of the current write. It first commits the
 // samples written before with skip, and returns true when skip refuses that commit. It
 // then claims the clock as an open at first does, and returns the error of that open.
-// The pin of the clock stays until Close, and the next sync waits for the stamps of
-// the commits before first.
+// The pin of the clock stays until Close, and the next sync waits for the stamps of the
+// commits before first.
 func (w *logWriter) takeClock(
 	ctx context.Context,
 	first telem.TimeStamp,
@@ -1090,8 +1090,8 @@ func waitEnded(ctx context.Context, err error) bool {
 }
 
 // sync syncs every segment with unsynced bytes, then logs the records since the last
-// sync and waits until they are durable. A writer that does not write its clock first
-// waits until the stamps of its commits are durable, so the log never holds its data
+// sync and waits until they are durable. It first waits until the stamps of the commits
+// against the stored stamps of the clock are durable, so the log never holds its data
 // before the stamps. When ctx ends first, sync returns its error, and the commits stay
 // visible for the next sync. A failed segment sync, an entry that the log refuses, or a
 // clock that takes the stamps back, takes the samples that no durable record covers out
@@ -1100,9 +1100,9 @@ func waitEnded(ctx context.Context, err error) bool {
 // them.
 func (w *logWriter) sync(ctx context.Context) error { return w.syncWith(ctx, true) }
 
-// syncWith syncs as sync does. When wait is false, it does not wait for the stamps of a
-// writer that does not write its clock: when they are still not durable after
-// syncClock, it takes back the commits that no sync made durable.
+// syncWith syncs as sync does. When wait is false, it does not wait for those stamps:
+// when they are still not durable after syncClock, it takes back the commits that no
+// sync made durable.
 func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {

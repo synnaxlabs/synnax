@@ -71,9 +71,9 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Holder any
-	// SyncClock makes the stamps of the clock durable. On the pointer log layout, a
-	// writer of channels without their clock calls it once when the stamps of its
-	// commits are not durable, with no lock of the database held: in Sync and in a
+	// SyncClock makes the stamps of the clock durable. On the pointer log layout, the
+	// writer calls it once when the stamps of its commits against the stored stamps of
+	// the clock are not durable, with no lock of the database held: in Sync and in a
 	// Commit that syncs before it waits for them, and in Close on a background context.
 	// Close does not wait: when the stamps are still not durable, it takes back the
 	// commits that no sync made durable, and its error keeps the error of SyncClock.

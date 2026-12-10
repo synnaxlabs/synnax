@@ -1329,7 +1329,7 @@ func (w *Writer) HandOn(
 	}
 }
 
-type clockRequest struct {
+type takeClockRequest struct {
 	w        *Writer
 	first    telem.TimeStamp
 	dataType uint8
@@ -1338,9 +1338,9 @@ type clockRequest struct {
 	released <-chan struct{}
 }
 
-func (r *clockRequest) fail(err error) { r.w.done <- err }
+func (r *takeClockRequest) fail(err error) { r.w.done <- err }
 
-func (r *clockRequest) run(s *State) {
+func (r *takeClockRequest) run(s *State) {
 	var err error
 	r.released, err = s.takeClock(r.w, r.first, r.dataType)
 	r.w.done <- err
@@ -1353,11 +1353,8 @@ func (s *State) takeClock(
 	first telem.TimeStamp,
 	dataType uint8,
 ) (<-chan struct{}, error) {
-	clock := []uint32{w.cfg.Clock}
-	if err := s.core.checkDropped(clock, w.cfg.Drops); err != nil {
-		return nil, err
-	}
-	if err := s.core.liveIntent(clock); err != nil {
+	// The pin of w has claimed the clock since the open, so no Drop of it lands first.
+	if err := s.core.liveIntent([]uint32{w.cfg.Clock}); err != nil {
 		return nil, err
 	}
 	start, end := w.claimFrom(first)
@@ -1379,18 +1376,18 @@ func (s *State) takeClock(
 	return nil, nil
 }
 
-// TakeClock makes w, which writes data against the stored stamps of its clock, a
-// writer of its clock from first, with samples of dataType. It checks and waits as an
-// open of the clock at first does, and returns the errors of that open. It then claims
-// the clock from first, and takes over an open segment of the clock as an open does.
-// The pin of w stays until Close, so the stamps of its earlier commits keep it.
+// TakeClock makes w, which writes data against the stored stamps of its clock, a writer
+// of its clock from first, with samples of dataType. It checks and waits as an open of
+// the clock at first does, and returns the errors of that open. It then claims the
+// clock from first, and takes over an open segment of the clock as an open does. The
+// pin of w stays until Close, so the stamps of its earlier commits keep it.
 func (w *Writer) TakeClock(
 	ctx context.Context,
 	first telem.TimeStamp,
 	dataType uint8,
 ) error {
 	for {
-		r := &clockRequest{w: w, first: first, dataType: dataType}
+		r := &takeClockRequest{w: w, first: first, dataType: dataType}
 		if err := waitFor(ctx, w.s, r, w.done); err != nil {
 			return err
 		}

@@ -70,8 +70,8 @@ func (w *Writer) fail(err error) error {
 	return err
 }
 
-// Sync makes the commits of the writer durable. On the pointer log layout, a writer
-// that does not write its clock first waits until the stamps of its commits are
+// Sync makes the commits of the writer durable. On the pointer log layout, it first
+// waits until the stamps of its commits against the stored stamps of its clock are
 // durable, and ends with an error that wraps ctx.Err() when ctx ends first: its commits
 // then stay visible, and a later call syncs them. On the old layout, it persists the
 // index of each channel that the writer stores, and syncs no file.
@@ -113,11 +113,11 @@ func (w *idxWriter) persist() error {
 }
 
 // Close releases the writer and makes its commits durable, as Sync does. It does not
-// commit. On the pointer log layout, a writer of channels without their clock does not
-// wait for the stamps of its commits: when they are still not durable after SyncClock,
-// it takes back the commits that no sync made durable, and returns an error. It returns
-// the error that broke the writer, if any, joined with any error from the release. A
-// second Close returns the same error.
+// commit. On the pointer log layout, it does not wait for the stamps of its commits
+// against the stored stamps of its clock: when they are still not durable after
+// SyncClock, it takes back the commits that no sync made durable, and returns an error.
+// It returns the error that broke the writer, if any, joined with any error from the
+// release. A second Close returns the same error.
 func (w *Writer) Close() error {
 	w.guard.check()
 	if w.closed {
@@ -142,10 +142,10 @@ func (w *Writer) Close() error {
 // the series of the channels of the writer, and returns the series of other channels
 // unwritten. On the pointer log layout, a writer of channels without their clock takes
 // its clock at the first write that holds a series of it: it commits the samples
-// written before with skip, then fails as an open of the clock at the write's first
-// stamp does. A call to skip with no lock held that returns true skips at once.
-// Otherwise, Write calls skip again under the lock of the channel's claim. A nil skip
-// skips nothing.
+// written before with skip, then claims the clock, and fails where an open of the clock
+// at the write's first stamp fails. A call to skip with no lock held that returns true
+// skips at once. Otherwise, Write calls skip again under the lock of the channel's
+// claim. A nil skip skips nothing.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
