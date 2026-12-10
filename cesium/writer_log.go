@@ -55,8 +55,8 @@ type logWriter struct {
 	// stamps of its clock before it took the clock. The next sync waits for their
 	// stamps.
 	against int
-	// pinned is true from the switch to the clock until a sync makes the commits before
-	// it durable, and that sync releases the pin of the clock.
+	// pinned is true from the switch to the clock until the first sync that succeeds,
+	// which releases the pin of the clock.
 	pinned bool
 	// syncClock is the SyncClock of the writer's config.
 	syncClock func(context.Context) error

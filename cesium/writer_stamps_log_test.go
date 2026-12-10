@@ -35,13 +35,20 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		db        *cesium.DB
 		stop      func()
 		idx, data cesium.ChannelKey
+		faults    syncFaults
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(ctx, "", cesium.WithFS(fs), cesium.WithPointerLog()))
+		db = MustOpen(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(syncFaultFS{FS: fs, faults: &faults}),
+			cesium.WithPointerLog(),
+		))
 		stop = StartRun(db.Run)
 	}
 	BeforeEach(func(ctx SpecContext) {
+		faults = syncFaults{}
 		fs = xfs.NewMem()
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
@@ -688,6 +695,24 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
 				To(Succeed())
 			Expect(clock.Close()).To(Succeed())
+		})
+
+		It("Should keep the pin after a sync that fails, and release it at Close", func(
+			ctx SpecContext,
+		) {
+			writeClock(ctx, 10, 11, 12)
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
+			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			faults.segmentSyncs.Store(true)
+			Expect(w.Sync(ctx)).To(MatchError(errSyncFault))
+			faults.segmentSyncs.Store(false)
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+				To(pinned())
+			Expect(w.Close()).To(MatchError(errSyncFault))
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+				To(Succeed())
 		})
 
 		It("Should wait at a sync for the stamps of the commits before the switch",
