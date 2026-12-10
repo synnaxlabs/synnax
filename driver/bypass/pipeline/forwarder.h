@@ -918,6 +918,7 @@ class Forwarder {
         auto [header, err] = this->segment_header();
         if (err) return false;
         this->claimed = true;
+        if (!this->index_header) this->index_header = header;
         if (header.task.is_nil()) return false;
         const auto channels = std::set(header.channels.begin(), header.channels.end());
         const auto keys = this->spool->claim(
@@ -1201,6 +1202,7 @@ class Forwarder {
     bool wait_open_turn() {
         if (this->order == nullptr || !this->claimed) return true;
         const auto blocked = [this] {
+            if (this->order->empty()) return false;
             return this->order->blocked_open(
                 this->owner,
                 this->config.channels,
