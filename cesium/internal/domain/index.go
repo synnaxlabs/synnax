@@ -467,72 +467,39 @@ func (idx *index) unprotectedSearch(tr telem.TimeRange) (int, bool) {
 	return end, false
 }
 
-// next returns the next domain after cur, a domain the caller has seen, and its
-// position. While a domain that overlaps cur has the id of cur, next returns the first
-// domain that starts at or after the start of cur and skips each such domain: cur after
-// it grows, and what a delete left of it. Once a delete removed all of cur, next
-// returns the first domain that overlaps cur or comes after it. It finds both under one
-// lock, so a concurrent insert cannot shift one off the other. After next returns a
-// domain written inside cur, the next step can return what remains of cur, which the
-// caller has read.
+// next returns the first visible domain that starts at or after the end of cur, a
+// domain that the caller loaded, and its position. It returns no domain that overlaps
+// cur, so a read gets each instant once and in time order: it does not visit the growth
+// of cur, what a delete left of cur, or a write in the range of cur.
 func (idx *index) next(
 	cur pointer,
 ) (i int, ptr pointer, rewrites uint64, ok bool) {
 	idx.read(func() {
-		lo := idx.unprotectedFirstEndAfter(cur.Start)
-		if idx.unprotectedUnchanged(lo, cur) {
-			i = lo + 1
-		} else if _, remains := idx.unprotectedOverlap(lo, cur); remains {
-			i, _ = slices.BinarySearchFunc(
-				idx.mu.pointers,
-				cur.Start,
-				func(p pointer, start telem.TimeStamp) int {
-					if p.Start >= start {
-						return 1
-					}
-					return -1
-				},
-			)
-		} else {
-			i = lo
-		}
+		i, _ = slices.BinarySearchFunc(
+			idx.mu.pointers,
+			cur.End,
+			func(p pointer, end telem.TimeStamp) int {
+				if p.Start >= end {
+					return 1
+				}
+				return -1
+			},
+		)
 		i, ptr, rewrites, ok = idx.unprotectedVisible(i, 1)
-		for ok && ptr.Start < cur.End && ptr.id == cur.id {
-			i, ptr, rewrites, ok = idx.unprotectedVisible(i+1, 1)
-		}
 	})
 	return i, ptr, rewrites, ok
 }
 
-// prev returns the previous domain before cur, a domain the caller has seen, and its
-// position. While a domain that overlaps cur has the id of cur, prev returns the last
-// domain that ends at or before the end of cur and skips each such domain. Once a
-// delete removed all of cur, prev returns the last domain that overlaps cur or comes
-// before it. After prev returns a domain written inside cur, the next step can return
-// what remains of cur, which the caller has read.
+// prev returns the last visible domain that ends at or before the start of cur, a
+// domain that the caller loaded, and its position. As next does, it returns no domain
+// that overlaps cur.
 func (idx *index) prev(
 	cur pointer,
 ) (i int, ptr pointer, rewrites uint64, ok bool) {
 	idx.read(func() {
-		lo := idx.unprotectedFirstEndAfter(cur.Start)
-		if idx.unprotectedUnchanged(lo, cur) {
-			i = lo
-		} else if hi, remains := idx.unprotectedOverlap(lo, cur); remains {
-			i, _ = slices.BinarySearchFunc(
-				idx.mu.pointers,
-				cur.End,
-				func(p pointer, end telem.TimeStamp) int {
-					if p.End > end {
-						return 1
-					}
-					return -1
-				},
-			)
-		} else {
-			i = hi
-		}
-		i, ptr, rewrites, ok = idx.unprotectedVisible(i-1, -1)
-		for ok && ptr.End > cur.Start && ptr.id == cur.id {
+		i = min(idx.unprotectedFirstEndAfter(cur.Start), len(idx.mu.pointers)-1)
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i, -1)
+		for ok && ptr.End > cur.Start {
 			i, ptr, rewrites, ok = idx.unprotectedVisible(i-1, -1)
 		}
 	})
@@ -553,29 +520,6 @@ func (idx *index) unprotectedFirstEndAfter(ts telem.TimeStamp) int {
 		},
 	)
 	return i
-}
-
-// unprotectedUnchanged returns whether the domain at i is cur with the same bounds. The
-// caller must hold idx.mu.
-func (idx *index) unprotectedUnchanged(i int, cur pointer) bool {
-	if i >= len(idx.mu.pointers) {
-		return false
-	}
-	p := idx.mu.pointers[i]
-	return p.id == cur.id && p.TimeRange == cur.TimeRange
-}
-
-// unprotectedOverlap scans the domains that overlap cur from lo, the first of them. It
-// returns whether one of them has the id of cur, and else the position after the last
-// of them. The caller must hold idx.mu.
-func (idx *index) unprotectedOverlap(lo int, cur pointer) (hi int, remains bool) {
-	ptrs := idx.mu.pointers
-	for hi = lo; hi < len(ptrs) && ptrs[hi].Start < cur.End; hi++ {
-		if ptrs[hi].id == cur.id {
-			return hi, true
-		}
-	}
-	return hi, false
 }
 
 func (idx *index) read(f func()) {

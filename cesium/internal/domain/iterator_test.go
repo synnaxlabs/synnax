@@ -90,7 +90,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Expect(i.Close()).To(Succeed())
 				})
 
-				It("Should visit a domain that crosses the end of its domain", func(
+				It("Should not visit on Next a write that crosses its end", func(
 					ctx SpecContext,
 				) {
 					var (
@@ -106,8 +106,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						fixedOffsetAndTimeStamp(2, tail.End),
 					))
 					writeDomain(ctx, db, crossing, []byte{4})
-					Expect(i.Next()).To(BeTrue())
-					Expect(i.TimeRange()).To(Equal(crossing))
 					Expect(i.Next()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(second))
 					Expect(i.Close()).To(Succeed())
@@ -134,7 +132,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Expect(w.Close()).To(Succeed())
 				})
 
-				It("Should visit on Prev a domain that holds all of its domain", func(
+				It("Should not visit on Prev a write that holds its domain", func(
 					ctx SpecContext,
 				) {
 					wider := (15 * telem.SecondTS).Range(30 * telem.SecondTS)
@@ -148,18 +146,19 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						fixedOffsetAndTimeStamp(2, first.End),
 					))
 					writeDomain(ctx, db, wider, []byte{4})
-					Expect(i.Prev()).To(BeTrue())
-					Expect(i.TimeRange()).To(Equal(wider))
+					Expect(i.Prev()).To(BeFalse())
 					Expect(i.Close()).To(Succeed())
 				})
 
-				It("Should visit a domain that crosses the start of its domain", func(
+				It("Should not visit on Prev a write that crosses its start", func(
 					ctx SpecContext,
 				) {
 					var (
 						head     = (20 * telem.SecondTS).Range(25 * telem.SecondTS)
 						crossing = (15 * telem.SecondTS).Range(25 * telem.SecondTS)
+						before   = (5 * telem.SecondTS).Range(10 * telem.SecondTS)
 					)
+					writeDomain(ctx, db, before, []byte{3})
 					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
 					MustSucceed(db.Delete(
@@ -170,7 +169,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					))
 					writeDomain(ctx, db, crossing, []byte{4})
 					Expect(i.Prev()).To(BeTrue())
-					Expect(i.TimeRange()).To(Equal(crossing))
+					Expect(i.TimeRange()).To(Equal(before))
 					Expect(i.Close()).To(Succeed())
 				})
 
@@ -227,6 +226,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
 							return i
 						}
+						writeDomain(ctx, db, early, []byte{3})
 						forward, backward = open(), open()
 						MustSucceed(db.Delete(
 							ctx,
@@ -237,16 +237,17 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					})
 
 					DescribeTable(
-						"Should visit the write on Next and Prev",
+						"Should move past the write to the domains around its domain "+
+							"on Next and Prev",
 						func(
 							ctx SpecContext,
 							tr telem.TimeRange,
 						) {
 							writeDomain(ctx, db, tr, []byte{4})
 							Expect(forward.Next()).To(BeTrue())
-							Expect(forward.TimeRange()).To(Equal(tr))
+							Expect(forward.TimeRange()).To(Equal(second))
 							Expect(backward.Prev()).To(BeTrue())
-							Expect(backward.TimeRange()).To(Equal(tr))
+							Expect(backward.TimeRange()).To(Equal(early))
 						},
 						Entry(
 							"inside it",
@@ -298,14 +299,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						writeDomain(ctx, db, mid, []byte{10})
 					})
 
-					It("Should visit the write on Next", func() {
-						Expect(i.Next()).To(BeTrue())
-						Expect(i.TimeRange()).To(Equal(mid))
+					It("Should not visit the write on Next", func() {
+						Expect(i.Next()).To(BeFalse())
 					})
 
-					It("Should visit the write on Prev", func() {
+					It("Should move on Prev to the domain before its domain", func() {
 						Expect(i.Prev()).To(BeTrue())
-						Expect(i.TimeRange()).To(Equal(mid))
+						Expect(i.TimeRange()).To(Equal(second))
 					})
 				})
 

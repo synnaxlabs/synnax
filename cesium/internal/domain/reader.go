@@ -30,8 +30,8 @@ type reader struct {
 
 // newReader opens a reader on ptr, which the index held when the GC rewrite count of
 // its file was rewrites. It follows ptr to its new offset if GC moved it, and returns
-// errChanged if a delete also changed it. With no rewrite, the bytes of ptr are in
-// place even if a delete removed them.
+// ErrDeletedDuringRead if a delete also changed it. With no rewrite, the bytes of ptr
+// are in place even if a delete removed them.
 func (db *DB) newReader(
 	ctx context.Context,
 	ptr pointer,
@@ -44,7 +44,7 @@ func (db *DB) newReader(
 	// The handle keeps GC off the file from here on.
 	if current, count, found := db.idx.locate(ptr); count != rewrites {
 		if !found {
-			return nil, errors.Combine(errChanged, internal.Close())
+			return nil, errors.Combine(ErrDeletedDuringRead, internal.Close())
 		}
 		ptr.offset = current.offset
 	}

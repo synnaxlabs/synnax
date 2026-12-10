@@ -134,7 +134,9 @@ func (i *Iterator) TimeRange() telem.TimeRange { return i.currPtr.TimeRange }
 
 // OpenReader returns a new Reader that can be used to read telemetry from the current
 // domain. The returned Reader is not safe for concurrent use, but it is safe to have
-// multiple Readers open over the same domain. The caller must close the reader.
+// multiple Readers open over the same domain. The caller must close the reader. It
+// returns ErrDeletedDuringRead when GC moved the domain and a delete changed it after
+// the iterator loaded it.
 func (i *Iterator) OpenReader(ctx context.Context) (RangeReader, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
