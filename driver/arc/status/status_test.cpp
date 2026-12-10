@@ -36,17 +36,8 @@
 namespace driver::arc::status {
 namespace {
 
-::arc::runtime::node::Context make_context() {
-    return ::arc::runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = ::arc::runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .mark_self_changed = [] {},
-        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using ::arc::stl::testutil::make_context;
+using ::arc::stl::testutil::str_input;
 
 // make_set_ir_node builds a `set` IR node with the {key_or_name, message, variant}
 // config.
@@ -80,13 +71,6 @@ namespace {
     out.type = std::move(out_type);
     node.outputs = ::arc::types::Params{out};
     return node;
-}
-
-::arc::types::Param str_input(const std::string &name) {
-    ::arc::types::Param p;
-    p.name = name;
-    p.type = ::arc::types::Type{.kind = ::arc::types::Kind::String};
-    return p;
 }
 
 // set_spec declares the set native's input shape for building test configs.
