@@ -101,6 +101,18 @@ var _ = Describe("ImEx paths", func() {
 		return textOf(b).Materialize().Raw
 	}
 	// warnings returns the description of each warning status named name.
+	// storedGuard returns the stored compile error of a text that reads by name a kept
+	// channel in a folder whose name Arc cannot read. topLevel is whether a channel
+	// that is not in a folder has the name.
+	storedGuard := func(name string, topLevel bool) string {
+		guard := `"` + name + `" read a channel in a folder whose name Arc cannot ` +
+			`read, but a bare name now reads only a channel that is not in a folder`
+		if !topLevel {
+			guard += ", and no such channel has the name"
+		}
+		return guard + "\n  note: open it in the editor to see the channel and how " +
+			"to fix it"
+	}
 	warnings := func(ctx context.Context, name string) []string {
 		GinkgoHelper()
 		var statuses []status.Status[any]
@@ -189,9 +201,10 @@ var _ = Describe("ImEx paths", func() {
 		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
 		createIn(ctx, place, name)
 		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
-		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
-			ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
-		))
+		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring(storedGuard(name, false)),
+			Not(ContainSubstring(place)),
+		)))
 	})
 
 	DescribeTable(
@@ -229,12 +242,17 @@ var _ = Describe("ImEx paths", func() {
 		Expect(rawOf(b)).To(Equal(text))
 		Expect(b.Reads).To(BeEmpty())
 		Expect(b.Writes).To(BeEmpty())
-		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
-			ContainSubstring(name),
-		))
+		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring(`channels in folders have the name "`+name+`". read one `+
+				`by its path`),
+			Not(ContainSubstring(first)),
+			Not(ContainSubstring(second)),
+		)))
 		Expect(warnings(ctx, b.Name)).To(ConsistOf(SatisfyAll(
-			ContainSubstring(`"`+first+"."+name+`", "`+second+"."+name+`"`),
+			ContainSubstring(`reads "`+name+`", which 2 channels hold`),
 			ContainSubstring("No top-level channel holds the name"),
+			Not(ContainSubstring(first)),
+			Not(ContainSubstring(second)),
 		)))
 	})
 
@@ -250,9 +268,10 @@ var _ = Describe("ImEx paths", func() {
 		text := "func mirror() { " + name + " = " + src + " }\n" + src + " -> mirror()"
 		b := importText(ctx, 4, "arc", "paths_"+rand.Text(), text)
 		Expect(rawOf(b)).To(Equal(text))
-		Expect(warnings(ctx, b.Name)).To(ConsistOf(
-			ContainSubstring(`"` + name + `", "` + place + "." + name + `"`),
-		))
+		Expect(warnings(ctx, b.Name)).To(ConsistOf(SatisfyAll(
+			ContainSubstring(`reads "`+name+`", which 2 channels hold`),
+			Not(ContainSubstring(place)),
+		)))
 	})
 
 	It("Should write the path of each other name of a text that keeps a name that "+
@@ -300,9 +319,10 @@ var _ = Describe("ImEx paths", func() {
 		Expect(rawOf(b)).To(Equal(text))
 		Expect(b.Reads).To(Equal([]channel.Key{kept.Key()}))
 		Expect(b.Writes).To(BeEmpty())
-		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
-			ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
-		))
+		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring(storedGuard(name, false)),
+			Not(ContainSubstring(place)),
+		)))
 	})
 
 	It("Should warn about a name that several channels hold in an imported Arc that "+
@@ -361,7 +381,8 @@ var _ = Describe("ImEx paths", func() {
 		})
 		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
 			ContainSubstring(`module "`+module+`"`),
-			ContainSubstring(`"`+name+`" reads channel "`+place+"."+name),
+			ContainSubstring(storedGuard(name, topLevel)),
+			Not(ContainSubstring(place)),
 		)))
 	},
 		Entry("beside a top-level channel of the name", true),

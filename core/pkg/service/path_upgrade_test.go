@@ -26,6 +26,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+const (
+	// storedStandGuard is the stored compile error of a bare "pt" that read
+	// "Stand A.pt" before, beside a top-level "pt".
+	storedStandGuard = `"pt" read a channel in a folder whose name Arc cannot ` +
+		`read, but a bare name now reads only a channel that is not in a folder`
+	// storedGuardHint is the hint of a stored compile error that names no path.
+	storedGuardHint = "open it in the editor to see the channel and how to fix it"
+)
+
 // statusDescriptions returns the description of each stored status with message.
 func statusDescriptions(ctx context.Context, n testutil.Node, message string) []string {
 	GinkgoHelper()
@@ -234,21 +243,27 @@ var _ = Describe("Path upgrade", func() {
 					`The text of calculated channel "doubled" reads channel "pt" by ` +
 						`a bare name at line 1, column 8. A bare name now reads only ` +
 						`a channel that is not in a folder. The upgrade did not ` +
-						`write the path "Stand A.pt" of the channel that the text ` +
+						`write the path of the channel in a folder that the text ` +
 						`read before, because Arc cannot read a folder name of the ` +
 						`path. Calculated channel "doubled" does not compile until ` +
 						`its text reads that path. Rename the folder whose name Arc ` +
-						`cannot read, then write the new path in the text.`,
+						`cannot read, then write the new path in the text. Open the ` +
+						`text in the editor to see the path.`,
 				))
-				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(
-					ContainSubstring(`"pt" reads channel "Stand A.pt"`),
-				))
+				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(SatisfyAll(
+					ContainSubstring(storedStandGuard),
+					ContainSubstring(storedGuardHint),
+					Not(ContainSubstring("Stand A")),
+				)))
 			})
 
 			DescribeTable("Should refuse an edit that leaves the name bare",
 				func(ctx SpecContext, act calculation.Action) {
 					Expect(apply(ctx, n, l, stored[2].Key(), act)).To(MatchError(
-						ContainSubstring(`"pt" reads channel "Stand A.pt"`),
+						SatisfyAll(
+							ContainSubstring(storedStandGuard),
+							Not(ContainSubstring("Stand A")),
+						),
 					))
 					Expect(calculationOf(ctx, n, l.Calculation, stored[2].Key()).Reads).
 						To(Equal([]channel.Key{stored[1].Key()}))
@@ -304,9 +319,12 @@ var _ = Describe("Path upgrade", func() {
 				))
 				Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
 				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(
-					ContainSubstring(
-						`"pt" now reads a channel that is not in a folder, ` +
-							`but it read channel "plant.pt" before`,
+					SatisfyAll(
+						ContainSubstring(
+							`"pt" now reads a channel that is not in a folder, `+
+								`but it read a channel in a folder before`,
+						),
+						Not(ContainSubstring("plant")),
 					),
 				))
 			})
@@ -412,7 +430,10 @@ var _ = Describe("Path upgrade", func() {
 		Expect(listsOf(ctx, n, arcs[0])).
 			To(Equal([2][]channel.Key{{stored[1].Key()}, nil}))
 		Expect(l.Arc.CompileProgram(ctx, arcs[0])).Error().
-			To(MatchError(ContainSubstring(`"pt" reads channel "Stand A.pt"`)))
+			To(MatchError(SatisfyAll(
+				ContainSubstring(storedStandGuard),
+				Not(ContainSubstring("Stand A")),
+			)))
 	})
 
 	It("Should warn for a name that channels in other folders also hold", func(
@@ -476,12 +497,13 @@ var _ = Describe("Path upgrade", func() {
 		Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
 			`The text of Arc "text" reads channel "inf" by a bare name at line 2, ` +
 				`column 23. A bare name now reads only a channel that is not in a ` +
-				`folder. The upgrade did not write the path "math.inf" of the ` +
-				`channel that the text read before, because a symbol that the text ` +
+				`folder. The upgrade did not write the path of the channel in a ` +
+				`folder that the text read before, because a symbol that the text ` +
 				`declares holds the name there, or the path names a member of an ` +
 				`imported module. Arc "text" does not compile until its text reads ` +
 				`that path. Rename the symbol or the folder that takes the name, ` +
-				`then write the path in the text.`,
+				`then write the path in the text. Open the text in the editor to ` +
+				`see the path.`,
 		))
 	})
 

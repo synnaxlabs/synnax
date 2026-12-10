@@ -555,20 +555,22 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 }
 
 // newAnalyzer returns an analyzer that resolves every channel. When the writer has
-// allowed, the analyzer suggests only a channel that a subject with allowed sees.
+// allowed, the analyzer names only a channel that a subject with allowed sees, and
+// otherwise none that the expression does not.
 func (w Writer) newAnalyzer() *compiler.Analyzer {
 	symbols := resolver.New(w.channels, w.tx)
-	if w.allowed != nil {
-		symbols = suggesting{
-			SymbolResolver: symbols,
-			search: resolver.NewSubject(w.channels, w.tx, func(
-				context.Context,
-			) (func(resource.ID) bool, error) {
-				return w.allowed, nil
-			}),
-		}
+	if w.allowed == nil {
+		return w.svc.newAnalyzer(w.tx, symbols)
 	}
-	return w.svc.newAnalyzer(w.tx, symbols)
+	symbols = suggesting{
+		SymbolResolver: symbols,
+		search: resolver.NewSubject(w.channels, w.tx, func(
+			context.Context,
+		) (func(resource.ID) bool, error) {
+			return w.allowed, nil
+		}),
+	}
+	return w.svc.newAnalyzer(w.tx, symbols).WithAllowed(w.allowed)
 }
 
 // suggesting resolves as its SymbolResolver does and searches as search does, so a "did

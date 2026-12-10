@@ -73,6 +73,18 @@ var _ = Describe("Scope", func() {
 				Expect(MustSucceed(fn.Search(bCtx, "shared"))).ToNot(BeEmpty())
 			},
 		)
+
+		It("Should report channel names hidden from each scope of a root that hides "+
+			"them", func(bCtx SpecContext) {
+			root := symbol.NewRoot(nil, nil, symbol.WithChannelNamesHidden(true))
+			child := MustSucceed(root.Add(bCtx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+			}))
+			Expect(root.ChannelNamesHidden()).To(BeTrue())
+			Expect(child.ChannelNamesHidden()).To(BeTrue())
+			Expect(symbol.NewRoot(nil, nil).ChannelNamesHidden()).To(BeFalse())
+		})
 	})
 
 	Describe("Add", func() {
