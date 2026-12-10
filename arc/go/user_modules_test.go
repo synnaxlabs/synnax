@@ -111,9 +111,7 @@ var _ = Describe("User modules", func() {
 	all := func(frames []telem.Frame[uint32], key uint32) []int64 {
 		var r []int64
 		for _, fr := range frames {
-			for _, s := range fr.Get(key).Series {
-				r = append(r, s.Unmarshal[int64]()...)
-			}
+			r = append(r, readAll[int64](fr, key)...)
 		}
 		return r
 	}

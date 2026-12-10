@@ -68,6 +68,24 @@ func newRuntimeHarness(
 	return newModuleRuntimeHarness(ctx, source, nil, channelSyms, channelDigests...)
 }
 
+// newFlowHarness opens a runtime harness for source with an input channel x of data
+// type
+// in at key 100 and an output channel out of data type out at key 200.
+func newFlowHarness(
+	ctx context.Context,
+	source string,
+	in, out telem.DataType,
+) *runtimeHarness {
+	GinkgoHelper()
+	return newRuntimeHarness(ctx, source, channelSymbols(map[string]channelDef{
+		"x":   {types.FromTelem(in), 100},
+		"out": {types.FromTelem(out), 200},
+	}),
+		channels.Digest{Key: 100, DataType: in},
+		channels.Digest{Key: 200, DataType: out},
+	)
+}
+
 // compileWithModules compiles source with the STL, channelSyms, and the user modules in
 // modules, keyed by import path.
 func compileWithModules(
@@ -273,6 +291,16 @@ type channelDef struct {
 	id int
 }
 
+// readAll returns every sample of type T that fr holds for the channel with key.
+func readAll[T telem.Sample](fr telem.Frame[uint32], key uint32) []T {
+	series := fr.Get(key)
+	out := make([]T, 0, series.Len())
+	for _, s := range series.Series {
+		out = append(out, s.Unmarshal[T]()...)
+	}
+	return out
+}
+
 // lastI64 returns the last int64 that fr holds for the channel with key.
 func lastI64(fr telem.Frame[uint32], key uint32) int64 {
 	GinkgoHelper()
@@ -302,17 +330,11 @@ func channelSymbols(channels map[string]channelDef) []symbol.Symbol {
 
 var _ = Describe("Runtime harness", func() {
 	It("Should run a WASM node with no error", func(ctx SpecContext) {
-		h := newRuntimeHarness(ctx, `
+		h := newFlowHarness(ctx, `
 		func double() {v f32} f32 {
 			return v * 2
 		}
-		x -> double() -> out`, channelSymbols(map[string]channelDef{
-			"x":   {types.F32(), 100},
-			"out": {types.F32(), 200},
-		}),
-			channels.Digest{Key: 100, DataType: telem.Float32T},
-			channels.Digest{Key: 200, DataType: telem.Float32T},
-		)
+		x -> double() -> out`, telem.Float32T, telem.Float32T)
 		defer h.Close(ctx)
 		var errs []error
 		h.scheduler.SetErrorHandler(scheduler.ErrorHandlerFunc(

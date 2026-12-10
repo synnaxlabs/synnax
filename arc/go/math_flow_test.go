@@ -54,9 +54,7 @@ func runAbs[T telem.NumericSample](
 	h.Tick(ctx, telem.Millisecond)
 	fr, _ := h.Flush()
 	written := make([]T, 0, len(values))
-	for _, s := range fr.Get(absOutKey).Series {
-		written = append(written, s.Unmarshal[T]()...)
-	}
+	written = append(written, readAll[T](fr, absOutKey)...)
 	return written
 }
 
