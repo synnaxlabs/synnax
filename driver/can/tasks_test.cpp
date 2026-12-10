@@ -39,7 +39,7 @@
 
 namespace driver::can {
 namespace {
-const x::telem::TimeStamp RECEIVED(5000);
+const x::telem::Timestamp RECEIVED(5000);
 
 /// @returns a channel of dt with key that index 1 indexes.
 synnax::channel::Channel
@@ -119,7 +119,7 @@ protected:
     void push(
         const std::uint32_t id,
         const std::vector<std::uint8_t> &data,
-        const x::telem::TimeStamp time = RECEIVED
+        const x::telem::Timestamp time = RECEIVED
     ) const {
         this->bus.socket->push({.data = testutil::frame(id, data), .time = time});
     }

@@ -30,11 +30,11 @@ struct SampleClock {
 
     /// @brief waits for the next acquisition loop to begin, returning the timestamp
     /// of the first sample.
-    virtual x::telem::TimeStamp wait(x::breaker::Breaker &breaker) = 0;
+    virtual x::telem::Timestamp wait(x::breaker::Breaker &breaker) = 0;
 
     /// @brief ends the acquisition loop, interpolating an ending timestamp based
     /// on the number of samples read.
-    virtual x::telem::TimeStamp end() = 0;
+    virtual x::telem::Timestamp end() = 0;
 };
 
 /// @brief common timing options for all tasks.
@@ -65,18 +65,18 @@ public:
     explicit SoftwareTimedSampleClock(const x::telem::Rate &stream_rate):
         timer(stream_rate) {}
 
-    x::telem::TimeStamp wait(x::breaker::Breaker &breaker) override {
-        const auto start = x::telem::TimeStamp::now();
+    x::telem::Timestamp wait(x::breaker::Breaker &breaker) override {
+        const auto start = x::telem::Timestamp::now();
         this->timer.wait(breaker);
         return start;
     }
 
-    x::telem::TimeStamp end() override { return x::telem::TimeStamp::now(); }
+    x::telem::Timestamp end() override { return x::telem::Timestamp::now(); }
 };
 
 struct HardwareTimedSampleClockConfig {
     /// @brief allows the sample clock to use a custom time function for testing.
-    x::telem::NowFunc now = x::telem::TimeStamp::now;
+    x::telem::NowFunc now = x::telem::Timestamp::now;
     /// @brief the sample rate of the task.
     x::telem::Rate sample_rate, stream_rate;
     /// @brief the proportional, integral, and derivative gains of the PID
@@ -146,9 +146,9 @@ class HardwareTimedSampleClock final : public SampleClock {
     HardwareTimedSampleClockConfig cfg;
     /// @brief track the system time marking the end of the previous acquisition
     /// loop.
-    x::telem::TimeStamp prev_system_end = x::telem::TimeStamp(0);
+    x::telem::Timestamp prev_system_end = x::telem::Timestamp(0);
     /// @brief timestamp of the first sample in the current acquisition loop.
-    x::telem::TimeStamp curr_start_sample_time = x::telem::TimeStamp(0);
+    x::telem::Timestamp curr_start_sample_time = x::telem::Timestamp(0);
     /// @brief the current integral term of the PID controller.
     double integral = 0.0;
     /// @brief the previous error term of the PID controller.
@@ -165,13 +165,13 @@ public:
     }
 
     void reset() override {
-        this->prev_system_end = x::telem::TimeStamp(0);
-        this->curr_start_sample_time = x::telem::TimeStamp(0);
+        this->prev_system_end = x::telem::Timestamp(0);
+        this->curr_start_sample_time = x::telem::Timestamp(0);
         this->integral = 0.0;
         this->prev_error = 0.0;
     }
 
-    x::telem::TimeStamp wait(x::breaker::Breaker &_) override {
+    x::telem::Timestamp wait(x::breaker::Breaker &_) override {
         if (this->curr_start_sample_time == 0) {
             const auto now = this->cfg.now();
             this->curr_start_sample_time = now;
@@ -180,7 +180,7 @@ public:
         return this->curr_start_sample_time;
     }
 
-    x::telem::TimeStamp end() override {
+    x::telem::Timestamp end() override {
         // We use a fixed increment based on the number of samples per chan and the
         // sample rate INSTEAD of the stream rate, as sometimes the stream rate does
         // not reflect the actual real stream rate. This is true in scenarios where
@@ -222,8 +222,8 @@ public:
 inline void generate_index_data(
     const x::telem::Frame &f,
     const std::set<synnax::channel::Key> &index_keys,
-    const x::telem::TimeStamp &start,
-    const x::telem::TimeStamp &end,
+    const x::telem::Timestamp &start,
+    const x::telem::Timestamp &end,
     const size_t n_read,
     const size_t offset
 ) {

@@ -45,12 +45,12 @@ void expect_same(const x::errors::Error &got, const x::errors::Error &want) {
 /// arrived.
 TEST_F(PtyTest, ReadsWhatThePeerWrites) {
     const auto port = ASSERT_NIL_P(Port::open(this->props()));
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     this->peer_write("hello");
     const auto chunk = ASSERT_NIL_P(port->read(x::telem::SECOND));
     EXPECT_EQ(as_string(chunk.data), "hello");
     EXPECT_GE(chunk.time, before);
-    EXPECT_LE(chunk.time, x::telem::TimeStamp::now());
+    EXPECT_LE(chunk.time, x::telem::Timestamp::now());
 }
 
 /// @brief it should write a query and read the answer of the device.

@@ -11,7 +11,7 @@ import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
-import { DRIVER, fieldItem } from "./task";
+import { DRIVER, expandTreeParent, fieldItem } from "./task";
 
 /**
  * enterIdentifier clicks the identifier that the dialog suggests when it is
@@ -60,6 +60,7 @@ export const configureDeviceScript =
       await session.hold(1500);
 
       await session.click(rack, { text: true });
+      await expandTreeParent(session, device.treeParent);
       const item = capture.treeItem(page, device.treePrefix ?? "device:", device.name);
       await session.waitFor(item);
       await session.hold(600);

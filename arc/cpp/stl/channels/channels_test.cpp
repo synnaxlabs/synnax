@@ -38,7 +38,7 @@ namespace arc::stl::channels {
 }
 
 /// @brief stands in for the cycle stamp a runtime loop passes to flush_into.
-constexpr auto FLUSH_NOW = x::telem::TimeStamp(1000LL * 1000 * 1000 * 1000);
+constexpr auto FLUSH_NOW = x::telem::Timestamp(1000LL * 1000 * 1000 * 1000);
 
 runtime::node::Context make_context(bool *changed = nullptr) {
     return runtime::node::Context{
@@ -295,7 +295,7 @@ TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
     const auto &node = source.node;
 
     auto ctx = make_context();
-    ctx.cycle.now = ::x::telem::TimeStamp(101);
+    ctx.cycle.now = ::x::telem::Timestamp(101);
     node->reset(ctx);
 
     const ::x::telem::TimeRange range(100, 103);
@@ -324,7 +324,7 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
 
     bool changed = false;
     auto ctx = make_context(&changed);
-    ctx.cycle.now = ::x::telem::TimeStamp(200);
+    ctx.cycle.now = ::x::telem::Timestamp(200);
     node->reset(ctx);
 
     ::x::telem::Frame frame1(2);
@@ -360,7 +360,7 @@ TEST(OnTest, TrimsAStringBatchAtEntry) {
     const auto &node = source.node;
 
     auto ctx = make_context();
-    ctx.cycle.now = ::x::telem::TimeStamp(101);
+    ctx.cycle.now = ::x::telem::Timestamp(101);
     node->reset(ctx);
 
     ::x::telem::Frame frame(2);
@@ -903,13 +903,13 @@ TEST(ChannelStateTest, WriteValue_AccumulatesSameChannelIntoSingleSeries) {
 
     auto data1 = ::x::mem::make_local_shared<::x::telem::Series>(1.0f);
     auto time1 = ::x::mem::make_local_shared<::x::telem::Series>(
-        ::x::telem::TimeStamp(1 * ::x::telem::SECOND)
+        ::x::telem::Timestamp(1 * ::x::telem::SECOND)
     );
     ASSERT_NIL(channel_state.write_value(1, data1, time1));
 
     auto data2 = ::x::mem::make_local_shared<::x::telem::Series>(2.0f);
     auto time2 = ::x::mem::make_local_shared<::x::telem::Series>(
-        ::x::telem::TimeStamp(2 * ::x::telem::SECOND)
+        ::x::telem::Timestamp(2 * ::x::telem::SECOND)
     );
     ASSERT_NIL(channel_state.write_value(1, data2, time2));
 
@@ -964,11 +964,11 @@ TEST(ChannelStateTest, WriteValue_MultipleWritesSameKeyPreservedInFlush) {
 
     auto data1 = ::x::mem::make_local_shared<::x::telem::Series>(1.0f);
     auto time1 = ::x::mem::make_local_shared<::x::telem::Series>(
-        ::x::telem::TimeStamp(::x::telem::MICROSECOND)
+        ::x::telem::Timestamp(::x::telem::MICROSECOND)
     );
     auto data2 = ::x::mem::make_local_shared<::x::telem::Series>(2.0f);
     auto time2 = ::x::mem::make_local_shared<::x::telem::Series>(
-        ::x::telem::TimeStamp(::x::telem::MICROSECOND * 2)
+        ::x::telem::Timestamp(::x::telem::MICROSECOND * 2)
     );
     ASSERT_NIL(channel_state.write_value(10, data1, time1));
     ASSERT_NIL(channel_state.write_value(10, data2, time2));
@@ -991,7 +991,7 @@ TEST(ChannelStateTest, WriteValue_KeepsAlignmentAfterFlush) {
         auto data = ::x::mem::make_local_shared<::x::telem::Series>(1.0f);
         data->alignment = ::x::telem::Alignment(alignment);
         auto time = ::x::mem::make_local_shared<::x::telem::Series>(
-            ::x::telem::TimeStamp(static_cast<int64_t>(alignment))
+            ::x::telem::Timestamp(static_cast<int64_t>(alignment))
         );
         ASSERT_NIL(channel_state.write_value(10, data, time));
         x::telem::Frame out;
@@ -1190,7 +1190,7 @@ void write_stamped(State &state, types::ChannelKey key, float value, int64_t sta
         key,
         x::mem::make_local_shared<x::telem::Series>(std::vector<float>{value}),
         x::mem::make_local_shared<x::telem::Series>(
-            std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(stamp)}
+            std::vector<x::telem::Timestamp>{x::telem::Timestamp(stamp)}
         )
     ));
 }
@@ -1386,7 +1386,7 @@ TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
             7,
             x::mem::make_local_shared<x::telem::Series>(value),
             x::mem::make_local_shared<x::telem::Series>(
-                std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(stamp)}
+                std::vector<x::telem::Timestamp>{x::telem::Timestamp(stamp)}
             )
         ));
     };
@@ -1460,7 +1460,7 @@ TEST(ChannelStateTest, StampInvariants_TimeThenWriteOrder) {
             expected.push_back(want);
         }
         x::telem::Frame out;
-        const auto actual_highest = state.flush_into(out, x::telem::TimeStamp(now));
+        const auto actual_highest = state.flush_into(out, x::telem::Timestamp(now));
         const auto &values = series_of(out, 1);
         const auto &index = series_of(out, 2);
         ASSERT_EQ(index.size(), order.size());
@@ -1477,7 +1477,7 @@ TEST(ChannelStateTest, StampInvariants_TimeThenWriteOrder) {
         const auto last = expected.back().first;
         state.write_channel_f32(1, 0);
         x::telem::Frame next;
-        state.flush_into(next, x::telem::TimeStamp(now + 1));
+        state.flush_into(next, x::telem::Timestamp(now + 1));
         ASSERT_EQ(series_of(next, 2).at<int64_t>(0), std::max(now + 1, last + 1));
     }
 }
@@ -2151,7 +2151,7 @@ public:
     /// @brief resets the node as a stage entry at now does.
     void reset(const int64_t now) const {
         auto ctx = make_context();
-        ctx.cycle.now = ::x::telem::TimeStamp(now);
+        ctx.cycle.now = ::x::telem::Timestamp(now);
         this->on.node->reset(ctx);
     }
 

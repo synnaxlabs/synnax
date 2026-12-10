@@ -409,13 +409,15 @@ The layout and inspection workflow are identical between local dev and CI.
    ```bash
    jq '.tests[] | select(.status | IN("FAILED", "TIMEOUT", "KILLED"))' summary.json
    ```
-3. **Drill into `tests/<case>/`** for the raw artifacts behind a section:
+3. **Drill into the test's `bundle_dir`** for the raw artifacts behind a section.
+   A test that ran again has one bundle for each attempt: `tests/<case>/`, then
+   `tests/<case> (attempt 2)/`. `bundle_dir` names the last attempt.
    - `trace.zip` -> full Playwright trace (only on FAILED/TIMEOUT/KILLED)
    - `server.log` -> server log sliced to this test's wall-clock window
    - `*.png`, `*.json`, `*.csv` -> screenshots and exports the test produced
 4. **Open the trace shell-first** when `all-failures.md` doesn't pinpoint it:
    ```bash
-   pnpm dlx --package @playwright/test playwright trace open tests/<case>/trace.zip
+   pnpm dlx --package @playwright/test playwright trace open <bundle_dir>/trace.zip
    pnpm dlx --package @playwright/test playwright trace actions --errors-only
    pnpm dlx --package @playwright/test playwright trace action <id>
    pnpm dlx --package @playwright/test playwright trace requests --failed

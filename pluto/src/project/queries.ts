@@ -17,7 +17,7 @@ import {
   UnexpectedError,
 } from "@synnaxlabs/client";
 import { array, deep, record, verbs } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
 

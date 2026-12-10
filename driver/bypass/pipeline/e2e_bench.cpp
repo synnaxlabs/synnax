@@ -290,7 +290,7 @@ void run(
     );
     const synnax::framer::WriterConfig cfg{
         .channels = keys,
-        .start = x::telem::TimeStamp::now(),
+        .start = x::telem::Timestamp::now(),
         .subject = {.key = prefix, .name = prefix},
     };
     auto [writer, w_err] = direct ? server->open_writer(cfg, nullptr)

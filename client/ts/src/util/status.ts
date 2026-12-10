@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { filter, type record, type state } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { query } from "@/query";
 import type { status } from "@/status";

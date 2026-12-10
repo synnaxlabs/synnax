@@ -479,7 +479,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 		runCtx, stop := context.WithCancel(ctx)
 		ran := make(chan error, 1)
 		go func() { ran <- db.Run(runCtx) }()
-		Eventually(writing).WithTimeout(5 * time.Second).Should(BeClosed())
+		Eventually(writing).Should(BeClosed())
 		stop()
 		Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 		release()

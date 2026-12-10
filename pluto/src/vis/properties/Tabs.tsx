@@ -12,7 +12,7 @@ import "@/vis/properties/Tabs.css";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs as Base } from "@synnaxlabs/lyra/tabs";
 import type { ReactElement, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CSS } from "@/css";
 

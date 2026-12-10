@@ -231,7 +231,7 @@ public:
     ) override {
         grpc::connectivity::CheckResponse res;
         res.set_node_version("0.0.0");
-        res.set_node_time((x::telem::TimeStamp::now() -
+        res.set_node_time((x::telem::Timestamp::now() -
                            x::telem::TimeSpan(this->skew.load()))
                               .nanoseconds());
         return {res, x::errors::NIL};
@@ -635,7 +635,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     client->connectivity = std::make_shared<synnax::connection::Checker>(
         std::move(check_transport),
         x::telem::HOUR,
-        "0.0.0",
+        std::make_shared<synnax::connection::Versions>("0.0.0"),
         "",
         x::telem::SECOND
     );
@@ -732,9 +732,9 @@ TEST(RackStatusHealth, KeepsErrorOverRackWarning) {
 TEST(RackStatusHealth, RackWarningClearsAtItsTime) {
     const task::RackWarning w{
         .message = "Failed to reach the Core",
-        .clears_at = x::telem::TimeStamp(x::telem::SECOND),
+        .clears_at = x::telem::Timestamp(x::telem::SECOND),
     };
-    ASSERT_FALSE(w.at(x::telem::TimeStamp(x::telem::MILLISECOND)).empty());
-    ASSERT_TRUE(w.at(x::telem::TimeStamp(x::telem::SECOND)).empty());
+    ASSERT_FALSE(w.at(x::telem::Timestamp(x::telem::MILLISECOND)).empty());
+    ASSERT_TRUE(w.at(x::telem::Timestamp(x::telem::SECOND)).empty());
 }
 }

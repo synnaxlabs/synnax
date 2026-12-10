@@ -27,7 +27,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Channel } from "@/feature/channel";
 import {

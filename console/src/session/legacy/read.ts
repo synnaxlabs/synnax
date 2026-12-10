@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { LazyStore } from "@tauri-apps/plugin-store";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Runtime } from "@/session/runtime";
 

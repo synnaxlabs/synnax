@@ -110,6 +110,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithReadsChecked(),
 			)
 		}

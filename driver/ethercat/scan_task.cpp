@@ -108,7 +108,7 @@ std::string pdo_error_description(const std::string &error) {
 }
 
 /// @brief returns time to the minute in UTC, such as "2026-11-13 21:40 UTC".
-std::string utc_minute(const x::telem::TimeStamp time) {
+std::string utc_minute(const x::telem::Timestamp time) {
     const auto iso = time.iso8601();
     return iso.substr(0, 10) + " " + iso.substr(11, 5) + " UTC";
 }
@@ -140,8 +140,8 @@ bool marks_entries(const slave::Properties &props) {
 /// whether it set one.
 bool set_setup_status(
     const slave::Properties &props,
-    const std::optional<x::telem::TimeStamp> &restarted_at,
-    const x::telem::TimeStamp switch_time,
+    const std::optional<x::telem::Timestamp> &restarted_at,
+    const x::telem::Timestamp switch_time,
     SlaveStatus &status
 ) {
     const auto none = x::json::json::object();
@@ -156,7 +156,7 @@ bool set_setup_status(
     const bool unconfirmed = mode.contains("switch") && mode.at("switch").empty() &&
                              !marks_entries(props) && restarted_at &&
                            *restarted_at < switch_time;
-    const bool reverted = switch_time != x::telem::TimeStamp(0) &&
+    const bool reverted = switch_time != x::telem::Timestamp(0) &&
                           mode.contains("switch") && !mode.at("switch").empty();
     if (props.switched() || unconfirmed) {
         status.message = "Waiting for a power restart";
@@ -292,7 +292,7 @@ SlaveStatus slave_status(
     saved.config = config(merged);
     SlaveStatus status;
     const auto live = std::ranges::find(health, p.position, &slave::Health::position);
-    const auto switch_time = merged.switched_at.value_or(x::telem::TimeStamp(0));
+    const auto switch_time = merged.switched_at.value_or(x::telem::Timestamp(0));
     if (merged.disabled) {
         status.message = "Device disabled";
         status.variant = synnax::status::VARIANT_DISABLED;
@@ -1009,7 +1009,7 @@ void Scanner::set_standalone(const synnax::task::Command &cmd) {
     {
         std::lock_guard lock(this->switch_mu);
         this->switches[dev.key] = {
-            .at = x::telem::TimeStamp::now(),
+            .at = x::telem::Timestamp::now(),
             .serial = serial,
             .network = network,
             .position = position,

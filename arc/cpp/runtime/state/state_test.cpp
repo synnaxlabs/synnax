@@ -22,7 +22,7 @@
 namespace arc::runtime::state {
 
 /// @brief stands in for the cycle stamp a runtime loop passes to flush_into.
-constexpr auto FLUSH_NOW = x::telem::TimeStamp(1000LL * 1000 * 1000 * 1000);
+constexpr auto FLUSH_NOW = x::telem::Timestamp(1000LL * 1000 * 1000 * 1000);
 
 /// @brief Test basic state creation and node retrieval
 TEST(StateTest, CreateStateAndGetNode) {
@@ -118,9 +118,9 @@ TEST(StateTest, RefreshInputs_BasicAlignment) {
 
     auto &o_time = producer_node.output_time(0);
     o_time->resize(3);
-    o_time->set(0, x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-    o_time->set(1, x::telem::TimeStamp(2 * x::telem::MICROSECOND));
-    o_time->set(2, x::telem::TimeStamp(3 * x::telem::MICROSECOND));
+    o_time->set(0, x::telem::Timestamp(1 * x::telem::MICROSECOND));
+    o_time->set(1, x::telem::Timestamp(2 * x::telem::MICROSECOND));
+    o_time->set(2, x::telem::Timestamp(3 * x::telem::MICROSECOND));
     producer_node.mark_fresh(0);
 
     auto consumer_node = ASSERT_NIL_P(s->node("consumer"));
@@ -161,8 +161,8 @@ TEST(StateTest, RefreshInputs_WatermarkTracking) {
 
     auto &o_time = producer_node.output_time(0);
     o_time->resize(2);
-    o_time->set(0, x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-    o_time->set(1, x::telem::TimeStamp(2 * x::telem::MICROSECOND));
+    o_time->set(0, x::telem::Timestamp(1 * x::telem::MICROSECOND));
+    o_time->set(1, x::telem::Timestamp(2 * x::telem::MICROSECOND));
     producer_node.mark_fresh(0);
 
     ASSERT_TRUE(consumer_node.refresh_inputs());
@@ -173,7 +173,7 @@ TEST(StateTest, RefreshInputs_WatermarkTracking) {
     o->resize(3);
     o->set(2, 3.0f);
     o_time->resize(3);
-    o_time->set(2, x::telem::TimeStamp(3 * x::telem::MICROSECOND));
+    o_time->set(2, x::telem::Timestamp(3 * x::telem::MICROSECOND));
     producer_node.mark_fresh(0);
 
     ASSERT_TRUE(consumer_node.refresh_inputs());
@@ -249,8 +249,8 @@ TEST(StateTest, RefreshInputs_MultipleInputs) {
 
     auto &o1_time = producer1_node.output_time(0);
     o1_time->resize(2);
-    o1_time->set(0, x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-    o1_time->set(1, x::telem::TimeStamp(2 * x::telem::MICROSECOND));
+    o1_time->set(0, x::telem::Timestamp(1 * x::telem::MICROSECOND));
+    o1_time->set(1, x::telem::Timestamp(2 * x::telem::MICROSECOND));
     producer1_node.mark_fresh(0);
 
     ASSERT_FALSE(consumer_node.refresh_inputs());
@@ -262,8 +262,8 @@ TEST(StateTest, RefreshInputs_MultipleInputs) {
 
     auto &o2_time = producer2_node.output_time(0);
     o2_time->resize(2);
-    o2_time->set(0, x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-    o2_time->set(1, x::telem::TimeStamp(2 * x::telem::MICROSECOND));
+    o2_time->set(0, x::telem::Timestamp(1 * x::telem::MICROSECOND));
+    o2_time->set(1, x::telem::Timestamp(2 * x::telem::MICROSECOND));
     producer2_node.mark_fresh(0);
 
     ASSERT_TRUE(consumer_node.refresh_inputs());
@@ -388,8 +388,8 @@ TEST(StateTest, OptionalInput_OverrideDefault) {
 
     auto &o_time = producer_node.output_time(0);
     o_time->resize(2);
-    o_time->set(0, x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-    o_time->set(1, x::telem::TimeStamp(2 * x::telem::MICROSECOND));
+    o_time->set(0, x::telem::Timestamp(1 * x::telem::MICROSECOND));
+    o_time->set(1, x::telem::Timestamp(2 * x::telem::MICROSECOND));
     producer_node.mark_fresh(0);
 
     auto consumer_node = ASSERT_NIL_P(s->node("consumer"));
@@ -473,7 +473,7 @@ TEST(StateTest, InitInput_SeedsConnectedInput) {
     consumer_node.init_input(
         1,
         x::mem::make_local_shared<x::telem::Series>(false),
-        x::mem::make_local_shared<x::telem::Series>(x::telem::TimeStamp(1))
+        x::mem::make_local_shared<x::telem::Series>(x::telem::Timestamp(1))
     );
 
     ASSERT_TRUE(consumer_node.refresh_inputs());
@@ -527,7 +527,7 @@ TEST(StateTest, InitInput_OverwrittenByRealData) {
     consumer_node.init_input(
         0,
         x::mem::make_local_shared<x::telem::Series>(static_cast<uint8_t>(0)),
-        x::mem::make_local_shared<x::telem::Series>(x::telem::TimeStamp(1))
+        x::mem::make_local_shared<x::telem::Series>(x::telem::Timestamp(1))
     );
     ASSERT_TRUE(consumer_node.refresh_inputs());
     EXPECT_EQ(consumer_node.input(0)->at<uint8_t>(0), 0);
@@ -535,7 +535,7 @@ TEST(StateTest, InitInput_OverwrittenByRealData) {
     // Real data overwrites the seed.
     *producer_node.output(0) = x::telem::Series(static_cast<uint8_t>(1));
     *producer_node.output_time(0) = x::telem::Series(
-        x::telem::TimeStamp(2000).nanoseconds()
+        x::telem::Timestamp(2000).nanoseconds()
     );
     producer_node.mark_fresh(0);
     ASSERT_TRUE(consumer_node.refresh_inputs());
@@ -757,8 +757,8 @@ TEST(StateTest, NodeReset_KeepsAnEdgeFedInputConsumed) {
 
     auto &o_time = producer_node.output_time(0);
     o_time->resize(2);
-    o_time->set(0, x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-    o_time->set(1, x::telem::TimeStamp(2 * x::telem::MICROSECOND));
+    o_time->set(0, x::telem::Timestamp(1 * x::telem::MICROSECOND));
+    o_time->set(1, x::telem::Timestamp(2 * x::telem::MICROSECOND));
     producer_node.mark_fresh(0);
 
     ASSERT_TRUE(consumer_node.refresh_inputs());
@@ -821,7 +821,7 @@ TEST(StateTest, RefreshInputs_HoldsConsumedInputAtLastSample) {
 
     const auto emit = [](Node &n, const std::vector<int64_t> &stamps) {
         std::vector<float> values;
-        std::vector<x::telem::TimeStamp> times;
+        std::vector<x::telem::Timestamp> times;
         for (const auto stamp: stamps) {
             values.push_back(static_cast<float>(stamp));
             times.emplace_back(stamp * x::telem::SECOND);
@@ -845,8 +845,8 @@ TEST(StateTest, RefreshInputs_HoldsConsumedInputAtLastSample) {
     EXPECT_FLOAT_EQ(target_node.input(0)->at<float>(0), 3.0f);
     ASSERT_EQ(target_node.input_time(0)->size(), 1);
     EXPECT_EQ(
-        target_node.input_time(0)->at<x::telem::TimeStamp>(0),
-        x::telem::TimeStamp(3 * x::telem::SECOND)
+        target_node.input_time(0)->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(3 * x::telem::SECOND)
     );
     ASSERT_EQ(target_node.input(1)->size(), 1);
     EXPECT_FLOAT_EQ(target_node.input(1)->at<float>(0), 20.0f);
@@ -1112,7 +1112,7 @@ template<typename T>
 void emit(const Node &n, const T value, const int64_t seconds) {
     *n.output(0) = x::telem::Series(std::vector<T>{value});
     *n.output_time(0) = x::telem::Series(
-        x::telem::TimeStamp(seconds * x::telem::SECOND)
+        x::telem::Timestamp(seconds * x::telem::SECOND)
     );
     n.mark_fresh(0);
 }
@@ -1318,8 +1318,8 @@ TEST(StateTest, Input_ExposesTheAlignedDataAndTimeAfterARefresh) {
     ASSERT_TRUE(dst.refresh_inputs());
     EXPECT_EQ(dst.input(0)->at<int32_t>(0), 3);
     EXPECT_EQ(
-        dst.input_time(0)->at<x::telem::TimeStamp>(0),
-        x::telem::TimeStamp(10 * x::telem::SECOND)
+        dst.input_time(0)->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(10 * x::telem::SECOND)
     );
 }
 
@@ -1331,7 +1331,7 @@ TEST(StateTest, InitInput_IgnoresAnOutOfRangeIndex) {
         9,
         x::mem::make_local_shared<x::telem::Series>(static_cast<int32_t>(7)),
         x::mem::make_local_shared<x::telem::Series>(
-            x::telem::TimeStamp(5 * x::telem::SECOND)
+            x::telem::Timestamp(5 * x::telem::SECOND)
         )
     ));
 }
@@ -1540,7 +1540,7 @@ TEST(StampCycleTest, ReplacesOutputTimeWithTheCycleStamp) {
     const auto s = ASSERT_NIL_P(State::open(Config{.ir = prog}));
     auto sink = ASSERT_NIL_P(s->node("sink"));
     *sink.output_time(0) = x::telem::Series(std::vector<int64_t>{10, 20, 30});
-    sink.stamp_cycle(x::telem::TimeStamp(1234), 0);
+    sink.stamp_cycle(x::telem::Timestamp(1234), 0);
     ASSERT_EQ(sink.output_time(0)->size(), 1);
     EXPECT_EQ(sink.output_time(0)->at<int64_t>(0), 1234);
 }
@@ -1582,13 +1582,13 @@ TEST(ResetTest, DoesNotReArmALiteralOnANodeWithAnEdgeFedInput) {
     const auto src = ASSERT_NIL_P(s->node("src"));
     auto sink = ASSERT_NIL_P(s->node("sink"));
     *src.output(0) = x::telem::Series(std::vector<int32_t>{1});
-    *src.output_time(0) = x::telem::Series(x::telem::TimeStamp(10 * x::telem::SECOND));
+    *src.output_time(0) = x::telem::Series(x::telem::Timestamp(10 * x::telem::SECOND));
     src.mark_fresh(0);
     ASSERT_TRUE(sink.refresh_inputs());
     sink.reset();
     EXPECT_FALSE(sink.refresh_inputs());
     *src.output(0) = x::telem::Series(std::vector<int32_t>{2});
-    *src.output_time(0) = x::telem::Series(x::telem::TimeStamp(20 * x::telem::SECOND));
+    *src.output_time(0) = x::telem::Series(x::telem::Timestamp(20 * x::telem::SECOND));
     src.mark_fresh(0);
     EXPECT_TRUE(sink.refresh_inputs());
 }
@@ -1599,7 +1599,7 @@ TEST(EmitTest, LeavesAnUnpublishedWriteInvisibleToTheReader) {
     const auto src = ASSERT_NIL_P(s->node("src"));
     auto dst = ASSERT_NIL_P(s->node("dst"));
     *src.output(0) = x::telem::Series(std::vector<int32_t>{1});
-    *src.output_time(0) = x::telem::Series(x::telem::TimeStamp(10 * x::telem::SECOND));
+    *src.output_time(0) = x::telem::Series(x::telem::Timestamp(10 * x::telem::SECOND));
     EXPECT_FALSE(dst.refresh_inputs());
 }
 
@@ -1620,7 +1620,7 @@ TEST(EmitTest, WakesTheReaderThroughTheSchedulerCallback) {
     auto dst = ASSERT_NIL_P(s->node("dst"));
     std::vector<size_t> marked;
     *src.output(0) = x::telem::Series(std::vector<int32_t>{1});
-    *src.output_time(0) = x::telem::Series(x::telem::TimeStamp(10 * x::telem::SECOND));
+    *src.output_time(0) = x::telem::Series(x::telem::Timestamp(10 * x::telem::SECOND));
     src.emit([&marked](const size_t i) { marked.push_back(i); }, 0);
     EXPECT_EQ(marked, std::vector<size_t>{0});
     EXPECT_TRUE(dst.refresh_inputs());
@@ -1704,7 +1704,7 @@ TEST(LastChangedTest, SkipsReferenceInputs) {
     const auto reg = ASSERT_NIL_P(s->node("reg"));
     auto reader = ASSERT_NIL_P(s->node("reader"));
     *reg.output(0) = x::telem::Series(std::vector<uint32_t>{7});
-    *reg.output_time(0) = x::telem::Series(x::telem::TimeStamp(10 * x::telem::SECOND));
+    *reg.output_time(0) = x::telem::Series(x::telem::Timestamp(10 * x::telem::SECOND));
     reg.mark_fresh(0);
     // Only the defaulted data input is eligible; the reference never is.
     const auto [defaulted, ok] = reader.last_changed();
