@@ -65,6 +65,24 @@ var _ = Describe("Go Actions Plugin", func() {
 			})
 		})
 
+		Context("types that Go omits", func() {
+			It("Should emit no files", func() {
+				source := `
+					@go output "core/pkg/service/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+
+						@go omit
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				Expect(resp.Files).To(BeEmpty())
+			})
+		})
+
 		Context("unions with actions", func() {
 			It("Should emit actions that reduce the union", func() {
 				source := `

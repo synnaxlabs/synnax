@@ -21,6 +21,7 @@ import (
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/domain/doc"
+	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/imports"
@@ -54,13 +55,13 @@ func (p *Plugin) Domains() []string  { return []string{"go"} }
 func (p *Plugin) Requires() []string { return []string{"go/types"} }
 
 // Generate emits one actions.gen.go per output package containing a struct or union
-// that declares actions. Types without actions are skipped.
+// that declares actions. It skips types without actions and types that Go omits.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	resp := &plugin.Response{}
 	types := append(req.Resolutions.StructTypes(), req.Resolutions.UnionTypes()...)
 	for _, typ := range types {
 		actions := typ.Actions()
-		if len(actions) == 0 {
+		if len(actions) == 0 || omit.IsType(typ, "go") {
 			continue
 		}
 		outputPath := output.GetPath(typ, "go")
