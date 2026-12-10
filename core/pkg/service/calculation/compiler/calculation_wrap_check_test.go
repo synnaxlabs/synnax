@@ -71,7 +71,7 @@ var _ = Describe("Check: the expression of a calculated channel", func() {
 		error,
 	) {
 		GinkgoHelper()
-		return compiler.NewAnalyzer(wrapCheckResolver{}).AnalyzeExpression(
+		return compiler.NewAnalyzer(wrapCheckResolver{}, nil).AnalyzeExpression(
 			ctx,
 			channel.Channel{Name: "calc"},
 			expression,
