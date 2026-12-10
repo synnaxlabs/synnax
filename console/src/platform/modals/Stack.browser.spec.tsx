@@ -13,12 +13,13 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { lazy, type PropsWithChildren, type ReactElement, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { Modals } from "@/platform/modals";
 import {
   createModalWrapper,
   isModalDrawn,
+  pressEscape,
   renderWithModals,
 } from "@/platform/modals/testutil";
 import { Session } from "@/session";
@@ -47,7 +48,11 @@ interface PendingProps {
 
 const PendingContent: Modals.Content<PendingProps, void> = ({ pending }) => {
   const drawn = Modals.usePending(pending);
-  return <span>{drawn ? "Drawn" : "Unseen"}</span>;
+  return (
+    <Modal.Frame aria-label="Pending">
+      <span>{drawn ? "Drawn" : "Unseen"}</span>
+    </Modal.Frame>
+  );
 };
 
 const useOpenPending = Modals.create(PendingContent);
@@ -188,13 +193,37 @@ describe("Stack", () => {
       expect(isModalDrawn()).toBe(true);
     });
 
-    it("should hold a pending modal unseen, then draw it once the limit passes", async () => {
+    it("should hold a pending modal unseen, then draw it once the limit passes", () => {
       renderWithModals(<PendingOpener pending />);
-      clickText("open");
-      await screen.findByText("Unseen");
-      expect(isModalDrawn()).toBe(false);
-      await waitFor(() => expect(isModalDrawn()).toBe(true));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        clickText("open");
+        screen.getByText("Unseen");
+        expect(isModalDrawn()).toBe(false);
+        act(() => {
+          vi.advanceTimersByTime(299);
+        });
+        expect(isModalDrawn()).toBe(false);
+        act(() => {
+          vi.advanceTimersByTime(1);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(isModalDrawn()).toBe(true);
       screen.getByText("Drawn");
+    });
+
+    it("should give the focus back to the opener on Escape while pending", async () => {
+      renderWithModals(<PendingOpener pending />);
+      const opener = screen.getByText("open").closest("button");
+      assert(opener != null);
+      opener.focus();
+      fireEvent.click(opener);
+      expect(isModalDrawn()).toBe(false);
+      await pressEscape();
+      await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
+      expect(document.activeElement).toBe(opener);
     });
   });
 
