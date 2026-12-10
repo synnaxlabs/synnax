@@ -119,7 +119,8 @@ type CalculationAnalysisResult struct {
 // Analyze parses the channel's expression, infers its return type, and extracts the set
 // of channel dependencies. The analyzed channel is cached so that subsequent calls can
 // reference it by name. An expression that fails analysis returns
-// *diagnostics.Diagnostics. A channel read that fails returns its error.
+// *diagnostics.Diagnostics, with positions in the expression. A channel read that fails
+// returns its error.
 func (a *CalculationAnalyzer) Analyze(
 	ctx context.Context,
 	ch Channel,
@@ -129,7 +130,7 @@ func (a *CalculationAnalyzer) Analyze(
 	a.resolver.readErr = nil
 	t, err := parser.ParseBlock(parser.WrapBlock(ch.Expression), a.cfg)
 	if err != nil {
-		return CalculationAnalysisResult{}, err
+		return CalculationAnalysisResult{}, parser.UnwrapDiagnostics(err, ch.Expression)
 	}
 	if a.stl == nil {
 		a.stl = calculationSymbols()
@@ -143,14 +144,17 @@ func (a *CalculationAnalyzer) Analyze(
 	if !aCtx.Diagnostics.Ok() {
 		return CalculationAnalysisResult{
 			Unresolved: a.resolver.unresolved.Slice(),
-		}, aCtx.Diagnostics
+		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, ch.Expression)
 	}
 	inferredDataType, ok := dataType.ToTelem()
 	if !ok {
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
 			t, "the expression of calculated channel %q returns no value", ch.Name,
 		))
-		return CalculationAnalysisResult{}, aCtx.Diagnostics
+		return CalculationAnalysisResult{}, parser.UnwrapDiagnostics(
+			aCtx.Diagnostics,
+			ch.Expression,
+		)
 	}
 	s := &symbol.Symbol{
 		Name: ch.Name,

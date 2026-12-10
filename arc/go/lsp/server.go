@@ -606,12 +606,12 @@ func (s *Server) analyzeFunctionBlock(
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, err := parser.ParseBlock(parser.WrapBlock(content), cfg)
 	if err != nil {
-		docDiag := unwrapDiagnostics(*err, content)
+		docDiag := *parser.UnwrapDiagnostics(err, content)
 		return translateDiagnostics(docDiag), ir.IR{}, nil
 	}
 	aCtx := acontext.NewRoot(ctx, t, s.cfg.NewRoot()).WithConfig(cfg)
 	statement.AnalyzeFunctionBody(aCtx)
-	docDiag := unwrapDiagnostics(*aCtx.Diagnostics, content)
+	docDiag := *parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
 	pDiagnostics := translateDiagnostics(docDiag)
 	return pDiagnostics, ir.IR{Symbols: aCtx.Scope}, docDiag
 }

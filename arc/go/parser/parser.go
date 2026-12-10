@@ -36,6 +36,7 @@ package parser
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -173,8 +174,65 @@ func ParseBlock(
 
 // WrapBlock returns body, the statements of a block with no braces, as a block that
 // ParseBlock parses. The closing brace goes on a line of its own, so a comment on the
-// last line of body does not hide it.
+// last line of body does not hide it. UnwrapPosition and UnwrapDiagnostics map
+// positions in the result back to body.
 func WrapBlock(body string) string { return "{" + body + "\n}" }
+
+// UnwrapPosition moves pos, a position in WrapBlock(body), to its place in body. A
+// position on the line of the closing brace, which is past the end of body, moves to
+// the end of body.
+func UnwrapPosition(pos protocol.Position, body string) protocol.Position {
+	return unwrapPosition(pos, endOf(body))
+}
+
+// UnwrapDiagnostics moves each position in diags, from a parse or an analysis of
+// WrapBlock(body), to its place in body as UnwrapPosition does. It changes diags in
+// place and returns it.
+func UnwrapDiagnostics(
+	diags *diagnostics.Diagnostics,
+	body string,
+) *diagnostics.Diagnostics {
+	end := endOf(body)
+	for i := range *diags {
+		d := &(*diags)[i]
+		d.Range = unwrapRange(d.Range, end)
+		for j := range d.Notes {
+			d.Notes[j].Location.Range = unwrapRange(d.Notes[j].Location.Range, end)
+		}
+		for _, fix := range d.Fixes {
+			for k := range fix.Edits {
+				fix.Edits[k].Range = unwrapRange(fix.Edits[k].Range, end)
+			}
+		}
+	}
+	return diags
+}
+
+func endOf(body string) protocol.Position {
+	return protocol.Position{
+		Line: uint32(strings.Count(body, "\n")),
+		Character: uint32(
+			utf8.RuneCountInString(body[strings.LastIndexByte(body, '\n')+1:]),
+		),
+	}
+}
+
+func unwrapPosition(pos, end protocol.Position) protocol.Position {
+	if pos.Line > end.Line {
+		return end
+	}
+	if pos.Line == 0 && pos.Character > 0 {
+		pos.Character--
+	}
+	return pos
+}
+
+func unwrapRange(r protocol.Range, end protocol.Position) protocol.Range {
+	return protocol.Range{
+		Start: unwrapPosition(r.Start, end),
+		End:   unwrapPosition(r.End, end),
+	}
+}
 
 // parseWithContext executes the parsing with proper error handling.
 // It sets up the lexer, parser, and error listener, then invokes the provided

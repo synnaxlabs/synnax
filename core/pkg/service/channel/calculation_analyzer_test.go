@@ -75,6 +75,40 @@ var _ = Describe("Analyze", func() {
 		Expect(res.ChanDataType).To(Equal(telem.Int64T))
 	})
 
+	DescribeTable(
+		"Should place an error at its position in the expression",
+		func(ctx SpecContext, expression, message string) {
+			a := channel.NewCalculationAnalyzer(StaticResolver{})
+			Expect(
+				a.Analyze(ctx, channel.Channel{Name: "calc", Expression: expression}),
+			).
+				Error().
+				To(MatchError(ContainSubstring(message)))
+		},
+		Entry(
+			"for a parse error at the end of the text",
+			"return 1 +",
+			"1:10 error [E1000]: syntax error: mismatched input '}'",
+		),
+		Entry(
+			"for a parse error at the end of a second line",
+			"x := 1\nreturn x +",
+			"2:10 error [E1000]: syntax error: mismatched input '}'",
+		),
+	)
+
+	It("Should place an analysis error on the first line at its position", func(
+		ctx SpecContext,
+	) {
+		a := channel.NewCalculationAnalyzer(StaticResolver{})
+		res, err := a.Analyze(
+			ctx,
+			channel.Channel{Name: "calc", Expression: `return "a" + 1`},
+		)
+		Expect(err).To(MatchError(ContainSubstring("1:7 error")))
+		Expect(res.Unresolved).To(BeEmpty())
+	})
+
 	It("Should reject an expression that returns no value", func(ctx SpecContext) {
 		a := channel.NewCalculationAnalyzer(StaticResolver{})
 		Expect(a.Analyze(ctx, channel.Channel{Name: "calc", Expression: "1 + 1"})).

@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/ir"
@@ -141,60 +140,7 @@ func (d *document) toDocPosition(pos protocol.Position) protocol.Position {
 	if !d.isBlock() {
 		return pos
 	}
-	return unwrapPosition(pos, blockEnd(d.Content))
-}
-
-// blockEnd returns the position of the end of content, the body of a block.
-func blockEnd(content string) protocol.Position {
-	return protocol.Position{
-		Line: uint32(strings.Count(content, "\n")),
-		Character: uint32(
-			utf8.RuneCountInString(content[strings.LastIndexByte(content, '\n')+1:]),
-		),
-	}
-}
-
-// unwrapPosition moves a position in the block that parser.WrapBlock made from a
-// document to its place in the document, whose end is end. The closing brace sits on a
-// line past end, so a position on that line moves to end.
-func unwrapPosition(pos, end protocol.Position) protocol.Position {
-	if pos.Line > end.Line {
-		return end
-	}
-	if pos.Line == 0 && pos.Character > 0 {
-		pos.Character--
-	}
-	return pos
-}
-
-func unwrapPositions(r protocol.Range, end protocol.Position) protocol.Range {
-	return protocol.Range{
-		Start: unwrapPosition(r.Start, end),
-		End:   unwrapPosition(r.End, end),
-	}
-}
-
-// unwrapDiagnostics moves the positions of diags, from analysis of the block that
-// parser.WrapBlock made from content, to their places in content. It modifies diags in
-// place.
-func unwrapDiagnostics(
-	diags diagnostics.Diagnostics,
-	content string,
-) diagnostics.Diagnostics {
-	end := blockEnd(content)
-	for i := range diags {
-		d := &diags[i]
-		d.Range = unwrapPositions(d.Range, end)
-		for j := range d.Notes {
-			d.Notes[j].Location.Range = unwrapPositions(d.Notes[j].Location.Range, end)
-		}
-		for _, fix := range d.Fixes {
-			for k := range fix.Edits {
-				fix.Edits[k].Range = unwrapPositions(fix.Edits[k].Range, end)
-			}
-		}
-	}
-	return diags
+	return parser.UnwrapPosition(pos, d.Content)
 }
 
 func (d *document) toDocRange(r protocol.Range) protocol.Range {
