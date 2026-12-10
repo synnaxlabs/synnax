@@ -173,6 +173,7 @@ func (s *Service) DeleteEntries(
 	var deleted []channel.Channel
 	if err = s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
 		Entries(&deleted).
 		Exec(ctx, snap); err != nil {
 		return nil, err
