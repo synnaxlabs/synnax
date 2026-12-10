@@ -288,9 +288,11 @@ jobs:
           cache-dependency-glob: scripts/runners/uv.lock
 
       # An outage posts once: a run posts only when the last check passed.
+      # When the lookup fails, failed stays empty, so the job still posts.
       - name: Find the last check
         id: last
         if: github.event_name == 'schedule'
+        continue-on-error: true
         shell: bash
         working-directory: scripts/runners
         env:
@@ -302,10 +304,23 @@ jobs:
       # When every login is at a usage limit, the controller leaves each seat stopped,
       # and reviews and agent jobs wait with no other alert.
       - name: Check the login usage
+        id: usage
         shell: bash
         working-directory: scripts/runners
         run: |
-          uv run --locked --no-dev login_check.py | tee "$RUNNER_TEMP/usage.txt"
+          code=0
+          uv run --locked --no-dev login_check.py > "$RUNNER_TEMP/usage.txt" || code=$?
+          cat "$RUNNER_TEMP/usage.txt"
+          if [ "$code" = 3 ]; then
+            echo "outage=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "$code"
+
+      # login_check.py finds the last outage by this step's name and conclusion.
+      - name: Fail while every login is at a usage limit
+        if: steps.usage.outputs.outage == 'true'
+        run: exit 1
 
       - name: Post the failure to Slack
         if: >-

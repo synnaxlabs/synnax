@@ -9,7 +9,7 @@
 
 from typing import Any
 
-from login_check import JOB, check, failed_before, recovers
+from login_check import JOB, STEP, check, failed_before, recovers
 from logins import MAX_HOLDERS, Login
 
 # 2027-01-15 08:00 UTC.
@@ -146,34 +146,39 @@ def api(*runs: list[dict]) -> dict[str, dict]:
     return bodies
 
 
-def usage(conclusion: str) -> dict:
-    return {"name": JOB, "conclusion": conclusion}
+def usage(conclusion: str, outage: str = "skipped") -> dict:
+    """A usage check job with the given conclusion and outage step conclusion."""
+    steps = [{"name": STEP, "conclusion": outage}]
+    return {"name": JOB, "conclusion": conclusion, "steps": steps}
+
+
+OUTAGE_RUN = [usage("failure", outage="failure")]
+# A run that could not read the logins, so the outage step was skipped.
+ERROR_RUN = [usage("failure")]
+PASSED_RUN = [usage("success")]
 
 
 class TestFailedBefore:
-    """Tests for whether the last usage check failed, so an outage posts once."""
+    """Tests for whether the last usage check found an outage, so it posts once."""
 
-    def test_should_be_true_when_the_last_check_failed(self) -> None:
-        bodies = api([usage("failure")], [usage("success")])
-        assert failed_before(bodies.__getitem__)
+    def test_should_not_post_an_outage_after_an_outage(self) -> None:
+        assert failed_before(api(OUTAGE_RUN, PASSED_RUN).__getitem__)
 
-    def test_should_be_false_when_the_last_check_passed(self) -> None:
-        bodies = api([usage("success")], [usage("failure")])
-        assert not failed_before(bodies.__getitem__)
+    def test_should_post_an_outage_after_a_check_that_could_not_run(self) -> None:
+        assert not failed_before(api(ERROR_RUN, OUTAGE_RUN).__getitem__)
+
+    def test_should_post_an_outage_after_a_passed_check(self) -> None:
+        assert not failed_before(api(PASSED_RUN, OUTAGE_RUN).__getitem__)
 
     def test_should_look_past_a_run_that_skipped_the_check(self) -> None:
-        bodies = api(
-            [
-                usage("skipped"),
-                {"name": "Check the Claude logins", "conclusion": "failure"},
-            ],
-            [usage("failure")],
-        )
-        assert failed_before(bodies.__getitem__)
+        daily = [
+            usage("skipped"),
+            {"name": "Check the Claude logins", "conclusion": "failure", "steps": []},
+        ]
+        assert failed_before(api(daily, OUTAGE_RUN).__getitem__)
 
     def test_should_look_past_a_cancelled_check(self) -> None:
-        bodies = api([usage("cancelled")], [usage("failure")])
-        assert failed_before(bodies.__getitem__)
+        assert failed_before(api([usage("cancelled")], OUTAGE_RUN).__getitem__)
 
     def test_should_be_false_with_no_finished_check(self) -> None:
         assert not failed_before(api().__getitem__)

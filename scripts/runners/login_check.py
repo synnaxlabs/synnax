@@ -7,10 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Fails when each login of a shared seat's agent is at a usage limit, so the
-controller leaves every seat of that agent stopped until a limit resets. When no login
-will reset, because each is expired or broken or none is stored, it prints the state
-but passes: the daily login check reports that case.
+"""Exits with OUTAGE when each login of a shared seat's agent is at a usage limit, so
+the controller leaves every seat of that agent stopped until a limit resets. When no
+login will reset, because each is expired or broken or none is stored, it prints the
+state but passes: the daily login check reports that case.
 
     uv run login_check.py
     uv run login_check.py --failed-before
@@ -18,7 +18,7 @@ but passes: the daily login check reports that case.
 Run by the Check - Runners workflow. Reads the tags of the logins and of the seat
 instances, never a login token. Prints one line for each shared agent that has a seat,
 with no login name. With --failed-before, it prints whether the last finished usage
-check of a scheduled run failed, so the workflow posts an outage only once.
+check of a scheduled run found an outage, so the workflow posts an outage only once.
 """
 
 import argparse
@@ -33,8 +33,11 @@ from github import API, REPO, send
 from logins import Login, Logins
 from seats import SHARED, seat_labels
 
-# The name of the workflow job that runs this check.
+# The exit code for a usage outage, apart from 1 for an error.
+OUTAGE = 3
+# The workflow job that runs this check, and its step that fails only on an outage.
 JOB = "Check the Claude login usage"
+STEP = "Fail while every login is at a usage limit"
 WORKFLOW = "check.runners.yaml"
 
 
@@ -84,9 +87,9 @@ def check(
 
 
 def failed_before(get: Callable[[str], dict]) -> bool:
-    """Whether the last finished usage check of a scheduled run failed. get returns
-    the JSON body of a GitHub API path. The daily run skips the check, so it looks
-    past runs with no finished check."""
+    """Whether the last finished usage check of a scheduled run found an outage, not
+    an error. get returns the JSON body of a GitHub API path. The daily run skips the
+    check, so it looks past runs with no finished check."""
     runs = get(
         f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs"
         "?event=schedule&status=completed&per_page=5"
@@ -94,7 +97,10 @@ def failed_before(get: Callable[[str], dict]) -> bool:
     for run in runs["workflow_runs"]:
         for job in get(f"/repos/{REPO}/actions/runs/{run['id']}/jobs")["jobs"]:
             if job["name"] == JOB and job["conclusion"] in ("success", "failure"):
-                return job["conclusion"] == "failure"
+                return any(
+                    step["name"] == STEP and step["conclusion"] == "failure"
+                    for step in job.get("steps", [])
+                )
     return False
 
 
@@ -118,7 +124,7 @@ def main() -> int:
     now = int(datetime.now(UTC).timestamp())
     ok, lines = check(logins, seats=aws.instances(), now=now)
     print("\n".join(lines), flush=True)
-    return 0 if ok else 1
+    return 0 if ok else OUTAGE
 
 
 if __name__ == "__main__":
