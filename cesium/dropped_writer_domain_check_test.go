@@ -256,31 +256,48 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 			)
 
 			It("Should report the samples of the writer that no commit stored before "+
-				"their domain ended once, at the first write of the writer in a new "+
-				"domain, when that write drops", func(ctx SpecContext) {
-				create(ctx)
-				stamp(ctx, 10, 11)
-				stamp(ctx, 20, 21, 22, 23)
-				d := open(ctx, 10, data)
-				write(ctx, d, 100, 110, 120)
-				Expect(commit(ctx, d)).To(Equal(result{end: 11*telem.SecondTS + 1}))
-				endDomain(ctx, open(ctx, 15, idx, data))
-				beforeWrite := reports()
-				write(ctx, open(ctx, 22, data), 220)
-				By("Writing in the new domain of another writer")
-				write(ctx, d, 130)
-				afterWrite := reports()
-				closeErrs := closeAll()
-				afterClose := reports()
-				Expect(closeErrs).To(HaveEach(Succeed()))
-				Expect(beforeWrite).To(BeEmpty())
-				Expect(afterWrite).To(HaveEach(MatchError(index.ErrDiscontinuous)))
-				Expect(held(afterWrite)).To(ConsistOf(SatisfyAll(
-					MatchError(index.ErrDiscontinuous),
-					MatchError(ContainSubstring("samples 2 to 2")),
-				)))
-				Expect(afterClose).To(HaveLen(len(afterWrite)), "reports at Close")
-			})
+				"their domain ended once, and the drop of the writer's write once, at "+
+				"the first write of the writer in a new domain, when that write drops",
+				func(ctx SpecContext) {
+					create(ctx)
+					stamp(ctx, 10, 11)
+					stamp(ctx, 20, 21, 22, 23)
+					d := open(ctx, 10, data)
+					write(ctx, d, 100, 110, 120)
+					Expect(commit(ctx, d)).To(Equal(result{end: 11*telem.SecondTS + 1}))
+					endDomain(ctx, open(ctx, 15, idx, data))
+					beforeWrite := reports()
+					write(ctx, open(ctx, 22, data), 220)
+					By("Writing in the new domain of another writer")
+					write(ctx, d, 130)
+					afterWrite := reports()
+					By("Writing again in the same new domain")
+					write(ctx, d, 140)
+					afterSecond := reports()
+					closeErrs := closeAll()
+					afterClose := reports()
+					Expect(closeErrs).To(HaveEach(Succeed()))
+					Expect(beforeWrite).To(BeEmpty())
+					Expect(afterWrite).To(ConsistOf(
+						SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 2 to 2")),
+							MatchError(ContainSubstring("before their domain ended")),
+						),
+						SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							Not(
+								MatchError(
+									ContainSubstring("before their domain ended"),
+								),
+							),
+						),
+					))
+					Expect(
+						afterSecond,
+					).To(HaveLen(len(afterWrite)), "reports at the second write")
+					Expect(afterClose).To(HaveLen(len(afterWrite)), "reports at Close")
+				})
 
 			DescribeTable(
 				"Should report the unstamped samples of the writer that another "+
