@@ -10,15 +10,12 @@
 package query_test
 
 import (
-	"go/parser"
-	"go/token"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/go/query"
 	. "github.com/synnaxlabs/oracle/testutil"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("@ref", func() {
@@ -1747,7 +1744,7 @@ var _ = Describe("@ref", func() {
 		})
 
 		It("Should detach a nested optional resource ID with code that parses", func() {
-			resp := MustGenerate(config(`
+			generate(`
 				Inner struct {
 					owner resource.ID? {
 						@ref {
@@ -1760,13 +1757,12 @@ var _ = Describe("@ref", func() {
 			`, `
 				inner Inner
 				rack  rack.Key = 0 @ref on_delete restrict @ref kind use
-			`), "modbus", loader, p)
-			src := MustContentOf(resp, "retrieve.gen.go")
-			MustSucceed(parser.ParseFile(token.NewFileSet(), "", src, 0))
-			Expect(src).To(ContainSubstring(
-				"if e.Inner.Owner != nil && (gorp.Target{Table: string((*e.Inner." +
-					"Owner).Type), Key: (*e.Inner.Owner).Key}) == t {",
-			))
+			`).
+				ToBeValidGoSource().
+				ToContain(
+					"if e.Inner.Owner != nil && (gorp.Target{Table: string((*e.Inner." +
+						"Owner).Type), Key: (*e.Inner.Owner).Key}) == t {",
+				)
 		})
 
 		It(
