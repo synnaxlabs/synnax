@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-# Suppress WebSocket keepalive ping warnings
 import warnings
 
 warnings.filterwarnings("ignore", message=".*keepalive ping.*")
@@ -103,7 +102,6 @@ class TestCase(ABC):
 
     """
 
-    # Configuration constants
     DEFAULT_READ_TIMEOUT: sy.CrudeTimeSpan = 1 * sy.TimeSpan.SECOND
     # Paces should_stop and every `while self.should_continue` control loop.
     STOP_POLL_RATE: sy.TimeSpan = 200 * sy.TimeSpan.MILLISECOND
@@ -157,7 +155,6 @@ class TestCase(ABC):
         # name ends in its unit, such as wait_20ms_spread_ms.
         self.metrics: dict[str, float] = {}
 
-        # Cache channel name strings
         self._ch_time = f"{self.name}_time"
         self._ch_uptime = f"{self.name}_uptime"
         self._ch_state = f"{self.name}_state"
@@ -260,7 +257,6 @@ class TestCase(ABC):
 
     def _check_expectation(self) -> None:
         """Check if test met expected outcome and handle failures gracefully."""
-        # Convert PENDING to PASSED if no final status set
         if self._status == STATUS.PENDING:
             self.STATUS = STATUS.PASSED
 
@@ -569,10 +565,9 @@ class TestCase(ABC):
     @STATUS.setter
     def STATUS(self, value: STATUS) -> None:
         """Set the test status and update telemetry if client is running."""
-        # Only allow status changes to higher-priority statuses
+        # A status can only change to a status of equal or higher priority.
         if value.value >= self._status.value:
             self._status = value
-            # Update telemetry if client thread is running
             if hasattr(self, "tlm") and self.is_client_running():
                 try:
                     self.tlm[self._ch_state] = value.value

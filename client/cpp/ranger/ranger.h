@@ -157,11 +157,8 @@ public:
     ) const;
 
 private:
-    /// @brief range retrieval transport.
     std::shared_ptr<RetrieveClient> retrieve_client;
-    /// @brief create retrieval transport.
     std::shared_ptr<CreateClient> create_client;
-    /// @brief range dispatch transport.
     std::shared_ptr<DispatchClient> dispatch_client;
 };
 }

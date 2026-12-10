@@ -470,7 +470,6 @@ class ChannelClient(ResourceClient):
             return False
 
     def _rename_single_channel(self, *, old_name: str, new_name: str) -> None:
-        """Rename a single channel via the context menu."""
         item = self._ctx_menu_action(old_name, "Rename")
         channel_name_element = item.locator("p.lyra-text--editable")
         channel_name_element.click()
@@ -484,7 +483,6 @@ class ChannelClient(ResourceClient):
             self._delete_single_channel(str(name))
 
     def _delete_single_channel(self, name: str) -> None:
-        """Delete a single channel via the context menu."""
         self.show_channels()
         item = self._find_channel_item(name)
         if item is None:

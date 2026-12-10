@@ -120,7 +120,6 @@ def _new_res_msg_t(res_t: type[RS]) -> type[Message[RS]]:
             by_alias: bool | None = None,
             by_name: bool | None = None,
         ) -> Self:
-            # Ensure the payload is validated as the correct type
             obj["payload"] = res_t.model_validate(
                 obj["payload"],
                 strict=strict,

@@ -188,7 +188,6 @@ class DevicesClient(ResourceClient):
         return servers[0].rack if servers else None
 
     def _expand_visible_groups(self) -> None:
-        """Expand all visible collapsed group nodes."""
         groups = self.layout.page.locator("div[id^='group:']").all()
         for g in groups:
             if g.is_visible():

@@ -146,7 +146,7 @@ class TableLifecycle(ConsoleCase):
         rows_before = table.get_row_count()
         cols_before = table.get_column_count()
 
-        # Add a row and column so we can safely delete them
+        # Add a row and a column, so that the deletes do not empty the table.
         table.add_row()
         table.add_column()
         assert table.get_row_count() == rows_before + 1
