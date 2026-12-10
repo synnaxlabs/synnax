@@ -24,25 +24,25 @@ func (CreatePayload) Handle(Channel) (Channel, error) {
 // Handle applies the set to the channel's expression, operations, group, or
 // description.
 func (p SetPayload) Handle(c Channel) (Channel, error) {
-	return edit(c, patch.Set(p).Apply)
+	return edit(c, patch.Set(p))
 }
 
 // Handle applies the remove to the channel's expression, operations, group, or
 // description.
 func (p RemovePayload) Handle(c Channel) (Channel, error) {
-	return edit(c, patch.Remove(p).Apply)
+	return edit(c, patch.Remove(p))
 }
 
 // Handle applies the insert to the channel's expression, operations, group, or
 // description.
 func (p InsertPayload) Handle(c Channel) (Channel, error) {
-	return edit(c, patch.Insert(p).Apply)
+	return edit(c, patch.Insert(p))
 }
 
 // Handle applies the move to the channel's expression, operations, group, or
 // description.
 func (p MovePayload) Handle(c Channel) (Channel, error) {
-	return edit(c, patch.Move(p).Apply)
+	return edit(c, patch.Move(p))
 }
 
 // Handle gives the channel the name of p.
@@ -59,9 +59,9 @@ type document struct {
 	Description string      `json:"description"`
 }
 
-// edit applies a path action to a copy of the channel's document. A document that gains
-// a member it does not declare, such as a path to the channel's data type, is rejected.
-func edit(c Channel, apply func(map[string]any) error) (Channel, error) {
+// edit applies a path action to a copy of the channel's document. An action outside the
+// document, such as a path to the channel's data type, is rejected.
+func edit(c Channel, a patch.Action) (Channel, error) {
 	d, err := patch.Edit(
 		document{
 			Expression:  c.Expression,
@@ -69,7 +69,7 @@ func edit(c Channel, apply func(map[string]any) error) (Channel, error) {
 			Group:       c.Group,
 			Description: c.Description,
 		},
-		apply,
+		a,
 	)
 	if err != nil {
 		return Channel{}, err

@@ -31,7 +31,7 @@ import { Drift } from "@synnaxlabs/drift";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Errors, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -111,9 +111,15 @@ export const createChannelReadOnlyClient = async (
 /**
  * Creates a client that may read but not update tasks, so a task form stays in
  * preview mode.
+ * @param reads - Further types the client may read, such as the servers of the task.
  */
-export const createTaskReadOnlyClient = async (client: Client): Promise<Client> =>
-  await createTestClientWithGrants(client, { retrieve: TASK_FORM_READS });
+export const createTaskReadOnlyClient = async (
+  client: Client,
+  reads: resource.ID[] = [],
+): Promise<Client> =>
+  await createTestClientWithGrants(client, {
+    retrieve: [...TASK_FORM_READS, ...reads],
+  });
 
 export type TaskFormValues = Record<string, unknown>;
 
@@ -585,27 +591,13 @@ const renderTaskFormTabSteps = async (
   return { ...result, ...created, store, tabKey: tab.key };
 };
 
-// The default fallback resolves source maps, which outlasts the warm-up.
-const NoFallback = (): null => null;
-
 /**
  * Loads the modules of a domain's lazy task forms before the specs of a file run, so a
  * cold load counts against the hook timeout and not the first spec that renders a form.
  */
 export const preloadForms = (forms: Forms): void =>
   beforeAll(async () => {
-    // The forms render outside a panel tab, so each one fails once its module loads.
-    const { unmount } = await renderLazy(
-      <>
-        {Object.entries(forms).map(([type, Form]) => (
-          <Errors.Boundary key={type} FallbackComponent={NoFallback}>
-            <Form taskKey="" />
-          </Errors.Boundary>
-        ))}
-      </>,
-      { onCaughtError: () => {} },
-    );
-    unmount();
+    await Promise.all(Object.values(forms).map(async (Form) => await Form.preload()));
   });
 
 /**
