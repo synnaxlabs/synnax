@@ -23,6 +23,7 @@ import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";

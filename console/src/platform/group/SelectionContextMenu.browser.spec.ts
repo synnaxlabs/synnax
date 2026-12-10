@@ -87,7 +87,7 @@ describe("Group.SelectionContextMenu", () => {
     });
     expect(created.scope).toBe("channel");
     expect(created.parent).toBeUndefined();
-    // In the channel tree, the selection moves into the group after the Core creates it.
+    // In the channel tree, the selection moves into the group once the Core creates it.
     await waitFor(async () =>
       expect((await client.groups.retrieve({ key: child.key })).parent).toEqual(
         group.resourceID(created.key),
