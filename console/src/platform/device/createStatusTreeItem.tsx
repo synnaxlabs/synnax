@@ -72,6 +72,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
 }: CreateStatusTreeItemParams<R>): Tree.Item => {
   const useDeleteResource = Tree.createUseDelete({
     type: typeName,
+    icon,
     useUpdate: useDelete,
     convertKey: String,
   });
