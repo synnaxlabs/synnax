@@ -205,7 +205,10 @@ class Timestamp(int):
         :param tz: The timezone to use for the datetime. If not provided, the local
         timezone is used.
         """
-        utc = _EPOCH + timedelta(microseconds=round(Fraction(int(self), 1_000)))
+        # Rounds to the nearest microsecond, ties to even, as datetime does.
+        us, ns = divmod(int(self), 1_000)
+        us += ns > 500 or (ns == 500 and us % 2 == 1)
+        utc = _EPOCH + timedelta(microseconds=us)
         return _to_local(utc) if tz is None else utc.astimezone(tz)
 
     def after(self, ts: CrudeTimestamp) -> bool:
