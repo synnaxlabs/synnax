@@ -12,10 +12,10 @@ const COLORS = {
   text: { dark: "#dadada", light: "#292929" },
   comment: { dark: "#5C6370", light: "#9DA5B4" },
   keyword: { dark: "#CC255F", light: "#B92048" },
-  body: { dark: "#9E49F3", light: "#7C3AED" },
-  function: { dark: "#556bf8", light: "#4059D6" },
+  body: { dark: "#9E49FF", light: "#903AFF" },
+  function: { dark: "#556BF8", light: "#3774D0" },
   type: { dark: "#4EC9B0", light: "#0D8E7A" },
-  channel: { dark: "#61AFEF", light: "#00A2CE" },
+  channel: { dark: "#61AFEF", light: "#0082CE" },
   constant: { dark: "#98C379", light: "#009900" },
 };
 
