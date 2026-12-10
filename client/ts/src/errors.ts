@@ -407,14 +407,9 @@ export const registerErrors = (): void => errors.register({ encode, decode });
  * @returns a middleware that decodes the errors of a transport to the Core at address,
  * and says in each connection error what the user can do about it.
  * @param caCertUnsupported - True in Deno, where only --cert or DENO_CERT adds a CA.
- * @param browser - True in a browser, which has no insecure setting to name.
  */
 export const createErrorsMiddleware =
-  (
-    address: url.URL,
-    caCertUnsupported: boolean,
-    browser: boolean = runtime.RUNTIME !== "node",
-  ): Middleware =>
+  (address: url.URL, caCertUnsupported: boolean): Middleware =>
   async (ctx, next) => {
     try {
       return await next(ctx);
@@ -425,23 +420,21 @@ export const createErrorsMiddleware =
       }
       const core = `${address.host}:${address.port}`;
       // A request can carry the error of a nested request, such as a login.
-      if (err instanceof NoTLS && !(err.cause instanceof NoTLS))
-        throw new NoTLS(
-          `The Core at ${core} does not use TLS. ` +
-            (browser
-              ? "Connect without TLS."
-              : "If it runs with --insecure, set insecure: true or " +
-                "SYNNAX_CLIENT_INSECURE=true."),
-          { cause: err },
-        );
-      if (err instanceof RequiresTLS && !(err.cause instanceof RequiresTLS))
-        throw new RequiresTLS(
-          `The Core at ${core} uses TLS. ` +
-            (browser
-              ? "Connect with TLS."
-              : "Set insecure: false or SYNNAX_CLIENT_INSECURE=false."),
-          { cause: err },
-        );
+      // A browser has no insecure setting or environment to name.
+      const browser = runtime.RUNTIME !== "node";
+      if (err instanceof NoTLS && !(err.cause instanceof NoTLS)) {
+        const fix = browser
+          ? "Connect without TLS."
+          : "If it runs with --insecure, set insecure: true or " +
+            "SYNNAX_CLIENT_INSECURE=true.";
+        throw new NoTLS(`The Core at ${core} does not use TLS. ${fix}`, { cause: err });
+      }
+      if (err instanceof RequiresTLS && !(err.cause instanceof RequiresTLS)) {
+        const fix = browser
+          ? "Connect with TLS."
+          : "Set insecure: false or SYNNAX_CLIENT_INSECURE=false.";
+        throw new RequiresTLS(`The Core at ${core} uses TLS. ${fix}`, { cause: err });
+      }
       if (
         err instanceof UntrustedCertificate &&
         !(err.cause instanceof UntrustedCertificate)

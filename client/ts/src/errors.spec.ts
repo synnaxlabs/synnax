@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type Context,
   FreighterError,
   type Middleware,
   NoTLS,
@@ -16,7 +15,7 @@ import {
   Timeout,
   Unreachable,
 } from "@synnaxlabs/freighter";
-import { errors, id, TimeSpan, url, uuid } from "@synnaxlabs/x";
+import { errors, id, runtime, TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, test } from "vitest";
 
 import {
@@ -47,7 +46,6 @@ import {
   UnexpectedError,
   ValidationError,
 } from "@/index";
-import { createErrorsMiddleware } from "@/errors";
 import { status } from "@/status";
 import { createTestClient } from "@/testutil";
 import { Transport } from "@/transport";
@@ -260,39 +258,51 @@ describe("unreachable Core", () => {
 });
 
 describe("TLS mismatch", () => {
-  const address = new url.URL({ host: "core.example.com", port: 9090 });
-  const ctx: Context = { target: "", protocol: "http", params: {}, role: "client" };
+  const failWith = async (err: Error): Promise<unknown> => {
+    const mismatch: Middleware = async (ctx, next) => {
+      if (ctx.target.endsWith("/channel/retrieve")) throw err;
+      return await next(ctx);
+    };
+    const client = createTestClient({
+      cache: false,
+      middleware: [mismatch],
+      retry: { baseInterval: TimeSpan.milliseconds(5), scale: 1, maxRetries: 0 },
+    });
+    try {
+      return await client.channels
+        .retrieve(["no-such-channel"])
+        .catch((e: unknown) => e);
+    } finally {
+      await client.close();
+    }
+  };
+  const node = runtime.RUNTIME === "node";
 
-  const failWith = async (err: Error, browser: boolean): Promise<unknown> =>
-    await createErrorsMiddleware(
-      address,
-      false,
-      browser,
-    )(ctx, async () => {
-      throw err;
-    }).catch((e: unknown) => e);
-
-  test.each<[boolean, string]>([
-    [true, "The Core at core.example.com:9090 uses TLS. Connect with TLS."],
-    [
-      false,
-      "The Core at core.example.com:9090 uses TLS. Set insecure: false or " +
-        "SYNNAX_CLIENT_INSECURE=false.",
-    ],
-  ])("should name a Core with TLS when browser is %s", async (browser, message) => {
+  test("should name a Core with TLS", async () => {
     const cause = new RequiresTLS("http://core.example.com:9090/ uses TLS");
-    const err = await failWith(cause, browser);
+    const err = await failWith(cause);
     expect(RequiresTLS.matches(err)).toBe(true);
-    expect(err).toHaveProperty("message", message);
+    expect(err).toHaveProperty(
+      "message",
+      expect.stringMatching(
+        node
+          ? / uses TLS\. Set insecure: false or SYNNAX_CLIENT_INSECURE=false\.$/
+          : / uses TLS\. Connect with TLS\.$/,
+      ),
+    );
     expect(err).toHaveProperty("cause", cause);
   });
 
-  test("should name a Core without TLS in a browser", async () => {
-    const err = await failWith(new NoTLS("no TLS"), true);
+  test("should name a Core without TLS", async () => {
+    const err = await failWith(new NoTLS("no TLS"));
     expect(NoTLS.matches(err)).toBe(true);
     expect(err).toHaveProperty(
       "message",
-      "The Core at core.example.com:9090 does not use TLS. Connect without TLS.",
+      expect.stringMatching(
+        node
+          ? / does not use TLS\. If it runs with --insecure, set insecure: true or /
+          : / does not use TLS\. Connect without TLS\.$/,
+      ),
     );
   });
 });

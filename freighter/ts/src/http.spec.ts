@@ -17,7 +17,6 @@ import * as z from "zod";
 import {
   type Connector,
   defaultConnector,
-  type FetchResponse,
   HTTPClient,
   NoTLS,
   RequiresTLS,
