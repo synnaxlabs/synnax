@@ -136,8 +136,6 @@ type shellBuilder struct {
 	runs set.Set[string]
 	// holders maps the copy of a body of a variable in a body to its top-level scope.
 	holders map[string]string
-	// addressed holds the key of each copy of a body that can start at a member.
-	addressed set.Set[string]
 	// synthByAST maps each anonymous-body declaration to its synth scope, keyed by
 	// the declaration's parser node.
 	synthByAST map[antlr.ParserRuleContext]*symbol.Symbol
@@ -236,7 +234,6 @@ func newShellBuilder(
 		names:       map[string]*symbol.Symbol{},
 		runs:        set.Set[string]{},
 		holders:     map[string]string{},
-		addressed:   set.Set[string]{},
 		sources:     map[string]antlr.ParserRuleContext{},
 		argNodes:    set.Set[string]{},
 		uses:        map[string]string{},
@@ -1121,7 +1118,6 @@ func lowerNewCopy[T antlr.ParserRuleContext](
 	if start == "" {
 		return instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
 	}
-	shell.addressed.Add(key)
 	scope, ok := instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
 	scope.Start = strings.Split(start, ".")
 	return scope, ok
@@ -1956,7 +1952,6 @@ func lowerBodyCopy(
 	key := kg.generate("$"+sym.Name, "")
 	line := ctx.AST.GetStart().GetLine()
 	shell.names[key] = sym
-	shell.addressed.Add(key)
 	// The copy is no part of the stage or sequence that declares the variable.
 	run, stack, outer, exits := shell.run, shell.stack, shell.outer, shell.exits
 	shell.run, shell.stack, shell.outer, shell.exits = nil, nil, nil, nil
@@ -1977,8 +1972,9 @@ func lowerBodyCopy(
 	}
 	scope.Liveness = ir.LivenessGated
 	e := varEntry{
-		scope:    &scope,
-		run:      shell.runs.Contains(scope.Key),
+		scope: &scope,
+		run:   shell.runs.Contains(scope.Key),
+		// These nodes undo an exit when each start line names a member. See SY-7475.
 		restarts: shell.restarts(&scope, kg),
 	}
 	shell.varNodes[sym] = e
@@ -4274,8 +4270,6 @@ func lowerStage(
 		nodes   []ir.Node
 		edges   []ir.Edge
 		members []ir.Member
-		// named holds the named stages and sequences of the stage, and flows the rest.
-		named, flows []ir.Member
 	)
 
 	var exits *[]ir.Transition
@@ -4291,25 +4285,10 @@ func lowerStage(
 			return ir.Scope{}, nil, nil, false
 		}
 		members = append(members, itemMembers...)
-		decl, _ := parser.DeclarationOf(item)
-		if decl != nil && decl.IDENTIFIER() != nil {
-			named = append(named, itemMembers...)
-		} else {
-			flows = append(flows, itemMembers...)
-		}
 		nodes = append(nodes, itemNodes...)
 		edges = append(edges, itemEdges...)
 	}
 
-	// A start at a named member leaves the flows stopped, so they get their own scope.
-	if shell.addressed.Contains(shell.instanceKey) && len(named) > 0 && len(flows) > 0 {
-		members = append(ir.Members{{Scope: &ir.Scope{
-			Key:      kg.generate("$flows", ""),
-			Mode:     ir.ScopeModeParallel,
-			Liveness: ir.LivenessAlways,
-			Strata:   []ir.Members{flows},
-		}}}, named...)
-	}
 	members = append(scopeVarMembers(stageScope, shell), members...)
 	if len(members) > 0 {
 		scope.Strata = []ir.Members{members}

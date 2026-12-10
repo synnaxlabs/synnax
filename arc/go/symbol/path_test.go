@@ -305,6 +305,26 @@ var _ = Describe("Paths", func() {
 			)
 		})
 
+		Describe("CopyOrigin", func() {
+			It(
+				"Should return the variable whose copy of a body the variable names",
+				func() {
+					origin := &symbol.Symbol{Name: "a", Kind: symbol.KindVariable}
+					b := &symbol.Symbol{
+						Name:   "b",
+						Kind:   symbol.KindVariable,
+						Origin: origin,
+					}
+					Expect(b.CopyOrigin()).To(BeIdenticalTo(origin))
+				},
+			)
+
+			It("Should return a variable that declares its own copy of a body", func() {
+				a := &symbol.Symbol{Name: "a", Kind: symbol.KindVariable}
+				Expect(a.CopyOrigin()).To(BeIdenticalTo(a))
+			})
+		})
+
 		Describe("CopyVariable", func() {
 			BeforeEach(func(ctx SpecContext) {
 				alias.Target.AddChild(&symbol.Symbol{
