@@ -1562,8 +1562,8 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					It(
-						"Should store the held samples at Close after a write that "+
-							"skips every channel",
+						"Should store the held samples at the second commit after a "+
+							"write that skips every channel",
 						func(ctx SpecContext) {
 							data, iw, dw := openBehindClock(ctx, false)
 							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
@@ -1574,9 +1574,8 @@ var _ = Describe("Writer Behavior", func() {
 							), skipAll))
 							Expect(skipped).To(BeTrue())
 							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
-							// Later commits leave the held samples to Close.
 							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
-							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(mustCommit(ctx, dw)).To(Equal(12*telem.SecondTS + 1))
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
 							expectData(ctx, data)

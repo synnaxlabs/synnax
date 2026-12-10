@@ -214,8 +214,7 @@ func (w *idxWriter) write(
 }
 
 // holdBack holds back the uncommitted data of a write that skipped a channel and landed
-// in none for a later commit. The samples that a commit held while the clock did not
-// stamp them stay held for Close.
+// in none for a later commit.
 func (w *idxWriter) holdBack() {
 	if w.hasUncommittedData {
 		w.holdAll()

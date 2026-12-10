@@ -198,10 +198,9 @@ func (w *Writer) Write(
 // channel, with no lock held, and returns as with nothing to commit, or true when it
 // skipped a channel. A later commit or Close commits each channel that this commit did
 // not skip, and that no write held, through the end of this commit, until a write lands
-// in that channel. After a write that skipped every channel, only Close commits them. A
-// later commit calls skip again for each channel that this commit skipped. The commit
-// fails when the start of the writer lies inside a committed domain of the clock and is
-// not a stamp.
+// in that channel. A later commit calls skip again for each channel that this commit
+// skipped. The commit fails when the start of the writer lies inside a committed domain
+// of the clock and is not a stamp.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
