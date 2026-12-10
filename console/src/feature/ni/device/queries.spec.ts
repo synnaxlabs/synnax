@@ -96,11 +96,8 @@ describe("typed devices", async () => {
 
   describe("useConfigureMany", () => {
     it("should not give a device the identifier of a LabJack device", async () => {
-      const letters = Array.from({ length: 4 }, () =>
-        String.fromCharCode(97 + Math.floor(Math.random() * 26)),
-      ).join("");
-      const digits = String(10 + Math.floor(Math.random() * 90));
-      const full = `${letters}${digits}`;
+      // Letters only, so the first identifier idea is the whole alias, in lower case.
+      const full = `n${id.create().replace(/[^a-z]/gi, "")}`.slice(0, 10).toLowerCase();
       const dev = await client.ni.devices.create({
         rack: rack.key,
         name: uniqueName("ni_dev"),
@@ -111,7 +108,7 @@ describe("typed devices", async () => {
       await client.labjack.devices.create({
         rack: rack.key,
         name: uniqueName("t7"),
-        serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
+        serial: 7,
         connection: "LJM_ctUSB",
         model: "t7",
         ports: { model: "t7" },
@@ -123,7 +120,7 @@ describe("typed devices", async () => {
         await result.current.updateAsync([dev.key]);
       });
       const stored = await client.ni.devices.retrieve({ key: dev.key });
-      expect(stored.identifier).toBe(`${letters[0]}${digits}`);
+      expect(stored.identifier).toBe(`${full}_2`);
     });
   });
 
