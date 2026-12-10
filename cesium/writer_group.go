@@ -416,9 +416,9 @@ func (w *idxWriter) Commit(
 // commitData commits every data channel of the group with end, except the held channels
 // and the channels for which skip returns true. With onlyPending, it commits only the
 // pending channels. It leaves a channel as Commit does. It returns the channels that it
-// skipped and the held channels with uncommitted samples that skip holds, and true for
-// committed when it committed one. It does not stop at an error, and returns the first
-// error.
+// skipped and the held channels with uncommitted samples that skip holds and that no
+// commit of another holder stored, and true for committed when it committed one. It
+// does not stop at an error, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -434,7 +434,7 @@ func (w *idxWriter) commitData(
 			cErr             error
 		)
 		if len(w.held) > 0 && w.held.Contains(key) {
-			left, keySkipped = true, chW.uncommitted && skip != nil && skip(key)
+			left, keySkipped, cErr = leaveHeld(ctx, chW, skip)
 		} else {
 			left, keySkipped, cErr = chW.CommitHeldUnless(ctx, end, &w.group, skip)
 			if cErr == nil && !keySkipped {
@@ -453,6 +453,25 @@ func (w *idxWriter) commitData(
 		}
 	}
 	return skipped, committed, err
+}
+
+// leaveHeld leaves the uncommitted samples of the held channel of chW. It skips the
+// channel when skip holds it, unless a commit of another holder stored the samples.
+func leaveHeld(
+	ctx context.Context,
+	chW *unaryWriterState,
+	skip func(ChannelKey) bool,
+) (left, skipped bool, err error) {
+	if !chW.uncommitted || skip == nil {
+		return true, false, nil
+	}
+	// The skip given to CommitHeldUnless always holds, so it commits nothing. It runs
+	// only when no commit stored the samples.
+	_, _, err = chW.CommitHeldUnless(ctx, chW.end, nil, func(key ChannelKey) bool {
+		skipped = skip(key)
+		return true
+	})
+	return true, skipped, err
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and

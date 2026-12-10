@@ -887,6 +887,29 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(stored(ctx, data)).To(Equal([]int64{10, 110, 12}))
 		},
 	)
+	It(
+		"Should leave with no refusal a skipped data channel at a commit after another "+
+			"writer stored its samples",
+		func(ctx SpecContext) {
+			clock := openClock(ctx, data)
+			mustWrite(ctx, clock, clockFrame(10, data))
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			Expect(skipped).To(BeTrue())
+			values := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{data},
+				Clock:    index,
+				Start:    11 * telem.SecondTS,
+			}))
+			mustWrite(ctx, values, valuesFrame(110))
+			_, refused := MustSucceed2(clock.Commit(ctx, skipData))
+			Expect(refused).To(BeTrue())
+			Expect(mustCommit(ctx, values)).To(Equal(11*telem.SecondTS + 1))
+			end, refused := MustSucceed2(clock.Commit(ctx, skipData))
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(10 * telem.SecondTS))
+			Expect(stored(ctx, data)).To(Equal([]int64{10, 110}))
+		},
+	)
 	DescribeTable(
 		"Should leave a skipped data channel at the first commit that stores the "+
 			"stamps",
