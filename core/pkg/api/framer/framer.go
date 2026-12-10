@@ -1047,7 +1047,7 @@ func (s *Service) openWriter(
 			Subject: subject,
 			Action:  access.ActionCreate,
 			Objects: framer.ResourceIDs(req.Config.Keys),
-		}); err != nil {
+		}); err != nil || !req.Config.AutoIndex {
 			return err
 		}
 		var channels []channel.Channel
@@ -1058,7 +1058,7 @@ func (s *Service) openWriter(
 			return err
 		}
 		indexes := unopenedIndexes(channels)
-		if !req.Config.AutoIndex || len(indexes) == 0 {
+		if len(indexes) == 0 {
 			return nil
 		}
 		return enforcer.Enforce(ctx, access.Request{
