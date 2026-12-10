@@ -17,13 +17,14 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/udp/json.gen.h"
+#include "client/cpp/udp/socket/types.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/net/types.gen.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -37,7 +38,7 @@ namespace driver::udp {
 namespace {
 using bus::testutil::create_lines;
 
-/// @brief UDPConfigure configures UDP tasks on a device of a live Core.
+/// @brief UDPConfigure configures UDP tasks on a socket of a live Core.
 class UDPConfigure : public ::testing::Test {
 protected:
     x::breaker::Breaker cancel;
@@ -48,23 +49,27 @@ protected:
         this->client
     );
     std::unique_ptr<task::Factory> factory = create_factory();
-    synnax::device::Device dev;
+    synnax::rack::Key rack = 0;
+    synnax::udp::socket::Socket socket;
 
     void SetUp() override {
-        const auto rack = ASSERT_NIL_P(this->client->racks.create("udp_configure"));
-        synnax::udp::Properties props;
-        props.local_address = "127.0.0.1";
-        props.local_port = 5031;
-        this->dev = synnax::device::Device{
-            .key = make_unique_channel_name("udp_device"),
-            .rack = rack.key,
-            .location = "127.0.0.1",
-            .make = "udp",
-            .model = "udp",
-            .name = "udp device",
+        this->rack = ASSERT_NIL_P(this->client->racks.create("udp_configure")).key;
+        this->socket = this->create_socket(std::nullopt);
+    }
+
+    /// @returns a socket bound to 127.0.0.1:5031 that sends to remote, which it
+    /// creates.
+    synnax::udp::socket::Socket
+    create_socket(std::optional<x::net::Endpoint> remote, bool bind_port = true) {
+        synnax::udp::socket::Socket s{
+            .rack = this->rack,
+            .name = "udp socket",
+            .local = {.host = "127.0.0.1"},
+            .remote = std::move(remote),
         };
-        this->dev.properties = props.to_json();
-        ASSERT_NIL(this->client->devices.create(this->dev));
+        if (bind_port) s.local.port = 5031;
+        EXPECT_NIL(this->client->udp.sockets.create(s));
+        return s;
     }
 
     /// @returns the task of a commanded configure of a read task named name with
@@ -74,7 +79,7 @@ protected:
         const std::string &name = "udp read"
     ) {
         synnax::udp::ReadConfig cfg;
-        cfg.device = this->dev.key;
+        cfg.device = this->socket.key;
         cfg.entries = entries;
         return bus::testutil::configure(
             *this->factory,
@@ -136,11 +141,11 @@ protected:
 };
 }
 
-/// @brief it should refuse a write task on a device with no remote, and name the
-/// device.
-TEST_F(UDPConfigure, RefusesWriteTaskOnDeviceWithNoRemote) {
+/// @brief it should refuse a write task on a socket with no remote, and name the
+/// socket.
+TEST_F(UDPConfigure, RefusesWriteTaskOnSocketWithNoRemote) {
     synnax::udp::WriteConfig cfg;
-    cfg.device = this->dev.key;
+    cfg.device = this->socket.key;
     cfg.targets = {
         {.icd = x::uuid::create(), .message = {.message = x::uuid::create()}}
     };
@@ -150,24 +155,24 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnDeviceWithNoRemote) {
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
     EXPECT_EQ(
         statuses[0].description,
-        "The device 'udp device' has no remote to send to. Set a remote on the device."
+        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
     );
 }
 
-/// @brief it should refuse a read task that polls on a device with no remote, and name
-/// the device.
-TEST_F(UDPConfigure, RefusesPolledReadTaskOnDeviceWithNoRemote) {
+/// @brief it should refuse a read task that polls on a socket with no remote, and name
+/// the socket.
+TEST_F(UDPConfigure, RefusesPolledReadTaskOnSocketWithNoRemote) {
     auto entry = create_lines(*this->client, this->channel().key);
     entry.poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
     const auto status = this->configure(entry);
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
         status.description,
-        "The device 'udp device' has no remote to send to. Set a remote on the device."
+        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
     );
 }
 
-/// @brief it should configure a read task on a device with no remote when only a
+/// @brief it should configure a read task on a socket with no remote when only a
 /// disabled entry polls.
 TEST_F(UDPConfigure, ConfiguresReadTaskWhosePolledEntryIsDisabled) {
     auto polled = create_lines(*this->client, this->channel().key);
@@ -212,31 +217,25 @@ TEST_F(UDPConfigure, ConfiguresReadTaskOfUnframedICD) {
 /// @brief it should configure a write task of an ICD with no framing, since each
 /// datagram holds one message.
 TEST_F(UDPConfigure, ConfiguresWriteTaskOfUnframedICD) {
-    synnax::udp::Properties props;
-    props.local_address = "127.0.0.1";
-    props.local_port = 5031;
-    props.remote = synnax::udp::Remote{.host = "127.0.0.1", .port = 5032};
-    this->dev.key = make_unique_channel_name("udp_device");
-    this->dev.properties = props.to_json();
-    ASSERT_NIL(this->client->devices.create(this->dev));
+    this->socket = this->create_socket(
+        x::net::Endpoint{.host = "127.0.0.1", .port = 5032}
+    );
     const auto v = bus::testutil::text_field("v");
     auto ic = bus::testutil::text_icd(v, {.framing = std::nullopt});
     ASSERT_NIL(this->client->icds.create(ic));
     synnax::udp::WriteConfig cfg;
-    cfg.device = this->dev.key;
+    cfg.device = this->socket.key;
     cfg.targets = {bus::testutil::write_target(ic, v, this->channel().key)};
     EXPECT_NE(this->configure_write(cfg), nullptr);
 }
 
-/// @brief it should leave the status of the device alone while its read task reads,
-/// since an open socket says nothing about whether the device answers.
+/// @brief it should leave the status of the socket alone while its read task reads,
+/// since an open socket says nothing about whether the remote answers.
 TEST_F(UDPConfigure, LeavesDeviceStatusWhileReadTaskReads) {
-    synnax::udp::Properties props;
-    props.local_address = "127.0.0.1";
-    props.remote = synnax::udp::Remote{.host = "127.0.0.1", .port = 9};
-    this->dev.key = make_unique_channel_name("udp_device");
-    this->dev.properties = props.to_json();
-    ASSERT_NIL(this->client->devices.create(this->dev));
+    this->socket = this->create_socket(
+        x::net::Endpoint{.host = "127.0.0.1", .port = 9},
+        false
+    );
     const auto tsk = this->configure_task(
         create_lines(*this->client, this->channel().key)
     );

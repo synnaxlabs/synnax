@@ -93,6 +93,7 @@ func lift(old v0.View) (View, error) {
 			}
 		}
 		return View{Variant: StatusView{Base: base, Query: q}}, nil
+	default:
+		return View{}, errors.Newf("unsupported type %q", old.Type)
 	}
-	return View{}, errors.Newf("unsupported type %q", old.Type)
 }
