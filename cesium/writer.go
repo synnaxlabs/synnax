@@ -134,13 +134,12 @@ func (w *Writer) Close() error {
 // Write writes fr except the channels for which skip returns true, and returns it
 // without them. Each written series has its alignment set, and its time range when fr
 // carries the series' index. A skipped index also skips the data channels it indexes in
-// the writer. The returned bool is true when Write skipped a series of fr, and the next
-// commit of that index then commits nothing. With EnableAutoCommit, Write commits right
-// after it writes, and the bool is also true when that commit skips. Write validates
-// the series of the channels of the writer, and returns the series of other channels
-// unwritten. A call to skip with no lock held that returns true skips at once.
-// Otherwise, Write calls skip again under the lock of the channel's claim. A nil skip
-// skips nothing.
+// the writer. The returned bool is true when Write skipped a series of fr. With
+// EnableAutoCommit, Write commits right after it writes, and the bool is also true when
+// that commit skips. Write validates the series of the channels of the writer, and
+// returns the series of other channels unwritten. A call to skip with no lock held that
+// returns true skips at once. Otherwise, Write calls skip again under the lock of the
+// channel's claim. A nil skip skips nothing.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -186,12 +185,14 @@ func (w *Writer) Write(
 // with samples to commit. The end is then zero on the old layout. On the pointer log
 // layout, it is the end of the last commit, or the start of the writer before its first
 // commit. The samples of a skipped channel stay uncommitted, and a later commit that
-// does not skip the channel stores them. Commit calls skip as Write does. A nil skip
-// skips nothing. On the old layout, the first commit after a write that skipped a
-// channel and landed in none commits nothing, unless a later write lands in a channel.
-// On that layout, a commit stores a data channel that a write skipped through the stamp
-// of its own last sample, and past the samples that another writer added after it,
-// until a later write lands in the channel.
+// does not skip the channel stores them. On the old layout, Commit leaves a channel
+// whose samples another holder's commit already stored, and does not call skip for it.
+// A nil skip skips nothing. On the old layout, the first commit after a write that
+// skipped a channel and landed in none commits nothing, unless a later write lands in a
+// channel. On that layout, a commit stores a data channel that a write skipped through
+// the stamp of its own last sample, and past the samples that another writer added
+// after that sample once the index stamps them, until a later write lands in the
+// channel.
 //
 // On the old layout, a writer of data channels without their clock commits nothing
 // while the clock does not stamp all its samples yet. It calls skip once for each
