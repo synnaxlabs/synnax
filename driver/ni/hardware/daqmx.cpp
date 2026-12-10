@@ -34,6 +34,25 @@ x::errors::Error Base::abort() {
     return this->dmx->TaskControl(this->task_handle, DAQmx_Val_Task_Abort);
 }
 
+std::pair<bool, x::errors::Error>
+Base::wait_for_clock(const x::telem::TimeSpan timeout) {
+    bool32 late = 0;
+    const auto err = this->dmx->WaitForNextSampleClock(
+        this->task_handle,
+        timeout.seconds(),
+        &late
+    );
+    // A write that came after its tick also fails the wait that follows it. After a
+    // chain of late writes, DAQmx can count two writes in one tick: the task keeps
+    // running and applies the newest value.
+    if (err.matches(ni::daqmx::MISSED_SAMPLE_CLOCK) ||
+        err.matches(ni::daqmx::MISSED_SAMPLE_CLOCKS) ||
+        err.matches(ni::daqmx::WRITE_LATE) ||
+        err.matches(ni::daqmx::MULTIPLE_WRITES_PER_CLOCK))
+        return {true, x::errors::NIL};
+    return {late != 0, err};
+}
+
 DigitalWriter::DigitalWriter(
     const std::shared_ptr<ni::daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle

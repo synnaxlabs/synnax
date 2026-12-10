@@ -334,6 +334,7 @@ exports_go:
   - *freighter_integration
   - *oracle
   - .github/exports-go.json
+  - .github/exports-go/**
   - .github/scripts/go_affected.py
 
 exports_py:
@@ -511,6 +512,7 @@ ci_scripts:
   - *py
   - .agents/skills/**
   - .github/agents/**
+  - .github/flakes.json
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**

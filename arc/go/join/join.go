@@ -22,6 +22,8 @@
 package join
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -89,6 +91,9 @@ type Output struct {
 	// Dropped is the number of primary stamps from From on that got no output, because
 	// an input had no sample at or before the stamp, or was past its hold limit.
 	Dropped int
+	// Stale holds each input that left one of those stamps with no output, once, in the
+	// order the join found them.
+	Stale []Stale
 	// Settled is true once the primary of a live join has a frame gap and 3 times the
 	// median of its frame gaps has passed from its first frame to its last, as of the
 	// last call to Next. Before then, drops come from inputs that are still starting. A
@@ -96,10 +101,21 @@ type Output struct {
 	Settled bool
 }
 
+// Stale is an input other than the primary that left a primary stamp with no output.
+type Stale struct {
+	// Input is the index of the input.
+	Input int
+	// Limit is the span that the join held the input's sample for: its hold limit, or
+	// its arrival window when a live join judged it by arrival. It is 0 when the input
+	// had no sample at or before the stamp.
+	Limit telem.TimeSpan
+}
+
 // Reset empties o and keeps its buffers.
 func (o *Output) Reset() {
 	o.Runs = o.Runs[:0]
 	o.Dropped = 0
+	o.Stale = o.Stale[:0]
 	o.Settled = false
 }
 
@@ -446,6 +462,7 @@ func (j *Join) Next(until telem.TimeStamp, out *Output) {
 		}
 		if !j.allValid(stamp) {
 			out.Dropped++
+			j.addStale(stamp, out)
 			j.joined = false
 			continue
 		}
@@ -521,46 +538,77 @@ func (in *input) bound() {
 // valid for stamp.
 func (j *Join) allValid(stamp telem.TimeStamp) bool {
 	for i, in := range j.inputs {
-		if i != j.primary && !j.valid(in, stamp) {
+		if i == j.primary {
+			continue
+		}
+		if valid, _ := j.judge(in, stamp); !valid {
 			return false
 		}
 	}
 	return true
 }
 
-// valid reports whether in has a held sample that is valid for stamp.
-func (j *Join) valid(in *input, stamp telem.TimeStamp) bool {
+// addStale adds to out each input other than the primary whose held sample is not valid
+// for stamp, unless out holds the input.
+func (j *Join) addStale(stamp telem.TimeStamp, out *Output) {
+	for i, in := range j.inputs {
+		if i == j.primary {
+			continue
+		}
+		valid, limit := j.judge(in, stamp)
+		if valid || slices.ContainsFunc(out.Stale, func(s Stale) bool {
+			return s.Input == i
+		}) {
+			continue
+		}
+		out.Stale = append(out.Stale, Stale{Input: i, Limit: limit})
+	}
+}
+
+// judge reports whether in has a held sample that is valid for stamp, and the span that
+// it holds the sample for, as Stale.Limit gives it.
+func (j *Join) judge(in *input, stamp telem.TimeStamp) (bool, telem.TimeSpan) {
 	if in.arrivalTimed {
-		return in.full && j.arrivedWithin(in, 0)
+		if !in.full {
+			return false, 0
+		}
+		window := j.window(in, 0)
+		return j.arrivedWithin(in, window), window
 	}
 	// A sample that bound stepped to can lie after stamp.
 	if !in.full || stamp < in.heldStamp {
-		return false
+		return false, 0
 	}
 	limit := in.intervals.limit()
 	switch {
 	case limit == 0 && in.intervals.n > 0:
 		// The input has no steady rate, so it holds with no limit.
-		return true
+		return true, 0
 	case j.live && in.frames.framed && in.first == len(in.stamps):
-		return j.arrivedWithin(in, limit)
+		window := j.window(in, limit)
+		return j.arrivedWithin(in, window), window
 	case limit == 0:
-		return true
+		return true, 0
 	}
-	return between(in.heldStamp, stamp) <= limit
+	return between(in.heldStamp, stamp) <= limit, limit
 }
 
-// arrivedWithin reports whether the last frame of in arrived within its window before
-// the primary's last frame: the larger of limit and 3 times the median of its frame
-// gaps, or of the primary's until it has one. With no limit and no gap, it holds.
-func (j *Join) arrivedWithin(in *input, limit telem.TimeSpan) bool {
-	primary := &j.inputs[j.primary].frames
+// window returns the span before the primary's last frame within which the last frame
+// of in must arrive: the larger of limit and 3 times the median of its frame gaps, or
+// of the primary's until it has one. A window of 0 holds with no limit.
+func (j *Join) window(in *input, limit telem.TimeSpan) telem.TimeSpan {
 	gaps := &in.frames.gaps
 	if gaps.n == 0 {
-		gaps = &primary.gaps
+		gaps = &j.inputs[j.primary].frames.gaps
 	}
-	span := max(limit, gaps.within())
-	return span == 0 || telem.TimeSpan(primary.arrived-in.frames.arrived) <= span
+	return max(limit, gaps.within())
+}
+
+// arrivedWithin reports whether the last frame of in arrived within window before the
+// primary's last frame.
+func (j *Join) arrivedWithin(in *input, window telem.TimeSpan) bool {
+	arrived := j.inputs[j.primary].frames.arrived - in.frames.arrived
+	return window == 0 || telem.TimeSpan(arrived) <= window
 }
 
 // emit appends the held samples of the inputs at the primary sample k to out, in a new

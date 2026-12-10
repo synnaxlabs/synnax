@@ -256,6 +256,9 @@ camel case, such as `clientCertificate`, `serverTrust`, and `clientTimeout`.
 | Basic 256-bit (deprecated)     | `"Basic256"`              |
 | Basic 128-bit RSA (deprecated) | `"Basic128Rsa15"`         |
 
+The Driver certificate has an RSA-3072 key. The OPC UA specification limits the two
+deprecated policies to 2048-bit keys, and some servers refuse a larger key with them.
+
 <Divider.Divider x />
 
 ## Troubleshooting
@@ -327,12 +330,16 @@ trusts no certificate yet.
 <Problem.Item message={["Server rejected the Driver certificate", "Server rejected the client certificate"]}>
 <Problem.Cause>
 
-The server does not trust the client certificate.
+The server does not trust the client certificate. With a deprecated policy, the server
+can also refuse a key of more than 2048 bits, such as the RSA-3072 key of the Driver
+certificate. The message then gives the size of the key.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Trust the certificate on the server. See [client certificate](#client-certificate).
+Trust the certificate on the server. See [client certificate](#client-certificate). If
+the message gives the size of the key, select Basic256Sha256 or a newer policy, or a
+saved certificate with a 2048-bit key.
 
 </Problem.Fix>
 </Problem.Item>

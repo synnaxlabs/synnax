@@ -435,8 +435,14 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
         "state_rate",
         ::x::telem::Rate(10)
     );
+    result.execution_rate = parser.field<::x::telem::Rate>(
+        "execution_rate",
+        ::x::telem::Rate(0)
+    );
     if (!parser.field_has_err("state_rate") && result.state_rate.hz() <= 0)
         parser.field_err("state_rate", "must be greater than 0");
+    if (!parser.field_has_err("execution_rate") && result.execution_rate.hz() < 0)
+        parser.field_err("execution_rate", "must be greater than or equal to 0");
     return result;
 }
 
@@ -446,6 +452,7 @@ inline x::json::json WriteConfig::to_json() const {
         parent.is_object())
         j.update(parent);
     j["state_rate"] = this->state_rate;
+    j["execution_rate"] = this->execution_rate;
     return j;
 }
 

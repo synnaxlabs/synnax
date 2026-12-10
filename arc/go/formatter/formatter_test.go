@@ -150,6 +150,16 @@ var _ = Describe("Formatter", func() {
 			"sequence main {\n    stage s {\n        true => next\n    }\n    a := 1 }",
 			"sequence main {\n    stage s {\n        true => next\n    }\n    a := 1 }",
 		),
+		Entry(
+			"hoists below a parameter list on several lines",
+			"sequence main(\n    x f32,\n) {\n    stage s {\n        true => next\n    }\n    a := 1\n}",
+			"sequence main(\n    x f32,\n) {\n    a := 1\n    stage s {\n        true => next\n    }\n}",
+		),
+		Entry(
+			"leaves a step that shares a line with the end of a parameter list alone",
+			"sequence main(\n    x f32,\n) { stage s {\n        true => next\n    }\n    a := 1\n}",
+			"sequence main(\n    x f32,\n) { stage s {\n        true => next\n    }\n    a := 1\n}",
+		),
 	)
 
 	It("hoists a body written on one line after expanding it", func() {
@@ -301,6 +311,39 @@ var _ = Describe("Formatter", func() {
 	)
 
 	DescribeTable(
+		"Inline stages and sequences",
+		func(input, expected string) {
+			Expect(formatter.Format(input)).To(Equal(expected))
+		},
+		Entry("a name as an item of a stage",
+			"stage main{inline watch(500)}",
+			"stage main {\n    inline watch(500)\n}\n"),
+		Entry("a name as a step of a sequence",
+			"sequence main{inline purge\ninline fill(1)}",
+			"sequence main {\n    inline purge\n    inline fill(1)\n}\n"),
+		Entry("a name after an arrow",
+			"stage main{trig=>inline abort}",
+			"stage main {\n    trig => inline abort\n}\n"),
+		Entry("a stage after an arrow",
+			"stage main{trig=>inline stage{1->a}}",
+			"stage main {\n    trig => inline stage {\n        1 -> a\n    }\n}\n"),
+		Entry("a sequence after an arrow",
+			"stage main{trig=>inline sequence{1->a}}",
+			"stage main {\n    trig => inline sequence {\n        1 -> a\n    }\n}\n"),
+		Entry("a stage as a step of a sequence",
+			"sequence main{inline stage{1->a}}",
+			"sequence main {\n    inline stage {\n        1 -> a\n    }\n}\n"),
+		Entry("a stage at the top level",
+			"inline stage{1->a}",
+			"inline stage {\n    1 -> a\n}\n"),
+		Entry(
+			"a stage in a routing table entry",
+			"flag->select()->{true:inline stage{1->a}}",
+			"flag -> select() -> {\n    true: inline stage {\n        1 -> a\n    }\n}\n",
+		),
+	)
+
+	DescribeTable(
 		"Exports",
 		func(input, expected string) {
 			Expect(formatter.Format(input)).To(Equal(expected))
@@ -375,6 +418,36 @@ var _ = Describe("Formatter", func() {
 			"sequence with stages",
 			"sequence main{stage first{}stage second{}}",
 			"sequence main {\n    stage first {}\n    stage second {}\n}\n",
+		),
+		Entry(
+			"sequence with parameters",
+			"sequence main(x f32,y chan f32,){stage first{x->y}}",
+			"sequence main(x f32, y chan f32) {\n    stage first {\n        x -> y\n    }\n}\n",
+		),
+		Entry(
+			"stage with parameters",
+			"export stage hold(out chan f32,value f32=7.5){value->out,1->out}",
+			"export stage hold(out chan f32, value f32 = 7.5) {\n    value -> out\n    1 -> out\n}\n",
+		),
+		Entry(
+			"stage with parameters and an empty body",
+			"stage hold(out chan f32){}",
+			"stage hold(out chan f32) {}\n",
+		),
+		Entry(
+			"parameters longer than a line",
+			"sequence fill(limit f32, level chan f32, valve chan bool, echo chan f32, ready chan bool) {\n    stage open {\n        true -> valve\n    }\n}",
+			"sequence fill(\n    limit f32,\n    level chan f32,\n    valve chan bool,\n    echo chan f32,\n    ready chan bool,\n) {\n    stage open {\n        true -> valve\n    }\n}\n",
+		),
+		Entry(
+			"parameters with a comment",
+			"stage hold(\nout chan f32, // sink\nvalue f32\n) {\n    value -> out\n}",
+			"stage hold(\n    out chan f32, // sink\n    value f32,\n) {\n    value -> out\n}\n",
+		),
+		Entry(
+			"function after a sequence with parameters",
+			"sequence main(x f32){stage s{x->out}}\nfunc add(a f32){b f32}f32{return a+b}",
+			"sequence main(x f32) {\n    stage s {\n        x -> out\n    }\n}\nfunc add(a f32) {b f32} f32 {\n    return a + b\n}\n",
 		),
 		Entry(
 			"comments between stages",

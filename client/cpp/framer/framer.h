@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/connection/versions.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/control/control.h"
 #include "x/cpp/telem/frame.h"
@@ -139,9 +140,14 @@ class Codec {
         std::vector<channel::Key> keys;
         /// @brief the position of each requested key in keys.
         std::unordered_map<channel::Key, std::size_t> index;
+        /// @brief true when the state has no encoder types, so it cannot encode.
+        bool decode_only = false;
         Agreement enc, dec;
 
         State() = default;
+        /// @brief builds the state of the given keys, in any order, with no encoder
+        /// types. The decoder reads its types from the first frame of the state.
+        explicit State(const std::vector<channel::Key> &keys);
         /// @brief builds the state of the given keys and their data types, in any
         /// order. The data types are the encoder's agreed types; the decoder reads its
         /// own from the first frame of the state.
@@ -208,6 +214,12 @@ public:
         const std::vector<channel::Key> &keys,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
     );
+
+    /// @brief updates the codec to decode frames of the given channels without
+    /// retrieving them, since a decoder reads their data types from the frames. An
+    /// empty list leaves the codec unchanged. encode() throws while the new state is
+    /// the codec's newest.
+    void update_decode_only(const std::vector<channel::Key> &keys);
 
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
@@ -276,7 +288,8 @@ public:
 
     /// @brief sets the channels to stream from the Synnax cluster, replacing any
     /// channels set during construction or a previous call to set_channels().
-    /// @returns an error. If error.ok() is false, then the streamer has failed and
+    /// @returns x::errors::NOT_FOUND if a channel does not exist, and the streamer
+    /// keeps its previous channels. For any other error, the streamer has failed and
     /// must be closed.
     /// @param channels - the channels to stream.
     /// @note set_channels is not safe to call concurrently with itself or with close(),
@@ -311,11 +324,18 @@ private:
     /// @brief throws if methods have been called on the streamer before it is open.
     void assert_open() const;
 
+    /// @returns err with the versions of the Core and this client.
+    [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
+
     /// @brief constructs the streamer from a configured stream and moves ownership.
     explicit Streamer(std::unique_ptr<StreamerStream> stream, StreamerConfig config);
 
     /// @brief the stream transport for the streamer.
     std::unique_ptr<StreamerStream> stream;
+
+    /// @brief adds the versions of the Core and this client to a frame that does not
+    /// decode. Null adds nothing.
+    std::shared_ptr<const connection::Versions> versions;
 
     /// @brief the only class that can construct a streamer.
     friend class Client;
@@ -527,14 +547,18 @@ private:
 
 class Client {
 public:
+    /// @param versions adds the versions of the Core and this client to the errors of
+    /// frames that do not decode. Null adds nothing.
     Client(
         std::unique_ptr<StreamerClient> streamer_client,
         std::unique_ptr<WriterClient> writer_client,
-        channel::Client channel_client
+        channel::Client channel_client,
+        std::shared_ptr<const connection::Versions> versions = nullptr
     ):
         streamer_client(std::move(streamer_client)),
         writer_client(std::move(writer_client)),
-        channel_client(std::move(channel_client)) {}
+        channel_client(std::move(channel_client)),
+        versions(std::move(versions)) {}
 
     /// @brief opens a new frame writer using the given configuration. For
     /// information on configuration parameters, see WriterConfig.
@@ -575,6 +599,8 @@ private:
     /// @brief a utility function used to retrieve information about channels from the
     /// cluster.
     channel::Client channel_client;
+    /// @brief the versions that the streamers add to frames that do not decode.
+    std::shared_ptr<const connection::Versions> versions;
 };
 
 }
