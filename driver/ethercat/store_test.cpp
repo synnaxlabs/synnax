@@ -56,10 +56,10 @@ TEST(Store, MasterMergeKeepsBusOrder) {
 /// @brief it should keep the stored switch time when a found slave holds none.
 TEST(Store, SlaveMergeKeepsSwitchTime) {
     SlaveResource stored{.name = "Thermocouples", .serial = 7};
-    stored.switched_at = x::telem::TimeStamp(10);
+    stored.switched_at = x::telem::Timestamp(10);
     const SlaveResource found{.serial = 7, .revision = 4};
     const auto merged = merge_identity(stored, found);
-    ASSERT_EQ(merged.switched_at, x::telem::TimeStamp(10));
+    ASSERT_EQ(merged.switched_at, x::telem::Timestamp(10));
     ASSERT_EQ(merged.revision, 4U);
     ASSERT_EQ(merged.name, "Thermocouples");
 }
@@ -200,7 +200,7 @@ TEST(Store, SlaveSetsNothingForUnchangedIdentity) {
 /// @brief it should set a null value for a slave identity field that merged lacks.
 TEST(Store, SlaveSetsNullForRemovedIdentityField) {
     SlaveResource stored{.serial = 7};
-    stored.switched_at = x::telem::TimeStamp(10);
+    stored.switched_at = x::telem::Timestamp(10);
     auto merged = stored;
     merged.switched_at = std::nullopt;
     const auto sets = identity_sets(stored, merged);

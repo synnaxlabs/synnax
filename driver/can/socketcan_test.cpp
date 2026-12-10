@@ -179,9 +179,9 @@ TEST_F(VCANTest, ReadsNoFramesWithNoFilters) {
 TEST_F(VCANTest, StampsFrameWithKernelReceiveTime) {
     const auto reader = this->open_on(props(), {filter_of(0x7FF)});
     const auto writer = this->open_on(props(), {});
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     ASSERT_NIL(writer->write(frame(0x7FF, {1}), TIMEOUT));
-    const auto sent = x::telem::TimeStamp::now();
+    const auto sent = x::telem::Timestamp::now();
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const auto chunk = ASSERT_NIL_P(reader->read(TIMEOUT));
     ASSERT_FALSE(chunk.data.empty());

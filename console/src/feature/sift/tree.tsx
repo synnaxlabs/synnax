@@ -27,6 +27,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteEnvironment = Tree.createUseDelete({
   type: "Sift environment",
+  icon: "Logo.Sift",
   useUpdate: Environment.useDelete,
   convertKey: String,
 });

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { icd } from "@synnaxlabs/client";
 import { caseconv, json } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
 

@@ -22,9 +22,27 @@ inline std::string get_error_msg(const std::shared_ptr<API> &dmx) {
     return {err_buf.data()};
 }
 
+/// @brief returns the error for a status that a hardware-timed loop gets in normal
+/// operation, or NIL for any other status. Callers match these by type alone. The
+/// first message lookup makes NI-DAQmx load its message files, which holds a real-time
+/// loop for about 80 ms on a cRIO.
+static x::errors::Error lateness_error(const Status status) {
+    switch (std::abs(status)) {
+        case DAQmxWarningWriteNotCompleteBeforeSampClk:
+            return WRITE_LATE;
+        case DAQmxWarningWaitForNextSampClkDetectedMissedSampClk:
+            return MISSED_SAMPLE_CLOCK;
+        case -DAQmxErrorWaitForNextSampleClockOrReadDetected3OrMoreMissedSampClks:
+            return MISSED_SAMPLE_CLOCKS;
+        default:
+            return x::errors::NIL;
+    }
+}
+
 static x::errors::Error
 parse_error(const std::shared_ptr<API> &dmx, const Status status) {
     if (status == 0) return x::errors::NIL;
+    if (auto err = lateness_error(status)) return err;
     const auto err_msg = get_error_msg(dmx);
     return x::errors::Error{
         CRITICAL_ERROR.sub(std::to_string(std::abs(status))),

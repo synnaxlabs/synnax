@@ -121,7 +121,7 @@ struct Header {
     /// @brief the key of the rack of the task.
     std::uint32_t rack = 0;
     /// @brief the time the writer opened.
-    x::telem::TimeStamp created;
+    x::telem::Timestamp created;
     /// @brief the version of the Driver that writes the frames.
     std::string version;
 };

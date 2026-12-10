@@ -428,7 +428,7 @@ TEST(OpenOutboxTest, WarnsOfADamagedKeysFile) {
     req.set_key_or_name("open_outbox_" + x::uuid::create().to_string());
     req.set_message("msg");
     req.set_variant("info");
-    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    req.set_time(x::telem::Timestamp::now().nanoseconds());
     ASSERT_NIL(outbox->set_status(req, nullptr));
     ASSERT_EVENTUALLY_FALSE(cfg.keys_alert->get().has_value());
     EXPECT_TRUE(std::filesystem::exists(arc::status::damaged_path(path)));
@@ -480,7 +480,7 @@ TEST(OpenOutboxTest, SavesTheKeyOfAResolvedSet) {
     req.set_key_or_name(name);
     req.set_message("msg");
     req.set_variant("info");
-    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    req.set_time(x::telem::Timestamp::now().nanoseconds());
     ASSERT_NIL(outbox->set_status(req, nullptr));
     ASSERT_EVENTUALLY_FALSE(keys->get(name).empty());
 }
@@ -489,7 +489,7 @@ TEST(OpenOutboxTest, SavesTheKeyOfAResolvedSet) {
 /// warning through a run that fails again soon, and clear it after a run that lasts.
 TEST(WaitWarningTest, WarnsAfterTheDelayAndClearsAfterALongRun) {
     WaitWarning w(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(w.failed(freighter::TRANSPORT, t0).empty());
     const auto shown = w.failed(freighter::TRANSPORT, t0 + x::telem::SECOND);
     ASSERT_EQ(shown.message, "Failed to reach the Core");
@@ -506,7 +506,7 @@ TEST(WaitWarningTest, WarnsAfterTheDelayAndClearsAfterALongRun) {
 TEST(WaitWarningTest, WarnsAtOnceForALicense) {
     WaitWarning w(x::telem::SECOND);
     ASSERT_EQ(
-        w.failed(synnax::errors::LICENSE_MISSING, x::telem::TimeStamp(x::telem::SECOND))
+        w.failed(synnax::errors::LICENSE_MISSING, x::telem::Timestamp(x::telem::SECOND))
             .message,
         "Waiting for a license"
     );
@@ -515,7 +515,7 @@ TEST(WaitWarningTest, WarnsAtOnceForALicense) {
 /// @brief it should clear a license warning as soon as a run reaches the Core.
 TEST(WaitWarningTest, ClearsALicenseWarningOnReach) {
     WaitWarning w(x::telem::SECOND * 30);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_FALSE(w.failed(synnax::errors::LICENSE_MISSING, t0).empty());
     const auto reached = t0 + x::telem::MILLISECOND;
     ASSERT_TRUE(w.reached(reached).at(reached).empty());

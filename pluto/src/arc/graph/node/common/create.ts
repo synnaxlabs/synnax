@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FC } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { types } from "@/arc/graph/node/types";
 

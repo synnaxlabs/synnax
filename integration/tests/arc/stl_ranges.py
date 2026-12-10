@@ -100,14 +100,14 @@ sequence flow_capture_seq {
     stage create_parent {
         1 -> ranges.create(name="RangeFlow_Parent") -> fp_key
         fp_key -> flow_parent_key_out // For verification
-        time.wait(100ms) -> next
+        time.wait(100ms) => next
     }
     stage create_children {
         1 -> ranges.create(
             name="RangeFlow_Child", parent=fp_key, color="rgb(10, 20, 30)"
         )
         1 -> ranges.create(name="RangeFlow_Child_NoColor", parent=fp_key)
-        time.wait(100ms) -> next
+        time.wait(100ms) => next
     }
     sequence wrap_up {
         1 -> ranges.end(key=fp_key)

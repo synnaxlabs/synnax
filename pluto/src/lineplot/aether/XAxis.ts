@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { array, bounds, box, TimeRange, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   align,

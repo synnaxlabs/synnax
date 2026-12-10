@@ -29,7 +29,7 @@ import {
 } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Access } from "@/access";
 import { Color } from "@/color";

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, expectTypeOf, it } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import { record } from "@/record";
 

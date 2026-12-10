@@ -46,13 +46,13 @@ struct RackWarning {
     /// @brief why it happened and what to do now.
     std::string description;
     /// @brief when the warning stops showing, or zero to show it until it is replaced.
-    x::telem::TimeStamp clears_at = x::telem::TimeStamp(0);
+    x::telem::Timestamp clears_at = x::telem::Timestamp(0);
 
     [[nodiscard]] bool empty() const { return this->message.empty(); }
 
     /// @returns the warning as it shows at now: empty once it clears.
-    [[nodiscard]] RackWarning at(const x::telem::TimeStamp now) const {
-        if (this->clears_at != x::telem::TimeStamp(0) && now >= this->clears_at)
+    [[nodiscard]] RackWarning at(const x::telem::Timestamp now) const {
+        if (this->clears_at != x::telem::Timestamp(0) && now >= this->clears_at)
             return {};
         return *this;
     }
@@ -329,7 +329,7 @@ class SynnaxContext final : public Context {
     }
 
     void write(synnax::task::Status &status) {
-        if (status.time == 0) status.time = x::telem::TimeStamp::now();
+        if (status.time == 0) status.time = x::telem::Timestamp::now();
         status.details.rack = this->rack;
         if (const auto err = this->statuses->set(status); err)
             LOG(ERROR) << "[task.context] failed to write task status update: " << err;
@@ -364,7 +364,7 @@ public:
 
     RackWarning rack_warning() override {
         std::lock_guard lock{this->warning_mu};
-        return this->warning.at(x::telem::TimeStamp::now());
+        return this->warning.at(x::telem::Timestamp::now());
     }
 
     /// @brief sets the warning that the rack status shows. An empty one clears it.
