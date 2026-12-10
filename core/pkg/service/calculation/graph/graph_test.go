@@ -1722,6 +1722,93 @@ var _ = Describe("Graph", func() {
 				Expect(MustBeOk(fetchStatus(ctx, out.Key()))).To(Equal(picked))
 			})
 
+		It("Should keep the status when the Graph opens again", func(ctx SpecContext) {
+			g := MustSucceed(graph.Open(ctx, graph.Config{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: creator.Calculation,
+				Status:      statusSvc,
+				Group:       groupSvc,
+			}))
+			createStored(ctx, "pc_open_a")
+			createStored(ctx, "pc_open_b")
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "pc_open_out",
+				Expression: "return pc_open_a + pc_open_b",
+			}))
+			setExpression(ctx, out.Key(), "return pc_open_b * 2")
+			picked := expectInfo(ctx, out.Key())
+			Expect(g.Close()).To(Succeed())
+			openGraph(ctx)
+			Expect(MustBeOk(fetchStatus(ctx, out.Key()))).To(Equal(picked))
+		})
+
+		Describe("A save that names another primary input", func() {
+			var (
+				g   *graph.Graph
+				out channel.Channel
+			)
+			// open makes out pick a new primary input, and returns the key of an input
+			// that a save can name instead.
+			open := func(ctx context.Context, prefix string) channel.Key {
+				GinkgoHelper()
+				g = openGraph(ctx)
+				createStored(ctx, prefix+"_a")
+				createStored(ctx, prefix+"_b")
+				named := createStored(ctx, prefix+"_c")
+				out = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: prefix + "_out",
+					Expression: fmt.Sprintf(
+						"return %s_a + %s_b + %s_c", prefix, prefix, prefix,
+					),
+				}))
+				setExpression(
+					ctx,
+					out.Key(),
+					fmt.Sprintf("return %s_b + %s_c", prefix, prefix),
+				)
+				expectInfo(ctx, out.Key())
+				return named.Key()
+			}
+			name := func(ctx context.Context, primary channel.Key, settled string) {
+				GinkgoHelper()
+				Expect(creator.Apply(ctx, out.Key(), calculation.NewSetAction(
+					calculation.SetPayload{Path: []string{"primary"}, Value: primary},
+				))).To(Succeed())
+				settle(ctx, settled)
+				Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+					To(Equal(new(primary)))
+			}
+
+			It("Should clear the status that names the new pick", func(
+				ctx SpecContext,
+			) {
+				named := open(ctx, "pc_other")
+				name(ctx, named, "pc_other_settle")
+				_, ok := fetchStatus(ctx, out.Key())
+				Expect(ok).To(BeFalse())
+			})
+
+			It("Should keep a runtime error", func(ctx SpecContext) {
+				named := open(ctx, "pc_other_err")
+				failed := &calculation.Status{
+					Name:    out.Name,
+					Variant: status.VariantError,
+					Message: "Failed to run calculation",
+					Time:    telem.Now(),
+				}
+				Expect(g.SetRuntimeStatus(
+					ctx,
+					out.Key(),
+					expressionOf(ctx, out.Key()),
+					failed,
+				)).To(Succeed())
+				name(ctx, named, "pc_other_err_settle")
+				Expect(MustBeOk(fetchStatus(ctx, out.Key())).Variant).
+					To(Equal(status.VariantError))
+			})
+		})
+
 		It("Should set no status when the save names the new primary input", func(
 			ctx SpecContext,
 		) {

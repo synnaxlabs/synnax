@@ -315,12 +315,21 @@ func (g *Graph) retrieveStatus(
 	snap gorp.Snapshot,
 	key channel.Key,
 ) (calculation.Status, bool, error) {
-	var stored calculation.Status
 	c, ok, err := g.calculationOf(ctx, snap, key)
 	if err != nil || !ok {
-		return stored, false, err
+		return calculation.Status{}, false, err
 	}
-	err = g.status.NewRetrieve[struct{}]().
+	return g.statusOf(ctx, snap, c)
+}
+
+// statusOf returns the stored status of c, and false when c has none.
+func (g *Graph) statusOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c calculation.Calculation,
+) (calculation.Status, bool, error) {
+	var stored calculation.Status
+	err := g.status.NewRetrieve[struct{}]().
 		Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
 		Entry(&stored).
 		Exec(ctx, snap)
@@ -378,20 +387,12 @@ func (g *Graph) clearRuntimeStatus(ctx context.Context, key channel.Key) error {
 		return nil
 	}
 	return g.db.WithTx(ctx, func(tx gorp.Tx) error {
-		stored, found, err := g.retrieveStatus(ctx, tx, key)
-		if err != nil || (found && stored.Variant == status.VariantInfo) {
+		c, ok, err := g.calculationOf(ctx, tx, key)
+		if err != nil || !ok {
 			return err
 		}
-		return g.deleteStatus(ctx, tx, key)
+		return g.clearExceptRepick(ctx, tx, c)
 	})
-}
-
-func (g *Graph) deleteStatus(ctx context.Context, tx gorp.Tx, key channel.Key) error {
-	c, ok, err := g.calculationOf(ctx, tx, key)
-	if err != nil || !ok {
-		return err
-	}
-	return g.status.NewWriter(tx).DeleteOwned(ctx, calculation.ResourceID(c.Key))
 }
 
 // calculationOf returns the calculation that writes the channel with key, as snap sees
@@ -586,8 +587,12 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 	for key, st := range statuses {
 		if st != nil {
 			g.setNodeStatus(ctx, tx, st)
-		} else {
-			g.clearNodeStatus(ctx, tx, byOutput[key])
+		} else if err := g.clearExceptRepick(ctx, tx, byOutput[key]); err != nil {
+			g.L.Warn(
+				"failed to clear status for channel",
+				zap.Stringer("channel", key),
+				zap.Error(err),
+			)
 		}
 	}
 	// The start pass fills the reads of a record that the upgrade or a later rename
@@ -923,6 +928,8 @@ func (g *Graph) applyCalculated(
 		}
 		if (prev != nil && prev.invalid) || g.stale(ch.Key(), heldExpression, c) {
 			g.clearNodeStatus(ctx, tx, c)
+		} else if prev != nil {
+			g.clearRepick(ctx, tx, c, prev.calculation)
 		}
 		if repick != nil {
 			g.announceRepick(ctx, tx, ch, c, *repick)

@@ -93,6 +93,56 @@ func (g *Graph) announceRepick(
 	})
 }
 
+// holdsRepick reports whether the stored status of c is the one that announceRepick
+// sets: the only status of variant info that a calculation gets.
+func (g *Graph) holdsRepick(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c calculation.Calculation,
+) (bool, error) {
+	stored, found, err := g.statusOf(ctx, snap, c)
+	return found && stored.Variant == status.VariantInfo, err
+}
+
+// clearExceptRepick deletes the status of c unless announceRepick set it. That status
+// describes the definition of c, so a start of the runtime or of the Graph keeps it.
+func (g *Graph) clearExceptRepick(
+	ctx context.Context,
+	tx gorp.Tx,
+	c calculation.Calculation,
+) error {
+	repicked, err := g.holdsRepick(ctx, tx, c)
+	if err != nil || repicked {
+		return err
+	}
+	return g.status.NewWriter(tx).DeleteOwned(ctx, calculation.ResourceID(c.Key))
+}
+
+// clearRepick deletes the status that announceRepick set on c when held, the
+// calculation that the Graph held for c, has another primary: the status names a
+// primary that c no longer holds. It keeps any other status.
+func (g *Graph) clearRepick(
+	ctx context.Context,
+	tx gorp.Tx,
+	c calculation.Calculation,
+	held calculation.Calculation,
+) {
+	if lo.FromPtr(held.Primary) == lo.FromPtr(c.Primary) {
+		return
+	}
+	repicked, err := g.holdsRepick(ctx, tx, c)
+	if err == nil && repicked {
+		err = g.status.NewWriter(tx).DeleteOwned(ctx, calculation.ResourceID(c.Key))
+	}
+	if err != nil {
+		g.L.Warn(
+			"failed to clear the primary input status of a calculation",
+			zap.Stringer("channel", c.Output),
+			zap.Error(err),
+		)
+	}
+}
+
 // repickChannel returns the channel with key that the Repick of c names, and false when
 // it no longer exists or fails to read, which it logs.
 func (g *Graph) repickChannel(
