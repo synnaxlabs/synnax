@@ -11,7 +11,7 @@ import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { type TestSpecification, type Vitest } from "vitest/node";
+import type { TestSpecification, Vitest } from "vitest/node";
 
 import { deal, type File, Sequencer } from "./shard.ts";
 
