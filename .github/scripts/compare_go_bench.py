@@ -10,19 +10,22 @@
 """Runs the Go benchmarks of two checkouts and fails on a regression.
 
     python3 compare_go_bench.py <base dir> <head dir> <out dir> --manifest FILE
-        [--rounds N] [--benchtime T] [--only FILE] [--flagged FILE] [--advisory]
+        [--rounds N] [--benchtime T] [--seed S] [--only FILE] [--flagged FILE]
+        [--advisory]
 
 The manifest lists the module, package, and -bench pattern of each benchmarked package.
-The script builds a test binary of each package in each checkout. In each round, every
-binary runs once per checkout with -count 1, and the checkout that runs first
-alternates. The output of each package and checkout goes to <out dir>, and benchstat
-compares the two. A benchmark regresses when a median grows with p < 0.05: any rise in
-allocations, or a rise in time or bytes per operation of more than 2% and more than
-20 ns or 16 B. --flagged writes the regressed benchmarks to a file, and the script then
-exits 0, so that a new job can run them again with --only. Without --flagged, the script
-exits 1 on a regression, unless advisory. It exits 1 when a head binary fails to build
-or run, or measures no benchmark of a package. A base that fails is a warning, and its
-benchmarks show as new.
+In each round, the script links a test binary of each package in each checkout with a
+new random function layout, and runs each binary once with -count 1. The checkout that
+runs first alternates. A change of code moves the functions of a binary, and that alone
+can change a time by 5%. A new layout in each round makes that effect part of the noise
+that the test measures, so it does not show as a regression. The output of each package
+and checkout goes to <out dir>, and benchstat compares the two. A benchmark regresses
+when a median grows with p < 0.05: any rise in allocations, or a rise in time or bytes
+per operation of more than 2% and more than 20 ns or 16 B. --flagged writes the
+regressed benchmarks to a file, and the script then exits 0, so that a new job can run
+them again with --only. Without --flagged, the script exits 1 on a regression, unless
+advisory. It exits 1 when a head binary fails to build or run, or measures no benchmark
+of a package. A base that fails is a warning, and its benchmarks show as new.
 """
 
 import argparse
@@ -30,6 +33,7 @@ import csv
 import io
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -114,11 +118,21 @@ def pattern(name: str) -> str:
     return "/".join(f"^{re.escape(part)}$" for part in f"Benchmark{name}".split("/"))
 
 
-def build(root: Path, pkg: Package, binary: Path) -> str | None:
-    """Builds the test binary of pkg in the checkout at root. Returns the error."""
+def build(root: Path, pkg: Package, binary: Path, seed: int) -> str | None:
+    """Builds the test binary of pkg in the checkout at root, with the function layout
+    of seed. Returns the error."""
     binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.unlink(missing_ok=True)
     result = subprocess.run(
-        ["go", "test", "-c", "-o", str(binary), pkg.package],
+        [
+            "go",
+            "test",
+            "-c",
+            "-o",
+            str(binary),
+            f"-ldflags=-randlayout={seed}",
+            pkg.package,
+        ],
         cwd=root / pkg.module,
         capture_output=True,
         text=True,
@@ -161,15 +175,12 @@ def measure(
     only: dict[str, list[str]] | None,
     rounds: int,
     benchtime: str,
+    seed: int,
 ) -> dict[tuple[str, str], str]:
-    """Builds and runs the packages of both checkouts, interleaved. Returns the error of
-    each failed binary keyed by checkout and package id."""
+    """Builds and runs the packages of both checkouts, interleaved, with the layout seed
+    + r in round r. Returns the error of each failed binary keyed by checkout and
+    package id."""
     failures: dict[tuple[str, str], str] = {}
-    for build_name, root in roots.items():
-        for pkg in packages:
-            binary = out / "bin" / build_name / f"{pkg.id}.test"
-            if err := build(root, pkg, binary):
-                failures[(build_name, pkg.id)] = err
     for r in range(rounds):
         order = list(roots.items())
         if r % 2:
@@ -179,10 +190,17 @@ def measure(
             for build_name, root in order:
                 if (build_name, pkg.id) in failures:
                     continue
-                print(f"Round {r + 1}/{rounds}: {build_name} {pkg.id}", flush=True)
+                binary = out / "bin" / build_name / f"{pkg.id}.test"
+                if err := build(root, pkg, binary, seed + r):
+                    failures[(build_name, pkg.id)] = err
+                    continue
+                print(
+                    f"Round {r + 1}/{rounds}: {build_name} {pkg.id}, layout {seed + r}",
+                    flush=True,
+                )
                 for bench in benches:
                     err = run(
-                        out / "bin" / build_name / f"{pkg.id}.test",
+                        binary,
                         root / pkg.module / pkg.package,
                         bench,
                         benchtime,
@@ -273,10 +291,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--benchtime", default="1s")
+    parser.add_argument("--seed", type=int, default=random.randrange(1, 1 << 31))
     parser.add_argument("--only", type=Path)
     parser.add_argument("--flagged", type=Path)
     parser.add_argument("--advisory", action="store_true")
     args = parser.parse_args(argv)
+    if args.seed < 1:
+        parser.error("--seed must be at least 1, as 0 turns the random layout off")
     packages = [Package(**p) for p in json.loads(args.manifest.read_text())]
     only = None
     if args.only:
@@ -284,7 +305,9 @@ def main(argv: list[str]) -> int:
         packages = [p for p in packages if p.id in only]
         only = {k: [pattern(n) for n in v] for k, v in only.items()}
     roots = {"base": args.base.resolve(), "head": args.head.resolve()}
-    failures = measure(roots, args.out, packages, only, args.rounds, args.benchtime)
+    failures = measure(
+        roots, args.out, packages, only, args.rounds, args.benchtime, args.seed
+    )
     results = {p.id: compare(args.out, p) for p in packages}
     for pkg_id in unmeasured(results):
         failures.setdefault(("head", pkg_id), "the head measured no benchmark")

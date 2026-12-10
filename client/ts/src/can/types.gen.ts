@@ -45,7 +45,7 @@ export const propertiesZ = z.object({
   /** backend is the driver library that the Driver reaches the bus through. */
   backend: backendZ.default("socketcan"),
   /** port is the name of the interface of the bus, such as can0. */
-  port: z.string().min(1),
+  port: z.string().min(1, "Port is required"),
   /** bitrate is the nominal bitrate of the bus, in bits/s. */
   bitrate: z.uint32().gt(0).default(500000),
   /** fd configures CAN FD. Absent when the bus carries only classic frames. */
