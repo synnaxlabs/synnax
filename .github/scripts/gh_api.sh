@@ -17,6 +17,11 @@
 # requests that are safe to repeat.
 # GH_API_RETRY_DELAY sets the seconds before the first retry; it doubles after that. The
 # default waits 30 seconds in all, which is longer than a short GitHub fault.
+# In GitHub Actions it also prints a line to stderr with the count of REST requests of
+# the job so far and the rate limit headers of the last response, such as "gh-rest:
+# job=3 remaining=14210 used=790". The count of the job is kept in RUNNER_TEMP. A call
+# with --slurp, or with --paginate and no --jq, counts as one request and gives no
+# headers, since gh can print a header block in the middle of a line there.
 
 set -uo pipefail
 
@@ -28,11 +33,64 @@ TRANSIENT+='|stream error: stream ID|error connecting to'
 delay=${GH_API_RETRY_DELAY:-2}
 out=$(mktemp)
 err=$(mktemp)
-trap 'rm -f "$out" "$err"' EXIT
+raw=$(mktemp)
+trap 'rm -f "$out" "$err" "$raw"' EXIT
+
+COUNT=false
+INCLUDE=false
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    COUNT=true
+    INCLUDE=true
+    paginate=false
+    jq=false
+    for arg in "$@"; do
+        case "$arg" in
+            --slurp) INCLUDE=false ;;
+            --paginate) paginate=true ;;
+            --jq | -q | --jq=*) jq=true ;;
+        esac
+    done
+    if [ "$paginate" = true ] && [ "$jq" = false ]; then
+        INCLUDE=false
+    fi
+fi
+requests=0
+limits=""
+
+# Moves the response headers that --include prints, one block per page, out of the
+# body, and counts the blocks.
+strip_headers() {
+    awk -v meta="$raw.meta" '
+        !in_head && /^HTTP\/[0-9.]+ [0-9][0-9][0-9]/ { in_head = 1; n++; next }
+        in_head {
+            if ($0 == "\r" || $0 == "") { in_head = 0; next }
+            line = tolower($0)
+            sub(/\r$/, "", line)
+            if (line ~ /^x-ratelimit-remaining: /) left = substr(line, 24)
+            if (line ~ /^x-ratelimit-used: /) used = substr(line, 19)
+            next
+        }
+        { print }
+        END { printf "%d remaining=%s used=%s\n", n, left, used > meta }
+    ' "$raw" > "$out"
+    local n rest
+    read -r n rest < "$raw.meta"
+    rm -f "$raw.meta"
+    requests=$((requests + n))
+    if ((n > 0)); then
+        limits=$rest
+    fi
+}
 
 for ((attempt = 1; ; attempt++)); do
     code=0
-    gh api "$@" > "$out" 2> "$err" || code=$?
+    if [ "$INCLUDE" = true ]; then
+        gh api "$@" --include > "$raw" 2> "$err" || code=$?
+        strip_headers
+    else
+        gh api "$@" > "$out" 2> "$err" || code=$?
+        requests=$((requests + 1))
+    fi
     if ((code == 0 || attempt == ATTEMPTS)) \
         || ! grep -qE "$TRANSIENT" "$err"; then
         break
@@ -41,6 +99,15 @@ for ((attempt = 1; ; attempt++)); do
     sleep "$delay"
     delay=$((delay * 2))
 done
+
+if [ "$COUNT" = true ]; then
+    total=$requests
+    if [ -n "${RUNNER_TEMP:-}" ]; then
+        echo "$requests" >> "$RUNNER_TEMP/gh_rest_calls"
+        total=$(awk '{ n += $1 } END { print n }' "$RUNNER_TEMP/gh_rest_calls")
+    fi
+    echo "gh-rest: job=$total ${limits:-remaining= used=}" >&2
+fi
 
 # gh prints the body of a failed call to stdout. It goes to stderr, so a caller that
 # writes stdout to a file, such as GITHUB_OUTPUT, gets nothing.

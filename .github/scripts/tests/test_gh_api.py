@@ -135,3 +135,80 @@ class TestGhAPI:
         assert result.returncode == 1
         assert result.stderr == f"{error}\n"
         assert len(gh.calls()) == 1
+
+
+class TestCount:
+    """Tests for the count of REST requests in GitHub Actions."""
+
+    @staticmethod
+    def fake(tmp_path: Path, script: str) -> dict[str, str]:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "gh"
+        fake.write_text(f"#!/bin/sh\n{script}\n")
+        fake.chmod(0o755)
+        return {
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GITHUB_ACTIONS": "true",
+            "RUNNER_TEMP": str(tmp_path),
+            "GH_API_RETRY_DELAY": "0",
+        }
+
+    @staticmethod
+    def page(left: int, body: str) -> str:
+        return (
+            "printf 'HTTP/2.0 200 OK\\nX-Ratelimit-Remaining: "
+            f"{left}\\r\\nX-Ratelimit-Used: {15000 - left}\\r\\n\\r\\n"
+            f"{body}\\n'"
+        )
+
+    def test_counts_each_page_and_strips_the_headers(self, tmp_path: Path) -> None:
+        """Should print only the bodies, and count one request for each page."""
+        env = self.fake(tmp_path, f"{self.page(900, 'a')}\n{self.page(899, 'b')}")
+        (tmp_path / "gh_rest_calls").write_text("5\n")
+        result = subprocess.run(
+            [str(SCRIPT), "repos/a/b/pulls", "--paginate", "--jq", ".[]"],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+        assert result.stdout == "a\nb\n"
+        assert result.stderr == "gh-rest: job=7 remaining=899 used=14101\n"
+
+    def test_counts_a_retried_request(self, tmp_path: Path) -> None:
+        """Should count each attempt that reached GitHub."""
+        marker = tmp_path / "failed"
+        script = (
+            f"if [ ! -e {marker} ]; then touch {marker}; "
+            "printf 'HTTP/2.0 502 Bad Gateway\\n\\r\\n'; "
+            "echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n"
+            f"{self.page(800, 'ok')}"
+        )
+        result = subprocess.run(
+            [str(SCRIPT), "repos/a/b/pulls/7"],
+            env=self.fake(tmp_path, script),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+        assert result.stdout == "ok\n"
+        assert "gh-rest: job=2 remaining=800 used=14200\n" in result.stderr
+
+    @pytest.mark.parametrize(
+        "args", [["--paginate", "--slurp"], ["--paginate"]], ids=["slurp", "raw"]
+    )
+    def test_counts_a_call_without_headers_as_one(
+        self, tmp_path: Path, args: list[str]
+    ) -> None:
+        """Should leave out --include where gh could print headers mid-line."""
+        result = subprocess.run(
+            [str(SCRIPT), "repos/a/b/pulls", *args],
+            env=self.fake(tmp_path, 'echo "$@"'),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+        assert result.stdout == f"api repos/a/b/pulls {' '.join(args)}\n"
+        assert result.stderr == "gh-rest: job=1 remaining= used=\n"
