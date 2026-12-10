@@ -39,7 +39,7 @@ using DeleteClient = freighter::
     UnaryClient<grpc::auth::APIKeyDeleteRequest, google::protobuf::Empty>;
 /// @brief transport that rotates the API key of the caller's session.
 using RotateClient = freighter::
-    UnaryClient<grpc::auth::APIKeyRotateRequest, grpc::auth::APIKeyRotateResponse>;
+    UnaryClient<grpc::auth::APIKeyRotateRequest, grpc::auth::APIKeyCreateResponse>;
 
 /// @brief returns the API key in a gRPC message. Returns an error when its key is not
 /// a UUID.
@@ -73,6 +73,14 @@ struct New {
     /// @brief the stored key.
     APIKey key;
 };
+
+/// @brief returns the API key and its token in a gRPC create or rotate response.
+inline std::pair<New, x::errors::Error>
+new_from_pb(const grpc::auth::APIKeyCreateResponse &res) {
+    auto [key, err] = from_pb(res.key());
+    if (err) return {{}, err};
+    return {New{res.token(), key}, x::errors::NIL};
+}
 
 /// @brief creates, lists, and deletes API keys.
 class Client {
@@ -109,9 +117,7 @@ public:
             req.mutable_longest();
         auto [res, err] = this->create_client->send("/auth/api-key/create", req);
         if (err) return {{}, err};
-        auto [key, key_err] = from_pb(res.key());
-        if (key_err) return {{}, key_err};
-        return {New{res.token(), key}, x::errors::NIL};
+        return new_from_pb(res);
     }
 
     /// @brief lists the caller's API keys, or those of the given subjects when the

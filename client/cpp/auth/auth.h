@@ -252,8 +252,14 @@ public:
         if (this->rotate_client) this->rotate_client->use(header);
     }
 
+    /// @brief replaces the proof that later logins send. The open session stays.
+    void set_proof(grpc::auth::Proof proof) {
+        std::lock_guard lock(mu);
+        this->proof = std::move(proof);
+    }
+
     /// @brief opens a session with the proof provided when constructing the Synnax
-    /// client, or the API key that rotate_api_key returned since.
+    /// client, or the one set since.
     /// @param deadline the time at which the login gives up. Unset means no limit.
     /// @param canceler ends the login from another thread, which then returns
     /// x::errors::CANCELLED. Null means the login cannot be cancelled.
@@ -289,11 +295,12 @@ public:
     }
 
     /// @brief gives the API key that the client logged in with a new secret, and
-    /// returns the key with its new token. The Core ends the client's session and opens
-    /// a new one on the new secret, which the client then holds. Later logins use the
-    /// new token. The key lasts as long as before, at most the Core's maximum key
-    /// lifetime. Returns a validation error when the client did not log in with an API
-    /// key, and ERR_INVALID_CREDENTIALS when the key has expired.
+    /// returns the key with its new token. The key lasts as long as before, at most the
+    /// Core's maximum key lifetime. The session stays open, and later logins use the
+    /// old token until the caller sets the new one with set_proof. The old token logs
+    /// in until the new token does, so store the new token, then log in with it.
+    /// Returns a validation error when the client did not log in with an API key, and
+    /// ERR_INVALID_CREDENTIALS when the key has expired.
     std::pair<apikey::New, x::errors::Error> rotate_api_key() {
         if (!this->authenticated)
             if (const auto err = this->log_in({}, nullptr, true)) return {{}, err};
@@ -306,16 +313,7 @@ public:
         auto [res, err] = this->rotate_client->send("/auth/api-key/rotate", req);
         if (err.matches(ENDED_ERRORS)) this->forget(sent);
         if (err) return {{}, err};
-        auto [key, key_err] = apikey::from_pb(res.key());
-        if (key_err) return {{}, key_err};
-        auto [session, session_err] = session_from_pb(res.session());
-        if (session_err) return {{}, session_err};
-        std::lock_guard lock(this->mu);
-        this->proof = api_key_proof(res.token());
-        this->token = res.session_token();
-        this->session = session;
-        this->authenticated = true;
-        return {apikey::New{res.token(), key}, x::errors::NIL};
+        return apikey::new_from_pb(res);
     }
 
     /// @brief ends the client's own session and forgets it. A later request logs in

@@ -536,7 +536,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AuthAPIKeyRotateServiceClient interface {
-	Exec(ctx context.Context, in *APIKeyRotateRequest, opts ...grpc.CallOption) (*APIKeyRotateResponse, error)
+	Exec(ctx context.Context, in *APIKeyRotateRequest, opts ...grpc.CallOption) (*APIKeyCreateResponse, error)
 }
 
 type authAPIKeyRotateServiceClient struct {
@@ -547,9 +547,9 @@ func NewAuthAPIKeyRotateServiceClient(cc grpc.ClientConnInterface) AuthAPIKeyRot
 	return &authAPIKeyRotateServiceClient{cc}
 }
 
-func (c *authAPIKeyRotateServiceClient) Exec(ctx context.Context, in *APIKeyRotateRequest, opts ...grpc.CallOption) (*APIKeyRotateResponse, error) {
+func (c *authAPIKeyRotateServiceClient) Exec(ctx context.Context, in *APIKeyRotateRequest, opts ...grpc.CallOption) (*APIKeyCreateResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(APIKeyRotateResponse)
+	out := new(APIKeyCreateResponse)
 	err := c.cc.Invoke(ctx, AuthAPIKeyRotateService_Exec_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -561,7 +561,7 @@ func (c *authAPIKeyRotateServiceClient) Exec(ctx context.Context, in *APIKeyRota
 // All implementations should embed UnimplementedAuthAPIKeyRotateServiceServer
 // for forward compatibility.
 type AuthAPIKeyRotateServiceServer interface {
-	Exec(context.Context, *APIKeyRotateRequest) (*APIKeyRotateResponse, error)
+	Exec(context.Context, *APIKeyRotateRequest) (*APIKeyCreateResponse, error)
 }
 
 // UnimplementedAuthAPIKeyRotateServiceServer should be embedded to have
@@ -571,7 +571,7 @@ type AuthAPIKeyRotateServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedAuthAPIKeyRotateServiceServer struct{}
 
-func (UnimplementedAuthAPIKeyRotateServiceServer) Exec(context.Context, *APIKeyRotateRequest) (*APIKeyRotateResponse, error) {
+func (UnimplementedAuthAPIKeyRotateServiceServer) Exec(context.Context, *APIKeyRotateRequest) (*APIKeyCreateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
 func (UnimplementedAuthAPIKeyRotateServiceServer) testEmbeddedByValue() {}

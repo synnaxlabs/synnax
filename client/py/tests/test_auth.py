@@ -17,10 +17,16 @@ from pydantic import ValidationError
 
 import freighter
 import synnax as sy
-from freighter import Context, Empty, Next
+from alamos import NOOP
+from freighter import URL, Context, Empty, Next
 from freighter.mock import MockUnaryClient
-from synnax.auth.client import _SessionCreateResponse
+from synnax.auth.client import (
+    _APIKeyRotateRequest,
+    _APIKeyRotateResponse,
+    _SessionCreateResponse,
+)
 from synnax.exceptions import create_registry
+from synnax.transport import Transport
 from tests.loop import ticks_while
 from tests.proxy import Proxy
 from tests.user import create_user
@@ -441,7 +447,9 @@ class TestAPIKeys:
         keyed.close()
 
     def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
-        """Should give the key a new secret and hold a new session on it."""
+        """Should give the key a new secret and log in with the new token, so the old
+        token stops working.
+        """
         host, port, username, password = login_info
         admin = sy.Synnax(
             host=host, port=port, username=username, password=password, insecure=True
@@ -451,11 +459,7 @@ class TestAPIKeys:
             "rotated", expiry=sy.auth.apikey.LifetimeExpiry(value=lifetime)
         )
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
-        assert keyed.auth.session is not None
-        replaced = keyed.auth.session.key
         new_token, new_key = keyed.auth.rotate_api_key()
-        assert keyed.auth.session is not None
-        assert keyed.auth.session.key != replaced
         assert new_key.key == key.key
         assert new_token != token
         new_token, new_key = keyed.auth.rotate_api_key()
@@ -474,37 +478,48 @@ class TestAPIKeys:
         keyed.close()
         admin.close()
 
-    def test_rotate_ends_old_session(
+    def test_rotate_keeps_old_token_when_login_fails(
         self, login_info: tuple[str, int, str, str], fresh_client: sy.Synnax
     ) -> None:
-        """Should end the session that the old token opened."""
+        """Should keep the old token when the new token cannot log in."""
         host, port, _, _ = login_info
-        token, _ = fresh_client.auth.api_keys.create("ended")
-        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
-        assert keyed.auth.session is not None
-        replaced = keyed.auth.session.key
-        _, key = keyed.auth.rotate_api_key()
-        assert keyed.auth.session is not None
-        open_keys = [s.key for s in keyed.auth.sessions.retrieve()]
-        assert keyed.auth.session.key in open_keys
-        assert replaced not in open_keys
-        fresh_client.auth.api_keys.delete(key.key)
-        keyed.close()
+        token, key = fresh_client.auth.api_keys.create("raced")
 
-    def test_rotate_keeps_old_token_until_new_session_is_used(
-        self, login_info: tuple[str, int, str, str], fresh_client: sy.Synnax
-    ) -> None:
-        """Should accept the old token until the new session handles a request."""
-        host, port, _, _ = login_info
-        token, key = fresh_client.auth.api_keys.create("confirmed")
-        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
-        keyed.auth.rotate_api_key()
-        sy.Synnax(host=host, port=port, api_key=token, insecure=True).close()
-        keyed.auth.sessions.retrieve()
+        def connect() -> tuple[sy.auth.Client, Transport]:
+            transport = Transport(
+                url=URL(host=host, port=port),
+                instrumentation=NOOP,
+                registry=create_registry(),
+            )
+            client = sy.auth.Client(
+                transport=transport.unary, proof=sy.auth.APIKeyProof(key=token)
+            )
+            transport.use(client.middleware())
+            return client, transport
+
+        keyed, keyed_transport = connect()
+        keyed.sessions.retrieve()
+        # A rotate with the old token replaces the new secret before keyed logs in.
+        racer = connect()[1].unary
+
+        def race(ctx: Context, _next: Next) -> Context:
+            res = _next(ctx)
+            if "/auth/api-key/rotate" in ctx.target:
+                racer.send(
+                    "/auth/api-key/rotate",
+                    _APIKeyRotateRequest(token=token),
+                    _APIKeyRotateResponse,
+                )
+            return res
+
+        keyed_transport.use(race)
         with pytest.raises(sy.AuthError):
-            sy.Synnax(host=host, port=port, api_key=token, insecure=True)
+            keyed.rotate_api_key()
+        assert keyed.proof == sy.auth.APIKeyProof(key=token)
+        keyed.sessions.retrieve()
+        assert keyed.session is not None
+        assert keyed.session.credential == key.key
         fresh_client.auth.api_keys.delete(key.key)
-        keyed.close()
 
     def test_rotate_password_session(
         self, login_info: tuple[str, int, str, str]

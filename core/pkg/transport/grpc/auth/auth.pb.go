@@ -866,75 +866,6 @@ func (x *APIKeyRotateRequest) GetToken() string {
 	return ""
 }
 
-// APIKeyRotateResponse is the rotated key and the session that replaces the caller's.
-type APIKeyRotateResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
-	Key           *APIKey                `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
-	SessionToken  string                 `protobuf:"bytes,3,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
-	Session       *Session               `protobuf:"bytes,4,opt,name=session,proto3" json:"session,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *APIKeyRotateResponse) Reset() {
-	*x = APIKeyRotateResponse{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *APIKeyRotateResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*APIKeyRotateResponse) ProtoMessage() {}
-
-func (x *APIKeyRotateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use APIKeyRotateResponse.ProtoReflect.Descriptor instead.
-func (*APIKeyRotateResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{14}
-}
-
-func (x *APIKeyRotateResponse) GetToken() string {
-	if x != nil {
-		return x.Token
-	}
-	return ""
-}
-
-func (x *APIKeyRotateResponse) GetKey() *APIKey {
-	if x != nil {
-		return x.Key
-	}
-	return nil
-}
-
-func (x *APIKeyRotateResponse) GetSessionToken() string {
-	if x != nil {
-		return x.SessionToken
-	}
-	return ""
-}
-
-func (x *APIKeyRotateResponse) GetSession() *Session {
-	if x != nil {
-		return x.Session
-	}
-	return nil
-}
-
 var File_core_pkg_transport_grpc_auth_auth_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
@@ -994,12 +925,7 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\x13APIKeyDeleteRequest\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\tR\x04keys\"+\n" +
 	"\x13APIKeyRotateRequest\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\"\xa4\x01\n" +
-	"\x14APIKeyRotateResponse\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\x12#\n" +
-	"\x03key\x18\x02 \x01(\v2\x11.grpc.auth.APIKeyR\x03key\x12#\n" +
-	"\rsession_token\x18\x03 \x01(\tR\fsessionToken\x12,\n" +
-	"\asession\x18\x04 \x01(\v2\x12.grpc.auth.SessionR\asession2e\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token2e\n" +
 	"\x18AuthSessionCreateService\x12I\n" +
 	"\x04Exec\x12\x1f.grpc.auth.SessionCreateRequest\x1a .grpc.auth.SessionCreateResponse2[\n" +
 	"\x18AuthSessionDeleteService\x12?\n" +
@@ -1011,7 +937,7 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\x17AuthAPIKeyDeleteService\x12>\n" +
 	"\x04Exec\x12\x1e.grpc.auth.APIKeyDeleteRequest\x1a\x16.google.protobuf.Empty2b\n" +
 	"\x17AuthAPIKeyRotateService\x12G\n" +
-	"\x04Exec\x12\x1e.grpc.auth.APIKeyRotateRequest\x1a\x1f.grpc.auth.APIKeyRotateResponseB\x95\x01\n" +
+	"\x04Exec\x12\x1e.grpc.auth.APIKeyRotateRequest\x1a\x1f.grpc.auth.APIKeyCreateResponseB\x95\x01\n" +
 	"\rcom.grpc.authB\tAuthProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/transport/grpc/auth\xa2\x02\x03GAX\xaa\x02\tGrpc.Auth\xca\x02\tGrpc\\Auth\xe2\x02\x15Grpc\\Auth\\GPBMetadata\xea\x02\n" +
 	"Grpc::Authb\x06proto3"
 
@@ -1027,7 +953,7 @@ func file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP() []byte {
 	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_auth_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_core_pkg_transport_grpc_auth_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_core_pkg_transport_grpc_auth_auth_proto_goTypes = []any{
 	(*User)(nil),                   // 0: grpc.auth.User
 	(*Proof)(nil),                  // 1: grpc.auth.Proof
@@ -1043,8 +969,7 @@ var file_core_pkg_transport_grpc_auth_auth_proto_goTypes = []any{
 	(*APIKeyRetrieveResponse)(nil), // 11: grpc.auth.APIKeyRetrieveResponse
 	(*APIKeyDeleteRequest)(nil),    // 12: grpc.auth.APIKeyDeleteRequest
 	(*APIKeyRotateRequest)(nil),    // 13: grpc.auth.APIKeyRotateRequest
-	(*APIKeyRotateResponse)(nil),   // 14: grpc.auth.APIKeyRotateResponse
-	(*emptypb.Empty)(nil),          // 15: google.protobuf.Empty
+	(*emptypb.Empty)(nil),          // 14: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_auth_auth_proto_depIdxs = []int32{
 	2,  // 0: grpc.auth.Session.subject:type_name -> grpc.auth.Subject
@@ -1053,29 +978,27 @@ var file_core_pkg_transport_grpc_auth_auth_proto_depIdxs = []int32{
 	0,  // 3: grpc.auth.SessionCreateResponse.user:type_name -> grpc.auth.User
 	2,  // 4: grpc.auth.APIKey.subject:type_name -> grpc.auth.Subject
 	2,  // 5: grpc.auth.APIKeyCreateRequest.subject:type_name -> grpc.auth.Subject
-	15, // 6: grpc.auth.APIKeyCreateRequest.longest:type_name -> google.protobuf.Empty
+	14, // 6: grpc.auth.APIKeyCreateRequest.longest:type_name -> google.protobuf.Empty
 	7,  // 7: grpc.auth.APIKeyCreateResponse.key:type_name -> grpc.auth.APIKey
 	2,  // 8: grpc.auth.APIKeyRetrieveRequest.subjects:type_name -> grpc.auth.Subject
 	7,  // 9: grpc.auth.APIKeyRetrieveResponse.keys:type_name -> grpc.auth.APIKey
-	7,  // 10: grpc.auth.APIKeyRotateResponse.key:type_name -> grpc.auth.APIKey
-	3,  // 11: grpc.auth.APIKeyRotateResponse.session:type_name -> grpc.auth.Session
-	4,  // 12: grpc.auth.AuthSessionCreateService.Exec:input_type -> grpc.auth.SessionCreateRequest
-	6,  // 13: grpc.auth.AuthSessionDeleteService.Exec:input_type -> grpc.auth.SessionDeleteRequest
-	8,  // 14: grpc.auth.AuthAPIKeyCreateService.Exec:input_type -> grpc.auth.APIKeyCreateRequest
-	10, // 15: grpc.auth.AuthAPIKeyRetrieveService.Exec:input_type -> grpc.auth.APIKeyRetrieveRequest
-	12, // 16: grpc.auth.AuthAPIKeyDeleteService.Exec:input_type -> grpc.auth.APIKeyDeleteRequest
-	13, // 17: grpc.auth.AuthAPIKeyRotateService.Exec:input_type -> grpc.auth.APIKeyRotateRequest
-	5,  // 18: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
-	15, // 19: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
-	9,  // 20: grpc.auth.AuthAPIKeyCreateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
-	11, // 21: grpc.auth.AuthAPIKeyRetrieveService.Exec:output_type -> grpc.auth.APIKeyRetrieveResponse
-	15, // 22: grpc.auth.AuthAPIKeyDeleteService.Exec:output_type -> google.protobuf.Empty
-	14, // 23: grpc.auth.AuthAPIKeyRotateService.Exec:output_type -> grpc.auth.APIKeyRotateResponse
-	18, // [18:24] is the sub-list for method output_type
-	12, // [12:18] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	4,  // 10: grpc.auth.AuthSessionCreateService.Exec:input_type -> grpc.auth.SessionCreateRequest
+	6,  // 11: grpc.auth.AuthSessionDeleteService.Exec:input_type -> grpc.auth.SessionDeleteRequest
+	8,  // 12: grpc.auth.AuthAPIKeyCreateService.Exec:input_type -> grpc.auth.APIKeyCreateRequest
+	10, // 13: grpc.auth.AuthAPIKeyRetrieveService.Exec:input_type -> grpc.auth.APIKeyRetrieveRequest
+	12, // 14: grpc.auth.AuthAPIKeyDeleteService.Exec:input_type -> grpc.auth.APIKeyDeleteRequest
+	13, // 15: grpc.auth.AuthAPIKeyRotateService.Exec:input_type -> grpc.auth.APIKeyRotateRequest
+	5,  // 16: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
+	14, // 17: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
+	9,  // 18: grpc.auth.AuthAPIKeyCreateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
+	11, // 19: grpc.auth.AuthAPIKeyRetrieveService.Exec:output_type -> grpc.auth.APIKeyRetrieveResponse
+	14, // 20: grpc.auth.AuthAPIKeyDeleteService.Exec:output_type -> google.protobuf.Empty
+	9,  // 21: grpc.auth.AuthAPIKeyRotateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
+	16, // [16:22] is the sub-list for method output_type
+	10, // [10:16] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_auth_auth_proto_init() }
@@ -1095,7 +1018,7 @@ func file_core_pkg_transport_grpc_auth_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_auth_auth_proto_rawDesc), len(file_core_pkg_transport_grpc_auth_auth_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   6,
 		},

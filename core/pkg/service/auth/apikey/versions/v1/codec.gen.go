@@ -33,7 +33,6 @@ func (apik APIKey) EncodeOrc(w *orc.Writer) error {
 	if apik.PreviousHash != nil {
 		w.WriteWithLen(apik.PreviousHash)
 	}
-	w.Write(apik.PendingSession[:])
 	return nil
 }
 
@@ -86,9 +85,6 @@ func (apik *APIKey) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 		}
-	}
-	if _, err := r.Read(apik.PendingSession[:]); err != nil {
-		return err
 	}
 	return nil
 }

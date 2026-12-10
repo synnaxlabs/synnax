@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
-	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	svcapikey "github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -52,8 +51,8 @@ type (
 	rotateServer = grpc.UnaryServer[
 		apikey.RotateRequest,
 		*grpcauth.APIKeyRotateRequest,
-		apikey.RotateResponse,
-		*grpcauth.APIKeyRotateResponse,
+		apikey.CreateResponse,
+		*grpcauth.APIKeyCreateResponse,
 	]
 )
 
@@ -172,28 +171,13 @@ var _ = Describe("APIKey", func() {
 	})
 
 	Describe("APIKeyRotateResponse", func() {
-		It("Should translate the new key and session", func(ctx SpecContext) {
-			session := auth.Session{
-				Key:        uuid.New(),
-				Subject:    bob.ResourceID(),
-				Credential: apiKey.Key,
-				LastActive: telem.TimeStamp(7),
-			}
+		It("Should translate the token and new key", func(ctx SpecContext) {
 			pb := MustSucceed(keyRotate.ResponseTranslator.Forward(
 				ctx,
-				apikey.RotateResponse{
-					Token:        "syk_new",
-					Key:          apiKey,
-					SessionToken: "sys_new",
-					Session:      session,
-				},
+				apikey.CreateResponse{Token: "syk_new", Key: apiKey},
 			))
 			Expect(pb.Token).To(Equal("syk_new"))
 			Expect(pb.Key).To(matchAPIKey(apiKey))
-			Expect(pb.SessionToken).To(Equal("sys_new"))
-			Expect(pb.Session.Key).To(Equal(session.Key.String()))
-			Expect(pb.Session.Credential).To(Equal(apiKey.Key.String()))
-			Expect(pb.Session.LastActive).To(Equal(int64(7)))
 		})
 	})
 

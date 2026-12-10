@@ -106,6 +106,7 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
         );
     };
     std::optional<synnax::auth::apikey::New> rotated;
+    bool saved = false;
     for (size_t failures = 1; this->breaker.running(); failures++) {
         if (!rotated) {
             auto [res, err] = this->client->auth->rotate_api_key();
@@ -129,17 +130,42 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
             rotated = res;
             failures = 0;
         }
-        // The client holds a session on the new key, so the old key soon stops.
-        if (const auto err = this->save(rotated->token)) {
-            LOG(ERROR) << "[api_key] failed to save the rotated API key: " << err;
+        // The old key stops when the new key logs in, so the new key must be saved.
+        if (!saved) {
+            if (const auto err = this->save(rotated->token)) {
+                LOG(ERROR) << "[api_key] failed to save the rotated API key: " << err;
+                this->set_health(
+                    status::Health{
+                        .variant = synnax::status::VARIANT_WARNING,
+                        .message = "Failed to save API key",
+                        .description = err.data() +
+                                       ". The Driver rotated its API key and tries "
+                                       "again to save it. The old key works until "
+                                       "then.",
+                    }
+                );
+                this->back_off(std::max<size_t>(failures, 1));
+                continue;
+            }
+            saved = true;
+            failures = 0;
+        }
+        // The first login with the new key ends the old key.
+        this->client->auth->set_proof(synnax::auth::api_key_proof(rotated->token));
+        if (const auto err = this->client->auth->authenticate()) {
+            if (err.matches(synnax::auth::ERR_INVALID_CREDENTIALS)) {
+                refused();
+                return std::nullopt;
+            }
+            LOG(WARNING) << "[api_key] failed to log in with the rotated API key: "
+                         << err;
             this->set_health(
                 status::Health{
                     .variant = synnax::status::VARIANT_WARNING,
-                    .message = "Failed to save API key",
+                    .message = "Failed to log in with new API key",
                     .description = err.data() +
-                                   ". The Driver rotated its API key and tries "
-                                   "again to save it. If the Driver stops first, run "
-                                   "synnax-driver login to give it a new key.",
+                                   ". The Driver saved its new API key and tries "
+                                   "again. The old key works until then.",
                 }
             );
             this->back_off(std::max<size_t>(failures, 1));

@@ -42,7 +42,7 @@ service AuthAPIKeyDeleteService {
 }
 
 service AuthAPIKeyRotateService {
-  rpc Exec(APIKeyRotateRequest) returns (APIKeyRotateResponse);
+  rpc Exec(APIKeyRotateRequest) returns (APIKeyCreateResponse);
 }
 
 // Proof is what a subject presents to log in. The method selects which fields apply.
@@ -125,12 +125,4 @@ message APIKeyDeleteRequest {
 // APIKeyRotateRequest proves that the caller holds the API key it rotates.
 message APIKeyRotateRequest {
   string token = 1;
-}
-
-// APIKeyRotateResponse is the rotated key and the session that replaces the caller's.
-message APIKeyRotateResponse {
-  string token = 1;
-  APIKey key = 2;
-  string session_token = 3;
-  Session session = 4;
 }

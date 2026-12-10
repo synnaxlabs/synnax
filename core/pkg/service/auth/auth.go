@@ -72,14 +72,6 @@ type Authenticator interface {
 	) (telem.TimeStamp, error)
 }
 
-// Confirmer is an [Authenticator] that keeps the replaced secret of a credential until
-// the session opened with its new secret handles a request.
-type Confirmer interface {
-	// Confirm ends the replaced secret of the credential when session is the session
-	// opened with its new secret. It writes only when it ends a secret.
-	Confirm(ctx context.Context, credential, session uuid.UUID) error
-}
-
 // Authenticators holds the authenticator for each [Method]. A nil authenticator means
 // the method is not accepted.
 type Authenticators struct {
