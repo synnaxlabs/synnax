@@ -2526,7 +2526,8 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSubjectIsTaken) {
 }
 
 /// @brief it should send an authority change that it took from the queue during a
-/// spooled backoff after the frames before it, and report the open once it sends it.
+/// spooled backoff after the frames before it, open at no more than that authority,
+/// and report the open once it sends the change.
 TEST_F(ForwarderSpoolTest, SendsTheAuthoritiesOfASpooledBackoffAfterItsFrames) {
     const auto server = factory({freighter::UNREACHABLE});
     std::promise<void> gate;
@@ -2545,7 +2546,7 @@ TEST_F(ForwarderSpoolTest, SendsTheAuthoritiesOfASpooledBackoffAfterItsFrames) {
     gate.set_value();
     ASSERT_EVENTUALLY_EQ(opens.load(), 1);
     ASSERT_EQ(server->writer_opens.load(), 2);
-    ASSERT_TRUE(server->config.authorities.empty());
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{100}));
     ASSERT_EQ(server->authority_changes->size(), 1);
     ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
     ASSERT_NIL(forwarder.close());
