@@ -402,3 +402,23 @@ func (s *Service) recordPaths(
 	}
 	return channel.PathTexts(paths), nil
 }
+
+// retrieve returns the channels with keys by key, as snap sees them.
+func (s *Service) retrieve(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+) (map[channel.Key]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	byKey := make(map[channel.Key]channel.Channel, len(channels))
+	for _, c := range channels {
+		byKey[c.Key()] = c
+	}
+	return byKey, nil
+}
