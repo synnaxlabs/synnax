@@ -123,7 +123,8 @@ export const synnaxParamsZ = z.object({
    * The base URL of a TLS proxy that opens the TLS connection to the Core and checks
    * its certificate, such as the CNSA 2.0 proxy of the Console. The client sends each
    * request to <tlsProxy>/<host>/<port>/<path>. It requires TLS, and caCert does not
-   * apply.
+   * apply. With it, the client reads no TLS setting from the environment or Synnax
+   * Desktop.
    */
   tlsProxy: z.url({ protocol: /^https?$/ }).optional(),
   name: z.string().optional(),
@@ -199,10 +200,6 @@ const constructorParamsZ = synnaxParamsZ
   )
   .refine((p) => p.caCert == null || !p.insecure, {
     message: "caCert requires TLS; leave insecure out or set it to false",
-    path: ["insecure"],
-  })
-  .refine((p) => p.tlsProxy == null || !p.insecure, {
-    message: "tlsProxy requires TLS; leave insecure out or set it to false",
     path: ["insecure"],
   })
   .refine((p) => p.tlsProxy == null || p.caCert == null, {
@@ -445,14 +442,21 @@ export default class Synnax extends framer.Client {
    * DENO_CERT fills. The key helper of Synnax Desktop runs before the first login. If
    * it is gone or fails, that login rejects with an APIKeyUnavailableError, and the
    * connection status gives the reason "auth".
+   * @param props.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
+   * to the Core and checks its certificate. The client sends each request to
+   * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
+   * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
+   * Desktop do not set insecure or the CA.
    * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
    * SYNNAX_CLIENT_PORT, SYNNAX_CLIENT_INSECURE, or a deprecated name it reads is not
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
-   * read, or if Synnax Desktop is too old.
-   * @throws {Error} if props.caCert is set with props.insecure true, in a browser, or
-   * in Deno.
+   * read, if Synnax Desktop is too old, or if props.tlsProxy is set with
+   * props.insecure true or props.secure false.
+   * @throws {Error} if props.caCert is set with props.insecure true or with
+   * props.tlsProxy, in a browser, or in Deno, or if props.tlsProxy is not an http or
+   * https URL.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */
