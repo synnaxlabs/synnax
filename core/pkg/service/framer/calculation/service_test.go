@@ -1474,6 +1474,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			calc = createDouble(ctx, base)
 			failed := errors.New("compile failed")
 			compileErr.Store(&failed)
+			failures.Store(0)
 			svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 				DB:           dist.DB,
 				Framer:       dist.Framer,
