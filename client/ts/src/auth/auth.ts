@@ -435,9 +435,9 @@ export class Client {
 
   /**
    * Gives the API key that the client logged in with a new secret. The Core ends the
-   * client's session and opens a new one on the new secret, which the client then holds.
-   * Later logins use the new token. The key lasts as long as it did before, at most the
-   * Core's lifetime limit.
+   * client's session and opens a new one on the new secret, which the client then
+   * holds. Later logins use the new token. The key lasts as long as it did before, at
+   * most the Core's lifetime limit.
    * @throws {ValidationError} when the client did not log in with an API key, or when
    * it loads its key, since the loader keeps giving the old token.
    * @throws {AuthError} when the key has expired.
