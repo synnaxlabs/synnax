@@ -1819,7 +1819,7 @@ describe("StreamMultiChannelLog with a Core", () => {
     });
     const seen = await reader.channels.retrieve(output.key);
     expect(seen.expression).toBe("");
-    expect(seen.isCalculated).toBe(true);
+    expect(seen.calculated).toBe(true);
     const log = open(reader, [output.key]);
     await expect
       .poll(() => log.timeRange?.start.valueOf(), { timeout: 10_000, interval: 20 })

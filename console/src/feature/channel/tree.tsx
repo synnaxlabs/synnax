@@ -18,7 +18,12 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Channel as PChannel, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Calculation,
+  Channel as PChannel,
+  Synnax as PSynnax,
+} from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { ContextMenu } from "@/feature/channel/ContextMenu";
@@ -82,10 +87,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 
 const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
   const params = { key: Number(resource.id.key) };
-  const { data: chStatus } = PChannel.useResultStatus(params);
+  const { data: calculation } = PChannel.useResultCalculation(params);
+  const { data: calcStatus } = Calculation.useResultStatus(
+    calculation == null ? null : { key: calculation },
+  );
   const { data: kind } = PChannel.useResultKind(params);
   const DataTypeIcon = kind?.icon ?? Icon.Channel;
-  const statusVariant = status.keepVariants(chStatus?.variant, ["error", "warning"]);
+  const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
   const highlight = Tree.useHighlight();
   return (
     <PTree.Item {...rest}>
@@ -104,9 +112,14 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
       <Tree.MatchGroup id={resource.id} />
       {statusVariant != null && (
         <Tooltip.Dialog location="right">
-          <Status.Summary variant={statusVariant} hideIcon level="small" weight={450}>
-            {chStatus?.message ?? ""}
-          </Status.Summary>
+          <Status.Summary
+            variant={statusVariant}
+            message={calcStatus?.message}
+            description={calcStatus?.description}
+            hideIcon
+            level="small"
+            weight={450}
+          />
           <Status.Indicator variant={statusVariant} />
         </Tooltip.Dialog>
       )}

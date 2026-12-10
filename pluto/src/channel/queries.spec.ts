@@ -55,32 +55,6 @@ const scrollToEnd = async (client: Synnax) => {
 };
 
 /** The message of the status that the Core writes to a calculation that fails. */
-const FAILED = "Failed to compile calculation";
-
-/**
- * Deletes the input of a calculated channel, so the Core writes an error status to its
- * calculation, and waits until a client with nothing cached reads the status.
- */
-const breakCalculation = async (
-  client: Synnax,
-  calc: channel.Channel,
-  source: channel.Channel,
-): Promise<void> => {
-  await client.channels.delete(source.key);
-  await expect
-    .poll(
-      async () =>
-        (
-          await createTestClient().channels.retrieve({
-            where: { key: { in: [calc.key] } },
-            includeStatus: true,
-          })
-        )[0].status?.message,
-      { interval: 200 },
-    )
-    .toBe(FAILED);
-};
-
 describe("useList with the built-in keys", () => {
   it("should scroll to the end once the built-in keys arrived", async () => {
     const client = createTestClient();
@@ -449,203 +423,29 @@ describe("queries", () => {
       });
     });
 
-    it("should retrieve a calculated channel with its error status", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
-      await breakCalculation(client, calc, source);
-      const { result } = await renderHookSuspended(
-        () => Channel.use({ key: calc.key }),
-        {
-          wrapper,
-        },
+    it("should not fetch for plain channels", async () => {
+      const plain = await Promise.all(
+        [0, 1, 2].map(
+          async () =>
+            await client.channels.create({
+              name: id.create(),
+              dataType: DataType.FLOAT32,
+              virtual: true,
+            }),
+        ),
       );
-      await waitFor(() => {
-        expect(result.current).not.toBeNull();
-        expect(result.current?.status?.variant).toEqual("error");
-        expect(result.current?.status?.message).toEqual(FAILED);
-      });
-    });
-
-    it("should retrieve a calculated channel without a status", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
-      const { result } = await renderHookSuspended(
-        () => Channel.use({ key: calc.key }),
-        {
-          wrapper,
-        },
+      const local = createTestClient();
+      await local.channels.retrieve(plain.map(({ key }) => key));
+      const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+      const send = spyOnSend(local);
+      const { result } = renderHook(
+        () => plain.map(({ key }) => Channel.use({ key })),
+        { wrapper: localWrapper },
       );
-      await waitFor(() => expect(result.current).not.toBeNull());
-      expect(result.current?.status).toBeUndefined();
-    });
-
-    it("should react to status changes on a calculated channel", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
-      const { result } = await renderHookSuspended(
-        () => Channel.use({ key: calc.key }),
-        {
-          wrapper,
-        },
-      );
-      await waitFor(() => expect(result.current).not.toBeNull());
-      expect(result.current?.status).toBeUndefined();
-
-      // The Core writes an error status to the calculation once its input is gone.
-      await act(async () => {
-        await client.channels.delete(source.key);
-      });
-      await waitFor(() => {
-        expect(result.current?.status?.variant).toEqual("error");
-        expect(result.current?.status?.message).toEqual(FAILED);
-      });
-    });
-
-    describe("calculated channel cached without a status", () => {
-      const createCalculated = async () => {
-        const source = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT32,
-          virtual: true,
-        });
-        const calc = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${source.name} * 2`,
-        });
-        return { calc, source };
-      };
-
-      const createCalculatedWithStatus = async () => {
-        const { calc, source } = await createCalculated();
-        await breakCalculation(client, calc, source);
-        return calc;
-      };
-
-      it("should fetch the status after a status-free fetch", async () => {
-        const calc = await createCalculatedWithStatus();
-        const local = createTestClient();
-        await local.channels.retrieve([calc.key]);
-        const { result } = await renderHookSuspended(
-          () => Channel.use({ key: calc.key }),
-          { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
-        );
-        expect(result.current?.status?.message).toEqual(FAILED);
-      });
-
-      it("should fetch the status after a channel arrives on the stream", async () => {
-        const calc = await createCalculatedWithStatus();
-        const local = createTestClient();
-        await local.connect();
-        await waitForStreamLive(local.connection);
-        const name = id.create();
-        await client.channels.rename(calc.key, name);
-        await waitFor(() =>
-          expect(local.channels.store.get(calc.key)?.name).toBe(name),
-        );
-        const { result } = await renderHookSuspended(
-          () => Channel.use({ key: calc.key }),
-          { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
-        );
-        expect(result.current?.status?.message).toEqual(FAILED);
-      });
-
-      it("should fetch the status for a subscriber with no fetch", async () => {
-        const calc = await createCalculatedWithStatus();
-        const local = createTestClient();
-        await local.channels.retrieve([calc.key]);
-        const seen: (channel.Status | undefined)[] = [];
-        const { result } = renderHook(
-          () => {
-            const res = Channel.useResult({ key: calc.key });
-            if (res.data != null) seen.push(res.data.status);
-            return res;
-          },
-          { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
-        );
-        await waitFor(() =>
-          expect(result.current.data?.status?.message).toEqual(FAILED),
-        );
-        expect(seen.every((status) => status != null)).toBe(true);
-      });
-
-      it("should fetch once when the channel has no status row", async () => {
-        const { calc } = await createCalculated();
-        const local = createTestClient();
-        await local.channels.retrieve([calc.key]);
-        const localWrapper = await createAsyncSynnaxWrapper({ client: local });
-        const send = spyOnSend(local);
-        const mount = async () =>
-          await renderHookSuspended(() => Channel.use({ key: calc.key }), {
-            wrapper: localWrapper,
-          });
-        const first = await mount();
-        expect(first.result.current?.status).toBeUndefined();
-        first.unmount();
-        const second = await mount();
-        expect(second.result.current?.key).toEqual(calc.key);
-        expect(
-          send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
-        ).toEqual([]);
-        expect(
-          send.mock.calls.filter(([target]) => target === "/status/retrieve"),
-        ).toHaveLength(1);
-      });
-
-      it("should not fetch for plain channels", async () => {
-        const plain = await Promise.all(
-          [0, 1, 2].map(
-            async () =>
-              await client.channels.create({
-                name: id.create(),
-                dataType: DataType.FLOAT32,
-                virtual: true,
-              }),
-          ),
-        );
-        const local = createTestClient();
-        await local.channels.retrieve(plain.map(({ key }) => key));
-        const localWrapper = await createAsyncSynnaxWrapper({ client: local });
-        const send = spyOnSend(local);
-        const { result } = renderHook(
-          () => plain.map(({ key }) => Channel.use({ key })),
-          { wrapper: localWrapper },
-        );
-        expect(result.current.map((ch) => ch?.key)).toEqual(
-          plain.map(({ key }) => key),
-        );
-        const unaryTargets = send.mock.calls.map(([target]) => target);
-        expect(unaryTargets).not.toContain("/channel/retrieve");
-        expect(unaryTargets).not.toContain("/status/retrieve");
-      });
+      expect(result.current.map((ch) => ch?.key)).toEqual(plain.map(({ key }) => key));
+      const unaryTargets = send.mock.calls.map(([target]) => target);
+      expect(unaryTargets).not.toContain("/channel/retrieve");
+      expect(unaryTargets).not.toContain("/status/retrieve");
     });
   });
 

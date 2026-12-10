@@ -112,13 +112,12 @@ export const useResultName = createResultSelector(({ name }) => name);
 
 export const useResultIsIndex = createResultSelector(({ isIndex }) => isIndex);
 
-/** Compared by variant and message: a heartbeat that changes neither is silenced. */
-export const useResultStatus: Flux.UseResult<
-  RetrieveQuery,
-  channel.Status | undefined
-> = createResultSelector(
-  ({ status }) => status,
-  (a, b) => a?.variant === b?.variant && a?.message === b?.message,
+/**
+ * The key of the calculation that writes the channel, when the caller can retrieve
+ * it.
+ */
+export const useResultCalculation = createResultSelector(
+  ({ payload }) => payload.calculation,
 );
 
 export const useResultDataType = createResultSelector(
@@ -126,10 +125,7 @@ export const useResultDataType = createResultSelector(
   (a, b) => a.equals(b),
 );
 
-/**
- * The icon of the channel, and whether it is built-in or virtual. Compared by value: a
- * status heartbeat is silenced.
- */
+/** The icon of the channel, and whether it is built-in or virtual. Compared by value. */
 export const useResultKind = createResultSelector(
   (ch) => ({
     icon: resolveIcon(ch.payload),

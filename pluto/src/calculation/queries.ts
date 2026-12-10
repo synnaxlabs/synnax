@@ -1,0 +1,43 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { calculation } from "@synnaxlabs/client";
+
+import { Flux } from "@/flux";
+
+const RESOURCE_NAME = "calculation";
+
+const BASE_QUERY = { includeStatus: true } as const;
+
+export type RetrieveQuery = calculation.RetrieveSingleParams;
+
+/** The calculation with the key, with its status. */
+export const { useResult: useRetrieve, createResultSelector } = Flux.createRetrieve<
+  RetrieveQuery,
+  calculation.Calculation
+>({
+  name: RESOURCE_NAME,
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) => await client.calculations.retrieve(query),
+  onChange: ({ client, query }, handler) =>
+    client.calculations.watch(query).onChange(handler),
+  getCached: ({ client, query }) => client.calculations.watch(query).getCached(),
+});
+
+/**
+ * The status of the calculation with the key. Compared by variant, message, and
+ * description: a heartbeat that changes none of them is silenced.
+ */
+export const useResultStatus = createResultSelector(
+  ({ status }) => status,
+  (a, b) =>
+    a?.variant === b?.variant &&
+    a?.message === b?.message &&
+    a?.description === b?.description,
+);

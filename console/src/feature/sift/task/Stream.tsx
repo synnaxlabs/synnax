@@ -45,7 +45,7 @@ const CHANNEL_QUERY: Channel.ListQuery = {
 };
 
 // The query keeps calculated channels, which the Core does not store.
-const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
+const isStored = (ch: channel.Channel): boolean => !ch.calculated;
 
 const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
   placeholder: "Select channels to send",
