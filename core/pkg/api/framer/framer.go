@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -487,10 +488,14 @@ func (s *Service) untimed(
 // unopenedIndexes returns each index that a writer of channels that auto indexes
 // stamps and that channels does not hold, once each.
 func unopenedIndexes(channels []channel.Channel) channel.Keys {
+	dist := make([]distchannel.Channel, len(channels))
+	for i, ch := range channels {
+		dist[i] = ch.Distribution()
+	}
 	var (
 		keys    = channel.KeysFromChannels(channels)
-		stored  = channel.ToStorage(channels)
-		stamped = channel.StampedIndexes(stored)
+		stored  = distchannel.ToStorage(dist)
+		stamped = distchannel.StampedIndexes(stored)
 		indexes channel.Keys
 	)
 	for _, ch := range stored {
