@@ -2900,7 +2900,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							for s := range f.Series() {
 								stamps = append(
 									stamps,
-									s.Unmarshal[telem.TimeStamp]()...)
+									s.Unmarshal[telem.TimeStamp]()...,
+								)
 							}
 							Expect(stamps).To(Equal(stored))
 							Expect(
