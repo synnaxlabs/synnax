@@ -478,6 +478,62 @@ Channel struct {
 	})
 
 	It(
+		"Should pass a lagging pin that only a declaration off the surface uses",
+		func() {
+			write(
+				"schemas/x/versions/telem/v0.oracle",
+				"TimeStamp = int64\n\nSpan = int64\n",
+			)
+			write(
+				"schemas/x/versions/telem/v1.oracle",
+				"TimeStamp = v0.TimeStamp\n\nSpan = int32\n",
+			)
+			write("schemas/x/telem.oracle", "TimeStamp = int64\n\nSpan = int32\n")
+			write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+	key uuid @key
+	created telem.TimeStamp
+
+	@go marshal
+}
+
+Range struct {
+	key uuid @key
+	span telem.Span
+
+	@go marshal
+}
+`)
+			write("schemas/synnax/versions/channel/v1.oracle", `
+Channel = v0.Channel
+
+Range struct {
+	key uuid @key
+
+	@go marshal
+}
+`)
+			report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Channel struct {
+	key uuid @key
+	created int64
+}
+
+Range struct {
+	key uuid @key
+}
+`))
+			for _, f := range report.Findings {
+				Expect(f.Message).ToNot(ContainSubstring("current surface resolves"))
+			}
+		},
+	)
+
+	It(
 		"Should fail a stored subset whose superset pin lags its current version",
 		func() {
 			write("schemas/x/versions/telem/v0.oracle", "Kind enum {\n\ta = \"a\"\n}\n")

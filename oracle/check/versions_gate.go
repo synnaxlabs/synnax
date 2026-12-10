@@ -552,16 +552,19 @@ func (w pinWalker) visit(livePath string, n int, name string) {
 			w.visit(depLive, dv, depName)
 		}
 	}
+	// Only t's own references count: another declaration of f that the current surface
+	// does not reach may keep a lagging pin.
+	own := &versions.File{Chain: f.Chain, N: f.N, Defined: []resolution.Type{t}}
 	for _, ns := range slices.Sorted(maps.Keys(stored)) {
 		for depLive, pv := range f.Pins {
 			if filepath.Base(depLive) != ns {
 				continue
 			}
 			depChain, ok := w.chains[depLive]
-			if !ok || !w.checkPin(f, ns, depLive, pv, depChain) {
+			if !ok || !w.checkPin(own, ns, depLive, pv, depChain) {
 				continue
 			}
-			for _, member := range membersOf(f, ns, false) {
+			for _, member := range membersOf(own, ns, false) {
 				w.visit(depLive, pv, member)
 			}
 		}
