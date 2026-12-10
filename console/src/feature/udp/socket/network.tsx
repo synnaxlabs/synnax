@@ -9,8 +9,8 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { INTEGRATION_KEY, MAKE } from "@/feature/udp/device/types";
-import { Connect } from "@/feature/udp/device/useConnectModal";
+import { Connect } from "@/feature/udp/socket/Connect";
+import { INTEGRATION_KEY, MAKE } from "@/feature/udp/socket/types";
 import type { Device } from "@/platform/device";
 
 export const NETWORK: Device.Network = {
