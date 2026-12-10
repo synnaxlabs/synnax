@@ -97,7 +97,6 @@ jobs:
   # tier label, and a Performance section. It reads the pull request through the API
   # with a read-only token, and the script comes from main, so no pull request code runs.
   # Each run waits for a stack link until 3 minutes after the open or the base change.
-  # Sedosaur edits only its own block of the body, which the rules ignore.
   rules:
     name: Check pull request rules
     if: >-
@@ -105,8 +104,7 @@ jobs:
       contains(fromJSON('["opened", "reopened", "synchronize", "edited",
       "ready_for_review", "labeled", "unlabeled"]'), github.event.action) &&
       (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
-      startsWith(github.event.label.name, 'review/')) && (github.event.action !=
-      'edited' || github.event.sender.login != 'sedosaur[bot]')
+      startsWith(github.event.label.name, 'review/'))
     concurrency:
       group: relay-rules-${{ github.event.pull_request.number }}
       cancel-in-progress: true
