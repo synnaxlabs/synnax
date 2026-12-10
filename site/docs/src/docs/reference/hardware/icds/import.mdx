@@ -1,6 +1,6 @@
 ---
 title: "Import ICDs"
-description: "Import the messages of an ICD from a DBC, CSV, or XLSX file."
+description: "Import the messages of an ICD from a DBC, CSV, XLSX, or XTCE file."
 clients: ["console", "python", "typescript"]
 ---
 
@@ -11,9 +11,9 @@ import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-Import a DBC file, or a CSV or XLSX file with one line for each field, into an
-[ICD](/reference/hardware/icds). Each message that the file describes becomes a binary
-message, such as a CAN frame.
+Import a DBC file, an XTCE file, or a CSV or XLSX file with one line for each field,
+into an [ICD](/reference/hardware/icds). Each message that the file describes becomes a
+binary message, such as a CAN frame or a telemetry packet.
 
 <Divider.Divider x />
 
@@ -25,16 +25,16 @@ message, such as a CAN frame.
 
 To import a file as a new ICD, run the "Import ICD" command from the
 [command palette](/reference/get-started/ui-overview#search-and-command-palette), then
-select a `.dbc`, `.csv`, or `.xlsx` file. The new ICD takes the name of the file and
-opens in a tab.
+select a `.dbc`, `.csv`, `.xlsx`, or `.xml` file. The new ICD takes the name of the file
+and opens in a tab.
 
 To import a file into an ICD that exists:
 
 1. Open the ICD.
 2. Click **Import** at the top of the ICD's tab. You can also right-click the ICD in the
    **ICDs** page of the Library and select **Import**.
-3. Select a `.dbc`, `.csv`, or `.xlsx` file. The extension of the file selects its
-   format.
+3. Select a `.dbc`, `.csv`, `.xlsx`, or `.xml` file. The extension of the file selects
+   its format, and an `.xml` file is read as XTCE.
 
   </Fragment>
 
@@ -50,7 +50,7 @@ oven = client.icds.import_file(data, "dbc", key=oven.key)
 engine = client.icds.import_file(data, "dbc", name="Engine")
 ```
 
-The format is `"dbc"`, `"csv"`, or `"xlsx"`.
+The format is `"dbc"`, `"csv"`, `"xlsx"`, or `"xtce"`.
 
   </Fragment>
 
@@ -66,7 +66,7 @@ const imported = await client.icds.import(oven.key, data, "dbc");
 const engine = await client.icds.import({ name: "Engine" }, data, "dbc");
 ```
 
-The format is `"dbc"`, `"csv"`, or `"xlsx"`.
+The format is `"dbc"`, `"csv"`, `"xlsx"`, or `"xtce"`.
 
   </Fragment>
 
@@ -156,10 +156,60 @@ message gives one of them, the lines must agree.
 
 <Divider.Divider x />
 
+## XTCE files
+
+XTCE (XML Telemetric and Command Exchange) describes the telemetry packets of a
+spacecraft or other system. Synnax reads XTCE 1.1 and 1.2 files, and files with no XML
+namespace.
+
+Synnax makes one message for each telemetry `SequenceContainer` that is not abstract and
+that no other container extends or includes. The message holds the entries of the
+container's base containers first, then its own entries, in order. An included container
+(`ContainerRefEntry`) adds its entries at the place it is included. When two messages
+have the same name, each takes the path of its container, such as
+`Spacecraft/HK/Packet`.
+
+| In the XTCE file                                                          | In the ICD                                        |
+| ------------------------------------------------------------------------- | ------------------------------------------------- |
+| Container name                                                            | Message name                                      |
+| Parameter name                                                            | Field name                                        |
+| Entry position, `sizeInBits`, and `byteOrder`                             | Start bit, bit length, and byte order             |
+| `unsigned` or `twosComplement` integer encoding                           | Type: unsigned or integer                         |
+| 32-bit or 64-bit IEEE 754 float encoding                                  | Type: float                                       |
+| A `PolynomialCalibrator` of degree 0 or 1                                 | Scale and offset                                  |
+| Calibrated units of the `UnitSet`                                         | Units                                             |
+| `minInclusive` and `maxInclusive` of the `ValidRange`                     | Min and max                                       |
+| One `==` comparison in the `RestrictionCriteria` nearest to the container | An identifier: the field and the value it matches |
+| Total size of the entries                                                 | Length                                            |
+
+An entry starts at the bit after the entry before it, unless it has a
+`LocationInContainerInBits` with a `FixedValue` from the `previousEntry` or the
+`containerStart`. A boolean or enumerated parameter becomes an unsigned field of its
+integer encoding, and a comparison can name its label, such as `value="SCIENCE"`.
+
+A container that has no restriction, and no base container with one, gets no identifier.
+A CCSDS header restricts its packets by APID, for example, so each packet type becomes a
+message that matches its APID.
+
+Synnax refuses a file that uses a feature it does not read, and names the container and
+the parameter. It does not read:
+
+- Command definitions (`MetaCommand`). It reads only telemetry.
+- String, binary, time, array, and aggregate parameters.
+- Sizes or locations that depend on another value (`DynamicValue`), `RepeatEntry`,
+  `IncludeCondition`, and positions from the end of a container.
+- Restrictions with more than one comparison, a `BooleanExpression`, or another operator
+  than `==`.
+- Spline, math, and context calibrators, and polynomials of degree 2 or more.
+- `leastSignificantBitFirst` bit order, and a `leastSignificantByteFirst` value that
+  does not start and end on a byte boundary.
+
+<Divider.Divider x />
+
 ## Problems
 
-Most errors name the row or line of the file. In the Console, an error shows under
-"Failed to import ICD". Fix the file and import it again.
+Most errors name the row or line of the file, or the path of the XTCE container. In the
+Console, an error shows under "Failed to import ICD". Fix the file and import it again.
 
 <Problem.List>
 
@@ -249,6 +299,41 @@ Most errors name the row or line of the file. In the Console, an error shows und
   <Problem.Fix>
     Correct the size of the signal, or the value type of a float signal.
   </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["<container>: <feature> is not supported"]}>
+  <Problem.Cause>An XTCE file uses a feature that Synnax does not read.</Problem.Cause>
+  <Problem.Fix>
+    Change the container or the parameter type to use only the features in [XTCE
+    files](#xtce-files), or remove the container from the file.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    '<container>: parameter "<name>" does not exist',
+    '<container>: parameter <name>: type "<name>" does not exist',
+    '<container>: base container "<name>" does not exist',
+  ]}
+>
+  <Problem.Cause>
+    A name in an XTCE file refers to nothing. Synnax looks for a bare name in the
+    SpaceSystem of the reference, then in each SpaceSystem above it.
+  </Problem.Cause>
+  <Problem.Fix>
+    Correct the name, or give its full path, such as `/Spacecraft/APID`.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "the document has no telemetry container that is not abstract and not part of another container",
+  ]}
+>
+  <Problem.Cause>
+    An XTCE file defines no telemetry packets, only commands or types.
+  </Problem.Cause>
+  <Problem.Fix>Import a file that defines the telemetry containers.</Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

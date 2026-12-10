@@ -1,0 +1,1052 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package icd
+
+import (
+	"encoding/xml"
+	"fmt"
+	"io"
+	"math"
+	"strconv"
+	"strings"
+	"uuid"
+
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/payload"
+	"github.com/synnaxlabs/x/set"
+)
+
+// xtceMaxBits bounds the bits a packet can hold, as a field's start bit is a uint16.
+const xtceMaxBits = 1 << 16
+
+// The structs below read an XTCE document by the local names of its elements, so a
+// document in the XTCE 1.2 namespace, an older one, or none reads the same. A pointer
+// to xtceElement marks an element that the import reads only to refuse.
+
+type xtceElement struct{}
+
+type xtceSystem struct {
+	XMLName   xml.Name
+	Name      string       `xml:"name,attr"`
+	Telemetry xtceMetaData `xml:"TelemetryMetaData"`
+	Command   xtceMetaData `xml:"CommandMetaData"`
+	Systems   []xtceSystem `xml:"SpaceSystem"`
+}
+
+type xtceMetaData struct {
+	TypeSet    xtceTypeSet     `xml:"ParameterTypeSet"`
+	Parameters []xtceParameter `xml:"ParameterSet>Parameter"`
+	Containers []xtceContainer `xml:"ContainerSet>SequenceContainer"`
+}
+
+type xtceTypeSet struct {
+	Types []xtceType `xml:",any"`
+}
+
+type xtceType struct {
+	XMLName      xml.Name
+	Name         string            `xml:"name,attr"`
+	BaseType     string            `xml:"baseType,attr"`
+	OneString    *string           `xml:"oneStringValue,attr"`
+	ZeroString   *string           `xml:"zeroStringValue,attr"`
+	Units        []xtceUnit        `xml:"UnitSet>Unit"`
+	Integer      *xtceEncoding     `xml:"IntegerDataEncoding"`
+	Float        *xtceEncoding     `xml:"FloatDataEncoding"`
+	Binary       *xtceElement      `xml:"BinaryDataEncoding"`
+	String       *xtceElement      `xml:"StringDataEncoding"`
+	ValidRange   *xtceRange        `xml:"ValidRange"`
+	Enumerations []xtceEnumeration `xml:"EnumerationList>Enumeration"`
+}
+
+type xtceUnit struct {
+	Form string `xml:"form,attr"`
+	Text string `xml:",chardata"`
+}
+
+type xtceEncoding struct {
+	SizeInBits         string          `xml:"sizeInBits,attr"`
+	Encoding           string          `xml:"encoding,attr"`
+	ByteOrder          string          `xml:"byteOrder,attr"`
+	BitOrder           string          `xml:"bitOrder,attr"`
+	ByteOrderList      *xtceElement    `xml:"ByteOrderList"`
+	Calibrator         *xtceCalibrator `xml:"DefaultCalibrator"`
+	ContextCalibrators *xtceElement    `xml:"ContextCalibratorList"`
+}
+
+type xtceCalibrator struct {
+	Polynomial *xtcePolynomial `xml:"PolynomialCalibrator"`
+	Spline     *xtceElement    `xml:"SplineCalibrator"`
+	Math       *xtceElement    `xml:"MathOperationCalibrator"`
+}
+
+type xtcePolynomial struct {
+	Terms []xtceTerm `xml:"Term"`
+}
+
+type xtceTerm struct {
+	Coefficient string `xml:"coefficient,attr"`
+	Exponent    string `xml:"exponent,attr"`
+}
+
+type xtceRange struct {
+	MinInclusive        string `xml:"minInclusive,attr"`
+	MaxInclusive        string `xml:"maxInclusive,attr"`
+	AppliesToCalibrated string `xml:"validRangeAppliesToCalibrated,attr"`
+}
+
+type xtceEnumeration struct {
+	Value    string `xml:"value,attr"`
+	MaxValue string `xml:"maxValue,attr"`
+	Label    string `xml:"label,attr"`
+}
+
+type xtceParameter struct {
+	Name    string `xml:"name,attr"`
+	TypeRef string `xml:"parameterTypeRef,attr"`
+}
+
+type xtceContainer struct {
+	Name           string        `xml:"name,attr"`
+	Abstract       string        `xml:"abstract,attr"`
+	EntryList      xtceEntryList `xml:"EntryList"`
+	Base           *xtceBase     `xml:"BaseContainer"`
+	BinaryEncoding *xtceElement  `xml:"BinaryEncoding"`
+}
+
+type xtceEntryList struct {
+	Entries []xtceEntry `xml:",any"`
+}
+
+type xtceEntry struct {
+	XMLName      xml.Name
+	ParameterRef string        `xml:"parameterRef,attr"`
+	ContainerRef string        `xml:"containerRef,attr"`
+	Location     *xtceLocation `xml:"LocationInContainerInBits"`
+	Repeat       *xtceElement  `xml:"RepeatEntry"`
+	Include      *xtceElement  `xml:"IncludeCondition"`
+}
+
+type xtceLocation struct {
+	Reference string  `xml:"referenceLocation,attr"`
+	Fixed     *string `xml:"FixedValue"`
+}
+
+type xtceBase struct {
+	ContainerRef string        `xml:"containerRef,attr"`
+	Restriction  *xtceCriteria `xml:"RestrictionCriteria"`
+}
+
+type xtceCriteria struct {
+	Comparison *xtceComparison     `xml:"Comparison"`
+	List       *xtceComparisonList `xml:"ComparisonList"`
+	Boolean    *xtceElement        `xml:"BooleanExpression"`
+	Custom     *xtceElement        `xml:"CustomAlgorithm"`
+	Next       *xtceElement        `xml:"NextContainer"`
+}
+
+type xtceComparisonList struct {
+	Comparisons []xtceComparison `xml:"Comparison"`
+}
+
+type xtceComparison struct {
+	ParameterRef  string `xml:"parameterRef,attr"`
+	Value         string `xml:"value,attr"`
+	Operator      string `xml:"comparisonOperator,attr"`
+	UseCalibrated string `xml:"useCalibratedValue,attr"`
+	Instance      string `xml:"instance,attr"`
+}
+
+// xtceScope indexes the items of one SpaceSystem by name.
+type xtceScope struct {
+	name       string
+	parent     *xtceScope
+	children   map[string]*xtceScope
+	types      map[string]*xtceType
+	parameters map[string]*xtceParam
+	containers map[string]*xtceSeq
+}
+
+type xtceParam struct {
+	name    string
+	typeRef string
+	scope   *xtceScope
+}
+
+type xtceSeq struct {
+	def   *xtceContainer
+	scope *xtceScope
+	// path is the absolute name reference of the container, such as /Sat/Packet.
+	path string
+}
+
+func typesOf(s *xtceScope) map[string]*xtceType       { return s.types }
+func parametersOf(s *xtceScope) map[string]*xtceParam { return s.parameters }
+func containersOf(s *xtceScope) map[string]*xtceSeq   { return s.containers }
+
+// parseXTCE parses an XTCE document into one binary message for each telemetry
+// sequence container that is not abstract and that no other container extends or
+// includes. Base containers and included containers are laid out in place. A container
+// takes as its identifier the one equality comparison of the restriction nearest to it
+// in its chain of base containers. Integer and float encodings become binary fields,
+// with a linear polynomial calibrator as their scale and offset. Every message and
+// field gets a new key. A feature that the import does not read fails the import and
+// names the container and the parameter that use it. Errors are scoped to the "data"
+// path.
+func parseXTCE(data []byte) ([]Message, error) {
+	var root xtceSystem
+	if err := xml.Unmarshal(data, &root); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, dataErrorf("the document is empty")
+		}
+		return nil, dataErrorf("%s", err.Error())
+	}
+	if root.XMLName.Local != "SpaceSystem" {
+		return nil, dataErrorf(
+			"the root element is %s, not SpaceSystem", root.XMLName.Local,
+		)
+	}
+	var order []*xtceSeq
+	if _, err := newXTCEScope(&root, nil, "", &order); err != nil {
+		return nil, err
+	}
+	return xtceMessages(order)
+}
+
+// newXTCEScope indexes s and its descendants, and appends their telemetry containers
+// to order in document order.
+func newXTCEScope(
+	s *xtceSystem,
+	parent *xtceScope,
+	parentPath string,
+	order *[]*xtceSeq,
+) (*xtceScope, error) {
+	path := parentPath + "/" + s.Name
+	scope := &xtceScope{
+		name:       s.Name,
+		parent:     parent,
+		children:   make(map[string]*xtceScope, len(s.Systems)),
+		types:      make(map[string]*xtceType),
+		parameters: make(map[string]*xtceParam),
+		containers: make(map[string]*xtceSeq),
+	}
+	for _, md := range []*xtceMetaData{&s.Telemetry, &s.Command} {
+		if err := scope.index(path, md); err != nil {
+			return nil, err
+		}
+	}
+	for i := range s.Telemetry.Containers {
+		c := &s.Telemetry.Containers[i]
+		if err := xtceNamed(path, "SequenceContainer", c.Name); err != nil {
+			return nil, err
+		}
+		if _, ok := scope.containers[c.Name]; ok {
+			return nil, dataErrorf(
+				"%s has more than one container named %s", path, c.Name,
+			)
+		}
+		seq := &xtceSeq{def: c, scope: scope, path: path + "/" + c.Name}
+		scope.containers[c.Name] = seq
+		*order = append(*order, seq)
+	}
+	for i := range s.Systems {
+		child, err := newXTCEScope(&s.Systems[i], scope, path, order)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := scope.children[child.name]; ok {
+			return nil, dataErrorf(
+				"%s has more than one SpaceSystem named %s", path, child.name,
+			)
+		}
+		scope.children[child.name] = child
+	}
+	return scope, nil
+}
+
+// index adds the parameter types and parameters of md to s, the SpaceSystem at path.
+func (s *xtceScope) index(path string, md *xtceMetaData) error {
+	for i := range md.TypeSet.Types {
+		t := &md.TypeSet.Types[i]
+		if err := xtceNamed(path, t.XMLName.Local, t.Name); err != nil {
+			return err
+		}
+		if _, ok := s.types[t.Name]; ok {
+			return dataErrorf("%s has more than one type named %s", path, t.Name)
+		}
+		s.types[t.Name] = t
+	}
+	for _, p := range md.Parameters {
+		if err := xtceNamed(path, "Parameter", p.Name); err != nil {
+			return err
+		}
+		if _, ok := s.parameters[p.Name]; ok {
+			return dataErrorf("%s has more than one parameter named %s", path, p.Name)
+		}
+		s.parameters[p.Name] = &xtceParam{name: p.Name, typeRef: p.TypeRef, scope: s}
+	}
+	return nil
+}
+
+// xtceNamed returns an error when an item of the given kind in the SpaceSystem at path
+// has no name.
+func xtceNamed(path, kind, name string) error {
+	if strings.TrimSpace(name) == "" {
+		return dataErrorf("%s has a %s with no name", path, kind)
+	}
+	return nil
+}
+
+// lookup resolves an XTCE name reference made from the scope from. A reference with a
+// path walks the SpaceSystem tree from the root when it starts with a slash, and from
+// from otherwise. A bare name names an item of from, or else of its nearest ancestor
+// that holds one.
+func lookup[T any](
+	from *xtceScope,
+	ref string,
+	items func(*xtceScope) map[string]T,
+) (T, bool) {
+	var zero T
+	ref = strings.TrimSpace(ref)
+	i := strings.LastIndex(ref, "/")
+	if i < 0 {
+		for s := from; s != nil; s = s.parent {
+			if v, ok := items(s)[ref]; ok {
+				return v, true
+			}
+		}
+		return zero, false
+	}
+	s := from
+	if strings.HasPrefix(ref, "/") {
+		root := from
+		for root.parent != nil {
+			root = root.parent
+		}
+		s = &xtceScope{children: map[string]*xtceScope{root.name: root}}
+	}
+	for seg := range strings.SplitSeq(ref[:i], "/") {
+		switch seg {
+		case "", ".":
+		case "..":
+			if s.parent == nil {
+				return zero, false
+			}
+			s = s.parent
+		default:
+			child, ok := s.children[seg]
+			if !ok {
+				return zero, false
+			}
+			s = child
+		}
+	}
+	v, ok := items(s)[ref[i+1:]]
+	return v, ok
+}
+
+// xtceMessages lays out each container of order that is a message.
+func xtceMessages(order []*xtceSeq) ([]Message, error) {
+	parts := make(set.Set[*xtceSeq])
+	for _, c := range order {
+		if b := c.def.Base; b != nil {
+			base, ok := lookup(c.scope, b.ContainerRef, containersOf)
+			if !ok {
+				return nil, dataErrorf(
+					"%s: base container %q does not exist", c.path, b.ContainerRef,
+				)
+			}
+			parts.Add(base)
+		}
+		for _, e := range c.def.EntryList.Entries {
+			if e.XMLName.Local != "ContainerRefEntry" {
+				continue
+			}
+			included, ok := lookup(c.scope, e.ContainerRef, containersOf)
+			if !ok {
+				return nil, dataErrorf(
+					"%s: container %q does not exist", c.path, e.ContainerRef,
+				)
+			}
+			parts.Add(included)
+		}
+	}
+	var seqs []*xtceSeq
+	names := make(map[string]int)
+	for _, c := range order {
+		if !xtceTrue(c.def.Abstract) && !parts.Contains(c) {
+			seqs = append(seqs, c)
+			names[c.def.Name]++
+		}
+	}
+	if len(seqs) == 0 {
+		return nil, dataErrorf(
+			"the document has no telemetry container that is not abstract and not " +
+				"part of another container",
+		)
+	}
+	messages := make([]Message, 0, len(seqs))
+	for _, c := range seqs {
+		name := c.def.Name
+		if names[name] > 1 {
+			name = strings.TrimPrefix(c.path, "/")
+		}
+		m, err := xtceMessage(c, name)
+		if err != nil {
+			return nil, err
+		}
+		messages = append(messages, m)
+	}
+	return messages, nil
+}
+
+// xtcePlaced is a field of a message and the parameter type it came from.
+type xtcePlaced struct {
+	field BinaryField
+	typ   *xtceType
+}
+
+// xtceLayout collects the fields of one message as its containers are laid out.
+type xtceLayout struct {
+	// path names the message's container in errors.
+	path    string
+	fields  []BinaryField
+	byParam map[*xtceParam]xtcePlaced
+	names   set.Set[string]
+	// cursor is the bit after the last entry laid out.
+	cursor int
+	// end is the bit after the last bit that a field holds.
+	end      int
+	visiting set.Set[*xtceSeq]
+}
+
+func xtceMessage(c *xtceSeq, name string) (Message, error) {
+	l := &xtceLayout{
+		path:     c.path,
+		byParam:  make(map[*xtceParam]xtcePlaced),
+		names:    make(set.Set[string]),
+		visiting: make(set.Set[*xtceSeq]),
+	}
+	if err := l.addContainer(c, 0); err != nil {
+		return Message{}, err
+	}
+	id, err := l.identifier(c)
+	if err != nil {
+		return Message{}, err
+	}
+	return Message{
+		Key:  uuid.New(),
+		Name: name,
+		Payload: Payload{Variant: BinaryPayload{
+			Identifier: id,
+			Length:     new(uint16((l.end + 7) / 8)),
+			Fields:     l.fields,
+		}},
+	}, nil
+}
+
+func (l *xtceLayout) unsupported(format string, args ...any) error {
+	return dataErrorf("%s: %s is not supported", l.path, fmt.Sprintf(format, args...))
+}
+
+// addContainer lays out the entries of c, after those of its base containers, with
+// its first bit at start.
+func (l *xtceLayout) addContainer(c *xtceSeq, start int) error {
+	if l.visiting.Contains(c) {
+		return dataErrorf("%s extends or includes itself", c.path)
+	}
+	l.visiting.Add(c)
+	defer l.visiting.Remove(c)
+	if c.def.BinaryEncoding != nil {
+		return l.unsupported("the BinaryEncoding of container %s", c.path)
+	}
+	if b := c.def.Base; b != nil {
+		base, _ := lookup(c.scope, b.ContainerRef, containersOf)
+		if err := l.addContainer(base, start); err != nil {
+			return err
+		}
+	}
+	for _, e := range c.def.EntryList.Entries {
+		kind := e.XMLName.Local
+		if e.Repeat != nil {
+			return l.unsupported("the RepeatEntry of a %s in %s", kind, c.path)
+		}
+		if e.Include != nil {
+			return l.unsupported("the IncludeCondition of a %s in %s", kind, c.path)
+		}
+		pos, err := l.position(c, e, start)
+		if err != nil {
+			return err
+		}
+		switch kind {
+		case "ParameterRefEntry":
+			p, ok := lookup(c.scope, e.ParameterRef, parametersOf)
+			if !ok {
+				return dataErrorf(
+					"%s: parameter %q does not exist", c.path, e.ParameterRef,
+				)
+			}
+			if err = l.addParameter(p, pos); err != nil {
+				return err
+			}
+		case "ContainerRefEntry":
+			included, _ := lookup(c.scope, e.ContainerRef, containersOf)
+			l.cursor = pos
+			if err = l.addContainer(included, pos); err != nil {
+				return err
+			}
+		default:
+			return l.unsupported("%s in %s", kind, c.path)
+		}
+	}
+	return nil
+}
+
+// position returns the first bit of the entry e of c, whose first bit is start.
+func (l *xtceLayout) position(c *xtceSeq, e xtceEntry, start int) (int, error) {
+	loc := e.Location
+	if loc == nil {
+		return l.cursor, nil
+	}
+	if loc.Fixed == nil {
+		return 0, l.unsupported(
+			"a LocationInContainerInBits in %s that is not a FixedValue", c.path,
+		)
+	}
+	v, err := strconv.ParseInt(strings.TrimSpace(*loc.Fixed), 10, 32)
+	if err != nil {
+		return 0, dataErrorf(
+			"%s: invalid LocationInContainerInBits %q", c.path, *loc.Fixed,
+		)
+	}
+	var pos int
+	switch ref := strings.TrimSpace(loc.Reference); ref {
+	case "", "previousEntry":
+		pos = l.cursor + int(v)
+	case "containerStart":
+		pos = start + int(v)
+	default:
+		return 0, l.unsupported("a referenceLocation of %s in %s", ref, c.path)
+	}
+	if pos < 0 {
+		return 0, dataErrorf("%s: an entry starts before its container", c.path)
+	}
+	return pos, nil
+}
+
+// addParameter adds the field of p with its first bit at pos.
+func (l *xtceLayout) addParameter(p *xtceParam, pos int) error {
+	if l.names.Contains(p.name) {
+		return dataErrorf("%s holds more than one parameter named %s", l.path, p.name)
+	}
+	t, ok := lookup(p.scope, p.typeRef, typesOf)
+	if !ok {
+		return dataErrorf(
+			"%s: parameter %s: type %q does not exist", l.path, p.name, p.typeRef,
+		)
+	}
+	base, little, err := l.baseField(p, t)
+	if err != nil {
+		return err
+	}
+	size := int(base.BitLength)
+	if pos+size > xtceMaxBits {
+		return dataErrorf(
+			"%s: parameter %s ends past the %d bits that a message can hold",
+			l.path,
+			p.name,
+			xtceMaxBits,
+		)
+	}
+	if base.StartBit, base.ByteOrder, err = l.startBit(
+		p,
+		pos,
+		size,
+		little,
+	); err != nil {
+		return err
+	}
+	var f BinaryField
+	switch {
+	case t.Float != nil:
+		f = BinaryField{Variant: FloatBinaryField{BinaryBaseField: base}}
+	case xtceSigned(t.Integer.Encoding):
+		f = BinaryField{Variant: IntegerBinaryField{BinaryBaseField: base}}
+	default:
+		f = BinaryField{Variant: UnsignedBinaryField{BinaryBaseField: base}}
+	}
+	l.fields = append(l.fields, f)
+	l.byParam[p] = xtcePlaced{field: f, typ: t}
+	l.names.Add(p.name)
+	l.cursor = pos + size
+	l.end = max(l.end, l.cursor)
+	return nil
+}
+
+// startBit returns the start bit and byte order of a field of size bits whose first
+// bit, counted from the most significant bit of byte 0, is pos. A field that lies in
+// one byte reads the same in either byte order.
+func (l *xtceLayout) startBit(
+	p *xtceParam,
+	pos, size int,
+	little bool,
+) (uint16, ByteOrder, error) {
+	if !little || pos/8 == (pos+size-1)/8 {
+		return uint16(pos/8*8 + 7 - pos%8), ByteOrderBigEndian, nil
+	}
+	if pos%8 != 0 || size%8 != 0 {
+		return 0, "", l.unsupported(
+			"parameter %s: a leastSignificantByteFirst value that does not start and "+
+				"end on a byte boundary",
+			p.name,
+		)
+	}
+	return uint16(pos), ByteOrderLittleEndian, nil
+}
+
+// baseField returns the parts of the field of p, of type t, that its type sets, and
+// whether its bytes are least significant first.
+func (l *xtceLayout) baseField(
+	p *xtceParam,
+	t *xtceType,
+) (BinaryBaseField, bool, error) {
+	unsupported := func(format string, args ...any) error {
+		return l.unsupported("parameter %s: %s", p.name, fmt.Sprintf(format, args...))
+	}
+	enc, err := l.encodingOf(p, t)
+	if err != nil {
+		return BinaryBaseField{}, false, err
+	}
+	size, err := xtceSize(enc, t.Float != nil)
+	if err != nil {
+		return BinaryBaseField{}, false, unsupported("%s", err.Error())
+	}
+	little, err := xtceByteOrder(enc)
+	if err != nil {
+		return BinaryBaseField{}, false, unsupported("%s", err.Error())
+	}
+	if enc.ContextCalibrators != nil {
+		return BinaryBaseField{}, false, unsupported("ContextCalibratorList")
+	}
+	base := BinaryBaseField{
+		Key:       uuid.New(),
+		Name:      p.name,
+		Scale:     1,
+		BitLength: uint8(size),
+		Units:     xtceUnits(t.Units),
+	}
+	if enc.Calibrator != nil {
+		if kind := t.XMLName.Local; kind != "IntegerParameterType" &&
+			kind != "FloatParameterType" {
+			return BinaryBaseField{}, false, unsupported(
+				"the DefaultCalibrator of %s %s",
+				kind,
+				t.Name,
+			)
+		}
+		if base.Scale, base.Offset, err = xtceLinear(enc.Calibrator); err != nil {
+			return BinaryBaseField{}, false, unsupported("%s", err.Error())
+		}
+	}
+	if base.Min, base.Max, err = xtceBounds(
+		t.ValidRange,
+		base.Scale,
+		base.Offset,
+	); err != nil {
+		return BinaryBaseField{}, false, dataErrorf(
+			"%s: parameter %s: %s", l.path, p.name, err.Error(),
+		)
+	}
+	return base, little, nil
+}
+
+// encodingOf returns the integer or float encoding of t, the type of p.
+func (l *xtceLayout) encodingOf(p *xtceParam, t *xtceType) (*xtceEncoding, error) {
+	unsupported := func(format string, args ...any) error {
+		return l.unsupported("parameter %s: %s", p.name, fmt.Sprintf(format, args...))
+	}
+	switch kind := t.XMLName.Local; kind {
+	case "IntegerParameterType", "FloatParameterType":
+	case "BooleanParameterType", "EnumeratedParameterType":
+		if t.Integer == nil {
+			return nil, unsupported("%s %s with no IntegerDataEncoding", kind, t.Name)
+		}
+	default:
+		return nil, unsupported("%s", kind)
+	}
+	switch {
+	case t.BaseType != "":
+		return nil, unsupported("the baseType of type %s", t.Name)
+	case t.Integer != nil && t.Float != nil:
+		return nil, dataErrorf(
+			"%s: parameter %s: type %s has more than one data encoding",
+			l.path,
+			p.name,
+			t.Name,
+		)
+	case t.Integer != nil:
+		return t.Integer, nil
+	case t.Float != nil:
+		return t.Float, nil
+	case t.Binary != nil:
+		return nil, unsupported("BinaryDataEncoding")
+	case t.String != nil:
+		return nil, unsupported("StringDataEncoding")
+	}
+	return nil, dataErrorf(
+		"%s: parameter %s: type %s has no data encoding", l.path, p.name, t.Name,
+	)
+}
+
+// xtceSize returns the size in bits of an integer or a float encoding, or an error
+// that names an encoding the import does not read.
+func xtceSize(enc *xtceEncoding, float bool) (int, error) {
+	text, encoding := strings.TrimSpace(enc.SizeInBits), strings.TrimSpace(enc.Encoding)
+	if float {
+		if text == "" {
+			text = "32"
+		}
+		switch encoding {
+		case "", "IEEE754_1985", "IEEE754":
+		default:
+			return 0, errors.Newf("the float encoding %s", encoding)
+		}
+		if text != "32" && text != "64" {
+			return 0, errors.Newf("a %s-bit float", text)
+		}
+		return strconv.Atoi(text)
+	}
+	if text == "" {
+		text = "8"
+	}
+	switch encoding {
+	case "", "unsigned", "twosComplement", "twosCompliment":
+	default:
+		return 0, errors.Newf("the integer encoding %s", encoding)
+	}
+	size, err := strconv.Atoi(text)
+	if err != nil || size < 1 || size > maxBitLength {
+		return 0, errors.Newf("an integer of %s bits", text)
+	}
+	return size, nil
+}
+
+func xtceSigned(encoding string) bool {
+	e := strings.TrimSpace(encoding)
+	return e == "twosComplement" || e == "twosCompliment"
+}
+
+// xtceByteOrder reports whether enc stores its bytes least significant first.
+func xtceByteOrder(enc *xtceEncoding) (bool, error) {
+	if enc.ByteOrderList != nil {
+		return false, errors.New("ByteOrderList")
+	}
+	switch o := strings.TrimSpace(enc.BitOrder); o {
+	case "", "mostSignificantBitFirst":
+	default:
+		return false, errors.Newf("the bit order %s", o)
+	}
+	switch o := strings.TrimSpace(enc.ByteOrder); o {
+	case "", "mostSignificantByteFirst":
+		return false, nil
+	case "leastSignificantByteFirst":
+		return true, nil
+	default:
+		return false, errors.Newf("the byte order %s", o)
+	}
+}
+
+// xtceLinear returns the scale and offset of a polynomial calibrator of degree one.
+func xtceLinear(c *xtceCalibrator) (scale, offset float64, err error) {
+	switch {
+	case c.Spline != nil:
+		return 0, 0, errors.New("SplineCalibrator")
+	case c.Math != nil:
+		return 0, 0, errors.New("MathOperationCalibrator")
+	case c.Polynomial == nil:
+		return 0, 0, errors.New("a DefaultCalibrator with no PolynomialCalibrator")
+	}
+	for _, term := range c.Polynomial.Terms {
+		coefficient, err := strconv.ParseFloat(strings.TrimSpace(term.Coefficient), 64)
+		if err != nil || math.IsInf(coefficient, 0) || math.IsNaN(coefficient) {
+			return 0, 0, errors.Newf("the coefficient %q", term.Coefficient)
+		}
+		exponent, err := strconv.ParseUint(strings.TrimSpace(term.Exponent), 10, 64)
+		if err != nil {
+			return 0, 0, errors.Newf("the exponent %q", term.Exponent)
+		}
+		switch {
+		case exponent == 0:
+			offset += coefficient
+		case exponent == 1:
+			scale += coefficient
+		case coefficient != 0:
+			return 0, 0, errors.New("a PolynomialCalibrator of degree 2 or more")
+		}
+	}
+	if scale == 0 {
+		return 0, 0, errors.New("a PolynomialCalibrator with no linear term")
+	}
+	return scale, offset, nil
+}
+
+// xtceUnits joins the text of the calibrated units of a type.
+func xtceUnits(units []xtceUnit) string {
+	texts := make([]string, 0, len(units))
+	for _, u := range units {
+		form := strings.TrimSpace(u.Form)
+		text := strings.TrimSpace(u.Text)
+		if text != "" && (form == "" || form == "calibrated") {
+			texts = append(texts, text)
+		}
+	}
+	return strings.Join(texts, " ")
+}
+
+// xtceBounds returns the decoded bounds of the inclusive valid range r. A range of raw
+// values is scaled into decoded values.
+func xtceBounds(r *xtceRange, scale, offset float64) (lo, hi *float64, err error) {
+	if r == nil {
+		return nil, nil, nil
+	}
+	parse := func(name, text string) (*float64, error) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return nil, nil
+		}
+		v, err := strconv.ParseFloat(text, 64)
+		if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
+			return nil, errors.Newf("invalid ValidRange %s %q", name, text)
+		}
+		return &v, nil
+	}
+	if lo, err = parse("minInclusive", r.MinInclusive); err != nil {
+		return nil, nil, err
+	}
+	if hi, err = parse("maxInclusive", r.MaxInclusive); err != nil {
+		return nil, nil, err
+	}
+	if !xtceFalse(r.AppliesToCalibrated) {
+		return lo, hi, nil
+	}
+	decode := func(v *float64) *float64 {
+		if v == nil {
+			return nil
+		}
+		return new(*v*scale + offset)
+	}
+	lo, hi = decode(lo), decode(hi)
+	if scale < 0 {
+		lo, hi = hi, lo
+	}
+	return lo, hi, nil
+}
+
+// identifier returns the identifier of the message of c: the one equality comparison
+// of the restriction nearest to c in its chain of base containers. It returns nil when
+// no container in the chain has a restriction.
+func (l *xtceLayout) identifier(c *xtceSeq) (*Identifier, error) {
+	for s := c; s.def.Base != nil; {
+		b := s.def.Base
+		if b.Restriction != nil {
+			return l.match(s, b.Restriction)
+		}
+		s, _ = lookup(s.scope, b.ContainerRef, containersOf)
+	}
+	return nil, nil
+}
+
+func (l *xtceLayout) match(s *xtceSeq, r *xtceCriteria) (*Identifier, error) {
+	var cmp xtceComparison
+	switch {
+	case r.Comparison != nil:
+		cmp = *r.Comparison
+	case r.List != nil && len(r.List.Comparisons) == 1:
+		cmp = r.List.Comparisons[0]
+	case r.List != nil:
+		return nil, l.unsupported(
+			"the restriction of %s, a ComparisonList with %d comparisons, as an ICD "+
+				"message matches one field",
+			s.path,
+			len(r.List.Comparisons),
+		)
+	case r.Boolean != nil:
+		return nil, l.unsupported("the BooleanExpression restriction of %s", s.path)
+	case r.Custom != nil:
+		return nil, l.unsupported("the CustomAlgorithm restriction of %s", s.path)
+	case r.Next != nil:
+		return nil, l.unsupported("the NextContainer restriction of %s", s.path)
+	default:
+		return nil, dataErrorf("%s: the restriction of %s is empty", l.path, s.path)
+	}
+	if op := strings.TrimSpace(cmp.Operator); op != "" && op != "==" {
+		return nil, l.unsupported("the comparison operator %s", op)
+	}
+	if i := strings.TrimSpace(cmp.Instance); i != "" && i != "0" {
+		return nil, l.unsupported("a comparison of instance %s", i)
+	}
+	p, ok := lookup(s.scope, cmp.ParameterRef, parametersOf)
+	if !ok {
+		return nil, dataErrorf(
+			"%s: parameter %q does not exist", s.path, cmp.ParameterRef,
+		)
+	}
+	placed, ok := l.byParam[p]
+	if !ok {
+		return nil, dataErrorf(
+			"%s: the restriction compares parameter %s, which the message does not "+
+				"hold",
+			l.path,
+			p.name,
+		)
+	}
+	value, err := xtceRawValue(placed, cmp)
+	if err != nil {
+		return nil, dataErrorf(
+			"%s: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
+		)
+	}
+	return &Identifier{Variant: FieldIdentifier{
+		Field: placed.field.Base().Key,
+		Value: value,
+	}}, nil
+}
+
+// xtceRawValue returns the raw value that the comparison cmp tests the field of p for.
+func xtceRawValue(p xtcePlaced, cmp xtceComparison) (RawValue, error) {
+	if _, float := p.field.Variant.(FloatBinaryField); float {
+		return RawValue{}, errors.New("a float field cannot be an identifier")
+	}
+	text := strings.TrimSpace(cmp.Value)
+	var (
+		raw int64
+		err error
+	)
+	switch {
+	case xtceFalse(cmp.UseCalibrated):
+		raw, err = xtceInteger(text)
+	case p.typ.XMLName.Local == "EnumeratedParameterType":
+		raw, err = xtceEnumerationValue(p.typ, text)
+	case p.typ.XMLName.Local == "BooleanParameterType":
+		raw, err = xtceBooleanValue(p.typ, text)
+	default:
+		raw, err = xtceUncalibrate(p.field.Base(), text)
+	}
+	if err != nil {
+		return RawValue{}, err
+	}
+	var v RawValue
+	if _, signed := p.field.Variant.(IntegerBinaryField); signed {
+		v = RawValue{Variant: IntegerRawValue{Value: payload.Integer(raw)}}
+	} else {
+		if raw < 0 {
+			return RawValue{}, errors.Newf("%d is negative", raw)
+		}
+		v = RawValue{Variant: UnsignedRawValue{Value: payload.Unsigned(raw)}}
+	}
+	if _, fits := RawBits(p.field, v); !fits {
+		return RawValue{}, errors.Newf(
+			"%d does not fit in %d bits", raw, p.field.Base().BitLength,
+		)
+	}
+	return v, nil
+}
+
+// xtceInteger parses an XTCE integer: decimal, or hexadecimal, octal, or binary after
+// a 0x, 0o, or 0b prefix.
+func xtceInteger(text string) (int64, error) {
+	digits, negative := strings.CutPrefix(text, "-")
+	base := 10
+	if len(digits) > 2 && digits[0] == '0' {
+		switch digits[1] {
+		case 'x', 'X':
+			base = 16
+		case 'o', 'O':
+			base = 8
+		case 'b', 'B':
+			base = 2
+		}
+		if base != 10 {
+			digits = digits[2:]
+		}
+	}
+	v, err := strconv.ParseInt(digits, base, 64)
+	if err != nil || strings.HasPrefix(digits, "+") || strings.HasPrefix(digits, "-") {
+		return 0, errors.Newf("invalid integer %q", text)
+	}
+	if negative {
+		v = -v
+	}
+	return v, nil
+}
+
+func xtceEnumerationValue(t *xtceType, label string) (int64, error) {
+	for _, e := range t.Enumerations {
+		if e.Label != label {
+			continue
+		}
+		v, err := xtceInteger(strings.TrimSpace(e.Value))
+		if err != nil {
+			return 0, err
+		}
+		if m := strings.TrimSpace(
+			e.MaxValue,
+		); m != "" &&
+			m != strings.TrimSpace(e.Value) {
+			return 0, errors.Newf("label %q stands for a range of values", label)
+		}
+		return v, nil
+	}
+	return 0, errors.Newf("%q is not a label of type %s", label, t.Name)
+}
+
+func xtceBooleanValue(t *xtceType, text string) (int64, error) {
+	one, zero := "True", "False"
+	if t.OneString != nil {
+		one = *t.OneString
+	}
+	if t.ZeroString != nil {
+		zero = *t.ZeroString
+	}
+	switch text {
+	case "true", "1", one:
+		return 1, nil
+	case "false", "0", zero:
+		return 0, nil
+	}
+	return 0, errors.Newf("%q is not a boolean value of type %s", text, t.Name)
+}
+
+// xtceUncalibrate returns the raw value that the field f decodes to the calibrated
+// value text.
+func xtceUncalibrate(f BinaryBaseField, text string) (int64, error) {
+	if v, err := xtceInteger(text); err == nil && f.Scale == 1 && f.Offset == 0 {
+		return v, nil
+	}
+	v, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return 0, errors.Newf("invalid number %q", text)
+	}
+	raw := (v - f.Offset) / f.Scale
+	if raw != math.Trunc(raw) || math.Abs(raw) > 1<<62 {
+		return 0, errors.Newf("no raw value decodes to %s", text)
+	}
+	return int64(raw), nil
+}
+
+// xtceTrue and xtceFalse read an xs:boolean attribute.
+func xtceTrue(v string) bool {
+	v = strings.TrimSpace(v)
+	return v == "true" || v == "1"
+}
+
+func xtceFalse(v string) bool {
+	v = strings.TrimSpace(v)
+	return v == "false" || v == "0"
+}

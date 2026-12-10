@@ -32,7 +32,7 @@ export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
 
-export const IMPORT_FORMATS = ["dbc", "csv", "xlsx"] as const;
+export const IMPORT_FORMATS = ["dbc", "csv", "xlsx", "xtce"] as const;
 export const importFormatZ = z.enum(IMPORT_FORMATS);
 export type ImportFormat = z.infer<typeof importFormatZ>;
 
