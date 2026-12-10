@@ -180,12 +180,12 @@ func NewReadTask(cfgs ...ReadTaskConfig) (*ReadTask, error) {
 	return t, nil
 }
 
-func (t *ReadTask) open(ctx context.Context) (func(context.Context) error, error) {
+func (t *ReadTask) open(ctx context.Context) (Run, error) {
 	r, err := t.cfg.Source.Open(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context) error { return t.run(ctx, r) }, nil
+	return func(_, ctx context.Context) error { return t.run(ctx, r) }, nil
 }
 
 // errWriterClosed is the error of a run whose writer stops before the run does.

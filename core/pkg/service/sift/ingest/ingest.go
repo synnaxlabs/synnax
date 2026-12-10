@@ -300,34 +300,40 @@ func (e *Engine) Indexes() channel.Keys {
 
 // Upload sends the stored samples in tr. Each index starts at its position in from,
 // or at the start of tr when from has none. Upload returns nil once Sift confirms
-// every sample, and retries temporary failures from the last confirmed positions. If
-// ctx is cancelled first, Upload waits for Sift to confirm what it sent and returns
-// ctx.Err().
-func (e *Engine) Upload(ctx context.Context, tr telem.TimeRange, from Positions) error {
+// every sample, and retries temporary failures from the last confirmed positions.
+//
+// runCtx must be a child of ctx. When runCtx ends first, Upload waits on ctx for Sift
+// to confirm what it sent, and returns runCtx.Err(). The ingest stream lives on ctx,
+// so ending ctx ends the upload at once.
+func (e *Engine) Upload(
+	ctx, runCtx context.Context,
+	tr telem.TimeRange,
+	from Positions,
+) error {
 	p := e.newProgress(e.positions(from, tr.Start), nil)
-	return e.retry(ctx, p, func(ctx context.Context, a *attempt) error {
+	return e.retry(ctx, runCtx, p, func(a *attempt) error {
 		for _, f := range e.flows {
 			key := f.index.Key()
 			if a.sent[key] >= tr.End {
 				continue
 			}
 			if err := e.read(
-				ctx,
+				runCtx,
 				f,
 				f.channels,
 				telem.TimeRange{Start: a.sent[key], End: tr.End},
 				func(fr framer.Frame) error {
-					if err := a.send(ctx, f, fr); err != nil {
+					if err := a.send(ctx, runCtx, f, fr); err != nil {
 						return err
 					}
-					return a.maybeCheckpoint(ctx)
+					return a.maybeCheckpoint(ctx, runCtx)
 				},
 			); err != nil {
 				return err
 			}
 			a.sent[key] = tr.End
 		}
-		return a.checkpoint(ctx, true)
+		return a.checkpoint(ctx, runCtx, true)
 	})
 }
 
@@ -337,8 +343,11 @@ func (e *Engine) Upload(ctx context.Context, tr telem.TimeRange, from Positions)
 // position to the position of its index. Stream retries temporary failures from the
 // last confirmed positions. When ctx is cancelled it waits for Sift to confirm what it
 // sent and returns nil, or the error of that confirm or of OnCheckpoint.
+//
+// runCtx must be a child of ctx. Stream stops when runCtx ends, then confirms and
+// reports on ctx. The ingest stream lives on ctx, so ending ctx ends Stream at once.
 func (e *Engine) Stream(
-	ctx context.Context,
+	ctx, runCtx context.Context,
 	from Positions,
 	behind ChannelPositions,
 ) error {
@@ -346,33 +355,34 @@ func (e *Engine) Stream(
 	// Every attempt shares one streamer, so that it also marks the channels written
 	// without their index between attempts.
 	l := &live{engine: e, dropped: make(marks)}
-	err := l.open(ctx)
+	err := l.open(runCtx)
 	if err == nil {
-		err = e.retry(ctx, p, func(ctx context.Context, a *attempt) error {
-			return e.stream(ctx, a, l)
+		err = e.retry(ctx, runCtx, p, func(a *attempt) error {
+			return e.stream(ctx, runCtx, a, l)
 		})
 	}
-	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+	if runCtx.Err() != nil && errors.Is(err, runCtx.Err()) {
 		err = nil
 	}
 	err = errors.Combine(err, l.close())
 	l.take(p)
 	// An attempt that failed, or a stop between attempts, leaves marks unreported.
-	return errors.Combine(err, e.report(context.WithoutCancel(ctx), p))
+	return errors.Combine(err, e.report(ctx, p))
 }
 
-// stream catches up from storage until a pass is short, then sends live samples.
-func (e *Engine) stream(ctx context.Context, a *attempt, l *live) (err error) {
-	if err = l.open(ctx); err != nil {
+// stream catches up from storage until a pass is short, then sends live samples until
+// runCtx ends.
+func (e *Engine) stream(ctx, runCtx context.Context, a *attempt, l *live) (err error) {
+	if err = l.open(runCtx); err != nil {
 		return err
 	}
 	var frames <-chan framer.Frame
 	defer func() { l.drop(a.progress, frames) }()
-	if err = e.catchUpUntilShort(ctx, a, l); err != nil {
+	if err = e.catchUpUntilShort(ctx, runCtx, a, l); err != nil {
 		return err
 	}
 	frames = l.forward(a.progress)
-	if err = e.catchUp(ctx, a, l); err != nil {
+	if err = e.catchUp(ctx, runCtx, a, l); err != nil {
 		return err
 	}
 	a.live = true
@@ -380,20 +390,20 @@ func (e *Engine) stream(ctx context.Context, a *attempt, l *live) (err error) {
 	defer ticker.Stop()
 	for {
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-runCtx.Done():
+			return runCtx.Err()
 		case <-ticker.C:
 			if len(frames) == 0 {
 				a.idle = telem.Now()
 			}
-			if err = a.checkpoint(ctx, false); err != nil {
+			if err = a.checkpoint(ctx, runCtx, false); err != nil {
 				return err
 			}
 		case fr, ok := <-frames:
 			if !ok {
-				return a.fallBehind(ctx, l.err())
+				return a.fallBehind(ctx, runCtx, l.err())
 			}
-			if err = e.sendFrame(ctx, a, fr); err != nil {
+			if err = e.sendFrame(ctx, runCtx, a, fr); err != nil {
 				return err
 			}
 		}
@@ -402,10 +412,14 @@ func (e *Engine) stream(ctx context.Context, a *attempt, l *live) (err error) {
 
 // catchUpUntilShort catches up from storage until a pass takes less than the handoff
 // window.
-func (e *Engine) catchUpUntilShort(ctx context.Context, a *attempt, l *live) error {
+func (e *Engine) catchUpUntilShort(
+	ctx, runCtx context.Context,
+	a *attempt,
+	l *live,
+) error {
 	for {
 		start := time.Now()
-		if err := e.catchUp(ctx, a, l); err != nil {
+		if err := e.catchUp(ctx, runCtx, a, l); err != nil {
 			return err
 		}
 		if time.Since(start) < handoffWindow {
@@ -416,18 +430,22 @@ func (e *Engine) catchUpUntilShort(ctx context.Context, a *attempt, l *live) err
 
 // sendFrame sends a live frame on every flow, then reports progress and checkpoints
 // when one is due.
-func (e *Engine) sendFrame(ctx context.Context, a *attempt, fr framer.Frame) error {
+func (e *Engine) sendFrame(
+	ctx, runCtx context.Context,
+	a *attempt,
+	fr framer.Frame,
+) error {
 	// Marking every flow first keeps the marks of a frame that fails to send.
 	a.mark(e.flows, fr)
 	for _, f := range e.flows {
-		if err := a.sendLive(ctx, f, fr); err != nil {
+		if err := a.sendLive(ctx, runCtx, f, fr); err != nil {
 			return err
 		}
 	}
 	if err := e.report(ctx, a.progress); err != nil {
 		return err
 	}
-	return a.maybeCheckpoint(ctx)
+	return a.maybeCheckpoint(ctx, runCtx)
 }
 
 func (e *Engine) positions(from Positions, start telem.TimeStamp) Positions {
@@ -443,10 +461,10 @@ func (e *Engine) positions(from Positions, start telem.TimeStamp) Positions {
 }
 
 // catchUp sends the stored samples of every flow from its sent position.
-func (e *Engine) catchUp(ctx context.Context, a *attempt, l *live) error {
+func (e *Engine) catchUp(ctx, runCtx context.Context, a *attempt, l *live) error {
 	for _, f := range e.flows {
 		if err := e.read(
-			ctx,
+			runCtx,
 			f,
 			f.channels,
 			telem.TimeRange{Start: a.sent[f.index.Key()], End: telem.TimeStampMax},
@@ -455,14 +473,14 @@ func (e *Engine) catchUp(ctx context.Context, a *attempt, l *live) error {
 				// A later value of a marked channel would move the attempt past its
 				// earlier ones.
 				if a.carriesMarked(f, fr) {
-					if err := a.sendMarked(ctx, f); err != nil {
+					if err := a.sendMarked(ctx, runCtx, f); err != nil {
 						return err
 					}
 				}
-				if err := a.send(ctx, f, fr); err != nil {
+				if err := a.send(ctx, runCtx, f, fr); err != nil {
 					return err
 				}
-				return a.maybeCheckpoint(ctx)
+				return a.maybeCheckpoint(ctx, runCtx)
 			},
 		); err != nil {
 			return err
@@ -528,28 +546,29 @@ func timeRange(series []telem.Series) telem.TimeRange {
 	}
 }
 
-// retry runs attempts until one succeeds, ctx is cancelled, or one fails with an error
-// that retrying cannot fix. Each attempt starts from p, which attempts update as Sift
-// confirms what they send.
+// retry runs attempts until one succeeds, runCtx ends, or one fails with an error that
+// retrying cannot fix. Each attempt starts from p, which attempts update as Sift
+// confirms what they send. When runCtx ends during an attempt, retry confirms what it
+// sent on ctx.
 func (e *Engine) retry(
-	ctx context.Context,
+	ctx, runCtx context.Context,
 	p *progress,
-	run func(context.Context, *attempt) error,
+	run func(*attempt) error,
 ) error {
 	brk, err := breaker.NewBreaker(e.cfg.Retry)
 	if err != nil {
 		return err
 	}
 	for {
-		id, _, err := e.ingestionConfig(ctx)
+		id, _, err := e.ingestionConfig(runCtx)
 		if err == nil {
-			a := e.newAttempt(ctx, p, id)
+			a := e.newAttempt(p, id)
 			confirms := e.confirms
-			err = run(ctx, a)
-			if err != nil && ctx.Err() != nil {
-				return a.stop(ctx)
+			err = run(a)
+			if err != nil && runCtx.Err() != nil {
+				return a.stop(ctx, runCtx)
 			}
-			a.sender.abort()
+			a.sender.abort(err)
 			if err == nil {
 				return nil
 			}
@@ -557,8 +576,8 @@ func (e *Engine) retry(
 				brk.Reset()
 			}
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if runCtx.Err() != nil {
+			return runCtx.Err()
 		}
 		if errors.Is(err, errBehind) {
 			e.cfg.L.Debug(
@@ -572,9 +591,9 @@ func (e *Engine) retry(
 			return err
 		}
 		e.cfg.OnRetry(ctx, err)
-		if !brk.Wait(ctx) {
-			if ctx.Err() != nil {
-				return ctx.Err()
+		if !brk.Wait(runCtx) {
+			if runCtx.Err() != nil {
+				return runCtx.Err()
 			}
 			return err
 		}
@@ -583,24 +602,20 @@ func (e *Engine) retry(
 
 // newAttempt returns an attempt that sends with the ingestion config id, starting
 // from p.
-func (e *Engine) newAttempt(ctx context.Context, p *progress, id string) *attempt {
+func (e *Engine) newAttempt(p *progress, id string) *attempt {
 	return &attempt{
 		engine: e,
 		sender: sender{
-			client:  e.ingest,
-			ctx:     ctx,
-			timeout: e.cfg.ConfirmTimeout.Duration(),
-			stopTimeout: min(
-				e.cfg.ConfirmTimeout.Duration(),
-				e.cfg.StopTimeout.Duration(),
-			),
+			client:      e.ingest,
+			stopTimeout: min(e.cfg.ConfirmTimeout, e.cfg.StopTimeout).Duration(),
 		},
-		progress: p,
-		configID: id,
-		sent:     maps.Clone(p.confirmed),
-		values:   maps.Clone(p.confirmedValues),
-		ends:     make(map[channel.Key]telem.Alignment),
-		last:     time.Now(),
+		confirmTimeout: e.cfg.ConfirmTimeout.Duration(),
+		progress:       p,
+		configID:       id,
+		sent:           maps.Clone(p.confirmed),
+		values:         maps.Clone(p.confirmedValues),
+		ends:           make(map[channel.Key]telem.Alignment),
+		last:           time.Now(),
 	}
 }
 
@@ -793,7 +808,9 @@ type attempt struct {
 	engine   *Engine
 	sender   sender
 	configID string
-	sent     Positions
+	// confirmTimeout bounds each confirm.
+	confirmTimeout time.Duration
+	sent           Positions
 	// pending counts the values sent since the last checkpoint.
 	pending uint64
 	last    time.Time
@@ -810,16 +827,16 @@ type attempt struct {
 	values map[channel.Key]telem.TimeStamp
 }
 
-func (a *attempt) send(ctx context.Context, f flow, fr framer.Frame) error {
-	next, err := a.encode(ctx, f, fr, a.sent[f.index.Key()])
+func (a *attempt) send(ctx, runCtx context.Context, f flow, fr framer.Frame) error {
+	next, err := a.encode(ctx, runCtx, f, fr, a.sent[f.index.Key()])
 	a.sent[f.index.Key()] = next
 	return err
 }
 
-// encode sends the samples of f in fr at or after from, and returns the timestamp after
-// the last one it read.
+// encode sends the samples of f in fr at or after from on the stream of ctx, and
+// returns the timestamp after the last one it read. It sends nothing once runCtx ends.
 func (a *attempt) encode(
-	ctx context.Context,
+	ctx, runCtx context.Context,
 	f flow,
 	fr framer.Frame,
 	from telem.TimeStamp,
@@ -828,11 +845,10 @@ func (a *attempt) encode(
 	next, n, err := encode(a.configID, f, fr, from, last, func(
 		req *ingestv1.IngestWithConfigDataStreamRequest,
 	) error {
-		// The stream outlives ctx, so a cancelled ctx stops nothing on its own.
-		if err := ctx.Err(); err != nil {
+		if err := runCtx.Err(); err != nil {
 			return err
 		}
-		return a.sender.send(req)
+		return a.sender.send(ctx, runCtx, req)
 	})
 	for i, ts := range last {
 		if key := f.channels[i].Key(); ts > a.values[key] {
@@ -840,44 +856,58 @@ func (a *attempt) encode(
 		}
 	}
 	a.pending += n
-	a.failed = err != nil && !errors.Is(err, ctx.Err())
+	a.failed = err != nil && !errors.Is(err, runCtx.Err())
 	return next, err
 }
 
-// stop confirms what the attempt sent after ctx is cancelled, so the next run starts
-// after it. It returns ctx.Err() unless the confirm fails.
-func (a *attempt) stop(ctx context.Context) error {
-	defer a.sender.abort()
+// stop confirms what the attempt sent after runCtx ends, so the next run starts after
+// it. It works on ctx and waits at most StopTimeout for Sift. It returns runCtx.Err()
+// unless the confirm fails.
+func (a *attempt) stop(ctx, runCtx context.Context) error {
+	defer a.sender.abort(context.Cause(runCtx))
 	if a.failed {
-		return ctx.Err()
+		return runCtx.Err()
 	}
-	a.sender.timeout = a.sender.stopTimeout
-	if err := a.checkpoint(context.WithoutCancel(ctx), false); err != nil {
+	a.confirmTimeout = a.sender.stopTimeout
+	if err := a.checkpoint(ctx, ctx, false); err != nil {
 		return err
 	}
-	return ctx.Err()
+	return runCtx.Err()
 }
 
-func (a *attempt) maybeCheckpoint(ctx context.Context) error {
+func (a *attempt) maybeCheckpoint(ctx, runCtx context.Context) error {
 	if time.Since(a.last) < a.engine.cfg.CheckpointInterval.Duration() {
 		return nil
 	}
-	return a.checkpoint(ctx, false)
+	return a.checkpoint(ctx, runCtx, false)
 }
 
-// checkpoint waits for Sift to confirm what the attempt sent, then reports it. Unless
-// always is set, it reports nothing when nothing changed.
-func (a *attempt) checkpoint(ctx context.Context, always bool) error {
+// errNotConfirmed is the cause of a confirm that Sift did not answer in time.
+var errNotConfirmed = status.Error(
+	codes.DeadlineExceeded,
+	"Sift did not confirm the data sent",
+)
+
+// checkpoint waits for Sift to confirm what the attempt sent, then reports it on ctx.
+// Unless always is set, it reports nothing when nothing changed.
+func (a *attempt) checkpoint(ctx, runCtx context.Context, always bool) error {
 	a.last = time.Now()
-	if err := a.sendUnindexed(ctx); err != nil {
+	if err := a.sendUnindexed(ctx, runCtx); err != nil {
 		return err
 	}
-	if err := a.sender.confirm(); err != nil {
+	confirmCtx, cancel := context.WithTimeoutCause(
+		ctx,
+		a.confirmTimeout,
+		errNotConfirmed,
+	)
+	err := a.sender.confirm(confirmCtx)
+	cancel()
+	if err != nil {
 		a.failed = true
 		return err
 	}
 	maps.Copy(a.confirmedValues, a.values)
-	if err := a.unmark(ctx); err != nil {
+	if err := a.unmark(runCtx); err != nil {
 		return err
 	}
 	through := a.through()
@@ -905,17 +935,21 @@ func (a *attempt) checkpoint(ctx context.Context, always bool) error {
 // fallBehind confirms what the attempt sent before it returns err. When err is
 // errBehind, every sample sent precedes the first one lost, so the next attempt reads
 // from storage without sending any value twice.
-func (a *attempt) fallBehind(ctx context.Context, err error) error {
+func (a *attempt) fallBehind(ctx, runCtx context.Context, err error) error {
 	if !errors.Is(err, errBehind) {
 		return err
 	}
-	return errors.Combine(a.checkpoint(ctx, false), err)
+	return errors.Combine(a.checkpoint(ctx, runCtx, false), err)
 }
 
 // sendLive sends the samples of f in a live frame. When the frame does not continue the
 // last live samples of f, as after a frame the relay dropped or a write the streamer
 // missed while it opened, sendLive first sends the stored samples between them.
-func (a *attempt) sendLive(ctx context.Context, f flow, fr framer.Frame) error {
+func (a *attempt) sendLive(
+	ctx, runCtx context.Context,
+	f flow,
+	fr framer.Frame,
+) error {
 	key := f.index.Key()
 	series := fr.Get(key).Series
 	if len(series) == 0 {
@@ -935,22 +969,22 @@ func (a *attempt) sendLive(ctx context.Context, f flow, fr framer.Frame) error {
 	gapped := gap > a.sent[key]
 	// A later value of a marked channel would move the attempt past its earlier ones.
 	if gapped || a.carriesMarked(f, fr) {
-		if err := a.sendMarked(ctx, f); err != nil {
+		if err := a.sendMarked(ctx, runCtx, f); err != nil {
 			return err
 		}
 	}
 	if gapped {
 		if err := a.engine.read(
-			ctx,
+			runCtx,
 			f,
 			f.channels,
 			telem.TimeRange{Start: a.sent[key], End: gap},
-			func(stored framer.Frame) error { return a.send(ctx, f, stored) },
+			func(stored framer.Frame) error { return a.send(ctx, runCtx, f, stored) },
 		); err != nil {
 			return err
 		}
 	}
-	return a.send(ctx, f, fr)
+	return a.send(ctx, runCtx, f, fr)
 }
 
 // carriesMarked reports whether fr holds a value of a marked channel of f.
@@ -964,9 +998,9 @@ func (a *attempt) carriesMarked(f flow, fr framer.Frame) bool {
 }
 
 // sendUnindexed sends the stored values of the marked channels of every flow.
-func (a *attempt) sendUnindexed(ctx context.Context) error {
+func (a *attempt) sendUnindexed(ctx, runCtx context.Context) error {
 	for _, f := range a.engine.flows {
-		if err := a.sendMarked(ctx, f); err != nil {
+		if err := a.sendMarked(ctx, runCtx, f); err != nil {
 			return err
 		}
 	}
@@ -976,7 +1010,7 @@ func (a *attempt) sendUnindexed(ctx context.Context) error {
 // sendMarked sends the stored values of each channel of f that arrived without its
 // index, from its last value sent to the index position. It sends no other channel, so
 // Sift gets no value twice.
-func (a *attempt) sendMarked(ctx context.Context, f flow) error {
+func (a *attempt) sendMarked(ctx, runCtx context.Context, f flow) error {
 	keys := a.unindexed[f.index.Key()]
 	end := a.sent[f.index.Key()]
 	for _, ch := range f.channels {
@@ -985,12 +1019,12 @@ func (a *attempt) sendMarked(ctx context.Context, f flow) error {
 			continue
 		}
 		if err := a.engine.read(
-			ctx,
+			runCtx,
 			f,
 			[]channel.Channel{ch},
 			telem.TimeRange{Start: start, End: end},
 			func(fr framer.Frame) error {
-				_, err := a.encode(ctx, f, fr, start)
+				_, err := a.encode(ctx, runCtx, f, fr, start)
 				return err
 			},
 		); err != nil {

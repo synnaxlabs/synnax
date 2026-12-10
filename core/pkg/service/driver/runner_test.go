@@ -62,9 +62,9 @@ var _ = Describe("Runner", func() {
 			DB:      db,
 			Status:  statusSvc,
 			Task:    t,
-			Open: func(context.Context) (func(context.Context) error, error) {
+			Open: func(context.Context) (driver.Run, error) {
 				opened++
-				return run, nil
+				return func(_, ctx context.Context) error { return run(ctx) }, nil
 			},
 		}))
 		DeferCleanup(func() { Expect(r.Stop()).To(Succeed()) })
@@ -86,8 +86,8 @@ var _ = Describe("Runner", func() {
 				DB:      db,
 				Status:  statusSvc,
 				Task:    t,
-				Open: func(context.Context) (func(context.Context) error, error) {
-					return run, nil
+				Open: func(context.Context) (driver.Run, error) {
+					return func(_, ctx context.Context) error { return run(ctx) }, nil
 				},
 			}))
 			DeferCleanup(func() { Expect(r.Stop()).To(Succeed()) })
@@ -213,8 +213,8 @@ var _ = Describe("Runner", func() {
 				DB:     db,
 				Status: statusSvc,
 				Task:   t,
-				Open: func(context.Context) (func(context.Context) error, error) {
-					return func(context.Context) error { return nil }, nil
+				Open: func(context.Context) (driver.Run, error) {
+					return func(_, _ context.Context) error { return nil }, nil
 				},
 			})).Error().To(MatchError(ContainSubstring("channel: must be non-nil")))
 		})
@@ -234,6 +234,27 @@ var _ = Describe("Runner", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-3"))
 			Expect(stat.Details.Running).To(BeFalse())
 			Expect(stat.Message).To(Equal("Stopped task"))
+		})
+
+		It("Should keep the parent ctx of a stopped run live", func(ctx SpecContext) {
+			parentErr := make(chan error, 1)
+			r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
+				Open: func(context.Context) (driver.Run, error) {
+					return func(ctx, runCtx context.Context) error {
+						<-runCtx.Done()
+						parentErr <- ctx.Err()
+						return nil
+					}, nil
+				},
+			}))
+			StartRun(r.Run)
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			Expect(r.Stop()).To(Succeed())
+			Expect(parentErr).To(Receive(BeNil()))
 		})
 
 		It(
@@ -259,7 +280,7 @@ var _ = Describe("Runner", func() {
 					DB:      db,
 					Status:  statusSvc,
 					Task:    t,
-					Open: func(context.Context) (func(context.Context) error, error) {
+					Open: func(context.Context) (driver.Run, error) {
 						return nil, errors.New("port is in use")
 					},
 				}))
@@ -281,7 +302,7 @@ var _ = Describe("Runner", func() {
 					DB:      db,
 					Status:  statusSvc,
 					Task:    t,
-					Open: func(context.Context) (func(context.Context) error, error) {
+					Open: func(context.Context) (driver.Run, error) {
 						return nil, errors.New("port is in use")
 					},
 				}))
@@ -307,7 +328,7 @@ var _ = Describe("Runner", func() {
 					DB:      db,
 					Status:  statusSvc,
 					Task:    t,
-					Open: func(context.Context) (func(context.Context) error, error) {
+					Open: func(context.Context) (driver.Run, error) {
 						return nil, errors.New("port is in use")
 					},
 				}))
@@ -597,7 +618,7 @@ var _ = Describe("Runner", func() {
 					DB:      db,
 					Status:  statusSvc,
 					Task:    t,
-					Open: func(context.Context) (func(context.Context) error, error) {
+					Open: func(context.Context) (driver.Run, error) {
 						return nil, chErr
 					},
 				}))

@@ -411,7 +411,7 @@ var _ = Describe("Engine", func() {
 					ch.Key(): telem.NewSeriesV(1.0, 2.0, 3.0, 4.0),
 				})
 			e := open(ctx, channel.Keys{ch.Key()})
-			Expect(e.Upload(ctx, telem.TimeRange{Start: at(2), End: at(4)}, nil)).
+			Expect(e.Upload(ctx, ctx, telem.TimeRange{Start: at(2), End: at(4)}, nil)).
 				To(Succeed())
 			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
 				point(at(2), 2.0),
@@ -428,7 +428,9 @@ var _ = Describe("Engine", func() {
 				write(ctx, idx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): s})
 				e := open(ctx, channel.Keys{ch.Key()})
-				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
+				Expect(
+					e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil),
+				).
 					To(Succeed())
 				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
 					point(at(1), expected),
@@ -482,7 +484,9 @@ var _ = Describe("Engine", func() {
 					channel.Keys{ch.Key()},
 					ingest.Config{ChunkSize: chunkSize},
 				)
-				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
+				Expect(
+					e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil),
+				).
 					To(Succeed())
 				points := server.Points("stand", ch.Name)
 				Expect(points).To(HaveLen(count))
@@ -500,7 +504,7 @@ var _ = Describe("Engine", func() {
 			write(ctx, idxB, []telem.TimeStamp{at(2)},
 				map[channel.Key]telem.Series{b.Key(): telem.NewSeriesV[int32](2)})
 			e := open(ctx, channel.Keys{a.Key(), b.Key()})
-			Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
+			Expect(e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
 				To(Succeed())
 			Expect(server.Points("stand", a.Name)).To(Equal([]fake.Point{
 				point(at(1), 1.0),
@@ -519,8 +523,7 @@ var _ = Describe("Engine", func() {
 					ch.Key(): telem.NewSeriesV(1.0, 2.0, 3.0),
 				})
 			e := open(ctx, channel.Keys{ch.Key()})
-			Expect(e.Upload(
-				ctx,
+			Expect(e.Upload(ctx, ctx,
 				telem.TimeRange{Start: at(0), End: at(4)},
 				ingest.Positions{idx.Key(): at(2) + 1},
 			)).To(Succeed())
@@ -542,7 +545,9 @@ var _ = Describe("Engine", func() {
 						b.Key(): telem.NewSeriesV(20.0),
 					})
 				e := open(ctx, channel.Keys{a.Key(), b.Key()})
-				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
+				Expect(
+					e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil),
+				).
 					To(Succeed())
 				Expect(server.Points("stand", a.Name)).To(HaveLen(2))
 				Expect(server.Points("stand", b.Name)).To(Equal([]fake.Point{
@@ -558,9 +563,9 @@ var _ = Describe("Engine", func() {
 				write(ctx, idx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 				tr := telem.TimeRange{Start: at(0), End: at(2)}
-				Expect(open(ctx, channel.Keys{ch.Key()}).Upload(ctx, tr, nil)).
+				Expect(open(ctx, channel.Keys{ch.Key()}).Upload(ctx, ctx, tr, nil)).
 					To(Succeed())
-				Expect(open(ctx, channel.Keys{ch.Key()}).Upload(ctx, tr, nil)).
+				Expect(open(ctx, channel.Keys{ch.Key()}).Upload(ctx, ctx, tr, nil)).
 					To(Succeed())
 				Expect(server.IngestionConfigs()).To(HaveLen(1))
 			})
@@ -573,7 +578,9 @@ var _ = Describe("Engine", func() {
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 				server.FailConfigs(status.Error(codes.AlreadyExists, "exists"))
 				e := open(ctx, channel.Keys{ch.Key()})
-				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
+				Expect(
+					e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil),
+				).
 					To(Succeed())
 				Expect(server.Points("stand", ch.Name)).To(HaveLen(1))
 				Expect(rec.retryErrors()).To(HaveExactElements(MatchError(
@@ -589,7 +596,9 @@ var _ = Describe("Engine", func() {
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0, 2.0)})
 				server.Fail(status.Error(codes.Unavailable, "down"))
 				e := open(ctx, channel.Keys{ch.Key()})
-				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
+				Expect(
+					e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil),
+				).
 					To(Succeed())
 				Expect(server.Points("stand", ch.Name)).To(HaveLen(2))
 				Expect(rec.retryErrors()).To(HaveExactElements(
@@ -610,7 +619,9 @@ var _ = Describe("Engine", func() {
 				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 					Retry: breaker.Config{MaxRetries: 1},
 				})
-				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
+				Expect(
+					e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil),
+				).
 					To(MatchError(ContainSubstring("down")))
 				Expect(server.Points("stand", ch.Name)).To(BeEmpty())
 			})
@@ -624,7 +635,7 @@ var _ = Describe("Engine", func() {
 			idx := createIndex(ctx)
 			ch := createData(ctx, idx, telem.Float64T)
 			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{Conn: securedConn})
-			Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(1)}, nil)).
+			Expect(e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(1)}, nil)).
 				To(MatchError(ContainSubstring("Sift rejected the API key")))
 			Expect(rec.retryErrors()).To(BeEmpty())
 		})
@@ -642,7 +653,14 @@ var _ = Describe("Engine", func() {
 			})
 			write(ctx, idx, []telem.TimeStamp{at(1)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
-			Expect(e.Upload(cancelCtx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
+			Expect(
+				e.Upload(
+					ctx,
+					cancelCtx,
+					telem.TimeRange{Start: at(0), End: at(2)},
+					nil,
+				),
+			).
 				To(MatchError(context.Canceled))
 		})
 
@@ -663,8 +681,7 @@ var _ = Describe("Engine", func() {
 				cancelCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
 				go func() {
-					done <- e.Upload(
-						cancelCtx,
+					done <- e.Upload(ctx, cancelCtx,
 						telem.TimeRange{Start: at(0), End: at(2)},
 						nil,
 					)
@@ -914,7 +931,7 @@ var _ = Describe("Engine", func() {
 			e := open(ctx, channel.Keys{data.Key()})
 			done := make(chan error, 1)
 			go func() {
-				done <- e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)
+				done <- e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)
 			}()
 			id := MustSucceed(e.SetRun(ctx, run))
 			Eventually(done).Should(Receive(Succeed()))
@@ -959,7 +976,7 @@ var _ = Describe("Engine", func() {
 				GinkgoHelper()
 				upload := make(chan error, 1)
 				go func() {
-					upload <- e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)
+					upload <- e.Upload(ctx, ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)
 				}()
 				Eventually(stalled.Load).Should(BeEquivalentTo(1))
 				return upload
@@ -1081,7 +1098,7 @@ var _ = Describe("Engine", func() {
 			GinkgoHelper()
 			sCtx, cancel := context.WithCancel(ctx)
 			done := make(chan error, 1)
-			go func() { done <- e.Stream(sCtx, from, nil) }()
+			go func() { done <- e.Stream(ctx, sCtx, from, nil) }()
 			return func() error {
 				cancel()
 				var err error
@@ -1213,7 +1230,7 @@ var _ = Describe("Engine", func() {
 				server.Fail(status.Error(codes.Unavailable, "down"))
 				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				write(ctx, idx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 				Eventually(server.Streams).Should(Equal(1))
@@ -1246,7 +1263,7 @@ var _ = Describe("Engine", func() {
 				DeferCleanup(server.Resume)
 				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				Eventually(server.Streams).Should(Equal(1))
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
 				cancel()
@@ -1281,7 +1298,7 @@ var _ = Describe("Engine", func() {
 				DeferCleanup(server.Resume)
 				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				Eventually(server.Streams).Should(Equal(1))
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
 				cancel()
@@ -1572,7 +1589,7 @@ var _ = Describe("Engine", func() {
 					e := open(ctx, keys, cfg)
 					sCtx, cancel := context.WithCancel(ctx)
 					done := make(chan error, 1)
-					go func() { done <- e.Stream(sCtx, cp.Positions, cp.Behind) }()
+					go func() { done <- e.Stream(ctx, sCtx, cp.Positions, cp.Behind) }()
 					want := []fake.Point{point(at(1), 1.0), point(at(2), 2.0)}
 					Eventually(points(ch.Name)).Should(Equal(want))
 					Eventually(func() ingest.ChannelPositions {
@@ -1806,7 +1823,7 @@ var _ = Describe("Engine", func() {
 				DeferCleanup(server.Resume)
 				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				Eventually(server.Streams).Should(Equal(1))
 				// Gives the sends time to fill the stream that Sift does not read.
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
@@ -1886,7 +1903,7 @@ var _ = Describe("Engine", func() {
 				}
 				sCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 				live()
 				// The index alone sends nothing, so no stream is open at the stop.
 				write(ctx, idx, stamps, nil)

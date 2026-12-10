@@ -24,36 +24,31 @@ import (
 // each confirm. A sender is not safe for concurrent use.
 type sender struct {
 	client ingestv1.IngestServiceClient
-	// ctx is the context of the attempt.
-	ctx context.Context
-	// timeout bounds a confirm.
-	timeout time.Duration
-	// stopTimeout bounds a stream after ctx ends, and the confirm of a stop.
+	// stopTimeout bounds the stream after runCtx ends.
 	stopTimeout time.Duration
 	stream      ingestv1.IngestService_IngestWithConfigDataStreamClient
-	cancel      context.CancelFunc
-	release     func() bool
+	// cancel ends the ctx of stream. It is nil when no stream is open.
+	cancel context.CancelCauseFunc
+	// release stops the stream from ending when runCtx ends.
+	release func() bool
 }
 
-func (s *sender) send(req *ingestv1.IngestWithConfigDataStreamRequest) error {
+// send sends req, and first opens a stream on ctx when none is open. The stream lives
+// until ctx ends, stopTimeout after runCtx ends, or until the next confirm. A Sift that
+// stops reading then cannot block a stop.
+func (s *sender) send(
+	ctx, runCtx context.Context,
+	req *ingestv1.IngestWithConfigDataStreamRequest,
+) error {
 	if s.stream == nil {
-		// The stream outlives ctx so that a stopping task can still confirm what it
-		// sent. A Sift that stops reading would then block the stop, so the stream
-		// ends one stopTimeout after ctx does.
-		streamCtx, cancel := context.WithCancel(context.WithoutCancel(s.ctx))
+		streamCtx, cancel := context.WithCancelCause(ctx)
 		stream, err := s.client.IngestWithConfigDataStream(streamCtx)
 		if err != nil {
-			cancel()
+			cancel(err)
 			return err
 		}
-		s.release = context.AfterFunc(s.ctx, func() {
-			t := time.NewTimer(s.stopTimeout)
-			defer t.Stop()
-			select {
-			case <-t.C:
-				cancel()
-			case <-streamCtx.Done():
-			}
+		s.release = context.AfterFunc(runCtx, func() {
+			time.AfterFunc(s.stopTimeout, func() { cancel(errNotConfirmed) })
 		})
 		s.stream, s.cancel = stream, cancel
 	}
@@ -62,39 +57,33 @@ func (s *sender) send(req *ingestv1.IngestWithConfigDataStreamRequest) error {
 			// Sift ended the stream; its status is the real error.
 			_, err = s.stream.CloseAndRecv()
 		}
-		s.abort()
+		s.abort(err)
 		return err
 	}
 	return nil
 }
 
 // confirm half-closes the stream and waits for Sift to confirm every request sent on
-// it.
-func (s *sender) confirm() error {
+// it. When ctx ends first, confirm ends the stream and returns the cause of ctx.
+func (s *sender) confirm(ctx context.Context) error {
 	if s.stream == nil {
 		return nil
 	}
-	stream := s.stream
-	done := make(chan error, 1)
-	go func() {
-		_, err := stream.CloseAndRecv()
-		done <- err
-	}()
-	var err error
-	select {
-	case err = <-done:
-	case <-time.After(s.timeout):
-		err = status.Error(codes.DeadlineExceeded, "Sift did not confirm the data sent")
+	stop := context.AfterFunc(ctx, func() { s.cancel(context.Cause(ctx)) })
+	_, err := s.stream.CloseAndRecv()
+	stop()
+	if err != nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
 	}
-	s.abort()
+	s.abort(err)
 	return err
 }
 
-// abort drops the stream without waiting for Sift.
-func (s *sender) abort() {
+// abort ends the stream with cause, without waiting for Sift.
+func (s *sender) abort(cause error) {
 	if s.cancel != nil {
 		s.release()
-		s.cancel()
+		s.cancel(cause)
 	}
 	s.stream, s.cancel, s.release = nil, nil, nil
 }
