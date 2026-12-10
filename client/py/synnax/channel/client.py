@@ -385,6 +385,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -413,6 +414,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -438,6 +440,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -468,6 +471,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -501,6 +505,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -562,6 +567,8 @@ class Client:
             folders from the top, then its name, joined by '.', such as
             ``"stand.pt_01"``. Takes a path, a list of paths, or an operator.
         :param groups: Keeps channels in any of these groups.
+        :param within: Keeps channels in any of these groups or in any group under
+            them.
         :param grouped: Keeps only channels in a group when True, and only channels in
             no group when False.
         :param and_: Keeps channels that match every filter in the list.
