@@ -634,11 +634,11 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(skipped).To(BeTrue())
 			mustWrite(ctx, values, valuesFrame(100, 110))
 			end, refused := MustSucceed2(clock.Commit(ctx, skipData))
-			Expect(refused).To(BeTrue())
-			Expect(end).To(BeZero())
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(11*telem.SecondTS + 1))
 			end, refused = MustSucceed2(clock.Commit(ctx, skipData))
-			Expect(refused).To(BeTrue())
-			Expect(end).To(BeZero())
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(11*telem.SecondTS + 1))
 			Expect(stamps(ctx)).To(Equal([]telem.TimeStamp{
 				10 * telem.SecondTS,
 				11 * telem.SecondTS,
@@ -662,8 +662,8 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 				Expect(skipped).To(BeTrue())
 				mustWrite(ctx, values, valuesFrame(int64(s)*10))
 				end, refused := MustSucceed2(clock.Commit(ctx, skipData))
-				Expect(refused).To(BeTrue())
-				Expect(end).To(BeZero())
+				Expect(refused).To(BeFalse())
+				Expect(end).To(Equal(s*telem.SecondTS + 1))
 				Expect(mustCommit(ctx, values)).To(Equal(s*telem.SecondTS + 1))
 				want = append(want, int64(s)*10)
 				Expect(stored(ctx, data)).To(Equal(want))
@@ -720,14 +720,38 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(skipped).To(BeTrue())
 			mustWrite(ctx, values, valuesFrame(100))
 			end, refused := MustSucceed2(clock.Commit(ctx, skipData))
-			Expect(refused).To(BeTrue())
-			Expect(end).To(BeZero())
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(10*telem.SecondTS + 1))
 			Expect(stamps(ctx)).To(Equal([]telem.TimeStamp{10 * telem.SecondTS}))
 			Expect(stored(ctx, other)).To(Equal([]int64{10}))
 			Expect(stored(ctx, data)).To(BeEmpty())
 			Expect(mustCommit(ctx, values)).To(Equal(10*telem.SecondTS + 1))
 			Expect(stored(ctx, data)).To(Equal([]int64{100}))
 		},
+	)
+	DescribeTable(
+		"Should refuse no commit for a skipped data channel with no uncommitted "+
+			"samples of the writer",
+		func(ctx SpecContext, before func(SpecContext, *cesium.Writer)) {
+			clock := openClock(ctx, data)
+			before(ctx, clock)
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			Expect(skipped).To(BeTrue())
+			for range 2 {
+				end, refused := MustSucceed2(clock.Commit(ctx, skipData))
+				Expect(refused).To(BeFalse())
+				Expect(end).To(Equal(11*telem.SecondTS + 1))
+			}
+		},
+		Entry("when no write landed in it", func(SpecContext, *cesium.Writer) {}),
+		Entry(
+			"when a commit stored its samples",
+			func(ctx SpecContext, clock *cesium.Writer) {
+				GinkgoHelper()
+				mustWrite(ctx, clock, clockFrame(10, data))
+				Expect(mustCommit(ctx, clock)).To(Equal(10*telem.SecondTS + 1))
+			},
+		),
 	)
 	It(
 		"Should commit the earlier samples of a skipped data channel at the next "+
@@ -931,6 +955,30 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(series).To(HaveLen(1))
 			Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{10, 110}))
 			Expect(series[0].TimeRange.End).To(Equal(11*telem.SecondTS + 1))
+		},
+	)
+	It(
+		"Should end the domains of a writer whose skipped data channel holds samples "+
+			"of another writer past the stamps of the index",
+		func(ctx SpecContext) {
+			clock := openClock(ctx, data)
+			mustWrite(ctx, clock, clockFrame(10, data))
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			Expect(skipped).To(BeTrue())
+			values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{data},
+				Clock:    index,
+				Start:    11 * telem.SecondTS,
+			}))
+			mustWrite(ctx, values, valuesFrame(110, 120, 130))
+			Expect(values.Close()).To(Succeed())
+			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
+			Expect(stamps(ctx)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				11 * telem.SecondTS,
+			}))
+			mustWrite(ctx, clock, clockFrame(12, data))
+			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
 		},
 	)
 	It(
