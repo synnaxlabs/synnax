@@ -428,7 +428,9 @@ jobs:
         if: steps.shaders.outcome == 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ runner.temp }}/mesa-shaders
+          path: |
+            ~/.cache/mesa_shader_cache
+            ~/.cache/mesa_shader_cache_db
           key: ${{ steps.shaders.outputs.key }}
           restore-keys: ${{ steps.shaders.outputs.prefix }}
 
@@ -458,7 +460,6 @@ jobs:
           # WebKit names no URL when a module import fails, so the dev server logs the
           # requests that fail.
           SYNNAX_TEST_REQUEST_LOG: ${{ runner.temp }}/diagnostics/webkit-requests.log
-          MESA_SHADER_CACHE_DIR: ${{ runner.temp }}/mesa-shaders
         # A page crash leaves no memory data in the log, so a loop samples it.
         run: |
           mkdir -p "$RUNNER_TEMP/diagnostics"
@@ -557,7 +558,9 @@ jobs:
           'refs/heads/main' && steps.shader-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ runner.temp }}/mesa-shaders
+          path: |
+            ~/.cache/mesa_shader_cache
+            ~/.cache/mesa_shader_cache_db
           key: ${{ steps.shaders.outputs.key }}
 
       - name: Set up Deno
