@@ -458,6 +458,15 @@ var _ = Describe("Delete", Ordered, func() {
 			Expect(plan(ctx, ch.Key()).Token).ToNot(Equal(first.Token))
 		})
 
+		It("Should give two records in either order one token", func(
+			ctx SpecContext,
+		) {
+			a := createChannel(ctx, channel.Channel{})
+			b := createChannel(ctx, channel.Channel{})
+			Expect(plan(ctx, b.Key(), a.Key()).Token).
+				To(Equal(plan(ctx, a.Key(), b.Key()).Token))
+		})
+
 		It("Should refuse a stale token with the new plan and write nothing", func(
 			ctx SpecContext,
 		) {
@@ -569,11 +578,12 @@ var _ = Describe("Delete", Ordered, func() {
 					name, err = change(ctx, tx, id)
 					return err
 				})).To(Succeed())
-				_, err := applyTo(
+				applied, err := applyTo(
 					ctx,
 					[]resource.ID{id},
 					impact.ApplyOptions{Token: stale.Token},
 				)
+				Expect(applied).To(BeZero())
 				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(stale.Token))
 				Expect(changed.Plan).To(Equal(planOf(ctx, id)))

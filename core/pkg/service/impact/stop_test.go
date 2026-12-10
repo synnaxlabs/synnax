@@ -143,6 +143,16 @@ var _ = Describe("Stop", func() {
 			},
 		)
 
+		It("Should list the records of a delete whose token is current", func(
+			ctx SpecContext,
+		) {
+			ids := []resource.ID{rangeOf("1")}
+			current := MustSucceed(svc.Plan(ctx, db, ids, impact.PlanOptions{}))
+			Expect(svc.Stopping(ctx, db, ids, impact.ApplyOptions{
+				Token: current.Token,
+			})).To(Equal(ids))
+		})
+
 		It("Should list nothing for the token of another plan", func(ctx SpecContext) {
 			Expect(
 				svc.Stopping(ctx, db, []resource.ID{rangeOf("1")}, impact.ApplyOptions{
