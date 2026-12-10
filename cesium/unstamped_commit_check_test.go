@@ -39,7 +39,7 @@ var _ = Describe(
 				errs = append(errs, w.Close())
 			}
 			for _, err := range errs {
-				Expect(err).To(Succeed())
+				Expect(err).ToNot(HaveOccurred())
 			}
 		}
 		create := func(ctx SpecContext, o ...cesium.Option) {
