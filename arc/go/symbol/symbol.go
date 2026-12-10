@@ -871,6 +871,7 @@ func (s *Symbol) resolvePath(
 		scope:   s,
 		channel: true,
 		keyword: keyword,
+		before:  n.Before,
 	})
 }
 

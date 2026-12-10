@@ -13,11 +13,14 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 // ErrImportFailed is returned for a member of an import that did not resolve. The
@@ -70,6 +73,8 @@ type UndefinedSymbolError struct {
 	// keyword is true for a dotted name with a keyword segment, which Arc cannot read
 	// as the path of a channel.
 	keyword bool
+	// before returns the source on the line of Name before Name, if it has a source.
+	before func() string
 }
 
 // Error implements the error interface.
@@ -89,8 +94,9 @@ func isUndefined(err error) bool {
 // scope ("did you mean ...?"), or the import that a module name needs. It never
 // suggests a channel that Arc cannot read by its path. When that channel is the closest
 // match, the hint offers a rename of its folder or of the channel instead. When the
-// root hides channel names, the hint names no channel, path, or folder: it says only
-// that a channel has a similar name, which the editor shows.
+// root hides channel names, the hint names no channel, path, or folder that the text
+// does not write: it offers the rename of a folder as the text spells it, or says that
+// a channel has a similar name, which the editor shows.
 func (e *UndefinedSymbolError) GetHint() string {
 	head := e.Name
 	if dot := strings.IndexByte(head, '.'); dot > 0 {
@@ -109,7 +115,7 @@ func (e *UndefinedSymbolError) GetHint() string {
 		)
 	}
 	if e.scope.ChannelNamesHidden() {
-		return e.hiddenHint()
+		return e.hiddenHint(cfg)
 	}
 	keep := keepAll
 	if e.channel {
@@ -134,9 +140,9 @@ func (e *UndefinedSymbolError) GetHint() string {
 }
 
 // hiddenHint returns the hint of a root that hides channel names: the similar names
-// that are not channels, or else a pointer to the editor when a channel has a similar
-// name.
-func (e *UndefinedSymbolError) hiddenHint() string {
+// that are not channels, the rename of a folder that the text spells, or else a pointer
+// to the editor when a channel has a similar name.
+func (e *UndefinedSymbolError) hiddenHint(cfg parser.Config) string {
 	if !e.channel {
 		similar := e.scope.suggestSimilar(e.ctx, e.Name, 2, isNotChannel)
 		if len(similar) > 0 {
@@ -147,13 +153,48 @@ func (e *UndefinedSymbolError) hiddenHint() string {
 			return fmt.Sprintf("did you mean: %s?", strings.Join(names, ", "))
 		}
 	}
-	if len(e.scope.suggestSimilar(e.ctx, e.Name, 1, isChannel)) == 0 {
+	similar := e.scope.suggestSimilar(e.ctx, e.Name, 1, isChannel)
+	if len(similar) == 0 {
 		return ""
+	}
+	if hint, ok := e.writtenRename(similar[0].Name, cfg); ok {
+		return hint
 	}
 	return fmt.Sprintf(
 		"no channel has the name %q. open it in the editor to see similar names",
 		e.Name,
 	)
+}
+
+// writtenRename returns the rename of the folder that Arc cannot read in path, when the
+// source before Name and Name spell path, ignoring case and Unicode normal form. The
+// hint quotes the folder as the source spells it.
+func (e *UndefinedSymbolError) writtenRename(
+	path string,
+	cfg parser.Config,
+) (string, bool) {
+	if e.before == nil {
+		return "", false
+	}
+	if _, unreadable := parser.UnreadableHint(path, cfg); !unreadable {
+		return "", false
+	}
+	before, want := e.before(), foldName(path)
+	for i := len(before) - 1; i >= 0; i-- {
+		if !utf8.RuneStart(before[i]) {
+			continue
+		}
+		if written := before[i:] + e.Name; foldName(written) == want {
+			return parser.UnreadableHint(written, cfg)
+		}
+	}
+	return "", false
+}
+
+// foldName returns name case-folded and in NFC, so two spellings that differ only in
+// case or in canonical normal form compare equal.
+func foldName(name string) string {
+	return norm.NFC.String(cases.Fold().String(norm.NFC.String(name)))
 }
 
 // IsAmbientModule reports whether name matches a non-Internal KindModule
