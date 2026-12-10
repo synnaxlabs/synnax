@@ -320,7 +320,7 @@ func (u *uploader) schedule(ctx context.Context) error {
 func (u *uploader) start(s UploadStatus) {
 	runCtx, cancel := context.WithCancel(u.sCtx)
 	u.running[s.Details.Device] = &upload{key: s.Key, cancel: cancel}
-	u.sCtx.Go(func(ctx context.Context) error {
+	u.sCtx.Go(func(context.Context) error {
 		defer func() {
 			cancel()
 			u.mu.Lock()
@@ -328,7 +328,9 @@ func (u *uploader) start(s UploadStatus) {
 			u.mu.Unlock()
 			u.signal()
 		}()
-		u.finish(runCtx, &s, u.send(ctx, runCtx, &s))
+		// The uploader has no owner ctx that outlives Close yet, so a stopped upload
+		// confirms what it sent on a detached ctx.
+		u.finish(runCtx, &s, u.send(context.WithoutCancel(runCtx), runCtx, &s))
 		return nil
 	}, signal.WithKeyf("upload-%s", s.Key), signal.RecoverWithErrOnPanic())
 }
