@@ -113,7 +113,7 @@ class ChannelStore:
         names = channel if channel is not None else name
         if isinstance(names, list):
             return [self.stored[n] for n in names if n in self.stored]
-        pattern = "" if names is None else names.get("regex", "")
+        pattern = "" if names is None else names["regex"]
         return [c for n, c in self.stored.items() if re.search(pattern, n)]
 
 
