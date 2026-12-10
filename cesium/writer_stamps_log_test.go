@@ -106,6 +106,29 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			To(Equal((11 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
 	})
 
+	It("Should leave the stretch that the clock kept to the next session of the "+
+		"clock after a writer of data ends its stretch", func(ctx SpecContext) {
+		writeClock(ctx, 10, 11, 12)
+		kept := read(ctx, idx)[0].Alignment
+		w := openData(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
+		Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+		Expect(w.Close()).To(Succeed())
+		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx},
+			Start:    13 * telem.SecondTS,
+		}))
+		written, _ := MustSucceed2(clock.Write(
+			ctx,
+			telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(13)),
+			nil,
+		))
+		Expect(written.Get(idx).Series[0].Alignment).To(Equal(kept.AddSamples(3)))
+		MustSucceed2(clock.Commit(ctx, nil))
+		Expect(clock.Close()).To(Succeed())
+	})
+
 	It("Should log one Commit for each run of stamps that a write reaches", func(
 		ctx SpecContext,
 	) {

@@ -994,14 +994,18 @@ func (w *logWriter) seal(lk *logKey) error {
 	return nil
 }
 
-// endStretch commits, then breaks the stretch. When skip holds a key, it commits
-// nothing, keeps the stretch, and returns true.
+// endStretch commits, then breaks the stretch of a writer of its clock. A writer that
+// does not write its clock leaves the stretches of the clock. When skip holds a key, it
+// commits nothing, keeps the stretch, and returns true.
 func (w *logWriter) endStretch(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (bool, error) {
 	if _, skipped, err := w.commit(ctx, skip); err != nil || skipped {
 		return skipped, err
+	}
+	if w.stamps != nil {
+		return false, nil
 	}
 	return false, w.breakStretch()
 }
