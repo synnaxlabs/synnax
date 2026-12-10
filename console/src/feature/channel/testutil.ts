@@ -23,6 +23,7 @@ import type { ReactNode } from "react";
 import { expect } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { CSS } from "@/platform/css";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
@@ -42,14 +43,7 @@ export const createVirtualChannel = async (client: Synnax): Promise<channel.Chan
 
 /** Creates a calculated channel, and returns the ID of its calculation. */
 export const createCalculation = async (client: Synnax): Promise<resource.ID> => {
-  const source = await createVirtualChannel(client);
-  const calculated = await client.channels.create({
-    name: uniqueName("calculated"),
-    dataType: DataType.FLOAT32,
-    virtual: true,
-    expression: `return ${source.name} * 2`,
-  });
-  const { calculation } = calculated.payload;
+  const { calculation } = (await createTestCalculatedChannel(client)).payload;
   assertDefined(calculation);
   return { type: "calculation", key: calculation };
 };
