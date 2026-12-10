@@ -151,3 +151,33 @@ export const drawScrollbar = (
     fill: t.colors.gray.l6,
     radius: Math.round(t.sizes.border.radius.tiny * t.sizes.base),
   });
+
+/** Draws a time beside a dragged thumb. */
+export const drawDragTime = (
+  canvas: draw2d.Canvas,
+  { region: reg, charWidth, lineHeight }: Lines,
+  { theme: t, font, textColor }: Paint,
+  { y, height }: Scrollbar,
+  text: string,
+): void => {
+  const width = text.length * charWidth + CONTENT_PADDING * 2;
+  const region = box.construct(
+    {
+      x: box.right(reg) - SCROLLBAR_WIDTH - CONTENT_PADDING - width,
+      y: y + height / 2 - lineHeight / 2,
+    },
+    { width, height: lineHeight },
+  );
+  canvas.box({
+    region,
+    fill: t.colors.gray.l1,
+    stroke: t.colors.gray.l5,
+    radius: Math.round(t.sizes.border.radius.tiny * t.sizes.base),
+  });
+  canvas.text({
+    text,
+    font,
+    color: textColor,
+    position: { x: box.left(region) + CONTENT_PADDING, y: box.top(region) },
+  });
+};

@@ -26,6 +26,8 @@ export const DEFAULT_STATE = {
   selectionStart: -1,
   selectionEnd: -1,
   newLines: 0,
+  thumb: null,
+  dragProgress: -1,
 };
 
 const LINES = [
@@ -46,6 +48,7 @@ export interface AetherSetup {
   selectAll: Mock;
   clearSelection: Mock;
   seek: Mock;
+  seekProgress: Mock;
 }
 
 /**
@@ -67,6 +70,7 @@ export const createAetherSetup =
       selectAll: vi.fn(),
       clearSelection: vi.fn(),
       seek: vi.fn(),
+      seekProgress: vi.fn(),
     };
     use.mockReturnValue(["test-key", state, setState, methods]);
     return { setState, state, ...methods };
