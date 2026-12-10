@@ -246,12 +246,13 @@ func (s *session) write(
 // of the session, which writes data against the clock's stamps and then takes the clock
 // too. At the first such write, the session enters the control of the clock at the
 // highest authority of its data channels on it. While the session does not lead the
-// clock, the write is refused. When it leads, the writer of the clock commits the
-// samples of its owner and closes, and the own writer takes the clock, as one event
-// under the lock of the clock's entry, so no other session writes or opens the clock
-// between them. A session that only persists syncs the writers of the clock instead,
-// and does not close them. A switch that fails fails the session, whose close gives the
-// clock to its next leader.
+// clock, or lacked control of it when the write read control, the write is refused,
+// nothing frees the clock, and the session reads control again at its next write of the
+// clock. When it leads, the writer of the clock commits the samples of its owner and
+// closes, and the own writer takes the clock, as one event under the lock of the
+// clock's entry, so no other session writes or opens the clock between them. A session
+// that only persists syncs the writers of the clock instead, and does not close them. A
+// switch that fails fails the session, whose close gives the clock to its next leader.
 func (s *session) switchClock(
 	ctx context.Context,
 	c *clockWriter,

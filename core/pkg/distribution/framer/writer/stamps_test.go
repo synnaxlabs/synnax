@@ -462,6 +462,64 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		})
 
+		DescribeTable(
+			"Should commit the samples of a data channel that another session took, "+
+				"take the clock, and leave out the series of that channel",
+			func(ctx SpecContext, openFS Factory) {
+				db = mustOpenLogDBOnFS(ctx, openFS())
+				Expect(db.CreateChannel(
+					ctx,
+					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+					cesium.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
+				)).To(Succeed())
+				withData2 := func(fr frame.Frame, v ...int64) frame.Frame {
+					return fr.Append(channel.Key(data2), telem.NewSeriesV(v...))
+				}
+				clock := openClock(ctx, 100)
+				Expect(clock.Write(clockAt(10, 11))).To(BeTrue())
+				committed(clock)
+				Expect(clock.Close()).To(Succeed())
+				d := openAt(
+					ctx,
+					"data",
+					writer.ModePersistStream,
+					[]cesium.ChannelKey{data, data2},
+					10*telem.SecondTS,
+					100,
+					false,
+				)
+				Expect(d.Write(withData2(values(1, 2), 5, 6))).To(BeTrue())
+				other := openAt(
+					ctx,
+					"other",
+					writer.ModeStreamOnly,
+					[]cesium.ChannelKey{data2},
+					10*telem.SecondTS,
+					200,
+					false,
+				)
+				Expect(d.Write(withData2(stamped([]telem.TimeStamp{20}, 3), 7))).
+					To(BeFalse())
+				_, authorized := MustSucceed2(d.Commit())
+				Expect(authorized).To(BeFalse())
+				Expect(other.Close()).To(Succeed())
+				Expect(d.Write(withData2(stamped([]telem.TimeStamp{21}, 4), 8))).
+					To(BeTrue())
+				committed(d)
+				Expect(d.Close()).To(Succeed())
+				Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 20, 21)))
+				Expect(
+					stored(ctx, data),
+				).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+				Expect(
+					stored(ctx, data2),
+				).To(Equal(telem.NewSeriesV[int64](5, 6, 8).Data))
+			},
+			Entry("in memory", FileSystems["memFS"]),
+			Entry("on disk", FileSystems["osFS"]),
+		)
+
 		took := MatchError(ContainSubstring(
 			"the writer writes the index since its first frame that held it",
 		))

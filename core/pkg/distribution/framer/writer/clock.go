@@ -499,12 +499,15 @@ func (c *clockWriter) Write(
 }
 
 // takeClock writes fr, which holds samples of the deferred clock of c, through the own
-// writer of c, which takes the clock. A session of mode that persists and streams frees
-// the clock first, as release does, and one that only persists syncs the writers of the
-// clock instead. A session with gates that does not lead the clock is refused. On
-// success, a session that persists and streams shares the writer of the clock from then
-// on, and one that only persists adds it to the own writers of the clock. The caller
-// holds the entry's lock to write.
+// writer of c, which takes the clock. A session with gates that does not lead the
+// clock, or that lacked control of it when the write read control, is refused as skip
+// refuses a take in Cesium, and nothing frees the clock. Otherwise, a session of mode
+// that persists and streams frees the clock first, as release does, and one that only
+// persists syncs the writers of the clock instead. Once the clock is taken, a session
+// that persists and streams shares the writer of the clock from then on, and one that
+// only persists adds it to the own writers of the clock. A write that returns no error
+// and no series of the clock breaks the take, and takeClock returns an error. The
+// caller holds the entry's lock to write.
 func (c *clockWriter) takeClock(
 	ctx context.Context,
 	mode Mode,
@@ -512,7 +515,7 @@ func (c *clockWriter) takeClock(
 	skip func(cesium.ChannelKey) bool,
 ) (cesium.Frame, bool, error) {
 	e := c.entry
-	if mode != ModePersistOnly && !e.leads(c.member) {
+	if c.lackedAtRead(c.clock) || (mode != ModePersistOnly && !e.leads(c.member)) {
 		return refuse(fr, c.member.keys)
 	}
 	// The stamps of the clock turn durable before c.own writes: its Write can sync
@@ -536,6 +539,13 @@ func (c *clockWriter) takeClock(
 		err = errors.Join(err, c.own.Close())
 		c.own = nil
 		return written, skipped, err
+	}
+	// Skip reads the control that the refusal above read, so Cesium does not refuse.
+	if !holds(written, []cesium.ChannelKey{c.clock}) {
+		return fr, false, errors.Newf(
+			"the writer of clock %d neither took the clock nor refused it",
+			c.clock,
+		)
 	}
 	c.deferred, c.took = nil, true
 	switch mode {
