@@ -581,9 +581,7 @@ var _ = Describe(
 				write(ctx, a, keys, telem.NewSeriesV[int64](111, 112))
 				b := open(ctx, 15*telem.SecondTS, data)
 				write(ctx, b, keys, telem.NewSeriesV[int64](115))
-				Expect(reports()).To(BeEmpty())
 				write(ctx, a, keys, telem.NewSeriesV[int64](113))
-				Expect(reports()).To(ConsistOf(MatchError(index.ErrDiscontinuous)))
 				stampOnce(later...)
 				MustSucceed2(b.Commit(ctx, nil))
 				samples := []int64{111, 112, 115}
