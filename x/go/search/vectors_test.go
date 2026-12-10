@@ -35,16 +35,18 @@ var _ = Describe("Match vectors", func() {
 		Cases []vector `json:"cases"`
 	}
 	Expect(json.Unmarshal(MustSucceed(os.ReadFile(vectorsPath)), &file)).To(Succeed())
-	for _, v := range file.Cases {
-		It("Should match "+v.Name, func() {
-			idx := search.New[int]()
-			idx.Set(1, v.Text)
-			keys := idx.Search(search.Query[int]{Term: v.Term}).Keys
-			if v.Match == nil {
-				Expect(keys).To(BeEmpty())
-			} else {
-				Expect(keys).To(Equal([]int{1}))
-			}
-		})
+	entries := make([]TableEntry, len(file.Cases))
+	for i, v := range file.Cases {
+		entries[i] = Entry(v.Name, v)
 	}
+	DescribeTable("Should match each vector", func(v vector) {
+		idx := search.New[int]()
+		idx.Set(1, v.Text)
+		keys := idx.Search(search.Query[int]{Term: v.Term}).Keys
+		if v.Match == nil {
+			Expect(keys).To(BeEmpty())
+		} else {
+			Expect(keys).To(Equal([]int{1}))
+		}
+	}, entries)
 })

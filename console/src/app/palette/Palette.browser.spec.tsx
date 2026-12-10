@@ -316,6 +316,22 @@ describe("Palette", () => {
       expect(showsAtCenter(fact)).toBe(true);
     });
 
+    it("should count back the words of the match when no space comes before it", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const { byDescription } = await createChannels(
+        client,
+        tok,
+        `wiring/harness/J12/pin_4/${tok}`,
+      );
+      fireEvent.change(await openPalette(), { target: { value: tok } });
+      const described = await findResult(byDescription.name);
+      await waitFor(() =>
+        expect(described.textContent).toContain(`\u2026pin_4/${tok}`),
+      );
+      expect(described.textContent).not.toContain("harness");
+    });
+
     it("should show a description that matches at its start whole", async () => {
       const { client } = await renderAppPalette();
       const tok = uniqueToken();

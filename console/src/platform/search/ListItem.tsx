@@ -14,6 +14,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access } from "@synnaxlabs/pluto";
+import { search } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
@@ -70,12 +71,11 @@ const describeMatch = (
   term: string,
 ): string | null => {
   if (Text.firstMatch(name, term) !== -1) return null;
-  const at = Text.firstMatch(description, term);
+  const words = search.words(description, term);
+  const at = words.findIndex(({ matched }) => matched > 0);
   if (at === -1) return null;
-  let start = at;
-  for (let i = 0; i < CONTEXT_WORDS && start > 0; i++)
-    start = description.lastIndexOf(" ", start - 2) + 1;
-  return start === 0 ? description : `\u2026${description.slice(start)}`;
+  if (at <= CONTEXT_WORDS) return description;
+  return `\u2026${description.slice(words[at - CONTEXT_WORDS].index)}`;
 };
 
 /**
