@@ -179,11 +179,7 @@ class DevicesClient(ResourceClient):
         return None
 
     def _retrieve_rack_key(self, name: str) -> int | None:
-        """Return the rack of the device or Modbus server named name, or None if
-        neither exists."""
-        device = self.client.devices.retrieve(name=name, ignore_not_found=True)
-        if device is not None:
-            return device.rack
+        """Return the rack of the Modbus server named name, or None if none exists."""
         servers = self.client.modbus.servers.retrieve(name=[name])
         return servers[0].rack if servers else None
 
@@ -466,28 +462,4 @@ class DevicesClient(ResourceClient):
             name=device_name,
             identifier=identifier,
             action=action,
-        )
-
-    def copy_as_json(self, name: str) -> sy.Device:
-        """Copy a device to the clipboard as JSON and return it.
-
-        :param name: Name of the device.
-        :returns: The copied device.
-        """
-        self.show_toolbar()
-        device_item = self.get(name)
-        self.ctx_menu.action(device_item, "Copy as JSON")
-        return sy.Device.model_validate_json(self.layout.read_clipboard())
-
-    def change_identifier(self, name: str, new_identifier: str) -> None:
-        """Change a configured device's identifier via context menu modal.
-
-        :param name: Name of the configured device.
-        :param new_identifier: The new identifier to set.
-        """
-        self.show_toolbar()
-        self._modal_fill_and_submit(
-            "Change identifier",
-            self.get(name),
-            [(new_identifier, "Save")],
         )
