@@ -99,8 +99,11 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 // first input that is not virtual, or else the first with an index, or else the first.
 // It returns nil for no inputs. An input whose read finds no stored channel has no
 // stored data, and so does one whose read fails for another reason, which pick gives
-// to the error handler.
-func (s *Service) pick(ctx context.Context, inputs []channel.Channel) *channel.Key {
+// to the error handler. It returns the error of ctx when a read fails after ctx ends.
+func (s *Service) pick(
+	ctx context.Context,
+	inputs []channel.Channel,
+) (*channel.Key, error) {
 	var (
 		best     *channel.Key
 		bestSpan telem.TimeSpan
@@ -111,6 +114,9 @@ func (s *Service) pick(ctx context.Context, inputs []channel.Channel) *channel.K
 		}
 		fr, err := lastSamples(ctx, s.framer, channel.Keys{in.Index()})
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			if !errors.Is(err, query.ErrNotFound) {
 				s.handleError(errors.Wrapf(
 					err,
@@ -127,22 +133,22 @@ func (s *Service) pick(ctx context.Context, inputs []channel.Channel) *channel.K
 		}
 	}
 	if best != nil {
-		return best
+		return best, nil
 	}
 	if in, ok := lo.Find(inputs, func(ch channel.Channel) bool {
 		return !ch.Virtual
 	}); ok {
-		return new(in.Key())
+		return new(in.Key()), nil
 	}
 	if in, ok := lo.Find(inputs, func(ch channel.Channel) bool {
 		return ch.Index() != 0
 	}); ok {
-		return new(in.Key())
+		return new(in.Key()), nil
 	}
 	if len(inputs) > 0 {
-		return new(inputs[0].Key())
+		return new(inputs[0].Key()), nil
 	}
-	return nil
+	return nil, nil
 }
 
 // inputs returns the channels with keys, in the order of keys.
@@ -193,8 +199,8 @@ func (w Writer) setPrimary(
 			return err
 		}
 	}
-	c.Primary = w.svc.pick(ctx, inputs)
-	return nil
+	c.Primary, err = w.svc.pick(ctx, inputs)
+	return err
 }
 
 // checkClock returns an error wrapping validate.ErrValidation when primary, one of
@@ -297,9 +303,9 @@ func (w Writer) migratePrimary(ctx context.Context, c Calculation) error {
 	if err != nil {
 		return err
 	}
-	primary := w.svc.pick(ctx, inputs)
-	if primary == nil {
-		return nil
+	primary, err := w.svc.pick(ctx, inputs)
+	if err != nil || primary == nil {
+		return err
 	}
 	c.Primary = primary
 	return w.table.NewCreate().Entry(&c).Exec(ctx, w.tx)

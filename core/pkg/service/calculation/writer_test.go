@@ -13,10 +13,12 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -58,8 +60,11 @@ var _ = Describe("Writer", func() {
 		channels *channel.Service
 		statuses *status.Service
 		svc      *calculation.Service
+		// handled holds each error that svc gives to its error handler.
+		handled []error
 	)
 	BeforeEach(func(ctx SpecContext) {
+		handled = nil
 		node = disttestutil.NewNode(ctx)
 		statuses = MustSucceed(
 			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
@@ -88,9 +93,10 @@ var _ = Describe("Writer", func() {
 		}))
 		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
 		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
-			Framer:  node.Framer,
+			DB:           node.DB,
+			Channel:      channels,
+			Framer:       node.Framer,
+			ErrorHandler: func(err error) { handled = append(handled, err) },
 		}))
 		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
 	})
@@ -890,6 +896,21 @@ var _ = Describe("Writer", func() {
 			})
 		}
 		// every returns n stamps, span apart, from start.
+		// clearPrimary stores the calculation of key with no primary, as before the
+		// upgrade.
+		clearPrimary := func(ctx SpecContext, key calculation.Key) {
+			GinkgoHelper()
+			Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
+				Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](key)).
+				Change(func(
+					_ gorp.Context,
+					c calculation.Calculation,
+				) calculation.Calculation {
+					c.Primary = nil
+					return c
+				}).
+				Exec(ctx, node.DB)).To(Succeed())
+		}
 		every := func(
 			start telem.TimeStamp,
 			span telem.TimeSpan,
@@ -1249,6 +1270,53 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
 		})
 
+		DescribeTable("Should refuse a save whose context ended with the error of the "+
+			"context", func(
+			ctx SpecContext,
+			end func(context.Context) (context.Context, context.CancelFunc),
+			expected error,
+		) {
+			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			out := createVirtual(ctx, "out")
+			ended, cancel := end(ctx)
+			cancel()
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ended, &calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return fast",
+				})
+			})).To(MatchError(expected))
+			Expect(retrieve(ctx, out.Key())).To(BeEmpty())
+			Expect(handled).To(BeEmpty())
+		},
+			Entry("when it was cancelled", func(
+				ctx context.Context,
+			) (context.Context, context.CancelFunc) {
+				return context.WithCancel(ctx)
+			}, context.Canceled),
+			Entry("when its deadline passed", func(
+				ctx context.Context,
+			) (context.Context, context.CancelFunc) {
+				return context.WithDeadline(ctx, time.Now())
+			}, context.DeadlineExceeded),
+		)
+
+		It("Should stop the upgrade with the error of its context, changing no "+
+			"calculation", func(ctx SpecContext) {
+			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return fast"}
+			Expect(create(ctx, &c)).To(Succeed())
+			clearPrimary(ctx, c.Key)
+			ended, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.PrimaryMigration().Run(ended, tx, alamos.Instrumentation{})
+			})).To(MatchError(context.Canceled))
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(BeNil())
+			Expect(handled).To(BeEmpty())
+		})
+
 		It("Should make no Repick when the upgrade picks a primary", func(
 			ctx SpecContext,
 		) {
@@ -1256,16 +1324,7 @@ var _ = Describe("Writer", func() {
 			out := createVirtual(ctx, "out")
 			c := calculation.Calculation{Output: out.Key(), Expression: "return fast"}
 			Expect(create(ctx, &c)).To(Succeed())
-			Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
-				Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](c.Key)).
-				Change(func(
-					_ gorp.Context,
-					c calculation.Calculation,
-				) calculation.Calculation {
-					c.Primary = nil
-					return c
-				}).
-				Exec(ctx, node.DB)).To(Succeed())
+			clearPrimary(ctx, c.Key)
 			var (
 				mu      sync.Mutex
 				repicks []calculation.Repick
