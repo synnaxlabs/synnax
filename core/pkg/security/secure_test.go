@@ -50,7 +50,7 @@ var _ = Describe("Key exchange", func() {
 	serve := func(mode security.KeyExchange) (net.Listener, chan error) {
 		GinkgoHelper()
 		if mode == security.KeyExchangeCNSA2 {
-			DeferCleanup(security.ResetTLS13Suites)
+			DeferCleanup(resetTLS13Suites)
 		}
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -201,9 +201,20 @@ var _ = Describe("Key exchange", func() {
 
 		It("Should limit the TLS 1.3 suites of the process to AES-256", func() {
 			serve(security.KeyExchangeCNSA2)
-			suites, suitesNoAES := security.TLS13Suites()
-			Expect(suites).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
-			Expect(suitesNoAES).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
+			Expect(tls13Suites).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
+			Expect(tls13SuitesNoAES).To(Equal([]uint16{tls.TLS_AES_256_GCM_SHA384}))
+		})
+
+		It("Should refuse to start when the Go runtime holds no AES-256 suite", func() {
+			setTLS13Suites([]uint16{tls.TLS_AES_128_GCM_SHA256})
+			DeferCleanup(resetTLS13Suites)
+			Expect(security.NewProvider(security.ProviderConfig{
+				FS:          certFS,
+				Insecure:    new(false),
+				KeyExchange: security.KeyExchangeCNSA2,
+			})).Error().To(MatchError(ContainSubstring(
+				"cannot limit TLS 1.3 to TLS_AES_256_GCM_SHA384",
+			)))
 		})
 
 		It("Should start a second cnsa2 provider in the same process", func() {

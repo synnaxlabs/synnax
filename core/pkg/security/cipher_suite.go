@@ -29,21 +29,15 @@ var tls13Suites []uint16
 //go:linkname tls13SuitesNoAES crypto/tls.defaultCipherSuitesTLS13NoAES
 var tls13SuitesNoAES []uint16
 
-var (
-	restrictOnce sync.Once
-	restrictErr  error
-)
+var restrictMu sync.Mutex
 
 // restrictCipherSuites makes every TLS 1.3 handshake of the process use only
 // TLS_AES_256_GCM_SHA384, which CNSA 2.0 requires. It applies to clients as well as
 // servers. It must run before the process starts any TLS handshake, and is safe to
 // call more than once.
 func restrictCipherSuites() error {
-	restrictOnce.Do(func() { restrictErr = applyCNSA2Suites() })
-	return restrictErr
-}
-
-func applyCNSA2Suites() error {
+	restrictMu.Lock()
+	defer restrictMu.Unlock()
 	if fips140.Enabled() {
 		return errors.New(
 			"--key-exchange=cnsa2 cannot run with GODEBUG fips140 on. In FIPS 140-3 " +

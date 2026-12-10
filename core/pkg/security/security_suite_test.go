@@ -15,7 +15,9 @@ import (
 	"log"
 	"net"
 	"os"
+	"slices"
 	"testing"
+	_ "unsafe"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -89,14 +91,42 @@ func acceptAll(lis net.Listener) {
 			return
 		}
 		go func() {
-			if err := conn.(*tls.Conn).Handshake(); err != nil {
-				log.Print(err)
+			if tlsConn, ok := conn.(*tls.Conn); ok {
+				if err := tlsConn.Handshake(); err != nil {
+					log.Print(err)
+				}
 			}
 			if err := conn.Close(); err != nil {
 				log.Print(err)
 			}
 		}()
 	}
+}
+
+// The specs read and set the TLS 1.3 cipher suite lists of crypto/tls, which a cnsa2
+// provider changes for the whole process.
+//
+//go:linkname tls13Suites crypto/tls.defaultCipherSuitesTLS13
+var tls13Suites []uint16
+
+//go:linkname tls13SuitesNoAES crypto/tls.defaultCipherSuitesTLS13NoAES
+var tls13SuitesNoAES []uint16
+
+var (
+	defaultTLS13Suites      = slices.Clone(tls13Suites)
+	defaultTLS13SuitesNoAES = slices.Clone(tls13SuitesNoAES)
+)
+
+// setTLS13Suites sets both TLS 1.3 cipher suite lists of the process to suites.
+func setTLS13Suites(suites []uint16) {
+	tls13Suites = slices.Clone(suites)
+	tls13SuitesNoAES = slices.Clone(suites)
+}
+
+// resetTLS13Suites restores the default TLS 1.3 cipher suite lists.
+func resetTLS13Suites() {
+	tls13Suites = slices.Clone(defaultTLS13Suites)
+	tls13SuitesNoAES = slices.Clone(defaultTLS13SuitesNoAES)
 }
 
 const (
@@ -110,9 +140,10 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 // cipher suite lists of the process changed for the next spec.
 var _ = BeforeEach(func() {
 	DeferCleanup(func() {
-		suites, suitesNoAES := security.TLS13Suites()
-		wantSuites, wantSuitesNoAES := security.DefaultTLS13Suites()
-		Expect(suites).To(Equal(wantSuites), "a spec left the TLS 1.3 suites changed")
-		Expect(suitesNoAES).To(Equal(wantSuitesNoAES))
+		Expect(tls13Suites).To(
+			Equal(defaultTLS13Suites),
+			"a spec left the TLS 1.3 suites changed",
+		)
+		Expect(tls13SuitesNoAES).To(Equal(defaultTLS13SuitesNoAES))
 	})
 })

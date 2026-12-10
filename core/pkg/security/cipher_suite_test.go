@@ -86,15 +86,15 @@ var _ = Describe("Cipher suite", func() {
 
 	// offer makes the Go clients of this process offer only suites, in that order.
 	offer := func(suites ...uint16) {
-		security.SetTLS13Suites(suites)
-		DeferCleanup(security.ResetTLS13Suites)
+		setTLS13Suites(suites)
+		DeferCleanup(resetTLS13Suites)
 	}
 
 	It(
 		"Should hold every TLS 1.3 suite in the default lists of the Go runtime",
 		func() {
-			suites, suitesNoAES := security.DefaultTLS13Suites()
-			for _, list := range [][]uint16{suites, suitesNoAES} {
+			lists := [][]uint16{defaultTLS13Suites, defaultTLS13SuitesNoAES}
+			for _, list := range lists {
 				Expect(list).To(ConsistOf(
 					tls.TLS_AES_128_GCM_SHA256,
 					tls.TLS_AES_256_GCM_SHA384,
@@ -120,8 +120,8 @@ var _ = Describe("Cipher suite", func() {
 
 		It("Should refuse a client that offers no AES-256 suite", func() {
 			offer(tls.TLS_AES_128_GCM_SHA256, tls.TLS_CHACHA20_POLY1305_SHA256)
-			_, err := negotiate(cnsa2Addr())
-			Expect(err).To(MatchError("remote error: tls: handshake failure"))
+			Expect(negotiate(cnsa2Addr())).Error().
+				To(MatchError("remote error: tls: handshake failure"))
 		})
 
 		It("Should refuse to start with GODEBUG fips140 on", func() {
@@ -146,7 +146,9 @@ var _ = Describe("Cipher suite", func() {
 				defer GinkgoRecover()
 				defer close(done)
 				conn := MustSucceed(lis.Accept())
-				Expect(conn.(*tls.Conn).Handshake()).To(Succeed())
+				tlsConn, ok := conn.(*tls.Conn)
+				Expect(ok).To(BeTrue())
+				Expect(tlsConn.Handshake()).To(Succeed())
 				Expect(conn.Close()).To(Succeed())
 			}()
 			Expect(negotiate(lis.Addr().String())).
