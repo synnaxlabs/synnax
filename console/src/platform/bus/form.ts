@@ -59,7 +59,7 @@ interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
  * channels that configure keeps on it, so the next deploy reuses them.
  */
 export const createForm = <D extends FormDevice, C extends ConfigZ>({
-  device: { channels, use, useConnectModal, useNoneSelected, Select },
+  device: { channels, use, resourceID, useConnectModal, useNoneSelected, Select },
   schemas,
   Content,
   configure,
@@ -67,6 +67,7 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
 }: CreateFormParams<D, C>) => {
   const Form = Device.wrapTaskForm({
     use,
+    resourceID,
     useConfigure: useConnectModal,
     useNoneSelected,
     Content,

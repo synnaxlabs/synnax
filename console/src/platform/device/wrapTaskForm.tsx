@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
+import type { device, resource } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Access } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
@@ -27,6 +27,8 @@ export interface TaskFormContentProps<D> {
 
 export interface WrapTaskFormParams<D> {
   use: (query: { key: device.Key }) => D;
+  /** Returns the resource ID that update access to the device is checked against. */
+  resourceID: (key: device.Key) => resource.ID;
   useConfigure: () => (params: { deviceKey: device.Key }) => void;
   /** Returns what the body offers while the task has no device. */
   useNoneSelected: () => NoneSelectedParams;
@@ -42,12 +44,13 @@ export const wrapTaskForm = <
   D extends Pick<device.Device, "key" | "name" | "configured">,
 >({
   use,
+  resourceID,
   useConfigure,
   useNoneSelected,
   Content,
 }: WrapTaskFormParams<D>): FC<{}> => {
   const Configured = ({ deviceKey }: { deviceKey: device.Key }) => {
-    const canUpdate = Access.useUpdateGranted(device.resourceID(deviceKey));
+    const canUpdate = Access.useUpdateGranted(resourceID(deviceKey));
     const configure = useConfigure();
     const dev = use({ key: deviceKey });
     if (!dev.configured)

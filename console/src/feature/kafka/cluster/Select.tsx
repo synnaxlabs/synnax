@@ -105,6 +105,7 @@ export const wrapTaskForm = (
 ): FC<{}> =>
   Device.wrapTaskForm({
     use: useCluster,
+    resourceID: kafka.cluster.resourceID,
     useConfigure: useConnectModal,
     useNoneSelected,
     Content,

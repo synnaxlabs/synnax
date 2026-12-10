@@ -7,10 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, type resource, type Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { opcua, type resource, type Synnax } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
+import { uuid } from "@synnaxlabs/x";
 import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Device } from "@/platform/device";
 import { renderMenuItem } from "@/platform/device/testutil";
@@ -18,7 +22,7 @@ import { createSelection } from "@/platform/tree/testutil";
 
 const client = createTestClient();
 
-const idFor = (key: string) => device.resourceID(key);
+const idFor = (key: string) => opcua.server.resourceID(key);
 
 const renderItem = async (
   ids: resource.ID[],
@@ -49,6 +53,19 @@ describe("EditConnectionMenuItem", () => {
   it("should render nothing without update permission", async () => {
     await renderItem([idFor("dev_42")], null);
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+
+  it("should check update access on the type of the selected resource", async () => {
+    const limited = await createTestClientWithPolicy(client, {
+      name: "opcua server update",
+      objects: [opcua.server.TYPE_RESOURCE_ID],
+      actions: ["retrieve", "update"],
+    });
+    onTestFinished(async () => await limited.close());
+    const key = uuid.create();
+    const onConfigure = await renderItem([idFor(key)], limited);
+    fireEvent.click(await screen.findByText("Edit connection"));
+    expect(onConfigure).toHaveBeenCalledWith(key);
   });
 
   it("should invoke onConfigure with the selected device key when clicked", async () => {

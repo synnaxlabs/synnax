@@ -165,6 +165,7 @@ export const wrapTaskForm = (
 ): FC<{}> =>
   Device.wrapTaskForm({
     use: useBroker,
+    resourceID: mqtt.broker.resourceID,
     useConfigure: useConnectModal,
     useNoneSelected,
     Content,
