@@ -244,9 +244,19 @@ export abstract class BaseAxis<
     if (layout != null) this.internal.base.draw(layout);
   }
 
-  /** Keeps the segments that the frame of layout drew, for a later hold. */
-  afterDraw({ segmentSnapshot }: { segmentSnapshot: SegmentSnapshot | null }): void {
-    if (segmentSnapshot != null) this.internal.segmentSnapshot = segmentSnapshot;
+  /**
+   * Keeps the segments of layout for a later hold when its frame drew the ticks. A
+   * frame of the tools alone draws neither the ticks nor the lines.
+   */
+  afterDraw({
+    axis: ticks,
+    segmentSnapshot,
+  }: {
+    axis: axis.Layout | null;
+    segmentSnapshot: SegmentSnapshot | null;
+  }): void {
+    if (ticks != null && segmentSnapshot != null)
+      this.internal.segmentSnapshot = segmentSnapshot;
   }
 
   protected iBounds(

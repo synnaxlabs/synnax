@@ -79,10 +79,12 @@ const across = (b: bounds.Bounds): lineplot.Coordinates =>
 // The passes of an x axis and its children, in the order that the plot draws them.
 const PASSES = [lineplot.AXES, line.LINES, line.RAISED_LINES, lineplot.BREAKS];
 
+type FrameProps = Partial<Pick<lineplot.AxisLayoutContext, "hold" | "breaksHidden">>;
+
 // xCtx returns the context of a frame of an x axis on canvases.
 const xCtx = (
   canvases: render.CanvasVariant[],
-  hold: boolean = false,
+  { hold = false, breaksHidden = false }: FrameProps = {},
 ): lineplot.AxisLayoutContext => {
   const region = box.construct(0, 0, 800, 600);
   return {
@@ -91,7 +93,7 @@ const xCtx = (
     viewport: box.DECIMAL,
     container: region,
     hold,
-    breaksHidden: false,
+    breaksHidden,
     openBreaks: [],
     region,
     canvases,
@@ -104,10 +106,10 @@ const xCtx = (
 const frame = (
   m: Mount,
   canvases: render.CanvasVariant[],
-  hold: boolean = false,
+  props: FrameProps = {},
 ): lineplot.XAxisLayout => {
   const x = m.xAxis;
-  const layout = x.layout(xCtx(canvases, hold));
+  const layout = x.layout(xCtx(canvases, props));
   const entries = [render.entry(x, layout), ...layout.children];
   expect(render.drawPasses(PASSES, entries, canvases, m)).toEqual([]);
   entries.forEach((e) => e.afterDraw());
@@ -491,9 +493,21 @@ describe("YAxis", () => {
       });
     });
 
+    it("should keep no bounds from a frame that draws only the tools", () => {
+      const m = mount();
+      frame(m, ["lower2d"]);
+      m.setVisible("railed", false);
+      frame(m, ["upper2d"]);
+      expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
+        lower: 1,
+        upper: 100,
+      });
+    });
+
     it("should drop the held x bounds when the x axis changes tick type", () => {
       const m = mount({ xAxis: { type: "time" } });
-      frame(m, ["lower2d"]);
+      // With its breaks hidden, a time axis keeps the one segment that bounds reads.
+      frame(m, ["lower2d"], { breaksHidden: true });
       m.setVisible("railed", false);
       m.setXAxis({ type: "relative" });
       expect(m.xAxis.bounds(true)).toEqual({ lower: 0, upper: 10 });
@@ -516,14 +530,14 @@ describe("YAxis", () => {
       const m = mount({
         lines: { loading: { x: sourceSpec([0, 5, 10]), y: specOf(y) } },
       });
-      frame(m, ["lower2d"], true);
+      frame(m, ["lower2d"], { hold: true });
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
         lower: 1,
         upper: 3,
       });
       y.status = telem.SUCCESS_STATUS;
       y.setValue(seriesValue([1, 200]));
-      frame(m, ["lower2d"], true);
+      frame(m, ["lower2d"], { hold: true });
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
         lower: 1,
         upper: 200,
@@ -725,7 +739,7 @@ describe("XAxis", () => {
       plot,
       container: plot,
       region: plot,
-      canvases: ["upper2d" as const],
+      canvases: ["lower2d", "upper2d"] as render.CanvasVariant[],
       pointer: null,
     };
 
@@ -843,6 +857,22 @@ describe("XAxis", () => {
       const before = segmentBounds(x);
       moved.setValue([{ lower: 2 * DAY, upper: 2 * DAY + 60 * S }, new MultiSeries()]);
       x.layout(ctx);
+      const held = x
+        .coordinates({ ...props(), hold: true })
+        .segments.map((s) => s.bounds);
+      expect(held).toEqual(before);
+    });
+
+    it("should keep no segments from a frame that draws only the tools", () => {
+      const moved: XSource = telemTest.source([WINDOWS.y1[1].x, new MultiSeries()]);
+      const x = mount(
+        { y1: [WINDOWS.y1[0], { ...WINDOWS.y1[1], source: moved }] },
+        { type: "time" },
+      );
+      canvasTest.frame(x, ctx);
+      const before = segmentBounds(x);
+      moved.setValue([{ lower: 2 * DAY, upper: 2 * DAY + 60 * S }, new MultiSeries()]);
+      canvasTest.frame(x, { ...ctx, canvases: ["upper2d"] });
       const held = x
         .coordinates({ ...props(), hold: true })
         .segments.map((s) => s.bounds);
