@@ -218,7 +218,8 @@ var _ = Describe("Refused writes across index groups", func() {
 	})
 
 	It("Should commit the index sample of a refused write of a data channel, and "+
-		"hold back the data of the refused channel until a write lands",
+		"store the earlier data of the refused channel through its own last stamp "+
+		"at the next commit with control",
 		func(ctx SpecContext) {
 			w := open(ctx, "w", group1, 5)
 			Expect(w.Write(write(10, group1))).To(BeTrue())
@@ -229,12 +230,12 @@ var _ = Describe("Refused writes across index groups", func() {
 			Expect(end).To(Equal(at(11) + 1))
 			Expect(authorized).To(BeFalse())
 			Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
-			Expect(stored(ctx, data1)).To(BeZero())
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
 			end, authorized = commit(w)
 			Expect(end).To(Equal(at(11) + 1))
 			Expect(authorized).To(BeTrue())
 			Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
-			Expect(stored(ctx, data1)).To(BeZero())
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
 			Expect(w.Write(write(12, group1))).To(BeTrue())
 			end, authorized = commit(w)
 			Expect(end).To(Equal(at(12) + 1))
