@@ -120,11 +120,9 @@ var _ = Describe("Service", func() {
 			Expect(svc.Close()).To(MatchError(ContainSubstring("while Run runs")))
 		})
 		It("Should return an error from a Run after Close", func(ctx SpecContext) {
-			closed := MustSucceed(oidc.OpenService(ctx, oidc.ServiceConfig{
-				DB:          DeferClose(gorp.Wrap(memkv.New())),
-				User:        userSvc,
-				NewUserRole: viewer,
-			}))
+			cfg := oidc.ServiceConfig{DB: DeferClose(gorp.Wrap(memkv.New()))}
+			cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
+			closed := MustSucceed(oidc.OpenService(ctx, cfg))
 			Expect(closed.Close()).To(Succeed())
 			Expect(closed.Run(ctx)).To(MatchError(ContainSubstring("after close")))
 		})
