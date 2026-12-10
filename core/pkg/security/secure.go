@@ -146,24 +146,44 @@ func (p *secureProvider) baseTLSConfig(
 	}
 	if groups := p.KeyExchange.groups(); groups != nil {
 		cfg.CurvePreferences = groups
-		cfg.GetConfigForClient = p.warnWithoutGroup
+		cfg.GetConfigForClient = p.warnRefused
 	}
 	return cfg
 }
 
-// warnWithoutGroup logs a warning, once for each remote host, when a client offers none
-// of the key exchange groups that the mode accepts. The handshake then fails because
-// the config allows no other key exchange. It returns a nil config, so the handshake
-// uses the listener's config.
-func (p *secureProvider) warnWithoutGroup(
-	hello *tls.ClientHelloInfo,
-) (*tls.Config, error) {
+// warnRefused logs a warning, once for each remote host, when a client offers none of
+// the key exchange groups that the mode accepts, or in cnsa2 does not offer the
+// TLS_AES_256_GCM_SHA384 cipher suite. crypto/tls then fails the handshake. It returns
+// a nil config, so the handshake uses the listener's config.
+func (p *secureProvider) warnRefused(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 	groups := p.KeyExchange.groups()
-	if slices.ContainsFunc(hello.SupportedCurves, func(c tls.CurveID) bool {
+	if !slices.ContainsFunc(hello.SupportedCurves, func(c tls.CurveID) bool {
 		return slices.Contains(groups, c)
 	}) {
-		return nil, nil
+		p.warn(hello, fmt.Sprintf(
+			"refused a TLS client that offers none of the key exchange groups "+
+				"that --key-exchange=%s needs (%s). Update the client runtime, "+
+				"or start the Core with a different --key-exchange (%s)",
+			p.KeyExchange,
+			groupNames(groups),
+			KeyExchangeModes,
+		))
+	} else if p.KeyExchange == KeyExchangeCNSA2 &&
+		!slices.Contains(hello.CipherSuites, cnsa2Suite) {
+		p.warn(hello, fmt.Sprintf(
+			"refused a TLS client that does not offer the %s cipher suite that "+
+				"--key-exchange=%s needs. Update the cipher suites of the client, "+
+				"or start the Core with a different --key-exchange (%s)",
+			tls.CipherSuiteName(cnsa2Suite),
+			p.KeyExchange,
+			KeyExchangeModes,
+		))
 	}
+	return nil, nil
+}
+
+// warn logs msg once for each remote host of hello.
+func (p *secureProvider) warn(hello *tls.ClientHelloInfo, msg string) {
 	host := "unknown"
 	if hello.Conn != nil {
 		host = hello.Conn.RemoteAddr().String()
@@ -172,19 +192,8 @@ func (p *secureProvider) warnWithoutGroup(
 		}
 	}
 	if p.refused.add(host) {
-		p.L.Warn(
-			fmt.Sprintf(
-				"refused a TLS client that offers none of the key exchange groups "+
-					"that --key-exchange=%s needs (%s). Update the client runtime, "+
-					"or start the Core with a different --key-exchange (%s)",
-				p.KeyExchange,
-				groupNames(groups),
-				KeyExchangeModes,
-			),
-			zap.String("remote_host", host),
-		)
+		p.L.Warn(msg, zap.String("remote_host", host))
 	}
-	return nil, nil
 }
 
 func (p *secureProvider) getClientCert(

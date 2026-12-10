@@ -246,16 +246,19 @@ synnax start --listen=synnax.example.com:9090 --auto-cert --key-exchange=hybrid
 ```
 
 Use `cnsa2` when your organization must meet CNSA 2.0, which calls for ML-KEM-1024,
-AES-256, and SHA-384. With `cnsa2`, each TLS connection of the Core uses only the
-TLS_AES_256_GCM_SHA384 cipher suite. A client that offers no AES-256 suite fails the TLS
-handshake. This also applies to TLS 1.3 connections from the Core to Kafka, MQTT
-brokers, and Sift. The Core does not start with `cnsa2` when the Go `GODEBUG` setting
-`fips140` is on, because in FIPS 140-3 mode Go picks AES-128 first.
+AES-256, and SHA-384. With `cnsa2`, each TLS 1.3 connection that the Core accepts or
+makes uses only the TLS_AES_256_GCM_SHA384 cipher suite. A client that does not offer
+this suite fails the TLS handshake. The limit also applies to the TLS 1.3 connections
+from the Core to OpenID Connect providers, PagerDuty, Kafka, MQTT brokers, and Sift, so
+each of these must accept TLS_AES_256_GCM_SHA384. `cnsa2` does not change the TLS 1.2
+connections that the Core makes, which keep the Go TLS 1.2 cipher suites. The Core does
+not start with `cnsa2` when the Go `GODEBUG` setting `fips140` is on, because in FIPS
+140-3 mode Go picks AES-128 first.
 
 With `hybrid` or `cnsa2`, a client that offers none of the groups fails the TLS
 handshake before it logs in. The Core logs one warning for each remote host that it
-refuses. The warning names the mode and the groups it needs. You cannot use `hybrid` or
-`cnsa2` with `--insecure`.
+refuses. The warning names the mode and the groups or the cipher suite it needs. You
+cannot use `hybrid` or `cnsa2` with `--insecure`.
 
 The embedded Driver offers X25519MLKEM768, so it connects with `hybrid`. It does not
 offer an ML-KEM-1024 group, so `cnsa2` needs `--no-driver`. The Core does not start with

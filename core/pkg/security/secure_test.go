@@ -45,9 +45,9 @@ var _ = Describe("Key exchange", func() {
 		}
 	})
 
-	// serve opens a TLS listener with the provider's config. It sends the handshake
-	// result of each accepted connection on handshakes.
-	serve := func(mode security.KeyExchange) (net.Listener, chan error) {
+	// tlsConfig returns the TLS config of a provider in mode, which logs warnings to
+	// logs.
+	tlsConfig := func(mode security.KeyExchange) *tls.Config {
 		GinkgoHelper()
 		if mode == security.KeyExchangeCNSA2 {
 			DeferCleanup(resetTLS13Suites)
@@ -66,11 +66,15 @@ var _ = Describe("Key exchange", func() {
 			Insecure:    new(false),
 			KeyExchange: mode,
 		}))
-		src := MustSucceed(file.NewSource(certFS,
-			"/usr/local/synnax/certs/node.crt",
-			"/usr/local/synnax/certs/node.key",
-		))
-		lis := MustSucceed(tls.Listen("tcp", "127.0.0.1:0", prov.TLSConfigFor(src)))
+		src := MustSucceed(file.NewSource(certFS, nodeCertPath, nodeKeyPath))
+		return prov.TLSConfigFor(src)
+	}
+
+	// serve opens a TLS listener with the provider's config. It sends the handshake
+	// result of each accepted connection on handshakes.
+	serve := func(mode security.KeyExchange) (net.Listener, chan error) {
+		GinkgoHelper()
+		lis := MustSucceed(tls.Listen("tcp", "127.0.0.1:0", tlsConfig(mode)))
 		var (
 			handshakes = make(chan error, 4)
 			done       = make(chan struct{})
@@ -215,6 +219,58 @@ var _ = Describe("Key exchange", func() {
 			})).Error().To(MatchError(ContainSubstring(
 				"cannot limit TLS 1.3 to TLS_AES_256_GCM_SHA384",
 			)))
+			Expect(tls13Suites).To(Equal([]uint16{tls.TLS_AES_128_GCM_SHA256}))
+			Expect(tls13SuitesNoAES).To(Equal([]uint16{tls.TLS_AES_128_GCM_SHA256}))
+		})
+
+		// A Go client in this process offers the TLS 1.3 suites that the cnsa2
+		// provider sets, so these specs pass the client hello to the config directly.
+		Describe("Cipher suite warning", func() {
+			hello := func(suites ...uint16) *tls.ClientHelloInfo {
+				return &tls.ClientHelloInfo{
+					CipherSuites:    suites,
+					SupportedCurves: []tls.CurveID{tls.MLKEM1024},
+				}
+			}
+
+			It("Should warn once when a client does not offer AES-256", func() {
+				cfg := tlsConfig(security.KeyExchangeCNSA2)
+				for range 2 {
+					Expect(cfg.GetConfigForClient(hello(
+						tls.TLS_AES_128_GCM_SHA256,
+						tls.TLS_CHACHA20_POLY1305_SHA256,
+					))).To(BeNil())
+				}
+				entries := logs.FilterMessageSnippet("refused a TLS client").All()
+				Expect(entries).To(HaveLen(1))
+				Expect(entries[0].Message).To(And(
+					ContainSubstring("TLS_AES_256_GCM_SHA384 cipher suite"),
+					ContainSubstring("--key-exchange=cnsa2"),
+					ContainSubstring("(any, hybrid, or cnsa2)"),
+				))
+				Expect(entries[0].ContextMap()).
+					To(HaveKeyWithValue("remote_host", "unknown"))
+			})
+
+			It("Should not warn when a client offers AES-256", func() {
+				cfg := tlsConfig(security.KeyExchangeCNSA2)
+				Expect(cfg.GetConfigForClient(hello(
+					tls.TLS_AES_128_GCM_SHA256,
+					tls.TLS_AES_256_GCM_SHA384,
+				))).To(BeNil())
+				Expect(logs.All()).To(BeEmpty())
+			})
+
+			It(
+				"Should not warn in hybrid when a client does not offer AES-256",
+				func() {
+					cfg := tlsConfig(security.KeyExchangeHybrid)
+					Expect(cfg.GetConfigForClient(hello(
+						tls.TLS_AES_128_GCM_SHA256,
+					))).To(BeNil())
+					Expect(logs.All()).To(BeEmpty())
+				},
+			)
 		})
 
 		It("Should start a second cnsa2 provider in the same process", func() {
