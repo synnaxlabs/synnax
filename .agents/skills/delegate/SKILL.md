@@ -86,8 +86,8 @@ For an agent in an isolated worktree, add these lines. The guard refuses the res
 - Answer a review thread with `scripts/agent/gh-thread-reply <pr> <thread id> <body
   file>`, and resolve one that a pushed commit fixed with
   `scripts/agent/gh-thread-resolve <thread id>`.
-- Read PR state with one `gh pr view <pr> --json ...` call per PR, not a loop. Use
-  `scripts/agent/pr_board.py` instead once it is in the checkout.
+- Read PR state with `python3 scripts/agent/pr_board.py <pr> ...` and literal PR
+  numbers. Do not loop `gh pr view` or `gh pr checks`.
 ```
 
 An agent that does not edit code (research, CI triage) SHOULD run without worktree
