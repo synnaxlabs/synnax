@@ -221,6 +221,8 @@ class Scope(BaseModel):
         steps: Contains ordered steps for sequential scopes. Empty for parallel scopes.
         transitions: Contains state-transition rules in source order. A parallel scope
             holds only exits.
+        label: Is the text that a status shows for the scope. A scope with no label is
+            not shown.
     """
 
     key: str
@@ -230,6 +232,7 @@ class Scope(BaseModel):
     strata: list[Members] = Field(default_factory=list)
     steps: Members = Field(default_factory=list)
     transitions: list[Transition] = Field(default_factory=list)
+    label: str
 
 
 class IR(BaseModel):
