@@ -27,6 +27,9 @@ type sliceSource struct {
 	values []int
 }
 
+// Flow satisfies confluence.Source. The specs call Run.
+func (*sliceSource) Flow(signal.Context, ...confluence.Option) {}
+
 func (s *sliceSource) Run(ctx context.Context) error {
 	defer s.Out.Close()
 	for _, v := range s.values {
