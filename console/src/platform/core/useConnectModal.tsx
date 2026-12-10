@@ -15,6 +15,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import * as z from "zod";
@@ -53,10 +54,25 @@ const securityOf = ({
 
 // Fits the longest value, so the row keeps its layout when the value changes.
 const SECURITY_WIDTH = "24rem";
+const SECURITY_TRIGGER_PROPS = { style: { width: SECURITY_WIDTH } };
+// The list has no search, so it needs no room for one and matches the trigger.
+const SECURITY_DIALOG_PROPS = { style: { minWidth: 0 } };
 
-const CNSA2_TOOLTIP =
-  "Uses only CNSA 2.0 algorithms: ML-KEM-1024 and AES-256. The Core must start with " +
-  "--key-exchange=cnsa2.";
+// The first sentence wraps to the width of the second, so the tooltip fits beside the
+// list.
+const CNSA2_TOOLTIP = (
+  <Flex.Box y gap="tiny" style={{ width: "min-content" }}>
+    <Text.Text level="small" color={11}>
+      Uses only CNSA 2.0 algorithms: ML-KEM-1024 and AES-256.
+    </Text.Text>
+    <Text.Text level="small" color={11} overflow="nowrap">
+      The Core must start with
+      <Text.Text el="code" level="small" variant="code">
+        --key-exchange=cnsa2
+      </Text.Text>
+    </Text.Text>
+  </Flex.Box>
+);
 
 /**
  * Only the desktop Console has the proxy that offers the CNSA 2.0 algorithms. In a
@@ -71,7 +87,8 @@ const SecurityField = (): ReactElement => {
         <Select.Simple<Security>
           resourceName="security"
           searchHidden
-          triggerProps={{ style: { width: SECURITY_WIDTH } }}
+          triggerProps={SECURITY_TRIGGER_PROPS}
+          dialogProps={SECURITY_DIALOG_PROPS}
           {...p}
         >
           <Select.Item itemKey="none">None</Select.Item>
@@ -80,7 +97,7 @@ const SecurityField = (): ReactElement => {
             <Select.Item
               itemKey="cnsa2"
               tooltip={CNSA2_TOOLTIP}
-              tooltipLocation="bottom"
+              tooltipLocation="right"
             >
               TLS (CNSA 2.0)
             </Select.Item>
