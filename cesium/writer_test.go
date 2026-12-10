@@ -3394,6 +3394,21 @@ var _ = Describe("Writer Behavior", func() {
 						}
 					},
 				)
+				It(
+					"Should commit the data that skip held at a later end of the "+
+						"domain",
+					func(ctx SpecContext) {
+						live := openManual(ctx)
+						mustWrite(ctx, live, frame(10, 11))
+						skipData := func(k cesium.ChannelKey) bool { return k == data }
+						Expect(live.EndDomain(ctx, skipData)).To(BeTrue())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
+						for _, key := range keys {
+							Expect(read(ctx, key).Len()).To(Equal(int64(2)))
+						}
+						Expect(live.Close()).To(Succeed())
+					},
+				)
 				It("Should end a domain only once", func(ctx SpecContext) {
 					live := openLive(ctx)
 					mustWrite(ctx, live, frame(10, 11))

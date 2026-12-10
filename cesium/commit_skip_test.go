@@ -84,11 +84,7 @@ var _ = Describe("Writer Commit with a skip", func() {
 var _ = Describe("Writer Commit with control after a commit with a skip", func() {
 	DescribeTable(
 		"Should store the samples of each channel that an earlier commit skipped",
-		func(ctx SpecContext, clockWriter, log bool) {
-			var opts []cesium.Option
-			if log {
-				opts = append(opts, cesium.WithPointerLog())
-			}
+		func(ctx SpecContext, dataAlone bool, opts ...cesium.Option) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
 			index := GenerateChannelKey()
 			held, other := GenerateChannelKey(), GenerateChannelKey()
@@ -99,7 +95,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 				cesium.Channel{Key: other, Index: index, DataType: telem.Int64T},
 			)).To(Succeed())
 			keys := []cesium.ChannelKey{held, other}
-			if clockWriter {
+			if dataAlone {
 				iw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{index},
 					Clock:    index,
@@ -123,7 +119,7 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 					telem.NewSeriesV(first, first+1),
 					telem.NewSeriesV(first, first+1),
 				}
-				if !clockWriter {
+				if !dataAlone {
 					series = append(series, telem.NewSeriesSecondsTSV(
 						telem.TimeStamp(9+first),
 						telem.TimeStamp(10+first),
@@ -145,9 +141,13 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 					To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
 			}
 		},
-		Entry("of a writer of the clock on the old layout", false, false),
-		Entry("of a writer of data alone on the old layout", true, false),
-		Entry("of a writer of the clock on the pointer log", false, true),
+		Entry("of a writer of the clock on the old layout", false),
+		Entry("of a writer of data alone on the old layout", true),
+		Entry(
+			"of a writer of the clock on the pointer log",
+			false,
+			cesium.WithPointerLog(),
+		),
 	)
 
 	It(

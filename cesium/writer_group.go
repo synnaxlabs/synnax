@@ -329,7 +329,6 @@ func (w *idxWriter) Commit(
 	if err != nil {
 		return 0, false, err
 	}
-	// A skipped channel holds its data back until a later commit.
 	w.dataPending = indexSkipped || dataSkipped
 	w.hasUncommittedData = false
 	if indexSkipped || dataSkipped {
