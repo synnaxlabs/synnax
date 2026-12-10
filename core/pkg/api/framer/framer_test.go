@@ -1240,16 +1240,40 @@ var _ = Describe("Framer", func() {
 				SpecTimeout(15*time.Second),
 			)
 
-			It("Should open a writer that does not auto index for a subject that may "+
-				"create only the channel", func(ctx SpecContext) {
-				_, data := createIndexed(ctx)
-				_, client, done := open(ctx, data, false, data)
-				Expect(
-					client.Receive(),
-				).To(HaveField("Command", svcframer.WriterCommandOpen))
-				Expect(client.CloseSend()).To(Succeed())
-				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-			}, SpecTimeout(15*time.Second))
+			DescribeTable("Should open for a subject that may create only the channel",
+				func(
+					ctx SpecContext,
+					autoIndex bool,
+					create func(SpecContext) channel.Channel,
+				) {
+					ch := create(ctx)
+					_, client, done := open(ctx, ch, autoIndex, ch)
+					Expect(
+						client.Receive(),
+					).To(HaveField("Command", svcframer.WriterCommandOpen))
+					Expect(client.CloseSend()).To(Succeed())
+					Eventually(done).WithTimeout(5 * time.Second).
+						Should(Receive(BeNil()))
+				},
+				Entry(
+					"a writer that does not auto index",
+					false,
+					func(ctx SpecContext) channel.Channel {
+						_, data := createIndexed(ctx)
+						return data
+					},
+					SpecTimeout(15*time.Second),
+				),
+				Entry(
+					"a writer that auto indexes a calculated channel, whose index it "+
+						"does not stamp",
+					true,
+					func(ctx SpecContext) channel.Channel {
+						return createCalculated(ctx, createVirtual(ctx))
+					},
+					SpecTimeout(15*time.Second),
+				),
+			)
 		})
 	})
 
