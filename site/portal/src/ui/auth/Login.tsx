@@ -16,14 +16,12 @@ import * as z from "zod";
 
 import type { Invited } from "@/server/invitation";
 import { Card } from "@/ui/auth/Card";
-import { CodeForm, useCodeForm } from "@/ui/auth/Code";
 import { Fields, Submit } from "@/ui/auth/Fields";
 import { OAuth } from "@/ui/auth/OAuth";
 import { withTarget } from "@/ui/auth/redirect";
 import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
-import { secondFactor } from "@/ui/auth/secondFactor";
-import { start } from "@/ui/auth/session";
-import { type Clerk, useClerk } from "@/ui/clerk";
+import { useSecondFactor } from "@/ui/auth/SecondFactor";
+import { useClerk } from "@/ui/clerk";
 import { useAction } from "@/ui/useAction";
 
 const path = deep.path<z.infer<typeof schema>>();
@@ -32,8 +30,6 @@ const schema = z.object({
   email: z.email("Enter your email address"),
   password: z.string().min(1, "Enter your password"),
 });
-
-type SignIn = NonNullable<Clerk["client"]>["signIn"];
 
 export interface LoginProps {
   /** target is where to land after logging in. */
@@ -48,73 +44,21 @@ export interface LoginProps {
 /** Login logs a user in with email and password, Google, or Microsoft. */
 export const Login = ({ target, invited }: LoginProps): ReactElement => {
   const clerk = useClerk();
-  // factor is the second step Clerk asked for, or null while on the password step.
-  const [factor, setFactor] = useState<secondFactor.CodeFactor | null>(null);
-  const [backup, setBackup] = useState<secondFactor.CodeFactor | null>(null);
+  const second = useSecondFactor(target);
   const [oauthError, setOAuthError] = useState<string | null>(null);
   const methods = Form.use({
     values: { email: invited?.invitation.email ?? "", password: "" },
     schema,
   });
-  const codeMethods = useCodeForm();
-
-  // proceed finishes a sign-in, or moves to the second step Clerk asks for.
-  const proceed = async (loaded: Clerk, res: SignIn): Promise<void> => {
-    if (res.status === "complete")
-      return await start(loaded, res.createdSessionId, target);
-    if (res.status === "needs_second_factor" || res.status === "needs_client_trust") {
-      const next = secondFactor.choose(res.supportedSecondFactors);
-      if (next == null)
-        throw new Error("This account needs a step the portal cannot do");
-      await secondFactor.prepare(res, next);
-      setFactor(next);
-      setBackup(secondFactor.backupCode(res.supportedSecondFactors));
-      return;
-    }
-    throw new Error(`Login needs ${res.status ?? "another step"}`);
-  };
 
   const login = useAction(async () => {
     if (clerk?.client == null || !methods.validate()) return;
     const { email, password } = methods.value();
     const res = await clerk.client.signIn.create({ identifier: email, password });
-    await proceed(clerk, res);
+    await second.proceed(clerk, res);
   });
 
-  const verify = useAction(async () => {
-    if (clerk?.client == null || factor == null || !codeMethods.validate()) return;
-    const res = await clerk.client.signIn.attemptSecondFactor({
-      strategy: factor.strategy,
-      code: codeMethods.value().code,
-    });
-    if (res.status === "complete")
-      return await start(clerk, res.createdSessionId, target);
-    throw new Error("That code did not work");
-  });
-
-  if (factor != null)
-    return (
-      <Card
-        title="Two-step verification"
-        description={secondFactor.prompt(factor)}
-        error={verify.error}
-        footer={
-          backup != null &&
-          factor !== backup && (
-            <Text.Text
-              el="button"
-              level="small"
-              variant="link"
-              onClick={() => setFactor(backup)}
-            >
-              Use a backup code
-            </Text.Text>
-          )
-        }
-      >
-        <CodeForm methods={codeMethods} verify={verify} />
-      </Card>
-    );
+  if (second.card != null) return second.card;
 
   return (
     <Card

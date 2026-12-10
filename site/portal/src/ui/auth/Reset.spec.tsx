@@ -1,0 +1,100 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { Auth } from "@/ui/auth";
+import { stubBackground } from "@/ui/testutil";
+
+// Clerk is the external service the portal signs in through. Its stores hand Reset a
+// client that answers each step as the test asks.
+const clerk = vi.hoisted(() => ({
+  setActive: vi.fn(async () => {}),
+  client: {
+    signIn: {
+      create: vi.fn(),
+      attemptFirstFactor: vi.fn(),
+      attemptSecondFactor: vi.fn(),
+    },
+  },
+}));
+
+vi.mock("@clerk/astro/client", () => {
+  const store = <T,>(value: () => T) => ({
+    subscribe: (listener: (value: T) => void) => {
+      listener(value());
+      return () => {};
+    },
+  });
+  return {
+    $isLoadedStore: store(() => true),
+    $clerkStore: store(() => clerk),
+    $userStore: store(() => null),
+  };
+});
+
+vi.mock("@/ui/api", () => ({ navigate: vi.fn(), reload: vi.fn() }));
+
+const TOTP = { strategy: "totp" };
+
+const type = (label: string, value: string): void => {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+};
+
+describe("Reset", () => {
+  stubBackground();
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("should ask for the second step of an account that has one", async () => {
+    clerk.client.signIn.create.mockResolvedValue({
+      supportedFirstFactors: [
+        { strategy: "reset_password_email_code", emailAddressId: "idn_email" },
+      ],
+      prepareFirstFactor: vi.fn(async () => ({})),
+    });
+    clerk.client.signIn.attemptFirstFactor.mockResolvedValue({
+      status: "needs_second_factor",
+      supportedSecondFactors: [TOTP],
+    });
+    clerk.client.signIn.attemptSecondFactor.mockResolvedValue({
+      status: "complete",
+      createdSessionId: "sess_1",
+    });
+    render(<Auth.Reset target="/" />);
+    type("Email", "ada@acme.co");
+    fireEvent.click(screen.getByText("Send code", { selector: "button" }));
+    await waitFor(() => expect(screen.getByText("Set a new password")).toBeTruthy());
+    type("Code", "123456");
+    type("New password", "correct horse");
+    fireEvent.click(
+      screen.getByText("Set password and log in", { selector: "button" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByText("Enter the code from your authenticator app"),
+      ).toBeTruthy(),
+    );
+    type("Code", "654321");
+    fireEvent.click(screen.getByText("Verify", { selector: "button" }));
+    await waitFor(() =>
+      expect(clerk.setActive).toHaveBeenCalledWith({ session: "sess_1" }),
+    );
+    expect(clerk.client.signIn.attemptSecondFactor).toHaveBeenCalledWith({
+      strategy: "totp",
+      code: "654321",
+    });
+  });
+});

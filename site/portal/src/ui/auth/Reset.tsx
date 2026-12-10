@@ -17,7 +17,7 @@ import * as z from "zod";
 import { Card } from "@/ui/auth/Card";
 import { Fields, Submit } from "@/ui/auth/Fields";
 import { withTarget } from "@/ui/auth/redirect";
-import { start } from "@/ui/auth/session";
+import { useSecondFactor } from "@/ui/auth/SecondFactor";
 import { useClerk } from "@/ui/clerk";
 import { useAction } from "@/ui/useAction";
 
@@ -43,6 +43,7 @@ export interface ResetProps {
 export const Reset = ({ target }: ResetProps): ReactElement => {
   const clerk = useClerk();
   const [step, setStep] = useState<Step>("email");
+  const second = useSecondFactor(target);
   const emailMethods = Form.use({ values: { email: "" }, schema: emailSchema });
   const resetMethods = Form.use({
     values: { code: "", password: "" },
@@ -74,9 +75,10 @@ export const Reset = ({ target }: ResetProps): ReactElement => {
       code,
       password,
     });
-    if (res.status !== "complete") throw new Error("That code did not work");
-    await start(clerk, res.createdSessionId, target);
+    await second.proceed(clerk, res);
   });
+
+  if (second.card != null) return second.card;
 
   const footer = (
     <Text.Text el="a" level="small" variant="link" href={withTarget("/login", target)}>
