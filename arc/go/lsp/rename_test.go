@@ -828,6 +828,21 @@ func main() {
 		)
 
 		DescribeTable(
+			"Should rename the channel when no name in the document can take the new "+
+				"name",
+			func(ctx SpecContext, name string) {
+				Expect(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     protocol.Position{Line: 1, Character: 14},
+					NewName:      name,
+				})).To(Equal(&protocol.WorkspaceEdit{}))
+				Expect(renamed).To(Equal([]int{7}))
+			},
+			Entry("a name with a space", "pt 02"),
+			Entry("a name with a leading digit", "1pt"),
+		)
+
+		DescribeTable(
 			"Should give a document that a stored query marks no edits of a channel "+
 				"rename, since the host edits its stored text",
 			func(ctx SpecContext, stored uri.URI) {
