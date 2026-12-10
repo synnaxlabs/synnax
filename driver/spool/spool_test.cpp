@@ -1174,7 +1174,7 @@ TEST_F(SpoolTest, LosesOnlyTheBufferedFramesOfTheCurrentSegment) {
     const auto spool = ASSERT_NIL_P(
         Spool::open(Config{.dir = this->dir, .segment_bytes = two})
     );
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
     // The third frame starts a new segment.
     for (int i = 1; i <= 3; i++)
         ASSERT_NIL(writer->write(frame_of(i)));
