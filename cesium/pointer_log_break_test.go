@@ -143,7 +143,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		}()
 		DeferCleanup(func() {
 			cancel()
-			Eventually(done).WithTimeout(5 * time.Second).Should(BeClosed())
+			Eventually(done).Should(BeClosed())
 			// Close returns the failure that ended Run, if any.
 			Expect(db.Close()).To(Or(Succeed(), MatchError(errBrkSync)))
 		})
@@ -191,7 +191,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		))
 		Consistently(done).WithTimeout(200 * time.Millisecond).ShouldNot(BeClosed())
 		stop()
-		Eventually(done).WithTimeout(5 * time.Second).Should(BeClosed())
+		Eventually(done).Should(BeClosed())
 		Expect(runErr).To(MatchError(errBrkSync))
 	})
 
@@ -204,7 +204,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		dirFail.Store(false)
 		Expect(syncOnce(ctx, 20)).To(Succeed())
 		stop()
-		Eventually(done).WithTimeout(5 * time.Second).Should(BeClosed())
+		Eventually(done).Should(BeClosed())
 		Expect(runErr).ToNot(HaveOccurred())
 	})
 })
