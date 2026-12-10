@@ -24,7 +24,7 @@ type Request = { keys: string[]; includeUses?: boolean };
 
 describe("Uses", () => {
   it("should keep the uses of the last change when an earlier refetch replies late", async () => {
-    // The refetch throttle runs on fake time, so the spec sets the gaps between changes.
+    // The refetch throttle runs on fake time, so the spec sets each gap.
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();
