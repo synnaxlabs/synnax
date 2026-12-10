@@ -13,18 +13,14 @@
 #include <atomic>
 #include <mutex>
 #include <optional>
-#include <ranges>
-#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
 
-#include "client/cpp/device/device.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/breaker/breaker.h"
@@ -43,25 +39,6 @@ namespace driver::common {
 /// @brief the default rate to scan for devices.
 const auto DEFAULT_SCAN_RATE = x::telem::Rate(x::telem::SECOND * 5);
 
-/// @brief Merges scanner-discovered properties with existing remote properties.
-/// Scanner properties take precedence on conflicts, but remote properties are preserved
-/// if the scanner doesn't specify them.
-/// @param remote_props JSON properties from the remote/cluster.
-/// @param scanned_props JSON properties from the scanner.
-/// @return Merged JSON with scanner properties overriding remote on conflicts.
-inline x::json::json merge_device_properties(
-    const x::json::json &remote_props,
-    const x::json::json &scanned_props
-) {
-    x::json::json merged = remote_props.is_object() ? remote_props
-                                                    : x::json::json::object();
-    if (scanned_props.is_object()) {
-        for (const auto &[k, v]: scanned_props.items())
-            merged[k] = v;
-    }
-    return merged;
-}
-
 /// @brief common scan task configuration shared across device discovery tasks.
 /// Wraps the schema-generated scan config (rate, disabled) so the field set has a
 /// single definition in the Oracle schema.
@@ -72,8 +49,8 @@ struct ScanTaskConfig : ::synnax::task::ScanConfig {
         ::synnax::task::ScanConfig(::synnax::task::ScanConfig::parse(cfg)) {}
 };
 
-/// @brief returned by a scanner whose scan failed in part, together with the devices it
-/// found. The scan task keeps the devices and reports the error as a warning.
+/// @brief returned by a scanner whose scan failed in part. The scan task reports the
+/// error as a warning.
 inline const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
     "partial_scan"
 );
@@ -102,18 +79,10 @@ x::errors::Error set_server_statuses(
 struct ScannerContext {
     /// @brief the number of scans run before the current one.
     std::size_t count = 0;
-    /// @brief Devices currently tracked by the scan task. The scanner can use this
-    /// to check health or perform other device-specific operations without maintaining
-    /// its own device registry.
-    const std::unordered_map<std::string, synnax::device::Device> *devices = nullptr;
 };
 
-/// @brief Configuration for a scanner, defining its make and signal monitoring
-/// behavior.
+/// @brief Configuration for a scanner, defining its signal monitoring behavior.
 struct ScannerConfig {
-    /// @brief the make of the devices that the scan task keeps in the device table,
-    /// such as "opc". Absent for a scanner that keeps its own resources.
-    std::optional<std::string> make;
     /// @brief Log prefix for this scanner (e.g., "[opc] ", "[ni] ").
     std::string log_prefix;
     /// @brief the names of the channels whose frames go to Scanner::on_signal.
@@ -133,9 +102,8 @@ struct Scanner {
     virtual x::errors::Error stop() { return x::errors::NIL; }
 
     /// @brief Periodic scan method to discover/update devices. Returns
-    /// PARTIAL_SCAN_ERROR with the devices found when part of the scan fails.
-    virtual std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const ScannerContext &ctx) = 0;
+    /// PARTIAL_SCAN_ERROR when part of the scan fails.
+    virtual x::errors::Error scan(const ScannerContext &ctx) = 0;
 
     /// @brief returns the data that the status of the scan task carries, such as a
     /// problem of the last scan that the user can fix from the Console. The scan task
@@ -154,9 +122,6 @@ struct Scanner {
         return false;
     }
 
-    /// @brief Called when a device is set/updated via the signal channel.
-    virtual void on_device_set(const synnax::device::Device &dev) {}
-
     /// @brief called from the signal thread with each series that a channel in
     /// config().signals carries. It runs concurrently with scan() and exec(), so the
     /// scanner synchronizes its own state.
@@ -166,28 +131,6 @@ struct Scanner {
 
 struct ClusterAPI {
     virtual ~ClusterAPI() = default;
-
-    virtual std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    retrieve_devices(const synnax::rack::Key &rack, const std::string &make) = 0;
-
-    virtual std::pair<synnax::device::Device, x::errors::Error>
-    retrieve_device(const std::string &key) = 0;
-
-    /// @brief retrieves the devices that have the given keys, on any rack.
-    virtual std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    retrieve_devices(const std::vector<std::string> &keys) = 0;
-
-    virtual x::errors::Error
-    create_devices(std::vector<synnax::device::Device> &devs) = 0;
-
-    /// @brief applies the actions to the device with the given key.
-    virtual x::errors::Error dispatch_device(
-        const std::string &key,
-        const std::vector<synnax::device::Action> &actions
-    ) = 0;
-
-    virtual x::errors::Error
-    update_statuses(std::vector<synnax::device::Status> statuses) = 0;
 
     virtual std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
     open_streamer(synnax::framer::StreamerConfig config) = 0;
@@ -203,45 +146,6 @@ struct SynnaxClusterAPI final : ClusterAPI {
 
     explicit SynnaxClusterAPI(const std::shared_ptr<synnax::Synnax> &client):
         client(client) {}
-
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    retrieve_devices(const synnax::rack::Key &rack, const std::string &make) override {
-        return this->client->devices.retrieve(
-            synnax::device::Where{.make = make, .rack = rack},
-            {.include_status = true}
-        );
-    }
-
-    std::pair<synnax::device::Device, x::errors::Error>
-    retrieve_device(const std::string &key) override {
-        return this->client->devices.retrieve(
-            key,
-            synnax::device::RetrieveOptions{.include_status = true}
-        );
-    }
-
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    retrieve_devices(const std::vector<std::string> &keys) override {
-        return this->client->devices.retrieve(keys);
-    }
-
-    x::errors::Error
-    create_devices(std::vector<synnax::device::Device> &devs) override {
-        return this->client->devices.create(devs);
-    }
-
-    x::errors::Error dispatch_device(
-        const std::string &key,
-        const std::vector<synnax::device::Action> &actions
-    ) override {
-        return this->client->devices.dispatch(key, actions);
-    }
-
-    x::errors::Error
-    update_statuses(std::vector<synnax::device::Status> statuses) override {
-        if (statuses.empty()) return x::errors::NIL;
-        return this->client->statuses.set(statuses);
-    }
 
     std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
     open_streamer(synnax::framer::StreamerConfig config) override {
@@ -285,23 +189,8 @@ class ScanTask final : public task::Task, public pipeline::Base {
     };
     ScannerContext scanner_ctx;
     std::unique_ptr<ClusterAPI> client;
-    std::unordered_map<std::string, synnax::device::Device> dev_states;
     std::string log_prefix;
 
-    /// @brief the changes that a scan saves to one device.
-    struct Update {
-        /// @brief the device as the scan saves it.
-        synnax::device::Device scanned;
-        /// @brief the copy of the device that dev_states held before the scan. Absent
-        /// when the scan looked the device up.
-        std::optional<synnax::device::Device> tracked;
-        /// @brief the actions that save the changes.
-        std::vector<synnax::device::Action> actions;
-    };
-
-    // Signal monitoring infrastructure
-    synnax::channel::Channel device_set_channel;
-    synnax::channel::Channel device_delete_channel;
     /// @brief the channels of config().signals by key.
     std::unordered_map<synnax::channel::Key, synnax::channel::Channel> scanner_signals;
     std::unique_ptr<pipeline::Streamer> signal_streamer;
@@ -408,138 +297,10 @@ class ScanTask final : public task::Task, public pipeline::Base {
             );
     }
 
-    [[nodiscard]] bool update_threshold_exceeded(const std::string &dev_key) {
-        auto last_updated = x::telem::Timestamp(0);
-        if (const auto dev_state = this->dev_states.find(dev_key);
-            dev_state != this->dev_states.end()) {
-            if (const auto &status = dev_state->second.status; status.has_value())
-                last_updated = status->time;
-        }
-        const auto delta = x::telem::Timestamp::now() - last_updated;
-        return delta > x::telem::SECOND * 30;
-    }
-
-    /// @brief fills the fields of a scanned device that the scan does not own from its
-    /// stored version, and returns the actions that save what the scan changed.
-    std::vector<synnax::device::Action>
-    changes(synnax::device::Device &dev, const synnax::device::Device &stored) {
-        std::vector<synnax::device::Action> actions;
-        if (dev.location != stored.location) {
-            LOG(INFO) << this->log_prefix << "device location changed from "
-                      << stored.location << " to " << dev.location;
-            actions.push_back(
-                synnax::device::set({.path = {"location"}, .value = dev.location})
-            );
-        }
-
-        if (dev.model != stored.model) {
-            LOG(INFO) << this->log_prefix << "device model changed from "
-                      << stored.model << " to " << dev.model;
-            actions.push_back(
-                synnax::device::set({.path = {"model"}, .value = dev.model})
-            );
-        }
-
-        if (dev.rack != stored.rack) {
-            if (this->update_threshold_exceeded(dev.key))
-                LOG(INFO) << this->log_prefix << "taking ownership over device";
-            else
-                dev.rack = stored.rack;
-        }
-
-        // A scan that finds no parent keeps the stored one.
-        if (!dev.parent.has_value()) dev.parent = stored.parent;
-        if (dev.parent != stored.parent)
-            VLOG(1) << this->log_prefix << "device parent changed for " << dev.key
-                    << " from '" << stored.parent.value_or("") << "' to '"
-                    << *dev.parent << "'";
-
-        if (dev.rack != stored.rack || dev.parent != stored.parent)
-            actions.push_back(
-                synnax::device::set_rack({.rack = dev.rack, .parent = dev.parent})
-            );
-
-        auto merged_props = merge_device_properties(stored.properties, dev.properties);
-        if (merged_props != stored.properties) {
-            VLOG(1) << this->log_prefix << "device properties changed for " << dev.key;
-            actions.push_back(
-                synnax::device::set({.path = {"properties"}, .value = merged_props})
-            );
-        }
-        dev.properties = merged_props;
-        dev.name = stored.name;
-        dev.configured = stored.configured;
-        return actions;
-    }
-
-    /// @brief creates the given new devices. A failed create drops them from
-    /// dev_states, so the next scan looks them up again.
-    x::errors::Error create(std::vector<synnax::device::Device> &devs) {
-        if (devs.empty()) return x::errors::NIL;
-        if (const auto err = this->client->create_devices(devs)) {
-            LOG(WARNING) << this->log_prefix << "failed to create devices: " << err;
-            std::lock_guard lock(this->mu);
-            for (const auto &dev: devs)
-                this->dev_states.erase(dev.key);
-            return err;
-        }
-        for (const auto &dev: devs)
-            LOG(INFO) << this->log_prefix << "successfully created device " << dev.key;
-        return x::errors::NIL;
-    }
-
-    /// @brief returns whether a and b hold the same fields that a scan saves.
-    static bool same_saved_fields(
-        const synnax::device::Device &a,
-        const synnax::device::Device &b
-    ) {
-        return a.location == b.location && a.model == b.model && a.rack == b.rack &&
-               a.parent == b.parent && a.properties == b.properties;
-    }
-
-    /// @brief sends each update. When one fails, the device in dev_states goes back to
-    /// its state before the scan, so the next scan finds the changes again. A device
-    /// that the Core does not hold, or that the scan looked up, drops from dev_states,
-    /// so the next scan looks it up. Returns the first error.
-    x::errors::Error update(const std::vector<Update> &updates) {
-        x::errors::Error first_err;
-        for (const auto &u: updates) {
-            const auto &key = u.scanned.key;
-            const auto err = this->client->dispatch_device(key, u.actions);
-            if (!err) {
-                LOG(INFO) << this->log_prefix << "successfully updated device " << key;
-                continue;
-            }
-            LOG(WARNING) << this->log_prefix << "failed to update device " << key
-                         << ": " << err;
-            if (!first_err) first_err = err;
-            std::lock_guard lock(this->mu);
-            // A delete signal can drop the device while the update runs.
-            const auto it = this->dev_states.find(key);
-            if (it == this->dev_states.end()) continue;
-            if (err.matches(x::errors::NOT_FOUND) || !u.tracked.has_value()) {
-                this->dev_states.erase(it);
-                continue;
-            }
-            // Keep a newer device that a set signal stored.
-            if (!same_saved_fields(it->second, u.scanned)) continue;
-            it->second.location = u.tracked->location;
-            it->second.model = u.tracked->model;
-            it->second.rack = u.tracked->rack;
-            it->second.parent = u.tracked->parent;
-            it->second.properties = u.tracked->properties;
-        }
-        return first_err;
-    }
-
-    /// @brief Starts signal monitoring thread for device set/delete events.
+    /// @brief starts the thread that passes the signals of the scanner to it.
     x::errors::Error start_signal_monitoring() {
         const auto cfg = this->scanner->config();
-        auto names = cfg.signals;
-        if (cfg.make.has_value()) {
-            names.push_back(synnax::device::SET_CHANNEL);
-            names.push_back(synnax::device::DELETE_CHANNEL);
-        }
+        const auto &names = cfg.signals;
         if (names.empty()) return x::errors::NIL;
         auto [channels, err] = this->client->retrieve_channels(names);
         if (err) return err;
@@ -553,12 +314,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
                              << " does not exist";
         for (const auto &ch: channels) {
             keys.push_back(ch.key);
-            if (std::ranges::find(cfg.signals, ch.name) != cfg.signals.end())
-                this->scanner_signals[ch.key] = ch;
-            else if (ch.name == synnax::device::SET_CHANNEL)
-                this->device_set_channel = ch;
-            else if (ch.name == synnax::device::DELETE_CHANNEL)
-                this->device_delete_channel = ch;
+            this->scanner_signals[ch.key] = ch;
         }
         if (keys.empty()) return x::errors::NIL;
 
@@ -581,12 +337,9 @@ class ScanTask final : public task::Task, public pipeline::Base {
         if (this->signal_thread.joinable()) this->signal_thread.join();
     }
 
-    /// @brief Signal thread run loop - processes device set/delete events.
+    /// @brief passes each series of a scanner signal to the scanner.
     void signal_thread_run() {
         x::thread::set_name(x::thread::suffixed_name(this->task.name, ":sig"));
-        const auto rack_key = this->task.rack;
-        const auto make = this->scanner->config().make.value_or("");
-
         do {
             auto [frame, read_err] = this->signal_streamer->read();
             if (read_err) break; // close_send() was called or stream closed.
@@ -598,32 +351,6 @@ class ScanTask final : public task::Task, public pipeline::Base {
                 if (const auto sig = this->scanner_signals.find(ch_key);
                     sig != this->scanner_signals.end())
                     this->scanner->on_signal(sig->second, series);
-                else if (ch_key == this->device_set_channel.key) {
-                    for (const auto &dev_json: series.strings()) {
-                        auto parser = x::json::Parser(dev_json);
-                        auto parsed_dev = synnax::device::Device::parse(parser);
-                        if (parser.error()) {
-                            LOG(WARNING)
-                                << this->log_prefix
-                                << "failed to parse device JSON: " << parser.error();
-                            continue;
-                        }
-                        auto [dev, err] = this->client->retrieve_device(parsed_dev.key);
-                        if (err) {
-                            LOG(WARNING) << this->log_prefix
-                                         << "failed to retrieve device JSON: " << err;
-                            continue;
-                        }
-                        if (dev.make != make || dev.rack != rack_key) continue;
-                        std::lock_guard lock(this->mu);
-                        this->dev_states[dev.key] = dev;
-                        this->scanner->on_device_set(dev);
-                    }
-                } else if (ch_key == this->device_delete_channel.key)
-                    for (const auto &dev_key: series.strings()) {
-                        std::lock_guard lock(this->mu);
-                        this->dev_states.erase(dev_key);
-                    }
             }
         } while (true);
         std::lock_guard lock(this->mu);
@@ -675,33 +402,8 @@ public:
             std::make_unique<SynnaxClusterAPI>(ctx->client)
         ) {}
 
-    /// @brief Initializes the scan task by loading remote devices into dev_states.
-    /// This is called automatically by run(), but can be called separately for testing.
-    x::errors::Error init() {
-        const auto make = this->scanner->config().make;
-        if (!make.has_value()) return x::errors::NIL;
-        auto [remote_devs_vec, ret_err] = this->client->retrieve_devices(
-            this->task.rack,
-            *make
-        );
-        if (ret_err) return ret_err;
-        for (const auto &dev: remote_devs_vec)
-            this->dev_states[dev.key] = dev;
-        return x::errors::NIL;
-    }
-
     void run() override {
         this->set_running(false);
-        if (const auto err = this->init()) {
-            this->send_status(
-                this->take_cmd(this->start_cmd),
-                synnax::status::VARIANT_ERROR,
-                "Failed to start scan task",
-                err.data()
-            );
-            return;
-        }
-
         if (const auto err = this->scanner->start()) {
             this->send_status(
                 this->take_cmd(this->start_cmd),
@@ -801,118 +503,12 @@ public:
     }
 
     ScanResult scan() {
-        x::errors::Error scan_err;
-        std::optional<x::json::json::object_t> data;
-        std::vector<synnax::device::Device> to_create;
-        std::vector<Update> to_update;
-        std::vector<std::pair<std::string, synnax::device::Status>> statuses;
-        {
-            std::lock_guard lock(this->mu);
-
-            // Step 1: Scanner produces list of devices.
-            this->scanner_ctx.devices = &this->dev_states;
-            auto [scanned_devs, err] = this->scanner->scan(scanner_ctx);
-            data = this->scanner->status_data();
-            if (err && !err.matches(PARTIAL_SCAN_ERROR)) return {err, data};
-            scan_err = err;
-            this->scanner_ctx.count++;
-
-            // Step 1.5: Deduplicate by key (keep last). During physical device
-            // transitions NI may briefly report the same device at multiple locations.
-            {
-                std::unordered_set<std::string> seen;
-                std::vector<synnax::device::Device> deduped;
-                for (auto &dev: std::views::reverse(scanned_devs)) {
-                    if (seen.contains(dev.key)) continue;
-                    seen.insert(dev.key);
-                    deduped.push_back(std::move(dev));
-                }
-                std::ranges::reverse(deduped);
-                scanned_devs = std::move(deduped);
-            }
-
-            // Step 2: Retrieve the scanned devices that this task does not track. One
-            // can already exist on another rack.
-            std::vector<std::string> untracked;
-            for (const auto &dev: scanned_devs)
-                if (!this->dev_states.contains(dev.key)) untracked.push_back(dev.key);
-            std::unordered_map<std::string, synnax::device::Device> stored;
-            if (!untracked.empty()) {
-                auto [devs, retrieve_err] = this->client->retrieve_devices(untracked);
-                if (retrieve_err) return {retrieve_err, data};
-                stored = synnax::device::map_device_keys(devs);
-            }
-
-            // Step 3: Find the devices to create and the changes to existing devices.
-            std::set<std::string> present;
-            auto last_available = x::telem::Timestamp::now();
-            for (auto &dev: scanned_devs) {
-                present.insert(dev.key);
-                // Unless the device already exists on the remote, it should not
-                // be configured. No exceptions.
-                dev.configured = false;
-                std::vector<synnax::device::Action> actions;
-                std::optional<synnax::device::Device> tracked;
-                if (const auto iter = this->dev_states.find(dev.key);
-                    iter != this->dev_states.end()) {
-                    actions = this->changes(dev, iter->second);
-                    if (!actions.empty()) tracked = iter->second;
-                } else if (
-                    const auto found = stored.find(dev.key); found != stored.end()
-                ) {
-                    // The task holds no status for the device, so the update threshold
-                    // lets it take the device over from another rack at once.
-                    actions = this->changes(dev, found->second);
-                } else {
-                    to_create.push_back(dev);
-                    this->dev_states[dev.key] = dev;
-                    continue;
-                }
-                if (!dev.status.has_value()) dev.status = synnax::device::Status{};
-                dev.status->time = last_available;
-                if (!actions.empty())
-                    to_update.push_back({
-                        .scanned = dev,
-                        .tracked = std::move(tracked),
-                        .actions = std::move(actions),
-                    });
-                this->dev_states[dev.key] = dev;
-            }
-
-            for (auto &[key, dev]: this->dev_states) {
-                if (present.contains(key)) continue;
-                if (!dev.status.has_value())
-                    dev.status = synnax::device::Status{
-                        .name = dev.name,
-                        .owner = synnax::device::resource_id(dev.key),
-                    };
-                dev.status->variant = synnax::status::VARIANT_WARNING;
-                dev.status->message = "Device disconnected";
-                dev.status->description = "";
-                dev.status->details.connected = false;
-            }
-
-            statuses.reserve(this->dev_states.size());
-            for (auto &[key, info]: this->dev_states)
-                if (info.status.has_value()) statuses.emplace_back(key, *info.status);
-        }
-
-        // The Core rejects the status of a device that it does not hold, so statuses go
-        // after the creates, and not for the devices that create() and update() drop.
-        const auto create_err = this->create(to_create);
-        const auto update_err = this->update(to_update);
-        std::vector<synnax::device::Status> held;
-        {
-            std::lock_guard lock(this->mu);
-            for (auto &[key, status]: statuses)
-                if (this->dev_states.contains(key)) held.push_back(std::move(status));
-        }
-        if (const auto state_err = this->client->update_statuses(held))
-            LOG(ERROR) << this->log_prefix
-                       << "failed to propagate statuses: " << state_err;
-        if (create_err) return {create_err, data};
-        if (update_err) return {update_err, data};
-        return {scan_err, data};
+        std::lock_guard lock(this->mu);
+        const auto err = this->scanner->scan(this->scanner_ctx);
+        auto data = this->scanner->status_data();
+        if (err && !err.matches(PARTIAL_SCAN_ERROR)) return {err, data};
+        this->scanner_ctx.count++;
+        return {err, data};
     }
 
     std::string name() const override { return this->task.name; }
