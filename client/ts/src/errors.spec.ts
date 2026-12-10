@@ -345,6 +345,14 @@ describe("isConnectionError", () => {
   test("matches a send that timed out", () => {
     expect(isConnectionError(new Timeout("no response"))).toBe(true);
   });
+
+  test.each([
+    new NoTLS("no TLS"),
+    new RequiresTLS("uses TLS"),
+    new UntrustedCertificate("not trusted"),
+  ])("matches a TLS mismatch: %s", (err) => {
+    expect(isConnectionError(err)).toBe(true);
+  });
 });
 
 describe("AccessDeniedError", () => {

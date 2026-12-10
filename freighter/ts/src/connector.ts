@@ -29,7 +29,7 @@ export interface FetchResponse {
   readonly statusText: string;
   arrayBuffer: () => Promise<ArrayBuffer>;
   readonly body: ReadableStream<Uint8Array> | null;
-  /** The Fetch response type. A browser gives "opaqueredirect" for a manual redirect. */
+  /** The Fetch response type, such as "opaqueredirect" for a manual redirect. */
   readonly type?: string;
 }
 

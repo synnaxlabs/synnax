@@ -7,12 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type Middleware,
-  type UnaryClient,
-  Unreachable,
-  viaTLSProxy,
-} from "@synnaxlabs/freighter";
+import { type Middleware, type UnaryClient, viaTLSProxy } from "@synnaxlabs/freighter";
 import {
   breaker,
   ClockSkewCalculator,
@@ -44,6 +39,7 @@ import {
   createErrorsMiddleware,
   DisconnectedError,
   InternalError,
+  isConnectionError,
 } from "@/errors";
 import { license } from "@/license";
 import { Transport } from "@/transport";
@@ -517,7 +513,7 @@ export class Client implements Handle {
   // A Core that answered with neither a network nor an auth error may be one whose
   // responses this client cannot parse.
   private async checkTokenless(err: unknown): Promise<Info | undefined> {
-    if (this.tokenless == null || Unreachable.matches(err) || AuthError.matches(err))
+    if (this.tokenless == null || isConnectionError(err) || AuthError.matches(err))
       return undefined;
     try {
       return await sendCheck(this.tokenless);

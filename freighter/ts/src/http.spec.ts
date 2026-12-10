@@ -278,6 +278,8 @@ describe("http", () => {
         trusted?: boolean;
         // The redirect has a CORS header, as from a Core with this change.
         corsRedirect?: boolean;
+        // The status that a Core without TLS, or a TLS front end, gives plain HTTP.
+        plainStatus?: number;
       }
 
       let probes: string[] = [];
@@ -288,14 +290,19 @@ describe("http", () => {
       // Fails the request, as a browser does, and answers each probe as a browser that
       // talks to the Core would.
       const browserTo =
-        ({ tls, trusted = false, corsRedirect = true }: Core): Connector["fetch"] =>
+        ({
+          tls,
+          trusted = false,
+          corsRedirect = true,
+          plainStatus = 200,
+        }: Core): Connector["fetch"] =>
         async (target, init) => {
           if (init.method !== "GET") throw browserFailure();
           probes.push(`${target} ${init.mode ?? "cors"} ${init.redirect ?? "follow"}`);
           const secure = target.startsWith("https");
           if (secure && tls && trusted) return respond("opaque", 0);
           if (secure) throw browserFailure();
-          if (!tls) return respond("cors", 200);
+          if (!tls) return respond("cors", plainStatus);
           if (corsRedirect) return respond("opaqueredirect", 0);
           throw browserFailure();
         };
@@ -343,7 +350,10 @@ describe("http", () => {
           "message",
           "https://127.0.0.1:8080/unary/echo does not use TLS",
         );
-        expect(probes).toEqual(["http://127.0.0.1:8080 cors manual"]);
+        expect(probes).toEqual([
+          "http://127.0.0.1:8080 cors manual",
+          "https://127.0.0.1:8080 no-cors follow",
+        ]);
       });
 
       test("throw UntrustedCertificate with TLS for an untrusted certificate", async () => {
@@ -353,6 +363,16 @@ describe("http", () => {
           "message",
           "The certificate of https://127.0.0.1:8080/unary/echo is not trusted",
         );
+      });
+
+      test("name all causes with TLS for a trusted Core that failed once", async () => {
+        const err = await sendWith(browserTo({ tls: true, trusted: true }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("name all causes with TLS for a plain HTTP error", async () => {
+        const err = await sendWith(browserTo({ tls: false, plainStatus: 400 }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
       });
 
       test("name all causes with TLS when a redirect has no CORS header", async () => {

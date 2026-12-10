@@ -160,11 +160,16 @@ export class DisconnectedError extends /* @__PURE__ */ SynnaxError.sub("disconne
 
 /**
  * Whether the error means the Core could not be reached: a request that failed on the
- * wire or got no response in time, or one short-circuited while the connection is known
- * unreachable.
+ * wire, failed on the TLS setting or certificate of the Core, or got no response in
+ * time, or one short-circuited while the connection is known unreachable.
  */
 export const isConnectionError = (err: unknown): boolean =>
-  Unreachable.matches(err) || Timeout.matches(err) || DisconnectedError.matches(err);
+  Unreachable.matches(err) ||
+  NoTLS.matches(err) ||
+  RequiresTLS.matches(err) ||
+  UntrustedCertificate.matches(err) ||
+  Timeout.matches(err) ||
+  DisconnectedError.matches(err);
 
 // The status text of each kind of InternalError: what failed, then what the user loses
 // and what to do now.

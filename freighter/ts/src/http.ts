@@ -464,25 +464,27 @@ export class HTTPClient
   // A browser hides why a request failed, so two more requests find the TLS setting
   // of the target. A CORS preflight cannot follow a redirect, so the failed request
   // cannot show the redirect from a Core with TLS. A GET without TLS that does not
-  // follow redirects can: it gets a redirect from a Core with TLS, and a response from a
-  // Core without TLS. A no-cors GET with TLS settles only when the browser trusts the
-  // certificate.
+  // follow redirects can: it gets a redirect from a Core with TLS, and a response
+  // from a Core without TLS. A no-cors GET with TLS settles only when the browser
+  // trusts the certificate.
   private async tlsMismatch(target: url.URL, cause: Error): Promise<Error | null> {
     if (this.connector.proxied === true) return null;
     const name = target.toString();
-    const plainProbe = this.probe(target, "http", { redirect: "manual" });
-    if (target.protocol === "https") {
-      const plain = await plainProbe;
-      if (plain == null) return null;
-      if (!isRedirect(plain)) return new NoTLS(`${name} does not use TLS`, { cause });
-      return new UntrustedCertificate(`The certificate of ${name} is not trusted`, {
-        cause,
-      });
-    }
     const [plain, secure] = await Promise.all([
-      plainProbe,
+      this.probe(target, "http", { redirect: "manual" }),
       this.probe(target, "https", { mode: "no-cors" }),
     ]);
+    // A trusted Core with TLS that failed once gives no mismatch to name.
+    if (target.protocol === "https") {
+      if (plain == null || secure != null) return null;
+      if (isRedirect(plain))
+        return new UntrustedCertificate(`The certificate of ${name} is not trusted`, {
+          cause,
+        });
+      // A TLS front end can answer plain HTTP with an error, so only a success proves
+      // that the target has no TLS.
+      return plain.ok ? new NoTLS(`${name} does not use TLS`, { cause }) : null;
+    }
     if (secure != null) return new RequiresTLS(`${name} uses TLS`, { cause });
     if (plain == null || !isRedirect(plain)) return null;
     const untrusted = new UntrustedCertificate(
