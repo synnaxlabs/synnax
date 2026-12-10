@@ -52,6 +52,8 @@ type Iterator struct {
 	// currPtr stores the current domain that the iterator is pointing to. This value
 	// is only valid if the iterator is valid.
 	currPtr pointer
+	// readRange is the part of currPtr that a read takes.
+	readRange telem.TimeRange
 	// rewrites is the GC rewrite count of currPtr's file when the iterator reached it.
 	rewrites uint64
 	// valid stores whether the iterator is currently valid.
@@ -107,22 +109,30 @@ func (i *Iterator) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
 	return i.load(i.db.idx.searchGE(ctx, stamp))
 }
 
-// Next advances the iterator to the next domain. If the iterator has been exhausted,
-// Next returns false.
+// Next advances the iterator to the first domain that ends after the end of ReadRange.
+// ReadRange then starts at that end, or at the start of the domain when it is after
+// that end. If the iterator has been exhausted, Next returns false.
 func (i *Iterator) Next() bool {
 	if !i.valid {
 		return false
 	}
-	return i.load(i.db.idx.next(i.currPtr))
+	from := i.readRange.End
+	position, ptr, rewrites, ok := i.db.idx.next(from)
+	read := telem.TimeRange{Start: max(ptr.Start, from), End: ptr.End}
+	return i.loadRange(position, ptr, rewrites, ok, read)
 }
 
-// Prev advances the iterator to the previous domain. If the iterator has been
-// exhausted, Prev returns false.
+// Prev advances the iterator to the last domain that starts before the start of
+// ReadRange. ReadRange then ends at that start, or at the end of the domain when it is
+// before that start. If the iterator has been exhausted, Prev returns false.
 func (i *Iterator) Prev() bool {
 	if !i.valid {
 		return false
 	}
-	return i.load(i.db.idx.prev(i.currPtr))
+	to := i.readRange.Start
+	position, ptr, rewrites, ok := i.db.idx.prev(to)
+	read := telem.TimeRange{Start: ptr.Start, End: min(ptr.End, to)}
+	return i.loadRange(position, ptr, rewrites, ok, read)
 }
 
 // Valid returns true if the iterator is currently pointing to a valid domain and has
@@ -131,6 +141,11 @@ func (i *Iterator) Valid() bool { return i.valid }
 
 // TimeRange returns the time interval occupied by current domain.
 func (i *Iterator) TimeRange() telem.TimeRange { return i.currPtr.TimeRange }
+
+// ReadRange returns the part of TimeRange that a read of the current domain takes, so
+// that a read gets each instant once. It is all of TimeRange after a seek, and the part
+// that the iterator did not pass after Next or Prev.
+func (i *Iterator) ReadRange() telem.TimeRange { return i.readRange }
 
 // OpenReader returns a new Reader that can be used to read telemetry from the current
 // domain. The returned Reader is not safe for concurrent use, but it is safe to have
@@ -164,9 +179,21 @@ func (i *Iterator) Close() error {
 
 // load moves the iterator to ptr at position. An invalid load keeps the last domain.
 func (i *Iterator) load(position int, ptr pointer, rewrites uint64, ok bool) bool {
-	i.valid = ok && ptr.OverlapsWith(i.Bounds)
+	return i.loadRange(position, ptr, rewrites, ok, ptr.TimeRange)
+}
+
+// loadRange loads ptr, of which a read takes read, when read overlaps the bounds of the
+// iterator.
+func (i *Iterator) loadRange(
+	position int,
+	ptr pointer,
+	rewrites uint64,
+	ok bool,
+	read telem.TimeRange,
+) bool {
+	i.valid = ok && read.OverlapsWith(i.Bounds)
 	if i.valid {
-		i.position, i.currPtr, i.rewrites = position, ptr, rewrites
+		i.position, i.currPtr, i.rewrites, i.readRange = position, ptr, rewrites, read
 	}
 	return i.valid
 }

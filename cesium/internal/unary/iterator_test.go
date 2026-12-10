@@ -2588,6 +2588,192 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						)
 					})
 				})
+				Describe(
+					"A read across a delete and a write of the domain it loaded",
+					func() {
+						const half = 500 * telem.MillisecondTS
+						Context("Of a data channel", func() {
+							BeforeEach(func(ctx SpecContext) {
+								Expect(unary.Write(
+									ctx,
+									indexDB,
+									10*telem.SecondTS,
+									telem.NewSeriesSecondsTSV(
+										10,
+										11,
+										12,
+										13,
+										14,
+										15,
+										16,
+										17,
+										18,
+										19,
+									),
+								)).To(Succeed())
+							})
+							rewrite := func(ctx context.Context, tr telem.TimeRange) {
+								GinkgoHelper()
+								Expect(deleteRange(ctx, db, tr)).To(Succeed())
+								Expect(unary.Write(
+									ctx,
+									db,
+									10*telem.SecondTS,
+									telem.NewSeriesV[int64](
+										100,
+										101,
+										102,
+										103,
+										104,
+										105,
+										106,
+										107,
+										108,
+										109,
+									),
+								)).To(Succeed())
+							}
+
+							It(
+								"Should read on Next the old samples, then the new samples "+
+									"after them",
+								func(ctx SpecContext) {
+									Expect(unary.Write(
+										ctx,
+										db,
+										10*telem.SecondTS,
+										telem.NewSeriesV[int64](1, 2, 3, 4, 5),
+									)).To(Succeed())
+									i := MustSucceed(
+										db.OpenIterator(
+											unary.IterRange(telem.TimeRangeMax),
+										),
+									)
+									Expect(i.SeekFirst(ctx)).To(BeTrue())
+									Expect(i.Next(ctx, 3*telem.Second)).To(BeTrue())
+									Expect(
+										i.Value().SeriesAt(0),
+									).To(MatchSeriesDataV[int64](1, 2, 3))
+									rewrite(
+										ctx,
+										(10 * telem.SecondTS).Range(15*telem.SecondTS),
+									)
+									Expect(i.Next(ctx, 3*telem.Second)).To(BeTrue())
+									Expect(i.Value().Count()).To(Equal(2))
+									Expect(
+										i.Value().SeriesAt(0),
+									).To(MatchSeriesDataV[int64](4, 5))
+									Expect(
+										i.Value().SeriesAt(1),
+									).To(MatchSeriesDataV[int64](105))
+									Expect(i.Next(ctx, 5*telem.Second)).To(BeTrue())
+									Expect(i.Value().Count()).To(Equal(1))
+									Expect(i.Value().SeriesAt(0)).To(
+										MatchSeriesDataV[int64](106, 107, 108, 109),
+									)
+									Expect(i.Close()).To(Succeed())
+								},
+							)
+
+							It(
+								"Should read on Prev the old samples, then the new samples "+
+									"before them",
+								func(ctx SpecContext) {
+									Expect(unary.Write(
+										ctx,
+										db,
+										15*telem.SecondTS,
+										telem.NewSeriesV[int64](6, 7, 8, 9, 10),
+									)).To(Succeed())
+									i := MustSucceed(
+										db.OpenIterator(
+											unary.IterRange(telem.TimeRangeMax),
+										),
+									)
+									Expect(i.SeekLast(ctx)).To(BeTrue())
+									Expect(i.Prev(ctx, 3*telem.Second)).To(BeTrue())
+									Expect(
+										i.Value().SeriesAt(0),
+									).To(MatchSeriesDataV[int64](8, 9, 10))
+									rewrite(
+										ctx,
+										(15 * telem.SecondTS).Range(
+											19*telem.SecondTS+1,
+										),
+									)
+									Expect(i.Prev(ctx, 3*telem.Second)).To(BeTrue())
+									Expect(i.Value().Count()).To(Equal(2))
+									Expect(
+										i.Value().SeriesAt(0),
+									).To(MatchSeriesDataV[int64](104))
+									Expect(
+										i.Value().SeriesAt(1),
+									).To(MatchSeriesDataV[int64](6, 7))
+									Expect(i.Prev(ctx, 5*telem.Second)).To(BeTrue())
+									Expect(i.Value().Count()).To(Equal(1))
+									Expect(i.Value().SeriesAt(0)).To(
+										MatchSeriesDataV[int64](100, 101, 102, 103),
+									)
+									Expect(i.Close()).To(Succeed())
+								},
+							)
+						})
+
+						It(
+							"Should read on Next the old stamps of an index, then the new "+
+								"stamps after them",
+							func(ctx SpecContext) {
+								Expect(unary.Write(
+									ctx,
+									indexDB,
+									10*telem.SecondTS,
+									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
+								)).To(Succeed())
+								i := MustSucceed(
+									indexDB.OpenIterator(
+										unary.IterRange(telem.TimeRangeMax),
+									),
+								)
+								Expect(i.SeekFirst(ctx)).To(BeTrue())
+								Expect(i.Next(ctx, 3*telem.Second)).To(BeTrue())
+								Expect(i.Value().SeriesAt(0)).To(
+									MatchSeriesData(
+										telem.NewSeriesSecondsTSV(10, 11, 12),
+									),
+								)
+								Expect(deleteRange(
+									ctx,
+									indexDB,
+									(10 * telem.SecondTS).Range(15*telem.SecondTS),
+								)).To(Succeed())
+								Expect(unary.Write(
+									ctx,
+									indexDB,
+									10*telem.SecondTS,
+									telem.NewSeriesV(
+										10*telem.SecondTS,
+										11*telem.SecondTS+half,
+										12*telem.SecondTS+half,
+										13*telem.SecondTS+half,
+										14*telem.SecondTS+half,
+										15*telem.SecondTS+half,
+										16*telem.SecondTS+half,
+									),
+								)).To(Succeed())
+								Expect(i.Next(ctx, 3*telem.Second)).To(BeTrue())
+								Expect(i.Value().Count()).To(Equal(2))
+								Expect(i.Value().SeriesAt(0)).To(
+									MatchSeriesData(telem.NewSeriesSecondsTSV(13, 14)),
+								)
+								Expect(i.Value().SeriesAt(1)).To(MatchSeriesDataV(
+									14*telem.SecondTS+half,
+									15*telem.SecondTS+half,
+								))
+								Expect(i.Close()).To(Succeed())
+							},
+						)
+					},
+				)
 			})
 			Describe("Close", func() {
 				var (

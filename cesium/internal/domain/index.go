@@ -467,42 +467,44 @@ func (idx *index) unprotectedSearch(tr telem.TimeRange) (int, bool) {
 	return end, false
 }
 
-// next returns the first visible domain that starts at or after the end of cur, a
-// domain that the caller loaded, and its position. It returns no domain that overlaps
-// cur, so a read gets each instant once and in time order: it does not visit the growth
-// of cur, what a delete left of cur, or a write in the range of cur.
+// next returns the first visible domain that ends after from, the end of the part of a
+// domain that the caller read, and its position. The caller reads the domain only after
+// from, so it gets each instant once and in time order, and it still gets the part
+// after from of a write that crosses from.
 func (idx *index) next(
-	cur pointer,
+	from telem.TimeStamp,
+) (i int, ptr pointer, rewrites uint64, ok bool) {
+	idx.read(func() {
+		i, ptr, rewrites, ok = idx.unprotectedVisible(
+			idx.unprotectedFirstEndAfter(from),
+			1,
+		)
+		// The visible end of the domain at i can be at or before from.
+		for ok && ptr.End <= from {
+			i, ptr, rewrites, ok = idx.unprotectedVisible(i+1, 1)
+		}
+	})
+	return i, ptr, rewrites, ok
+}
+
+// prev returns the last visible domain that starts before to, the start of the part of
+// a domain that the caller read, and its position. As with next, a read takes the
+// domain only up to to.
+func (idx *index) prev(
+	to telem.TimeStamp,
 ) (i int, ptr pointer, rewrites uint64, ok bool) {
 	idx.read(func() {
 		i, _ = slices.BinarySearchFunc(
 			idx.mu.pointers,
-			cur.End,
-			func(p pointer, end telem.TimeStamp) int {
-				if p.Start >= end {
+			to,
+			func(p pointer, to telem.TimeStamp) int {
+				if p.Start >= to {
 					return 1
 				}
 				return -1
 			},
 		)
-		i, ptr, rewrites, ok = idx.unprotectedVisible(i, 1)
-	})
-	return i, ptr, rewrites, ok
-}
-
-// prev returns the last visible domain that ends at or before the start of cur, a
-// domain that the caller loaded, and its position. As next does, it returns no domain
-// that overlaps cur.
-func (idx *index) prev(
-	cur pointer,
-) (i int, ptr pointer, rewrites uint64, ok bool) {
-	idx.read(func() {
-		// The visible end of the domain at i can be at or before cur.Start.
-		i = min(idx.unprotectedFirstEndAfter(cur.Start), len(idx.mu.pointers)-1)
-		i, ptr, rewrites, ok = idx.unprotectedVisible(i, -1)
-		for ok && ptr.End > cur.Start {
-			i, ptr, rewrites, ok = idx.unprotectedVisible(i-1, -1)
-		}
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i-1, -1)
 	})
 	return i, ptr, rewrites, ok
 }

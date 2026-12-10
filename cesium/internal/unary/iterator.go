@@ -272,7 +272,7 @@ func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) (ok bool) {
 
 	i.reset(i.view.End.SpanRange(span).BoundBy(i.bounds))
 
-	if i.view.Span().IsZero() || i.view.End.BeforeEq(i.internal.TimeRange().Start) {
+	if i.view.Span().IsZero() || i.view.End.BeforeEq(i.internal.ReadRange().Start) {
 		return ok
 	}
 
@@ -280,9 +280,9 @@ func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	// iterator stays on it.
 	i.accumulate(ctx)
 	for i.err == nil &&
-		i.internal.TimeRange().End.Before(i.view.End) &&
+		i.internal.ReadRange().End.Before(i.view.End) &&
 		i.internal.Next() &&
-		i.internal.TimeRange().Start.Before(i.view.End) {
+		i.internal.ReadRange().Start.Before(i.view.End) {
 		i.accumulate(ctx)
 	}
 	return ok
@@ -313,8 +313,8 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 		more       bool
 	)
 	for {
-		domainTR := i.internal.TimeRange()
-		if domainTR.IsZero() || !domainTR.OverlapsWith(i.view) {
+		domainTR, readTR := i.internal.TimeRange(), i.internal.ReadRange()
+		if readTR.IsZero() || !readTR.OverlapsWith(i.view) {
 			if !i.internal.Next() {
 				break
 			}
@@ -331,7 +331,7 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 			i.err = err
 			return false
 		}
-		end = domainTR.End
+		end = readTR.End
 		var edge telem.TimeStamp
 		if endSample < limit {
 			edge, endSample, err = i.alignEnd(
@@ -387,8 +387,8 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 		more       bool
 	)
 	for {
-		domainTR := i.internal.TimeRange()
-		if domainTR.IsZero() || !domainTR.OverlapsWith(i.view) {
+		domainTR, readTR := i.internal.TimeRange(), i.internal.ReadRange()
+		if readTR.IsZero() || !readTR.OverlapsWith(i.view) {
 			if !i.internal.Prev() {
 				break
 			}
@@ -405,7 +405,7 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 			i.err = err
 			return false
 		}
-		start = domainTR.Start
+		start = readTR.Start
 		var edge telem.TimeStamp
 		if startSample > first {
 			edge, startSample, err = i.alignStart(
@@ -618,7 +618,7 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 
 	i.reset(i.view.Start.SpanRange(-1 * span).BoundBy(i.bounds))
 
-	if i.view.Span().IsZero() || i.view.Start.AfterEq(i.internal.TimeRange().End) {
+	if i.view.Span().IsZero() || i.view.Start.AfterEq(i.internal.ReadRange().End) {
 		return ok
 	}
 
@@ -626,9 +626,9 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	// iterator stays on it.
 	i.accumulate(ctx)
 	for i.err == nil &&
-		i.internal.TimeRange().Start.After(i.view.Start) &&
+		i.internal.ReadRange().Start.After(i.view.Start) &&
 		i.internal.Prev() &&
-		i.internal.TimeRange().End.After(i.view.Start) {
+		i.internal.ReadRange().End.After(i.view.Start) {
 		i.accumulate(ctx)
 	}
 	return ok
@@ -663,8 +663,7 @@ func (i *Iterator) Close() error {
 // accumulate reads the samples of the current domain that lie in the view into the
 // frame.
 func (i *Iterator) accumulate(ctx context.Context) {
-	domainTR := i.internal.TimeRange()
-	if domainTR.IsZero() || !domainTR.OverlapsWith(i.view) {
+	if tr := i.internal.ReadRange(); tr.IsZero() || !tr.OverlapsWith(i.view) {
 		return
 	}
 	start, end, err := i.sliceDomain(ctx)
@@ -715,13 +714,12 @@ func (i *Iterator) read(
 	if err = i.loadSegments(ctx, start, end); err != nil {
 		return 0, err
 	}
-	domainTR := i.internal.TimeRange()
+	tr := i.internal.ReadRange().BoundBy(i.view)
 	r, err := i.internal.OpenReader(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { err = errors.Combine(err, r.Close()) }()
-	tr := domainTR.BoundBy(i.view)
 	// The frame holds either earlier domains or later ones, so a read that does not
 	// follow the frame goes in front of it, last segment first.
 	if i.frame.Empty() || i.frame.SeriesAt(-1).TimeRange.End.BeforeEq(tr.Start) {
@@ -1316,9 +1314,7 @@ func (i *Iterator) approximateStart(
 	ctx context.Context,
 ) (index.DistanceApproximation, error) {
 	target := i.internal.TimeRange().Start.SpanRange(0)
-	if i.internal.TimeRange().Start.Before(i.view.Start) {
-		target.End = i.view.Start
-	}
+	target.End = max(target.Start, i.view.Start, i.internal.ReadRange().Start)
 	return i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
 }
 
@@ -1334,8 +1330,13 @@ func (i *Iterator) approximateEnd(
 		return index.DistanceApproximation{}, err
 	}
 	endApprox.Approximation = index.Exactly(total)
-	if i.internal.TimeRange().End.After(i.view.End) {
-		target := i.internal.TimeRange().Start.Range(i.view.End)
+	if end := min(
+		i.view.End,
+		i.internal.ReadRange().End,
+	); i.internal.TimeRange().End.After(
+		end,
+	) {
+		target := i.internal.TimeRange().Start.Range(end)
 		endApprox, err = i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
 	}
 	return endApprox, err

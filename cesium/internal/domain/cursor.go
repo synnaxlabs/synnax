@@ -177,6 +177,17 @@ func (c *Cursor) TimeRange() telem.TimeRange {
 	return c.ranges.TimeRange()
 }
 
+// ReadRange returns the part of the current range that a read takes. A step of the old
+// layout can land on a range that a delete and a write made across the part that the
+// cursor passed, and a read then takes only the rest. A range of the pointer log layout
+// is all read, as its steps stay in one load.
+func (c *Cursor) ReadRange() telem.TimeRange {
+	if c.ranges == nil {
+		return c.it.ReadRange()
+	}
+	return c.ranges.TimeRange()
+}
+
 // Alignment returns the alignment of the first sample of the current range.
 func (c *Cursor) Alignment() telem.Alignment {
 	if c.ranges == nil {

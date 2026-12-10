@@ -90,15 +90,15 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Expect(i.Close()).To(Succeed())
 				})
 
-				It("Should not visit on Next a write that crosses its end", func(
-					ctx SpecContext,
-				) {
+				It("Should visit on Next only the part after its end of a write that "+
+					"crosses its end", func(ctx SpecContext) {
 					var (
 						tail     = (25 * telem.SecondTS).Range(30 * telem.SecondTS)
 						crossing = (25 * telem.SecondTS).Range(35 * telem.SecondTS)
 					)
 					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
+					Expect(i.ReadRange()).To(Equal(first))
 					MustSucceed(db.Delete(
 						ctx,
 						tail,
@@ -107,11 +107,15 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					))
 					writeDomain(ctx, db, crossing, []byte{4})
 					Expect(i.Next()).To(BeTrue())
+					Expect(i.TimeRange()).To(Equal(crossing))
+					Expect(i.ReadRange()).To(Equal(first.End.Range(crossing.End)))
+					Expect(i.Next()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(second))
+					Expect(i.ReadRange()).To(Equal(second))
 					Expect(i.Close()).To(Succeed())
 				})
 
-				It("Should not visit its domain again after the domain grows", func(
+				It("Should visit on Next only the growth of its domain", func(
 					ctx SpecContext,
 				) {
 					var (
@@ -127,14 +131,20 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Expect(i.SeekGE(ctx, start)).To(BeTrue())
 					MustSucceed(w.Write([]byte{6}))
 					Expect(w.Commit(ctx, start+2*telem.SecondTS, nil)).To(Succeed())
+					Expect(i.Next()).To(BeTrue())
+					Expect(
+						i.TimeRange(),
+					).To(Equal(start.Range(start + 2*telem.SecondTS)))
+					Expect(i.ReadRange()).To(Equal(
+						(start + telem.SecondTS).Range(start + 2*telem.SecondTS),
+					))
 					Expect(i.Next()).To(BeFalse())
 					Expect(i.Close()).To(Succeed())
 					Expect(w.Close()).To(Succeed())
 				})
 
-				It("Should not visit on Prev a write that holds its domain", func(
-					ctx SpecContext,
-				) {
+				It("Should visit on Prev only the part before its start of a write "+
+					"that holds its domain", func(ctx SpecContext) {
 					wider := (15 * telem.SecondTS).Range(30 * telem.SecondTS)
 					writeDomain(ctx, db, early, []byte{3})
 					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
@@ -146,13 +156,15 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						fixedOffsetAndTimeStamp(2, first.End),
 					))
 					writeDomain(ctx, db, wider, []byte{4})
+					Expect(i.Prev()).To(BeTrue())
+					Expect(i.TimeRange()).To(Equal(wider))
+					Expect(i.ReadRange()).To(Equal(wider.Start.Range(first.Start)))
 					Expect(i.Prev()).To(BeFalse())
 					Expect(i.Close()).To(Succeed())
 				})
 
-				It("Should not visit on Prev a write that crosses its start", func(
-					ctx SpecContext,
-				) {
+				It("Should visit on Prev only the part before its start of a write "+
+					"that crosses its start", func(ctx SpecContext) {
 					var (
 						head     = (20 * telem.SecondTS).Range(25 * telem.SecondTS)
 						crossing = (15 * telem.SecondTS).Range(25 * telem.SecondTS)
@@ -168,6 +180,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						fixedOffsetAndTimeStamp(1, head.End),
 					))
 					writeDomain(ctx, db, crossing, []byte{4})
+					Expect(i.Prev()).To(BeTrue())
+					Expect(i.TimeRange()).To(Equal(crossing))
+					Expect(i.ReadRange()).To(Equal(crossing.Start.Range(first.Start)))
 					Expect(i.Prev()).To(BeTrue())
 					Expect(i.TimeRange()).To(Equal(before))
 					Expect(i.Close()).To(Succeed())
@@ -236,45 +251,107 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						))
 					})
 
+					// after and before are the parts of the write that a step visits.
 					DescribeTable(
-						"Should move past the write to the domains around its domain "+
-							"on Next and Prev",
+						"Should move on Next and Prev to the part of the write past "+
+							"its domain, else to the domains around its domain",
 						func(
 							ctx SpecContext,
-							tr telem.TimeRange,
+							tr, after, before telem.TimeRange,
 						) {
 							writeDomain(ctx, db, tr, []byte{4})
 							Expect(forward.Next()).To(BeTrue())
-							Expect(forward.TimeRange()).To(Equal(second))
 							Expect(backward.Prev()).To(BeTrue())
-							Expect(backward.TimeRange()).To(Equal(early))
+							if after.IsZero() {
+								Expect(forward.TimeRange()).To(Equal(second))
+							} else {
+								Expect(forward.TimeRange()).To(Equal(tr))
+								Expect(forward.ReadRange()).To(Equal(after))
+							}
+							if before.IsZero() {
+								Expect(backward.TimeRange()).To(Equal(early))
+							} else {
+								Expect(backward.TimeRange()).To(Equal(tr))
+								Expect(backward.ReadRange()).To(Equal(before))
+							}
 						},
 						Entry(
 							"inside it",
 							(22*telem.SecondTS).Range(28*telem.SecondTS),
+							telem.TimeRangeZero,
+							telem.TimeRangeZero,
 						),
 						Entry(
 							"at its start",
 							(20*telem.SecondTS).Range(28*telem.SecondTS),
+							telem.TimeRangeZero,
+							telem.TimeRangeZero,
 						),
 						Entry(
 							"at its end",
 							(22*telem.SecondTS).Range(30*telem.SecondTS),
+							telem.TimeRangeZero,
+							telem.TimeRangeZero,
 						),
-						Entry("over all of it", first),
+						Entry(
+							"over all of it",
+							first,
+							telem.TimeRangeZero,
+							telem.TimeRangeZero,
+						),
 						Entry(
 							"holding it and ending with it",
 							(15*telem.SecondTS).Range(30*telem.SecondTS),
+							telem.TimeRangeZero,
+							(15*telem.SecondTS).Range(20*telem.SecondTS),
 						),
 						Entry(
 							"holding it and starting with it",
 							(20*telem.SecondTS).Range(35*telem.SecondTS),
+							(30*telem.SecondTS).Range(35*telem.SecondTS),
+							telem.TimeRangeZero,
 						),
 						Entry(
 							"holding all of it",
 							(15*telem.SecondTS).Range(35*telem.SecondTS),
+							(30*telem.SecondTS).Range(35*telem.SecondTS),
+							(15*telem.SecondTS).Range(20*telem.SecondTS),
 						),
 					)
+
+					It("Should move on Prev from a part that Next visited to the "+
+						"part before it, once", func(ctx SpecContext) {
+						wider := (15 * telem.SecondTS).Range(35 * telem.SecondTS)
+						writeDomain(ctx, db, wider, []byte{4})
+						Expect(forward.Next()).To(BeTrue())
+						Expect(
+							forward.ReadRange(),
+						).To(Equal(first.End.Range(wider.End)))
+						Expect(forward.Prev()).To(BeTrue())
+						Expect(forward.TimeRange()).To(Equal(wider))
+						Expect(
+							forward.ReadRange(),
+						).To(Equal(wider.Start.Range(first.End)))
+						Expect(forward.Prev()).To(BeTrue())
+						Expect(forward.TimeRange()).To(Equal(early))
+					})
+
+					It("Should move on Next from a part that Prev visited to the "+
+						"part after it, once", func(ctx SpecContext) {
+						wider := (15 * telem.SecondTS).Range(35 * telem.SecondTS)
+						writeDomain(ctx, db, wider, []byte{4})
+						Expect(backward.Prev()).To(BeTrue())
+						Expect(
+							backward.ReadRange(),
+						).To(Equal(wider.Start.Range(first.Start)))
+						Expect(backward.Next()).To(BeTrue())
+						Expect(backward.TimeRange()).To(Equal(wider))
+						Expect(
+							backward.ReadRange(),
+						).To(Equal(first.Start.Range(wider.End)))
+						Expect(backward.Next()).To(BeTrue())
+						Expect(backward.TimeRange()).To(Equal(second))
+					})
 				})
 
 				Describe("A write inside its domain after a delete", func() {
