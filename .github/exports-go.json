@@ -117,6 +117,12 @@
     },
     {
       "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/domain",
+      "name": "ErrDeletedDuringRead",
+      "caller": "sy-7435-read-a-chunks-stamps-by-offset-from-the-loaded-view"
+    },
+    {
+      "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/state",
       "receiver": "State",
       "name": "Err",
