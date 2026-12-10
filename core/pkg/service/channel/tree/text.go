@@ -224,16 +224,18 @@ func (x *textIndex) swap(t resource.Type, now uint64, refs map[resource.ID][]str
 	x.stamps[t] = now
 }
 
-// touched returns the records whose reference texts c touches, and the stamp of each
-// holder type that those texts are current to. It reads both under one lock, so a
-// caller that plans the records written since the stamps misses no record that a
-// concurrent refresh moves into the index.
-func (x *textIndex) touched(c change) ([]resource.ID, map[resource.Type]uint64) {
+// touched returns the records whose reference texts match, and the stamp of each holder
+// type that those texts are current to. It reads both under one lock, so a caller that
+// plans the records written since the stamps misses no record that a concurrent refresh
+// moves into the index.
+func (x *textIndex) touched(
+	match func(refs []string) bool,
+) ([]resource.ID, map[resource.Type]uint64) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	var ids []resource.ID
 	for id, refs := range x.refs {
-		if c.touches(refs) {
+		if match(refs) {
 			ids = append(ids, id)
 		}
 	}
@@ -341,7 +343,7 @@ func (s *Service) prepare(
 		return p, nil
 	}
 	var ids []resource.ID
-	ids, p.stamps = s.index.touched(p.change)
+	ids, p.stamps = s.index.touched(p.change.touches)
 	var err error
 	if p.holders, err = s.planTexts(ctx, s.cfg.DB, p.change, ids); err != nil {
 		return nil, err
@@ -480,7 +482,7 @@ func (s *Service) startTexts(
 	if p != nil && p.change.equal(c) {
 		return maps.Clone(p.holders), p.stamps, nil
 	}
-	ids, stamps := s.index.touched(c)
+	ids, stamps := s.index.touched(c.touches)
 	return make(map[resource.ID]holderText), stamps, ids
 }
 
@@ -833,12 +835,13 @@ func (s *Service) rebinds(
 	snap gorp.Snapshot,
 	deleted []channel.Channel,
 ) ([]resource.ID, error) {
-	// touched reads only the names of a rebind, so each name maps to no keys.
-	watched := make(map[string]set.Set[channel.Key], len(deleted))
+	deletedNames := make(set.Set[string], len(deleted))
 	for _, ch := range deleted {
-		watched[ch.Name] = nil
+		deletedNames.Add(ch.Name)
 	}
-	touched, stamps := s.index.touched(change{rebind: watched})
+	touched, stamps := s.index.touched(func(refs []string) bool {
+		return slices.ContainsFunc(refs, deletedNames.Contains)
+	})
 	var written []resource.ID
 	for t, h := range s.cfg.TextHolders {
 		ids, _, err := h.Written(ctx, snap, stamps[t])
