@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -111,7 +112,7 @@ func newTransport(proto, caFile string, clients int) *http.Transport {
 	case "h2c":
 		t.Protocols.SetUnencryptedHTTP2(true)
 	case "h2", "alpn":
-		pemBytes, err := os.ReadFile(caFile)
+		pemBytes, err := os.ReadFile(filepath.Clean(caFile))
 		if err != nil {
 			log.Fatal(err)
 		}
