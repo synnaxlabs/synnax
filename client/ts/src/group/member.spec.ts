@@ -79,6 +79,7 @@ describe("createMoveRequest", () => {
       onError: () => {},
       onEpoch: (callback) => epochs.onChange(callback),
       onStreamDown: () => destructor.NOOP,
+      onMissed: () => destructor.NOOP,
       applied: async () => {},
       send: async () => [],
       reduce: (doc, acts) => ({

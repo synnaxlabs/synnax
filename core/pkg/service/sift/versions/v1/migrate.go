@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the version 1 format of the Sift task configs, which is the current
+// format. It migrates version 0 stream configs to it.
 package v1
 
 import (
