@@ -111,8 +111,9 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// Calculation holds the calculation of each calculated channel. The graph observes
-	// it, so an edit of a calculation re-inspects its output.
+	// Calculation holds the calculation of each calculated channel, on the same DB. The
+	// Graph reads the changes to calculations and their Repicks from it, so an edit of
+	// a calculation re-inspects its output.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
