@@ -34,8 +34,9 @@ export interface OpenOptions {
 }
 
 /**
- * Returns a handler that opens a channel in a visualization: the focused plot or log
- * that fits it, or a new one.
+ * Returns a handler that opens a channel in a visualization. Any channel goes to a
+ * focused log the user can edit. Otherwise, the channel goes to the focused plot that
+ * fits it, or a new plot or log.
  */
 export const use = (): ((
   resource: resource.Resource,
@@ -59,16 +60,22 @@ export const use = (): ((
       if (!newView && focusedTab != null && panelKey != null) {
         const doc = await client.panels.retrieve(panelKey);
         const tab = panel.findTab(doc.root, focusedTab);
-        if (tab?.variant === "resource")
-          if (inLog && tab.resource.type === "log") {
-            await Log.addChannelsToActiveLog(client, tab.resource.key, [channelKey]);
-            return;
-          } else if (!inLog && tab.resource.type === "lineplot") {
-            await LinePlot.addChannelsToActivePlot(client, tab.resource.key, [
-              channelKey,
-            ]);
+        if (tab?.variant === "resource") {
+          const { resource: id } = tab;
+          if (id.type === "log") {
+            const editable = await client.access.granted.retrieve(
+              await client.users.current.retrieve(),
+              { objects: id, action: "update" },
+            );
+            if (editable) {
+              await Log.addChannelsToActiveLog(client, id.key, [channelKey]);
+              return;
+            }
+          } else if (!inLog && id.type === "lineplot") {
+            await LinePlot.addChannelsToActivePlot(client, id.key, [channelKey]);
             return;
           }
+        }
       }
       const project = getSelectedProject();
       if (inLog) {

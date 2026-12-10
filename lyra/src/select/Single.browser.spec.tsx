@@ -775,6 +775,28 @@ describe("Select.Single", () => {
       expect(dropHighlight(source)).toBe("none");
     });
 
+    it("should take only the drags that its trigger's canDrop accepts", async () => {
+      const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+      const { source, mixed } = await renderPair({
+        triggerProps: { canDrop: () => false, onDrop },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("none");
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onDrop).not.toHaveBeenCalled();
+    });
+
+    it("should pass a drop to its trigger's onDrop", async () => {
+      const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+      const { source, mixed, onSingleChange } = await renderPair({
+        triggerProps: { canDrop: () => true, onDrop },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onDrop).toHaveBeenCalledOnce();
+      expect(onSingleChange).not.toHaveBeenCalled();
+    });
+
     it("should not be draggable while disabled", async () => {
       const { source } = await renderPair({ disabled: true });
       expect(source.draggable).toBe(false);
