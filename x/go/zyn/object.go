@@ -249,7 +249,6 @@ func Object(fields map[string]Schema) ObjectZ {
 		expectedType: reflect.TypeFor[struct{}](),
 		fields:       fields,
 	}
-	o.wrapper = o
 	return o.initializeFields()
 }
 

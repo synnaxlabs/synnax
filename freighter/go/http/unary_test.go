@@ -149,6 +149,8 @@ const failAfterHandlerHeader = "Fail-After-Handler"
 // closingResponse is a unary-server response that records whether it was closed.
 type closingResponse struct{ closed atomic.Bool }
 
+var _ io.Closer = (*closingResponse)(nil)
+
 // Close implements io.Closer.
 func (r *closingResponse) Close() error {
 	r.closed.Store(true)

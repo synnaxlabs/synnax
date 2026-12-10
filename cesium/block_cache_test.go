@@ -77,6 +77,7 @@ func openCounted(
 		"",
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
+		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithReadsChecked(),
 	))
 	StartRun(db.Run)
