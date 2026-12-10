@@ -10,6 +10,8 @@
 package text_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -22,6 +24,19 @@ import (
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// searchAll is a StaticResolver whose search finds each of its symbols, whatever the
+// term.
+type searchAll struct{ StaticResolver }
+
+// Search implements symbol.Resolver.
+func (r searchAll) Search(context.Context, string) ([]*symbol.Symbol, error) {
+	found := make([]*symbol.Symbol, len(r.StaticResolver))
+	for i := range r.StaticResolver {
+		found[i] = &r.StaticResolver[i]
+	}
+	return found, nil
+}
 
 var _ = Describe("Bare channel paths", func() {
 	channel := func(name string, t types.Type, id int) symbol.Symbol {
@@ -155,10 +170,10 @@ stand.trig -> f()
 	})
 
 	Describe("A root that hides channel names", func() {
-		hint := func(ctx SpecContext, source string) string {
+		hint := func(ctx SpecContext, path, source string) string {
 			GinkgoHelper()
 			root := symbol.NewRoot(
-				StaticResolver{channel("W q.pt_01", types.Chan(types.F64()), 50)},
+				searchAll{StaticResolver{channel(path, types.Chan(types.F64()), 50)}},
 				nil,
 				symbol.WithChannelNamesHidden(true),
 			)
@@ -171,23 +186,37 @@ stand.trig -> f()
 		}
 
 		DescribeTable("Should offer the rename of a folder as the text spells it",
-			func(ctx SpecContext, written, folder, stored string) {
-				Expect(hint(ctx, "func f() f64 {\n    return "+written+"\n}")).
-					To(SatisfyAll(
-						ContainSubstring(`note: folder "`+folder+`" cannot be read in `+
-							`Arc yet. rename the folder`),
-						Not(ContainSubstring(stored)),
-						Not(ContainSubstring(`no channel has the name "q.pt_01"`)),
-					))
+			func(ctx SpecContext, path, written, folder, stored string) {
+				source := "func f() f64 {\n    return " + written + "\n}"
+				Expect(hint(ctx, path, source)).To(SatisfyAll(
+					ContainSubstring(`note: folder "`+folder+`" cannot be read in `+
+						`Arc yet. rename the folder`),
+					Not(ContainSubstring(stored)),
+					Not(ContainSubstring(`no channel has the name "q.pt_01"`)),
+				))
 			},
-			Entry("as the folder is stored", "W q.pt_01", "W q", "W q.pt_01"),
-			Entry("in another case", "w q.pt_01", "w q", `"W q"`),
+			Entry(
+				"as the folder is stored",
+				"W q.pt_01",
+				"W q.pt_01",
+				"W q",
+				"W q.pt_01",
+			),
+			Entry("in another case", "W q.pt_01", "w q.pt_01", "w q", `"W q"`),
+			Entry(
+				"in a case that only a full case fold matches",
+				"Straße q.pt_01",
+				"STRASSE q.pt_01",
+				"STRASSE q",
+				"Straße",
+			),
 		)
 
 		It("Should point to the editor when the text does not spell the path", func(
 			ctx SpecContext,
 		) {
-			Expect(hint(ctx, "func f() f64 {\n    return v q.pt_01\n}")).To(SatisfyAll(
+			source := "func f() f64 {\n    return v q.pt_01\n}"
+			Expect(hint(ctx, "W q.pt_01", source)).To(SatisfyAll(
 				ContainSubstring(`no channel has the name "q.pt_01". open it in the `+
 					`editor to see similar names`),
 				Not(ContainSubstring("W q")),

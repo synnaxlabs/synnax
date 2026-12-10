@@ -100,19 +100,19 @@ var _ = Describe("ImEx paths", func() {
 		GinkgoHelper()
 		return textOf(b).Materialize().Raw
 	}
-	// warnings returns the description of each warning status named name.
 	// storedGuard returns the stored compile error of a text that reads by name a kept
-	// channel in a folder whose name Arc cannot read. topLevel is whether a channel
-	// that is not in a folder has the name.
+	// channel in a folder that Arc cannot read by its path. topLevel is whether a
+	// channel that is not in a folder has the name.
 	storedGuard := func(name string, topLevel bool) string {
-		guard := `"` + name + `" read a channel in a folder whose name Arc cannot ` +
-			`read, but a bare name now reads only a channel that is not in a folder`
+		guard := `"` + name + `" read a channel in a folder that Arc cannot read by ` +
+			`its path, but a bare name now reads only a channel that is not in a folder`
 		if !topLevel {
 			guard += ", and no such channel has the name"
 		}
 		return guard + "\n  note: open it in the editor to see the channel and how " +
 			"to fix it"
 	}
+	// warnings returns the description of each warning status named name.
 	warnings := func(ctx context.Context, name string) []string {
 		GinkgoHelper()
 		var statuses []status.Status[any]

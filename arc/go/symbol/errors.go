@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -201,9 +202,11 @@ func (e *UndefinedSymbolError) writtenRename(
 	return "", false
 }
 
-// foldName returns name in NFC and lower case, so two spellings of one name compare
-// equal.
-func foldName(name string) string { return strings.ToLower(norm.NFC.String(name)) }
+// foldName returns name case-folded and in NFC, so two spellings that differ only in
+// case or in canonical normal form compare equal.
+func foldName(name string) string {
+	return norm.NFC.String(cases.Fold().String(norm.NFC.String(name)))
+}
 
 // holderHint returns the hint for the channels in folders whose name is e.Name, or ""
 // when none has it: the sorted path of each that Arc can read as "did you mean", then

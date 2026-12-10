@@ -135,8 +135,8 @@ func (s *Service) writePaths(
 }
 
 // reportRepeats writes a warning status for each channel of used whose name more than
-// one of channels holds, for the text of the Arc named name. It names the channels of
-// that name.
+// one of channels holds, for the text of the Arc named name. It gives the count of the
+// channels of that name and names none of them.
 func (s *Service) reportRepeats(
 	ctx context.Context,
 	tx gorp.Tx,

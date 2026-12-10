@@ -257,9 +257,9 @@ var _ = Describe("BareGuard", Ordered, func() {
 				true,
 				func(name string) string { return "func f() f64 { return " + name + " }" },
 				func(name string) string {
-					return `"` + name + `" read a channel in a folder whose name Arc ` +
-						`cannot read, but a bare name now reads only a channel that ` +
-						`is not in a folder`
+					return `"` + name + `" read a channel in a folder that Arc ` +
+						`cannot read by its path, but a bare name now reads only a ` +
+						`channel that is not in a folder`
 				},
 			),
 			Entry(
@@ -271,9 +271,10 @@ var _ = Describe("BareGuard", Ordered, func() {
 				true,
 				func(name string) string { return "func f() f64 { return " + name + " }" },
 				func(name string) string {
-					return `"` + name + `" read a channel in a folder whose name Arc ` +
-						`cannot read, but a bare name now reads only a channel that ` +
-						`is not in a folder, and no such channel has the name`
+					return `"` + name + `" read a channel in a folder that Arc ` +
+						`cannot read by its path, but a bare name now reads only a ` +
+						`channel that is not in a folder, and no such channel has the ` +
+						`name`
 				},
 			),
 			Entry(
@@ -286,9 +287,9 @@ var _ = Describe("BareGuard", Ordered, func() {
 				false,
 				func(name string) string { return "func f() f64 { return " + name + " }" },
 				func(name string) string {
-					return `"` + name + `" read a channel in a folder whose name Arc ` +
-						`cannot read, but a bare name now reads only a channel that ` +
-						`is not in a folder`
+					return `"` + name + `" read a channel in a folder that Arc ` +
+						`cannot read by its path, but a bare name now reads only a ` +
+						`channel that is not in a folder`
 				},
 			),
 			Entry(
@@ -317,6 +318,33 @@ var _ = Describe("BareGuard", Ordered, func() {
 						`folder, but it read a channel in a folder before`
 				},
 			),
+		)
+
+		It(
+			"Should give the stored text for a path through an imported module that the "+
+				"reader may not see",
+			func(ctx SpecContext) {
+				create(ctx, "nan", nil)
+				g := folder(ctx, "math")
+				kept := create(ctx, "nan", g)
+				refuse := func(id resource.ID) bool { return id != group.ResourceID(*g) }
+				Expect(compileAs(
+					ctx,
+					refuse,
+					false,
+					"import math\nfunc f() f64 { return nan }",
+					kept,
+				)).To(MatchError(SatisfyAll(
+					ContainSubstring(
+						`"nan" read a channel in a folder that Arc cannot read `+
+							`by its path, but a bare name now reads only a channel that is not `+
+							`in a folder`+"\n  note: open it in the editor to see the channel "+
+							`and how to fix it`,
+					),
+					Not(ContainSubstring("an imported module holds")),
+					Not(ContainSubstring("math.nan")),
+				)))
+			},
 		)
 
 		It("Should name the path of a kept channel that the reader may see", func(
