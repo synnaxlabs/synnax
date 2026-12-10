@@ -74,17 +74,15 @@ stream or read the channel, and it stops when nothing uses the channel.
 ```python
 import synnax as sy
 
-pressure_drop = client.channels.create(
+pressure_drop = client.calculations.create(
     name="filter_pressure_drop",
     expression="return inlet_pressure - outlet_pressure",
 )
 
-avg_pressure = client.channels.create(
+avg_pressure = client.calculations.create(
     name="avg_tank_pressure",
     expression="return tank_pressure",
-    operations=[
-        sy.channel.Operation(type="avg", duration=10 * sy.TimeSpan.SECOND),
-    ],
+    operations=[sy.calculation.AvgOperation(duration=10 * sy.TimeSpan.SECOND)],
 )
 ```
 
@@ -93,24 +91,19 @@ avg_pressure = client.channels.create(
   <Fragment slot="typescript">
 
 ```typescript
-import { DataType, TimeSpan } from "@synnaxlabs/client";
+import { TimeSpan } from "@synnaxlabs/client";
 
-const pressureDrop = await client.channels.create({
+const pressureDrop = await client.calculations.create({
   name: "filter_pressure_drop",
-  dataType: DataType.FLOAT64,
   expression: "return inlet_pressure - outlet_pressure",
 });
 
-const avgPressure = await client.channels.create({
+const avgPressure = await client.calculations.create({
   name: "avg_tank_pressure",
-  dataType: DataType.FLOAT64,
   expression: "return tank_pressure",
   operations: [{ type: "avg", duration: TimeSpan.seconds(10) }],
 });
 ```
-
-The TypeScript client requires `dataType`, but Synnax replaces it with the data type of
-the expression.
 
   </Fragment>
 
