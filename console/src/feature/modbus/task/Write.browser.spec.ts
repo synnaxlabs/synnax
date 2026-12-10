@@ -189,6 +189,47 @@ describe("Write", () => {
     expect(matches).toHaveLength(1);
   });
 
+  it("should redeploy a disabled channel that overlaps an enabled one", async () => {
+    const dev = await createModbusServer(client);
+    const name = uniqueName("modbus_disabled");
+    const draft = await createDraft(client, {
+      ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+          type: "holding_register",
+          key: id.create(),
+          address: 0,
+          dataType: "uint32",
+          name,
+          disabled: true,
+        }),
+        Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+          type: "holding_register",
+          key: id.create(),
+          address: 0,
+          dataType: "uint16",
+        }),
+      ],
+    });
+    const deploy = async () => {
+      const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
+      await waitFor(() => expect(getItems()).toHaveLength(2));
+      const deployed = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        Modbus.Task.WRITE_SCHEMAS,
+      );
+      await reportTaskStopped(client, deployed.payload);
+      unmount();
+      return deployed.config.channels.map(({ channel }) => channel);
+    };
+    const first = await deploy();
+    const second = await deploy();
+    expect(second).toEqual(first);
+  });
+
   it("should reuse a holding register command channel when redeploying", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {

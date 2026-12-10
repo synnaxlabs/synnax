@@ -182,6 +182,8 @@ const retrieveUnbound = async (
   return reused;
 };
 
+// The Driver skips a disabled channel, so it keeps its channel and binds no write. Its
+// binding would replace the one of an enabled channel that writes the same address.
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
@@ -192,6 +194,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   const safeName = channel.escapeInvalidName(server.name);
   const missing: Command[] = [];
   for (const entry of config.channels) {
+    if (entry.disabled) continue;
     const existing = commandChannel(server, entry);
     if (await channelExists(client, existing)) bound.set(entry.key, existing);
     else
@@ -229,15 +232,16 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     }
     commands.forEach((ch, i) => bound.set(toCreate[i].entry.key, ch.key));
   }
-  config.channels = config.channels.map((c) => ({
-    ...c,
-    channel: bound.get(c.key) ?? 0,
-  }));
+  config.channels = config.channels.map((c) =>
+    c.disabled ? c : { ...c, channel: bound.get(c.key) ?? 0 },
+  );
   await bind(client, server, {
-    writes: config.channels.map((c) => ({
-      location: writeLocation(c),
-      channel: c.channel,
-    })),
+    writes: config.channels
+      .filter((c) => !c.disabled)
+      .map((c) => ({
+        location: writeLocation(c),
+        channel: c.channel,
+      })),
   });
   return [config, server.rack];
 };

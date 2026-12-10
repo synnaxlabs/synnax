@@ -170,9 +170,13 @@ const retrieveIndex = async (
   return index;
 };
 
+// The Driver skips a disabled channel, so it keeps its channel and binds no read. Its
+// binding would replace the one of an enabled channel that reads the same value.
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
   if (config.device == null) throw new Error("Select a server for the task");
   const server = await client.modbus.servers.retrieve({ key: config.device });
+  const enabled = config.channels.filter((c) => !c.disabled);
+  if (enabled.length === 0) return [config, server.rack];
   const safeName = channel.escapeInvalidName(server.name);
   let index = await retrieveIndex(client, server, config.channels);
   let createdIndex = false;
@@ -187,7 +191,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   }
   const bound = new Map<string, channel.Key>();
   const toCreate: ReadChannel[] = [];
-  for (const c of config.channels) {
+  for (const c of enabled) {
     const existing = readChannel(server, c, index);
     if (await channelExists(client, existing)) bound.set(c.key, existing);
     else toCreate.push(c);
@@ -209,11 +213,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     }
     channels.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
   }
-  config.channels.forEach((c) => {
+  enabled.forEach((c) => {
     c.channel = bound.get(c.key) ?? 0;
   });
   await bind(client, server, {
-    reads: config.channels.map((c) => ({
+    reads: enabled.map((c) => ({
       location: readLocation(c),
       index,
       channel: c.channel,

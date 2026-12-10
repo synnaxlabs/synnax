@@ -224,6 +224,36 @@ describe("Read", () => {
     expect(matches).toHaveLength(1);
   });
 
+  it("should keep the channel of an enabled read that a disabled read repeats", async () => {
+    const dev = await createModbusServer(client);
+    const name = uniqueName("modbus_enabled");
+    const holding = (overrides: { name: string; disabled: boolean }) =>
+      Modbus.Task.READ_CHANNEL_SCHEMAS.holding_register.parse({
+        type: "holding_register",
+        key: id.create(),
+        address: 0,
+        ...overrides,
+      });
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        holding({ name, disabled: false }),
+        holding({ name: uniqueName("modbus_disabled"), disabled: true }),
+      ],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await waitFor(() => expect(getItems()).toHaveLength(2));
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Modbus.Task.READ_SCHEMAS,
+    );
+    const enabled = await client.channels.retrieve(deployed.config.channels[0].channel);
+    expect(enabled.name).toBe(name);
+  });
+
   it("should keep the index of its own reads when another read binds first", async () => {
     const dev = await createModbusServer(client);
     const createIndexed = async () => {
