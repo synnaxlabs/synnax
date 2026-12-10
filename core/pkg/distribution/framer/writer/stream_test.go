@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -161,6 +162,138 @@ var _ = Describe("Streamed series", func() {
 			Consistently(out.Outlet()).ShouldNot(Receive())
 			Expect(w.Close()).To(Succeed())
 		},
+	)
+	DescribeTable(
+		"Should stream each sample of a clock at its own alignment across control "+
+			"handoffs between a stream-only writer and a writer that stores",
+		func(
+			ctx SpecContext,
+			frames int,
+			handoffs func(
+				open func(writer.Mode, control.Authority) *writer.Writer,
+				write func(*writer.Writer),
+			),
+		) {
+			idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
+				{Name: "handoff_time", IsIndex: true, DataType: telem.TimestampT},
+			}))[0]
+			data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
+				{
+					Name:       "handoff_data",
+					DataType:   telem.Int64T,
+					LocalIndex: idx.LocalKey,
+				},
+			}))[0]
+			keys := channel.Keys{idx.Key(), data.Key()}
+			out := stream(ctx, keys)
+			opened := 0
+			open := func(mode writer.Mode, authority control.Authority) *writer.Writer {
+				GinkgoHelper()
+				opened++
+				name := "handoff_writer_" + string(rune('a'+opened))
+				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					Mode:           mode,
+					Authorities:    []control.Authority{authority},
+					ControlSubject: control.Subject{Key: name, Name: name},
+				}))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				return w
+			}
+			next := telem.TimeStamp(10)
+			write := func(w *writer.Writer) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(next, next+1, next+2),
+					telem.NewSeriesV(int64(next), int64(next+1), int64(next+2)),
+				}))).To(BeTrue())
+				next += 3
+			}
+			handoffs(open, write)
+			streamed := make([]telem.AlignmentBounds, 0, frames)
+			for i := range frames {
+				var res framer.StreamerResponse
+				Eventually(out.Outlet()).Should(Receive(&res))
+				b := res.Frame.Get(idx.Key()).Series[0].AlignmentBounds()
+				Expect(res.Frame.Get(data.Key()).Series[0].Alignment).To(Equal(b.Lower))
+				for j, p := range streamed {
+					Expect(b.Lower < p.Upper && p.Lower < b.Upper).To(
+						BeFalse(),
+						"frame %d at %v repeats the alignments of frame %d at %v",
+						i, b, j, p,
+					)
+				}
+				streamed = append(streamed, b)
+			}
+		},
+		Entry(
+			"stream-only, then a writer that stores, when the first closes",
+			2,
+			func(
+				open func(writer.Mode, control.Authority) *writer.Writer,
+				write func(*writer.Writer),
+			) {
+				streamOnly := open(writer.ModeStreamOnly, 200)
+				persist := open(writer.ModePersistStream, 100)
+				write(streamOnly)
+				Expect(streamOnly.Close()).To(Succeed())
+				write(persist)
+			},
+		),
+		Entry(
+			"stream-only, then a writer that stores, when the first lowers its authority",
+			2,
+			func(
+				open func(writer.Mode, control.Authority) *writer.Writer,
+				write func(*writer.Writer),
+			) {
+				streamOnly := open(writer.ModeStreamOnly, 200)
+				persist := open(writer.ModePersistStream, 100)
+				write(streamOnly)
+				Expect(streamOnly.SetAuthority(writer.Config{
+					Authorities: []control.Authority{50},
+				})).To(Succeed())
+				write(persist)
+			},
+		),
+		Entry(
+			"a writer that stores, then stream-only, when the first lowers its authority",
+			2,
+			func(
+				open func(writer.Mode, control.Authority) *writer.Writer,
+				write func(*writer.Writer),
+			) {
+				persist := open(writer.ModePersistStream, 200)
+				streamOnly := open(writer.ModeStreamOnly, 100)
+				write(persist)
+				Expect(persist.SetAuthority(writer.Config{
+					Authorities: []control.Authority{50},
+				})).To(Succeed())
+				write(streamOnly)
+			},
+		),
+		Entry(
+			"a writer that stores, then stream-only, then the first again",
+			3,
+			func(
+				open func(writer.Mode, control.Authority) *writer.Writer,
+				write func(*writer.Writer),
+			) {
+				persist := open(writer.ModePersistStream, 200)
+				streamOnly := open(writer.ModeStreamOnly, 100)
+				write(persist)
+				Expect(persist.SetAuthority(writer.Config{
+					Authorities: []control.Authority{50},
+				})).To(Succeed())
+				write(streamOnly)
+				Expect(persist.SetAuthority(writer.Config{
+					Authorities: []control.Authority{200},
+				})).To(Succeed())
+				write(persist)
+			},
+		),
 	)
 	It(
 		"Should deliver every stored frame once and in order",

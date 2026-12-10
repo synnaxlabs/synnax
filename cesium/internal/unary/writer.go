@@ -29,7 +29,9 @@ import (
 
 type WriterConfig struct {
 	// Unstored makes the writer claim, stamp, and commit its series and write no byte
-	// to disk. It does not check the order of an index series.
+	// to disk. It does not check the order of an index series. It writes only at the
+	// alignments that its caller gives, and never moves the next position of the domain
+	// that it shares with writers that store.
 	//
 	// [OPTIONAL] - Defaults to false
 	Unstored *bool
@@ -78,6 +80,9 @@ var (
 	// domain's next position.
 	ErrMisaligned = errors.New(
 		"series does not start at the next position of the domain",
+	)
+	errUnstoredDerived = errors.New(
+		"an unstored writer writes only at an alignment that its caller gives",
 	)
 )
 
@@ -326,10 +331,11 @@ func Write(
 
 // WriteUnless validates and writes series, unless skip returns true for the channel. It
 // derives the alignment from the channel's own sample position in the current domain,
-// so only an index channel uses it. Data channels use WriteAtUnless. It calls a non-nil
-// skip first with no lock and skips at once on true, so a writer that skips takes no
-// claim lock. Otherwise it calls skip again under the claim's lock, so the decision
-// holds for the write. It returns true when it skipped the series.
+// so only an index channel of a writer that stores uses it. Data channels and unstored
+// writers use WriteAtUnless. It calls a non-nil skip first with no lock and skips at
+// once on true, so a writer that skips takes no claim lock. Otherwise it calls skip
+// again under the claim's lock, so the decision holds for the write. It returns true
+// when it skipped the series.
 func (w *Writer) WriteUnless(
 	series telem.Series,
 	skip func(channel.Key) bool,
@@ -464,6 +470,9 @@ func (w *Writer) write(
 	p placement,
 	skip func(channel.Key) bool,
 ) (telem.Alignment, bool, error) {
+	if p == derived && *w.cfg.Unstored {
+		return 0, false, w.wrapError(errUnstoredDerived)
+	}
 	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
 		a, err = w.writeLocked(dw, series, a, last, p)
 		return err
@@ -572,21 +581,16 @@ func (w *Writer) writeLocked(
 		}
 	}
 	if p == derived {
-		// The tracker counts only stored samples, so an unstored writer derives from
-		// the published cursor alone.
-		a = dw.loadAlignment()
-		if stored {
-			a = dw.origin.AddSamples(uint32(dw.tracker.count(dw.Writer)))
-		}
+		a = dw.origin.AddSamples(uint32(dw.tracker.count(dw.Writer)))
+	}
+	if !stored {
+		w.noteWrite(dw, 0, 0, p)
+		return a, nil
 	}
 	// Publish where the next write lands before this one is on disk, so a channel
 	// resolving its alignment against this one reserves the slot after this write
 	// instead of colliding with it.
 	dw.storeAlignment(a.AddSamples(uint32(series.Len())))
-	if !stored {
-		w.noteWrite(dw, 0, 0, p)
-		return a, nil
-	}
 	before := dw.highWaterMark
 	baseOffset := uint32(dw.tracker.domainBytes)
 	dw.tracker.record(series.Data, baseOffset)

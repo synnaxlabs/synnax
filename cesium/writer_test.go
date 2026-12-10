@@ -5042,3 +5042,188 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			))
 		})
 })
+
+var _ = Describe("Writer alignments with a stream-only writer", func() {
+	var (
+		db          *cesium.DB
+		index, data cesium.ChannelKey
+		// streamed holds the alignments of the series that each write returned, in
+		// write order.
+		streamed []telem.AlignmentBounds
+	)
+	setup := func(ctx context.Context, opts ...cesium.Option) {
+		GinkgoHelper()
+		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
+		index, data = GenerateChannelKey(), GenerateChannelKey()
+		createWithIndex(ctx, db, index, data, telem.Int64T)
+		streamed = nil
+	}
+	open := func(
+		ctx context.Context,
+		unstored bool,
+		keys ...cesium.ChannelKey,
+	) *cesium.Writer {
+		GinkgoHelper()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    index,
+			Start:    10 * telem.SecondTS,
+			Unstored: unstored,
+		}))
+		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+		return w
+	}
+	// write writes the stamps and their values through w, expects the data series at
+	// the alignments of the clock series, and records them.
+	write := func(ctx context.Context, w *cesium.Writer, seconds ...telem.TimeStamp) {
+		GinkgoHelper()
+		values := make([]int64, len(seconds))
+		for i, s := range seconds {
+			values[i] = int64(s)
+		}
+		fr, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{index, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(seconds...),
+				telem.NewSeriesV(values...),
+			},
+		), nil))
+		clock := fr.Get(index).Series[0]
+		Expect(fr.Get(data).Series[0].Alignment).To(Equal(clock.Alignment))
+		streamed = append(streamed, clock.AlignmentBounds())
+	}
+	// writeData writes values through w, a writer of the data channel alone, and
+	// records their alignments.
+	writeData := func(ctx context.Context, w *cesium.Writer, values ...int64) {
+		GinkgoHelper()
+		fr, _ := MustSucceed2(w.Write(
+			ctx,
+			telem.UnaryFrame(data, telem.NewSeriesV(values...)),
+			nil,
+		))
+		streamed = append(streamed, fr.Get(data).Series[0].AlignmentBounds())
+	}
+	expectUnique := func() {
+		GinkgoHelper()
+		for i, b := range streamed {
+			for j, p := range streamed[:i] {
+				Expect(b.Lower < p.Upper && p.Lower < b.Upper).To(
+					BeFalse(),
+					"write %d at %v repeats the alignments of write %d at %v",
+					i, b, j, p,
+				)
+			}
+		}
+	}
+	type turns = func(ctx context.Context, stored, unstored func() *cesium.Writer)
+	streamOnlyThenStored := func(
+		ctx context.Context,
+		stored, unstored func() *cesium.Writer,
+	) {
+		s, u := stored(), unstored()
+		write(ctx, u, 10, 11, 12)
+		write(ctx, s, 13, 14, 15)
+	}
+	streamOnlyClosedThenStored := func(
+		ctx context.Context,
+		stored, unstored func() *cesium.Writer,
+	) {
+		s, u := stored(), unstored()
+		write(ctx, u, 10, 11, 12)
+		mustCommit(ctx, u)
+		Expect(u.Close()).To(Succeed())
+		write(ctx, s, 13, 14, 15)
+	}
+	storedThenStreamOnly := func(
+		ctx context.Context,
+		stored, unstored func() *cesium.Writer,
+	) {
+		s, u := stored(), unstored()
+		write(ctx, s, 10, 11, 12)
+		write(ctx, u, 13, 14, 15)
+	}
+	storedStreamOnlyStored := func(
+		ctx context.Context,
+		stored, unstored func() *cesium.Writer,
+	) {
+		s, u := stored(), unstored()
+		write(ctx, s, 10, 11, 12)
+		write(ctx, u, 13, 14, 15)
+		write(ctx, s, 16, 17, 18)
+	}
+	DescribeTable(
+		"Should stream each sample of a clock at its own alignment when a stream-only "+
+			"writer and a writer that stores take turns",
+		func(ctx SpecContext, t turns, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			t(
+				ctx,
+				func() *cesium.Writer { return open(ctx, false, index, data) },
+				func() *cesium.Writer { return open(ctx, true, index, data) },
+			)
+			expectUnique()
+		},
+		Entry("stream-only, then stored, on the old layout", streamOnlyThenStored),
+		Entry(
+			"stream-only, then stored, on the pointer log",
+			streamOnlyThenStored,
+			cesium.WithPointerLog(),
+		),
+		Entry(
+			"stream-only and closed, then stored, on the old layout",
+			streamOnlyClosedThenStored,
+		),
+		Entry(
+			"stream-only and closed, then stored, on the pointer log",
+			streamOnlyClosedThenStored,
+			cesium.WithPointerLog(),
+		),
+		Entry("stored, then stream-only, on the old layout", storedThenStreamOnly),
+		Entry(
+			"stored, then stream-only, on the pointer log",
+			storedThenStreamOnly,
+			cesium.WithPointerLog(),
+		),
+		Entry(
+			"stored, stream-only, then stored again, on the old layout",
+			storedStreamOnlyStored,
+		),
+		Entry(
+			"stored, stream-only, then stored again, on the pointer log",
+			storedStreamOnlyStored,
+			cesium.WithPointerLog(),
+		),
+	)
+
+	It("Should stream the data of a stream-only writer of the data channel alone at "+
+		"alignments that no stored sample of the clock takes", func(ctx SpecContext) {
+		setup(ctx)
+		s := open(ctx, false, index, data)
+		u := open(ctx, true, data)
+		write(ctx, s, 10, 11, 12)
+		writeData(ctx, u, 1, 2, 3)
+		write(ctx, s, 13, 14, 15)
+		expectUnique()
+	})
+
+	DescribeTable(
+		"Should commit and store the samples of a writer that stores through its own "+
+			"stamps after a stream-only writer wrote between them",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10, 11, 12)
+			write(ctx, u, 13, 14, 15)
+			write(ctx, s, 16, 17, 18)
+			Expect(mustCommit(ctx, s)).To(Equal(18*telem.SecondTS + 1))
+			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			var values []int64
+			for _, series := range stored.Series {
+				values = append(values, series.Unmarshal[int64]()...)
+			}
+			Expect(values).To(Equal([]int64{10, 11, 12, 16, 17, 18}))
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+})

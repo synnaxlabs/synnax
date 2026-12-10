@@ -50,16 +50,19 @@ type idxWriter struct {
 	// count of M.
 	sampleCount int64
 	start       telem.TimeStamp
-	// anchor is the index write cursor observed at this group's first write, valid only
-	// when writingToIdx is false. Every subsequent write is stamped at anchor plus the
-	// number of samples the group has already written, so a group that does not write
-	// the index still lands in the index's sample space.
+	// anchor is the alignment of the group's first sample. A group that does not write
+	// the index anchors on the index write cursor at its first write. A group that does
+	// not store anchors on a new alignment domain of the index, so that no stored
+	// sample takes its alignments. Each later write is at anchor plus the samples
+	// written since.
 	anchor telem.Alignment
 	// anchorSet reports whether anchor has been resolved.
 	anchorSet bool
 	// writingToIdx is true when the Write is writing to the index channel. This is
 	// typically true, which allows us to avoid unnecessary lookups.
 	writingToIdx bool
+	// unstored is true when the group stores no sample.
+	unstored bool
 	// hasUncommittedData tracks whether new data has been written since the last
 	// successful commit. This prevents stale commits when another writer of the claim
 	// advances the domain writer's prevCommit beyond this writer's highWaterMark.
@@ -81,20 +84,24 @@ type idxWriter struct {
 }
 
 // resolveAlignment returns the alignment for the current write when no index series is
-// available to establish it. A group that writes the index takes the index's cursor
-// directly. A group that does not anchors on the cursor covering its start timestamp,
-// resolved once, and offsets by the number of samples it has written since, so the
+// available to establish it, and for each index series of a group that does not store.
+// A group that stores and writes the index takes the index's cursor directly. Any other
+// group anchors once and offsets by the number of samples it has written since, so the
 // index is consulted once per writer rather than once per write.
 func (w *idxWriter) resolveAlignment() (telem.Alignment, error) {
-	if w.writingToIdx {
+	if w.writingToIdx && !w.unstored {
 		return w.idx.db.WriteCursor(w.start)
 	}
 	if !w.anchorSet {
-		anchor, err := w.idx.db.WriteCursor(w.start)
+		var err error
+		if w.unstored {
+			w.anchor, err = w.idx.db.NewAlignment()
+		} else {
+			w.anchor, err = w.idx.db.WriteCursor(w.start)
+		}
 		if err != nil {
 			return 0, err
 		}
-		w.anchor = anchor
 		w.anchorSet = true
 	}
 	return w.anchor.AddSamples(uint32(w.sampleCount)), nil
@@ -349,7 +356,8 @@ func (w *idxWriter) writeIndex(
 		}
 		first := series.ValueAt[telem.TimeStamp](0)
 		uWriter.SetDomainStart(first)
-		if idx.alignment, idx.skipped, err = uWriter.WriteUnless(
+		if idx.alignment, idx.skipped, err = w.writeIndexSeries(
+			uWriter,
 			series,
 			skip,
 		); err != nil {
@@ -373,6 +381,23 @@ func (w *idxWriter) writeIndex(
 		return idx, nil
 	}
 	return idx, nil
+}
+
+// writeIndexSeries writes the index series at the next position of the index, or at the
+// group's own alignments when the group does not store.
+func (w *idxWriter) writeIndexSeries(
+	uWriter *unaryWriterState,
+	series telem.Series,
+	skip func(ChannelKey) bool,
+) (telem.Alignment, bool, error) {
+	if !w.unstored {
+		return uWriter.WriteUnless(series, skip)
+	}
+	a, err := w.resolveAlignment()
+	if err != nil {
+		return 0, false, err
+	}
+	return uWriter.WriteAtUnless(series, a, 0, skip)
 }
 
 // countSamples records the n samples of the first data series a write stamps with

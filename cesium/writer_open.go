@@ -273,6 +273,7 @@ func openDomainIdxWriter(
 	w.idx.db = &u
 	w.idx.highWaterMark = cfg.Start
 	w.writingToIdx = false
+	w.unstored = cfg.Unstored
 	w.start = cfg.Start
 	w.lastCommitEnd = cfg.Start
 	return w, nil
