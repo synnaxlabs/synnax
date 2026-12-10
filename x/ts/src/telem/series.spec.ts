@@ -1173,6 +1173,36 @@ describe("Series", () => {
     });
   });
 
+  describe("data", () => {
+    const store = new Float32Array([1, 2]);
+    it.each([
+      [
+        "an ArrayBuffer",
+        () => new Series({ data: store.slice().buffer, dataType: DataType.FLOAT32 }),
+      ],
+      ["a typed array", () => new Series(store.slice())],
+    ])("should give the same view of a full series backed by %s", (_, create) => {
+      const s = create();
+      const view = s.data;
+      expect(s.data).toBe(view);
+      expect(s.buffer).toBe(view.buffer);
+      expect(view).toEqual(new Float32Array([1, 2]));
+    });
+
+    it("should give the same view of a partly written series until a write", () => {
+      const s = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32 });
+      s.write(new Series(new Float32Array([1])));
+      const first = s.data;
+      expect(s.data).toBe(first);
+      s.write(new Series(new Float32Array([2, 3])));
+      const second = s.data;
+      expect(second).not.toBe(first);
+      expect(s.data).toBe(second);
+      expect(second).toEqual(new Float32Array([1, 2, 3]));
+      expect(second.buffer).toBe(s.buffer);
+    });
+  });
+
   describe("webgl buffering", () => {
     it("should correctly buffer a new lazy array", () => {
       const series = new Series({
