@@ -203,9 +203,6 @@ func (s *Service) RedeemInviteWithPassword(
 	if err := s.invite.Check(ctx, req.Token); err != nil {
 		return session.CreateResponse{}, err
 	}
-	if s.rootUsername != "" && req.Credentials.Username == s.rootUsername {
-		return session.CreateResponse{}, auth.ErrRepeatedUsername
-	}
 	hash, err := s.password.Hash(req.Credentials.Password)
 	if err != nil {
 		return session.CreateResponse{}, err
@@ -224,6 +221,9 @@ func (s *Service) RedeemInviteWithPassword(
 		}
 		if exists {
 			return errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
+		}
+		if s.rootUsername != "" && req.Credentials.Username == s.rootUsername {
+			return auth.ErrRepeatedUsername
 		}
 		if err = s.password.NewWriter(tx).
 			Set(ctx, subject, req.Credentials.Username, hash); err != nil {

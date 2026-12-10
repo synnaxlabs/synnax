@@ -491,6 +491,12 @@ var _ = Describe("OIDC invites", func() {
 			Expect(retrieve(ctx)).To(HaveLen(1))
 			logIn(ctx, passwordProof(carol.Name, "p"))
 		})
+		It("Should report an existing password before the root username", func(
+			ctx SpecContext,
+		) {
+			Expect(redeemWithPassword(ctx, create(ctx).Token, configuredRoot)).Error().
+				To(MatchError(auth.ErrPasswordExists))
+		})
 		It("Should refuse an empty password", func(
 			ctx SpecContext,
 		) {
