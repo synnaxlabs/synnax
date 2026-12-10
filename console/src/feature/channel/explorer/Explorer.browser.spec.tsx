@@ -23,7 +23,12 @@ import { Group } from "@/feature/group";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import { createTabWrapper } from "@/platform/view/testutil";
-import { renderLazy, uniqueToken } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  renderLazy,
+  uniqueToken,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -210,6 +215,18 @@ describe("channel explorer", () => {
       expect(await within(first).findByText(path)).toBeTruthy();
       expect(within(first).getByText("uint8")).toBeVisible();
       expect(within(second).getByText("float32")).toBeVisible();
+    });
+
+    it("should rename a channel from the context menu of its line", async () => {
+      const { inner, alpha } = await createGrouped();
+      await renderExplorer(await createView("list", { within: [inner.key] }));
+      fireEvent.contextMenu(await screen.findByRole("listitem", { name: alpha.name }));
+      fireEvent.click(await screen.findByText("Rename"));
+      const name = uniqueName("renamed");
+      commitTextEdit(await awaitTextEditingElement(), name);
+      await expect
+        .poll(async () => (await client.channels.retrieve(alpha.key)).name)
+        .toBe(name);
     });
 
     it("should show the channels in the groups under a group that the filter picks", async () => {

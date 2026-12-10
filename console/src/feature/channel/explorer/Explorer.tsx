@@ -245,12 +245,11 @@ const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
 
 const listItem = Component.renderProp(ListItem);
 
-interface ListMenuProps {
-  keys: string[];
-}
-
-const ListMenu = ({ keys }: ListMenuProps): ReactElement => (
-  <ContextMenu keys={keys.map(Number)} />
+const ListMenu = ({ keys, target }: Menu.ContextMenuMenuProps): ReactElement => (
+  <ContextMenu
+    keys={keys.map(Number)}
+    onRename={({ key }) => Text.edit(List.itemNameID(key), target)}
+  />
 );
 
 const listMenu = Component.renderProp(ListMenu);
