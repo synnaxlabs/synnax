@@ -1457,7 +1457,7 @@ var _ = Describe("Writer", func() {
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					), nil))
 					MustSucceed2(tw.Commit(ctx, nil))
-					Expect(tw.Close()).To(Succeed())
+					Expect(tw.Close(ctx)).To(Succeed())
 					w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 						Keys:           channel.Keys{open},
 						Start:          20 * telem.SecondTS,
@@ -1515,7 +1515,7 @@ var _ = Describe("Writer", func() {
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					), nil))
 					MustSucceed2(tw.Commit(ctx, nil))
-					Expect(tw.Close()).To(Succeed())
+					Expect(tw.Close(ctx)).To(Succeed())
 					i := MustSucceed(dist.Storage.TS.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
 						Channels: []cesium.ChannelKey{uint32(ch.Key())},

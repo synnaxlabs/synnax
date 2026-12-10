@@ -79,7 +79,7 @@ var _ = Describe("Storage", func() {
 			telem.NewSeriesSecondsTSV(1, 2, 3),
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	keptData := func(ctx context.Context) (status.Status[any], error) {
 		var st status.Status[any]

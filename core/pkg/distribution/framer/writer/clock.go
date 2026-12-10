@@ -93,7 +93,10 @@ func (e *clockEntry) follow(ctx context.Context, ts *cesium.DB) {
 	}
 	if leader == nil {
 		if e.w != nil && !e.member(e.owner) {
-			e.warn(e.w.Close(), "failed to close the writer of a clock with no leader")
+			e.warn(
+				e.w.Close(ctx),
+				"failed to close the writer of a clock with no leader",
+			)
 			e.w, e.owner = nil, nil
 		}
 		return

@@ -106,7 +106,7 @@ var _ = Describe("Break: the open of a writer of a clock on a handoff", func() {
 		}))
 		MustSucceed2(backfill.Write(ctx, fr(19, 20, 21), nil))
 		MustSucceed2(backfill.Commit(ctx, nil))
-		Expect(backfill.Close()).To(Succeed())
+		Expect(backfill.Close(ctx)).To(Succeed())
 		first := open(
 			ctx,
 			"first",
