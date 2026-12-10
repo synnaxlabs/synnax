@@ -659,8 +659,8 @@ func (w *idxWriter) startUnstampable(ctx context.Context) (bool, error) {
 func unstampedError(start telem.TimeStamp) error {
 	return errors.Wrapf(
 		index.ErrDiscontinuous,
-		"the commit of every sample written from %s waited for index stamps, and Close "+
-			"could not finish it",
+		"the commit of every sample written from %s waited for index stamps, "+
+			"and Close could not finish it",
 		start,
 	)
 }
