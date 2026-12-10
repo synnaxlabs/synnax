@@ -35,7 +35,9 @@ pub fn dir_size(dir: &Path) -> io::Result<u64> {
     let mut size = 0;
     for entry in entries {
         let entry = entry?;
-        let meta = entry.metadata()?;
+        let Some(meta) = unless_removed(entry.metadata())? else {
+            continue;
+        };
         size += if meta.is_dir() {
             dir_size(&entry.path())?
         } else {
@@ -114,18 +116,34 @@ pub fn export(
     if log_dir.is_dir() {
         for entry in std::fs::read_dir(log_dir)? {
             let entry = entry?;
-            if !entry.file_type()?.is_file() {
+            let Some(file_type) = unless_removed(entry.file_type())? else {
+                continue;
+            };
+            if !file_type.is_file() {
                 continue;
             }
+            let Some(mut file) = unless_removed(File::open(entry.path()))? else {
+                continue;
+            };
             let name = format!("logs/{}", entry.file_name().to_string_lossy());
             archive
                 .start_file(name, options)
                 .map_err(io::Error::other)?;
-            io::copy(&mut File::open(entry.path())?, &mut archive)?;
+            io::copy(&mut file, &mut archive)?;
         }
     }
     archive.finish().map_err(io::Error::other)?;
     Ok(())
+}
+
+/// Returns None for the result of a file that was removed after the directory listed
+/// it. The Core removes files from its data and log directories while it runs.
+fn unless_removed<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
 }
 
 #[cfg(test)]
@@ -141,6 +159,57 @@ mod tests {
         std::fs::write(dir.path().join("a/b/two"), [0; 32]).unwrap();
         assert_eq!(dir_size(dir.path()).unwrap(), 42);
         assert_eq!(dir_size(&dir.path().join("absent")).unwrap(), 0);
+    }
+
+    #[test]
+    fn sums_a_tree_while_files_in_it_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let files: Vec<_> = (0..2000).map(|i| root.join(i.to_string())).collect();
+        for file in &files {
+            std::fs::write(file, [0; 1]).unwrap();
+        }
+        let remover = std::thread::spawn(move || {
+            for file in files {
+                std::fs::remove_file(file).unwrap();
+            }
+        });
+        while !remover.is_finished() {
+            dir_size(&root).unwrap();
+        }
+        remover.join().unwrap();
+    }
+
+    #[test]
+    fn archives_the_logs_while_files_in_them_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let files: Vec<_> = (0..2000).map(|i| logs.join(i.to_string())).collect();
+        for file in &files {
+            std::fs::write(file, [0; 1]).unwrap();
+        }
+        let remover = std::thread::spawn(move || {
+            for file in files {
+                std::fs::remove_file(file).unwrap();
+            }
+        });
+        let dest = dir.path().join("out.zip");
+        let data = dir.path().join("data");
+        while !remover.is_finished() {
+            let history = History::default();
+            export(
+                &dest,
+                "0.58.0",
+                None,
+                &Status::Stopped,
+                &history,
+                &data,
+                &logs,
+            )
+            .unwrap();
+        }
+        remover.join().unwrap();
     }
 
     #[test]
