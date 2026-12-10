@@ -308,6 +308,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		index, data, other cesium.ChannelKey
 	)
 	skipData := func(k cesium.ChannelKey) bool { return k == data }
+	skipIndex := func(k cesium.ChannelKey) bool { return k == index }
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		index, data, other = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
@@ -470,6 +471,57 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			mustWrite(ctx, clock, clockFrame(12, data))
 			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
 			Expect(stored(ctx, data)).To(Equal([]int64{10, 110, 12}))
+		},
+	)
+	DescribeTable(
+		"Should leave a skipped data channel at the first commit that stores the "+
+			"stamps",
+		func(ctx SpecContext, holdIndex func(SpecContext, *cesium.Writer)) {
+			clock := openClock(ctx, data)
+			mustWrite(ctx, clock, clockFrame(10, data))
+			Expect(mustCommit(ctx, clock)).To(Equal(10*telem.SecondTS + 1))
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			Expect(skipped).To(BeTrue())
+			holdIndex(ctx, clock)
+			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
+			Expect(stamps(ctx)).To(HaveLen(2))
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			series := fr.Get(data).Series
+			Expect(series).To(HaveLen(1))
+			Expect(series[0].TimeRange.End).To(Equal(10*telem.SecondTS + 1))
+		},
+		Entry(
+			"after a write that skipped the index",
+			func(ctx SpecContext, clock *cesium.Writer) {
+				GinkgoHelper()
+				_, skipped := MustSucceed2(
+					clock.Write(ctx, clockFrame(12, data), skipIndex),
+				)
+				Expect(skipped).To(BeTrue())
+				Expect(mustCommit(ctx, clock)).To(Equal(10*telem.SecondTS + 1))
+			},
+		),
+		Entry(
+			"after a commit that skipped the index",
+			func(ctx SpecContext, clock *cesium.Writer) {
+				GinkgoHelper()
+				end, refused := MustSucceed2(clock.Commit(ctx, skipIndex))
+				Expect(refused).To(BeTrue())
+				Expect(end).To(BeZero())
+			},
+		),
+	)
+	It(
+		"Should commit the earlier samples of a skipped data channel when the writer "+
+			"ends its domain",
+		func(ctx SpecContext) {
+			clock := openClock(ctx, data)
+			mustWrite(ctx, clock, clockFrame(10, data))
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			Expect(skipped).To(BeTrue())
+			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
+			Expect(stamps(ctx)).To(HaveLen(2))
+			Expect(stored(ctx, data)).To(Equal([]int64{10}))
 		},
 	)
 })
