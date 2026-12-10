@@ -94,6 +94,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v5.ReadConfig]()).To(Equal("http_read_config"))
+			Expect(types.Name[*v5.ReadConfig]()).To(Equal("http_read_config"))
 		})
 	})
 	Describe("ReadEndpoint", func() {
@@ -208,6 +209,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v5.WriteConfig]()).To(Equal("http_write_config"))
+			Expect(types.Name[*v5.WriteConfig]()).To(Equal("http_write_config"))
 		})
 	})
 	Describe("WriteEndpoint", func() {

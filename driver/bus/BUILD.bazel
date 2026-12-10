@@ -53,7 +53,6 @@ cc_test(
     srcs = ["device_test.cpp"],
     deps = [
         ":device",
-        "//client/cpp/udp",
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/json",
@@ -70,6 +69,7 @@ cc_test(
     deps = [
         ":factory",
         "//client/cpp/bus",
+        "//client/cpp/can",
         "//client/cpp/testutil",
         "//client/cpp/udp",
         "//driver/task",
@@ -86,8 +86,8 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         ":device",
+        "//client/cpp/can",
         "//client/cpp/testutil",
-        "//client/cpp/udp",
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/testutil",

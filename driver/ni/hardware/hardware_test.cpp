@@ -232,9 +232,11 @@ TEST(DAQmxWriterTest, WaitReportsLateFlag) {
 }
 
 /// @brief it should report a missed tick, not an error, for both the error and the
-/// warning form of each missed clock code and of a late write.
+/// warning form of each missed clock code and of a late write, and for two writes in
+/// one tick.
 TEST(DAQmxWriterTest, WaitMapsMissedClockCodesToLate) {
-    for (const int32 status: {-209802, 209802, -201027, 201027, -209801, 209801}) {
+    for (const int32 status:
+         {-209802, 209802, -201027, 201027, -209801, 209801, -200748}) {
         SCOPED_TRACE(status);
         EXPECT_TRUE(ASSERT_NIL_P(wait_with(status)));
     }
