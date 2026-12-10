@@ -30,6 +30,20 @@ const tokenize = (term: string): string[] =>
     .split(SEPARATORS)
     .filter((token) => token.length > 0);
 
+const startsWithToken = (word: string, token: string): boolean =>
+  word.slice(0, token.length).toLowerCase() === token;
+
+/**
+ * @returns the index of the first word of the text that a token of the term begins, by
+ * the rule that marks matched words, or -1 when no word matches.
+ */
+export const firstMatch = (text: string, term: string): number => {
+  const tokens = tokenize(term);
+  for (const { 0: word, index } of text.matchAll(WORD))
+    if (tokens.some((token) => startsWithToken(word, token))) return index;
+  return -1;
+};
+
 // Returns null when no word matches, so the text renders as it would with no term.
 const split = (text: string, term: string): Run[] | null => {
   const tokens = tokenize(term);
@@ -39,9 +53,7 @@ const split = (text: string, term: string): Run[] | null => {
   for (const { 0: word, index } of text.matchAll(WORD)) {
     const length = tokens.reduce(
       (longest, token) =>
-        word.slice(0, token.length).toLowerCase() === token
-          ? Math.max(longest, token.length)
-          : longest,
+        startsWithToken(word, token) ? Math.max(longest, token.length) : longest,
       0,
     );
     const previous = runs.at(-1);

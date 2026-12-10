@@ -88,6 +88,12 @@
 - A result is one short line: its icon, its name, and only the facts that tell results
   of its type apart, such as the start and the duration of a range. Each type sets its
   own line.
+- When the search matches a result's description and not its name, the line shows the
+  description right after the name, from a few words before the first match, with the
+  matched words marked. It is small, muted text on one line, as an option preview in
+  `menus.md`, and fades before the facts, which keep their place at the trailing edge.
+  The pane shows the description first among the facts, with the line breaks its author
+  typed, up to three lines.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot. The pane shows no live data, such as
   values or sparklines.

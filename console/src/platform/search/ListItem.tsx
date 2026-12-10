@@ -51,20 +51,49 @@ export interface RowProps extends ListItemProps {
    * differ. They give way with the name, before the facts do.
    */
   folder?: ReactNode;
+  /**
+   * The description of the result. When the search matches it and not the name, the
+   * line shows it from shortly before the first matched word, so the line tells why
+   * the result matched.
+   */
+  description?: string;
   /** The facts that tell results of the type apart, after the name. */
   children?: ReactNode;
 }
 
-/** A result: its icon, its name with matched words marked, its folders, its facts. */
+const CONTEXT_WORDS = 2;
+
+// Starts a few words before the first match, so the match shows with its context.
+const describeMatch = (
+  name: string,
+  description: string,
+  term: string,
+): string | null => {
+  if (Text.firstMatch(name, term) !== -1) return null;
+  const at = Text.firstMatch(description, term);
+  if (at === -1) return null;
+  let start = at;
+  for (let i = 0; i < CONTEXT_WORDS && start > 0; i++)
+    start = description.lastIndexOf(" ", start - 2) + 1;
+  return start === 0 ? description : `\u2026${description.slice(start)}`;
+};
+
+/**
+ * A result: its icon, its name with matched words marked, its folders, the matched part
+ * of its description, and its facts.
+ */
 export const Row = ({
   name,
   icon,
   onSelect,
   folder,
+  description,
   children,
   ...rest
 }: RowProps): ReactElement => {
   const term = Palette.useTerm();
+  const matched =
+    term == null || description == null ? null : describeMatch(name, description, term);
   return (
     <Palette.ListItem {...rest} gap="medium" justify="start" onSelect={onSelect}>
       <Text.Text weight={450} gap="medium" className={CSS.BE("palette", "name")}>
@@ -74,8 +103,19 @@ export const Row = ({
         </Text.Text>
         {folder}
       </Text.Text>
+      {matched != null && (
+        <Text.Text
+          level="small"
+          color={9}
+          highlight={term}
+          overflow="fade"
+          className={CSS.BE("palette", "description")}
+        >
+          {matched}
+        </Text.Text>
+      )}
       {children != null && (
-        <Flex.Box x align="center" justify="end" gap="medium" grow>
+        <Flex.Box x align="center" justify="end" gap="medium" grow={matched == null}>
           {children}
         </Flex.Box>
       )}

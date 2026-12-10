@@ -278,6 +278,22 @@ describe("channel/search pane", () => {
     );
   });
 
+  it("should show the description before the index", async () => {
+    const index = await createChannel();
+    const ch = await createChannel({
+      isIndex: false,
+      dataType: DataType.FLOAT32,
+      index: index.key,
+      description: "Pressure at the inlet",
+    });
+    await renderChannelPane(ch);
+    const description = await screen.findByText("Pressure at the inlet");
+    const indexed = screen.getByText(`Indexed by ${index.name}`);
+    expect(
+      description.compareDocumentPosition(indexed) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("should not rename a built-in channel", async () => {
     const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
     await renderChannelPane(builtin);
