@@ -40,10 +40,12 @@ public:
     [[nodiscard]] x::telem::Frame operator()(const x::telem::Frame &fr) const {
         std::shared_ptr<const std::unordered_set<synnax::channel::Key>> held;
         {
+            // Held through the read of states, so a freeze and the gate close after
+            // it cannot come between the check and the read.
             std::lock_guard lock(this->mu);
+            if (this->frozen == nullptr) return this->states->filter(fr, this->subject);
             held = this->frozen;
         }
-        if (held == nullptr) return this->states->filter(fr, this->subject);
         return keep(*held, fr);
     }
 
@@ -53,9 +55,8 @@ public:
         std::shared_ptr<const std::unordered_set<synnax::channel::Key>> held;
         {
             std::lock_guard lock(this->mu);
-            held = this->frozen;
+            held = this->frozen != nullptr ? this->frozen : this->held(keys);
         }
-        if (held == nullptr) held = this->held(keys);
         return [held](const x::telem::Frame &fr) { return keep(*held, fr); };
     }
 
