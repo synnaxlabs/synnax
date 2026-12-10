@@ -2051,4 +2051,71 @@ var _ = Describe("Writer control on the pointer log", func() {
 			Expect(taker.Commit(ctx)).To(Equal(13*telem.SecondTS + 1))
 		},
 	)
+
+	for fsName, openFS := range FileSystems {
+		It(
+			"Should refuse with no error, and end nothing, the end of a clock that a "+
+				"writer of the data alone does not write, while a stream only writer "+
+				"controls one of its data channels and no writer leads the clock, "+
+				"FS: "+fsName,
+			func(ctx SpecContext) {
+				db := mustOpenLogDBOnFS(ctx, openFS())
+				clock, first, second := GenerateChannelKey(),
+					GenerateChannelKey(),
+					GenerateChannelKey()
+				Expect(db.CreateChannel(
+					ctx,
+					cesium.Channel{
+						Key:      clock,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesium.Channel{Key: first, Index: clock, DataType: telem.Int64T},
+					cesium.Channel{Key: second, Index: clock, DataType: telem.Int64T},
+				)).To(Succeed())
+				open := func(
+					name string,
+					mode writer.Mode,
+					auth control.Authority,
+					keys ...cesium.ChannelKey,
+				) *storageWriter {
+					GinkgoHelper()
+					return MustSucceed(db.OpenWriter(ctx, storageConfig{
+						ControlSubject: control.Subject{Key: name, Name: name},
+						Channels:       keys,
+						Start:          10 * telem.SecondTS,
+						Authorities:    []control.Authority{auth},
+						Mode:           mode,
+					}))
+				}
+				stamps := open("stamps", writer.ModePersistStream, 1, clock)
+				MustSucceed(stamps.Write(ctx, telem.UnaryFrame(
+					clock,
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+				)))
+				Expect(stamps.Commit(ctx)).To(Equal(12*telem.SecondTS + 1))
+				Expect(stamps.Close()).To(Succeed())
+				keys := []cesium.ChannelKey{first, second}
+				values := open("values", writer.ModePersistStream, 1, keys...)
+				MustSucceed(values.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesV[int64](1, 2),
+					telem.NewSeriesV[int64](1, 2),
+				})))
+				taker := open("taker", writer.ModeStreamOnly, 2, second)
+				Expect(values.EndDomain(ctx, clock)).
+					To(MatchError(control.ErrUnauthorized))
+				Expect(taker.Close()).To(Succeed())
+				MustSucceed(values.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesV[int64](3),
+					telem.NewSeriesV[int64](3),
+				})))
+				Expect(values.Commit(ctx)).To(Equal(12*telem.SecondTS + 1))
+				Expect(values.Close()).To(Succeed())
+				stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, first)).
+					Get(first)
+				Expect(stored.Series).To(HaveLen(1))
+				Expect(stored.Series[0].Unmarshal[int64]()).To(Equal([]int64{1, 2, 3}))
+			},
+		)
+	}
 })

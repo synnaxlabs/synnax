@@ -560,6 +560,13 @@ func (e *clockEntry) leads(m *clockMember) bool {
 	return st != nil && st.Subject.Key == m.subject.Key
 }
 
+// ledByOther reports whether a session other than the session of m leads the control
+// of the clock of e. The caller holds e.mu.
+func (e *clockEntry) ledByOther(m *clockMember) bool {
+	st := e.ctl.c.LeadingState()
+	return st != nil && st.Subject.Key != m.subject.Key
+}
+
 // holds reports whether fr holds a series of one of keys.
 func holds(fr cesium.Frame, keys []cesium.ChannelKey) bool {
 	for i, k := range fr.RawKeys() {
@@ -727,9 +734,11 @@ func (c *clockWriter) syncEntry(ctx context.Context) error {
 // EndDomain returns false when decide refuses the end, or when the clock keeps its
 // domain: for skip, or when the session does not hold the clock. A session that holds
 // the clock before its first write returns true, since the handoff at that write ends
-// the domain. A session that does not write the clock ends nothing, and returns false
-// while another session leads the control of the clock. With no entry, in persist only
-// mode off the pointer log, it returns true.
+// the domain. A session that does not write the clock ends nothing. It returns false
+// while another session leads the clock or controls a channel of the session on it, and
+// true otherwise, or with no entry, in persist only mode off the pointer log. A session
+// that joined the clock but did not take it yet also ends nothing, and returns false,
+// in the same case.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -740,8 +749,16 @@ func (c *clockWriter) EndDomain(
 		defer c.entry.mu.RUnlock()
 	}
 	writes, refused := decide(c.clock)
-	if !writes {
-		return c.entry == nil || c.entry.ctl.c.LeadingState() == nil, nil
+	// Until the own writer takes the clock, a skip cannot keep the clock's domain, so
+	// the end reads control of the clock and of each channel of the session here.
+	if !writes || c.deferred != nil {
+		if c.entry != nil && (c.entry.ledByOther(c.member) ||
+			slices.ContainsFunc(c.member.keys, skip)) {
+			return false, nil
+		}
+		if !writes {
+			return true, nil
+		}
 	}
 	if refused {
 		_, _, err := c.commitLocked(ctx, skip)
