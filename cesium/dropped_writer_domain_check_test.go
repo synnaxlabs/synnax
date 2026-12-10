@@ -455,6 +455,57 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					"before the domain closed",
 				),
 			)
+
+			DescribeTable(
+				"Should report the samples that the commits of several closed writers "+
+					"asked for and the index did not stamp in one report over their "+
+					"range, when they can no longer store",
+				func(ctx SpecContext, ends bool, when string) {
+					create(ctx)
+					a := open(ctx, 10, idx, data)
+					MustSucceed2(a.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{idx, data},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							telem.NewSeriesV[int64](100, 110, 120),
+						},
+					), nil))
+					MustSucceed2(a.Commit(ctx, nil))
+					d := open(ctx, 13, data)
+					write(ctx, d, 130)
+					MustSucceed2(d.Commit(ctx, nil))
+					e := open(ctx, 14, data)
+					write(ctx, e, 140)
+					MustSucceed2(e.Commit(ctx, nil))
+					Expect(d.Close()).To(Succeed())
+					Expect(e.Close()).To(Succeed())
+					afterClose := reports()
+					if ends {
+						endDomain(ctx, a)
+					}
+					Expect(a.Close()).To(Succeed())
+					afterLast := reports()
+					at13, at14 := at(ctx, 13), at(ctx, 14)
+					Expect(afterClose).To(BeEmpty(), "reports at the closes of d and e")
+					Expect(afterLast).To(ConsistOf(SatisfyAll(
+						MatchError(index.ErrDiscontinuous),
+						MatchError(ContainSubstring("samples 3 to 4")),
+						MatchError(ContainSubstring(when)),
+					)))
+					Expect(at13).To(BeEmpty())
+					Expect(at14).To(BeEmpty())
+				},
+				Entry(
+					"at the close of the last holder",
+					false,
+					"before the domain closed",
+				),
+				Entry(
+					"at the end, when the last holder ends the domain",
+					true,
+					"before their domain ended",
+				),
+			)
 		})
 	}
 })
