@@ -189,6 +189,24 @@ client.calculations.set_expression(
 )
 ```
 
+To change the operations, dispatch a `set` action. The value of a `set` is JSON, so
+convert each operation with `model_dump(mode="json")`:
+
+```python
+import synnax as sy
+
+avg = sy.calculation.AvgOperation(duration=5 * sy.TimeSpan.SECOND)
+client.calculations.dispatch(
+    calc.key,
+    sy.calculation.set(
+        sy.calculation.SetPayload(
+            path=["operations"],
+            value=[avg.model_dump(mode="json")],
+        )
+    ),
+)
+```
+
 When a script edits a calculation that other people also edit, pass the expression that
 the script started from as `base`. If someone changed the expression to a different
 value since, the Core changes nothing and raises `ExpressionChangedError`, which holds
