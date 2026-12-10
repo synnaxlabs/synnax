@@ -93,11 +93,10 @@ status of this use is post-quantum.
 `synnax update` downloads the Core from the Synnax releases on GitHub, with its
 signature file. It installs the file only when the signature is valid. The signature is
 a minisign signature: Ed25519 over the BLAKE2b-512 hash of the file, and a second
-Ed25519 signature over a trusted comment that must name the file. The Core trusts two
-public keys, `7B5E66A4F279E515` and `C845FA55E317C720`. It also downloads the `.mldsa`
-file of the release and checks its ML-DSA-87 statement, which signs the name, the
-version, and the SHA-512 hash of the file. Both signatures must be valid. The status is
-hybrid.
+Ed25519 signature over a trusted comment that must name the file. The Core trusts one
+public key, `7B5E66A4F279E515`. It also downloads the `.mldsa` file of the release and
+checks its ML-DSA-87 statement, which signs the name, the version, and the SHA-512 hash
+of the file. Both signatures must be valid. The status is hybrid.
 
 <Divider.Divider x />
 
