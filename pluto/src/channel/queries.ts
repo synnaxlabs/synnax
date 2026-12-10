@@ -28,15 +28,18 @@ import { Synnax } from "@/synnax";
 const storedDescriptionZ = channel.payloadZ.shape.description.unwrap();
 
 /**
- * The description of a channel, checked by the rule the Core stores it under, with
- * messages that name the field.
+ * The description of a channel without its outer whitespace, checked by the rule the
+ * Core stores it under, with messages that name the field.
  */
-export const descriptionZ = z.string().superRefine((value, ctx) => {
-  const result = storedDescriptionZ.safeParse(value);
-  if (result.success) return;
-  for (const { message } of result.error.issues)
-    ctx.addIssue({ code: "custom", message: `Description ${message}` });
-});
+export const descriptionZ = z
+  .string()
+  .trim()
+  .superRefine((value, ctx) => {
+    const result = storedDescriptionZ.safeParse(value);
+    if (result.success) return;
+    for (const { message } of result.error.issues)
+      ctx.addIssue({ code: "custom", message: `Description ${message}` });
+  });
 
 export const formSchema = channel.payloadZ
   .required({ expression: true })
@@ -199,7 +202,7 @@ const updateForm = async ({
 }: Flux.FormUpdateParams<typeof formSchema | typeof calculatedFormSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
-  values.description = values.description.trim();
+  values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const ch = await client.channels.create(values);
     set(formPath.key, ch.key);
@@ -334,7 +337,7 @@ export const { useUpdate: useSetDescription } = Flux.createUpdate<SetDescription
     verbs: verbs.UPDATE,
     update: async ({ client, data }) => {
       const { key } = data;
-      const value = descriptionZ.parse(data.description.trim());
+      const value = descriptionZ.parse(data.description);
       await client.channels.dispatch(
         key,
         channel.set({ path: ["description"], value }),
