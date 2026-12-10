@@ -227,7 +227,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 				"Should give each instant of a rewritten domain that crosses the "+
 					"position of a read at most once in each direction, in time order, "+
 					"with no error",
-				func(ctx SpecContext, forward, turns bool) {
+				func(ctx SpecContext, step telem.TimeSpan, forward, turns bool) {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
@@ -279,9 +279,9 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 					move := func(forward bool) bool {
 						if forward {
-							return iter.Next(10 * telem.Second)
+							return iter.Next(step)
 						}
-						return iter.Prev(10 * telem.Second)
+						return iter.Prev(step)
 					}
 					read := func() []int64 {
 						series := iter.Value().Get(a)
@@ -331,10 +331,54 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					By("Turning back")
 					Expect(drain(!forward)).To(Equal([][]int64{behind}))
 				},
-				Entry("when the read moves forward", true, false),
-				Entry("when the read moves backward", false, false),
-				Entry("when the read moves forward, then back", true, true),
-				Entry("when the read moves backward, then forward", false, true),
+				Entry(
+					"when the read moves forward by 10 s",
+					10*telem.Second,
+					true,
+					false,
+				),
+				Entry(
+					"when the read moves backward by 10 s",
+					10*telem.Second,
+					false,
+					false,
+				),
+				Entry(
+					"when the read moves forward by 10 s, then back",
+					10*telem.Second,
+					true,
+					true,
+				),
+				Entry(
+					"when the read moves backward by 10 s, then forward",
+					10*telem.Second,
+					false,
+					true,
+				),
+				Entry(
+					"when the read moves forward by chunks",
+					cesium.AutoSpan,
+					true,
+					false,
+				),
+				Entry(
+					"when the read moves backward by chunks",
+					cesium.AutoSpan,
+					false,
+					false,
+				),
+				Entry(
+					"when the read moves forward by chunks, then back",
+					cesium.AutoSpan,
+					true,
+					true,
+				),
+				Entry(
+					"when the read moves backward by chunks, then forward",
+					cesium.AutoSpan,
+					false,
+					true,
+				),
 			)
 		})
 	}
