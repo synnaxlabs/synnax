@@ -114,12 +114,12 @@ const GROUP: View.Filter.Property<channel.Where, group.Key[]> = {
   name: "Group",
   icon: Icon.Group,
   decode: (node) =>
-    View.Filter.soleField(node) === "groups" &&
-    node.groups != null &&
-    node.groups.length > 0
-      ? node.groups
+    View.Filter.soleField(node) === "within" &&
+    node.within != null &&
+    node.within.length > 0
+      ? node.within
       : null,
-  encode: (groups) => ({ groups }),
+  encode: (within) => ({ within }),
   Picker: GroupPicker,
   Operator: AnyOf,
   Value: GroupValue,
@@ -215,7 +215,7 @@ const KIND: View.Filter.Property<channel.Where, Kind> = {
 
 /** The properties a channel view filters by. */
 export const FILTER_PROPERTIES: View.Filter.Properties<channel.Where> = {
-  groups: GROUP,
+  within: GROUP,
   dataType: DATA_TYPE,
   virtual: KIND,
 };

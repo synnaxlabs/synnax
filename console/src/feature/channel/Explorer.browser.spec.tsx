@@ -127,7 +127,7 @@ describe("channel explorer", () => {
         group: first.key,
       });
       await renderExplorer(
-        await createView("tree", { groups: [first.key, second.key] }),
+        await createView("tree", { within: [first.key, second.key] }),
       );
       const earlyItem = await screen.findByRole("treeitem", {
         name: new RegExp(early.name),
@@ -147,7 +147,7 @@ describe("channel explorer", () => {
 
     it("should show a spinner in the search field while a search reads slowly", async () => {
       const { inner, zulu, alpha } = await createGrouped();
-      await renderExplorer(await createView("tree", { groups: [inner.key] }));
+      await renderExplorer(await createView("tree", { within: [inner.key] }));
       await screen.findByRole("treeitem", { name: new RegExp(alpha.name) });
       expect(screen.queryByLabelText("Loading")).toBeNull();
       const { release } = holdResponses(client, "/channel/retrieve");
@@ -176,7 +176,7 @@ describe("channel explorer", () => {
       onTestFinished(
         async () => await client.channels.delete(created.map(({ key }) => key)),
       );
-      await renderExplorer(await createView("tree", { groups: [holder.key] }));
+      await renderExplorer(await createView("tree", { within: [holder.key] }));
       await screen.findByText(
         "Showing the first 100 matches. Search or add a filter to narrow them, or use " +
           "the list to see them all.",
@@ -187,7 +187,7 @@ describe("channel explorer", () => {
       "should say in the %s layout that no channels match a filter of a deleted group, and clear it",
       async (layout) => {
         const gone = await createChannelGroup(client);
-        const shown = await createView(layout, { groups: [gone.key] });
+        const shown = await createView(layout, { within: [gone.key] });
         await client.groups.delete(gone.key);
         await renderExplorer(shown);
         expect(await screen.findByText("Deleted group")).toBeTruthy();
@@ -201,7 +201,7 @@ describe("channel explorer", () => {
   describe("list", () => {
     it("should list the channels of a filter by name, each with its group path", async () => {
       const { outer, inner, zulu, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      await renderExplorer(await createView("list", { within: [inner.key] }));
       const first = await screen.findByRole("listitem", { name: alpha.name });
       const second = screen.getByRole("listitem", { name: zulu.name });
       expect(isBefore(first, second)).toBe(true);
@@ -211,9 +211,29 @@ describe("channel explorer", () => {
       expect(within(second).getByText("float32")).toBeVisible();
     });
 
+    it("should show the channels in the groups under a group that the filter picks", async () => {
+      const { outer, zulu, alpha } = await createGrouped();
+      await renderExplorer(await createView("list"));
+      fireEvent.click(await screen.findByRole("button", { name: "Filter" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Group" }));
+      const picker = await screen.findByRole("dialog", { name: "Groups" });
+      fireEvent.change(within(picker).getByPlaceholderText("Search groups..."), {
+        target: { value: outer.name },
+      });
+      fireEvent.click(await within(picker).findByText(outer.name));
+      const list = await screen.findByRole("list", { name: "Channels" });
+      await waitFor(() =>
+        expect(
+          within(list)
+            .getAllByRole("listitem")
+            .map((item) => item.getAttribute("aria-label")),
+        ).toEqual([alpha.name, zulu.name]),
+      );
+    });
+
     it("should hold its lines in a list named for the channels", async () => {
       const { inner, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      await renderExplorer(await createView("list", { within: [inner.key] }));
       const list = await screen.findByRole("list", { name: "Channels" });
       expect(
         await within(list).findByRole("listitem", { name: alpha.name }),
@@ -222,7 +242,7 @@ describe("channel explorer", () => {
 
     it("should space the lines so that no line covers the next", async () => {
       const { inner, zulu, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      await renderExplorer(await createView("list", { within: [inner.key] }));
       const first = await screen.findByRole("listitem", { name: alpha.name });
       const second = screen.getByRole("listitem", { name: zulu.name });
       expect(second.getBoundingClientRect().top).toBeGreaterThanOrEqual(
@@ -232,7 +252,7 @@ describe("channel explorer", () => {
 
     it("should fold the group path first in a narrow pane, so the name keeps its room", async () => {
       const { outer, inner, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { groups: [inner.key] }), 400);
+      await renderExplorer(await createView("list", { within: [inner.key] }), 400);
       const item = await screen.findByRole("listitem", { name: alpha.name });
       const path = await within(item).findByText(`${outer.name} / ${inner.name}`);
       expect(path).not.toBeVisible();
@@ -242,7 +262,7 @@ describe("channel explorer", () => {
 
     it("should fold the data type in a pane as narrow as the sidebar", async () => {
       const { inner, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { groups: [inner.key] }), 250);
+      await renderExplorer(await createView("list", { within: [inner.key] }), 250);
       const item = await screen.findByRole("listitem", { name: alpha.name });
       expect(within(item).getByText(alpha.name)).toBeVisible();
       expect(within(item).getByText("uint8")).not.toBeVisible();
@@ -250,7 +270,7 @@ describe("channel explorer", () => {
 
     it("should narrow the filtered channels to a search", async () => {
       const { inner, zulu, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      await renderExplorer(await createView("list", { within: [inner.key] }));
       await screen.findByRole("listitem", { name: alpha.name });
       fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
         target: { value: zulu.name },
@@ -263,7 +283,7 @@ describe("channel explorer", () => {
 
     it("should show a spinner in the search field while a search reads slowly", async () => {
       const { inner, zulu, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      await renderExplorer(await createView("list", { within: [inner.key] }));
       await screen.findByRole("listitem", { name: alpha.name });
       expect(screen.queryByLabelText("Loading")).toBeNull();
       const { release } = holdResponses(client, "/channel/retrieve");
@@ -278,7 +298,7 @@ describe("channel explorer", () => {
 
     it("should show why a read failed, not the channels of the last read", async () => {
       const { inner, zulu, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      await renderExplorer(await createView("list", { within: [inner.key] }));
       await screen.findByRole("listitem", { name: alpha.name });
       failRequests(
         client,
