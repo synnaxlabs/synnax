@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 )
 
@@ -26,6 +27,7 @@ var _ = Describe("ServiceConfig", func() {
 			Impact:  &impact.Service{},
 			Tree:    &tree.Service{},
 			Channel: &channel.Service{},
+			ImEx:    &imex.Service{},
 		}
 	}
 
@@ -60,6 +62,11 @@ var _ = Describe("ServiceConfig", func() {
 				"channel",
 				func(c *apiimpact.ServiceConfig) { c.Channel = nil },
 				"channel: must be non-nil",
+			),
+			Entry(
+				"imex",
+				func(c *apiimpact.ServiceConfig) { c.ImEx = nil },
+				"imex: must be non-nil",
 			),
 		)
 	})

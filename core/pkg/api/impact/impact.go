@@ -128,7 +128,8 @@ func named(c Change) []resource.ID {
 		return ids
 	case ImportChange:
 		var ids []resource.ID
-		if v.Parent != nil {
+		// importFile refuses a parent with an empty key for every subject.
+		if v.Parent != nil && v.Parent.Key != "" {
 			ids = append(ids, *v.Parent)
 		}
 		if v.Group != nil {

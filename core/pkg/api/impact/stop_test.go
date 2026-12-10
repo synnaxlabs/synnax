@@ -62,6 +62,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Impact:  layer.Impact,
 			Tree:    layer.Tree,
 			Channel: layer.Channel,
+			ImEx:    layer.ImEx,
 		}))
 		binder = MustSucceed(bind.NewService(bind.ServiceConfig{
 			IdempotencySecret: []byte("secret"),
