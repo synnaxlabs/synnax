@@ -95,6 +95,13 @@ const FIRST_INTERVAL = 1000 / 120;
 const MAX_INTERVAL = 1000 / 60;
 
 /**
+ * The longest gap between two frames, in milliseconds, that can raise an interval the
+ * loop has learned: two frames of a 60 Hz display. A longer gap comes from a pause,
+ * such as a hidden tab, and not from the display.
+ */
+const MAX_RAISE_GAP = 2 * MAX_INTERVAL;
+
+/**
  * How often, in milliseconds, the loop learns the frame interval again from the gaps it
  * saw, so that a slower display gets its longer budget. While the interval is longer
  * than that of a 120 Hz display, the first frame of each period takes the budget of a
@@ -469,13 +476,23 @@ export class Loop {
     });
   }
 
+  /**
+   * Whether the gap between two frames in a row counts toward the interval. A gap that
+   * can raise the interval, and so the budget, counts only when the frame before it
+   * ended in the first half of the gap. Once the loop has learned an interval, a gap
+   * longer than MAX_RAISE_GAP does not raise it.
+   */
+  private counts(gap: number): boolean {
+    if (this.interval != null && gap <= this.interval) return true;
+    if (2 * this.lastLength > gap) return false;
+    return this.interval == null || gap <= MAX_RAISE_GAP;
+  }
+
   // frame takes the timestamp that requestAnimationFrame gives, which is on the same
   // clock as performance.now().
   private readonly frame = (time: number): void => {
     const gap = this.lastFrame == null ? 0 : time - this.lastFrame;
-    // A gap that can raise the interval, and so the budget, must pass the check of
-    // lastLength.
-    if (gap > 0 && (gap <= (this.interval ?? 0) || 2 * this.lastLength <= gap)) {
+    if (gap > 0 && this.counts(gap)) {
       if (this.interval == null) this.learned = time;
       this.interval = Math.min(this.interval ?? MAX_INTERVAL, gap);
       this.seen = Math.min(this.seen ?? gap, gap);

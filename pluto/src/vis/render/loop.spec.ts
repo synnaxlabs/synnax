@@ -1037,6 +1037,17 @@ describe("Loop", () => {
         expect(drawn).toEqual(drawn.map(() => 6));
       });
 
+      it("should not raise the budget of a 120 Hz display after a long pause", () => {
+        const { loop, timed, show } = createMany();
+        show(HZ_60, 100, 2000);
+        const fast = show(HZ_120, 2100, 1500);
+        const slow = () =>
+          loop.set(timed("slow", { priority: "high", cost: 9, region: slot(60) }));
+        const late = show(HZ_120, fast.next, 1500, slow);
+        const { drawn } = show(HZ_120, late.next + 500, 1500, slow);
+        expect(drawn).toEqual(drawn.map(() => 1));
+      });
+
       it("should take three quarters of the frame of a display faster than 120 Hz", () => {
         const { loop, timed, many, setMany, counts } = createMany();
         const big = () => timed("big", { cost: 6, region: slot(60) });
