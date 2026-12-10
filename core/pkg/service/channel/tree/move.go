@@ -158,9 +158,8 @@ func (s *Service) Dispatch(
 }
 
 // PrepareDispatch prepares the text part of Dispatch's apply of acts to the channel
-// key,
-// outside the write lock. It returns nil when no channel has the key, which Dispatch
-// then refuses.
+// key, outside the write lock. It returns nil when no channel has the key, which
+// Dispatch then refuses.
 func (s *Service) PrepareDispatch(
 	ctx context.Context,
 	key channel.Key,
@@ -197,6 +196,15 @@ func (s *Service) dispatchChannelPaths(
 	name := norm.NFC.String(next.Name)
 	if sameGroup(prev.Group, next.Group) {
 		return s.renamePaths(ctx, snap, key, name)
+	}
+	if next.Group != nil {
+		exists, err := s.cfg.Group.NewRetrieve().
+			Where(group.MatchKeys(*next.Group)).
+			Exists(ctx, snap)
+		if err != nil || !exists {
+			// The channel writer refuses a move into a folder that does not exist.
+			return change{}, err
+		}
 	}
 	c, err := s.movePaths(ctx, snap, []channel.Key{key}, next.Group)
 	if err != nil || name == prev.Name {

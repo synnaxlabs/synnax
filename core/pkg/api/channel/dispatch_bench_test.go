@@ -80,8 +80,8 @@ func BenchmarkDispatch(b *testing.B) {
 		}); err != nil {
 			b.Fatalf("failed to create the channel and the Arcs: %v", err)
 		}
-		// The route brings the text index up to date before each dispatch, and the
-		// runs dispatch alone.
+		// The route brings the text index up to date before each dispatch, and the runs
+		// dispatch alone.
 		if err := layer.Tree.Refresh(ctx); err != nil {
 			b.Fatalf("failed to index the text: %v", err)
 		}

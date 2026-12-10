@@ -490,6 +490,16 @@ var _ = Describe("Text pass", Ordered, func() {
 			Entry("both, prepared outside the write lock", true, true, true),
 			Entry("both, planned under the write lock", true, true, false),
 		)
+
+		It("Should prepare no pass for a channel that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.PrepareDispatch(
+				ctx,
+				channel.Key(1<<30),
+				rename(UniqueChannelName()),
+			)).To(BeNil())
+		})
 	})
 
 	Describe("Folder rename and move", func() {
