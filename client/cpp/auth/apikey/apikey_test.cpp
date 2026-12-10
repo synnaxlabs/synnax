@@ -78,9 +78,9 @@ TEST(TestAPIKeys, Expiry) {
     ASSERT_NIL(client.api_keys.del({never.key.key, created.key.key}));
 }
 
-/// @brief it should replace the key the client logged in with and keep its session.
-/// The old key should log in until the new key does, and later logins should use the
-/// key the caller sets.
+/// @brief it should replace the key and the session of the client, which then logs in
+/// with the new key. The old key should log in until the new session handles a
+/// request.
 TEST(TestAPIKeys, Rotate) {
     auto client = new_test_client();
     const auto created = ASSERT_NIL_P(client.api_keys.create("rotated"));
@@ -92,18 +92,15 @@ TEST(TestAPIKeys, Rotate) {
     ASSERT_NE(rotated.token, created.token);
     ASSERT_EQ(rotated.key.name, "rotated");
     ASSERT_EQ(rotated.key.subject, created.key.subject);
-    ASSERT_NIL_P(keyed.api_keys.retrieve());
-    ASSERT_EQ(keyed.auth->current_session().key, session.key);
+    ASSERT_NE(keyed.auth->current_session().key, session.key);
     ASSERT_NIL(keyed_client(created.token).auth->authenticate());
-    ASSERT_NIL(keyed_client(rotated.token).auth->authenticate());
+    ASSERT_NIL_P(keyed.api_keys.retrieve());
     ASSERT_OCCURRED_AS(
         keyed_client(created.token).auth->authenticate(),
         ERR_INVALID_CREDENTIALS
     );
-    keyed.auth->set_proof(api_key_proof(rotated.token));
     const auto again = ASSERT_NIL_P(keyed.auth->rotate_api_key());
     ASSERT_NE(again.token, rotated.token);
-    keyed.auth->set_proof(api_key_proof(again.token));
     ASSERT_NIL(keyed.auth->log_out());
     ASSERT_NIL(keyed.auth->authenticate());
     ASSERT_EQ(keyed.auth->current_session().credential, again.key.key);

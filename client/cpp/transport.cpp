@@ -104,7 +104,7 @@ Transport::Transport(
         grpc::auth::AuthAPIKeyDeleteService>(pool, base_target, versions);
     this->auth_api_key_rotate = unary<
         grpc::auth::APIKeyRotateRequest,
-        grpc::auth::APIKeyCreateResponse,
+        grpc::auth::APIKeyRotateResponse,
         grpc::auth::AuthAPIKeyRotateService>(pool, base_target, versions);
     this->frame_stream = std::make_unique<freighter::grpc::StreamClient<
         grpc::framer::StreamerRequest,

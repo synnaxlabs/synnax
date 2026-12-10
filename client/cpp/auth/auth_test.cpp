@@ -423,12 +423,26 @@ TEST(TestAuth, AuthenticateRejectsNonUUIDCredential) {
 namespace synnax::auth {
 namespace {
 using MockRotateClient = freighter::testutil::
-    UnaryClient<grpc::auth::APIKeyRotateRequest, grpc::auth::APIKeyCreateResponse>;
+    UnaryClient<grpc::auth::APIKeyRotateRequest, grpc::auth::APIKeyRotateResponse>;
 
-std::shared_ptr<Middleware>
-rotating_middleware(std::unique_ptr<MockRotateClient> rotate) {
+const std::string ROTATED_SESSION = "5b2e8c1a-0f3d-4e6b-9a7c-1d2e3f4a5b6c";
+
+grpc::auth::APIKeyRotateResponse rotate_response() {
+    grpc::auth::APIKeyRotateResponse res;
+    res.set_token("syk_new");
+    res.mutable_key()->set_key(CREDENTIAL);
+    res.set_session_token("def");
+    res.mutable_session()->set_key(ROTATED_SESSION);
+    res.mutable_session()->set_credential(CREDENTIAL);
+    return res;
+}
+
+std::shared_ptr<Middleware> rotating_middleware(
+    std::unique_ptr<SessionCreateClient> create,
+    std::unique_ptr<MockRotateClient> rotate
+) {
     return std::make_shared<Middleware>(
-        login_client(),
+        std::move(create),
         nullptr,
         api_key_proof("syk_old"),
         std::move(rotate)
@@ -436,27 +450,36 @@ rotating_middleware(std::unique_ptr<MockRotateClient> rotate) {
 }
 }
 
-/// @brief it should log in, send the API key it logs in with, and keep its proof.
+/// @brief it should send the API key it logged in with, then hold the new session and
+/// log in later with the new key.
 TEST(TestAuth, RotateAPIKey) {
-    grpc::auth::APIKeyCreateResponse res;
-    res.set_token("syk_new");
-    res.mutable_key()->set_key(CREDENTIAL);
-    auto rotate = std::make_unique<MockRotateClient>(res, x::errors::NIL);
+    auto rotate = std::make_unique<MockRotateClient>(rotate_response(), x::errors::NIL);
     const auto *sent = rotate.get();
-    const auto mw = rotating_middleware(std::move(rotate));
+    auto create = two_login_client();
+    const auto *logins = create.get();
+    const auto mw = rotating_middleware(std::move(create), std::move(rotate));
     const auto rotated = ASSERT_NIL_P(mw->rotate_api_key());
     ASSERT_EQ(rotated.token, "syk_new");
     ASSERT_EQ(rotated.key.key.to_string(), CREDENTIAL);
     ASSERT_EQ(sent->requests[0].token(), "syk_old");
     ASSERT_EQ(sent->params[0].at(HEADER_KEY), HEADER_VALUE_PREFIX + "abc");
-    ASSERT_FALSE(mw->current_session().key.is_nil());
+    ASSERT_EQ(mw->current_session().key.to_string(), ROTATED_SESSION);
+    auto client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    client.use(mw);
+    auto v = 1;
+    ASSERT_NIL_P(client.send("", v));
+    ASSERT_EQ(client.params[0].at(HEADER_KEY), HEADER_VALUE_PREFIX + "def");
+    ASSERT_EQ(logins->requests.size(), 1);
+    ASSERT_NIL(mw->authenticate());
+    ASSERT_EQ(logins->requests[1].proof().key(), "syk_new");
 }
 
 /// @brief it should forget its session when the Core no longer holds it.
 TEST(TestAuth, RotateAPIKeyEndedSession) {
     const auto mw = rotating_middleware(
+        login_client(),
         std::make_unique<MockRotateClient>(
-            grpc::auth::APIKeyCreateResponse(),
+            grpc::auth::APIKeyRotateResponse(),
             ERR_INVALID_TOKEN
         )
     );
