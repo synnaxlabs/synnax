@@ -38,11 +38,15 @@ const (
 type Config struct {
 	// MaxStringLen is the maximum byte length of a string in io.Reader mode, so a
 	// corrupt length prefix cannot cause a massive allocation. In direct mode, the
-	// data bounds the length. Defaults to 128 MB.
+	// data bounds the length.
+	//
+	// [OPTIONAL] - defaults to 128 MB.
 	MaxStringLen uint32
 	// MaxCollectionLen is the maximum number of elements in a slice, map, or byte
 	// array, so a corrupt length prefix cannot cause a massive allocation or an
-	// effectively infinite loop. Defaults to 10 million.
+	// effectively infinite loop.
+	//
+	// [OPTIONAL] - defaults to 10 million.
 	MaxCollectionLen uint32
 }
 
