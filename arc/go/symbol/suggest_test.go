@@ -291,6 +291,47 @@ var _ = Describe("Symbol Suggestions", func() {
 			),
 		)
 
+		DescribeTable("Should name no channel when the root hides channel names", func(
+			bCtx SpecContext,
+			name string,
+			channels []string,
+			expected string,
+		) {
+			hidden := symbol.WithChannelNamesHidden(true)
+			Expect(hint(bCtx, name, channels, hidden)).To(Equal(expected))
+		},
+			Entry(
+				"a bare name that channels in folders have",
+				"pressure",
+				[]string{"rig.pressure", "Stand A.pressure", "pressures"},
+				`channels in folders have the name "pressure". read one by its path`,
+			),
+			Entry("a similar channel", "pressur", []string{"pressure"}, ""),
+			Entry("a similar path", "stand.pressur", []string{"stand.pressure"}, ""),
+			Entry(
+				"a similar path that Arc cannot read",
+				"Stand A.pressur",
+				[]string{"Stand A.pressure"},
+				"",
+			),
+		)
+
+		It("Should suggest a symbol that is not a channel when the root hides channel "+
+			"names", func(bCtx SpecContext) {
+			root := symbol.NewRoot(
+				StaticResolver{{Name: "temperatures", Kind: symbol.KindChannel}},
+				nil,
+				symbol.WithChannelNamesHidden(true),
+			)
+			MustSucceed(root.Add(
+				bCtx,
+				symbol.Symbol{Name: "temperature", Kind: symbol.KindVariable},
+			))
+			Expect(MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+				resolveErr(bCtx, root, "temperatur"),
+			)).GetHint()).To(Equal("did you mean: temperature?"))
+		})
+
 		It("Should drop an unreadable channel that is not the closest",
 			func(bCtx SpecContext) {
 				Expect(hint(
