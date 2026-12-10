@@ -192,6 +192,16 @@ TEST_F(RackConfigTest, CheckCoreFindsANewMinor) {
     );
 }
 
+/// @brief it should check the Core with the client of the rack status, so the version
+/// warning of that client shows once.
+TEST_F(RackConfigTest, CheckCoreUsesTheClientOfTheRackStatus) {
+    auto cfg = started_config();
+    cfg.hold.client = cfg.new_client();
+    // A new client from this connection cannot reach the Core.
+    cfg.connection.port = 1;
+    ASSERT_NIL(cfg.check_core(compatible(true)));
+}
+
 /// @brief it should find no change when the Driver started against an incompatible
 /// Core and the Core is still incompatible.
 TEST_F(RackConfigTest, CheckCoreKeepsAnIncompatibleCore) {
