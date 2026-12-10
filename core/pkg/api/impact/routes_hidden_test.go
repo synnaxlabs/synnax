@@ -446,6 +446,7 @@ var _ = Describe(
 					db,
 					[]channel.Key{live.Key()},
 					&g.Key,
+					nil,
 					impact.PlanOptions{},
 				))
 				Expect(planned.Entries).To(BeEmpty())
@@ -564,22 +565,29 @@ var _ = Describe(
 				switch v := c.Variant.(type) {
 				case apiimpact.RenameChannelChange:
 					p = MustSucceed(
-						layer.Tree.PlanRename(ctx, db, v.Channel, v.Name, opts),
+						layer.Tree.PlanRename(ctx, db, v.Channel, v.Name, nil, opts),
 					)
 				case apiimpact.MoveChannelsChange:
 					p = MustSucceed(
-						layer.Tree.PlanMove(ctx, db, v.Channels, v.Group, opts),
+						layer.Tree.PlanMove(ctx, db, v.Channels, v.Group, nil, opts),
 					)
 				case apiimpact.RenameGroupChange:
 					p = MustSucceed(
-						layer.Tree.PlanRenameGroup(ctx, db, v.Group, v.Name, opts),
+						layer.Tree.PlanRenameGroup(ctx, db, v.Group, v.Name, nil, opts),
 					)
 				case apiimpact.MoveGroupsChange:
 					p = MustSucceed(
-						layer.Tree.PlanMoveGroups(ctx, db, v.Groups, v.Parent, opts),
+						layer.Tree.PlanMoveGroups(
+							ctx,
+							db,
+							v.Groups,
+							v.Parent,
+							nil,
+							opts,
+						),
 					)
 				case apiimpact.UngroupGroupsChange:
-					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups))
+					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil))
 				case apiimpact.DeleteGroupsChange:
 					p = MustSucceed(layer.Tree.PlanDelete(ctx, db, v.Groups))
 				default:
