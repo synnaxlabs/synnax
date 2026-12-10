@@ -1956,10 +1956,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							unary.Stamps{},
 							nil,
 						))
+						Expect(MustSucceed(w2.Held())).To(BeFalse())
 						MustSucceed2(
 							w1.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
 						)
 						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
+						Expect(MustSucceed(w2.Held())).To(BeTrue())
 						Expect(w1.Close()).To(Succeed())
 						Expect(reports).To(BeEmpty())
 						then(ctx, iw, w2)
@@ -1988,6 +1990,25 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w2.CommitHeldUnless(ctx, 13*telem.SecondTS+1, nil, nil),
 							)
+						},
+						[]int64{0, 1, 2},
+						"",
+					),
+					Entry(
+						"which another writer commits through the end of the last commit, "+
+							"with no new samples, once the index stamps it",
+						func(ctx SpecContext, iw, w2 *unary.Writer) {
+							MustSucceed2(
+								iw.WriteUnless(ctx, telem.NewSeriesSecondsTSV(12), nil),
+							)
+							Expect(MustSucceed(iw.Commit(ctx))).
+								To(Equal(12*telem.SecondTS + 1))
+							left, skipped := MustSucceed2(
+								w2.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
+							)
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(MustSucceed(w2.Held())).To(BeFalse())
 						},
 						[]int64{0, 1, 2},
 						"",
@@ -4648,6 +4669,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w.Undecided()).Error().To(
 							MatchError(unary.ErrWriterClosed),
 						)
+						Expect(w.Held()).Error().To(MatchError(unary.ErrWriterClosed))
 						Expect(
 							w.CommitIndexHeldUnless(
 								ctx,

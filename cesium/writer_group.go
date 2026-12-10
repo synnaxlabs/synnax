@@ -406,7 +406,9 @@ func (w *idxWriter) landed() {
 // at or past the end of the commit. It returns true when it skipped a channel and the
 // group had samples to commit. The first commit after a write that skipped a channel
 // commits nothing and returns the end of the last commit. So does a commit that leaves
-// every channel of the samples that a skipped index held back.
+// every channel of the samples that a skipped index held back. A commit with no new
+// samples stores the samples of a data domain of the group that a commit asked to store
+// and that the index stamps by then.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -415,8 +417,17 @@ func (w *idxWriter) Commit(
 		w.writeSkipped = false
 		return w.lastCommitEnd, false, nil
 	}
-	if w.sampleCount == 0 || (!w.hasUncommittedData && !w.dataPending) {
+	if w.sampleCount == 0 {
 		return w.lastCommitEnd, false, nil
+	}
+	if !w.hasUncommittedData && !w.dataPending {
+		held, err := w.held()
+		if err != nil {
+			return 0, false, err
+		}
+		if !held {
+			return w.lastCommitEnd, false, nil
+		}
 	}
 	heldBack := !w.hasUncommittedData
 	end, partial, err := w.resolveCommitEnd(ctx)
@@ -478,6 +489,20 @@ func (w *idxWriter) Commit(
 	}
 	w.lastCommitEnd = end.Lower
 	return end.Lower, false, nil
+}
+
+// held returns true when the domain of a data channel of the group holds samples that a
+// commit asked to store and that no commit stored.
+func (w *idxWriter) held() (bool, error) {
+	for key, chW := range w.internal {
+		if key == w.idx.ch.Key {
+			continue
+		}
+		if held, err := chW.Held(); err != nil || held {
+			return held, err
+		}
+	}
+	return false, nil
 }
 
 // commitUndecided publishes the group and commits its data channels again with end, as

@@ -272,6 +272,12 @@ func (w *sharedWriter) endDomain(ctx context.Context) error {
 	return nil
 }
 
+// held returns true when a commit asked to store samples of the domain of s that no
+// commit stored, as the index did not stamp them as their own yet.
+func (s *session) held() bool {
+	return s.asked.Load() > s.committed.Load()
+}
+
 // finish marks the domain of s as ended at end, after which no closing writer hands its
 // samples to s.
 func (s *session) finish(end telem.TimeStamp) {
@@ -1136,6 +1142,22 @@ func (w *Writer) capError(dw *sharedWriter, limit int64) error {
 	)
 }
 
+// Held returns true when a commit asked to store samples of the domain that the writer
+// shares with the other holders of its claim, and no commit stored them. A later commit
+// of the writer stores the ones that the index stamps by then, also when the writer
+// wrote nothing new.
+func (w *Writer) Held() (bool, error) {
+	if w.closed {
+		return false, w.wrapError(ErrWriterClosed)
+	}
+	held := false
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		held = dw.session.held()
+		return nil
+	})
+	return held, w.wrapError(err)
+}
+
 // Undecided returns true when no commit stores samples of the writer's last write until
 // the index can place the stamps of a write that comes before them or with them.
 func (w *Writer) Undecided() (bool, error) {
@@ -1382,12 +1404,13 @@ func (w *Writer) ended(dw *sharedWriter) bool {
 // domain of the writer's last write, as no commit can store the samples of that domain
 // then. It also leaves it when a commit of another holder after the write stored the
 // series of the write through a non-zero end, in the domain that the writer shares with
-// the other holders of its claim, and the domain reaches end or starts at or after it.
-// When the last write dropped, the samples of its domain at the drop stand in for the
-// series. When g is not nil, readers see the commit only once g publishes. It calls a
-// non-nil skip first with no lock and skips at once on true. Otherwise it calls skip
-// again under the claim's lock, so the decision holds for the commit. It returns true
-// for left when it leaves the commit, and true for skipped when it skips the commit for
+// the other holders of its claim, and the domain reaches end or starts at or after it,
+// unless a commit asked to store samples of that domain that no commit stored. When the
+// last write dropped, the samples of its domain at the drop stand in for the series.
+// When g is not nil, readers see the commit only once g publishes. It calls a non-nil
+// skip first with no lock and skips at once on true. Otherwise it calls skip again
+// under the claim's lock, so the decision holds for the commit. It returns true for
+// left when it leaves the commit, and true for skipped when it skips the commit for
 // skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
@@ -1502,7 +1525,7 @@ func (w *Writer) commitWithEnd(
 			left, end = true, max(end, w.lastSession().end)
 			return nil
 		}
-		if leaveHeld && w.stored(dw, end) {
+		if leaveHeld && w.stored(dw, end) && !dw.session.held() {
 			left = true
 			return nil
 		}
