@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -354,6 +355,8 @@ type clockWriter struct {
 	// deferred is the index of the clock while the session writes data against the
 	// clock's stamps on the pointer log, and nil once the session writes the clock too.
 	deferred *cesium.Channel
+	// took is true once the session took the clock at its first frame that held it.
+	took bool
 }
 
 // held returns the writer that the session may use, or nil when another session holds
@@ -481,6 +484,17 @@ func (c *clockWriter) Write(
 	if err == nil && c.own == nil && holds(written, c.member.keys) {
 		c.member.pending = true
 	}
+	if c.took && errors.Is(err, validate.ErrValidation) &&
+		!holdsAll(fr, c.member.keys) {
+		// The session never opened the clock, so a refusal of a frame that leaves out
+		// the clock or a data channel says why the frame needs it.
+		err = errors.Wrapf(
+			err,
+			"the writer writes index %d since its first frame that held it, so each "+
+				"frame must hold the index and every data channel of it in the writer",
+			c.clock,
+		)
+	}
 	return written, skipped, err
 }
 
@@ -524,7 +538,7 @@ func (c *clockWriter) takeClock(
 		c.own = nil
 		return written, skipped, err
 	}
-	c.deferred = nil
+	c.deferred, c.took = nil, true
 	switch mode {
 	case ModePersistStream:
 		e.members[c.member.subject.Key] = c.member
@@ -555,6 +569,16 @@ func holds(fr cesium.Frame, keys []cesium.ChannelKey) bool {
 		}
 	}
 	return false
+}
+
+// holdsAll reports whether fr holds a series of each of keys.
+func holdsAll(fr cesium.Frame, keys []cesium.ChannelKey) bool {
+	for _, k := range keys {
+		if !holds(fr, []cesium.ChannelKey{k}) {
+			return false
+		}
+	}
+	return true
 }
 
 // refuse returns fr without keys, and true when fr held a series of one of them.

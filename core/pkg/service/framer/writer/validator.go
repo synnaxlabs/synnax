@@ -134,6 +134,9 @@ func (v *validator) validateIndexes(keys channel.Keys) error {
 		return errors.Wrap(validate.ErrValidation, "no indexes to end domains of")
 	}
 	for _, k := range keys {
+		if v.clocks.Contains(k) {
+			continue
+		}
 		ch, ok := v.channels[k]
 		if !ok {
 			return notOpenedError(k)

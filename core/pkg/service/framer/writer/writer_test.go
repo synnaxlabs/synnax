@@ -438,6 +438,33 @@ var _ = Describe("Writer", func() {
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
 		)
+		It("Should end the domain of the clock of a written channel before the "+
+			"writer takes the clock on the pointer log", func(ctx SpecContext) {
+			n, idx, data, w := open(ctx, true)
+			Expect(w.EndDomain(channel.Keys{idx.Key()})).To(BeTrue())
+			Expect(w.Write(stamped(idx, data))).To(BeTrue())
+			MustCommit(w)
+			Expect(w.Close()).To(Succeed())
+			stored := MustSucceed(n.Storage.TS.Read(
+				ctx,
+				telem.TimeRangeMax,
+				cesium.ChannelKey(idx.Key()),
+			))
+			Expect(stored.Get(cesium.ChannelKey(idx.Key())).Data()).
+				To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
+		})
+		It("Should refuse an end of the domain of the clock of a written channel on "+
+			"the old layout", func(ctx SpecContext) {
+			_, idx, _, w := open(ctx, false)
+			Expect(
+				w.EndDomain(channel.Keys{idx.Key()}),
+			).Error().
+				To(MatchError(fmt.Sprintf(
+					"channel <%d>: not opened by the writer: validation error",
+					idx.Key(),
+				)))
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		})
 	})
 
 	Describe("End Domain", func() {
