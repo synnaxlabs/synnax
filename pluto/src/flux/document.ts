@@ -596,8 +596,8 @@ export interface UseDocumentFormReturn<Schema extends z.ZodType> {
    * Resolves once the Core echoed each edit that the form sent, and the cache applied
    * each change that came with those echoes, to any document. It does not wait for an
    * edit that another form holds. It resolves without an echo, so the cache can miss
-   * those changes, when the change stream goes down, when the epoch changes, or when
-   * the echo is 10 seconds late.
+   * those changes, when the change stream goes down or misses changes, when the epoch
+   * changes, or when the echo is 10 seconds late.
    */
   settled: () => Promise<void>;
   /**

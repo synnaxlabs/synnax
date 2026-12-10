@@ -27,7 +27,6 @@ import { Access, Rack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/device";
-import { FLAGS } from "@/flags";
 import { Arc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
 import { Credential } from "@/platform/credential";
@@ -283,15 +282,11 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) }, grouped: false } },
       Tree.toResource("serial_port"),
     ),
-    ...(FLAGS.typedUDPSockets
-      ? [
-          Tree.createSource(
-            client.udp.sockets,
-            { where: { rack: { eq: Number(id.key) }, grouped: false } },
-            Tree.toResource("udp_socket"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.udp.sockets,
+      { where: { rack: { eq: Number(id.key) }, grouped: false } },
+      Tree.toResource("udp_socket"),
+    ),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

@@ -26,6 +26,8 @@ type ClientConn struct {
 	demand *pool.Demand
 }
 
+var _ pool.Adapter = (*ClientConn)(nil)
+
 // Acquire implements [pool.Adapter].
 func (c *ClientConn) Acquire() error { c.demand.Increase(1); return nil }
 
