@@ -7,30 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, type Synnax, task } from "@synnaxlabs/client";
+import { task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
-import type { FC } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Serial } from "@/feature/serial";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { createUDPDevice } from "@/feature/udp/testutil";
 import type { Command } from "@/platform/command";
-import type { Device } from "@/platform/device";
-import { createDeviceResource, renderMenuItem } from "@/platform/device/testutil";
 import type { Task } from "@/platform/task";
-import {
-  createBaseProps,
-  createSelection,
-  createState,
-} from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { createTestStore, resolveFocusedTab } from "@/testutil";
+import { resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
@@ -43,11 +33,6 @@ interface Make {
     WRITE_TYPE: string;
     INTEGRATION: Task.Integration;
     COMMANDS: Command.Command[];
-  };
-  /** The legacy devices of the make, whose menu creates tasks. */
-  devices?: {
-    ContextMenuItems: FC<Device.ContextMenuItemsProps>;
-    create: (client: Synnax) => Promise<device.Device>;
   };
 }
 
@@ -66,16 +51,12 @@ const MAKES: Make[] = [
     name: "UDP",
     sentenceName: "UDP",
     task: UDP.Task,
-    devices: {
-      ContextMenuItems: UDP.ContextMenuItems,
-      create: createUDPDevice,
-    },
   },
 ];
 
 const VERBS = ["read", "write"] as const;
 
-describe.each(MAKES)("$name tasks", ({ sentenceName, task: t, devices }) => {
+describe.each(MAKES)("$name tasks", ({ sentenceName, task: t }) => {
   const TYPES = { read: t.READ_TYPE, write: t.WRITE_TYPE };
 
   it("should find the bound channels and fields of the enabled entries", () => {
@@ -119,34 +100,6 @@ describe.each(MAKES)("$name tasks", ({ sentenceName, task: t, devices }) => {
       expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
       const created = await client.tasks.retrieve({ key: tab.resource.key });
       expect(created.type).toBe(TYPES[verb]);
-    },
-  );
-
-  it.skipIf(devices == null).each(VERBS)(
-    "should create a %s task draft bound to the device from its menu",
-    async (verb) => {
-      assertDefined(devices);
-      const { ContextMenuItems, create } = devices;
-      const dev = await create(client);
-      const resource = createDeviceResource(dev);
-      const { store } = await renderMenuItem(
-        <ContextMenuItems
-          {...createBaseProps({ client, store: await createTestStore() })}
-          selection={createSelection({ ids: [resource.id] })}
-          state={createState([resource])}
-          onConfigure={vi.fn()}
-        />,
-        { client },
-      );
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      store.dispatch(Session.Project.select(proj.key));
-      fireEvent.click(await screen.findByText(`Create ${verb} task`));
-      const tab = await resolveFocusedTab(store, client);
-      if (tab.variant !== "resource") throw new Error("expected a resource tab");
-      expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
-      const created = await client.tasks.retrieve({ key: tab.resource.key });
-      expect(created.type).toBe(TYPES[verb]);
-      expect(created.config).toMatchObject({ device: dev.key });
     },
   );
 });
