@@ -20,7 +20,7 @@ import { Fields, Submit } from "@/ui/auth/Fields";
 import { OAuth } from "@/ui/auth/OAuth";
 import { withTarget } from "@/ui/auth/redirect";
 import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
-import { useSecondFactor } from "@/ui/auth/SecondFactor";
+import { useTwoStep } from "@/ui/auth/TwoStep";
 import { useClerk } from "@/ui/clerk";
 import { useAction } from "@/ui/useAction";
 
@@ -44,7 +44,7 @@ export interface LoginProps {
 /** Login logs a user in with email and password, Google, or Microsoft. */
 export const Login = ({ target, invited }: LoginProps): ReactElement => {
   const clerk = useClerk();
-  const second = useSecondFactor(target);
+  const second = useTwoStep(target);
   const [oauthError, setOAuthError] = useState<string | null>(null);
   const methods = Form.use({
     values: { email: invited?.invitation.email ?? "", password: "" },

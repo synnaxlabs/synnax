@@ -17,7 +17,7 @@ import * as z from "zod";
 import { Card } from "@/ui/auth/Card";
 import { Fields, Submit } from "@/ui/auth/Fields";
 import { withTarget } from "@/ui/auth/redirect";
-import { useSecondFactor } from "@/ui/auth/SecondFactor";
+import { useTwoStep } from "@/ui/auth/TwoStep";
 import { useClerk } from "@/ui/clerk";
 import { useAction } from "@/ui/useAction";
 
@@ -43,7 +43,7 @@ export interface ResetProps {
 export const Reset = ({ target }: ResetProps): ReactElement => {
   const clerk = useClerk();
   const [step, setStep] = useState<Step>("email");
-  const second = useSecondFactor(target);
+  const second = useTwoStep(target);
   const emailMethods = Form.use({ values: { email: "" }, schema: emailSchema });
   const resetMethods = Form.use({
     values: { code: "", password: "" },

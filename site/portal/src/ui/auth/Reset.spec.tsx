@@ -24,6 +24,7 @@ const clerk = vi.hoisted(() => ({
       create: vi.fn(),
       attemptFirstFactor: vi.fn(),
       attemptSecondFactor: vi.fn(),
+      prepareSecondFactor: vi.fn(),
     },
   },
 }));
@@ -45,6 +46,11 @@ vi.mock("@clerk/astro/client", () => {
 vi.mock("@/ui/api", () => ({ navigate: vi.fn(), reload: vi.fn() }));
 
 const TOTP = { strategy: "totp" };
+const PHONE_CODE = {
+  strategy: "phone_code",
+  phoneNumberId: "idn_phone",
+  safeIdentifier: "+1•••55",
+};
 
 const type = (label: string, value: string): void => {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -58,20 +64,12 @@ describe("Reset", () => {
     vi.clearAllMocks();
   });
 
-  it("should ask for the second step of an account that has one", async () => {
+  const reset = async (): Promise<void> => {
     clerk.client.signIn.create.mockResolvedValue({
       supportedFirstFactors: [
         { strategy: "reset_password_email_code", emailAddressId: "idn_email" },
       ],
       prepareFirstFactor: vi.fn(async () => ({})),
-    });
-    clerk.client.signIn.attemptFirstFactor.mockResolvedValue({
-      status: "needs_second_factor",
-      supportedSecondFactors: [TOTP],
-    });
-    clerk.client.signIn.attemptSecondFactor.mockResolvedValue({
-      status: "complete",
-      createdSessionId: "sess_1",
     });
     render(<Auth.Reset target="/" />);
     type("Email", "ada@acme.co");
@@ -82,6 +80,18 @@ describe("Reset", () => {
     fireEvent.click(
       screen.getByText("Set password and log in", { selector: "button" }),
     );
+  };
+
+  it("should ask for the second step of an account that has one", async () => {
+    clerk.client.signIn.attemptFirstFactor.mockResolvedValue({
+      status: "needs_second_factor",
+      supportedSecondFactors: [TOTP],
+    });
+    clerk.client.signIn.attemptSecondFactor.mockResolvedValue({
+      status: "complete",
+      createdSessionId: "sess_1",
+    });
+    await reset();
     await waitFor(() =>
       expect(
         screen.getByText("Enter the code from your authenticator app"),
@@ -96,5 +106,27 @@ describe("Reset", () => {
       strategy: "totp",
       code: "654321",
     });
+  });
+
+  it("should keep the second step when its code fails to send", async () => {
+    clerk.client.signIn.attemptFirstFactor.mockResolvedValue({
+      status: "needs_second_factor",
+      supportedSecondFactors: [PHONE_CODE],
+      prepareSecondFactor: vi.fn(async () => {
+        throw new Error("Too many requests");
+      }),
+    });
+    clerk.client.signIn.prepareSecondFactor.mockResolvedValue({});
+    await reset();
+    await waitFor(() => expect(screen.getByText("Too many requests")).toBeTruthy());
+    expect(screen.getByText("Enter the code we sent to +1•••55")).toBeTruthy();
+    fireEvent.click(screen.getByText("Send a new code"));
+    await waitFor(() =>
+      expect(clerk.client.signIn.prepareSecondFactor).toHaveBeenCalledWith({
+        strategy: "phone_code",
+        phoneNumberId: "idn_phone",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText("Too many requests")).toBeNull());
   });
 });

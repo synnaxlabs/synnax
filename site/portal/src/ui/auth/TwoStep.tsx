@@ -19,19 +19,25 @@ import { useAction } from "@/ui/useAction";
 
 type SignIn = NonNullable<Clerk["client"]>["signIn"];
 
-export interface SecondFactor {
+export interface TwoStep {
   /** proceed finishes a sign-in, or moves to the second step Clerk asks for. */
   proceed: (clerk: Clerk, res: SignIn) => Promise<void>;
   /** card asks for the second step, or is null while Clerk has not asked for one. */
   card: ReactElement | null;
 }
 
-/** useSecondFactor finishes a sign-in and sends the user to `target`. */
-export const useSecondFactor = (target: string): SecondFactor => {
+/** useTwoStep finishes a sign-in and sends the user to `target`. */
+export const useTwoStep = (target: string): TwoStep => {
   const clerk = useClerk();
   const [factor, setFactor] = useState<secondFactor.CodeFactor | null>(null);
   const [backup, setBackup] = useState<secondFactor.CodeFactor | null>(null);
   const codeMethods = useCodeForm();
+
+  // A failed send must not throw out of proceed: after a password reset, the first
+  // factor is spent, so the user can only go forward from the card.
+  const send = useAction(async (signIn: SignIn, next: secondFactor.CodeFactor) => {
+    await secondFactor.prepare(signIn, next);
+  });
 
   const proceed = async (loaded: Clerk, res: SignIn): Promise<void> => {
     if (res.status === "complete")
@@ -40,9 +46,9 @@ export const useSecondFactor = (target: string): SecondFactor => {
       const next = secondFactor.choose(res.supportedSecondFactors);
       if (next == null)
         throw new Error("This account needs a step the portal cannot do");
-      await secondFactor.prepare(res, next);
       setFactor(next);
       setBackup(secondFactor.backupCode(res.supportedSecondFactors));
+      send.run(res, next);
       return;
     }
     throw new Error(`Login needs ${res.status ?? "another step"}`);
@@ -59,24 +65,41 @@ export const useSecondFactor = (target: string): SecondFactor => {
     throw new Error("That code did not work");
   });
 
+  const resend = (): void => {
+    if (clerk?.client == null || factor == null) return;
+    send.run(clerk.client.signIn, factor);
+  };
+
   const card =
     factor == null ? null : (
       <Card
         title="Two-step verification"
         description={secondFactor.prompt(factor)}
-        error={verify.error}
+        error={verify.error ?? send.error}
         footer={
-          backup != null &&
-          factor !== backup && (
-            <Text.Text
-              el="button"
-              level="small"
-              variant="link"
-              onClick={() => setFactor(backup)}
-            >
-              Use a backup code
-            </Text.Text>
-          )
+          <>
+            {(factor.strategy === "phone_code" || factor.strategy === "email_code") && (
+              <Text.Text
+                el="button"
+                level="small"
+                variant="link"
+                disabled={send.loading}
+                onClick={resend}
+              >
+                Send a new code
+              </Text.Text>
+            )}
+            {backup != null && factor !== backup && (
+              <Text.Text
+                el="button"
+                level="small"
+                variant="link"
+                onClick={() => setFactor(backup)}
+              >
+                Use a backup code
+              </Text.Text>
+            )}
+          </>
         }
       >
         <CodeForm methods={codeMethods} verify={verify} />
