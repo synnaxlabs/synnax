@@ -400,6 +400,7 @@ func (db *DB) validateNewChannel(
 
 // StoredKey is a channel key that the DB holds files for.
 type StoredKey struct {
+	// Key is the channel whose files the DB holds.
 	Key ChannelKey
 	// Size is the size of the data of the channel. It is zero for a deleted channel
 	// and for the directory that an older Core wrote for a virtual channel. For a
