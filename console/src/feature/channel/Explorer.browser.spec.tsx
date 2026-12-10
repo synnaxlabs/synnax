@@ -316,6 +316,42 @@ describe("channel explorer", () => {
   });
 
   describe("stored view", () => {
+    it.each<[string, channel.Where, string, string, string]>([
+      [
+        "one data type",
+        { dataType: { eq: DataType.FLOAT32 } },
+        "Data type",
+        "is",
+        "float32",
+      ],
+      [
+        "two data types",
+        { dataType: { in: [DataType.FLOAT32, DataType.UINT8] } },
+        "Data type",
+        "is any of",
+        "float32, uint8",
+      ],
+      ["virtual channels", { virtual: true }, "Kind", "is", "Virtual"],
+      [
+        "channels that are not virtual",
+        { virtual: false },
+        "Kind",
+        "is not",
+        "Virtual",
+      ],
+    ])(
+      "should show the chip of a stored view that keeps %s",
+      async (_, where, name, operator, value) => {
+        await renderExplorer(await createView("list", where));
+        const remove = await screen.findByRole("button", {
+          name: `Remove ${name} filter`,
+        });
+        await waitFor(() =>
+          expect(remove.parentElement?.textContent).toBe(`${name}${operator}${value}`),
+        );
+      },
+    );
+
     it("should save the layout to the view", async () => {
       const shown = await createView("tree");
       await renderExplorer(shown);
