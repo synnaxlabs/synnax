@@ -18,6 +18,9 @@ func (v View) WithKey(key Key) View {
 	case StatusView:
 		variant.Key = key
 		v.Variant = variant
+	case ChannelView:
+		variant.Key = key
+		v.Variant = variant
 	}
 	return v
 }

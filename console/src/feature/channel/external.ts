@@ -12,6 +12,7 @@ export * from "@/feature/channel/ContextMenu";
 export * from "@/feature/channel/link";
 export * from "@/feature/channel/notifications";
 export * from "@/feature/channel/search";
+export * from "@/feature/channel/tab";
 export * from "@/feature/channel/Toolbar";
 export * from "@/feature/channel/tree";
 export * from "@/platform/channel/external";

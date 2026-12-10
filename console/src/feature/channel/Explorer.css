@@ -1,0 +1,64 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-channel-explorer__tree .console-channel-tree-item__data-type {
+    display: block;
+}
+
+/* One column for the data type in both layouts. It is wide enough for the widest name,
+   "Timestamp", so the status and virtual badges before it keep their place. */
+.console-channel-explorer__tree .console-channel-tree-item__data-type,
+.console-channel-explorer__data-type {
+    min-width: 9ch;
+    text-align: right;
+}
+
+.console-channel-explorer__item {
+    padding-right: 3rem;
+    gap: 1.5rem;
+}
+
+.console-channel-explorer__summary {
+    width: 0;
+    gap: 1.5rem;
+}
+
+.console-channel-explorer__name {
+    flex-shrink: 0;
+    max-width: 60%;
+}
+
+.console-channel-explorer__group {
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.console-channel-explorer__meta {
+    flex-shrink: 0;
+    gap: 1rem;
+}
+
+.console-channel-explorer__message {
+    padding: 3rem;
+}
+
+/* A narrow frame drops the layout names, as the range explorer does. */
+@container view-frame (width < 88rem) {
+    .console-channel-explorer__layout {
+        justify-content: center;
+        min-width: var(--pluto-height-medium);
+        padding: 0;
+    }
+
+    .console-channel-explorer__layout-name {
+        display: none;
+    }
+}
