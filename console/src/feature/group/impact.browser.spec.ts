@@ -210,6 +210,12 @@ const holdPlan = (): HeldPlan => {
 /** How long the dialog waits for its plan before it shows a spinner. */
 const SPINNER_DELAY_MS = 150;
 
+/** The shortest time that the dialog shows a spinner. */
+const SPINNER_MIN_MS = 300;
+
+/** The clock error that a time check allows: the spinner counts whole milliseconds. */
+const CLOCK_SLACK_MS = 10;
+
 /** The class of a button that warns, as the delete of a channel does. */
 const WARNS = "lyra--status-error";
 
@@ -320,9 +326,11 @@ describe("folder impact dialog", () => {
       const answered = new Promise<void>((resolve) => {
         answer = resolve;
       });
+      let started = 0;
       const spy = vi
         .spyOn(client.impact, "apply")
         .mockImplementationOnce(async (...args) => {
+          started = performance.now();
           const applied = await apply(...args);
           await answered;
           return applied;
@@ -330,12 +338,52 @@ describe("folder impact dialog", () => {
       onTestFinished(() => spy.mockRestore());
       await pressInMenu("Delete", folder, parent);
       await waitFor(() => expect(isModalDrawn()).toBe(true));
-      await act(async () => {
-        answer();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-      expect(screen.queryByRole("dialog")).not.toBeNull();
+      await act(async () => answer());
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      // The spinner shows SPINNER_DELAY_MS after the apply starts and stays at least
+      // SPINNER_MIN_MS, so the dialog cannot close sooner, however late the answer is.
+      expect(performance.now() - started).toBeGreaterThanOrEqual(
+        SPINNER_DELAY_MS + SPINNER_MIN_MS - CLOCK_SLACK_MS,
+      );
+      await expectFolderGone(folder);
+    });
+
+    it("should keep a dialog that a slow empty plan showed until its spinner ends", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const held = holdPlan();
+      const start = performance.now();
+      await pressInMenu("Delete", folder, parent);
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
+      held.answer();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      // The spinner shows SPINNER_DELAY_MS after the plan starts and stays at least
+      // SPINNER_MIN_MS, so a fast apply of the empty plan cannot close the dialog
+      // sooner.
+      expect(performance.now() - start).toBeGreaterThanOrEqual(
+        SPINNER_DELAY_MS + SPINNER_MIN_MS - CLOCK_SLACK_MS,
+      );
+      expect(held.applies()).toBe(1);
+      await expectFolderGone(folder);
+    });
+
+    it("should wait for a press when a retry after a failed first plan touches nothing", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const plan = vi
+        .spyOn(client.impact, "plan")
+        .mockRejectedValueOnce(new Error("plan failed"));
+      const apply = vi.spyOn(client.impact, "apply");
+      onTestFinished(() => {
+        plan.mockRestore();
+        apply.mockRestore();
+      });
+      await pressInMenu("Delete", folder, parent);
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      const remove = await findEnabled("Delete");
+      expect(apply).not.toHaveBeenCalled();
+      expect((await client.groups.retrieve({ key: folder.key })).key).toBe(folder.key);
+      fireEvent.click(remove);
       await expectFolderGone(folder);
     });
 
@@ -455,6 +503,20 @@ describe("folder impact dialog", () => {
       expect(await shownBy(holder)).toBe(deleted.key);
     });
 
+    it("should list and edit a program that names a channel of the group", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
+      await pressInMenu("Ungroup", folder, parent);
+      await findDialog(`Ungroup ${folder.name}`);
+      const edited = await findGroupOf("Text edited to the new paths");
+      await within(edited).findByText(program.name);
+      fireEvent.click(await findEnabled("Ungroup"));
+      await expectFolderGone(folder);
+      expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name)));
+    });
+
     it("should list the records that show a moved channel in place of a deleted one", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
@@ -471,20 +533,6 @@ describe("folder impact dialog", () => {
       fireEvent.click(await findEnabled("Ungroup"));
       await expectFolderGone(folder);
       expect(await shownBy(holder)).toBe(moved.key);
-    });
-
-    it("should list and edit a program that names a channel of the group", async () => {
-      const parent = await createFolder();
-      const folder = await createFolder(parent);
-      const ch = await createChannel(folder);
-      const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
-      await pressInMenu("Ungroup", folder, parent);
-      await findDialog(`Ungroup ${folder.name}`);
-      const edited = await findGroupOf("Text edited to the new paths");
-      await within(edited).findByText(program.name);
-      fireEvent.click(await findEnabled("Ungroup"));
-      await expectFolderGone(folder);
-      expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name)));
     });
   });
 

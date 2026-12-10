@@ -15,6 +15,7 @@ from typing import Protocol
 from playwright.sync_api import Locator, Page, TimeoutError as PlaywrightTimeoutError
 
 from console.context_menu import ContextMenu
+from console.notifications import click_past
 
 _CONTAINER = ".lyra-tree"
 _VIRTUALIZER = ".lyra-list__virtualizer"
@@ -455,7 +456,7 @@ class Tree:
         deadline = time.monotonic() + _DEFAULT_TIMEOUT_MS / 1000
         while time.monotonic() < deadline:
             if button.count() > 0 and button.is_enabled():
-                button.click()
+                click_past(button)
                 modal.wait_for(state="hidden", timeout=_DEFAULT_TIMEOUT_MS)
                 return
             if item.count() == 0 and modal.count() == 0:
