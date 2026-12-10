@@ -15,13 +15,13 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Device } from "@/feature/udp/device";
 import {
   formPath,
   type formSchema,
   INITIAL_VALUES,
   useForm,
 } from "@/feature/udp/socket/form";
+import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -78,13 +78,13 @@ export const Connect = ({
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
     afterSave: ({ get }) => {
       if (deviceKey == null)
-        capture("device_connected", { integration: Device.INTEGRATION_KEY });
+        capture("device_connected", { integration: INTEGRATION_KEY });
       close(get(formPath.key).value);
     },
   });
   const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
-    integration: Device.INTEGRATION_KEY,
+    integration: INTEGRATION_KEY,
     name: "UDP",
     rack: rackKey,
   });
@@ -113,7 +113,7 @@ export const Connect = ({
                   padHelpText={false}
                 />
               </Flex.Box>
-              <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
+              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Remote">
               <RemoteFields />
@@ -135,7 +135,7 @@ export const Connect = ({
 
 export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
-  Device.INTEGRATION_KEY,
+  INTEGRATION_KEY,
 );
 
 const HEADER = ["Device", "Connect", "UDP device"];

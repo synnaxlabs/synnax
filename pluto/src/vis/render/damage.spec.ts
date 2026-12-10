@@ -146,6 +146,18 @@ describe("render.Damage", () => {
         box.construct({ x: -1, y: -1 }, { x: 51, y: 51 }),
       ]);
     });
+
+    it("should count a box that repeats once toward the five", () => {
+      const log: string[] = [];
+      const stubs = Array.from(
+        { length: 3 },
+        (_, i) => new Stub(`${i}`, box.construct(i * 30, 0, 10, 10), log),
+      );
+      const damage = new render.Damage<render.LayoutContext, Layout>();
+      damage.draw(PASSES, stubs, CTX, [REGION], RENDER);
+      stubs.forEach((s) => damage.mark(s.key));
+      expect(damage.collect(stubs, CTX, 1)).toEqual(stubs.map((s) => grown(s.box!)));
+    });
   });
 
   describe("draw", () => {

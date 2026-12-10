@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, serial, type Synnax, udp } from "@synnaxlabs/client";
+import { type rack, serial, type Synnax } from "@synnaxlabs/client";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -66,6 +66,7 @@ export const FLOW_CONTROLLER: Connection = {
   command: "Connect UDP device",
   title: "UDP device",
   name: "Flow controller",
+  treePrefix: "udp_socket:",
   fill: async (session, modal) => {
     await setText(session, section(modal, "Local"), "Port", "5006");
     await session.click(fieldItem(modal, "Remote address").getByRole("checkbox"));
@@ -109,26 +110,6 @@ export interface Device {
     stop: () => Promise<void>;
   }>;
 }
-
-/** createDevice returns a create for a legacy device of the given properties. */
-const createDevice =
-  (
-    { make, name }: Pick<Device, "make" | "name">,
-    location: string,
-    properties: Record<string, unknown>,
-  ) =>
-  async (client: Synnax, rack: rack.Key): Promise<void> => {
-    await client.devices.create({
-      key: crypto.randomUUID(),
-      name,
-      make,
-      model: make,
-      location,
-      rack,
-      configured: true,
-      properties,
-    });
-  };
 
 /**
  * The simulated serial device's link. The rack row shows it, and serial entries record
@@ -184,10 +165,11 @@ export const tcpDevice = (name: string): Device => ({
 const UDP_DEVICE_PORT = 5005;
 const UDP_LOCAL_PORT = 5006;
 
-/** udpDevice returns a device on a simulated UDP device. */
+/** udpDevice returns a socket on a simulated UDP device. */
 export const udpDevice = (name: string): Device => ({
   make: "udp",
   name,
+  treePrefix: "udp_socket:",
   start: async () => {
     const host = "127.0.0.1";
     const sim = await fixtures.simulator({
@@ -196,14 +178,14 @@ export const udpDevice = (name: string): Device => ({
       peerPort: UDP_LOCAL_PORT,
     });
     return {
-      create: createDevice(
-        { make: "udp", name },
-        `${host}:${UDP_DEVICE_PORT}`,
-        udp.propertiesZ.parse({
-          localPort: UDP_LOCAL_PORT,
+      create: async (client, rack) => {
+        await client.udp.sockets.create({
+          rack,
+          name,
+          local: { port: UDP_LOCAL_PORT },
           remote: { host, port: UDP_DEVICE_PORT },
-        }),
-      ),
+        });
+      },
       stop: sim.stop,
     };
   },
