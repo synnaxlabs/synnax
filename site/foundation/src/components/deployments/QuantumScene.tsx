@@ -35,6 +35,43 @@ const BAYS = [
   { x: 395, y: 305, label: "Q.05", open: false },
 ] as const;
 
+// A pair of columns on their pads, joined at the top by a beam. y is the pads' edge.
+const Columns = ({
+  x,
+  y,
+  beam,
+}: {
+  x: number;
+  y: number;
+  beam: typeof LIGHT;
+}): ReactElement => (
+  <>
+    {[-39, 35].map((dx) => (
+      <g key={dx}>
+        <Box
+          x={x + dx - 5}
+          y={y}
+          z={4}
+          width={15}
+          depth={13}
+          height={4}
+          material={LIGHT}
+        />
+        <Box
+          x={x + dx}
+          y={y + 4}
+          z={8}
+          width={5}
+          depth={5}
+          height={153}
+          material={METAL}
+        />
+      </g>
+    ))}
+    <Box x={x - 42} y={y + 1} z={153} width={85} depth={7} height={8} material={beam} />
+  </>
+);
+
 // The cryostat hangs from its room-temperature flange. Four columns carry the
 // support frame, while measurement electronics and the compressor sit beside it.
 const Cryostat = ({
@@ -55,37 +92,7 @@ const Cryostat = ({
       height={4}
       material={{ top: "#28384a", left: "#1a293a", right: "#132131" }}
     />
-    {[-39, 35].map((dx) => (
-      <g key={dx}>
-        <Box
-          x={x + dx - 5}
-          y={y - 42}
-          z={4}
-          width={15}
-          depth={13}
-          height={4}
-          material={LIGHT}
-        />
-        <Box
-          x={x + dx}
-          y={y - 38}
-          z={8}
-          width={5}
-          depth={5}
-          height={153}
-          material={METAL}
-        />
-      </g>
-    ))}
-    <Box
-      x={x - 42}
-      y={y - 41}
-      z={153}
-      width={85}
-      depth={7}
-      height={8}
-      material={LIGHT}
-    />
+    <Columns x={x} y={y - 42} beam={LIGHT} />
     {open ? (
       <g>
         {[-15, 15].map((dx) => (
@@ -137,37 +144,7 @@ const Cryostat = ({
         <Cylinder x={x} y={y} z={89} radius={29} height={3} />
       </g>
     )}
-    {[-39, 35].map((dx) => (
-      <g key={dx}>
-        <Box
-          x={x + dx - 5}
-          y={y + 30}
-          z={4}
-          width={15}
-          depth={13}
-          height={4}
-          material={LIGHT}
-        />
-        <Box
-          x={x + dx}
-          y={y + 34}
-          z={8}
-          width={5}
-          depth={5}
-          height={153}
-          material={METAL}
-        />
-      </g>
-    ))}
-    <Box
-      x={x - 42}
-      y={y + 33}
-      z={153}
-      width={85}
-      depth={7}
-      height={8}
-      material={METAL}
-    />
+    <Columns x={x} y={y + 30} beam={METAL} />
     {[-42, 36].map((dx) => (
       <Box
         key={dx}
