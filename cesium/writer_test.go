@@ -1855,6 +1855,52 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					It(
+						"Should refuse a held commit while the writer lacks a skipped "+
+							"channel that a stamped commit did not store",
+						func(ctx SpecContext) {
+							a, b, iw, dw := openPairBehindClock(ctx)
+							idx := MustSucceed(db.RetrieveChannel(ctx, a)).Index
+							skipB := set.New(b).Contains
+							write := func(v int64) {
+								GinkgoHelper()
+								fr := telem.MultiFrame(
+									[]cesium.ChannelKey{a, b},
+									[]telem.Series{
+										telem.NewSeriesV(v),
+										telem.NewSeriesV(v),
+									},
+								)
+								_, skipped := MustSucceed2(dw.Write(ctx, fr, skipB))
+								Expect(skipped).To(BeTrue())
+							}
+							write(4)
+							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+							end, skipped := MustSucceed2(dw.Commit(ctx, skipB))
+							Expect(skipped).To(BeTrue())
+							Expect(end).To(BeZero())
+							write(5)
+							end, skipped = MustSucceed2(dw.Commit(ctx, skipB))
+							Expect(skipped).To(BeTrue())
+							Expect(end).To(BeZero())
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							mustWrite(ctx, iw, telem.MultiFrame(
+								[]cesium.ChannelKey{idx},
+								[]telem.Series{telem.NewSeriesSecondsTSV(14)},
+							))
+							Expect(mustCommit(ctx, iw)).To(Equal(14*telem.SecondTS + 1))
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, a))
+							Expect(f.Get(a).Len()).To(Equal(int64(5)))
+							f = MustSucceed(db.Read(ctx, telem.TimeRangeMax, b))
+							Expect(f.Get(b).Series).To(HaveLen(1))
+							Expect(f.SeriesAt(0)).To(MatchSeriesDataV[int64](1, 2, 3))
+							Expect(f.SeriesAt(0).TimeRange.End).
+								To(Equal(12*telem.SecondTS + 1))
+						},
+					)
+
+					It(
 						"Should fail Close when the writer wrote after the held commit",
 						func(ctx SpecContext) {
 							idx, data := GenerateChannelKey(), GenerateChannelKey()

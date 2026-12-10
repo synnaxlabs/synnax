@@ -640,8 +640,8 @@ func (w *idxWriter) commitHeld(
 	return skipped, committed, err
 }
 
-// heldEnd returns the end of the own samples of the held channel key. It keeps an end
-// that it finds through the index.
+// heldEnd returns the end of the own samples of the held channel key. It keeps the
+// count of the record, which a held commit promises.
 func (w *idxWriter) heldEnd(
 	ctx context.Context,
 	key ChannelKey,
@@ -657,9 +657,7 @@ func (w *idxWriter) heldEnd(
 	if err != nil {
 		return 0, err
 	}
-	samples = heldSamples{end: approx.Lower + 1}
-	w.held[key] = samples
-	return samples.end, nil
+	return approx.Lower + 1, nil
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
