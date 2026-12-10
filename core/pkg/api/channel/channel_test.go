@@ -412,7 +412,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.DeleteRequest{Keys: channel.Keys{deleted.Key()}},
 				)).Error().ToNot(HaveOccurred())
-				withoutMirrors := bind.WritePrepared(
+				withoutMirrors := bind.Write(
 					MustSucceed(bind.NewService(bind.ServiceConfig{
 						IdempotencySecret: []byte("secret"),
 						Holders:           layer.TaskHolders,
@@ -420,7 +420,6 @@ var _ = Describe("Service", func() {
 						RBAC:              rbacSvc,
 						Held:              apiauth.HeldTables(),
 					})),
-					apiSvc.PrepareDelete,
 					apiSvc.Delete,
 				)
 				Expect(withoutMirrors(
