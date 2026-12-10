@@ -354,6 +354,107 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				Expect(at(ctx, 10)).To(BeEmpty())
 				Expect(at(ctx, 11)).To(BeEmpty())
 			})
+
+			// What the writer of both channels does after the first close, in the
+			// checks of the samples that a commit of a writer of the data channel alone
+			// asked for and the index did not stamp.
+			const (
+				stampsAndCommits = iota
+				closes
+				endsDomain
+				closesFirst
+			)
+
+			DescribeTable(
+				"Should report the samples that the commit of a closed writer asked "+
+					"for and the index did not stamp only where they can no longer "+
+					"store",
+				func(ctx SpecContext, then int, atEnd, atClose string) {
+					create(ctx)
+					a := open(ctx, 10, idx, data)
+					MustSucceed2(a.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{idx, data},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							telem.NewSeriesV[int64](100, 110, 120),
+						},
+					), nil))
+					MustSucceed2(a.Commit(ctx, nil))
+					d := open(ctx, 13, data)
+					write(ctx, d, 130)
+					MustSucceed2(d.Commit(ctx, nil))
+					first, last := d, a
+					if then == closesFirst {
+						first, last = a, d
+					}
+					Expect(first.Close()).To(Succeed())
+					afterFirst := reports()
+					switch then {
+					case stampsAndCommits:
+						c := open(ctx, 13, idx)
+						MustSucceed2(c.Write(
+							ctx,
+							telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(13)),
+							nil,
+						))
+						MustSucceed2(c.Commit(ctx, nil))
+						MustSucceed2(a.Commit(ctx, nil))
+					case endsDomain:
+						endDomain(ctx, a)
+					}
+					beforeLast := reports()
+					Expect(last.Close()).To(Succeed())
+					afterLast := reports()
+					at13 := at(ctx, 13)
+					Expect(closeAll()).To(HaveEach(Succeed()))
+					afterClose := reports()
+					expectReport := func(got []error, when string) {
+						GinkgoHelper()
+						if when == "" {
+							Expect(got).To(BeEmpty())
+							return
+						}
+						Expect(got).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 3 to 3")),
+							MatchError(ContainSubstring(when)),
+						)))
+					}
+					Expect(afterFirst).To(BeEmpty(), "reports at the first close")
+					expectReport(beforeLast, atEnd)
+					expectReport(afterLast[len(beforeLast):], atClose)
+					Expect(afterClose).To(HaveLen(len(afterLast)), "reports at Close")
+					if atEnd == "" && atClose == "" {
+						Expect(at13).To(Equal([]int64{130}))
+					} else {
+						Expect(at13).To(BeEmpty())
+					}
+				},
+				Entry(
+					"never, when the index stamps them and the other writer commits",
+					stampsAndCommits,
+					"",
+					"",
+				),
+				Entry(
+					"once at the release, when the other writer closes with no commit",
+					closes,
+					"",
+					"before the domain closed",
+				),
+				Entry(
+					"once at the end, when the other writer ends the domain first",
+					endsDomain,
+					"before their domain ended",
+					"",
+				),
+				Entry(
+					"once at the close of the writer, when it is the last holder",
+					closesFirst,
+					"",
+					"before the domain closed",
+				),
+			)
 		})
 	}
 })
