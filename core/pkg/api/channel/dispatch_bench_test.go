@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -55,67 +56,81 @@ func BenchmarkDispatch(b *testing.B) {
 		b.Fatalf("failed to open the API service: %v", err)
 	}
 	for _, arcs := range []int{0, 100} {
-		ch := channel.Channel{
-			Name:     fmt.Sprintf("bench_dispatch_%d", arcs),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		if err := node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
-				return err
-			}
-			w := layer.Arc.NewWriter(tx)
-			for i := range arcs {
-				a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-					Name: fmt.Sprintf("%s_%d", ch.Name, i),
-					Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-						Raw: "func f() f64 {\n    return " + ch.Name + " * 2\n}",
-					}}},
-				}}}
-				if err := w.Create(ctx, &a); err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil {
-			b.Fatalf("failed to create the channel and the Arcs: %v", err)
-		}
-		// The route brings the text index up to date before each dispatch, and the runs
-		// dispatch alone.
-		if err := layer.Tree.Refresh(ctx); err != nil {
-			b.Fatalf("failed to index the text: %v", err)
-		}
+		ch := createChannelWithArcs(b, node.DB, layer, arcs)
 		req := apichannel.DispatchRequest{
 			Key: ch.Key(),
 			Actions: []channel.Action{channel.NewRenameAction(channel.RenamePayload{
 				Name: ch.Name + "_renamed",
 			})},
 		}
-		run := func(b *testing.B, dispatch func(tx gorp.Tx) error) {
-			b.Helper()
-			b.ReportAllocs()
-			for range b.N {
-				tx := node.DB.OpenTx()
-				if err := errors.Join(dispatch(tx), tx.Close()); err != nil {
-					b.Fatalf("failed to dispatch: %v", err)
-				}
-			}
-		}
 		pass, err := svc.PrepareDispatch(ctx, req)
 		if err != nil {
 			b.Fatalf("failed to prepare the dispatch: %v", err)
 		}
 		b.Run(fmt.Sprintf("arcs=%d/whole", arcs), func(b *testing.B) {
-			run(b, func(tx gorp.Tx) error {
+			runDispatches(b, node.DB, func(tx gorp.Tx) error {
 				_, err := svc.Dispatch(ctx, tx, req)
 				return err
 			})
 		})
 		b.Run(fmt.Sprintf("arcs=%d/locked", arcs), func(b *testing.B) {
-			run(b, func(tx gorp.Tx) error {
+			runDispatches(b, node.DB, func(tx gorp.Tx) error {
 				_, err := svc.DispatchPrepared(ctx, tx, req, pass)
 				return err
 			})
 		})
+	}
+}
+
+// createChannelWithArcs creates a channel and arcs Arcs whose text names it, then
+// brings the text index up to date, as the dispatch route does before each dispatch.
+func createChannelWithArcs(
+	b *testing.B,
+	db *gorp.DB,
+	layer *service.Layer,
+	arcs int,
+) channel.Channel {
+	b.Helper()
+	ctx := b.Context()
+	ch := channel.Channel{
+		Name:     fmt.Sprintf("bench_dispatch_%d", arcs),
+		DataType: telem.Float32T,
+		Virtual:  true,
+	}
+	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+			return err
+		}
+		w := layer.Arc.NewWriter(tx)
+		for i := range arcs {
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: fmt.Sprintf("%s_%d", ch.Name, i),
+				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+					Raw: "func f() f64 {\n    return " + ch.Name + " * 2\n}",
+				}}},
+			}}}
+			if err := w.Create(ctx, &a); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatalf("failed to create the channel and the Arcs: %v", err)
+	}
+	if err := layer.Tree.Refresh(ctx); err != nil {
+		b.Fatalf("failed to index the text: %v", err)
+	}
+	return ch
+}
+
+// runDispatches runs dispatch b.N times, each in a transaction that it then discards.
+func runDispatches(b *testing.B, db *gorp.DB, dispatch func(tx gorp.Tx) error) {
+	b.Helper()
+	b.ReportAllocs()
+	for range b.N {
+		tx := db.OpenTx()
+		if err := errors.Join(dispatch(tx), tx.Close()); err != nil {
+			b.Fatalf("failed to dispatch: %v", err)
+		}
 	}
 }

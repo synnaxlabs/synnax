@@ -208,14 +208,14 @@ var _ = Describe("Rename", func() {
         x -> out
     }
 }`
-			OpenArcDocument(server, ctx, uri, content)
+			OpenArcDocument(server, ctx, docURI, content)
 			result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
-				TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 				Position:     protocol.Position{Line: 2, Character: 8},
 				NewName:      "limit",
 			}))
-			Expect(result.Changes[uri]).To(HaveLen(2))
-			for _, edit := range result.Changes[uri] {
+			Expect(result.Changes[docURI]).To(HaveLen(2))
+			for _, edit := range result.Changes[docURI] {
 				Expect(edit.NewText).To(Equal("limit"))
 			}
 		})
