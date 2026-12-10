@@ -1954,6 +1954,245 @@ var _ = Describe("Channel reads through later declarations", func() {
 	})
 })
 
+var _ = Describe("Stages and sequences that name each other", func() {
+	DescribeTable("Should accept a line that names the body that holds it",
+		func(bCtx SpecContext, source string) {
+			analyzeAndExpectWithResolver(bCtx, source, chResolver)
+		},
+		Entry("a sequence", `
+			sequence main {
+				stage run {
+					ch > 0 => main
+				}
+			}
+		`),
+		Entry("a sequence with parameters", `
+			sequence main(valve chan f32) {
+				stage press {
+					ch > 0 => main(valve)
+				}
+			}
+		`),
+		Entry("a stage", `
+			stage hold {
+				ch > 0 => hold
+			}
+		`),
+		Entry("a stage with parameters", `
+			stage hold(valve chan f32) {
+				ch > 0 => hold(valve)
+			}
+		`),
+		Entry("two sequences that name each other", `
+			sequence main {
+				stage run {
+					ch > 0 => abort
+				}
+			}
+			sequence abort {
+				stage safe {
+					ch > 0 => main
+				}
+			}
+		`),
+		Entry("two sequences with parameters that name each other", `
+			sequence fill(valve chan f32) {
+				stage open {
+					ch > 0 => drain(valve)
+				}
+			}
+			sequence drain(valve chan f32) {
+				stage open {
+					ch > 0 => fill(valve)
+				}
+			}
+		`),
+		Entry("a name and a call", `
+			sequence fill(valve chan f32) {
+				stage open {
+					ch > 0 => idle
+				}
+			}
+			sequence idle {
+				stage wait {
+					ch > 0 => fill(ch)
+				}
+			}
+		`),
+	)
+
+	DescribeTable("Should reject a body that holds an inline copy of itself",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Message).To(MatchRegexp(message))
+		},
+		Entry("a sequence", `
+			sequence main {
+				inline main
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("a stage", `
+			stage hold {
+				inline hold
+			}
+		`, `^circular function call: stage 'hold' cannot hold an inline copy of itself$`),
+		Entry("a sequence with parameters", `
+			sequence main(valve chan f32) {
+				stage press {
+					ch > 0 => inline main(valve)
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("two stages that hold each other", `
+			stage one {
+				inline two
+			}
+			stage two {
+				inline one
+			}
+		`, `^circular function call: stage '(one|two)' cannot hold an inline copy of itself$`),
+		Entry("a copy after a trigger", `
+			sequence main {
+				stage run {
+					ch > 0 => inline main
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("a copy in an anonymous sequence", `
+			sequence main {
+				stage run {
+					ch > 0 => inline sequence {
+						inline main
+					}
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+	)
+
+	It("Should show the chain of a cycle of inline copies", func(bCtx SpecContext) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			sequence fill(valve chan f32) {
+				stage open {
+					ch > 0 => inline drain(valve)
+				}
+			}
+			sequence drain(valve chan f32) {
+				stage open {
+					ch > 0 => inline fill(valve)
+				}
+			}
+		`, chResolver)
+		Expect(*ctx.Diagnostics).To(HaveLen(1))
+		d := (*ctx.Diagnostics)[0]
+		Expect(d.Message).To(MatchRegexp(
+			`^circular function call: sequence '(fill|drain)' cannot hold an inline ` +
+				`copy of itself$`,
+		))
+		Expect(d.Notes).To(HaveLen(1))
+		Expect(d.Notes[0].Message).To(MatchRegexp(
+			`^call chain: (fill -> drain -> fill|drain -> fill -> drain)$`,
+		))
+	})
+
+	It("Should reject a step with the name of a stage that holds the sequence", func(
+		bCtx SpecContext,
+	) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			sequence main {
+				sequence inner {
+					stage abort {}
+					stage run {
+						ch > 0 => abort
+					}
+				}
+			}
+			stage abort {
+				inline main
+			}
+		`, chResolver)
+		Expect((*ctx.Diagnostics)[0].Message).To(
+			ContainSubstring("name abort conflicts with existing stage"),
+		)
+	})
+
+	DescribeTable("Should reject inline on a body that is not external",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+		},
+		Entry("a sibling stage", `
+			sequence main {
+				stage press {}
+				inline press
+			}
+		`, "invalid transition target: cannot inline 'press', which is not declared "+
+			"at the top level or in a module"),
+		Entry("a sibling sequence after a trigger", `
+			sequence main {
+				sequence fill {
+					stage open {}
+				}
+				ch > 0 => inline fill
+			}
+		`, "invalid transition target: cannot inline 'fill', which is not declared "+
+			"at the top level or in a module"),
+		Entry("a channel", `
+			stage main {
+				inline ch
+			}
+		`, "invalid transition target: cannot inline 'ch', which is not a stage or "+
+			"sequence"),
+	)
+
+	DescribeTable("Should reject the name of a body with no arrow and no inline",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.InlineRequired.Code))
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+		},
+		Entry("a stage in a stage", `
+			stage abort {}
+			stage main {
+				abort
+			}
+		`, "missing inline: 'abort' needs a trigger or inline"),
+		Entry("a sequence in a sequence", `
+			sequence purge {
+				stage open {}
+			}
+			sequence main {
+				purge
+			}
+		`, "missing inline: 'purge' needs a trigger or inline"),
+		Entry("a call in a stage", `
+			stage watch(valve chan f32) {}
+			stage main {
+				watch(ch)
+			}
+		`, "missing inline: 'watch' needs a trigger or inline"),
+	)
+
+	It(
+		"Should reject the name of a sibling step with no arrow",
+		func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+			sequence main {
+				stage press {}
+				press
+			}
+		`, chResolver)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
+			Expect((*ctx.Diagnostics)[0].Message).
+				To(Equal("invalid transition target: 'press' needs a trigger"))
+		},
+	)
+})
+
 var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 	func(bCtx SpecContext, source, message string) {
 		ctx := analyzeAndExpectErrorWithResolver(bCtx, source, nil)

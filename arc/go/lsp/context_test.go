@@ -69,6 +69,15 @@ var _ = Describe("Context Detection", func() {
 		Entry("type annotation in a multi-line trigger list before multiple outputs",
 			"func foo() {\n    x \n} (a f64, b f64) {\n}", uint32(1), uint32(6),
 			lsp.ContextTypeAnnotation),
+		Entry("type annotation in a sequence parameter list",
+			"sequence main(x ", uint32(0), uint32(16), lsp.ContextTypeAnnotation),
+		Entry("type annotation after a comma in a stage parameter list",
+			"stage hold(out chan f32, value ", uint32(0), uint32(31),
+			lsp.ContextTypeAnnotation),
+		Entry("type annotation in a parameter list on several lines",
+			"sequence main(\n    x ", uint32(1), uint32(6), lsp.ContextTypeAnnotation),
+		Entry("identifier after the body brace of a sequence with parameters",
+			"sequence main(x f32) {x ", uint32(0), uint32(24), lsp.ContextUnknown),
 
 		// Expression Context
 		Entry("expression after DECLARE",
@@ -123,14 +132,14 @@ var _ = Describe("Context Detection", func() {
 		// suppression that ContextNone applies after `{`.
 		Entry(
 			"statement-level comma inside sequence body (same line)",
-			"sequence {\n    0 -> \"hello\",",
+			"inline sequence {\n    0 -> \"hello\",",
 			uint32(1),
 			uint32(17),
 			lsp.ContextStatementStart,
 		),
 		Entry(
 			"statement-level comma inside sequence body (next line)",
-			"sequence {\n    0 -> \"hello\",\n",
+			"inline sequence {\n    0 -> \"hello\",\n",
 			uint32(2),
 			uint32(0),
 			lsp.ContextStatementStart,
@@ -247,6 +256,13 @@ var _ = Describe("Context Detection", func() {
 			lsp.ContextInputParamName,
 		),
 		Entry(
+			"input context in a stage of a sequence with parameters",
+			"sequence main(x f32) {\n    stage s {\n        wait(",
+			uint32(2),
+			uint32(13),
+			lsp.ContextInputParamName,
+		),
+		Entry(
 			"input param value inside a routing table",
 			"flag -> select() -> {\n    true: wait(duration=",
 			uint32(1),
@@ -274,6 +290,10 @@ var _ = Describe("Context Detection", func() {
 			"foo() { ", uint32(0), uint32(8)),
 		Entry("inside stage body",
 			"stage press { ", uint32(0), uint32(14)),
+		Entry("parameter list of a sequence",
+			"sequence main(", uint32(0), uint32(14)),
+		Entry("parameter list of a stage after a comma",
+			"stage hold(out chan f32, ", uint32(0), uint32(25)),
 		Entry("inside stage body on new line",
 			"stage press {\n    ", uint32(1), uint32(4)),
 		Entry("inside sequence body",
