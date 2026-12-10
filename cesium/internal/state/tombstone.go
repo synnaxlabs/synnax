@@ -337,7 +337,6 @@ type Edge struct {
 
 // Ends holds the durable pointers at the ends of the deleted range of one key.
 type Ends struct {
-	// Key is the key.
 	Key uint32
 	// Left and Right are the durable pointers that hold the start and the end of the
 	// range, or nil when no pointer holds that end.
