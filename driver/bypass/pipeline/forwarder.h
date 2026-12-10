@@ -370,9 +370,6 @@ class Forwarder {
     /// status shows until drop_report_interval passes.
     x::errors::Error refused_err;
     std::chrono::steady_clock::time_point refused_at;
-    /// @brief true once the forwarder sent a live frame after the last live refusal of
-    /// the Core.
-    bool sent_since_refusal = true;
     /// @brief when the Core last refused a live frame.
     std::optional<std::chrono::steady_clock::time_point> refused_live_at;
     /// @brief true while the forwarder waits for an earlier writer of its channels
@@ -1053,6 +1050,19 @@ class Forwarder {
         if (const auto err = this->segment->sync()) this->failed_sync(err);
     }
 
+    /// @brief sends the queue to the spool, and syncs the segment when the sync
+    /// interval is due.
+    void spool_turn_wait() {
+        {
+            std::lock_guard lock(this->mu);
+            if (this->queue.empty()) return;
+            this->batch.swap(this->queue);
+        }
+        this->spool_batch();
+        if (this->segment == nullptr) return;
+        if (const auto err = this->segment->sync_if_due()) this->failed_sync(err);
+    }
+
     /// @brief drops every waiting frame and counts it under cause.
     void drop_queue(size_t Drops::*cause) {
         std::vector<std::shared_ptr<Spill>> spills;
@@ -1210,6 +1220,9 @@ class Forwarder {
             );
         };
         if (!blocked()) return true;
+        // The task must not wait on another writer, so opened() returns as in a
+        // backoff, and a close ends the wait.
+        this->settle();
         this->turn_waiting = true;
         x::defer::defer done([this] { this->turn_waiting = false; });
         // The reopen chain must not wait on a writer that waits for a later gate.
@@ -1220,6 +1233,8 @@ class Forwarder {
         return this->order->wait(
             blocked,
             [this] {
+                // The writes of the wait go to disk, as in a backoff.
+                this->spool_turn_wait();
                 std::lock_guard lock(this->mu);
                 return this->closing;
             },
@@ -1762,22 +1777,30 @@ class Forwarder {
         // The Core refused a live frame, such as one older than a frame that another
         // writer sent on a shared index. The queue goes to the spool, so the replay
         // gives the refused frames to the drainer, and the frames after them go on. A
-        // refusal with no frame sent since the last one stops the forwarder, as the
-        // Core refuses what it sends.
-        if (live && refused(err) && this->spool != nullptr && !this->expired() &&
-            this->sent_since_refusal) {
-            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
-                         << " spools its queue, since the Core refused a frame: "
-                         << err;
+        // second refusal within REFUSAL_WINDOW stops the forwarder, as the Core refuses
+        // what it sends. The client reports a refusal at a later write, so the count of
+        // frames sent since the last refusal cannot tell the cases apart.
+        if (live && refused(err) && this->spool != nullptr && !this->expired()) {
             const auto now = std::chrono::steady_clock::now();
             const bool repeated = this->refused_live_at.has_value() &&
                                   now - *this->refused_live_at < REFUSAL_WINDOW;
             this->refused_live_at = now;
-            this->sent_since_refusal = false;
-            this->settle();
-            this->spool_queue();
-            if (!repeated || this->back_off(err, true)) return true;
+            if (!repeated) {
+                LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                             << " spools its queue, since the Core refused a frame: "
+                             << err;
+                this->settle();
+                this->spool_queue();
+                return true;
+            }
+            LOG(ERROR) << "[bypass.forwarder] " << this->config.subject.name
+                       << " stopped: " << err;
+            {
+                std::lock_guard lock(this->mu);
+                this->err = err;
+            }
             this->stop_queue(true);
+            this->settle();
             return false;
         }
         const bool transient = err.matches(SPILL_UNREAD) || err.matches(SPILL_SHARED) ||
@@ -1882,7 +1905,6 @@ class Forwarder {
             this->budget->release(entry.bytes);
             if (std::holds_alternative<x::telem::Frame>(entry.op)) {
                 this->sent.push_back(std::move(entry));
-                this->sent_since_refusal = true;
             }
             this->batch.pop_front();
             this->report();
