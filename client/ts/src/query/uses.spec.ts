@@ -212,7 +212,7 @@ describe("Uses", () => {
   });
 
   it("should refetch the uses of a watched record during a stream of changes", async () => {
-    // The stream polls on a timer, so it reads frames only as fake time passes.
+    // The refetch throttle runs on fake time, so the spec sets the gaps between changes.
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();
