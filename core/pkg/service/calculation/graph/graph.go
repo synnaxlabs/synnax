@@ -1025,12 +1025,14 @@ func (g *Graph) inspectNode(
 		compiler.HasDerivative(c.Operations),
 		c.Reads...,
 	)
-	nd := node{Channel: ch, calculation: c}
+	nd := node{
+		Channel:     ch,
+		calculation: c,
+		deps:        result.Deps,
+		unresolved:  result.Unresolved,
+	}
 	if err == nil {
 		nd.DataType = result.ChanDataType
-		nd.deps = result.Deps
-	} else {
-		nd.unresolved = result.Unresolved
 	}
 	nd.invalid = err != nil
 	return nd, err

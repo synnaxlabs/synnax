@@ -159,8 +159,9 @@ func calculationSymbols() []*symbol.Symbol {
 	})
 }
 
-// AnalysisResult holds the output of a calculation analysis. On error, Unresolved may
-// be populated even though ChanDataType and Deps are zero-valued.
+// AnalysisResult holds the output of a calculation analysis. When the analysis refuses
+// the expression, Deps holds the channels that resolved and Unresolved the names that
+// did not, and the other fields are zero. On any other error, the result is zero.
 type AnalysisResult struct {
 	// ChanDataType is the inferred type of the expression when combined with
 	// operations. For example, a derivative operation will convert the channels return
@@ -227,7 +228,7 @@ func (a *Analyzer) AnalyzeExpression(
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
 			t, "the expression of calculated channel %q returns no value", output.Name,
 		))
-		return AnalysisResult{}, aCtx.Diagnostics
+		return AnalysisResult{Deps: reads(aCtx, t)}, aCtx.Diagnostics
 	}
 	chanType := types.Chan(dataType)
 	if output.LocalKey != 0 {

@@ -200,23 +200,28 @@ var _ = Describe("Analyze", func() {
 
 	It("Should reject an expression that returns no value", func(ctx SpecContext) {
 		a := compiler.NewAnalyzer(StaticResolver{}, nil)
-		Expect(analyze(ctx, a, formula{Name: "calc", Expression: "1 + 1"})).
-			Error().To(MatchError(
+		res, err := analyze(ctx, a, formula{Name: "calc", Expression: "1 + 1"})
+		Expect(err).To(MatchError(
 			ContainSubstring(`calculated channel "calc" returns no value`),
 		))
+		Expect(res.ChanDataType).To(BeZero())
+		Expect(res.Deps).To(BeEmpty())
 	})
 
 	It("Should reject a derivative of an expression that returns no value", func(
 		ctx SpecContext,
 	) {
 		a := compiler.NewAnalyzer(StaticResolver{}, nil)
-		Expect(analyze(ctx, a, formula{
+		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "1 + 1",
 			Operations: []calculation.Operation{
 				{Variant: calculation.DerivativeOperation{}},
 			},
-		})).Error().To(MatchError(ContainSubstring("returns no value")))
+		})
+		Expect(err).To(MatchError(ContainSubstring("returns no value")))
+		Expect(res.ChanDataType).To(BeZero())
+		Expect(res.Deps).To(BeEmpty())
 	})
 
 	Describe("Type Inference", func() {
@@ -627,11 +632,33 @@ var _ = Describe("Analyze", func() {
 		) {
 			a := compiler.NewAnalyzer(StaticResolver{}, nil)
 			ch := formula{Name: "calc", Expression: "x := 1.0"}
-			Expect(analyze(ctx, a, ch)).Error().To(And(
+			res, err := analyze(ctx, a, ch)
+			Expect(err).To(And(
 				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
 				MatchError(ContainSubstring(`"calc" returns no value`)),
 			))
+			Expect(res.Deps).To(BeEmpty())
 		})
+
+		It("Should return the channels that an expression with no value reads",
+			func(ctx SpecContext) {
+				r := StaticResolver{
+					{
+						Name: "sensor",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   10,
+					},
+				}
+				a := compiler.NewAnalyzer(r, nil)
+				res, err := analyze(ctx, a, formula{
+					Name:       "calc",
+					Expression: "x := sensor * 2.0",
+				})
+				Expect(err).To(MatchError(ContainSubstring(`"calc" returns no value`)))
+				Expect(res).To(Equal(compiler.AnalysisResult{Deps: channel.Keys{10}}))
+			},
+		)
 
 		It("Should not resolve program.exit, which stops an Arc task", func(
 			ctx SpecContext,

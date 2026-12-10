@@ -860,6 +860,34 @@ var _ = Describe("Graph", func() {
 		})
 
 		Context("Updating Channels", func() {
+			It("Should clear the error of a calculation when the type error of the "+
+				"calculation it reads heals", func(ctx SpecContext) {
+				openGraph(ctx)
+				createDep(ctx, "heal_x")
+				createDep(ctx, "heal_y")
+				f := channel.Channel{
+					Name:     "heal_f",
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &f)
+				})).To(Succeed())
+				up := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: "heal_up", DataType: telem.Int64T,
+					Expression: "return heal_x",
+				}))
+				down := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: "heal_down", DataType: telem.Int64T,
+					Expression: "return heal_up + heal_y",
+				}))
+				eventuallyExpectNoStatus(ctx, down.Key())
+				setExpression(ctx, up.Key(), "return heal_f")
+				expectStatus(ctx, down.Key())
+				setExpression(ctx, up.Key(), "return heal_x")
+				eventuallyExpectNoStatus(ctx, down.Key())
+			})
+
 			It(
 				"Should update deps when expression changes to use a different base",
 				func(ctx SpecContext) {
