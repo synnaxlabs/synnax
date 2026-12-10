@@ -194,9 +194,11 @@ export interface DamageViewProps<
   /** Returns the elements of the view, in draw order. */
   elements: () => readonly KeyedElement<C, L>[];
   layoutContext: () => C;
+  /** Draws the view. It calls {@link DamageView.draw} with the damage it gets. */
   render: Renderer;
 }
 
+/** The state of a view that its {@link DamageView} reads on each update. */
 export interface DamageViewState {
   visible: boolean;
   region: box.Box;

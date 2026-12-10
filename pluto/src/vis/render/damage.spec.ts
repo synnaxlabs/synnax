@@ -341,6 +341,14 @@ describe("render.DamageView", () => {
     expect(last()?.damage?.()).toEqual([REGION]);
   });
 
+  it("should damage every element when its state changes", () => {
+    const { h, recorder, last } = mount();
+    recorder.renderLast(View.TYPE);
+    h.setState((p) => ({ ...p, clearOverScan: 3 }));
+    expect(last()).toMatchObject({ reason: "layout", overscan: { x: 3, y: 3 } });
+    expect(last()?.damage?.()).toEqual([REGION]);
+  });
+
   it("should damage only the element that asks to draw, at its priority", () => {
     const { recorder, a, log, ask, last } = mount();
     recorder.renderLast(View.TYPE);
