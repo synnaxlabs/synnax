@@ -1437,6 +1437,64 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"Held commit of a data series with stamps that the index places at "+
+						"another position once it can",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 11 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 12 * telem.SecondTS},
+						)))
+						a, _ := MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeries([]int64{1, 2}), nil),
+						)
+						MustSucceed2(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{3}),
+							a.AddSamples(2),
+							unary.Stamps{
+								First: 12 * telem.SecondTS,
+								Last:  12 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								At:    2,
+							},
+							nil,
+						))
+						Expect(MustSucceed(w2.Undecided())).To(BeTrue())
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(12, 13),
+							nil,
+						))
+						Expect(
+							MustSucceed(iw.Commit(ctx)),
+						).To(Equal(13*telem.SecondTS + 1))
+						MustSucceed2(
+							w2.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
+						)
+						Expect(MustSucceed(w2.Undecided())).To(BeFalse())
+						Expect(stored(ctx)).To(Equal([]int64{1, 2}))
+						Expect(reports).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(
+								ContainSubstring("no commit stores samples 2 to 2"),
+							),
+						)))
+					},
+				)
+				Specify(
 					"Close of each writer whose samples a commit held, as the index "+
 						"could not place them yet",
 					func(ctx SpecContext) {

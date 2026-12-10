@@ -194,6 +194,7 @@ type pairing struct {
 	from, to int64
 	anchor   position
 	stamps   Stamps
+	verdict  verdict
 }
 
 // join is the first write of a writer of the data alone into a session that holds
@@ -1013,30 +1014,34 @@ func unstamped(err error) bool {
 
 // capAt returns the count of the first n samples of the session of dw that come before
 // the first join that the index does not stamp as its own, or before the first write
-// with stamps that the index cannot place yet, and true when the verdict on a join is
-// final. It judges the pending joins and pairings of the session again, and drops each
-// join that the index now stamps as its own and each pairing that the index now places.
-// The caller holds the claim's lock.
+// with stamps that the index does not place at their own position, and true when the
+// verdict on that join or write is final. It judges the pending joins and pairings of
+// the session again, and drops each join that the index now stamps as its own and each
+// pairing that the index now places. The caller holds the claim's lock.
 func (w *Writer) capAt(
 	ctx context.Context,
 	dw *sharedWriter,
 	n int64,
 ) (int64, bool, error) {
-	s := dw.session
+	s, final := dw.session, false
 	for len(s.pairings) > 0 {
-		p := s.pairings[0]
-		v, err := w.place(ctx, p.anchor, p.from, p.stamps)
-		if err != nil {
-			return 0, false, err
+		p := &s.pairings[0]
+		if p.verdict == pending {
+			v, err := w.place(ctx, p.anchor, p.from, p.stamps)
+			if err != nil {
+				return 0, false, err
+			}
+			p.verdict = v
 		}
-		if v == pending {
-			n = min(n, p.from)
-			break
-		}
-		if v == own {
+		if p.verdict == own {
 			dw.stamped = max(dw.stamped, p.to)
+			s.pairings = s.pairings[1:]
+			continue
 		}
-		s.pairings = s.pairings[1:]
+		if p.from < n {
+			n, final = p.from, p.verdict == misplaced
+		}
+		break
 	}
 	for len(s.joins) > 0 {
 		j := &s.joins[0]
@@ -1054,7 +1059,7 @@ func (w *Writer) capAt(
 		}
 		return j.from, j.verdict == misplaced, nil
 	}
-	return n, false, nil
+	return n, final, nil
 }
 
 // pastCap returns true when the writer's last write is in the session of dw and holds
@@ -1087,7 +1092,7 @@ func (w *Writer) Undecided() (bool, error) {
 	err := w.claim.Use(func(dw *sharedWriter) error {
 		s := dw.session
 		undecided = w.wrote == s && len(s.pairings) > 0 &&
-			s.pairings[0].from < w.wroteTo
+			s.pairings[0].verdict == pending && s.pairings[0].from < w.wroteTo
 		return nil
 	})
 	return undecided, w.wrapError(err)

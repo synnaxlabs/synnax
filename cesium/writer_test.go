@@ -2927,6 +2927,45 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(tsFrame.Count()).To(Equal(0))
 					Expect(w.Close()).To(Succeed())
 				})
+
+				It(
+					"Should commit through the stamp of the last sample of a writer of the "+
+						"data alone",
+					func(ctx SpecContext) {
+						var (
+							data  = GenerateChannelKey()
+							clock = GenerateChannelKey()
+						)
+						createWithIndex(ctx, db, clock, data, telem.Int64T)
+						c := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{clock},
+							Clock:    clock,
+							Start:    10 * telem.SecondTS,
+						}))
+						mustWrite(ctx, c, telem.MultiFrame(
+							[]cesium.ChannelKey{clock},
+							[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12, 13)},
+						))
+						Expect(mustCommit(ctx, c)).To(Equal(13*telem.SecondTS + 1))
+						Expect(c.Close()).To(Succeed())
+						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{data},
+							Clock:    clock,
+							Start:    10 * telem.SecondTS,
+							Unstored: true,
+						}))
+						mustWrite(ctx, w, telem.MultiFrame(
+							[]cesium.ChannelKey{data},
+							[]telem.Series{telem.NewSeriesV[int64](1, 2, 3)},
+						))
+						Expect(mustCommit(ctx, w)).To(Equal(12*telem.SecondTS + 1))
+						Expect(
+							MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count(),
+						).
+							To(Equal(0))
+						Expect(w.Close()).To(Succeed())
+					},
+				)
 			})
 
 			Describe("Domain start", func() {

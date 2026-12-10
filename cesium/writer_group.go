@@ -50,6 +50,8 @@ type idxWriter struct {
 	// count of M.
 	sampleCount int64
 	start       telem.TimeStamp
+	// unstored is true when the channels of the group store no samples.
+	unstored bool
 	// anchor is the index write cursor observed at this group's first write, valid only
 	// when writingToIdx is false. Every subsequent write is stamped at anchor plus the
 	// number of samples the group has already written, so a group that does not write
@@ -222,12 +224,11 @@ func (w *idxWriter) writeAfterGap(
 	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
 		errors.Is(unstamped, domain.ErrRangeNotFound) {
 		return uWriter.AppendAtUnless(ctx, series, a, stamps, skip, errors.Wrapf(
-			index.ErrDiscontinuous,
-			"wrote samples of the writer that starts at %s at the next position of a "+
-				"domain, as the index does not stamp them or the domain yet (%v), so "+
-				"they read at the wrong stamps",
-			w.start,
 			unstamped,
+			"wrote samples of the writer that starts at %s at the next position of a "+
+				"domain, as the index does not stamp them or the domain yet, so they "+
+				"read at the wrong stamps",
+			w.start,
 		))
 	}
 	if err != nil || skipped {
@@ -736,8 +737,9 @@ func (w *idxWriter) validateIndexSeries(s telem.Series) error {
 // returns the high watermark. For a group that does not write its index, it returns the
 // latest stamp of the last sample that each data channel stored, at the position where
 // the channel stored it, or of the last sample before it that the index stamps when the
-// continuous index ends before it. It returns true for partial in that last case, as
-// the commit holds the samples past that stamp for a later commit.
+// continuous index ends before it. An unstored group uses the last sample that it
+// wrote. It returns true for partial when the index ends before the sample, as the
+// commit holds the samples past that stamp for a later commit.
 func (w *idxWriter) resolveCommitEnd(
 	ctx context.Context,
 ) (_ index.TimeStampApproximation, partial bool, err error) {
@@ -753,21 +755,43 @@ func (w *idxWriter) resolveCommitEnd(
 		if chN == 0 || chRef == ref && chN <= n {
 			continue
 		}
-		approx, err := w.idx.Stamp(ctx, chRef, chN-1, index.MustBeContinuous)
-		if errors.Is(err, index.ErrDiscontinuous) {
-			approx, err = w.lastStamped(ctx, chRef, chN, err)
-			partial = err == nil
-		}
+		stamp, chPartial, err := w.lastStamp(ctx, chRef, chN)
 		if err != nil {
 			return index.TimeStampApproximation{}, false, err
 		}
-		if !approx.Exact() {
-			return index.TimeStampApproximation{}, false,
-				index.NewDiscontinuousStampError(chRef)
+		end, ref, n, partial = max(end, stamp), chRef, chN, partial || chPartial
+	}
+	// An unstored channel stores no position, so an unstored group ends at the stamp of
+	// the last sample that it wrote.
+	if w.unstored && w.sampleCount > 0 {
+		if end, partial, err = w.lastStamp(ctx, w.start, w.sampleCount); err != nil {
+			return index.TimeStampApproximation{}, false, err
 		}
-		end, ref, n = max(end, approx.Lower), chRef, chN
 	}
 	return index.Exactly(end), partial, nil
+}
+
+// lastStamp returns the stamp of the last of the n samples from the stamp ref. When the
+// continuous index ends before that sample, it returns the stamp of the last of them
+// that the index holds, and true.
+func (w *idxWriter) lastStamp(
+	ctx context.Context,
+	ref telem.TimeStamp,
+	n int64,
+) (telem.TimeStamp, bool, error) {
+	partial := false
+	approx, err := w.idx.Stamp(ctx, ref, n-1, index.MustBeContinuous)
+	if errors.Is(err, index.ErrDiscontinuous) {
+		approx, err = w.lastStamped(ctx, ref, n, err)
+		partial = err == nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	if !approx.Exact() {
+		return 0, false, index.NewDiscontinuousStampError(ref)
+	}
+	return approx.Lower, partial, nil
 }
 
 // lastStamped returns the stamp of the last of the n samples from the stamp ref that
