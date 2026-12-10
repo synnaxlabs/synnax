@@ -43,8 +43,7 @@ import {
   pickChoice,
   waitForDelete,
 } from "@/feature/channel/testutil";
-import { CSS } from "@/platform/css";
-import { findLastButton, findSurface } from "@/platform/modals/testutil";
+import { findLastButton, isModalDrawn } from "@/platform/modals/testutil";
 import { UncappedFeed } from "@/platform/notifications/testutil";
 import {
   createResource,
@@ -699,18 +698,16 @@ describe("impact dialog", () => {
       act(() => tree.focus());
       await openTreeRowContextMenu(ch.name);
       fireEvent.click(await screen.findByText("Delete"));
-      // The native dialog shows at once; the surface inside it waits unseen for the
+      // The native dialog opens at once, and it stays unseen while it waits for the
       // plan.
-      const surface = findSurface();
-      const unseen = CSS.BM("impact", "unpainted");
       const focused: string[] = [];
       let frame = 0;
       for (; frame < 300; frame++) {
         if (tree.contains(document.activeElement)) focused.push(`frame ${frame}`);
-        if (!surface.classList.contains(unseen)) break;
+        if (isModalDrawn()) break;
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
-      expect(surface.classList.contains(unseen)).toBe(false);
+      expect(isModalDrawn()).toBe(true);
       expect(focused).toEqual([]);
     });
 

@@ -13,17 +13,6 @@
     width: 110rem;
 }
 
-/*
- * The wait keeps the dialog focusable but unseen. Its entrance animation sets its
- * opacity, so the animation waits too and runs on the reveal. Lyra moves a modal as it
- * grows, so the move is instant while unseen.
- */
-.console-impact--unpainted {
-    opacity: 0;
-    animation: none;
-    transition: none;
-}
-
 /* a list that ends hands its scroll on to the body, which keeps it */
 .console-impact__body {
     -webkit-user-select: text;

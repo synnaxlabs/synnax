@@ -16,7 +16,11 @@ import { lazy, type PropsWithChildren, type ReactElement, useState } from "react
 import { describe, expect, it, vi } from "vitest";
 
 import { Modals } from "@/platform/modals";
-import { createModalWrapper, renderWithModals } from "@/platform/modals/testutil";
+import {
+  createModalWrapper,
+  isModalDrawn,
+  renderWithModals,
+} from "@/platform/modals/testutil";
 import { Session } from "@/session";
 
 interface OpenerProps {
@@ -35,6 +39,22 @@ const useOpen = Modals.create(Content);
 const Opener = ({ text }: OpenerProps): ReactElement => {
   const open = useOpen();
   return <Button.Button onClick={() => open({ text })}>open-{text}</Button.Button>;
+};
+
+interface PendingProps {
+  pending: boolean;
+}
+
+const PendingContent: Modals.Content<PendingProps, void> = ({ pending }) => {
+  const drawn = Modals.usePending(pending);
+  return <span>{drawn ? "Drawn" : "Unseen"}</span>;
+};
+
+const useOpenPending = Modals.create(PendingContent);
+
+const PendingOpener = ({ pending }: PendingProps): ReactElement => {
+  const open = useOpenPending();
+  return <Button.Button onClick={() => open({ pending })}>open</Button.Button>;
 };
 
 const clickText = (text: string): void => {
@@ -158,6 +178,24 @@ describe("Stack", () => {
     const message = dialog.querySelector(".pluto-error-fallback__message");
     expect(message?.textContent).toBe("boom\nCore: none");
     errorSpy.mockRestore();
+  });
+
+  describe("pending", () => {
+    it("should draw a modal at once when its content is not pending", async () => {
+      renderWithModals(<PendingOpener pending={false} />);
+      clickText("open");
+      await screen.findByText("Drawn");
+      expect(isModalDrawn()).toBe(true);
+    });
+
+    it("should hold a pending modal unseen, then draw it once the limit passes", async () => {
+      renderWithModals(<PendingOpener pending />);
+      clickText("open");
+      await screen.findByText("Unseen");
+      expect(isModalDrawn()).toBe(false);
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
+      screen.getByText("Drawn");
+    });
   });
 
   describe("keys", () => {

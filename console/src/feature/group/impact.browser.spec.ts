@@ -22,13 +22,13 @@ import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
-import { CSS } from "@/platform/css";
-import { findLastButton, findSurface } from "@/platform/modals/testutil";
+import { findLastButton, isModalDrawn, pressEscape } from "@/platform/modals/testutil";
 import {
   createResource,
   renderTreeContextMenu,
@@ -154,6 +154,45 @@ const expectFolderGone = async (folder: group.Group): Promise<void> =>
 
 const pathOf = (...names: string[]): string => names.join(".");
 
+interface HeldPlan {
+  /** Lets the held plan go on to the Core. */
+  answer: () => void;
+  /** Resolves once the held plan has answered. */
+  planned: Promise<void>;
+  /** How many applies the dialog sent. */
+  applies: () => number;
+}
+
+/** Holds the next plan until answer, and counts every apply. */
+const holdPlan = (): HeldPlan => {
+  const plan = client.impact.plan.bind(client.impact);
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let settle = () => {};
+  const planned = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  const planSpy = vi
+    .spyOn(client.impact, "plan")
+    .mockImplementationOnce(async (...args) => {
+      await answered;
+      const result = plan(...args);
+      void result.then(settle, settle);
+      return await result;
+    });
+  const apply = vi.spyOn(client.impact, "apply");
+  onTestFinished(() => {
+    planSpy.mockRestore();
+    apply.mockRestore();
+  });
+  return { answer: () => answer(), planned, applies: () => apply.mock.calls.length };
+};
+
+/** How long the dialog waits for its plan before it shows a spinner. */
+const SPINNER_DELAY_MS = 150;
+
 /** The class of a button that warns, as the delete of a channel does. */
 const WARNS = "lyra--status-error";
 
@@ -165,6 +204,25 @@ describe("folder impact dialog", () => {
       await pressInMenu("Delete", folder, parent);
       await expectFolderGone(folder);
       expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("should draw no backdrop while a folder that holds nothing deletes", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      await pressInMenu("Delete", folder, parent);
+      // Only the frames before the spinner delay count: a slow plan shows a spinner.
+      const start = performance.now();
+      const drawn: number[] = [];
+      let frames = 0;
+      while (document.querySelector("dialog") != null) {
+        frames++;
+        const at = performance.now() - start;
+        if (at < SPINNER_DELAY_MS && isModalDrawn()) drawn.push(at);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      expect(frames).toBeGreaterThan(0);
+      expect(drawn).toEqual([]);
+      await expectFolderGone(folder);
     });
 
     it("should keep a dialog that a slow empty delete showed until its spinner ends", async () => {
@@ -185,10 +243,7 @@ describe("folder impact dialog", () => {
         });
       onTestFinished(() => spy.mockRestore());
       await pressInMenu("Delete", folder, parent);
-      const unpainted = CSS.BM("impact", "unpainted");
-      await waitFor(() =>
-        expect(findSurface().classList.contains(unpainted)).toBe(false),
-      );
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
       await act(async () => {
         answer();
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -250,6 +305,33 @@ describe("folder impact dialog", () => {
       expect((await client.groups.retrieve({ key: folder.key })).name).toBe(
         folder.name,
       );
+    });
+  });
+
+  describe("pending", () => {
+    const cancelsCleanly = async (cancel: () => Promise<void>): Promise<void> => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const held = holdPlan();
+      await pressInMenu("Delete", folder, parent);
+      expect(isModalDrawn()).toBe(false);
+      await cancel();
+      await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
+      held.answer();
+      await act(async () => await held.planned);
+      expect(document.querySelector("dialog")).toBeNull();
+      expect(held.applies()).toBe(0);
+      expect((await client.groups.retrieve({ key: folder.key })).key).toBe(folder.key);
+    };
+
+    it("should cancel the delete on Escape before its plan arrives", async () => {
+      await cancelsCleanly(pressEscape);
+    });
+
+    it("should cancel the delete on a click on the page before its plan arrives", async () => {
+      await cancelsCleanly(async () => {
+        await userEvent.click(document.body, { force: true });
+      });
     });
   });
 

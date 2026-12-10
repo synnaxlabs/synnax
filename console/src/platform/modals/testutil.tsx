@@ -317,6 +317,12 @@ export const findSurface = (): HTMLElement => {
   return surface;
 };
 
+/** Whether the open modal draws. A pending modal holds the page but draws nothing. */
+export const isModalDrawn = (): boolean => {
+  const dialog = findSurface().closest("dialog");
+  return dialog != null && getComputedStyle(dialog).visibility === "visible";
+};
+
 /** Finds the icon-only dismiss button a modal Header renders. */
 export const findDismissButton = (): HTMLButtonElement => {
   const btn = screen

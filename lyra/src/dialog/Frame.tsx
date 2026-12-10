@@ -68,6 +68,13 @@ export interface FrameProps extends Omit<
   maxHeight?: Component.Size | number;
   modalPosition?: ModalPosition;
   /**
+   * Keeps an open modal unseen while true, for content that waits for its first data.
+   * The modal holds the page and the cancel command, but it draws nothing and assistive
+   * technology skips it. It takes the focus once pending turns false. The page is
+   * blocked while it is true, so keep it short.
+   */
+  pending?: boolean;
+  /**
    * Places the dialog against this element instead of the frame's own box, for a dialog
    * that opens on an element it does not wrap. The frame then takes no space.
    */
@@ -132,6 +139,7 @@ interface InternalContextValue extends Pick<
   State,
   "targetCorner" | "dialogCorner" | "style" | "modalPosition"
 > {
+  pending: boolean;
   ref: RefCallback<HTMLDivElement>;
   /** Ties the portaled dialog back to this frame for click-outside checks. */
   id: string;
@@ -248,6 +256,7 @@ export const Frame = ({
   visible: propsVisible,
   onVisibleChange: propsOnVisibleChange,
   modalPosition: propsModalPosition = "base",
+  pending = false,
   anchor,
   ...rest
 }: FrameProps): ReactElement => {
@@ -495,6 +504,7 @@ export const Frame = ({
     dialogCorner,
     style,
     modalPosition,
+    pending,
   };
 
   const ctxValue = {

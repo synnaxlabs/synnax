@@ -1038,10 +1038,11 @@ const Dialog = ({
     if (done && !unseenSlow) close();
   }, [done, unseenSlow, close]);
   const listing = useSpinner(view == null && planError == null);
-  // The dialog stays unseen until its first plan arrives or the spinner shows, so a
-  // plan inside the spinner delay opens the dialog at its final size. Lyra places a
-  // modal by its size, so it shows two frames later, once that place settles. Once
-  // shown, it stays shown, also while a retry plans again.
+  // The modal stays pending until the first plan arrives or the spinner shows, so a
+  // plan inside the spinner delay opens the dialog at its final size, and a change that
+  // touches nothing draws no modal at all. Lyra places a modal by its size, so it shows
+  // two frames later, once that place settles. Once shown, it stays shown, also while a
+  // retry plans again.
   const ready = (view != null && !unseen) || planError != null || listing || unseenSlow;
   const [painted, setPainted] = useState(false);
   useEffect(() => {
@@ -1055,6 +1056,7 @@ const Dialog = ({
       cancelAnimationFrame(second);
     };
   }, [ready, painted]);
+  const drawn = Modals.usePending(!painted);
   const updating = useSpinner(planning && view != null);
   const plural = names.length > 1;
 
@@ -1199,18 +1201,14 @@ const Dialog = ({
   // Once the first records show, focus goes to the first pick control. With none it
   // stays on the dialog, so Enter never deletes.
   useEffect(() => {
-    if (focused.current || !painted || shown == null) return;
+    if (focused.current || !drawn || shown == null) return;
     focused.current = true;
     frameRef.current?.querySelector<HTMLElement>(PICK_CONTROLS)?.focus();
-  }, [painted, shown]);
+  }, [drawn, shown]);
   const empty = plan != null && touchesNothing(plan);
 
   return (
-    <Modal.Frame
-      ref={frameRef}
-      className={CSS.cls(CSS.B("impact"), !painted && CSS.BM("impact", "unpainted"))}
-      aria-labelledby={titleID}
-    >
+    <Modal.Frame ref={frameRef} className={CSS.B("impact")} aria-labelledby={titleID}>
       <Modal.Header icon={spec.icon} closeDisabled={busy}>
         {spec.breadcrumb}
       </Modal.Header>
