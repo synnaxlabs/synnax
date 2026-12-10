@@ -136,6 +136,10 @@ class GitHub:
         self.repository = repository
         self.request = request
         self.run_ids: dict[str, int] = {}
+        # The gate job name that a read of all jobs found for a group.
+        self.gates: dict[str, str] = {}
+        # The groups whose integration suite was skipped, which stays so.
+        self.skipped: set[str] = set()
 
     def queue(self) -> list[Entry]:
         owner, name = self.repository.split("/")
@@ -177,8 +181,24 @@ class GitHub:
             batch = self.request(url, None)["jobs"]
             jobs.update((j["name"], j) for j in batch)
             if len(batch) < 100:
-                return jobs
+                break
             page += 1
+        for name in INTEGRATION:
+            if name + GATE in jobs:
+                self.gates[sha] = name + GATE
+        return jobs
+
+    def gate(self, sha: str) -> dict[str, Any] | None:
+        """The latest check run of the gate job of the group at sha, which costs one
+        request where the jobs can take two. None when no read of the jobs found the
+        gate yet, and an empty dict when its check run does not exist yet."""
+        name = self.gates.get(sha)
+        if name is None:
+            return None
+        query = urllib.parse.urlencode({"check_name": name, "filter": "latest"})
+        url = f"{API}/repos/{self.repository}/commits/{sha}/check-runs?{query}"
+        runs: list[dict[str, Any]] = self.request(url, None)["check_runs"]
+        return runs[0] if runs else {}
 
 
 def _integration(jobs: dict[str, dict[str, Any]], suffix: str = "") -> dict[str, Any]:
@@ -220,9 +240,16 @@ def ready(github: GitHub, *, sha: str, slots: int) -> bool:
     if rank <= slots:
         return True
     for ahead in reversed(shas[: rank - 1]):
+        if ahead in github.skipped:
+            continue
+        # Only a gate that passed needs the jobs, to find the test bot jobs.
+        gate = github.gate(ahead)
+        if gate is not None and gate.get("conclusion") != "success":
+            return gate.get("status") == "completed"
         jobs = github.jobs(ahead)
         if _integration(jobs).get("status") != "completed":
             return through(jobs)
+        github.skipped.add(ahead)
     return True
 
 

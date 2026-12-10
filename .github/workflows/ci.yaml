@@ -1323,6 +1323,7 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'integration'))
     permissions:
       actions: read
+      checks: read
       contents: write
       packages: write
     uses: ./.github/workflows/test.integration.yaml

@@ -41,6 +41,7 @@ class FakeAPI:
         self.job_table: dict[str, dict[str, dict[str, Any]]] = {}
         self.failures: list[Exception] = []
         self.queue_calls = 0
+        self.rest: list[str] = []
 
     def report(self) -> None:
         pass
@@ -54,6 +55,12 @@ class FakeAPI:
             return {"data": {"repository": {"mergeQueue": {"entries": nodes}}}}
         parsed = urllib.parse.urlparse(url)
         params = urllib.parse.parse_qs(parsed.query)
+        self.rest.append(parsed.path.rsplit("/", 1)[-1])
+        if parsed.path.endswith("/check-runs"):
+            sha = parsed.path.split("/")[-2]
+            name = params["check_name"][0]
+            job = self.job_table.get(sha, {}).get(name)
+            return {"check_runs": [{"name": name, **job}] if job else []}
         if "head_sha" in params:
             sha = params["head_sha"][0]
             if sha not in self.job_table:
@@ -192,6 +199,64 @@ class TestReady:
 
         with pytest.raises(RuntimeError, match="merge queue query failed"):
             GitHub(repository="synnaxlabs/synnax", request=request).queue()
+
+
+class TestRequests:
+    """Tests for the REST requests that each poll makes."""
+
+    def test_should_read_only_the_gate_once_the_jobs_showed_it(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        assert api.rest == ["runs", "jobs"]
+        api.rest.clear()
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        assert api.rest == ["check-runs"]
+
+    def test_should_read_the_jobs_when_the_gate_passed(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        api.set_job("a", name=GATE, status="completed", conclusion="success")
+        api.set_job("a", name=CONSOLE, status="pending")
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        api.set_job("a", name=CONSOLE, status="queued")
+        api.rest.clear()
+        assert wait_for_turn.ready(gh, sha="b", slots=0)
+        assert api.rest == ["check-runs", "jobs"]
+
+    @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped"])
+    def test_should_admit_on_a_gate_that_did_not_pass_without_the_jobs(
+        self, conclusion: str
+    ) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        api.set_job("a", name=GATE, status="completed", conclusion=conclusion)
+        api.rest.clear()
+        assert wait_for_turn.ready(gh, sha="b", slots=0)
+        assert api.rest == ["check-runs"]
+
+    def test_should_hold_when_the_gate_check_run_is_missing(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+        del api.job_table["a"][GATE]
+        assert not wait_for_turn.ready(gh, sha="b", slots=0)
+
+    def test_should_read_a_group_that_skips_the_suite_once(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b"), entry(3, sha="c")])
+        api.set_job("a", name=GATE, status="in_progress")
+        api.set_job("b", name=INTEGRATION, status="completed", conclusion="skipped")
+        gh = github(api)
+        assert not wait_for_turn.ready(gh, sha="c", slots=1)
+        api.rest.clear()
+        assert not wait_for_turn.ready(gh, sha="c", slots=1)
+        assert api.rest == ["check-runs"]
 
 
 class TestWait:
