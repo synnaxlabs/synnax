@@ -298,13 +298,13 @@ func (w *Writer) Write(p []byte) (int, error) {
 // size wait.
 //
 // When WriterConfig.End is set, end must not be after it, and the commit ends at
-// WriterConfig.End in place of end. CommitPrefix returns an error that wraps
-// validate.ErrValidation when the end of the commit is before the previous commit or
-// not after WriterConfig.Start, when size is past Len, or when size is before the bytes
-// that an earlier commit or file of the domain holds. It returns ErrWriteConflict when
-// the domain overlaps another domain of the DB. When
-// WriterConfig.AutoIndexPersistInterval is positive, the commit reaches disk only once
-// the interval passes.
+// WriterConfig.End in place of end, unless it moves the writer to a new file.
+// CommitPrefix returns an error that wraps validate.ErrValidation when the end of the
+// commit is before the previous commit or not after WriterConfig.Start, when size is
+// past Len, or when size is before the bytes that an earlier commit or file of the
+// domain holds. It returns ErrWriteConflict when the domain overlaps another domain of
+// the DB. When WriterConfig.AutoIndexPersistInterval is positive, the commit reaches
+// disk only once the interval passes.
 //
 // When g is not nil, the commit is in g: readers see the domain as it was before the
 // commit until g publishes. A writer holds one such domain at a time, so readers also
