@@ -22,7 +22,15 @@ import (
 
 type customError struct{ msg string }
 
-func (e *customError) Error() string { return e.msg }
+// Error panics on a nil receiver instead of reading through it. On some Windows CPUs,
+// the exception frame of a nil dereference overruns the goroutine stack and corrupts
+// the heap (golang/go#81238).
+func (e *customError) Error() string {
+	if e == nil {
+		panic("nil customError")
+	}
+	return e.msg
+}
 
 type aggregateError struct{ errs []error }
 
