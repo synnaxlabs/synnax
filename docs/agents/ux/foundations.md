@@ -106,7 +106,7 @@ in a color picker has no "+".
 | ----------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `prose` (default) | All other text, including static numbers            | Labels, names, IDs and UUIDs, URLs and topics, OPC UA node IDs, hex codes, "Tank 1", static counts |
 | `numeric`         | Numbers that change in place or line up in a column | Live values, relative times, timestamps, table value columns                                       |
-| `code`            | Code and raw machine text                           | Code editors, logs, pasted PEM or JSON, code inside a sentence                                     |
+| `code`            | Code and raw machine text                           | Code editors, logs, pasted PEM or JSON (code inside a sentence is `Text.Code`)                     |
 | `keyboard`        | Key caps                                            | Shortcut hints                                                                                     |
 | `link`            | Links                                               | Docs links                                                                                         |
 
