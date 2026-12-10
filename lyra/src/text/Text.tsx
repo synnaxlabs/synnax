@@ -53,6 +53,11 @@ export interface ExtensionProps
   defaultEl?: Generic.ElementType;
   /** What to do with text that outruns its box. */
   overflow?: Overflow;
+  /**
+   * Lays the children out as running text, not as a flex row, so an inline child such
+   * as {@link Code} wraps with the words.
+   */
+  flow?: boolean;
   /** Tints the text with a status color. */
   status?: Status.Variant;
   /** Truncates past this many lines, fading the end of the last one. */
@@ -154,6 +159,7 @@ export const Text = <E extends Generic.ElementType = "p">({
   el,
   variant,
   overflow,
+  flow = false,
   href,
   autoFormatHref,
   status,
@@ -173,6 +179,7 @@ export const Text = <E extends Generic.ElementType = "p">({
         variant != null && CSS.BM("text", variant),
         CSS.BM("text", level),
         overflow != null && CSS.BM("text", "overflow", overflow),
+        flow && CSS.BM("text", "flow"),
         lineClamp != null && CSS.BM("text", "line-clamp"),
         status != null && CSS.M("status", status),
         className,
@@ -188,3 +195,18 @@ export const Text = <E extends Generic.ElementType = "p">({
     </Flex.Box>
   );
 };
+
+/** Props for {@link Code}, on top of the props of a code element. */
+export interface CodeProps extends ComponentPropsWithoutRef<"code"> {}
+
+/**
+ * A code token inside a sentence, such as a flag, a path, or a variable. It takes the
+ * size and weight of the text around it and never breaks across lines. Put it in a
+ * {@link Text} with `flow`, so it wraps with the words.
+ *
+ * @example
+ * <Text.Text flow>Start the Core with <Text.Code>--insecure</Text.Code>.</Text.Text>
+ */
+export const Code = ({ className, ...rest }: CodeProps): ReactElement => (
+  <code className={CSS.cls(CSS.BE("text", "code"), className)} {...rest} />
+);
