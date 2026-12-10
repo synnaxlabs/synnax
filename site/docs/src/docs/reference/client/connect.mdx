@@ -1001,7 +1001,8 @@ A Node.js script does not exit until you close the client.
   certificate. The client sends each request and stream to
   `<tlsProxy>/<host>/<port>/<path>`. The Console uses it to reach a CNSA 2.0 Core. With
   `tlsProxy` and `insecure` set to true, or with `tlsProxy` and `caCert`, the client
-  throws an error.
+  throws an error. With `tlsProxy`, the client does not read `SYNNAX_CLIENT_INSECURE`
+  or `SYNNAX_CLIENT_CA_CERT`. The proxy checks the certificate.
 </Field.Item>
 
 <Field.Item

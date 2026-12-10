@@ -194,8 +194,6 @@ export interface ClientParams {
   address: string;
   /** Human-readable cluster name for status messages. */
   name?: string;
-  /** The base URL of a TLS proxy to the Core. See the tlsProxy of the Synnax client. */
-  tlsProxy?: string;
   /** Version checked against the Core's. Defaults to this package's version. */
   clientVersion?: string;
   /** Consecutive check failures before escalating to error(unreachable). */

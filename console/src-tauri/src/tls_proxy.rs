@@ -17,9 +17,10 @@
 //! cannot reach the Core or the TLS handshake fails, it closes the connection without a
 //! response. The webview then reports the same failure as a direct connection.
 
+use std::ffi::OsStr;
 use std::io;
 use std::net::Ipv4Addr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -67,6 +68,27 @@ pub fn provider() -> CryptoProvider {
 /// libraries.
 pub const CA_CERT_VAR: &str = "SYNNAX_CLIENT_CA_CERT";
 
+/// Returns the path in value, the value of [`CA_CERT_VAR`], with its white space
+/// trimmed. An empty value is the same as no value, as for the client libraries.
+fn ca_path(value: Option<&OsStr>) -> Option<PathBuf> {
+    let value = value?;
+    let Some(text) = value.to_str() else {
+        return Some(PathBuf::from(value));
+    };
+    let text = text.trim();
+    (!text.is_empty()).then(|| PathBuf::from(text))
+}
+
+/// Binds the proxy and returns it with its base URL. It serves the Console's pages and
+/// the dev server at `dev`, and trusts the CA file that `ca`, the value of
+/// [`CA_CERT_VAR`], names.
+pub fn start(dev: Option<String>, ca: Option<&OsStr>) -> io::Result<(Proxy, String)> {
+    let config = config(ca_path(ca).as_deref())?;
+    let proxy = Proxy::bind(origins(dev), config)?;
+    let url = proxy.url()?;
+    Ok((proxy, url))
+}
+
 /// Returns a TLS 1.3 client configuration with the CNSA 2.0 provider. It trusts the
 /// certificates that the operating system trusts, as the webview does, and the CA
 /// certificates in the PEM file at ca, if given.
@@ -112,11 +134,14 @@ pub fn origins(dev: Option<String>) -> Vec<String> {
 /// Returns a plugin that sets the global [`GLOBAL`] to url in each page of each
 /// webview.
 pub fn plugin<R: tauri::Runtime>(url: &str) -> tauri::plugin::TauriPlugin<R> {
-    let value = serde_json::Value::from(url);
-    let script = format!("Object.defineProperty(window, \"{GLOBAL}\", {{ value: {value} }});");
     tauri::plugin::Builder::new("tls-proxy")
-        .js_init_script(script)
+        .js_init_script(script(url))
         .build()
+}
+
+fn script(url: &str) -> String {
+    let value = serde_json::Value::from(url);
+    format!("Object.defineProperty(window, \"{GLOBAL}\", {{ value: {value} }});")
 }
 
 /// A loopback listener, bound and ready to serve.
@@ -155,9 +180,16 @@ impl Proxy {
         Ok(format!("http://{addr}/{}", self.shared.secret))
     }
 
-    /// Serves connections until the runtime stops. Must run in a Tokio runtime.
-    pub async fn serve(self) -> io::Result<()> {
-        let listener = TcpListener::from_std(self.listener)?;
+    /// Serves connections until the runtime stops. Must run in a Tokio runtime. Logs
+    /// the error when it cannot serve.
+    pub async fn serve(self) {
+        let listener = match TcpListener::from_std(self.listener) {
+            Ok(listener) => listener,
+            Err(e) => {
+                eprintln!("tls proxy: cannot serve: {e}");
+                return;
+            }
+        };
         loop {
             let stream = match listener.accept().await {
                 Ok((stream, _)) => stream,
@@ -693,6 +725,49 @@ mod tests {
         assert!(config(Some(&ca)).is_ok());
         assert!(config(None).is_ok());
         let err = config(Some(&dir.path().join("missing.pem"))).unwrap_err();
+        assert!(err.to_string().contains("missing.pem"), "{err}");
+    }
+
+    #[test]
+    fn sets_a_read_only_global_to_the_url() {
+        assert_eq!(
+            script("http://127.0.0.1:1/a\"b"),
+            "Object.defineProperty(window, \"__SYNNAX_TLS_PROXY__\", \
+             { value: \"http://127.0.0.1:1/a\\\"b\" });"
+        );
+    }
+
+    #[test]
+    fn builds_an_app_with_the_plugin() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let app = mock_builder()
+            .plugin(plugin("http://127.0.0.1:1/s"))
+            .build(mock_context(noop_assets()));
+        assert!(app.is_ok());
+    }
+
+    #[test]
+    fn treats_an_empty_ca_variable_as_unset() {
+        assert_eq!(ca_path(None), None);
+        assert_eq!(ca_path(Some(OsStr::new(""))), None);
+        assert_eq!(ca_path(Some(OsStr::new(" \n\t"))), None);
+        assert_eq!(
+            ca_path(Some(OsStr::new(" /etc/ca.pem\n"))),
+            Some(PathBuf::from("/etc/ca.pem"))
+        );
+    }
+
+    #[test]
+    fn starts_a_proxy_with_an_empty_ca_variable() {
+        let (_, url) = start(None, Some(OsStr::new("  "))).unwrap();
+        assert!(url.starts_with("http://127.0.0.1:"), "{url}");
+    }
+
+    #[test]
+    fn fails_to_start_with_a_missing_ca_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.pem");
+        let err = start(None, Some(missing.as_os_str())).err().unwrap();
         assert!(err.to_string().contains("missing.pem"), "{err}");
     }
 

@@ -30,6 +30,7 @@ export interface Given {
   /** The inverse of insecure. Deprecated, and removed in 0.64. */
   secure?: boolean;
   caCert?: string;
+  tlsProxy?: string;
 }
 
 /** The output of a program that ran to its end. */
@@ -147,11 +148,13 @@ const readBoolean = (env: Env, name: string): boolean | undefined => {
   throw new ValidationError(`${name} must be true or false, not "${raw}"`);
 };
 
-/** The deprecated secure option and its replacement, insecure. */
+/** The deprecated secure option, its replacement insecure, and the TLS proxy. */
 export interface InsecureParams {
   insecure?: boolean;
   /** The inverse of insecure. Deprecated, and removed in 0.64. */
   secure?: boolean;
+  /** The base URL of a TLS proxy to the Core, which requires TLS. */
+  tlsProxy?: string;
 }
 
 /**
@@ -159,11 +162,24 @@ export interface InsecureParams {
  * that resolves the same params again and again, such as a check loop, passes false.
  * @returns insecure, or the inverse of the deprecated secure. Undefined when neither
  * is given.
- * @throws {ValidationError} if insecure and secure are both given and disagree.
+ * @throws {ValidationError} if insecure and secure are both given and disagree, or if
+ * tlsProxy is given and either one turns TLS off.
  */
 export const resolveInsecure = (
+  params: InsecureParams,
+  options: { warn?: boolean } = {},
+): boolean | undefined => {
+  const insecure = resolveInsecureOnly(params, options);
+  if (insecure === true && params.tlsProxy != null)
+    throw new ValidationError(
+      "tlsProxy requires TLS; leave insecure out or set it to false",
+    );
+  return insecure;
+};
+
+const resolveInsecureOnly = (
   { insecure, secure }: InsecureParams,
-  { warn = true }: { warn?: boolean } = {},
+  { warn = true }: { warn?: boolean },
 ): boolean | undefined => {
   if (secure == null) return insecure;
   if (insecure === secure)
@@ -327,7 +343,7 @@ const resolveTLS = (
   desktop: Desktop | undefined,
 ): Pick<Resolved, "insecure" | "caCert"> => {
   const insecure = resolveInsecure(params);
-  if (insecure != null || params.caCert != null)
+  if (insecure != null || params.caCert != null || params.tlsProxy != null)
     return { insecure: insecure ?? false, caCert: params.caCert };
   const envInsecure = readRenamed(env, INSECURE);
   const inherited = envInsecure?.value ?? desktop?.insecure ?? false;
@@ -478,10 +494,11 @@ export const nodeSystem = (
  * comes as loadAPIKey, which runs its key helper and rejects with a ValidationError if
  * the helper is gone, fails, or does not finish in time. Insecure and the CA
  * certificate come as a pair from the first source that sets either one: the params
- * (insecure, caCert), then the variables (SYNNAX_CLIENT_INSECURE, and
- * SYNNAX_CLIENT_CA_CERT as the path of a PEM file), then Synnax Desktop. The deprecated
- * secure gives the opposite of insecure and logs a warning. Secure throws when insecure
- * disagrees. Each variable also reads its deprecated name (SYNNAX_HOST, SYNNAX_PORT,
+ * (insecure, caCert, or tlsProxy, which turns TLS on), then the variables
+ * (SYNNAX_CLIENT_INSECURE, and SYNNAX_CLIENT_CA_CERT as the path of a PEM file), then
+ * Synnax Desktop. The deprecated secure gives the opposite of insecure and logs a
+ * warning. Secure throws when insecure disagrees, and insecure true throws with
+ * tlsProxy. Each variable also reads its deprecated name (SYNNAX_HOST, SYNNAX_PORT,
  * SYNNAX_API_KEY, SYNNAX_CA_CERT, and SYNNAX_SECURE as the inverse of
  * SYNNAX_CLIENT_INSECURE), with a warning, only when the new name is unset. The one
  * exception to the order is the deprecated SYNNAX_CA_CERT: when a variable or Synnax
