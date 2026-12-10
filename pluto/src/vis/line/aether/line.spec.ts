@@ -211,6 +211,18 @@ describe("line", () => {
       expect(m.draws()).toEqual([]);
     });
 
+    it("should keep what it lays out only once the frame draws", () => {
+      const m = mount([X1], [Y1]);
+      m.ySource.status = telem.LOADING_STATUS;
+      const layout = m.line.layout({ ...PROPS, canvases: ["gl"], pointer: null });
+      expect(m.line.fetching).toBe(false);
+      expect(m.line.findDrawnByXValue(PROPS, 1).value.x).toBeNaN();
+      expect(m.line.findDrawnByXValue(PROPS, 1, layout).value.x).toBe(1);
+      m.line.afterDraw(layout);
+      expect(m.line.fetching).toBe(true);
+      expect(m.line.findDrawnByXValue(PROPS, 1).value.x).toBe(1);
+    });
+
     it("should lay out no draw operations while hidden", () => {
       const m = mount([X1], [Y1], { visible: false });
       const layout = m.line.layout({ ...PROPS, canvases: ["gl"], pointer: null });
@@ -392,6 +404,21 @@ describe("line", () => {
         expect(m.lastPoints()).toBe(800);
         const coarse = settled({ groupsPerColumn: 1 / 4 });
         expect(coarse.lastPoints()).toBe(400);
+      });
+
+      it("should start its settle timer once the frame of a new zoom draws", () => {
+        const m = mountSpied();
+        const ctx = { ...showing(100, 300), canvases: ["gl" as const], pointer: null };
+        const layout = m.line.layout(ctx);
+        expect(vi.getTimerCount()).toBe(0);
+        m.line.afterDraw(layout);
+        expect(vi.getTimerCount()).toBe(1);
+      });
+
+      it("should start no settle timer to find a value", () => {
+        const m = mountSpied();
+        m.line.findByXValue(showing(100, 300), 150);
+        expect(vi.getTimerCount()).toBe(0);
       });
 
       it("should stop its settle timer when deleted", () => {

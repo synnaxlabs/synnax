@@ -9,11 +9,13 @@
 
 import { createTestClient, testClientParams } from "@synnaxlabs/client/testutil";
 import {
+  bounds,
   box,
   color,
   DataType,
   dynamicWindow,
   id,
+  MultiSeries,
   sleep,
   staticWindow,
   TimeRange,
@@ -530,6 +532,48 @@ describe("LinePlot with a tooltip", () => {
     p.render();
     expect(p.texts()).toContain("10");
     expect(p.texts()).not.toContain("7");
+  });
+
+  it("should list the points of the frame that it draws in", () => {
+    const p = mountGLPlot(teardowns);
+    p.setAxes("x1");
+    p.setLine(["x1", "y1", "l1"], [0, 1, 2], [3.25, 3.25, 3.25]);
+    p.render();
+    p.set(["tooltip"], tooltip.Tooltip.TYPE, {});
+    p.point({ x: 500, y: 250 });
+    p.render();
+    p.setLine(["x1", "y1", "l1"], [0, 1, 2], [8.75, 8.75, 8.75]);
+    p.render();
+    expect(p.texts()).toContain("8.75");
+    expect(p.texts()).not.toContain("3.25");
+  });
+});
+
+describe("LinePlot with a loading line", () => {
+  const teardowns: (() => void)[] = [];
+  afterEach(() => {
+    for (const teardown of teardowns) teardown();
+    teardowns.length = 0;
+  });
+
+  it("should report loading after the frame that draws the line", () => {
+    const p = mountGLPlot(teardowns);
+    p.setAxes("x1");
+    const y = telemTest.source<[bounds.Bounds, MultiSeries]>([
+      bounds.INVALID,
+      new MultiSeries([]),
+    ]);
+    y.status = telem.LOADING_STATUS;
+    const ySpec: telem.SeriesSourceSpec = {
+      type: telemTest.TestSource.TYPE,
+      props: { testId: y.id },
+      variant: "source",
+      valueType: "series",
+    };
+    p.setLine(["x1", "y1", "l1"], [0, 1], [], { y: ySpec });
+    expect(p.plot.state.loading).toBe(false);
+    p.render();
+    expect(p.plot.state.loading).toBe(true);
   });
 });
 

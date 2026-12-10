@@ -164,12 +164,24 @@ const RAISED_PASSES = [RAISED_LINES];
 
 export interface LayoutContext extends render.LayoutContext, LineProps {}
 
-/** What a line draws in a frame. */
+/** What a line draws in a frame. The line keeps it once the frame draws. */
 export interface Layout {
   /** The props of the line, with a scale that maps x values instead of axis values. */
   props: LineProps;
   /** The reduced samples that the line draws. */
   ops: DrawOperation[];
+  /** The bounds of the x data of ops. */
+  xBounds: bounds.Bounds;
+  /** The group size that reduced ops. */
+  groupSize: number;
+  /** The aggregation of the data of ops. */
+  aggregation?: Aggregation;
+  /** Whether a source of ops loads. */
+  loadingState?: LoadingState;
+  /** True once both sources leave loading, until either source or spec changes. */
+  loaded: boolean;
+  /** The log2 span of the view that the line read. */
+  zoom?: number;
 }
 
 // The corners of the quad that draws one segment, as a triangle strip. x is 0 at the
@@ -359,21 +371,10 @@ interface InternalState {
   stopListeningYTelem?: destructor.Destructor;
   requestRender: render.Requestor;
   reducer: reduce.Reducer;
-  // zoom is the log2 span of the last bounds drawn, and settleTimer runs until that
-  // zoom has held for ZOOM_SETTLE.
-  zoom?: number;
+  // drawn is the layout of the last frame that drew the line.
+  drawn: Omit<Layout, "props">;
+  // settleTimer runs until the zoom of drawn has held for ZOOM_SETTLE.
   settleTimer?: ReturnType<typeof setTimeout>;
-  // aggregation and loadingState come from the data the line last drew.
-  aggregation?: Aggregation;
-  loadingState?: LoadingState;
-  // loaded is true once both sources leave loading, until either source or spec
-  // changes.
-  loaded?: boolean;
-  // drawn holds the ops of the last render, xBounds the bounds of its x data, and
-  // groupSize the size that reduced them.
-  drawn: DrawOperation[];
-  xBounds: bounds.Bounds;
-  groupSize: number;
   background: color.Color;
 }
 
@@ -394,21 +395,19 @@ export class Line
     i.yTelem = telem.useSource(ctx, this.state.y, i.yTelem, createOptions);
     const { x, y } = this.state;
     const prev = this.prevState;
+    i.drawn ??= { ops: [], xBounds: bounds.INVALID, groupSize: 1, loaded: false };
     if (
       i.xTelem !== xTelem ||
       i.yTelem !== yTelem ||
       !deep.equal(x, prev.x) ||
       !deep.equal(y, prev.y)
     )
-      i.loaded = false;
+      i.drawn = { ...i.drawn, loaded: false };
     i.instrumentation = alamos.useInstrumentation(ctx, "line");
     i.lineCtx = Context.use(ctx);
     i.requestRender = render.useRequestor(ctx);
     i.background = theming.use(ctx).colors.gray.l0;
     i.reducer ??= new reduce.Reducer();
-    i.drawn ??= [];
-    i.xBounds ??= bounds.INVALID;
-    i.groupSize ??= 1;
     i.stopListeningXTelem?.();
     i.stopListeningYTelem?.();
     i.stopListeningXTelem = i.xTelem.onChange(() => i.requestRender("data"));
@@ -427,12 +426,12 @@ export class Line
 
   /** True while the first load of a source runs and the line drew no data for it. */
   get loading(): boolean {
-    return this.internal.loadingState === "loading";
+    return this.internal.drawn.loadingState === "loading";
   }
 
   /** True while a source loads after its first load, or while the line drew data. */
   get fetching(): boolean {
-    return this.internal.loadingState === "fetching";
+    return this.internal.drawn.loadingState === "fetching";
   }
 
   /** The pass that the line draws in: raised lines draw over the others. */
@@ -574,11 +573,12 @@ export class Line
   }
 
   /**
-   * @returns the point the line drew at its last render whose x is nearest target, and
-   * the y bounds of every point drawn. The value of a point the line reduced has
-   * float32 precision.
+   * @param layout - The layout of the line in this frame, when it laid out in this
+   * frame. Without it, the line finds the points of the last frame that drew it.
+   * @returns the point the line drew whose x is nearest target, and the y bounds of
+   * every point drawn. The value of a point the line reduced has float32 precision.
    */
-  findDrawnByXValue(props: LineProps, axisTarget: number): FindResult {
+  findDrawnByXValue(props: LineProps, axisTarget: number, layout?: Layout): FindResult {
     const { key, shift } = this;
     const { color, label, tooltipGroup, tooltipLabel, visible } = this.state;
     const result: FindResult = {
@@ -591,7 +591,7 @@ export class Line
       value: { x: NaN, y: NaN },
       bounds: { lower: 0, upper: 0 },
     };
-    const { drawn } = this.internal;
+    const { ops: drawn, xBounds } = layout ?? this.internal.drawn;
     const target = axisTarget + shift;
     const absolute = this.absolute(props);
     const span = absolute.span ?? bounds.INFINITE;
@@ -600,7 +600,7 @@ export class Line
     if (found == null) return result;
     const [{ x, y, xOffset, yOffset }, i] = found;
     const foundX = Number(x.at(xOffset + i, true));
-    if (!reaches(absolute, this.internal.xBounds, target, foundX)) return result;
+    if (!reaches(absolute, xBounds, target, foundX)) return result;
     result.value = { x: foundX - shift, y: Number(y.at(yOffset + i, true)) };
     result.bounds = bounds.union(
       drawn.map((op) => op.y.boundsFor(op.yOffset, op.yOffset + op.count)),
@@ -609,25 +609,16 @@ export class Line
     return result;
   }
 
-  // read returns the value props of the view. A zoom gives the sources points only once
+  // read returns the value props of a view. A zoom gives the sources points only once
   // its span holds, so a fast zoom does not read the spans it passes through. A pan
   // reads at once.
   private read(
     { bounds: b, width }: reduce.View,
     span: bounds.Bounds,
   ): telem.ValueProps {
-    const { internal: i } = this;
-    const zoom = Math.ceil(Math.log2(bounds.span(b)));
-    if (zoom !== i.zoom) {
-      i.zoom = zoom;
-      clearTimeout(i.settleTimer);
-      i.settleTimer = setTimeout(() => {
-        i.settleTimer = undefined;
-        i.requestRender("data");
-      }, ZOOM_SETTLE.milliseconds);
-    }
-    if (i.settleTimer != null) return { bounds: b, span };
-    const perGroup = POINTS_PER_GROUP[i.aggregation ?? DEFAULT_AGGREGATION];
+    const { drawn, settleTimer } = this.internal;
+    if (zoomOf(b) !== drawn.zoom || settleTimer != null) return { bounds: b, span };
+    const perGroup = POINTS_PER_GROUP[drawn.aggregation ?? DEFAULT_AGGREGATION];
     return { bounds: b, points: width * this.state.groupsPerColumn * perGroup, span };
   }
 
@@ -636,33 +627,23 @@ export class Line
    * draws. The reads can start a fetch.
    */
   layout(ctx: LayoutContext): Layout {
-    const { internal: i } = this;
+    const { drawn, xTelem, yTelem, reducer } = this.internal;
     const props = this.absolute(ctx);
     const span = props.span ?? bounds.INFINITE;
-    const none = { props, ops: [] };
-    if (!this.state.visible) {
-      i.loadingState = undefined;
-      i.drawn = [];
-      return none;
-    }
-    const { xTelem, yTelem, reducer } = i;
+    if (!this.state.visible)
+      return { ...drawn, props, ops: [], loadingState: undefined };
     const { groupsPerColumn, loadingHidden } = this.state;
     const v = view(props);
+    const zoom = zoomOf(v.bounds);
     const valueProps = this.read(v, span);
     const x = xTelem.value(valueProps);
     const y = yTelem.value(valueProps);
     // A line whose span holds no time draws nothing, as when another line of its group
     // draws all of its window. Its sources still read the span, so they fetch no tiles.
-    if (!(span.lower < span.upper)) {
-      i.loadingState = undefined;
-      i.drawn = [];
-      return none;
-    }
-    i.xBounds = x.data[0];
-    i.loadingState = loadingState(x, y, i.loaded === true, loadingHidden);
-    if (!isLoading(x) && !isLoading(y)) i.loaded = true;
+    if (!(span.lower < span.upper))
+      return { ...drawn, props, zoom, ops: [], loadingState: undefined };
     // Full-resolution data reduces with the aggregation of the source's reduced reads.
-    i.aggregation = y.aggregation ?? DEFAULT_AGGREGATION;
+    const aggregation = y.aggregation ?? DEFAULT_AGGREGATION;
     // A gap in a source that has not loaded can hold samples not yet read.
     const complete = x.status.variant === "success" && y.status.variant === "success";
     const full = buildDrawOperations(
@@ -671,15 +652,40 @@ export class Line
       DEFAULT_OVERLAP_THRESHOLD,
       complete ? y.stretches : undefined,
     );
-    const size = reduce.groupSize(full, v, groupsPerColumn, i.aggregation, i.groupSize);
-    i.groupSize = size;
+    const groupSize = reduce.groupSize(
+      full,
+      v,
+      groupsPerColumn,
+      aggregation,
+      drawn.groupSize,
+    );
     const cut =
       x.sorted === true && bounds.isFinite(v.bounds)
-        ? reduce.inView(full, v.bounds, size)
+        ? reduce.inView(full, v.bounds, groupSize)
         : full;
-    const ops = reducer.reduce(cut, i.aggregation, size);
-    i.drawn = ops;
-    return { props, ops };
+    return {
+      props,
+      ops: reducer.reduce(cut, aggregation, groupSize),
+      xBounds: x.data[0],
+      groupSize,
+      aggregation,
+      loadingState: loadingState(x, y, drawn.loaded, loadingHidden),
+      loaded: drawn.loaded || (!isLoading(x) && !isLoading(y)),
+      zoom,
+    };
+  }
+
+  /** Keeps what layout drew, and waits for a new zoom to hold. */
+  afterDraw(layout: Layout): void {
+    const { internal: i } = this;
+    if (layout.zoom !== i.drawn.zoom) {
+      clearTimeout(i.settleTimer);
+      i.settleTimer = setTimeout(() => {
+        i.settleTimer = undefined;
+        i.requestRender("data");
+      }, ZOOM_SETTLE.milliseconds);
+    }
+    i.drawn = layout;
   }
 
   /** Draws the reduced samples of layout on the GL canvas. */
@@ -759,6 +765,9 @@ const view = ({ region, dataToDecimalScale }: LineProps): reduce.View => {
     width: box.width(region),
   };
 };
+
+// zoomOf returns the log2 span of view bounds b.
+const zoomOf = (b: bounds.Bounds): number => Math.ceil(Math.log2(bounds.span(b)));
 
 // bounded is true when span has a finite edge.
 const bounded = ({ lower, upper }: bounds.Bounds): boolean =>
