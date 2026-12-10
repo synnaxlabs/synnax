@@ -21,6 +21,7 @@ cc_library(
     deps = [
         "//driver/common",
         "//driver/ni/daqmx",
+        "//x/cpp/telem",
         "@abseil-cpp//absl/log",
     ],
 )

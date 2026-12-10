@@ -9,7 +9,7 @@
 
 import { type channel, opcua, type task } from "@synnaxlabs/client";
 import { map } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/feature/opcua/device";
 import { Task } from "@/platform/task";
