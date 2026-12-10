@@ -1329,6 +1329,54 @@ sequence main {
 		)
 
 		It(
+			"Should give the outputs the bounds of the input at stamps when the "+
+				"inputs are joined",
+			func(ctx SpecContext) {
+				g := binaryOpGraph(
+					"add",
+					"lhs",
+					"rhs",
+					types.I64(),
+					types.I64(),
+					`{ return lhs + rhs }`,
+				)
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				h.module.InputsJoined = true
+				lhsSeries := telem.NewSeriesV[int64](1, 2, 3)
+				lhsSeries.Alignment = 100
+				lhsSeries.TimeRange = telem.TimeRange{
+					Start: 10 * telem.SecondTS,
+					End:   30 * telem.SecondTS,
+				}
+				h.SetInput("lhs", 0, lhsSeries, telem.NewSeriesSecondsTSV(10, 20, 30))
+				rhsSeries := telem.NewSeriesV[int64](10, 20, 30, 40)
+				rhsSeries.Alignment = 40
+				rhsSeries.TimeRange = telem.TimeRange{
+					Start: 12 * telem.SecondTS,
+					End:   25 * telem.SecondTS,
+				}
+				h.SetInput(
+					"rhs",
+					0,
+					rhsSeries,
+					telem.NewSeriesSecondsTSV(12, 15, 20, 25),
+				)
+				h.Execute(ctx, "add")
+				want := telem.TimeRange{
+					Start: 12 * telem.SecondTS,
+					End:   25 * telem.SecondTS,
+				}
+				result := h.Output("add", 0)
+				Expect(result.Alignment).To(Equal(telem.Alignment(40)))
+				Expect(result.TimeRange).To(Equal(want))
+				resultTime := h.OutputTime("add", 0)
+				Expect(resultTime.Alignment).To(Equal(telem.Alignment(40)))
+				Expect(resultTime.TimeRange).To(Equal(want))
+			},
+		)
+
+		It(
 			"Should propagate alignment and time range to multiple outputs",
 			func(ctx SpecContext) {
 				g := arc.Graph{
