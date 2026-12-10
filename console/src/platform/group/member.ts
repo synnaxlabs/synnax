@@ -19,7 +19,7 @@ const SCOPES = new Set<resource.Type>(
 /** Returns whether a tree holds groups. A tree root names its scope by type. */
 export const isScope = (type: resource.Type): boolean => SCOPES.has(type);
 
-export interface CreateItemProps {
+export interface CreateItemsProps {
   /** The group that the new record sits in. */
   group: group.Key;
 }
@@ -29,5 +29,5 @@ export interface Member {
   type: group.MemberType;
   children: (client: Synnax, group: group.Key) => Tree.Source;
   /** The items of a group's menu that create records of the type in the group. */
-  CreateItem?: FC<CreateItemProps>;
+  CreateItems?: FC<CreateItemsProps>;
 }
