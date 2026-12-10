@@ -9,7 +9,13 @@
 
 import "@/platform/channel/CalculatedModal.css";
 
-import { type channel, DataType, status, TimeSpan } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  type group,
+  status,
+  TimeSpan,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -26,6 +32,7 @@ import { primitive } from "@synnaxlabs/x";
 import { useEffect, useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
+import { FolderSelect } from "@/platform/channel/FolderSelect";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
@@ -34,6 +41,8 @@ const path = Channel.calculatedFormPath;
 
 export interface CalculatedModalParams {
   channelKey?: channel.Key;
+  /** The folder that a new channel sits in. Absent, it sits at the top. */
+  group?: group.Key;
 }
 
 const BOOLEAN_QUERY: Channel.ListQuery = {
@@ -75,6 +84,7 @@ const ExpressionEditor = ({ value, onChange }: Input.Control<string>) => {
 
 const Calculated = ({
   channelKey,
+  group,
   close,
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
@@ -87,13 +97,15 @@ const Calculated = ({
     status: stat,
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
-    afterSave: ({ reset }) => {
+    initialValues: { ...Channel.ZERO_FORM_VALUES, group },
+    afterSave: ({ reset, get }) => {
       if (!isEdit) capture("channel_created", { calculated: true });
       if (!createMore) {
         close();
         return;
       }
-      reset();
+      // The next channel goes into the same folder.
+      reset({ ...Channel.ZERO_FORM_VALUES, group: get(path.group).value });
       nameRef.current?.focus();
     },
   });
@@ -169,6 +181,13 @@ const Calculated = ({
               </>
             )}
           </Flex.Box>
+          {!isEdit && (
+            <Form.Field path={path.group} label="Folder">
+              {({ value, onChange }) => (
+                <FolderSelect value={value} onChange={onChange} />
+              )}
+            </Form.Field>
+          )}
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>

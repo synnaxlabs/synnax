@@ -7,98 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, group } from "@synnaxlabs/client";
+import { DataType, type group } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Channel, Group, Telem } from "@synnaxlabs/pluto";
-import { uuid } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { Channel, Telem } from "@synnaxlabs/pluto";
+import { useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
+import { FolderSelect } from "@/platform/channel/FolderSelect";
 import { Modals } from "@/platform/modals";
 
 const path = Channel.formPath;
 
 const INDEX_QUERY: Channel.ListQuery = { where: { isIndex: { eq: true } } };
 
-const FOLDER_QUERY: group.RetrieveMultipleParams = {
-  where: { scope: { eq: "channel" } },
-};
-
 type Kind = "data" | "index" | "virtual";
-
-/** Selects no folder. As the zero key, it names no group for the select to read. */
-const NONE = "";
 
 export interface CreateParams {
   /** The folder that the new channel sits in. Absent, it sits at the top. */
   group?: group.Key;
 }
-
-interface FolderSelectProps {
-  value: group.Key | undefined;
-  onChange: (next: group.Key | undefined) => void;
-}
-
-/** Selects the folder of the channel. A folder that it creates sits at the top. */
-const FolderSelect = ({ value, onChange }: FolderSelectProps): ReactElement => {
-  const canCreate = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
-  const promptName = Modals.useRename();
-  const { updateAsync: create } = Group.useCreate();
-  const createFolder = async (name: string): Promise<void> => {
-    const key = uuid.create();
-    if (await create({ key, name, scope: "channel" })) onChange(key);
-  };
-  const handleCreate = (name: string): void => {
-    if (name !== "") {
-      void createFolder(name);
-      return;
-    }
-    void promptName({
-      title: "Folder.Create",
-      action: "Create",
-      icon: <Icon.Group />,
-    }).then(async (next) => {
-      if (next != null) await createFolder(next);
-    });
-  };
-  return (
-    <Group.SelectSingle
-      resourceName="folder"
-      value={value ?? NONE}
-      onChange={(next: group.Key | null) =>
-        onChange(next == null || next === NONE ? undefined : next)
-      }
-      query={FOLDER_QUERY}
-      allowNone
-      full="x"
-      footer={
-        <>
-          <Menu.Divider />
-          {canCreate && (
-            <Select.CreateItem<group.Key, group.Group>
-              resourceName="folder"
-              onCreate={handleCreate}
-            />
-          )}
-          <Select.Item<group.Key> itemKey={NONE} textValue="No folder">
-            <Icon.None />
-            No folder
-          </Select.Item>
-        </>
-      }
-    />
-  );
-};
 
 const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
   const [createMore, setCreateMore] = useState(false);
