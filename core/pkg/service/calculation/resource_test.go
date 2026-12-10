@@ -1,0 +1,134 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package calculation_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/search"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Resources", func() {
+	var (
+		node     disttestutil.Node
+		provider resource.Provider
+		creator  calctestutil.Creator
+	)
+	BeforeEach(func(ctx SpecContext) {
+		node = disttestutil.NewNode(ctx)
+		statuses := MustSucceed(
+			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
+		)
+		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: channeltestutil.NameRules(),
+		}))
+		channels := MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
+			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
+			DB:      node.DB,
+			HostKey: node.Identity.HostKey,
+			Status:  statuses,
+			Group:   groups,
+		}))
+		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
+		svc := MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
+			DB:      node.DB,
+			Channel: channels,
+		}))
+		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
+		provider = svc.Resources()
+		creator = calctestutil.Creator{DB: node.DB, Channel: channels, Calculation: svc}
+	})
+
+	create := func(ctx SpecContext, name string) calculation.Key {
+		GinkgoHelper()
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       name,
+			Expression: "return 1",
+		}))
+		return MustSucceed(creator.CalculationOf(ctx, out.Key())).Key
+	}
+
+	Describe("Retrieve", func() {
+		It("Should name each calculation after its output", func(ctx SpecContext) {
+			pump, valve := create(ctx, "pump_rate"), create(ctx, "valve_rate")
+			Expect(provider.Retrieve(ctx, node.DB, []resource.ID{
+				calculation.ResourceID(valve),
+				calculation.ResourceID(pump),
+			})).To(ConsistOf(
+				resource.Resource{ID: calculation.ResourceID(pump), Name: "pump_rate"},
+				resource.Resource{
+					ID:   calculation.ResourceID(valve),
+					Name: "valve_rate",
+				},
+			))
+		})
+
+		It("Should leave out an ID that names no calculation", func(ctx SpecContext) {
+			pump := create(ctx, "pump_rate")
+			Expect(provider.Retrieve(ctx, node.DB, []resource.ID{
+				calculation.ResourceID(uuid.New()),
+				calculation.ResourceID(pump),
+			})).To(ConsistOf(
+				resource.Resource{ID: calculation.ResourceID(pump), Name: "pump_rate"},
+			))
+		})
+
+		It(
+			"Should return no records when no ID names a calculation",
+			func(ctx SpecContext) {
+				Expect(provider.Retrieve(ctx, node.DB, []resource.ID{
+					calculation.ResourceID(uuid.New()),
+				})).To(BeEmpty())
+			},
+		)
+
+		DescribeTable(
+			"Should refuse a key that is not a calculation key",
+			func(ctx SpecContext, key string) {
+				Expect(provider.Retrieve(ctx, node.DB, []resource.ID{{
+					Type: resource.TypeCalculation,
+					Key:  key,
+				}})).Error().To(MatchError(validate.ErrValidation))
+			},
+			Entry("Not a UUID", "pump"),
+			Entry("Upper case", "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"),
+		)
+	})
+
+	It("Should leave every calculation out of Search", func(ctx SpecContext) {
+		create(ctx, "pump_rate")
+		res := MustSucceed(provider.Search(ctx, node.DB, search.Query[resource.ID]{
+			Term:  "pump_rate",
+			Limit: 10,
+		}))
+		Expect(res.Keys).To(BeEmpty())
+	})
+
+	It("Should leave every calculation out of List", func(ctx SpecContext) {
+		create(ctx, "pump_rate")
+		Expect(provider.List(ctx, node.DB, 10, nil)).To(BeEmpty())
+	})
+})
