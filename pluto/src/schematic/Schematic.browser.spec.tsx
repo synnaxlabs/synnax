@@ -27,7 +27,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { Errors } from "@/errors";

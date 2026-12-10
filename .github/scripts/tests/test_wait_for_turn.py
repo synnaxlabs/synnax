@@ -205,6 +205,20 @@ class TestWait:
         assert sleeps == [wait_for_turn.POLL_SECONDS]
         assert api.queue_calls == 2
 
+    def test_should_go_on_after_the_longest_wait(self) -> None:
+        api = FakeAPI([entry(1, sha="a"), entry(2, sha="b")])
+        api.set_job("a", name=GATE, status="in_progress")
+        now = [0.0]
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        wait_for_turn.wait(
+            github(api), sha="b", slots=1, sleep=sleep, clock=lambda: now[0]
+        )
+        assert now[0] == wait_for_turn.MAX_WAIT_SECONDS
+        assert api.queue_calls == wait_for_turn.MAX_WAIT_SECONDS // 30
+
     def test_should_back_off_on_a_rate_limit(self) -> None:
         api = FakeAPI([entry(1, sha="a")])
         api.failures = [Transient("x"), Transient("x")]
