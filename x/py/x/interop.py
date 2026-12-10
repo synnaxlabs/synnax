@@ -120,17 +120,17 @@ class ArrayOperators:
         return self.__array__().__ror__(other)
 
     def __divmod__(self, other: npt.ArrayLike) -> tuple[np.ndarray, np.ndarray]:
-        return np.divmod(self.__array__(), other)
+        return divmod(self.__array__(), np.asarray(other))
 
     def __rdivmod__(self, other: npt.ArrayLike) -> tuple[np.ndarray, np.ndarray]:
-        return np.divmod(other, self.__array__())
+        return divmod(np.asarray(other), self.__array__())
 
     # 1-D operands give a NumPy scalar, so the result is not always an array.
     def __matmul__(self, other: npt.ArrayLike) -> Any:
-        return self.__array__().__matmul__(other)
+        return self.__array__() @ np.asarray(other)
 
     def __rmatmul__(self, other: npt.ArrayLike) -> Any:
-        return self.__array__().__rmatmul__(other)
+        return np.asarray(other) @ self.__array__()
 
     def __neg__(self) -> np.ndarray:
         return self.__array__().__neg__()
