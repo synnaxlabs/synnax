@@ -10,9 +10,11 @@
 package calculation_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
@@ -31,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -40,10 +43,46 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
+// pickReadFS fails each ReadAt of its files with the error that readErr holds, or reads
+// through when readErr holds nil.
+type pickReadFS struct {
+	xfs.FS
+	readErr *atomic.Pointer[error]
+}
+
+func (fs pickReadFS) Open(name string, flag int) (xfs.File, error) {
+	f, err := fs.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return pickReadFile{File: f, readErr: fs.readErr}, nil
+}
+
+func (fs pickReadFS) Sub(name string) (xfs.FS, error) {
+	sub, err := fs.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return pickReadFS{FS: sub, readErr: fs.readErr}, nil
+}
+
+type pickReadFile struct {
+	xfs.File
+	readErr *atomic.Pointer[error]
+}
+
+func (f pickReadFile) ReadAt(p []byte, off int64) (int, error) {
+	if err := f.readErr.Load(); err != nil {
+		return 0, *err
+	}
+	return f.File.ReadAt(p, off)
+}
+
 var _ = Describe("Pick read failure checks", func() {
 	var (
 		node         disttestutil.Node
 		faulty       *fstestutil.FaultyFS
+		readErr      *atomic.Pointer[error]
 		channels     *channel.Service
 		svc          *calculation.Service
 		logs         *observer.ObservedLogs
@@ -51,11 +90,12 @@ var _ = Describe("Pick read failure checks", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		faulty = fstestutil.WrapFaultyFS(xfs.NewMem())
+		readErr = new(atomic.Pointer[error])
 		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 			Dirname: "data",
 			Version: "0.0.0",
 			KVFS:    vfs.NewMem(),
-			TSFS:    faulty,
+			TSFS:    pickReadFS{FS: faulty, readErr: readErr},
 		}))
 		StartRun(store.Run)
 		node = disttestutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
@@ -159,6 +199,12 @@ var _ = Describe("Pick read failure checks", func() {
 	withFailedReads := func(f func() error) error {
 		faulty.SetOptions(fstestutil.WithFailReadAt())
 		defer faulty.SetOptions()
+		return f()
+	}
+	// withReadError runs f while each read of stored samples fails with err.
+	withReadError := func(err error, f func() error) error {
+		readErr.Store(&err)
+		defer readErr.Store(nil)
 		return f()
 	}
 	// upgrade clears the primary of c and runs the primary upgrade under failed reads.
@@ -288,6 +334,31 @@ var _ = Describe("Pick read failure checks", func() {
 				Expect(primaryOf(ctx, c.Key)).To(Equal(new(fresh.Key())))
 				Expect(handledErrors()).To(BeEmpty())
 			},
+		)
+
+		DescribeTable("Should hand the handler a read error that wraps a context "+
+			"error of a live save", func(ctx SpecContext, cause error) {
+			slow := stored(ctx, "slow", telem.Second)
+			stored(ctx, "fast", 100*telem.Millisecond)
+			c := calculation.Calculation{
+				Output:     output(ctx, "out").Key(),
+				Expression: "return slow + fast",
+			}
+			inner := errors.Wrap(cause, "storage read timed out")
+			Expect(withReadError(inner, func() error { return create(ctx, &c) })).
+				To(Succeed())
+			Expect(ctx.Err()).To(Succeed())
+			Expect(primaryOf(ctx, c.Key)).To(Equal(new(slow.Key())))
+			readOf := func(name string) types.GomegaMatcher {
+				return SatisfyAll(
+					MatchError(cause),
+					MatchError(ContainSubstring(fmt.Sprintf("channel %s ", name))),
+				)
+			}
+			Expect(handledErrors()).To(ConsistOf(readOf("slow"), readOf("fast")))
+		},
+			Entry("a deadline", context.DeadlineExceeded),
+			Entry("a cancel", context.Canceled),
 		)
 	})
 
