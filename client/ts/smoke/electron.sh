@@ -42,7 +42,9 @@ run() {
     fi
 }
 for version in "${versions[@]}"; do
-    pnpm --dir "$bin" add --allow-build=electron "electron@$version" --reporter=silent
+    # pnpm can skip the script that downloads the binary, so the test runs it.
+    pnpm --dir "$bin" add --ignore-scripts "electron@$version" --reporter=silent
+    node "$bin/node_modules/electron/install.js"
     # A CI runner cannot start the Chromium sandbox.
     run timeout 120 "$bin/node_modules/.bin/electron" --no-sandbox electron.mjs
 done
