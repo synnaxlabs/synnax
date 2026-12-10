@@ -3029,6 +3029,7 @@ TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) 
          .on_open = [opened] { *opened = true; },
          .spool = this->spool,
          .segment_header = segment_header(),
+         .spill_size = 2 * FRAME_SIZE,
          .filter =
              [=](const x::telem::Frame &fr) {
                  if (!first->has_value()) {
@@ -3043,8 +3044,7 @@ TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) 
                      return x::telem::Frame();
                  }
                  return fr.shallow_copy();
-             },
-         .spill_size = 2 * FRAME_SIZE}
+             }}
     );
     ASSERT_EVENTUALLY_TRUE(opened->load());
     ASSERT_NIL(forwarder.write(frame(0)));
