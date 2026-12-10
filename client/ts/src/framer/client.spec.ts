@@ -17,6 +17,7 @@ import { framer } from "@/framer";
 import { UnsupportedError } from "@/index";
 import {
   createTestClient,
+  newCalculatedChannel,
   secondsLinspace,
   spyOnDownload,
   testCoreAddress,
@@ -187,12 +188,7 @@ describe("Client", () => {
         dataType: "float64",
         virtual: true,
       });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: "float64",
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const calc = await newCalculatedChannel(client, `return ${source.name} * 2`);
       const read = client.read(TimeRange.MAX, calc.key);
       await expect(read).rejects.toThrow(UnsupportedError);
       await expect(read).rejects.toThrow(

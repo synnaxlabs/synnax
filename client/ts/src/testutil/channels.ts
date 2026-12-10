@@ -34,6 +34,19 @@ export const newIndexedPair = async (
   return [index, data];
 };
 
+/**
+ * @returns the output channel of a new calculation that runs expression. The output
+ * takes name when given.
+ */
+export const newCalculatedChannel = async (
+  client: Synnax,
+  expression: string,
+  name: string = id.create(),
+): Promise<channel.Channel> => {
+  const { output } = await client.calculations.create({ name, expression });
+  return await client.channels.retrieve(output);
+};
+
 /** @returns a new virtual channel, in folder when given, or at the top. */
 export const newVirtualChannel = async (
   client: Synnax,

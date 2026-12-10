@@ -20,6 +20,7 @@ import {
 import {
   createTestClient,
   createTestClientWithPolicy,
+  newCalculatedChannel,
   newIndexedPair,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -295,12 +296,11 @@ describe("Sift.Range.useUploadModal", () => {
 
   it("should not list calculated channels, which the Core does not store", async () => {
     const [, data] = await newIndexedPair(client);
-    const calc = await client.channels.create({
-      name: uniqueName("sift_calc"),
-      dataType: DataType.FLOAT64,
-      virtual: true,
-      expression: `return ${data.name} * 2`,
-    });
+    const calc = await newCalculatedChannel(
+      client,
+      `return ${data.name} * 2`,
+      uniqueName("sift_calc"),
+    );
     const rng = await createRange();
     await renderModalOpener(
       Sift.Range.useUploadModal,

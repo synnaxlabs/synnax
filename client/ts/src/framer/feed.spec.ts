@@ -25,7 +25,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { UnexpectedError, UnsupportedError } from "@/index";
-import { createTestClient, SyntheticCore } from "@/testutil";
+import { createTestClient, newCalculatedChannel, SyntheticCore } from "@/testutil";
 
 // More points than any window here holds samples, so every sample draws.
 const EXACT = 2 ** 20;
@@ -344,12 +344,7 @@ describe("Feed", () => {
       dataType: "float64",
       index: time.key,
     });
-    const calc = await client.channels.create({
-      name: id.create(),
-      dataType: "float64",
-      virtual: true,
-      expression: `return ${data.name} * 2`,
-    });
+    const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await client.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });

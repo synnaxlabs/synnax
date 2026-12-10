@@ -13,6 +13,7 @@ import {
   createChannelGroup,
   createTestClient,
   holdRequests,
+  newCalculatedChannel,
   newVirtualChannel,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
@@ -456,12 +457,11 @@ describe("Channel select", () => {
         dataType: DataType.FLOAT32,
         virtual: true,
       });
-      const calculated = await creator.channels.create({
-        name: `drop_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const calculated = await newCalculatedChannel(
+        creator,
+        `return ${source.name} * 2`,
+        `drop_${id.create()}`,
+      );
       // A fetch without statuses caches a calculated channel with no status.
       await client.channels.retrieve([calculated.key]);
       await drag([calculated.key]);

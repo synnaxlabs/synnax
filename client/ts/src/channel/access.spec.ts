@@ -20,6 +20,7 @@ import {
   createTestClientAs,
   createTestClientWithPolicy,
   createTestUser,
+  newCalculatedChannel,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -60,12 +61,7 @@ describe("channel", () => {
     });
 
     it("should make a calculation readable only to a caller who can retrieve it", async () => {
-      const calculated = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 1",
-      });
+      const calculated = await newCalculatedChannel(client, "return 1");
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [channel.resourceID(0)],
