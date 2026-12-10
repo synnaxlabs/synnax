@@ -13,7 +13,6 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$coreHost, $corePort = $Listen -split ":"
 
 Write-Host "Starting Synnax server on Windows..."
 
@@ -59,15 +58,15 @@ $process = Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -WindowStyle
 $process.Id | Out-File -FilePath "$env:USERPROFILE\synnax-pid.txt" -Encoding ASCII
 Write-Host "Started Synnax with PID: $($process.Id)"
 
-# Test-NetConnection takes 5 to 20 seconds a call, so the probe opens a socket itself.
-function Test-CorePort {
-    $client = [System.Net.Sockets.TcpClient]::new()
+# The Core opens its port before the embedded Driver starts, and it exits when the
+# Driver misses its start timeout. Only the ready line shows a finished start.
+function Test-CoreReady {
     try {
-        return $client.ConnectAsync($coreHost, [int]$corePort).Wait(1000)
+        return [bool](Select-String -Path $logFile -SimpleMatch -Quiet `
+            -Pattern "Synnax is running and available at")
     } catch {
+        # The log does not exist yet, or cmd.exe holds it for a moment.
         return $false
-    } finally {
-        $client.Dispose()
     }
 }
 
@@ -84,12 +83,12 @@ function Stop-Start([string]$message) {
 # The deadline stays under the step's timeout, so the log prints before the kill.
 Write-Host "Waiting for $Listen..."
 $deadline = (Get-Date).AddSeconds(45)
-while (-not (Test-CorePort)) {
+while (-not (Test-CoreReady)) {
     if ($process.HasExited) {
         Stop-Start "Synnax exited during startup with code $($process.ExitCode)"
     }
     if ((Get-Date) -gt $deadline) {
-        Stop-Start "$Listen did not open within 45 seconds"
+        Stop-Start "Synnax did not start on $Listen within 45 seconds"
     }
     Start-Sleep -Seconds 1
 }

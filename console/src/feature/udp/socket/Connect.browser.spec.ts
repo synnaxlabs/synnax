@@ -48,7 +48,7 @@ const saveAndRetrieve = async (
 };
 
 const openNew = async () => {
-  const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+  const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
   const opened = await renderModalOpener(
     UDP.Socket.useConnectModal,
     [{ rack: rack.key }],
@@ -62,7 +62,7 @@ const openNew = async () => {
 
 describe("UDP.Socket.useConnectModal", () => {
   it("should populate the form from an existing socket", async () => {
-    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const socket = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {
       client,
@@ -111,7 +111,7 @@ describe("UDP.Socket.useConnectModal", () => {
   });
 
   it("should remove the remote that the checkbox turns off", async () => {
-    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const created = await createSocket(rack.key);
     const { result } = await renderModalOpener(
       UDP.Socket.useConnectModal,
@@ -127,7 +127,7 @@ describe("UDP.Socket.useConnectModal", () => {
   });
 
   it("should put each address with its port in one row", async () => {
-    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const socket = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {
       client,
@@ -142,7 +142,7 @@ describe("UDP.Socket.useConnectModal", () => {
   });
 
   it("should mark the remote host as required and not the remote port", async () => {
-    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const socket = await createSocket(rack.key);
     await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {
       client,
@@ -199,7 +199,7 @@ describe("UDP.Socket.useConnectModal", () => {
   });
 
   it("should keep a concurrent edit to another field", async () => {
-    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const socket = await createSocket(rack.key);
     const { result } = await renderModalOpener(
       UDP.Socket.useConnectModal,
@@ -223,7 +223,7 @@ describe("UDP.Socket.useConnectModal", () => {
   });
 
   it("should send device_connected when it creates a socket", async () => {
-    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const analytics = createTestSink();
     const { result } = await renderModalOpener(
       UDP.Socket.useConnectModal,
@@ -241,7 +241,7 @@ describe("UDP.Socket.useConnectModal", () => {
   });
 
   it("should not send device_connected when it edits a socket", async () => {
-    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, UDP.Socket.INTEGRATION_KEY);
     const socket = await createSocket(rack.key);
     const analytics = createTestSink();
     const { result } = await renderModalOpener(
