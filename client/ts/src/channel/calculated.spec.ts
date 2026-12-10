@@ -88,12 +88,13 @@ describe("calculated line", () => {
       name: `${prefix}_output`,
       expression: "return 2",
     });
+    const { index } = await admin.channels.retrieve(calc.output);
     const name = { startsWith: prefix };
     const keys = async (calculated: boolean) =>
       (await admin.channels.retrieve({ where: { calculated, name } })).map(
         ({ key }) => key,
       );
-    expect(await keys(false)).toEqual([plain.key]);
+    expect(await keys(false)).toEqual([plain.key, index]);
     expect(await keys(true)).toEqual([calc.output]);
   });
 });
