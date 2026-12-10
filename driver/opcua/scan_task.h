@@ -128,7 +128,7 @@ private:
     struct Renewal {
         /// @brief the thumbprint of the next certificate.
         std::string thumbprint;
-        x::telem::TimeStamp last_attempt;
+        x::telem::Timestamp last_attempt;
         /// @brief whether each secured server accepted the next certificate on the last
         /// attempt, by server key. A server that failed for another reason, such as an
         /// unreachable one, has no entry.
@@ -147,7 +147,7 @@ private:
     Renewal renewal;
     /// @brief the time of the last health check of each server, by server key. Only
     /// scan() reads or writes it.
-    std::unordered_map<std::string, x::telem::TimeStamp> checked;
+    std::unordered_map<std::string, x::telem::Timestamp> checked;
 
     /// @returns the connection that a browse command names, with its password: the
     /// stored connection of its server, or the connection in its arguments, whose

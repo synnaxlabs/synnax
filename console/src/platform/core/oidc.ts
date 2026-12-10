@@ -10,7 +10,7 @@
 import { auth } from "@synnaxlabs/client";
 import { binary, errors } from "@synnaxlabs/x";
 import { invoke } from "@tauri-apps/api/core";
-import { z } from "zod";
+import * as z from "zod";
 
 import { writeToken } from "@/platform/core/token";
 import { Runtime } from "@/platform/runtime";

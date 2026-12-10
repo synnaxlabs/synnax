@@ -95,7 +95,7 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     // forwarder as sent. A call on the same connection returns only once the client
     // sees it, so the writes after it go to the spool.
     ASSERT_OCCURRED_AS_P(client->channels.retrieve(index.key), freighter::UNREACHABLE);
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     for (int i = 0; i < 3; i++) {
         x::telem::Frame fr;
         fr.emplace(index.key, x::telem::Series(start + i * x::telem::MILLISECOND));

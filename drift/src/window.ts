@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { dimensions, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /** Represents the state of a window in it's lifecycle  */
 export const windowStageZ = z.enum([

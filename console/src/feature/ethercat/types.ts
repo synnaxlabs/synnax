@@ -9,7 +9,7 @@
 
 import type { ethercat } from "@synnaxlabs/client";
 import { unique } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export const PREFIX = "ethercat";
 

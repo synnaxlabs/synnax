@@ -29,9 +29,9 @@ std::filesystem::path home() {
     return {};
 }
 
-x::telem::TimeStamp to_timestamp(const std::filesystem::file_time_type time) {
+x::telem::Timestamp to_timestamp(const std::filesystem::file_time_type time) {
     const auto since_epoch = std::chrono::file_clock::to_sys(time).time_since_epoch();
-    return x::telem::TimeStamp(
+    return x::telem::Timestamp(
         std::chrono::duration_cast<std::chrono::nanoseconds>(since_epoch).count()
     );
 }

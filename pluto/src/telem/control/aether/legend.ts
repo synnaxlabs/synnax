@@ -9,7 +9,7 @@
 
 import { channel, type control } from "@synnaxlabs/client";
 import { color, type destructor } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { flux } from "@/flux/aether";

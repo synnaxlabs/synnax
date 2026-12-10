@@ -65,7 +65,7 @@ TEST_F(OperationTest, DropsStepAfterFinal) {
 /// @brief it should warn once, with a loading status, when a step runs past its limit.
 TEST_F(OperationTest, WarnsOnceWhenAStepRunsLate) {
     op.step(loading("Starting bus"), x::telem::SECOND);
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     op.check(now);
     ASSERT_EQ(written.size(), 1);
     op.check(now + 2 * x::telem::SECOND);
@@ -83,9 +83,9 @@ TEST_F(OperationTest, WarnsOnceWhenAStepRunsLate) {
 /// @brief it should give each new step its own warning.
 TEST_F(OperationTest, NewStepRestartsTheLimit) {
     op.step(loading("Starting bus"), x::telem::SECOND);
-    op.check(x::telem::TimeStamp::now() + 2 * x::telem::SECOND);
+    op.check(x::telem::Timestamp::now() + 2 * x::telem::SECOND);
     op.answer(loading("Reading modules"));
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     op.check(now);
     ASSERT_EQ(written.size(), 3);
     op.check(now + 2 * x::telem::SECOND);
@@ -97,7 +97,7 @@ TEST_F(OperationTest, NewStepRestartsTheLimit) {
 /// the operation.
 TEST_F(OperationTest, LoadingStatusUsesTheOperationLimit) {
     op.answer(loading("Stopping task"));
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     op.check(now + 30 * x::telem::SECOND);
     ASSERT_EQ(written.size(), 1);
     op.check(now + 2 * x::telem::MINUTE);
@@ -111,7 +111,7 @@ TEST_F(OperationTest, LoadingStatusUsesTheOperationLimit) {
 /// @brief it should send no warning status without a step, after the final status,
 /// or after close.
 TEST_F(OperationTest, NoWarningStatusWithoutAStep) {
-    const auto later = x::telem::TimeStamp::now() + x::telem::HOUR;
+    const auto later = x::telem::Timestamp::now() + x::telem::HOUR;
     op.check(later);
     EXPECT_TRUE(written.empty());
     op.step(loading("Starting bus"), x::telem::SECOND);
@@ -125,7 +125,7 @@ TEST_F(OperationTest, NoWarningStatusWithoutAStep) {
 TEST_F(OperationTest, NoWarningAfterClose) {
     op.step(loading("Starting bus"), x::telem::SECOND);
     op.close("");
-    op.check(x::telem::TimeStamp::now() + x::telem::HOUR);
+    op.check(x::telem::Timestamp::now() + x::telem::HOUR);
     EXPECT_EQ(written.size(), 1);
 }
 
@@ -134,7 +134,7 @@ TEST_F(OperationTest, NoWarningAfterClose) {
 TEST_F(OperationTest, JoinedStartGetsTheStepAndTheFinal) {
     op.step(loading("Starting task"), x::telem::MINUTE);
     ASSERT_TRUE(op.join({.type = "start", .key = "cmd-2"}, "hash"));
-    op.check(x::telem::TimeStamp::now());
+    op.check(x::telem::Timestamp::now());
     ASSERT_EQ(written.size(), 2);
     EXPECT_EQ(written[1].details.cmd, "cmd-2");
     EXPECT_EQ(written[1].message, "Starting task");
@@ -180,7 +180,7 @@ TEST_F(OperationTest, ChangeConfigReleasesJoinedStarts) {
     EXPECT_EQ(released[0].key, "cmd-2");
     EXPECT_FALSE(op.join({.type = "start", .key = "cmd-3"}, "hash"));
     EXPECT_TRUE(op.join({.type = "start", .key = "cmd-4"}, "newer"));
-    op.check(x::telem::TimeStamp::now());
+    op.check(x::telem::Timestamp::now());
     op.answer(final_status("started"));
     std::vector<std::string> keys;
     keys.reserve(written.size());
@@ -275,7 +275,7 @@ TEST_F(OperationTest, CancelStopsTheTokenAndAnswersTheStop) {
     op.step(loading("Starting task"), x::telem::MINUTE);
     ASSERT_TRUE(op.cancel({.type = "stop", .key = "stop"}));
     EXPECT_FALSE(op.token().running());
-    op.check(x::telem::TimeStamp::now());
+    op.check(x::telem::Timestamp::now());
     ASSERT_EQ(written.size(), 2);
     EXPECT_EQ(written[1].details.cmd, "stop");
     EXPECT_EQ(written[1].variant, synnax::status::VARIANT_LOADING);

@@ -80,17 +80,17 @@ inline Warning core_warning(
 class CoreWait {
     x::telem::TimeSpan delay;
     bool license = false;
-    x::telem::TimeStamp since = x::telem::TimeStamp(0);
-    x::telem::TimeStamp last_failure = x::telem::TimeStamp(0);
-    x::telem::TimeStamp opened_at = x::telem::TimeStamp(0);
+    x::telem::Timestamp since = x::telem::Timestamp(0);
+    x::telem::Timestamp last_failure = x::telem::Timestamp(0);
+    x::telem::Timestamp opened_at = x::telem::Timestamp(0);
 
 public:
     explicit CoreWait(const x::telem::TimeSpan delay): delay(delay) {}
 
     /// @brief records a failed request to the Core at now.
     /// @returns the warning to show, or an empty warning while none should show.
-    Warning failed(const x::errors::Error &err, const x::telem::TimeStamp now) {
-        if (this->since == x::telem::TimeStamp(0) || this->recovered(now))
+    Warning failed(const x::errors::Error &err, const x::telem::Timestamp now) {
+        if (this->since == x::telem::Timestamp(0) || this->recovered(now))
             this->since = now;
         this->last_failure = now;
         this->license = err.matches(synnax::errors::LICENSE);
@@ -98,26 +98,26 @@ public:
     }
 
     /// @brief records that a writer or streamer opened at now.
-    void opened(const x::telem::TimeStamp now) { this->opened_at = now; }
+    void opened(const x::telem::Timestamp now) { this->opened_at = now; }
 
     /// @returns when the wait ends if no request fails again, or zero while no open
     /// has followed the last failure.
-    [[nodiscard]] x::telem::TimeStamp ends_at() const {
-        if (this->opened_at <= this->last_failure) return x::telem::TimeStamp(0);
+    [[nodiscard]] x::telem::Timestamp ends_at() const {
+        if (this->opened_at <= this->last_failure) return x::telem::Timestamp(0);
         return this->license ? this->opened_at : this->opened_at + this->delay;
     }
 
     /// @returns whether the wait has ended at now.
-    [[nodiscard]] bool recovered(const x::telem::TimeStamp now) const {
+    [[nodiscard]] bool recovered(const x::telem::Timestamp now) const {
         const auto ends = this->ends_at();
-        return ends != x::telem::TimeStamp(0) && now >= ends;
+        return ends != x::telem::Timestamp(0) && now >= ends;
     }
 
     /// @brief forgets the wait, as a task does when it starts again.
     void reset() {
-        this->since = x::telem::TimeStamp(0);
-        this->last_failure = x::telem::TimeStamp(0);
-        this->opened_at = x::telem::TimeStamp(0);
+        this->since = x::telem::Timestamp(0);
+        this->last_failure = x::telem::Timestamp(0);
+        this->opened_at = x::telem::Timestamp(0);
         this->license = false;
     }
 };

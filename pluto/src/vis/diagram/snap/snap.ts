@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { direction, location, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /** The grid pitch, in diagram pixels. */
 export const GRID = 6;

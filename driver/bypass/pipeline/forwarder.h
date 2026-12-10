@@ -102,9 +102,10 @@ struct Spill {
     std::thread thread;
 };
 
-/// @brief a spill segment that the forwarder cannot read yet. The forwarder backs
-/// off and gives the segment to the drainer, as with an outage, so later frames can
-/// reach the Core before the frames of that segment.
+/// @brief a held spool segment that the forwarder cannot read yet. The forwarder
+/// keeps the segment held, backs off, and reads it again before its next open. After
+/// ForwarderConfig::read_attempts failed reads, it gives the segment to the drainer
+/// with SPILL_SHARED.
 inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
 
 /// @brief a replayed frame that the Core refused as an overlap, so the Core holds it.
@@ -284,7 +285,7 @@ class Forwarder {
         /// @brief for an authority change of an outage, its mark in order, or 0.
         std::uint64_t mark = 0;
         /// @brief for an authority change, when the task made it.
-        x::telem::TimeStamp changed_at{0};
+        x::telem::Timestamp changed_at{0};
         /// @brief for a frame of which the task held some channels at the write,
         /// those channels.
         x::telem::Frame held;
@@ -870,7 +871,7 @@ class Forwarder {
                         this->owner,
                         this->changed_channels(auth),
                         entry.extra != nullptr ? entry.extra->changed_at
-                                               : x::telem::TimeStamp(0)
+                                               : x::telem::Timestamp(0)
                     );
                 this->outage.emplace_back(auth);
                 this->outage_changes.push_back(mark);
@@ -1123,7 +1124,7 @@ class Forwarder {
     /// @param time is the time of the op.
     /// @returns false when the close deadline or a lost Core writer ends the wait.
     bool
-    wait_turn(const std::function<bool()> &blocked, const x::telem::TimeStamp time) {
+    wait_turn(const std::function<bool()> &blocked, const x::telem::Timestamp time) {
         if (!blocked()) return true;
         VLOG(1) << "[bypass.forwarder] " << this->config.subject.name
                 << " waits for earlier frames of its channels";
@@ -1169,7 +1170,7 @@ class Forwarder {
         if (auth == nullptr) return true;
         const auto channels = this->changed_channels(*auth);
         auto time = entry.extra != nullptr ? entry.extra->changed_at
-                                           : x::telem::TimeStamp(0);
+                                           : x::telem::Timestamp(0);
         if (const auto mark = entry.mark(); mark != 0)
             time = this->order->change_time(mark);
         return this->wait_turn(
@@ -1180,7 +1181,7 @@ class Forwarder {
 
     /// @returns the time of the oldest frame in the queue, which has no mark yet, or
     /// now when it is earlier.
-    x::telem::TimeStamp queued_from(const x::telem::TimeStamp now) {
+    x::telem::Timestamp queued_from(const x::telem::Timestamp now) {
         const auto *header = this->channel_header();
         if (header == nullptr) return now;
         std::lock_guard lock(this->mu);
@@ -1203,7 +1204,7 @@ class Forwarder {
             return this->order->blocked_open(
                 this->owner,
                 this->config.channels,
-                this->queued_from(x::telem::TimeStamp::now())
+                this->queued_from(x::telem::Timestamp::now())
             );
         };
         if (!blocked()) return true;
@@ -1212,7 +1213,7 @@ class Forwarder {
         // The reopen chain must not wait on a writer that waits for a later gate.
         if (this->on_close) this->on_close();
         this->show_turn_wait();
-        this->order->set_waiting_open(this->owner, x::telem::TimeStamp::now());
+        this->order->set_waiting_open(this->owner, x::telem::Timestamp::now());
         x::defer::defer waited([this] { this->order->set_done(this->owner); });
         return this->order->wait(
             blocked,
@@ -1435,7 +1436,7 @@ class Forwarder {
     /// from keys each segment that unreadable() sets aside or gives to the drainer.
     /// @returns the first timestamp of the frame, or zero when it has none. Nullopt
     /// when keys hold no frame. SPILL_UNREAD when a segment cannot be read yet.
-    std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error>
+    std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
     peek(std::deque<std::uint64_t> &keys) {
         for (auto it = keys.begin(); it != keys.end();) {
             const auto key = *it;
@@ -1445,7 +1446,7 @@ class Forwarder {
             if (fr)
                 return {
                     spool::first_timestamp(reader->header, *fr)
-                        .value_or(x::telem::TimeStamp(0)),
+                        .value_or(x::telem::Timestamp(0)),
                     x::errors::NIL,
                 };
             reader.reset();
@@ -1466,7 +1467,7 @@ class Forwarder {
     /// drainer, and returns zero if not. Zero also when the frame has no timestamp.
     /// @returns nullopt once close() begins. SPILL_UNREAD when a segment before the
     /// frame cannot be read yet. The error of segment_header.
-    std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error>
+    std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
     writer_start(bool wait) {
         this->end_segment();
         for (auto &op: this->outage) {
@@ -1494,7 +1495,7 @@ class Forwarder {
                 if (auto [start, err] = this->peek(run->keys); start || err)
                     return {start, err};
             }
-            if (!this->skipped) return {x::telem::TimeStamp(0), x::errors::NIL};
+            if (!this->skipped) return {x::telem::Timestamp(0), x::errors::NIL};
         }
         size_t next = 0;
         while (true) {
@@ -1522,7 +1523,7 @@ class Forwarder {
                 if (err) return {std::nullopt, err};
                 return {
                     spool::first_timestamp(header, *fr)
-                        .value_or(x::telem::TimeStamp(0)),
+                        .value_or(x::telem::Timestamp(0)),
                     x::errors::NIL,
                 };
             }
@@ -1562,15 +1563,16 @@ class Forwarder {
     }
 
     /// @brief sends the frames of run to writer in order. Once commit_interval passes,
-    /// and at the end of each segment, it commits on the Core,
-    /// then stores the read offset, so a reader of the segment starts after the frames
-    /// that the Core confirmed. It removes each segment once the Core confirms all of
+    /// and at the end of each segment, it commits on the Core, then stores the read
+    /// offset, so a reader of the segment starts after the frames that the Core
+    /// confirmed. It removes each segment once the Core confirms all of
     /// it, and gives what is left to the drainer once the drain timeout passes. When a
     /// commit lacks control, it counts the frames of the commit as Drops::uncontrolled
     /// and goes on.
-    /// @returns the Core error, SPILL_UNREAD, or SPILL_SHARED that stopped it. run
-    /// keeps the unsent segments then, and the spool marks the unconfirmed frames as
-    /// sent.
+    /// @returns the Core error, SPILL_UNREAD, SPILL_SHARED, or SPILL_STORED that
+    /// stopped it. run keeps the unsent segments then. The spool marks the unconfirmed
+    /// frames as sent, or, after an overlap at a marked frame, stores the read offset
+    /// past it.
     x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
         // A commit reports each write that the Core refused since the last commit, so
@@ -1998,7 +2000,7 @@ class Forwarder {
                     this->stop_queue(true);
                     return;
                 }
-                if (*start != x::telem::TimeStamp(0) && !this->start_held)
+                if (*start != x::telem::Timestamp(0) && !this->start_held)
                     config.start = *start;
             }
             if (!this->wait_open_turn()) {
@@ -2362,8 +2364,8 @@ public:
         if (before || this->order != nullptr)
             entry.extra = std::make_unique<Extra>(Extra{
                 .before = std::move(before),
-                .changed_at = this->order != nullptr ? x::telem::TimeStamp::now()
-                                                     : x::telem::TimeStamp(0),
+                .changed_at = this->order != nullptr ? x::telem::Timestamp::now()
+                                                     : x::telem::Timestamp(0),
             });
         bool wake = false;
         std::vector<std::shared_ptr<Spill>> runs;

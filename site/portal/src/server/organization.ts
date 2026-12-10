@@ -9,7 +9,7 @@
 
 import { errors } from "@synnaxlabs/x";
 import { eq, inArray, or, sql } from "drizzle-orm";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type Query, schema, type Store, type Tx } from "@/server/db";
 import { ADMIN_ROLE, type Directory, type Listed } from "@/server/directory";

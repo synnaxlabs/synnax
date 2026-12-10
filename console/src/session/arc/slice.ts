@@ -12,7 +12,7 @@ import type { arc } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { type Diagram, Viewport } from "@synnaxlabs/pluto";
 import { xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Window } from "@/session/window";
 

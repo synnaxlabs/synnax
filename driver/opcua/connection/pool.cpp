@@ -787,7 +787,7 @@ void Pool::evict() {
     }
 }
 
-x::telem::TimeStamp Pool::last_reply(const Config &cfg) const {
+x::telem::Timestamp Pool::last_reply(const Config &cfg) const {
     auto [sec, sec_err] = resolve_security(cfg, *this->store);
     if (sec_err) return {};
     const auto key = pool_key(settings_key(cfg), sec);
@@ -798,7 +798,7 @@ x::telem::TimeStamp Pool::last_reply(const Config &cfg) const {
 }
 
 void Pool::replied(const std::string &key) {
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     std::lock_guard lock(this->mu);
     this->replies[key] = now;
 }
