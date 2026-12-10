@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package errvar is a golangci-lint plugin that requires each package-level error
+// variable to start with Err when exported and err when unexported.
 package errvar
 
 import (
