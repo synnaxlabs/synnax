@@ -310,22 +310,22 @@
     "height": 1080
   },
   "device-drivers/ethercat/configure-device/ethercat-configure": {
-    "version": "06c1a91377a1",
+    "version": "7943f90006b1",
     "width": 1920,
     "height": 1080
   },
   "device-drivers/http/connect-server/connect-server": {
-    "version": "ff0c312e178b",
+    "version": "627fda44414f",
     "width": 1920,
     "height": 1080
   },
   "device-drivers/labjack/configure-device/lj-configure": {
-    "version": "51d3b53e20c5",
+    "version": "22cc611b82c4",
     "width": 1920,
     "height": 1080
   },
   "device-drivers/modbus/connect-server/modbus-connect": {
-    "version": "19f129e03ff2",
+    "version": "666738951ed4",
     "width": 1920,
     "height": 1080
   },
@@ -375,107 +375,107 @@
     "height": 1080
   },
   "hardware/devices/connect-picker": {
-    "version": "7291ea301901",
+    "version": "71f1600edd4a",
     "width": 1920,
     "height": 1080
   },
   "hardware/devices/toolbar": {
-    "version": "b6e401ee252c",
+    "version": "514c5a301339",
     "width": 1920,
     "height": 1080
   },
   "hardware/ethercat/read-task": {
-    "version": "98e7ece62a0c",
+    "version": "91ba976e0c82",
     "width": 1920,
     "height": 1080
   },
   "hardware/ethercat/startup-parameters": {
-    "version": "1d663c6d2945",
+    "version": "a71bedd69cdd",
     "width": 1920,
     "height": 1080
   },
   "hardware/ethercat/sync-mode": {
-    "version": "e8b54a2a500a",
+    "version": "07493b1191e1",
     "width": 1920,
     "height": 1080
   },
   "hardware/ethercat/write-task": {
-    "version": "470fda052ac2",
+    "version": "c03a8a6f19fd",
     "width": 1920,
     "height": 1080
   },
   "hardware/http/read-task": {
-    "version": "cdeb0774cbc8",
+    "version": "1f7007149cfb",
     "width": 1920,
     "height": 1080
   },
   "hardware/http/write-task": {
-    "version": "62e348c101d8",
+    "version": "aeb52c1f5203",
     "width": 1920,
     "height": 1080
   },
   "hardware/kafka/connect-cluster": {
-    "version": "1b4c55d9a7bc",
+    "version": "ed2d7f5bbf9e",
     "width": 1920,
     "height": 1080
   },
   "hardware/kafka/read-task": {
-    "version": "07d819fc8ac2",
+    "version": "56eaeb9bcf54",
     "width": 1920,
     "height": 1080
   },
   "hardware/kafka/write-task": {
-    "version": "8f531c80426d",
+    "version": "b3ac93597f88",
     "width": 1920,
     "height": 1080
   },
   "hardware/labjack/read-task": {
-    "version": "26d7d82c2bb4",
+    "version": "d4f92b0c3e36",
     "width": 1920,
     "height": 1080
   },
   "hardware/labjack/write-task": {
-    "version": "18423050598d",
+    "version": "5480cfddb395",
     "width": 1920,
     "height": 1080
   },
   "hardware/modbus/connect-serial": {
-    "version": "7456cf77c23c",
+    "version": "2b556f43f22a",
     "width": 1920,
     "height": 1080
   },
   "hardware/modbus/read-task": {
-    "version": "e4812c4c684e",
+    "version": "37089016b9eb",
     "width": 1920,
     "height": 1080
   },
   "hardware/modbus/write-task": {
-    "version": "c3d900d4e199",
+    "version": "c8c769b48376",
     "width": 1920,
     "height": 1080
   },
   "hardware/mqtt/connect-broker": {
-    "version": "a031c46bcd6c",
+    "version": "4503d450ef1f",
     "width": 1920,
     "height": 1080
   },
   "hardware/mqtt/edge-node": {
-    "version": "c498a5a93ddb",
+    "version": "94caeb29aef8",
     "width": 1920,
     "height": 1080
   },
   "hardware/mqtt/read-task": {
-    "version": "8adaa0f01f24",
+    "version": "9cb6ef8c4f95",
     "width": 1920,
     "height": 1080
   },
   "hardware/mqtt/sparkplug-read": {
-    "version": "1bc431c61aca",
+    "version": "8c695d6e4ddd",
     "width": 1920,
     "height": 1080
   },
   "hardware/mqtt/write-task": {
-    "version": "3bfc781973c1",
+    "version": "d6c23858de91",
     "width": 1920,
     "height": 1080
   },
@@ -530,32 +530,32 @@
     "height": 1080
   },
   "hardware/serial/connect-port": {
-    "version": "b6c7e23a8bfa",
+    "version": "5add862418ad",
     "width": 1920,
     "height": 1080
   },
   "hardware/serial/read-task": {
-    "version": "a689863521da",
+    "version": "8e03984d5f60",
     "width": 1920,
     "height": 1080
   },
   "hardware/serial/write-task": {
-    "version": "3ff93ac665a4",
+    "version": "6f581ea4ddc1",
     "width": 1920,
     "height": 1080
   },
   "hardware/tcp/connect-server": {
-    "version": "4186d0b29d0e",
+    "version": "edf3788b6cfa",
     "width": 1920,
     "height": 1080
   },
   "hardware/tcp/read-task": {
-    "version": "af0fc2b29d94",
+    "version": "96085c2efe9b",
     "width": 1920,
     "height": 1080
   },
   "hardware/tcp/write-task": {
-    "version": "af963aa73f89",
+    "version": "d08683614ce0",
     "width": 1920,
     "height": 1080
   },
@@ -575,22 +575,22 @@
     "height": 1080
   },
   "ranges/sift/connect": {
-    "version": "356c1239591e",
+    "version": "998bf51f749f",
     "width": 1920,
     "height": 1080
   },
   "ranges/sift/stream-task": {
-    "version": "80304e5ad1fd",
+    "version": "0501e2e7bbe0",
     "width": 1920,
     "height": 1080
   },
   "ranges/sift/upload": {
-    "version": "1874fd1d972f",
+    "version": "881618786b87",
     "width": 1920,
     "height": 1080
   },
   "ranges/sift/upload-region": {
-    "version": "6a837b7445cc",
+    "version": "fca1922988a1",
     "width": 1920,
     "height": 1080
   },
@@ -635,7 +635,7 @@
     "height": 1080
   },
   "releases/0-61-0/ethercat-sync": {
-    "version": "b0d596491301",
+    "version": "8d194f01c6af",
     "width": 1920,
     "height": 1080
   },

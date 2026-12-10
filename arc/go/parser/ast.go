@@ -362,6 +362,69 @@ func isFloatType(t ITypeContext) bool {
 	return primitive.NumericType().FloatType() != nil
 }
 
+// Declaration is a stage or a sequence declaration.
+type Declaration interface {
+	antlr.ParserRuleContext
+	IDENTIFIER() antlr.TerminalNode
+	LPAREN() antlr.TerminalNode
+	RPAREN() antlr.TerminalNode
+	InputList() IInputListContext
+	Body() IBodyContext
+}
+
+// DeclarationOf returns the stage or sequence that node declares, bare or after inline,
+// or nil. inline reports whether inline is in front of it.
+func DeclarationOf(node interface {
+	StageDeclaration() IStageDeclarationContext
+	SequenceDeclaration() ISequenceDeclarationContext
+	InlineBody() IInlineBodyContext
+},
+) (decl Declaration, inline bool) {
+	if stage := node.StageDeclaration(); stage != nil {
+		return stage, false
+	}
+	if sequence := node.SequenceDeclaration(); sequence != nil {
+		return sequence, false
+	}
+	body := node.InlineBody()
+	if body == nil {
+		return nil, false
+	}
+	if stage := body.StageDeclaration(); stage != nil {
+		return stage, true
+	}
+	if sequence := body.SequenceDeclaration(); sequence != nil {
+		return sequence, true
+	}
+	return nil, true
+}
+
+// InlineUse returns the name or the call of the stage or sequence that inline holds
+// in node, or nil.
+func InlineUse(
+	node interface{ InlineBody() IInlineBodyContext },
+) antlr.ParserRuleContext {
+	body := node.InlineBody()
+	if body == nil {
+		return nil
+	}
+	if fn := body.Function(); fn != nil {
+		return fn
+	}
+	if id := body.Identifier(); id != nil {
+		return id
+	}
+	return nil
+}
+
+// BodyItems returns the items of body, and none for a body that did not parse.
+func BodyItems(body IBodyContext) []IBodyItemContext {
+	if body == nil {
+		return nil
+	}
+	return body.AllBodyItem()
+}
+
 // QualifiedNameParts returns the first segment of a qualified identifier and the rest,
 // joined by dots: "math" and "avg" for `math.avg`, and "a" and "b.c" for `a.b.c`. It
 // reads the terminal children, so a lexer keyword (AUTHORITY first, FOR last) works.

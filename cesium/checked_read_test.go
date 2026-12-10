@@ -75,17 +75,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      data,
-					Index:    idx,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
@@ -120,6 +110,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithReadsChecked(),
 			)
 		}
@@ -127,11 +118,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.StringT},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.StringT)
 		// 3,000 samples of 100 bytes fill blocks 0 to 3 of the segment.
 		const count = 3_000
 		stamps := make([]telem.TimeStamp, count)
@@ -188,11 +175,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				dt, series = telem.StringT, telem.NewSeriesV("a", "bb", "ccc", "dddd")
 				changed = data
 			}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: dt},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, dt)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
@@ -251,13 +234,7 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
@@ -286,19 +263,7 @@ var _ = Describe("Reads on the pointer log with read checks off", func() {
 		rec := NewRecorder(xfs.NewMem())
 		db := mustOpenDBOnFS(ctx, rec, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      idx,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    idx,
-				DataType: telem.Float32T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Float32T)
 		// 100,000 stamps take 13 blocks, so a whole-block read differs from a stamp.
 		const n = 100_000
 		stamps := make([]telem.TimeStamp, n)
@@ -328,11 +293,7 @@ var _ = Describe("Reads on the pointer log with read checks off", func() {
 		fs := xfs.NewMem()
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, data},
 			[]telem.Series{

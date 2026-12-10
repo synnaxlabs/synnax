@@ -1,0 +1,37 @@
+[
+  {
+    "module": "gorp",
+    "package": ".",
+    "bench": "^BenchmarkOrcTable$"
+  },
+  {
+    "module": "core",
+    "package": "./pkg/service/channel",
+    "bench": "^Benchmark(Retrieve|Search|RetrieveByPath|MatchIndexes|WriterCreate|WriterRename|WriterMove)$"
+  },
+  {
+    "module": "core",
+    "package": "./pkg/service/framer/iterator",
+    "bench": "^BenchmarkOpen$"
+  },
+  {
+    "module": "core",
+    "package": "./pkg/service/framer/writer",
+    "bench": "^BenchmarkOpen$"
+  },
+  {
+    "module": "core",
+    "package": "./pkg/api/channel",
+    "bench": "^Benchmark(RetrieveUses|PathFill|Delete)$"
+  },
+  {
+    "module": "core",
+    "package": "./pkg/service/resource",
+    "bench": "^BenchmarkReference$"
+  },
+  {
+    "module": "core",
+    "package": "./pkg/service/access/rbac",
+    "bench": "^BenchmarkEnforce$"
+  }
+]

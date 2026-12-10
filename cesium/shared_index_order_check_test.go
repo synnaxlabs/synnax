@@ -28,11 +28,7 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 		func(ctx SpecContext, opts ...cesium.Option) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			keys := []cesium.ChannelKey{idx, data}
 			open := func(start telem.TimeStamp) (*cesium.Writer, error) {
 				return db.OpenWriter(ctx, cesium.WriterConfig{

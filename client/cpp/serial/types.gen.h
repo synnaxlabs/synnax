@@ -11,35 +11,24 @@
 
 #pragma once
 
-#include <string>
+#include <optional>
 #include <vector>
 
 #include "client/cpp/bus/types.gen.h"
-#include "client/cpp/device/key.h"
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 
 namespace synnax::serial {
 
-struct Properties;
 struct ReadConfig;
 struct WriteConfig;
-
-/// @brief Properties configures the serial port of a serial device.
-struct Properties : public ::synnax::serial::port::Line {
-    /// @brief port is the path of the port, such as /dev/ttyUSB0 or COM3.
-    std::string port;
-
-    static Properties parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
 
 /// @brief ReadConfig configures a serial read task, which reads the frames of a serial
 /// port as ICD messages and writes their fields to channels.
 struct ReadConfig : public ::synnax::task::PersistConfig {
-    /// @brief device is the key of the serial device to read from.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the serial port to read from, if any.
+    std::optional<::synnax::serial::port::Key> device;
     /// @brief entries contains the devices on the port and the messages each one sends.
     std::vector<::synnax::bus::ReadEntry> entries;
 
@@ -50,8 +39,8 @@ struct ReadConfig : public ::synnax::task::PersistConfig {
 /// @brief WriteConfig configures a serial write task, which sends ICD messages on a
 /// serial port from the commands of channels.
 struct WriteConfig : public ::synnax::task::StartConfig {
-    /// @brief device is the key of the serial device to write to.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the serial port to write to, if any.
+    std::optional<::synnax::serial::port::Key> device;
     /// @brief targets contains the messages the task sends on the port.
     std::vector<::synnax::bus::WriteTarget> targets;
 

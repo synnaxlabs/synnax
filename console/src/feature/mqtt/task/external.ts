@@ -14,6 +14,7 @@ import type { Task } from "@/platform/task";
 export * from "@/feature/mqtt/task/commands";
 export * from "@/feature/mqtt/task/create";
 export * from "@/feature/mqtt/task/integration";
+export * from "@/feature/mqtt/task/stored";
 export * from "@/feature/mqtt/task/types";
 
 export const FORMS: Task.Forms = {

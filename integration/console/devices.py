@@ -165,7 +165,7 @@ class DevicesClient(ResourceClient):
             f"div[id^='{self.DEVICE_PREFIX}']"
         ).all()
         for item in chassis_items:
-            if item.is_visible() and not self.tree.is_expanded(item):
+            if item.is_visible():
                 self.tree.expand(item)
         self._expand_visible_groups()
         return self._find_device_or_server(name)
@@ -191,7 +191,7 @@ class DevicesClient(ResourceClient):
         """Expand all visible collapsed group nodes."""
         groups = self.layout.page.locator("div[id^='group:']").all()
         for g in groups:
-            if g.is_visible() and not self.tree.is_expanded(g):
+            if g.is_visible():
                 self.tree.expand(g)
 
     def get(self, name: str) -> Locator:
@@ -345,8 +345,7 @@ class DevicesClient(ResourceClient):
         self.expand(parent_name)
         for _ in range(5):
             parent = self.get(parent_name)
-            if not self.tree.is_expanded(parent):
-                self.tree.expand(parent)
+            self.tree.expand(parent)
             names = self.tree.list_nested_names(parent, prefix=self.DEVICE_PREFIX)
             if names:
                 return names
