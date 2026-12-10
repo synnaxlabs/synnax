@@ -1496,7 +1496,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				)
 				Specify(
 					"Close of each writer whose samples a commit held, as the index "+
-						"could not place them yet",
+						"could not place them yet, which the last Close reports once",
 					func(ctx SpecContext) {
 						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
 							ctx,
@@ -1534,14 +1534,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w2.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
 						)
 						Expect(reports).To(BeEmpty())
-						held := SatisfyAll(
-							MatchError(index.ErrDiscontinuous),
-							MatchError(ContainSubstring("before it closed")),
-						)
 						Expect(w2.Close()).To(Succeed())
-						Expect(reports).To(ConsistOf(held))
+						Expect(reports).To(BeEmpty())
 						Expect(w1.Close()).To(Succeed())
-						Expect(reports).To(ConsistOf(held, held))
+						Expect(reports).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 0 to 1")),
+							MatchError(ContainSubstring("before the domain closed")),
+						)))
 						Expect(stored(ctx)).To(BeEmpty())
 					},
 				)
@@ -1911,17 +1911,28 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))).To(BeTrue())
 					},
 				)
-				Specify(
-					"Held commit of a sample of the writer that the index does not "+
-						"stamp, in a domain that another writer shares, which reports the "+
-						"sample at Close",
-					func(ctx SpecContext) {
-						Expect(unary.Write(
+				DescribeTable(
+					"Held commit of a sample of a writer that the index does not stamp "+
+						"yet, in a domain that another writer shares, after the writer "+
+						"closes",
+					func(
+						ctx SpecContext,
+						then func(ctx SpecContext, iw, w2 *unary.Writer),
+						expected []int64,
+						report string,
+					) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
 							ctx,
-							indexDB,
-							10*telem.SecondTS,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
 							telem.NewSeriesSecondsTSV(10, 11),
-						)).To(Succeed())
+							nil,
+						))
+						Expect(
+							MustSucceed(iw.Commit(ctx)),
+						).To(Equal(11*telem.SecondTS + 1))
 						w1 := MustSucceed(dataDB.OpenWriter(
 							ctx,
 							unary.WriterConfig{Start: 10 * telem.SecondTS},
@@ -1949,14 +1960,66 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w1.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
 						)
 						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
-						Expect(reports).To(BeEmpty())
 						Expect(w1.Close()).To(Succeed())
+						Expect(reports).To(BeEmpty())
+						then(ctx, iw, w2)
+						Expect(w2.Close()).To(Succeed())
+						Expect(stored(ctx)).To(Equal(expected))
+						if report == "" {
+							Expect(reports).To(BeEmpty())
+							return
+						}
 						Expect(reports).To(ConsistOf(SatisfyAll(
 							MatchError(index.ErrDiscontinuous),
 							MatchError(ContainSubstring("samples 2 to 2")),
-							MatchError(ContainSubstring("before it closed")),
+							MatchError(ContainSubstring(report)),
 						)))
 					},
+					Entry(
+						"which another writer commits once the index stamps it",
+						func(ctx SpecContext, iw, w2 *unary.Writer) {
+							MustSucceed2(iw.WriteUnless(
+								ctx,
+								telem.NewSeriesSecondsTSV(12, 13),
+								nil,
+							))
+							Expect(MustSucceed(iw.Commit(ctx))).
+								To(Equal(13*telem.SecondTS + 1))
+							MustSucceed2(
+								w2.CommitHeldUnless(ctx, 13*telem.SecondTS+1, nil, nil),
+							)
+						},
+						[]int64{0, 1, 2},
+						"",
+					),
+					Entry(
+						"which the index stamps, and the last writer closes with no commit",
+						func(ctx SpecContext, iw, _ *unary.Writer) {
+							MustSucceed2(
+								iw.WriteUnless(ctx, telem.NewSeriesSecondsTSV(12), nil),
+							)
+							Expect(MustSucceed(iw.Commit(ctx))).
+								To(Equal(12*telem.SecondTS + 1))
+						},
+						[]int64{0, 1},
+						"before the domain closed",
+					),
+					Entry(
+						"which the last writer closes with no commit",
+						func(SpecContext, *unary.Writer, *unary.Writer) {},
+						[]int64{0, 1},
+						"before the domain closed",
+					),
+					Entry(
+						"which another writer ends the domain of first",
+						func(ctx SpecContext, _, w2 *unary.Writer) {
+							Expect(
+								MustSucceed(w2.EndDomainUnless(ctx, nil)),
+							).To(BeFalse())
+						},
+						[]int64{0, 1},
+						"before their domain ended",
+					),
 				)
 				Specify(
 					"Restart over the samples of another holder in an earlier file of "+
@@ -3380,8 +3443,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Entry("a second drop in the same domain", 2),
 					)
 					It(
-						"Should report at Close the samples that a commit held, after "+
-							"a commit of a dropped writer asks for fewer samples",
+						"Should report at the last Close the samples that a commit held, "+
+							"after a commit of a dropped writer asks for fewer samples",
 						func(ctx SpecContext) {
 							Expect(unary.Write(
 								ctx,
@@ -3406,10 +3469,15 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								To(Equal(13*telem.SecondTS + 1))
 							Expect(reports).To(ConsistOf(dropped))
 							Expect(d.Close()).To(Succeed())
+							Expect(reports).To(ConsistOf(dropped))
+							Expect(x.Close()).To(Succeed())
+							Expect(e.Close()).To(Succeed())
 							Expect(reports).To(ConsistOf(dropped, SatisfyAll(
 								MatchError(index.ErrDiscontinuous),
 								MatchError(ContainSubstring("samples 2 to 2")),
-								MatchError(ContainSubstring("before it closed")),
+								MatchError(
+									ContainSubstring("before the domain closed"),
+								),
 							)))
 							Expect(read(ctx, 12, 14)).To(Equal([]int64{120, 130}))
 						},

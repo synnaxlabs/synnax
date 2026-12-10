@@ -11,6 +11,7 @@ package unary
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 
 	"github.com/samber/lo"
@@ -164,6 +165,8 @@ type sharedWriter struct {
 	commits uint64
 	// session is the state of the domain that the holders of the claim write now.
 	session *session
+	// handleError receives the report of samples that closed writers left in a domain.
+	handleError func(error)
 }
 
 // session is the state of one domain of a shared writer that the holders of its claim
@@ -177,6 +180,12 @@ type session struct {
 	// A closing writer reads ended with no lock.
 	ended atomic.Bool
 	end   telem.TimeStamp
+	// mu guards closedTo and closedStart against the end of the domain, so a writer
+	// that closes never waits for the claim's lock. closedTo is the most samples of the
+	// domain that a closed writer wrote, and closedStart is the start of the domain.
+	mu          sync.Mutex
+	closedTo    int64
+	closedStart telem.TimeStamp
 	// joins are the writes that joined the session with no final verdict at the write,
 	// in the order of their positions. No commit stores a sample from the first one
 	// that the index does not stamp as its own.
@@ -256,11 +265,55 @@ func (w *sharedWriter) endDomain(ctx context.Context) error {
 	}
 	w.tracker.reset()
 	w.stamped, w.first, w.shared = 0, nil, false
-	w.session.ended.Store(true)
-	w.session.end = end
+	w.session.finish(end)
+	w.session.reportClosed(w.handleError, "before their domain ended")
 	w.session = &session{}
 	w.storeAlignment(a)
 	return nil
+}
+
+// finish marks the domain of s as ended at end, after which no closing writer hands its
+// samples to s.
+func (s *session) finish(end telem.TimeStamp) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.end = end
+	s.ended.Store(true)
+}
+
+// hand records that a closing writer leaves its samples to n of the live domain of s,
+// which starts at start, so that s reports them if no commit stores them. It returns
+// false when the domain ended.
+func (s *session) hand(start telem.TimeStamp, n int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended.Load() {
+		return false
+	}
+	s.closedTo, s.closedStart = max(s.closedTo, n), start
+	return true
+}
+
+// reportClosed sends to handle an error that wraps index.ErrDiscontinuous for the
+// samples that closed writers left in the domain of s, which no commit stored after a
+// commit asked to store samples past them. when tells what lost them. The caller holds
+// the claim's lock, or is the last holder of the claim after its release, so no commit
+// changes s.
+func (s *session) reportClosed(handle func(error), when string) {
+	committed := s.committed.Load()
+	if s.closedTo <= committed || s.asked.Load() <= committed {
+		return
+	}
+	handle(errors.Wrapf(
+		index.ErrDiscontinuous,
+		"no commit stored samples %d to %d of the domain that starts at %s, which "+
+			"hold samples of a closed writer, %s, as the index did not stamp them as "+
+			"their own",
+		committed,
+		s.closedTo-1,
+		s.closedStart,
+		when,
+	))
 }
 
 type Writer struct {
@@ -355,6 +408,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 					sessionStart: start,
 					alignments:   db.leadingAlignment,
 					session:      &session{},
+					handleError:  db.cfg.ErrorHandler,
 				}
 				cw.storeAlignment(a)
 				domainCfg := cfg.domain()
@@ -1685,53 +1739,47 @@ func (w *Writer) commitAt(
 }
 
 // Close releases the writer's claim, and closes the shared domain writer when the claim
-// was the last of its region. It does not commit. When a commit left samples of the
-// writer's last write that the index did not stamp, it reports an error that wraps
-// index.ErrDiscontinuous to the error handler of the DB.
+// was the last of its region. It does not commit. The samples of the writer's last
+// write that no commit stored go to the error handler of the DB as an error that wraps
+// index.ErrDiscontinuous, unless the writer already reported samples of that domain: at
+// once when another holder ended the domain, and else when the domain ends or its last
+// holder closes, if a commit asked for them.
 func (w *Writer) Close() error {
 	if w.closed {
 		return nil
 	}
 	w.closed = true
-	w.reportHeld()
+	if s := w.wrote; s != nil && s != w.reported && !s.hand(w.wroteStart, w.wroteTo) {
+		w.reportHeld()
+	}
 	dw, last := w.claim.Release()
 	if last {
+		dw.session.reportClosed(w.handleError, "before the domain closed")
 		return w.wrapError(dw.Close())
 	}
 	return nil
 }
 
 // reportHeld reports an error that wraps index.ErrDiscontinuous for the samples of the
-// session of the writer's last write that no commit stored and that can no longer
-// store. Once another holder ended the domain of the session, those are all such
-// samples. As the writer closes in a live domain, they are such samples only after a
-// commit left samples of the session that the index did not stamp. It checks each
-// session once. It does not wait for the claim's lock, so a close never waits for a
-// write of another holder.
+// writer's last write that no commit stored, once another holder ended their domain. It
+// checks each session once, and does not wait for the claim's lock.
 func (w *Writer) reportHeld() {
 	s := w.wrote
 	if s == nil || s == w.heldReported {
 		return
 	}
 	w.heldReported = s
-	// Load ended first, so that committed holds the last commit of an ended domain.
-	ended := s.ended.Load()
 	committed := s.committed.Load()
-	if w.wroteTo <= committed || !ended && s.asked.Load() <= committed {
+	if w.wroteTo <= committed {
 		return
-	}
-	when := "before it closed"
-	if ended {
-		when = "before their domain ended"
 	}
 	w.report(s, errors.Wrapf(
 		index.ErrDiscontinuous,
 		"no commit stored samples %d to %d of the domain that starts at %s, which "+
-			"hold samples of the writer, %s, as the index did not stamp them as "+
-			"their own",
+			"hold samples of the writer, before their domain ended, as the index did "+
+			"not stamp them as their own",
 		committed,
 		w.wroteTo-1,
 		w.wroteStart,
-		when,
 	))
 }
