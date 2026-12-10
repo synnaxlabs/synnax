@@ -10,11 +10,11 @@
 # included in the file licenses/APL.txt.
 
 # Decides the Review gate commit status for a pull request. Usage: check_review.sh
-# <pr_number>. Prints "<state>\t<description>" where state is pending, failure, or
-# success. A pull request needs one tier label and a Sedosaur 5/5 of the head. A pull
-# request Dependabot opened and wrote every commit of passes without a review. A fork
-# also needs a signed contributor license agreement and a maintainer's approval of the
-# head. Exits non-zero only when the GitHub API fails.
+# <pr_number>. Prints "<state>\t<description>\t<head>" where state is pending, failure,
+# or success, and head is the commit it judged. A pull request needs one tier label and
+# a Sedosaur 5/5 of the head. A pull request Dependabot opened and wrote every commit of
+# passes without a review. A fork also needs a signed contributor license agreement and
+# a maintainer's approval of the head. Exits non-zero only when the GitHub API fails.
 
 set -euo pipefail
 
@@ -23,7 +23,7 @@ REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 GH_API="$(dirname "$0")/gh_api.sh"
 
 report() {
-    printf '%s\t%s\n' "$1" "$2"
+    printf '%s\t%s\t%s\n' "$1" "$2" "$HEAD"
     exit 0
 }
 
