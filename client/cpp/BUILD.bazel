@@ -29,6 +29,7 @@ cc_library(
         "//client/cpp/certificate",
         "//client/cpp/channel",
         "//client/cpp/connection",
+        "//client/cpp/connection:versions",
         "//client/cpp/control",
         "//client/cpp/device",
         "//client/cpp/enumeration",
