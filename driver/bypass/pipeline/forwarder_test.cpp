@@ -3016,6 +3016,8 @@ TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) 
     // A frame before the open is backlog, which the budget does not count.
     auto opened = std::make_shared<std::atomic<bool>>(false);
     auto handed_off = std::make_shared<std::atomic<bool>>(false);
+    // Once held, a segment open waits for the disk.
+    auto held = std::make_shared<std::atomic<bool>>(false);
     std::promise<void> disk;
     const auto disk_ready = disk.get_future().share();
     Forwarder forwarder(
@@ -3025,8 +3027,8 @@ TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) 
          .on_open = [opened] { *opened = true; },
          .spool = this->spool,
          .segment_header =
-             [disk_ready] {
-                 disk_ready.wait();
+             [held, disk_ready] {
+                 if (held->load()) disk_ready.wait();
                  return segment_header()();
              },
          .spill_size = 2 * FRAME_SIZE,
@@ -3038,6 +3040,7 @@ TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) 
              }}
     );
     ASSERT_EVENTUALLY_TRUE(opened->load());
+    *held = true;
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
     constexpr int frames = 9;
