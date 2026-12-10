@@ -75,10 +75,11 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 }
 
 // Rotate gives the API key a new secret and expiry, sets Created to now, and returns
-// the key with its new token. token must hold the key's current or previous secret, and
-// that secret becomes the previous secret. It logs in until the new secret does, so a
-// caller that loses the new token can rotate again. The key keeps its key, subject, and
-// name, so a delete of the key still ends it. The key lasts as long as before, at most
+// the key with its new token. token must hold the key's current or previous secret. The
+// secret before the rotation logs in until a newer secret logs in, so a caller that
+// loses the new token can rotate again. A second rotation before that login keeps the
+// oldest secret. The key keeps its key, subject, and name, so a delete of the key still
+// ends it. The key lasts as long as before, at most
 // the maximum lifetime, so a key that never expires lasts the maximum lifetime or still
 // never expires. Rotate returns [auth.ErrInvalidCredentials] when token does not hold a
 // secret of the key or the key has expired.
@@ -87,7 +88,7 @@ func (w Writer) Rotate(
 	key Key,
 	token string,
 ) (APIKey, string, error) {
-	k, previous, err := w.svc.verify(ctx, w.tx, token)
+	k, _, err := w.svc.verify(ctx, w.tx, token)
 	if err != nil {
 		return APIKey{}, "", err
 	}
@@ -101,7 +102,7 @@ func (w Writer) Rotate(
 	if err != nil {
 		return APIKey{}, "", err
 	}
-	if !previous {
+	if len(k.PreviousHash) == 0 {
 		k.PreviousHash = k.Hash
 	}
 	now := w.svc.now()

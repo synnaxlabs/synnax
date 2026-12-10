@@ -441,16 +441,18 @@ var _ = Describe("Service", func() {
 			Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
-		It("Should keep only the secret that the key rotated with", func(
+		It("Should keep the oldest secret over two rotations before a login", func(
 			ctx SpecContext,
 		) {
 			old, first := create(ctx, svc, subject(), "rotated")
 			_, second := MustSucceed2(rotate(ctx, old.Key, first))
 			_, third := MustSucceed2(rotate(ctx, old.Key, second))
+			Expect(svc.Authenticate(ctx, proof(second))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			MustSucceed(svc.Authenticate(ctx, proof(first)))
+			MustSucceed(svc.Authenticate(ctx, proof(third)))
 			Expect(svc.Authenticate(ctx, proof(first))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
-			MustSucceed(svc.Authenticate(ctx, proof(second)))
-			MustSucceed(svc.Authenticate(ctx, proof(third)))
 		})
 		It(
 			"Should give the new key the lifetime of the old key",

@@ -428,7 +428,12 @@ var _ = Describe("API keys", func() {
 			old := MustSucceed(create(ctx, rootToken, rackID))
 			rackToken := logIn(ctx, keyProof(old.Token))
 			other := logIn(ctx, keyProof(old.Token))
+			caller := MustSucceed(authSvc.Authenticate(ctx, rackToken))
+			ended, release := MustSucceed2(authSvc.Hold(ctx, caller.Key))
+			defer release()
 			res := MustSucceed(rotate(ctx, rackToken, old.Token))
+			Expect(authSvc.CheckHolds(ctx)).To(Succeed())
+			Consistently(ended).ShouldNot(BeClosed())
 			Expect(res.Key.Key).To(Equal(old.Key.Key))
 			Expect(res.Key.Subject).To(Equal(rackID))
 			Expect(res.Key.Name).To(Equal(old.Key.Name))
@@ -504,7 +509,7 @@ var _ = Describe("API keys", func() {
 			keyToken := logIn(ctx, keyProof(old.Token))
 			res := MustSucceed(rotate(ctx, keyToken, old.Token))
 			MustSucceed(rotate(ctx, keyToken, res.Token))
-			Expect(rotate(ctx, keyToken, old.Token)).Error().
+			Expect(rotate(ctx, keyToken, res.Token)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should end a rotated key when the key is deleted", func(ctx SpecContext) {

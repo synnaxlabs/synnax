@@ -131,8 +131,8 @@ type RotateRequest struct {
 }
 
 // Rotate gives the API key that the caller's session logged in with a new secret, and
-// returns the key with its new token. The key's sessions stay open. The token that the
-// caller rotated with logs in until the new token does, so a caller that loses the
+// returns the key with its new token. The key's sessions stay open. The secret from
+// before the rotation logs in until a newer secret logs in, so a caller that loses the
 // response can rotate again with it. The key then lasts as long as it did before, at
 // most the maximum key lifetime. Rotate returns a validation error when the API key
 // method is off or the token is empty, and [auth.ErrInvalidCredentials] when the key
