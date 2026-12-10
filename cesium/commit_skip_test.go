@@ -753,6 +753,91 @@ var _ = Describe("Writer Commit after a write that lands in no channel", func() 
 	}
 })
 
+var _ = Describe("Writer Commit after a write that skips one channel", func() {
+	for fsName, openFS := range FileSystems {
+		Context("FS: "+fsName, func() {
+			var (
+				db   *cesium.DB
+				w    *cesium.Writer
+				keys []cesium.ChannelKey
+			)
+			frame := func(values ...int64) cesium.Frame {
+				return telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesV(values...),
+					telem.NewSeriesV(values...),
+				})
+			}
+			writeSkip := func(
+				ctx SpecContext,
+				skip func(cesium.ChannelKey) bool,
+				values ...int64,
+			) {
+				GinkgoHelper()
+				_, skipped := MustSucceed2(w.Write(ctx, frame(values...), skip))
+				Expect(skipped).To(BeTrue())
+			}
+			// The writer of two data channels opens at 10 s, after a writer of their
+			// index commits the stamps 10 s to 13 s, and writes 1 and 2.
+			BeforeEach(func(ctx SpecContext) {
+				db = mustOpenDBOnFS(ctx, openFS())
+				index := GenerateChannelKey()
+				keys = []cesium.ChannelKey{GenerateChannelKey(), GenerateChannelKey()}
+				Expect(db.CreateChannel(
+					ctx,
+					cesium.Channel{
+						Key:      index,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesium.Channel{Key: keys[0], Index: index, DataType: telem.Int64T},
+					cesium.Channel{Key: keys[1], Index: index, DataType: telem.Int64T},
+				)).To(Succeed())
+				iw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{index},
+					Clock:    index,
+					Start:    10 * telem.SecondTS,
+				}))
+				mustWrite(ctx, iw, telem.UnaryFrame(
+					index,
+					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+				))
+				Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+				w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    index,
+					Start:    10 * telem.SecondTS,
+				}))
+				mustWrite(ctx, w, frame(1, 2))
+			})
+			It(
+				"Should commit a held channel through its own last stamp when later "+
+					"writes skip every channel",
+				func(ctx SpecContext) {
+					skipBoth := func(cesium.ChannelKey) bool { return true }
+					writeSkip(ctx, skipBoth, 3)
+					writeSkip(ctx, func(key cesium.ChannelKey) bool {
+						return key == keys[1]
+					}, 4)
+					writeSkip(ctx, skipBoth, 5)
+					Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+					Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
+					Expect(w.Close()).To(Succeed())
+					s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[0])).
+						Get(keys[0])
+					Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 4).Data))
+					Expect(s.Series).To(HaveLen(2))
+					Expect(s.Series[0].TimeRange).To(Equal(
+						(10 * telem.SecondTS).Range(11*telem.SecondTS + 1),
+					))
+					Expect(s.Series[1].TimeRange).To(Equal(
+						(13 * telem.SecondTS).Range(13*telem.SecondTS + 1),
+					))
+				},
+			)
+		})
+	}
+})
+
 var _ = Describe("Writer Write with a skip", func() {
 	var (
 		w           *cesium.Writer

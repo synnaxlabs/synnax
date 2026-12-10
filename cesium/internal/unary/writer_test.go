@@ -2953,6 +2953,41 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(it.Value().Len()).To(Equal(int64(2)))
 						},
 					)
+					Specify(
+						"Held commit of a series that repeats the last stamp after a "+
+							"commit of the samples before it",
+						func(ctx SpecContext) {
+							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(11), nil),
+							)
+							Expect(w.CommitBeforeLastWriteUnless(
+								ctx,
+								nil,
+								func() error { return nil },
+							)).To(BeFalse())
+							left, skipped := MustSucceed2(w.CommitHeldUnless(
+								ctx,
+								11*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(w.Close()).To(Succeed())
+							it := DeferClose(MustSucceed(db.OpenIterator(
+								unary.IterRange(telem.TimeRangeMax),
+							)))
+							Expect(it.SeekFirst(ctx)).To(BeTrue())
+							Expect(it.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+							Expect(it.Value().Len()).To(Equal(int64(3)))
+						},
+					)
 					Specify("Held commit that no other writer stored", func(
 						ctx SpecContext,
 					) {

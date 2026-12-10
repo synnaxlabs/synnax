@@ -227,7 +227,8 @@ type Writer struct {
 	// closed stores whether the writer is closed. Operations like Write and Commit do
 	// not succeed on closed writers.
 	closed bool
-	// wroteAt is the commit count of the shared writer at the writer's last write.
+	// wroteAt is the commit count of the shared writer at the writer's last write, or
+	// at its commit of the samples before that write.
 	wroteAt uint64
 	// wrote is the session of the writer's last write. wroteFrom and wroteTo are the
 	// sample counts of that session before and after the write, and before is the last
@@ -901,6 +902,7 @@ func (w *Writer) CommitBeforeLastWriteUnless(
 			if err := w.commitAt(ctx, dw, w.before+1, w.wroteFrom, nil); err != nil {
 				return err
 			}
+			w.wroteAt = dw.commits
 		}
 		thenErr = then()
 		return nil
