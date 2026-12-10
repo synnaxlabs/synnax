@@ -215,6 +215,7 @@ func (r *LinkReader) resolve(path string) (Key, error) {
 	if k, ok := r.keys[path]; ok {
 		return k, nil
 	}
+	// find keeps each folder that path passes, so check for kept folders before it.
 	kept := r.passesKept(path)
 	k, err := r.find(path, r.folders)
 	if err == nil && k == 0 && kept {
@@ -251,6 +252,7 @@ func (r *LinkReader) find(path string, known map[string]group.Key) (Key, error) 
 
 // passesKept reports whether path passes a folder that r keeps.
 func (r *LinkReader) passesKept(path string) bool {
+	path = normalizeName(path)
 	for i := range len(path) {
 		if path[i] != pathSeparator {
 			continue

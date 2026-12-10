@@ -393,6 +393,30 @@ var _ = Describe("Links", Ordered, func() {
 			},
 		)
 
+		It("Should read a path in another normal form through a remade kept folder",
+			func(ctx SpecContext) {
+				name := "Caf\u00e9 " + UniqueChannelName()
+				var kept, remade channel.Channel
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					kept = create(tx, ctx, new(folder(tx, ctx, name, nil)))
+					return nil
+				})).To(Succeed())
+				r := reader(ctx)
+				Expect(read(r, `{"channel": "`+name+"."+kept.Name+`"}`).Channel).
+					To(Equal(kept.Key()))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					Expect(groupSvc.NewWriter(tx).
+						Rename(ctx, *kept.Group, UniqueChannelName())).To(Succeed())
+					remade = create(tx, ctx, new(folder(tx, ctx, name, nil)))
+					return nil
+				})).To(Succeed())
+				path := norm.NFD.String(name + "." + remade.Name)
+				Expect(path).ToNot(Equal(name + "." + remade.Name))
+				Expect(read(r, `{"channel": "`+path+`"}`).Channel).
+					To(Equal(remade.Key()))
+				Expect(r.Err()).To(Succeed())
+			})
+
 		It("Should fail a value that is not a key, a path, or null", func(
 			ctx SpecContext,
 		) {
