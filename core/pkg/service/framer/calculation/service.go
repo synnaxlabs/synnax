@@ -334,7 +334,14 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 	if err != nil {
 		return err
 	}
-	keys := channel.KeysFromChannels(changed)
+	// A read that fails after the graph changes would leave its groups unbuilt.
+	readers, readerCalcs, err := s.rejectedReaders(
+		ctx,
+		set.New(channel.KeysFromChannels(changed)...),
+	)
+	if err != nil {
+		return err
+	}
 	running := s.state.graph.CalculatedKeys()
 	rebuild := false
 	for _, ch := range changed {
@@ -359,10 +366,6 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 			s.state.pending[ch.Key()] += n
 			rebuild = true
 		}
-	}
-	readers, readerCalcs, err := s.rejectedReaders(ctx, set.New(keys...))
-	if err != nil {
-		return err
 	}
 	for _, ch := range readers {
 		if s.requestWaiting(ctx, ch, readerCalcs[ch.Key()]) {
