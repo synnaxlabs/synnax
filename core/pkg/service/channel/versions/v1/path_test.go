@@ -318,6 +318,50 @@ var _ = Describe("Path rename", func() {
 		})
 	})
 
+	Describe("Channels", func() {
+		w := pathRewriter(
+			map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out"), 3: f64("top")},
+			map[v1.Key]string{1: "plant.pt", 2: "Stand A.out"},
+		)
+
+		DescribeTable("Should return the channels that a text reads and writes",
+			func(ctx SpecContext, src v1.Source, reads, writes []v1.Key) {
+				r, wr, analyzed, err := w.Channels(ctx, src)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(analyzed).To(BeTrue())
+				Expect(r).To(Equal(reads))
+				Expect(wr).To(Equal(writes))
+			},
+			Entry(
+				"of the nodes and functions of a program",
+				program("func copy() { out = pt + top }\npt -> copy()"),
+				[]v1.Key{1, 3},
+				[]v1.Key{2},
+			),
+			Entry(
+				"of the expression of a calculation",
+				calculation("return pt * top"),
+				[]v1.Key{1, 3},
+				nil,
+			),
+		)
+
+		DescribeTable("Should report false for a text that does not analyze",
+			func(ctx SpecContext, src v1.Source) {
+				r, wr, analyzed, err := w.Channels(ctx, src)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(analyzed).To(BeFalse())
+				Expect(r).To(BeEmpty())
+				Expect(wr).To(BeEmpty())
+			},
+			Entry("that does not parse", program("func {")),
+			Entry(
+				"that calls a function the text does not hold",
+				program("pt -> missing() -> out"),
+			),
+		)
+	})
+
 	Describe("Reads", func() {
 		DescribeTable("Should return each channel that a calculation read, and each "+
 			"channel in a folder that it names bare",

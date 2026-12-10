@@ -29,6 +29,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -99,6 +100,21 @@ var _ = Describe("ImEx paths", func() {
 		GinkgoHelper()
 		return textOf(b).Materialize().Raw
 	}
+	// warnings returns the description of each warning status named name.
+	warnings := func(ctx context.Context, name string) []string {
+		GinkgoHelper()
+		var statuses []status.Status[any]
+		Expect(statusSvc.NewRetrieve[any]().
+			Where(status.MatchNames[any](name)).
+			Where(status.MatchVariants[any](status.VariantWarning)).
+			Entries(&statuses).
+			Exec(ctx, db)).To(Succeed())
+		descriptions := make([]string, len(statuses))
+		for i, s := range statuses {
+			descriptions[i] = s.Description
+		}
+		return descriptions
+	}
 
 	It("Should write the path of a channel in a folder that an older file reads by a "+
 		"bare name", func(ctx SpecContext) {
@@ -160,7 +176,6 @@ var _ = Describe("ImEx paths", func() {
 	It("Should list the channel in a folder that an older file that does not parse "+
 		"reads by a bare name", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
-		createIn(ctx, "", name)
 		ch := createIn(ctx, "plant_"+rand.Text(), name)
 		text := "func f() f32 { return " + name
 		b := importText(ctx, 4, "arc", "paths", text)
@@ -169,28 +184,90 @@ var _ = Describe("ImEx paths", func() {
 		Expect(b.Writes).To(BeEmpty())
 	})
 
+	It("Should refuse to compile an imported bare name of a channel in a folder that "+
+		"Arc cannot read", func(ctx SpecContext) {
+		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+		createIn(ctx, place, name)
+		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
+		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
+			ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
+		))
+	})
+
 	DescribeTable(
-		"Should refuse to compile an imported bare name of a channel in a folder that "+
-			"Arc cannot read",
-		func(ctx SpecContext, top bool) {
-			name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
-			if top {
-				createIn(ctx, "", name)
-			}
-			createIn(ctx, place, name)
-			b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
-			Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
-				ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
-			))
+		"Should read the top-level channel of a name that a newer channel in a folder "+
+			"also holds",
+		func(ctx SpecContext, place string) {
+			name := channeltestutil.UniqueChannelName()
+			top := createIn(ctx, "", name)
+			other := createIn(ctx, place, name)
+			Expect(other.Key()).To(BeNumerically(">", top.Key()))
+			text := "func f() f32 { return " + name + " }"
+			b := importText(ctx, 4, "arc", "paths", text)
+			Expect(rawOf(b)).To(Equal(text))
+			Expect(b.Reads).To(BeEmpty())
+			Expect(b.Writes).To(BeEmpty())
+			Expect(svc.CompileProgram(ctx, b.Key)).To(Succeed())
+			Expect(warnings(ctx, b.Name)).To(ConsistOf(SatisfyAll(
+				ContainSubstring(`reads "`+name+`", which more than one channel holds`),
+				ContainSubstring(`"`+name+`", "`+place+"."+name+`"`),
+				ContainSubstring("It reads the top-level channel"),
+			)))
 		},
-		Entry("beside a top-level channel of the name", true),
-		Entry("with no top-level channel of the name", false),
+		Entry("whose path Arc can read", "plant_"+rand.Text()),
+		Entry("whose path Arc cannot read", "Stand "+rand.Text()),
 	)
+
+	It("Should keep a name that only channels in several folders hold, warn, and "+
+		"refuse its compile", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		first, second := "plant_"+rand.Text(), "plant_"+rand.Text()
+		createIn(ctx, first, name)
+		createIn(ctx, second, name)
+		text := "func f() f32 { return " + name + " }"
+		b := importText(ctx, 4, "arc", "paths", text)
+		Expect(rawOf(b)).To(Equal(text))
+		Expect(b.Reads).To(BeEmpty())
+		Expect(b.Writes).To(BeEmpty())
+		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
+			ContainSubstring(name),
+		))
+		Expect(warnings(ctx, b.Name)).To(ConsistOf(SatisfyAll(
+			ContainSubstring(`"`+first+"."+name+`", "`+second+"."+name+`"`),
+			ContainSubstring("No top-level channel holds the name"),
+		)))
+	})
+
+	It("Should write the path of each other name of a text that keeps a name that "+
+		"several channels hold", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		other := channeltestutil.UniqueChannelName()
+		folder := "plant_" + rand.Text()
+		createIn(ctx, "plant_"+rand.Text(), name)
+		createIn(ctx, "plant_"+rand.Text(), name)
+		createIn(ctx, folder, other)
+		b := importText(
+			ctx,
+			4,
+			"arc",
+			"paths",
+			"func f() f32 { return "+name+" + "+other+" }",
+		)
+		Expect(rawOf(b)).To(Equal(
+			"func f() f32 { return " + name + " + " + folder + "." + other + " }",
+		))
+	})
+
+	It("Should not warn about a name that one channel holds", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		createIn(ctx, "plant_"+rand.Text(), name)
+		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
+		Expect(warnings(ctx, b.Name)).To(BeEmpty())
+	})
 
 	It("Should list a kept channel of an imported Arc that imports a module, and "+
 		"refuse its compile", func(ctx SpecContext) {
 		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
-		createIn(ctx, "", name)
 		kept := createIn(ctx, place, name)
 		module := "m_" + strings.ToLower(rand.Text())
 		importText(ctx, 4, "arc-module", module, "export func f() f32 { return 1.0 }")
@@ -210,7 +287,6 @@ var _ = Describe("ImEx paths", func() {
 		ctx SpecContext,
 	) {
 		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
-		createIn(ctx, "", name)
 		kept := createIn(ctx, place, name)
 		module := "m_" + strings.ToLower(rand.Text())
 		m := importText(

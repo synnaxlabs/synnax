@@ -228,6 +228,46 @@ func PathRename(
 	return channelv1.PathRename(texts, byKey, cfg), nil
 }
 
+// ImportRename returns how text in a file from a Core that read a bare name as a
+// channel in any folder reads each channel name of channels, read with cfg. channels
+// holds each channel that snap holds, in key order. The keys of such a file are another
+// Core's, so they cannot pick between channels of one name. A name that one channel
+// holds reads it, and a rewrite writes its path as PathRename does. A name that several
+// channels hold keeps its text: it binds the top-level channel of the name, or else
+// one of its channels in folders only so that the text analyzes, and gets no path.
+func ImportRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels []Channel,
+	cfg parser.Config,
+) (*channelv1.Renames, error) {
+	holders := make(map[string][]Channel)
+	for _, c := range channels {
+		holders[c.Name] = append(holders[c.Name], c)
+	}
+	texts := make(map[Key]channelv1.TextChannel, len(holders))
+	var folded []Channel
+	for _, hs := range holders {
+		c, ok := lo.Find(hs, func(c Channel) bool { return c.Group == nil })
+		if !ok {
+			c = hs[len(hs)-1]
+		}
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		if len(hs) == 1 && c.Group != nil {
+			folded = append(folded, c)
+		}
+	}
+	paths, err := Paths(ctx, snap, folded)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[Key]string, len(folded))
+	for i, path := range PathTexts(paths) {
+		byKey[folded[i].Key()] = path
+	}
+	return channelv1.PathRename(texts, byKey, cfg), nil
+}
+
 // Visible reports whether a subject that allowed accepts can see each folder of p.
 func (p Path) Visible(allowed func(resource.ID) bool) bool {
 	return lo.EveryBy(p.Folders, func(g group.Group) bool {

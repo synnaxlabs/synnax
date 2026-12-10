@@ -11,8 +11,12 @@ package arc
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
@@ -20,6 +24,9 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -77,9 +84,10 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 }
 
 // writePaths writes, in each text of a, the path of each channel of tx in a folder that
-// a bare name reads, as a Core read the name while a bare name read a channel in any
-// folder (channel.PathRename). It returns the lists of a: the channels in folders that
-// the texts still read and write by a bare name (channelv1.Rewriter.Held).
+// a bare name reads, when only that channel holds the name (channel.ImportRename). It
+// returns the lists of a: the channels in folders that the texts still read and write
+// by a bare name (channelv1.Rewriter.Held). For each name that the texts read or write
+// and that several channels hold, it writes a warning status.
 func (s *Service) writePaths(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -90,11 +98,12 @@ func (s *Service) writePaths(
 		return nil, nil, err
 	}
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	renames, err := channel.PathRename(ctx, tx, channels, cfg)
+	renames, err := channel.ImportRename(ctx, tx, channels, cfg)
 	if err != nil {
 		return nil, nil, err
 	}
 	w := channelv1.Rewriter{Renames: renames, Config: cfg, Ambient: standardSymbols()}
+	used := make(set.Set[channel.Key])
 	done := func(src channelv1.Source, res channelv1.Result) error {
 		r, wr, err := w.Held(ctx, src, res)
 		if err != nil {
@@ -102,6 +111,15 @@ func (s *Service) writePaths(
 		}
 		reads = append(reads, r...)
 		writes = append(writes, wr...)
+		allReads, allWrites, analyzed, err := w.Channels(ctx, src)
+		if err != nil {
+			return err
+		}
+		used.Add(allReads...)
+		used.Add(allWrites...)
+		if !analyzed {
+			used.Add(r...)
+		}
 		return nil
 	}
 	b := a.Base()
@@ -109,7 +127,66 @@ func (s *Service) writePaths(
 		return nil, nil, err
 	}
 	a.SetBase(b)
+	if err = s.reportRepeats(ctx, tx, b.Name, used, channels); err != nil {
+		return nil, nil, err
+	}
 	slices.Sort(reads)
 	slices.Sort(writes)
 	return slices.Compact(reads), slices.Compact(writes), nil
+}
+
+// reportRepeats writes a warning status for each channel of used whose name more than
+// one of channels holds, for the text of the Arc named name. It names the channels of
+// that name. When a text does not analyze, used holds only the channels in folders
+// that it still reads by a bare name.
+func (s *Service) reportRepeats(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+	used set.Set[channel.Key],
+	channels []channel.Channel,
+) error {
+	holders := make(map[string][]channel.Channel)
+	for _, c := range channels {
+		holders[c.Name] = append(holders[c.Name], c)
+	}
+	w := s.cfg.Status.NewWriter(tx)
+	for _, c := range channels {
+		repeated := holders[c.Name]
+		if !used.Contains(c.Key()) || len(repeated) < 2 {
+			continue
+		}
+		paths, err := channel.Paths(ctx, tx, repeated)
+		if err != nil {
+			return err
+		}
+		quoted := lo.Map(channel.PathTexts(paths), func(p string, _ int) string {
+			return strconv.Quote(p)
+		})
+		reads := "It reads the top-level channel, as a bare name now does. To read " +
+			"another, use its path."
+		if c.Group != nil {
+			reads = "No top-level channel holds the name, so the Arc does not compile " +
+				"until its text reads one of them by its path."
+		}
+		st := status.Status[any]{
+			Name:    name,
+			Variant: status.VariantWarning,
+			Message: "Kept a channel name that several channels hold",
+			Description: fmt.Sprintf(
+				"The text of Arc %q reads %q, which more than one channel holds: %s. "+
+					"A file from an older Core cannot tell which one it means, so the "+
+					"import kept the name. %s",
+				name,
+				c.Name,
+				strings.Join(quoted, ", "),
+				reads,
+			),
+			Time: telem.Now(),
+		}
+		if err = w.Set(ctx, &st); err != nil {
+			return err
+		}
+	}
+	return nil
 }
