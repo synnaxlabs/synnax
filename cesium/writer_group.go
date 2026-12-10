@@ -177,22 +177,26 @@ func (w *idxWriter) write(
 		fr.SetRawSeriesAt(i, series)
 	}
 	if skipped {
-		w.holdBack(idx.skipped, uncommitted, *excluded)
+		w.holdBack(idx.skipped, incrementedSampleCount, uncommitted, *excluded)
 	}
 	return fr, nil
 }
 
-// holdBack ends the uncommitted data of a write that skipped a channel. The data that a
-// skipped index held back stays pending for a later commit. While a skip holds samples
-// back, a commit of them also commits the index past this write, so each channel that
-// this write did not skip becomes pending too. A channel that it skipped stops being
-// pending, because a commit would store its samples with an end past their own stamps.
-// uncommitted is true when a write landed in the group since the last commit, before
-// this write.
-func (w *idxWriter) holdBack(indexSkipped, uncommitted bool, excluded []ChannelKey) {
+// holdBack ends the uncommitted data of a write that skipped a channel. When the write
+// landed in no channel and the index or a skip held samples back, the uncommitted
+// samples of each channel stay pending for a later commit. A write that landed in a
+// channel moves the end of a later commit past its samples, so while a skip holds
+// samples back, each channel that the write did not skip becomes pending. A channel
+// that it skipped stops being pending, because a commit would store its samples with an
+// end past their own stamps. uncommitted is true when a write landed in the group since
+// the last commit, before this write.
+func (w *idxWriter) holdBack(
+	indexSkipped, landed, uncommitted bool,
+	excluded []ChannelKey,
+) {
 	switch {
-	case indexSkipped:
-		if uncommitted {
+	case !landed:
+		if uncommitted && (indexSkipped || len(w.pending) > 0) {
 			w.holdAll()
 		}
 	case len(w.pending) > 0:
