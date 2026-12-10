@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import operator
 from abc import abstractmethod
 from typing import Any, override
 
@@ -120,17 +121,19 @@ class ArrayOperators:
         return self.__array__().__ror__(other)
 
     def __divmod__(self, other: npt.ArrayLike) -> tuple[np.ndarray, np.ndarray]:
-        return divmod(self.__array__(), np.asarray(other))
+        quotient, remainder = np.divmod(self.__array__(), other)
+        return quotient, remainder
 
     def __rdivmod__(self, other: npt.ArrayLike) -> tuple[np.ndarray, np.ndarray]:
-        return divmod(np.asarray(other), self.__array__())
+        quotient, remainder = np.divmod(other, self.__array__())
+        return quotient, remainder
 
     # 1-D operands give a NumPy scalar, so the result is not always an array.
     def __matmul__(self, other: npt.ArrayLike) -> Any:
-        return self.__array__() @ np.asarray(other)
+        return operator.matmul(self.__array__(), other)
 
     def __rmatmul__(self, other: npt.ArrayLike) -> Any:
-        return np.asarray(other) @ self.__array__()
+        return operator.matmul(other, self.__array__())
 
     def __neg__(self) -> np.ndarray:
         return self.__array__().__neg__()
