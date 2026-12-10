@@ -22,7 +22,8 @@ import (
 // Writer is not safe for concurrent use.
 //
 // The first error breaks the writer: every later call returns that error, and Close
-// returns it after it releases the writer.
+// returns it after it releases the writer. The end of ctx in a wait for stamps does not
+// break it.
 type Writer struct {
 	// cfg is the configuration that the writer opened with.
 	cfg WriterConfig
@@ -141,11 +142,17 @@ func (w *Writer) Close() error {
 // after it writes, and the bool is also true when that commit skips. Write validates
 // the series of the channels of the writer, and returns the series of other channels
 // unwritten. On the pointer log layout, a writer of channels without their clock takes
-// its clock at the first write that holds a series of it: it commits the samples
-// written before with skip, then claims the clock, and fails where an open of the clock
-// at the write's first stamp fails. A call to skip with no lock held that returns true
-// skips at once. Otherwise, Write calls skip again under the lock of the channel's
-// claim. A nil skip skips nothing.
+// its clock at the first write that holds a series of it, unless skip returns true for
+// the clock. The take commits the samples that the writer wrote before, of every
+// channel and with no skip, then claims the clock. It fails where that commit fails, or
+// where an open of the clock at the write's first stamp fails. The writer took its
+// clock when Write returns no error and a frame that holds a series of the clock. Skip
+// refused the take when Write returns true and a frame that holds no series of the
+// channels of the writer. A call to skip with no lock held that returns true skips at
+// once. Otherwise, Write calls skip again under the lock of the channel's claim. A nil
+// skip skips nothing. An auto commit that syncs ends as Sync does when ctx ends in the
+// wait for stamps: Write returns the written frame with the error, and its commit stays
+// visible.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -158,15 +165,20 @@ func (w *Writer) Write(
 	skip = w.guardSkip(skip)
 	if w.log != nil {
 		fr, skipped, err := w.log.write(ctx, fr, skip)
-		if err == nil && w.autoCommit {
-			var commitSkipped bool
-			_, commitSkipped, err = w.log.commit(ctx, skip)
-			skipped = skipped || commitSkipped
-		}
 		if err != nil {
 			return Frame{}, false, w.fail(err)
 		}
-		return fr, skipped, nil
+		if !w.autoCommit {
+			return fr, skipped, nil
+		}
+		_, commitSkipped, err := w.log.commit(ctx, skip)
+		switch {
+		case waitEnded(ctx, err):
+			return fr, skipped || commitSkipped, err
+		case err != nil:
+			return Frame{}, false, w.fail(err)
+		}
+		return fr, skipped || commitSkipped, nil
 	}
 	var (
 		err           error
@@ -233,7 +245,8 @@ func (w *Writer) Commit(
 // claim lock of each channel before it ends the channel's domain, and stops at a
 // skipped channel: the clock keeps its domain, and some of its data channels may end
 // theirs. It returns true when the clock keeps its domain for skip. A nil skip skips
-// nothing.
+// nothing. A commit that syncs ends as Sync does when ctx ends in the wait for stamps:
+// its commit stays visible.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -245,7 +258,10 @@ func (w *Writer) EndDomain(
 	skip = w.guardSkip(skip)
 	if w.log != nil {
 		kept, err := w.log.endStretch(ctx, skip)
-		if err != nil {
+		switch {
+		case waitEnded(ctx, err):
+			return false, err
+		case err != nil:
 			return false, w.fail(err)
 		}
 		return kept, nil

@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"context"
+	"math"
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/index"
@@ -50,7 +51,7 @@ type placer struct {
 	// stopped is true once a sample had no stored stamp. No later sample gets a stamp.
 	// For a stored writer, err is the error of that sample. The samples with no stamp
 	// stream with alignment number unstored, from the numbers of data that is not
-	// stored, and unstamped counts them.
+	// stored, and unstamped counts those in that number.
 	stopped             bool
 	err                 error
 	unstored, unstamped uint32
@@ -173,15 +174,16 @@ func (p *placer) locate(ctx context.Context, ch *state.Channel) error {
 	return nil
 }
 
-// unstoredAt returns the alignment of the next k samples with no stored stamp, in one
-// number of data that is not stored for the writer.
+// unstoredAt returns the alignment of the next k samples with no stored stamp, in a
+// number of data that is not stored. It takes a new number when k samples would pass
+// the 2^32 - 1 samples of one, as stretch does.
 func (p *placer) unstoredAt(k uint32) (telem.Alignment, error) {
-	if p.unstored == 0 {
+	if p.unstored == 0 || uint64(p.unstamped)+uint64(k) > math.MaxUint32 {
 		a, err := p.e.unstored.Next()
 		if err != nil {
 			return 0, err
 		}
-		p.unstored = a.DomainIndex()
+		p.unstored, p.unstamped = a.DomainIndex(), 0
 	}
 	a := telem.NewAlignment(p.unstored, p.unstamped)
 	p.unstamped += k

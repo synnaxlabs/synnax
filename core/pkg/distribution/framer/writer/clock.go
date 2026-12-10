@@ -743,13 +743,16 @@ func (c *clockWriter) syncEntry(ctx context.Context) error {
 // reports that the session writes the clock's index and does not refuse the end. It
 // commits the clock when decide refuses the end. The decision and the call run under
 // one hold of the entry's read lock, so no transfer on the clock lands between them.
-// EndDomain returns false when decide refuses the end, or when the clock keeps its
-// domain: for skip, or when the session does not hold the clock. A session that holds
-// the clock before its first write returns true, since the handoff at that write ends
-// the domain. A session that does not write the clock ends nothing, and returns false
-// while another session leads the control of the clock. With no entry, in persist only
-// mode off the pointer log, it returns true. A session that joined the clock but did
-// not take it yet also ends nothing, and returns false, while another session leads.
+// EndDomain returns false when decide refuses the end, when the session lacks control
+// of one of its channels on the clock, or when the clock keeps its domain: for skip, or
+// when the session does not hold the clock. A refusal for a lacked channel commits as a
+// refusal by decide does. A session that holds the clock before its first write returns
+// true, since the handoff at that write ends the domain. A session that does not write
+// the clock ends nothing, and returns false while it lacks control of one of its
+// channels on the clock or while another session leads the control of the clock. With
+// no entry, in persist only mode off the pointer log, it returns true. A session that
+// joined the clock but did not take it yet also ends nothing, and returns false, while
+// another session leads.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -760,15 +763,16 @@ func (c *clockWriter) EndDomain(
 		defer c.entry.mu.RUnlock()
 	}
 	writes, refused := decide(c.clock)
+	lacks := slices.ContainsFunc(c.member.keys, skip)
 	if !writes {
-		return c.entry == nil || c.entry.ctl.c.LeadingState() == nil, nil
+		return !lacks && (c.entry == nil || c.entry.ctl.c.LeadingState() == nil), nil
 	}
 	// The own writer writes the clock only once it takes it, so a skip of the clock
 	// cannot keep the domain before then.
 	if c.deferred != nil && c.entry.ledByOther(c.member) {
 		return false, nil
 	}
-	if refused {
+	if refused || lacks {
 		_, _, err := c.commitLocked(ctx, skip)
 		return false, err
 	}
