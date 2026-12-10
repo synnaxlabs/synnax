@@ -1572,8 +1572,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const i = r?.pending.findIndex((p) => p.dispatchKey === dispatchKey) ?? -1;
     if (r != null && i !== -1) {
       // The read replaced the base, so the base holds the entry.
+      const shown = this.docs.get(key);
       this.leave(...r.pending.splice(i, 1));
       this.write(key, r);
+      // The doc already showed the entry, so the write told no one. A read that the
+      // Core answered before it applied the entry must learn of it, as in settle.
+      if (this.docs.get(key) === shown) this.docs.renotify(key);
       if (r.pending.length === 0) this.release(key);
       return;
     }
