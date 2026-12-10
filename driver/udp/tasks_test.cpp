@@ -26,6 +26,7 @@
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/net/types.gen.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -106,7 +107,7 @@ protected:
         Device dev{.key = "device", .name = "device"};
         dev.props.local_address = "127.0.0.1";
         dev.props.local_port = this->port;
-        dev.props.remote = synnax::udp::Remote{
+        dev.props.remote = x::net::Endpoint{
             .host = "127.0.0.1",
             .port = this->peer.port()
         };
@@ -303,7 +304,7 @@ TEST(Devices, AcquiresDeviceWhoseRemoteDoesNotResolve) {
     Device dev{.key = "unresolved", .name = "unresolved"};
     dev.props.local_address = "127.0.0.1";
     dev.props.local_port = free_port();
-    dev.props.remote = synnax::udp::Remote{.host = "nonexistent.invalid", .port = 9000};
+    dev.props.remote = x::net::Endpoint{.host = "nonexistent.invalid", .port = 9000};
     const auto conn = ASSERT_NIL_P(devices.acquire(dev));
     auto guard = conn->lock();
     const auto [socket, err] = guard.transport();
