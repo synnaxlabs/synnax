@@ -2995,7 +2995,7 @@ func (p *Plugin) applyValidation(
 		zodType = refuseNilUUID(zodType, rules, fieldName)
 	}
 	if effectiveType == "bytes" {
-		zodType = applyBytesRules(zodType, rules, data)
+		zodType = applyBytesRules(zodType, rules, fieldName, data)
 	}
 	if isNumber {
 		zodType = applyNumberRules(
@@ -3095,17 +3095,34 @@ func isBigIntPrimitive(primitive string) bool {
 func applyBytesRules(
 	zodType string,
 	rules *validation.Rules,
+	fieldName string,
 	data *templateData,
 ) string {
+	params := lengthParams(fieldName, false)
 	if rules.MinLength != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
-		zodType = fmt.Sprintf("%s.check(zod.minBytes(%d))", zodType, *rules.MinLength)
+		zodType = fmt.Sprintf(
+			"%s.check(zod.minBytes(%d%s))", zodType, *rules.MinLength, params,
+		)
 	}
 	if rules.MaxLength != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
-		zodType = fmt.Sprintf("%s.check(zod.maxBytes(%d))", zodType, *rules.MaxLength)
+		zodType = fmt.Sprintf(
+			"%s.check(zod.maxBytes(%d%s))", zodType, *rules.MaxLength, params,
+		)
 	}
 	return zodType
+}
+
+// lengthParams returns the params argument of a zod length check on fieldName, which
+// names the field in the message. On a required field the check skips an empty value,
+// which reports only that it is required.
+func lengthParams(fieldName string, required bool) string {
+	label := tsStringLiteral(casing.Label(fieldName))
+	if required {
+		return fmt.Sprintf(", { label: %s, when: zod.filled }", label)
+	}
+	return fmt.Sprintf(", { label: %s }", label)
 }
 
 // refusesZero reports whether a client must send a value other than the zero value of
@@ -3139,31 +3156,28 @@ func applyStringRules(
 	fieldName string,
 	data *templateData,
 ) string {
-	// The other checks skip an empty required string, which reports only that it is
-	// required.
-	when := ""
 	if rules.Required {
 		zodType = fmt.Sprintf(
 			"%s.min(1, \"%s is required\")",
 			zodType,
 			casing.Label(fieldName),
 		)
-		when = ", { when: zod.filled }"
 	}
+	params := lengthParams(fieldName, rules.Required)
 	// Zod's .min and .max count UTF-16 code units, but the other languages count code
-	// points. The two agree on whether a string is empty.
-	if rules.MinLength != nil {
-		if *rules.MinLength > 1 {
-			addXImport(data, xImport{name: "zod", submodule: "zod"})
-			zodType = fmt.Sprintf(
-				"%s.check(zod.minLength(%d%s))",
-				zodType,
-				*rules.MinLength,
-				when,
-			)
-		} else {
-			zodType = fmt.Sprintf("%s.min(%d)", zodType, *rules.MinLength)
-		}
+	// points. A minimum of 0, or of 1 on a required string, refuses nothing more.
+	floor := int64(0)
+	if rules.Required {
+		floor = 1
+	}
+	if rules.MinLength != nil && *rules.MinLength > floor {
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		zodType = fmt.Sprintf(
+			"%s.check(zod.minLength(%d%s))",
+			zodType,
+			*rules.MinLength,
+			params,
+		)
 	}
 	if rules.MaxLength != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
@@ -3171,7 +3185,7 @@ func applyStringRules(
 			"%s.check(zod.maxLength(%d%s))",
 			zodType,
 			*rules.MaxLength,
-			when,
+			params,
 		)
 	}
 	if rules.MaxBytes != nil {
@@ -3180,7 +3194,7 @@ func applyStringRules(
 			"%s.check(zod.maxUTF8Bytes(%d%s))",
 			zodType,
 			*rules.MaxBytes,
-			when,
+			params,
 		)
 	}
 	switch {

@@ -142,7 +142,7 @@ export const portZ = z.object({
   /** name is a human-readable name for the port. */
   name: z.string().min(1, "Name is required"),
   /** path is the path that opens the port, such as /dev/ttyUSB0 or COM3. */
-  path: z.string().min(1),
+  path: z.string().check(zod.minLength(1, { label: "Path" })),
   /** line is the framing and speed of the characters on the port. */
   line: lineZ,
   /**

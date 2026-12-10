@@ -406,7 +406,10 @@ export const JSON_MATCH_SCHEMAS: {
 export const delimitedFramingZ = z.object({
   type: z.literal("delimited"),
   /** delimiter is the text whose UTF-8 bytes end each frame. */
-  delimiter: z.string().min(1).default("\n"),
+  delimiter: z
+    .string()
+    .check(zod.minLength(1, { label: "Delimiter" }))
+    .default("\n"),
 });
 export interface DelimitedFraming extends z.infer<typeof delimitedFramingZ> {}
 
@@ -426,7 +429,7 @@ export interface FixedFraming extends z.infer<typeof fixedFramingZ> {}
 export const syncFramingZ = z.object({
   type: z.literal("sync"),
   /** sync is the byte sequence that starts each frame. */
-  sync: binary.bytesZ.check(zod.minBytes(1)),
+  sync: binary.bytesZ.check(zod.minBytes(1, { label: "Sync" })),
   /** lengthOffset is the offset of the length field from the start of the frame. */
   lengthOffset: z.uint32().default(0),
   /** lengthSize is the number of bytes in the length field. */
@@ -546,7 +549,7 @@ export const baseFieldZ = z.object({
   /** key is the unique identifier for the field within its message. */
   key: fieldKeyZ.default(uuid.create),
   /** name is the name of the field, unique within its message. */
-  name: z.string().min(1),
+  name: z.string().check(zod.minLength(1, { label: "Name" })),
   /** scale multiplies the raw value on decode. */
   scale: z.number().default(1),
   /** offset is added to the scaled value on decode. */
@@ -994,7 +997,10 @@ export interface BinaryPayload extends z.infer<typeof binaryPayloadZ> {}
 export const textPayloadZ = z.object({
   format: z.literal("text"),
   /** delimiter splits the items of the line. */
-  delimiter: z.string().min(1).default(","),
+  delimiter: z
+    .string()
+    .check(zod.minLength(1, { label: "Delimiter" }))
+    .default(","),
   /**
    * prefix is the text a line must start with to belong to the message. An empty prefix
    * matches every line.
@@ -1039,7 +1045,7 @@ export const messageZ = z.object({
   /** key is the unique identifier for the message within its ICD. */
   key: messageKeyZ.default(uuid.create),
   /** name is the name of the message, unique within its ICD. */
-  name: z.string().min(1),
+  name: z.string().check(zod.minLength(1, { label: "Name" })),
   /** payload is the layout of the message's payload. */
   payload: payloadZ,
   /**
@@ -1058,7 +1064,7 @@ export const icdZ = z.object({
   /** key is the unique identifier for the ICD. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the ICD. */
-  name: z.string().min(1),
+  name: z.string().check(zod.minLength(1, { label: "Name" })),
   /** messages are the messages the ICD holds. */
   messages: messageZ.array().default(() => []),
   /**

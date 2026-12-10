@@ -231,7 +231,10 @@ export const payloadZ = z.object({
    */
   path: z.string().optional(),
   /** description is free text that says what the channel holds. */
-  description: z.string().check(zod.maxLength(1024)).default(""),
+  description: z
+    .string()
+    .check(zod.maxLength(1024, { label: "Description" }))
+    .default(""),
 });
 export interface Payload extends z.infer<typeof payloadZ> {}
 

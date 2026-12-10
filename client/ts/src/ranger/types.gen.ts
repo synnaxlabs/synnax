@@ -39,7 +39,7 @@ export const payloadZ = z.object({
   /** key is the unique identifier for this range. */
   key: keyZ,
   /** name is a human-readable name for the range. */
-  name: z.string().min(1),
+  name: z.string().check(zod.minLength(1, { label: "Name" })),
   /**
    * hasChildren is true when a range is nested in the range, derived on read and not
    * persisted.

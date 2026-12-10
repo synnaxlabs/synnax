@@ -69,7 +69,7 @@ describe("icdZ", () => {
         "an empty sync sequence",
         { type: "sync", sync: "" },
         ["sync"],
-        "must be at least 1 bytes long",
+        "Sync must be at least 1 bytes long",
       ],
       [
         "an unknown length size",
@@ -129,7 +129,7 @@ describe("icdZ", () => {
         "an empty delimiter",
         { type: "delimited", delimiter: "" },
         ["delimiter"],
-        "Too small: expected string to have >=1 characters",
+        "Delimiter must be at least 1 characters long",
       ],
       [
         "an unknown framing type",
