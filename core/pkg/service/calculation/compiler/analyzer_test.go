@@ -261,7 +261,7 @@ var _ = Describe("Analyze", func() {
 	It("Should analyze an expression whose last line ends in a comment", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(StaticResolver{})
+		a := compiler.NewAnalyzer(StaticResolver{}, nil)
 		res := MustSucceed(analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "return 1 + 1 // two",
@@ -272,7 +272,7 @@ var _ = Describe("Analyze", func() {
 	DescribeTable(
 		"Should place an error at its position in the expression",
 		func(ctx SpecContext, expression, message string) {
-			a := compiler.NewAnalyzer(StaticResolver{})
+			a := compiler.NewAnalyzer(StaticResolver{}, nil)
 			Expect(
 				analyze(ctx, a, formula{Name: "calc", Expression: expression}),
 			).
@@ -294,7 +294,7 @@ var _ = Describe("Analyze", func() {
 	It("Should place an analysis error on the first line at its position", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(StaticResolver{})
+		a := compiler.NewAnalyzer(StaticResolver{}, nil)
 		res, err := analyze(
 			ctx,
 			a,
