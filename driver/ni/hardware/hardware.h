@@ -171,6 +171,8 @@ namespace daqmx {
 void probe_mark(const std::string &label);
 /// @brief debug probe: microseconds since the last wait returned.
 long long probe_since_wait_us();
+/// @brief debug probe: logs the last calls.
+void probe_flush(const std::string &why);
 /// @brief Base NI-DAQmx hardware implementation that manages task lifecycle
 struct Base : virtual Hardware {
 protected:

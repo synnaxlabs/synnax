@@ -536,6 +536,7 @@ private:
                 this->warning_changed();
             }
             if (!err) continue;
+            hardware::daqmx::probe_flush(err.type());
             {
                 std::lock_guard lock(this->mu);
                 this->roll_back_locked();

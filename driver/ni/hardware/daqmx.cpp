@@ -31,7 +31,7 @@ struct ProbeEntry {
     long long dur_us;
 };
 probe_clock::time_point probe_last_return = probe_clock::now();
-std::vector<ProbeEntry> probe_ring(8);
+std::vector<ProbeEntry> probe_ring(16);
 std::size_t probe_ring_pos = 0;
 std::vector<ProbeEntry> probe_collected;
 int probe_remaining = 0;
@@ -91,6 +91,18 @@ void probe_mark(const std::string &label) {
     probe_record(labels.back().c_str(), 1, x::errors::NIL, now, now);
 }
 
+void probe_flush(const std::string &why) {
+    std::ostringstream os;
+    os << "[probe] flush " << why << ":";
+    for (std::size_t i = 0; i < probe_ring.size(); i++) {
+        const auto &c = probe_ring[(probe_ring_pos + i) % probe_ring.size()];
+        if (c.kind == nullptr) continue;
+        os << " | " << c.kind << " late=" << c.late << " code=" << c.code
+           << " since=" << c.since_us << "us dur=" << c.dur_us << "us";
+    }
+    LOG(INFO) << os.str();
+}
+
 long long probe_since_wait_us() {
     return probe_us(probe_last_return, probe_clock::now());
 }
@@ -129,9 +141,31 @@ Base::wait_for_clock(const x::telem::TimeSpan timeout) {
         timeout.seconds(),
         &late
     );
-    const auto t1 = probe_clock::now();
+    auto t1 = probe_clock::now();
     probe_record("wait", late, err, t0, t1);
     probe_last_return = t1;
+    static const bool probe_wait_again = std::getenv("SY_PROBE_WAIT_AGAIN") != nullptr;
+    auto again_err = err;
+    for (int i = 0; probe_wait_again && i < 3 &&
+                    again_err.matches(ni::daqmx::MULTIPLE_WRITES_PER_CLOCK);
+         i++) {
+        bool32 again_late = 0;
+        const auto a0 = probe_clock::now();
+        again_err = this->dmx->WaitForNextSampleClock(
+            this->task_handle,
+            timeout.seconds(),
+            &again_late
+        );
+        t1 = probe_clock::now();
+        probe_record("wait_again", again_late, again_err, a0, t1);
+        probe_last_return = t1;
+    }
+    if (probe_wait_again && err.matches(ni::daqmx::MULTIPLE_WRITES_PER_CLOCK) &&
+        again_err && !again_err.matches(ni::daqmx::MULTIPLE_WRITES_PER_CLOCK) &&
+        !again_err.matches(ni::daqmx::MISSED_SAMPLE_CLOCK) &&
+        !again_err.matches(ni::daqmx::MISSED_SAMPLE_CLOCKS) &&
+        !again_err.matches(ni::daqmx::WRITE_LATE))
+        return {true, again_err};
     // A write that came after its tick also fails the wait that follows it. After a
     // chain of late writes, DAQmx can count two writes in one tick: the task keeps
     // running and applies the newest value.
