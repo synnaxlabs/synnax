@@ -121,8 +121,8 @@ var _ = Describe("Disabled API key method", func() {
 		StartRun(other.Run)
 		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodPassword: passwordSvc,
+			Authenticators: auth.Authenticators{
+				Password: passwordSvc,
 			},
 		})))
 		Expect(
