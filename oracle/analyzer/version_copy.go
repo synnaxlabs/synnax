@@ -338,7 +338,7 @@ func copyUnion(
 		extends:  appendRefs(parent.extends, slices.Delete(decl.extends, i, i+1)),
 		variants: variants,
 		actions:  decl.actions,
-		domains:  mergeDomains(parent.domains, decl.domains),
+		domains:  mergeDomains(withoutStepMarkers(parent.domains), decl.domains),
 	}, true
 }
 

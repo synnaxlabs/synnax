@@ -57,6 +57,7 @@ var (
 	groupSvc   *group.Service
 	projectSvc *project.Service
 	logSvc     *log.Service
+	channelSvc *channel.Service
 	panelSvc   *panel.Service
 	userSvc    *user.Service
 	apiSvc     *apiproject.Service
@@ -131,22 +132,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			resource.TypeProject: projectSvc.Resources(),
 		},
 	}))
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
+		DB:      db,
+		HostKey: node.Identity.HostKey,
+		Status:  statusSvc,
+		Group:   groupSvc,
+	}))
 	bundleSvc := MustSucceed(bundle.NewService(bundle.Config{
 		Resource: resourceSvc,
 		Project:  projectSvc,
 		Group:    groupSvc,
 		Panel:    panelSvc,
 		ImEx:     imexSvc,
-		Channel: MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		})),
-		DB: db,
+		Channel:  channelSvc,
+		DB:       db,
 	}))
 	apiSvc = MustSucceed(apiproject.NewService(apiproject.ServiceConfig{
 		Project: projectSvc,
