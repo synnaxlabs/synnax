@@ -59,14 +59,20 @@ const mountWindow = async (
   return { ...menus, ...render(<Window>{children}</Window>, { wrapper }) };
 };
 
-/** Mounts the window and waits until the bar names the shortcut sheet. */
+/**
+ * Mounts the window and waits until the bar is built. The items exist before the bar,
+ * and the bar listens for the focus only once it is built, so the wait is on the first
+ * keys it shows.
+ */
 const renderWindow = async (
   children?: ReactElement,
   keys: Record<string, string[]> = {},
 ) => {
   const mounted = await mountWindow(children, keys);
   await waitFor(() =>
-    expect(item(mounted.created(), "Show keyboard shortcuts")).toBeTruthy(),
+    expect(item(mounted.created(), "Show keyboard shortcuts").accelerator).toEqual(
+      "Cmd+/",
+    ),
   );
   return mounted;
 };

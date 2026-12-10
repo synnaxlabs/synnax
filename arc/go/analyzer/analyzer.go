@@ -17,6 +17,7 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/analyzer/body"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/constant"
 	"github.com/synnaxlabs/arc/analyzer/constraints"
@@ -24,7 +25,6 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/function"
-	"github.com/synnaxlabs/arc/analyzer/sequence"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -48,6 +48,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 	statement.CheckStatefulInitializers(ctx)
 	liftReassignedVarReads(ctx)
 	detectCallCycles(ctx.CallEdges, ctx.TypeMap, ctx.Diagnostics)
+	rejectBodyCallCycles(ctx)
 	reportUnusedImports(ctx)
 	if ctx.Constraints.HasTypeVariables() {
 		if err := ctx.Constraints.Unify(); err != nil {
@@ -116,7 +117,7 @@ func substituteTypeMap(ctx acontext.Context[parser.IProgramContext]) {
 
 func collectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 	function.CollectDeclarations(ctx)
-	sequence.CollectDeclarations(ctx)
+	body.CollectDeclarations(ctx)
 }
 
 // propagateCallChannels runs a fixpoint loop over recorded call edges to ensure
@@ -259,6 +260,91 @@ func sccHasExit(
 		}
 	}
 	return false
+}
+
+// rejectBodyCallCycles reports a named stage or sequence that uses itself, directly
+// or through other named stages and sequences.
+func rejectBodyCallCycles(ctx acontext.Context[parser.IProgramContext]) {
+	var (
+		root      = ctx.Scope.Root()
+		callGraph = make(map[string][]callEdgeInfo)
+		adj       = make(map[string][]string)
+		nouns     = make(map[string]string)
+	)
+	for _, holder := range root.Children() {
+		if !holder.IsTemplate() {
+			continue
+		}
+		nouns[holder.Name] = flow.BodyNoun(holder)
+		bodyUses(ctx, root, holder.AST, func(
+			callee *symbol.Symbol,
+			site antlr.ParserRuleContext,
+		) {
+			if callee.Parent != root {
+				return
+			}
+			callGraph[holder.Name] = append(
+				callGraph[holder.Name],
+				callEdgeInfo{callee: callee.Name, callSite: site},
+			)
+			adj[holder.Name] = append(adj[holder.Name], callee.Name)
+		})
+	}
+	for _, scc := range graph.TarjanSCC(adj) {
+		cycle, site := findCycleInSCC(scc, set.New(scc...), callGraph)
+		if site == nil {
+			continue
+		}
+		d := codes.CircularCall.Atf(
+			site, "%s '%s' cannot hold an inline copy of itself",
+			nouns[cycle[0]], cycle[0],
+		)
+		if len(cycle) > 2 {
+			d = d.WithNote("call chain: " + strings.Join(cycle, " -> "))
+		}
+		ctx.Diagnostics.Add(d)
+	}
+}
+
+// bodyUses calls visit with each named stage or sequence that a line under node holds
+// a copy of, and the node of the use. A name resolves in the stage or sequence that
+// holds it. A name after an arrow is no use, because the line leaves for its copy.
+func bodyUses(
+	ctx acontext.Context[parser.IProgramContext],
+	scope *symbol.Symbol,
+	node antlr.Tree,
+	visit func(callee *symbol.Symbol, site antlr.ParserRuleContext),
+) {
+	var use antlr.ParserRuleContext
+	switch n := node.(type) {
+	case parser.ISequenceDeclarationContext:
+		scope = declaredScope(scope, n)
+	case parser.IStageDeclarationContext:
+		scope = declaredScope(scope, n)
+	case parser.IInlineBodyContext:
+		if fn := n.Function(); fn != nil {
+			use = fn
+		} else if id := n.Identifier(); id != nil {
+			use = id
+		}
+	}
+	if use != nil {
+		if callee := flow.UsedBody(ctx.WithScope(scope), use); callee != nil {
+			visit(callee, use)
+		}
+	}
+	for i := range node.GetChildCount() {
+		bodyUses(ctx, scope, node.GetChild(i), visit)
+	}
+}
+
+// declaredScope returns the scope that decl declares under scope, or scope when it
+// declares none.
+func declaredScope(scope *symbol.Symbol, decl antlr.ParserRuleContext) *symbol.Symbol {
+	if own, err := scope.GetChildByParserRule(decl); err == nil {
+		return own
+	}
+	return scope
 }
 
 // findCycleInSCC finds a simple cycle within the SCC for error reporting and returns
@@ -503,7 +589,7 @@ func analyzeTopLevelAssignment(ctx acontext.Context[parser.IAssignmentContext]) 
 		return
 	}
 	if !ctx.RejectTopLevel(sym, name) {
-		sequence.RejectReactiveAssignment(ctx, sym)
+		body.RejectReactiveAssignment(ctx, sym)
 	}
 }
 
@@ -513,17 +599,22 @@ func analyzeDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 			function.Analyze(ctx.Child(funcDecl))
 		} else if flowStmt := item.FlowStatement(); flowStmt != nil {
 			flow.Analyze(ctx.Child(flowStmt))
-		} else if seqDecl := item.SequenceDeclaration(); seqDecl != nil {
-			sequence.Analyze(ctx.Child(seqDecl))
-		} else if stageDecl := item.StageDeclaration(); stageDecl != nil {
-			sequence.AnalyzeTopLevelStage(ctx.Child(stageDecl))
+		} else if decl, _ := parser.DeclarationOf(item); decl != nil {
+			switch decl := decl.(type) {
+			case parser.ISequenceDeclarationContext:
+				body.AnalyzeSequence(ctx.Child(decl))
+			case parser.IStageDeclarationContext:
+				body.AnalyzeTopLevelStage(ctx.Child(decl))
+			}
+		} else if inline := item.InlineBody(); inline != nil {
+			flow.AnalyzeInline(ctx.Child(inline))
 		} else if varDecl := item.VariableDeclaration(); varDecl != nil {
 			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
 		} else if assign := item.Assignment(); assign != nil {
 			analyzeTopLevelAssignment(ctx.Child(assign))
 		}
 	}
-	sequence.AnalyzeSynthInlines(ctx)
+	body.AnalyzeAnonymous(ctx)
 }
 
 func AnalyzeBlock(ctx acontext.Context[parser.IBlockContext]) {

@@ -12,6 +12,7 @@ package cesium
 import (
 	"context"
 	"maps"
+	"os"
 	"path"
 	"slices"
 	"sort"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -119,7 +121,7 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 		err = db.removeDropped(ctx, key, sequence)
 		db.mu.Lock()
 		db.mu.deleting.Remove(key)
-		if err != nil && !errors.Is(err, errDirGone) {
+		if err != nil && !errors.Is(err, errUnsynced) {
 			db.mu.torn.Add(key)
 		}
 		db.mu.Unlock()
@@ -187,6 +189,38 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 	var entry log.Entry
 	entry.Add(&log.Drop{Key: key})
 	return db.engine.log.Append(&entry).Wait()
+}
+
+// removeLogDir removes the channel directory name from fs, with the files in it, and
+// reports whether it kept the directory. It keeps the files of an undone pointer log
+// layout, as a delete on the old layout does, and then syncs the directory so that the
+// removals of the other files last. A failed sync is marked with errUnsynced. A missing
+// directory counts as removed.
+func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
+	entries, err := fs.List(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !slices.ContainsFunc(entries, func(e xfs.FileInfo) bool {
+		return undoneFile(e.Name())
+	}) {
+		return false, fs.Remove(name)
+	}
+	for _, e := range entries {
+		if undoneFile(e.Name()) {
+			continue
+		}
+		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
+			return true, err
+		}
+	}
+	if err = fs.SyncDir(name); err != nil {
+		return true, errors.Mark(err, errUnsynced)
+	}
+	return true, nil
 }
 
 // removeDropped hands the directory of the dropped key to the engine once the log
