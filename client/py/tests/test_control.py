@@ -724,6 +724,22 @@ class TestWaitOnCurrentState:
         """Should return True for a channel that got its value before the call."""
         assert held.wait_until_defined(channel.key, timeout=QUIET_WAIT)
 
+    @pytest.mark.parametrize("timeout", [0, 0.0, sy.TimeSpan(0)])
+    @pytest.mark.timeout(HANDSHAKE_TIMEOUT)
+    def test_wait_until_zero_timeout_returns_at_once(
+        self, held: Controller, channel: sy.Channel, timeout: sy.CrudeTimeSpan
+    ) -> None:
+        """Should check the held value once and return, not wait with no limit."""
+        assert not held.wait_until(lambda c: c[channel.key] == 2, timeout=timeout)
+        assert held.wait_until(lambda c: c[channel.key] == 1, timeout=timeout)
+
+    @pytest.mark.timeout(HANDSHAKE_TIMEOUT)
+    def test_wait_while_zero_timeout_returns_at_once(
+        self, held: Controller, channel: sy.Channel
+    ) -> None:
+        """Should check the held value once and return, not wait with no limit."""
+        assert not held.wait_while(lambda c: c[channel.key] == 1, timeout=0)
+
     @pytest.mark.parametrize(
         "wait",
         [Controller.wait_until, Controller.wait_while],
