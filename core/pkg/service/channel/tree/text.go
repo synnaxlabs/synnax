@@ -224,16 +224,18 @@ func (x *textIndex) swap(t resource.Type, now uint64, refs map[resource.ID][]str
 	x.stamps[t] = now
 }
 
-// touched returns the records whose reference texts c touches, and the stamp of each
-// holder type that those texts are current to. It reads both under one lock, so a
-// caller that plans the records written since the stamps misses no record that a
-// concurrent refresh moves into the index.
-func (x *textIndex) touched(c change) ([]resource.ID, map[resource.Type]uint64) {
+// touched returns the records whose reference texts match, and the stamp of each holder
+// type that those texts are current to. It reads both under one lock, so a caller that
+// plans the records written since the stamps misses no record that a concurrent refresh
+// moves into the index.
+func (x *textIndex) touched(
+	match func(refs []string) bool,
+) ([]resource.ID, map[resource.Type]uint64) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	var ids []resource.ID
 	for id, refs := range x.refs {
-		if c.touches(refs) {
+		if match(refs) {
 			ids = append(ids, id)
 		}
 	}
@@ -341,7 +343,7 @@ func (s *Service) prepare(
 		return p, nil
 	}
 	var ids []resource.ID
-	ids, p.stamps = s.index.touched(p.change)
+	ids, p.stamps = s.index.touched(p.change.touches)
 	var err error
 	if p.holders, err = s.planTexts(ctx, s.cfg.DB, p.change, ids); err != nil {
 		return nil, err
@@ -480,7 +482,7 @@ func (s *Service) startTexts(
 	if p != nil && p.change.equal(c) {
 		return maps.Clone(p.holders), p.stamps, nil
 	}
-	ids, stamps := s.index.touched(c)
+	ids, stamps := s.index.touched(c.touches)
 	return make(map[resource.ID]holderText), stamps, ids
 }
 
@@ -824,52 +826,47 @@ func (s *Service) subtree(
 }
 
 // rebinds returns, sorted, each holder record whose text holds a bare reference that
-// Arc binds, at its scope, to a channel of keys at a path that Arc cannot read bare, as
+// Arc binds, at its scope, to one of deleted at a path that Arc cannot read bare, as
 // snap sees it. It reads the index, lexes under the caller's lock only the records
 // written since the index's stamps, and analyzes only the records whose text holds such
-// a name.
+// a name. It reads no path when no text can name one of deleted.
 func (s *Service) rebinds(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	keys []channel.Key,
+	deleted []channel.Channel,
 ) ([]resource.ID, error) {
-	byKey, err := s.cfg.Channel.PathsByKeys(ctx, snap, keys)
-	if err != nil {
-		return nil, err
+	deletedNames := make(set.Set[string], len(deleted))
+	for _, ch := range deleted {
+		deletedNames.Add(ch.Name)
 	}
-	names := s.unreadableNames(byKey)
-	if len(names) == 0 {
-		return nil, nil
-	}
-	cfg := s.textConfig()
-	touched, stamps := s.index.touched(change{rebind: names})
-	candidates := set.New(touched...)
+	touched, stamps := s.index.touched(func(refs []string) bool {
+		return slices.ContainsFunc(refs, deletedNames.Contains)
+	})
+	var written []resource.ID
 	for t, h := range s.cfg.TextHolders {
 		ids, _, err := h.Written(ctx, snap, stamps[t])
 		if err != nil {
 			return nil, err
 		}
-		candidates.Add(ids...)
+		written = append(written, ids...)
 	}
+	if len(touched) == 0 && len(written) == 0 {
+		return nil, nil
+	}
+	paths, err := channel.Paths(ctx, snap, deleted)
+	if err != nil {
+		return nil, err
+	}
+	names := s.unreadableNames(deleted, paths)
+	if len(names) == 0 {
+		return nil, nil
+	}
+	candidates := set.New(touched...)
+	candidates.Add(written...)
+	cfg := s.textConfig()
 	var out []resource.ID
 	for id := range candidates {
-		h := s.cfg.TextHolders[id.Type]
-		src, ok, err := h.Read(ctx, snap, id)
-		if err != nil {
-			return nil, err
-		}
-		refs := text.References(src, cfg)
-		if !ok || !slices.ContainsFunc(refs, func(r text.Reference) bool {
-			_, named := names[r.Name.Head]
-			return r.Name.Tail == "" && named
-		}) {
-			continue
-		}
-		scopeAt, _, err := h.Analyze(ctx, snap, &channel.Lookups{}, id, src)
-		if err != nil {
-			return nil, err
-		}
-		if found, err := rebound(ctx, scopeAt, refs, names); err != nil {
+		if found, err := s.rebindsRecord(ctx, snap, cfg, id, names); err != nil {
 			return nil, err
 		} else if found {
 			out = append(out, id)
@@ -881,20 +878,50 @@ func (s *Service) rebinds(
 	return out, nil
 }
 
-// unreadableNames maps the name of each channel of byKey at a path that Arc cannot read
-// bare to the keys of those channels.
+// rebindsRecord reports whether the text of the holder record id, as snap sees it,
+// holds a bare reference that Arc binds to a channel of the keys that names maps its
+// name to. It analyzes the text only when a bare reference holds such a name.
+func (s *Service) rebindsRecord(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg parser.Config,
+	id resource.ID,
+	names map[string]set.Set[channel.Key],
+) (bool, error) {
+	h := s.cfg.TextHolders[id.Type]
+	src, ok, err := h.Read(ctx, snap, id)
+	if err != nil || !ok {
+		return false, err
+	}
+	refs := text.References(src, cfg)
+	if !slices.ContainsFunc(refs, func(r text.Reference) bool {
+		_, named := names[r.Name.Head]
+		return r.Name.Tail == "" && named
+	}) {
+		return false, nil
+	}
+	scopeAt, _, err := h.Analyze(ctx, snap, &channel.Lookups{}, id, src)
+	if err != nil {
+		return false, err
+	}
+	return rebound(ctx, scopeAt, refs, names)
+}
+
+// unreadableNames maps the name of each of channels whose path, at the same index in
+// paths, Arc cannot read bare to the keys of those channels.
 func (s *Service) unreadableNames(
-	byKey map[channel.Key]channel.Path,
+	channels []channel.Channel,
+	paths []channel.Path,
 ) map[string]set.Set[channel.Key] {
 	names := make(map[string]set.Set[channel.Key])
-	for k, p := range byKey {
+	for i, p := range paths {
 		if s.readable(channel.PathTexts([]channel.Path{p})[0]) {
 			continue
 		}
 		if names[p.Name] == nil {
 			names[p.Name] = make(set.Set[channel.Key])
 		}
-		names[p.Name].Add(k)
+		names[p.Name].Add(channels[i].Key())
 	}
 	return names
 }

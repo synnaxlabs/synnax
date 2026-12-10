@@ -79,19 +79,20 @@ func (s *Service) planDelete(
 			batch{deleter: d, removed: removed, effects: effects},
 		)
 	}
-	removed := make(map[resource.ID]int)
-	for i, b := range p.batches {
-		for _, id := range b.removed {
-			removed[id] = i
-		}
-	}
 	// A Deleter plans its own type whole, so only another batch removes a holder.
+	var removed map[resource.ID]int
 	if len(p.batches) > 1 {
+		removed = make(map[resource.ID]int)
+		for i, b := range p.batches {
+			for _, id := range b.removed {
+				removed[id] = i
+			}
+		}
 		if err := s.orderBatches(&p, removed); err != nil {
 			return planned{}, err
 		}
 	}
-	held := s.addEntries(&p, removed)
+	s.addEntries(&p, removed)
 	added := false
 	for _, b := range p.batches {
 		if b.deleter.Entries == nil {
@@ -102,10 +103,10 @@ func (s *Service) planDelete(
 			return planned{}, err
 		}
 		for _, e := range more {
-			if hasKey(removed, e.Record) {
+			if p.removes(e.Record) {
 				continue
 			}
-			if !foldNotes(&p, held, e) {
+			if !s.foldNotes(&p, e) {
 				p.Entries = append(p.Entries, e)
 				added = true
 			}
@@ -172,12 +173,8 @@ func (s *Service) orderBatches(p *planned, removed map[resource.ID]int) error {
 // each other record that keeps a weak link. A holder in removed gets neither, since p
 // deletes it. A restrict entry offers cancel; drop when Drops holds the type of its
 // record and each of its links to a removed record can drop; and delete only when the
-// service has a Deleter for that type. It returns the effect of each record with an
-// entry, and no effect for each record that p.Kept counts.
-func (s *Service) addEntries(
-	p *planned,
-	removed map[resource.ID]int,
-) map[resource.ID]Effect {
+// service has a Deleter for that type.
+func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 	var restricts, cascades, detaches int
 	for _, b := range p.batches {
 		restricts += len(b.effects.Restricts)
@@ -233,19 +230,6 @@ func (s *Service) addEntries(
 			add(e, EffectDetach)
 		}
 	}
-	s.countKept(p, effectOf, removed)
-	slices.SortFunc(p.Entries, CompareEntries)
-	return effectOf
-}
-
-// countKept counts in p.Kept each record that keeps a weak link and holds no entry of
-// effectOf, and gives it no effect in effectOf. A holder in removed is not counted,
-// since p deletes it.
-func (s *Service) countKept(
-	p *planned,
-	effectOf map[resource.ID]Effect,
-	removed map[resource.ID]int,
-) {
 	for _, b := range p.batches {
 		for _, e := range b.effects.Weak {
 			record := s.cfg.RecordOf(e.Holder)
@@ -255,27 +239,44 @@ func (s *Service) countKept(
 			}
 		}
 	}
+	slices.SortFunc(p.Entries, CompareEntries)
 }
 
 // foldNotes gives the notes of e, an entry that a Deleter adds beyond the holders, to
 // the entry that p already gives its record, and reports true, so each record keeps one
 // entry and a note never sets its effect. A record that p.Kept counts leaves the count,
 // and foldNotes reports false, so e takes its place.
-func foldNotes(p *planned, held map[resource.ID]Effect, e Entry) bool {
-	effect, ok := held[e.Record]
-	if !ok {
-		return false
-	}
-	if effect == "" {
-		delete(held, e.Record)
-		p.Kept--
-		return false
-	}
+func (s *Service) foldNotes(p *planned, e Entry) bool {
 	i := slices.IndexFunc(p.Entries, func(x Entry) bool { return x.Record == e.Record })
+	if i < 0 {
+		if s.keepsWeak(p, e.Record) {
+			p.Kept--
+		}
+		return false
+	}
 	notes := slices.Concat(p.Entries[i].Notes, e.Notes)
 	slices.Sort(notes)
 	p.Entries[i].Notes = slices.Compact(notes)
 	return true
+}
+
+// keepsWeak reports whether record holds a weak link to a record of p.batches.
+func (s *Service) keepsWeak(p *planned, record resource.ID) bool {
+	for _, b := range p.batches {
+		for _, e := range b.effects.Weak {
+			if s.cfg.RecordOf(e.Holder) == record {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// removes reports whether a batch of p deletes record.
+func (p *planned) removes(record resource.ID) bool {
+	return slices.ContainsFunc(p.batches, func(b batch) bool {
+		return slices.Contains(b.removed, record)
+	})
 }
 
 func hasKey[V any](m map[resource.ID]V, k resource.ID) bool {
