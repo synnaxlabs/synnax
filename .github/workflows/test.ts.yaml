@@ -53,8 +53,8 @@ on:
         default: ""
       latest_runtimes:
         description:
-          Whether the smoke test uses the latest stable Deno and Bun instead of the
-          pinned versions
+          Whether the smoke test uses the latest stable Deno, Bun, and Electron instead
+          of the pinned versions
         required: false
         type: boolean
         default: false
@@ -116,7 +116,8 @@ on:
         default: 20
       runtimes:
         description:
-          Whether to smoke-test the packed package in Deno, Bun, and three browsers
+          Whether to smoke-test the packed package in Deno, Bun, Electron, and three
+          browsers
         required: false
         type: boolean
         default: false
@@ -574,6 +575,20 @@ jobs:
           SYNNAX_TEST_CA_CERT_FILE: ${{ runner.temp }}/ca.crt
           SYNNAX_TEST_TLS_PORT: 9091
         run: pnpm --filter "@synnaxlabs/$PACKAGE" smoke
+
+      # The Electron test needs no Core, so it runs for a fork too. CI tests the floor,
+      # and the nightly run tests the latest release.
+      - name: Smoke-test the packed package in Electron
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          LATEST: ${{ inputs.latest_runtimes }}
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          args=()
+          if [ "$LATEST" = true ]; then args=(latest); fi
+          pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:electron "${args[@]}"
 
       # Vitest saves a screenshot of each failed browser test in .vitest/attachments.
       - name: Collect the failure diagnostics
