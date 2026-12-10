@@ -95,6 +95,13 @@ describe("NI device tree item", async () => {
     expect(await screen.findByDisplayValue(name)).toBeTruthy();
   });
 
+  it("should open the configure form from Configure", async () => {
+    const name = await renderDeviceTree();
+    await openTreeRowContextMenu(name);
+    fireEvent.click(await screen.findByText("Configure"));
+    expect(await screen.findByDisplayValue(name)).toBeTruthy();
+  });
+
   const createDevice = async (rackKey: number): Promise<ni.device.Device> =>
     await client.ni.devices.create({
       rack: rackKey,

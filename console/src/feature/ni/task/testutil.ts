@@ -15,6 +15,10 @@ import { waitFor } from "@testing-library/react";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
+import {
+  createTestDevice,
+  type CreateTestDeviceOptions,
+} from "@/platform/device/testutil";
 import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
@@ -74,14 +78,20 @@ export const createNIDevice = async (
 };
 
 /**
- * Creates a typed NI device with the key, rack, name, model, and location of a legacy
- * row, with no identifier. The generic device tree lists the legacy row, and the NI
+ * Creates an unconfigured legacy NI row and a typed NI device with the same UUID key,
+ * as the NI cut left them. The generic device tree lists the legacy row, and the NI
  * configure form reads the typed device.
  */
-export const createTypedTwin = async (
+export const createFoundNIDevice = async (
   client: Synnax,
-  dev: Pick<device.Device, "key" | "rack" | "name" | "model" | "location">,
-): Promise<ni.device.Device> =>
+  { name }: Pick<CreateTestDeviceOptions, "name"> = {},
+): Promise<device.Device> => {
+  const dev = await createTestDevice(client, {
+    key: uuid.create(),
+    make: Device.MAKE,
+    configured: false,
+    name,
+  });
   await client.ni.devices.create({
     key: dev.key,
     rack: dev.rack,
@@ -90,6 +100,8 @@ export const createTypedTwin = async (
     model: dev.model,
     alias: dev.location,
   });
+  return dev;
+};
 
 /**
  * Creates a typed NI device with no legacy row, as the NI scan does. It is configured

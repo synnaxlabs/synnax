@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 import { Device } from "@/feature/device";
 import { createModbusDevice } from "@/feature/modbus/testutil";
 import { NI } from "@/feature/ni";
-import { createTypedTwin } from "@/feature/ni/task/testutil";
+import { createFoundNIDevice } from "@/feature/ni/task/testutil";
 import { OPCUA } from "@/feature/opcua";
 import { createTestDevice } from "@/platform/device/testutil";
 import { findButton } from "@/platform/modals/testutil";
@@ -185,11 +185,7 @@ describe("device/tree", () => {
   });
 
   it("should configure a found device with an action to create a read task", async () => {
-    const dev = await createTestDevice(client, {
-      make: NI.Device.MAKE,
-      configured: false,
-    });
-    await createTypedTwin(client, dev);
+    const dev = await createFoundNIDevice(client);
     const host = hostDevices(dev);
     await renderDeviceTree(host);
     await openTreeRowContextMenu(dev.name);
@@ -199,11 +195,7 @@ describe("device/tree", () => {
 
   // A menu that grows while open can resize inside a ResizeObserver loop in WebKit.
   it("should open the menu of a found device with its integration items", async () => {
-    const dev = await createTestDevice(client, {
-      make: NI.Device.MAKE,
-      configured: false,
-    });
-    await createTypedTwin(client, dev);
+    const dev = await createFoundNIDevice(client);
     await renderDeviceTree(hostDevices(dev));
     await openTreeRowContextMenu(dev.name);
     await screen.findByText("Rename");
