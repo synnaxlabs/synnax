@@ -68,8 +68,8 @@ type idxWriter struct {
 	// later Commit commits it with the index, and leaves each channel that another
 	// holder's commit stored.
 	dataPending bool
-	// unstamped is true when the last commit found no stamps of the clock for the
-	// samples of the group yet. The samples stay uncommitted for a later commit.
+	// unstamped is true when the last commit left the samples of the group uncommitted,
+	// as the clock did not stamp them all yet.
 	unstamped bool
 	// writeSkipped is true when a write skipped a channel of the group and no later
 	// write landed in it. The next Commit then commits nothing.
@@ -187,6 +187,7 @@ func (w *idxWriter) write(
 func (w *idxWriter) holdBack(indexSkipped bool) {
 	w.dataPending = w.dataPending || (indexSkipped && w.hasUncommittedData)
 	w.hasUncommittedData = false
+	w.unstamped = false
 	w.writeSkipped = true
 }
 
@@ -602,12 +603,12 @@ func (w *idxWriter) startUnstampable(ctx context.Context) (bool, error) {
 	return err == nil && !approx.Exact(), err
 }
 
-// unstampedError is the error of a writer closed while its clock had no stamps for the
-// samples written from start.
+// unstampedError is the error of a writer closed while its clock did not stamp every
+// sample written from start.
 func unstampedError(start telem.TimeStamp) error {
 	return errors.Wrapf(
 		index.ErrDiscontinuous,
-		"the index holds no stamps for the samples written from %s",
+		"the index does not stamp every sample written from %s",
 		start,
 	)
 }

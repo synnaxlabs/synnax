@@ -105,11 +105,12 @@ func (w *idxWriter) persist() error {
 	return nil
 }
 
-// Close releases the writer and makes its commits durable, as Sync does. It commits
-// only the samples that a Commit held because their clock had no stamps for them yet.
-// If the clock still has none, Close stores none of those samples and returns an error
-// that wraps index.ErrDiscontinuous. It returns the error that broke the writer, if
-// any, joined with any error from the release. A second Close returns the same error.
+// Close releases the writer and makes its commits durable, as Sync does. When the last
+// commit left samples uncommitted because the clock did not stamp them yet, Close
+// commits again, with every sample written since, and skips no channel. If the clock
+// still does not stamp them all, Close stores none of them and returns an error that
+// wraps index.ErrDiscontinuous. It returns the error that broke the writer, if any,
+// joined with any error from the release. A second Close returns the same error.
 func (w *Writer) Close() error {
 	w.guard.check()
 	if w.closed {
@@ -128,8 +129,8 @@ func (w *Writer) Close() error {
 	return w.err
 }
 
-// commitUnstamped commits the samples that a Commit held, and breaks the writer when
-// their clock still has no stamps for them.
+// commitUnstamped commits the samples that the last commit left unstamped, and breaks
+// the writer when the clock still does not stamp them all.
 func (w *Writer) commitUnstamped() {
 	if _, _, err := w.Commit(context.Background(), nil); err == nil && w.idx.unstamped {
 		w.err = unstampedError(w.idx.lastCommitEnd)
@@ -195,9 +196,9 @@ func (w *Writer) Write(
 // with no later write landing in it, commits nothing.
 //
 // On the old layout, a writer of data channels without their clock commits nothing
-// while the clock has not committed the stamps of its samples, and returns the end of
-// the last commit. A later Commit, or Close, commits them. The commit fails when the
-// start of the writer lies inside a committed domain of the clock and is not a stamp.
+// while the clock does not stamp all its samples yet, and returns as with nothing to
+// commit. A later commit, or Close, commits them. The commit fails when the start of
+// the writer lies inside a committed domain of the clock and is not a stamp.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

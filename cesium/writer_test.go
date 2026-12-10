@@ -1452,25 +1452,6 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					It(
-						"Should fail Close when the clock never stamps a held commit",
-						func(
-							ctx SpecContext,
-						) {
-							data, iw, dw := openBehindClock(ctx, false)
-							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
-							Expect(dw.Close()).To(SatisfyAll(
-								MatchError(index.ErrDiscontinuous),
-								MatchError(ContainSubstring(
-									"written from 1970-01-01T00:00:10Z",
-								)),
-							))
-							Expect(dw.Close()).To(MatchError(index.ErrDiscontinuous))
-							Expect(iw.Close()).To(Succeed())
-							expectNoData(ctx, data)
-						},
-					)
-
-					It(
 						"Should commit a held commit at Close once the clock stamps it",
 						func(
 							ctx SpecContext,
@@ -1509,6 +1490,51 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(iw.Close()).To(Succeed())
 						expectData(ctx, data)
 					})
+
+					It(
+						"Should hold a one-sample commit until the clock stamps it",
+						func(ctx SpecContext) {
+							idx, data := GenerateChannelKey(), GenerateChannelKey()
+							createWithIndex(ctx, db, idx, data, telem.Int64T)
+							dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{data},
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+							mustWrite(ctx, dw, telem.MultiFrame(
+								[]cesium.ChannelKey{data},
+								[]telem.Series{telem.NewSeriesV[int64](1)},
+							))
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
+								[]cesium.ChannelKey{idx},
+								[]telem.Series{telem.NewSeriesSecondsTSV(10)},
+							))).To(Succeed())
+							Expect(mustCommit(ctx, dw)).To(Equal(10*telem.SecondTS + 1))
+							Expect(dw.Close()).To(Succeed())
+							Expect(MustSucceed(
+								db.Read(ctx, telem.TimeRangeMax, data),
+							).SeriesAt(0)).To(MatchSeriesDataV[int64](1))
+						},
+					)
+
+					It(
+						"Should not fail Close when a skipped write ends a held commit",
+						func(ctx SpecContext) {
+							data, iw, dw := openBehindClock(ctx, false)
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							skipAll := func(cesium.ChannelKey) bool { return true }
+							_, skipped := MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+								[]cesium.ChannelKey{data},
+								[]telem.Series{telem.NewSeriesV[int64](4)},
+							), skipAll))
+							Expect(skipped).To(BeTrue())
+							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							expectNoData(ctx, data)
+						},
+					)
 				})
 
 				Context("Variable Channels", func() {
@@ -1782,9 +1808,9 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(w.Close()).To(MatchError(validate.ErrValidation))
 						},
 					)
-					Specify(
+					DescribeTable(
 						"Multi-sample commit without index whose start is not an index sample",
-						func(ctx SpecContext) {
+						func(ctx SpecContext, start telem.TimeStamp, message string) {
 							var (
 								idx  = GenerateChannelKey()
 								data = GenerateChannelKey()
@@ -1799,14 +1825,12 @@ var _ = Describe("Writer Behavior", func() {
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Channels: []cesium.ChannelKey{data},
 								Clock:    idx,
-								Start:    80*telem.SecondTS + 500*telem.MillisecondTS,
+								Start:    start,
 							}))
 							discontinuous := SatisfyAll(
 								MatchError(index.ErrDiscontinuous),
 								MatchError(validate.ErrValidation),
-								MatchError(
-									ContainSubstring("does not exist in the index"),
-								),
+								MatchError(ContainSubstring(message)),
 							)
 							mustWrite(ctx, w, telem.MultiFrame(
 								[]cesium.ChannelKey{data},
@@ -1816,6 +1840,16 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
 							Expect(w.Close()).To(MatchError(validate.ErrValidation))
 						},
+						Entry(
+							"inside the index",
+							80*telem.SecondTS+500*telem.MillisecondTS,
+							"does not exist in the index",
+						),
+						Entry(
+							"with samples past the end of the index",
+							82*telem.SecondTS+500*telem.MillisecondTS,
+							"failed to resolve position",
+						),
 					)
 				})
 
@@ -4067,8 +4101,11 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 						Expect(w.Close()).To(SatisfyAll(
 							MatchError(index.ErrDiscontinuous),
-							MatchError(ContainSubstring("the index holds no stamps")),
+							MatchError(ContainSubstring(
+								"every sample written from 1970-01-01T00:00:10Z",
+							)),
 						))
+						Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, disc2),
 						).Get(disc2).Series).To(BeEmpty())
