@@ -66,13 +66,13 @@ Change struct {
 
 Arc union on type Type extends Base {
     automation {
-        program      program.Program? {
+        program program.Program? {
             @doc value  """
                 is the compiled module output including IR and WebAssembly bytecode.
             """
             @go marshal omit
         }
-        changes      Change[]         {
+        changes Change[]         {
             @doc value  "is what changed in the automation since its task was deployed."
             @go marshal omit
         }
