@@ -140,6 +140,80 @@ var _ = Describe(
 					).Get(data).Series).To(BeEmpty())
 				})
 				DescribeTable(
+					"Should store none of the samples at Close, and return the error of "+
+						"the held commit that names its start, when the writer wrote after "+
+						"that commit and then skipped the channel",
+					func(ctx SpecContext, skipByCommit bool) {
+						idx, data := GenerateChannelKey(), GenerateChannelKey()
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{
+								Key:      data,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						)).To(Succeed())
+						open := func(key cesium.ChannelKey) *cesium.Writer {
+							GinkgoHelper()
+							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{key},
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+						}
+						iw, dw := open(idx), open(data)
+						MustSucceed2(iw.Write(ctx, telem.MultiFrame(
+							[]cesium.ChannelKey{idx},
+							[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12, 13)},
+						), nil))
+						write := func(
+							skip func(cesium.ChannelKey) bool,
+							values ...int64,
+						) {
+							GinkgoHelper()
+							MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+								[]cesium.ChannelKey{data},
+								[]telem.Series{telem.NewSeriesV(values...)},
+							), skip))
+						}
+						write(nil, 1, 2, 3)
+						end, skipped := MustSucceed2(dw.Commit(ctx, nil))
+						Expect(end).To(Equal(10 * telem.SecondTS))
+						Expect(skipped).To(BeFalse())
+						write(nil, 4)
+						skipData := func(k cesium.ChannelKey) bool { return k == data }
+						if skipByCommit {
+							By(
+								"Committing after another writer took control of the data",
+							)
+							MustSucceed2(dw.Commit(ctx, skipData))
+						} else {
+							By("Writing after another writer took control of the data")
+							write(skipData, 5)
+						}
+						Expect(MustSucceed2(iw.Commit(ctx, nil))).To(
+							Equal(13*telem.SecondTS + 1),
+						)
+						Expect(dw.Close()).To(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(
+								ContainSubstring((10 * telem.SecondTS).String()),
+							),
+						))
+						Expect(iw.Close()).To(Succeed())
+						Expect(MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, data),
+						).Get(data).Series).To(BeEmpty())
+					},
+					Entry("with a commit that skips it", true),
+					Entry("with a write that skips it", false),
+				)
+				DescribeTable(
 					"Should store none of the samples of the channel that a commit "+
 						"skipped, and the samples of the other channel, when a later "+
 						"commit has control, whether the index commits the stamps before "+
@@ -226,10 +300,10 @@ var _ = Describe(
 				)
 				DescribeTable(
 					"Should store the samples of a channel that a commit had control of, "+
-						"when a later write skips that channel and a later commit has "+
-						"control, whether the index commits the stamps before or after "+
-						"the first commit",
-					func(ctx SpecContext, lagging bool) {
+						"when a later write or commit skips that channel and a later "+
+						"commit has control, whether the index commits the stamps before "+
+						"or after the first commit",
+					func(ctx SpecContext, lagging, skipByCommit bool) {
 						idx := GenerateChannelKey()
 						held, other := GenerateChannelKey(), GenerateChannelKey()
 						Expect(db.CreateChannel(
@@ -291,10 +365,22 @@ var _ = Describe(
 							func(k cesium.ChannelKey) bool { return k == other },
 						))
 						Expect(skipped).To(BeTrue())
-						By(
-							"Writing after another writer took control of the held channel",
-						)
-						write(func(k cesium.ChannelKey) bool { return k == held }, 3, 4)
+						skipHeld := func(k cesium.ChannelKey) bool { return k == held }
+						if skipByCommit {
+							write(nil, 3, 4)
+							By(
+								"Committing after another writer took control of the held " +
+									"channel",
+							)
+							_, skipped = MustSucceed2(dw.Commit(ctx, skipHeld))
+							Expect(skipped).To(BeTrue())
+						} else {
+							By(
+								"Writing after another writer took control of the held " +
+									"channel",
+							)
+							write(skipHeld, 3, 4)
+						}
 						if lagging {
 							commitIndex()
 						}
@@ -323,9 +409,26 @@ var _ = Describe(
 							(10 * telem.SecondTS).Range(13*telem.SecondTS + 1),
 						))
 					},
-					Entry("when the index commits the stamps first", false),
 					Entry(
-						"when the index commits the stamps after the first commit",
+						"when a write skips it and the index commits the stamps first",
+						false,
+						false,
+					),
+					Entry(
+						"when a write skips it and the index commits the stamps after the "+
+							"first commit",
+						true,
+						false,
+					),
+					Entry(
+						"when a commit skips it and the index commits the stamps first",
+						false,
+						true,
+					),
+					Entry(
+						"when a commit skips it and the index commits the stamps after the "+
+							"first commit",
+						true,
 						true,
 					),
 				)
