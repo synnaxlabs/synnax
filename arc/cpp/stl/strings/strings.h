@@ -296,10 +296,15 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
         case 'q': {
             // %q on a rune mirrors Go's strconv.QuoteRune: wrap in single
             // quotes and escape control chars / DEL; printable code points
-            // pass through as UTF-8.
+            // pass through as UTF-8. A value that is not a valid rune quotes as
+            // U+FFFD.
+            const int64_t r = value < 0 || value > 0x10FFFF ||
+                                      (value >= 0xD800 && value <= 0xDFFF)
+                                ? 0xFFFD
+                                : value;
             std::string body_q = "'";
             bool special = true;
-            switch (value) {
+            switch (r) {
                 case '\\':
                     body_q += "\\\\";
                     break;
@@ -332,29 +337,29 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
                     break;
             }
             if (!special) {
-                if (value >= 0x20 && value < 0x7F) {
-                    body_q += static_cast<char>(value);
-                } else if (value < 0x80) {
+                if (r >= 0x20 && r < 0x7F) {
+                    body_q += static_cast<char>(r);
+                } else if (r < 0x80) {
                     char buf[8];
-                    std::snprintf(buf, sizeof(buf), "\\x%02x", static_cast<int>(value));
+                    std::snprintf(buf, sizeof(buf), "\\x%02x", static_cast<int>(r));
                     body_q += buf;
                 } else if (!f.plus) {
-                    body_q += utf8_encode(value);
+                    body_q += utf8_encode(r);
                 } else {
                     char buf[16];
-                    if (value < 0x10000)
+                    if (r < 0x10000)
                         std::snprintf(
                             buf,
                             sizeof(buf),
                             "\\u%04x",
-                            static_cast<unsigned>(value)
+                            static_cast<unsigned>(r)
                         );
                     else
                         std::snprintf(
                             buf,
                             sizeof(buf),
                             "\\U%08x",
-                            static_cast<unsigned>(value)
+                            static_cast<unsigned>(r)
                         );
                     body_q += buf;
                 }

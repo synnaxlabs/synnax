@@ -428,6 +428,11 @@ TEST(StrModule, FormatRuneFlagsMatchGoFmtSprintf) {
     EXPECT_EQ(fmt(0xE9, "q"), "'\xC3\xA9'");
     EXPECT_EQ(fmt(0xE9, "+q"), "'\\u00e9'");
     EXPECT_EQ(fmt(0x1F600, "+q"), "'\\U0001f600'");
+    EXPECT_EQ(fmt(0xD800, "q"), "'\xEF\xBF\xBD'");
+    EXPECT_EQ(fmt(0xD800, "+q"), "'\\ufffd'");
+    EXPECT_EQ(fmt(0x110000, "+q"), "'\\ufffd'");
+    EXPECT_EQ(fmt(-1, "q"), "'\xEF\xBF\xBD'");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_u32", -1, "+q"), "'\\ufffd'");
 }
 
 TEST(StrModule, FormatU32MatchesGoFmtSprintf) {
