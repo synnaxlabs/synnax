@@ -18,17 +18,18 @@ In each round, the script links a test binary of each package in each checkout w
 new random function layout, and runs each binary once with -count 1. It builds with
 -trimpath, so the two checkouts share the build cache, and the same source with the same
 layout gives the same binary. A package whose first two binaries are the same can not
-change, and the script skips it. The checkout that
-runs first alternates. A change of code moves the functions of a binary, and that alone
-can change a time by 5%. A new layout in each round makes that effect part of the noise
-that the test measures, so it does not show as a regression. The output of each package
-and checkout goes to <out dir>, and benchstat compares the two. A benchmark regresses
-when a median grows with p < 0.05: any rise in allocations, or a rise in time or bytes
-per operation of more than 2% and more than 20 ns or 16 B. --flagged writes the
-regressed benchmarks to a file, and the script then exits 0, so that a new job can run
-them again with --only. Without --flagged, the script exits 1 on a regression, unless
-advisory. It exits 1 when a head binary fails to build or run, or measures no benchmark
-of a package. A base that fails is a warning, and its benchmarks show as new.
+change, and the script skips it, after it checks that its -bench pattern matches a
+benchmark. The checkout that runs first alternates. A change of code moves the functions
+of a binary, and that alone can change a time by 5%. A new layout in each round makes
+that effect part of the noise that the test measures, so it does not show as a
+regression. The output of each package and checkout goes to <out dir>, and benchstat
+compares the two. A benchmark regresses when a median grows with p < 0.05: any rise in
+allocations, or a rise in time or bytes per operation of more than 2% and more than 20
+ns or 16 B. --flagged writes the regressed benchmarks to a file, and the script then
+exits 0, so that a new job can run them again with --only. Without --flagged, the script
+exits 1 on a regression, unless advisory. It exits 1 when a head binary fails to build
+or run, or measures no benchmark of a package. A base that fails is a warning, and its
+benchmarks show as new.
 """
 
 import argparse
@@ -149,6 +150,18 @@ def build(root: Path, pkg: Package, binary: Path, seed: int) -> str | None:
     return None
 
 
+def lists(binary: Path, cwd: Path, bench: str) -> bool:
+    """Returns True when binary has a benchmark whose top-level name matches the first
+    part of the -bench pattern bench."""
+    result = subprocess.run(
+        [str(binary), f"-test.list={bench.split('/')[0]}"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+    )
+    return any(line.startswith("Benchmark") for line in result.stdout.splitlines())
+
+
 def run(binary: Path, cwd: Path, bench: str, benchtime: str, out: Path) -> str | None:
     """Runs one benchmark binary once and appends its output to out. Returns the
     error."""
@@ -203,6 +216,12 @@ def measure(
             shallow=False,
         )
     ]
+    for pkg in skipped:
+        benches = only[pkg.id] if only is not None else [pkg.bench]
+        binary = bins / "head" / f"{pkg.id}.test"
+        cwd = roots["head"] / pkg.module / pkg.package
+        if not any(lists(binary, cwd, b) for b in benches):
+            failures[("head", pkg.id)] = "the -bench pattern matches no benchmark"
     packages = [pkg for pkg in packages if pkg not in skipped]
     for r in range(rounds):
         order = list(roots.items())

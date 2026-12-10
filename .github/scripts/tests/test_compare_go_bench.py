@@ -349,9 +349,16 @@ class TestMain:
             (bench.module("head") / "bench.sh").read_bytes()
         )
         assert bench.run() == 0
-        assert not bench.log.exists()
+        assert not any("-test.bench" in r for r in bench.runs())
         assert not bench.stat_log.exists()
         assert "Skipped, with the same test binary" in bench.summary.read_text()
+
+    def test_should_fail_when_a_skipped_package_has_no_matching_benchmark(
+        self, bench: Bench
+    ) -> None:
+        for checkout in ("base", "head"):
+            bench.script(bench.module(checkout) / "bench.sh", "#!/bin/sh\n")
+        assert bench.run() == 1
 
     def test_should_fail_when_the_head_measures_nothing(self, bench: Bench) -> None:
         bench.csv.write_text("")
