@@ -171,7 +171,7 @@ Header header_of(const std::uint32_t channel) {
         .subject = {.key = "writer", .name = "Writer", .group = 3},
         .task = x::uuid::create(),
         .rack = 5,
-        .created = x::telem::TimeStamp(42),
+        .created = x::telem::Timestamp(42),
         .version = "0.62.0",
     };
 }
@@ -186,7 +186,7 @@ Header v1_header() {
         .subject = {.key = "writer", .name = "Writer", .group = 3},
         .task = uuid_of(0x11),
         .rack = 65537,
-        .created = x::telem::TimeStamp(1700000000000000000),
+        .created = x::telem::Timestamp(1700000000000000000),
         .version = "0.62.0",
     };
 }
@@ -229,8 +229,8 @@ void expect_v1_frame(const x::telem::Frame &frame) {
     EXPECT_EQ(values.data_type(), x::telem::FLOAT32_T);
     EXPECT_EQ(values.values<float>(), (std::vector<float>{1.5, 2.5}));
     EXPECT_EQ(values.alignment, x::telem::Alignment(2, 5));
-    EXPECT_EQ(values.time_range.start, x::telem::TimeStamp(10));
-    EXPECT_EQ(values.time_range.end, x::telem::TimeStamp(21));
+    EXPECT_EQ(values.time_range.start, x::telem::Timestamp(10));
+    EXPECT_EQ(values.time_range.end, x::telem::Timestamp(21));
     const auto &strings = frame.series->at(2);
     EXPECT_EQ(strings.data_type(), x::telem::STRING_T);
     EXPECT_EQ(strings.strings(), (std::vector<std::string>{"a", "bc"}));
@@ -2007,14 +2007,14 @@ TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
         .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
     };
     x::telem::Frame indexed;
-    indexed.emplace(1, x::telem::Series(x::telem::TimeStamp(30)));
+    indexed.emplace(1, x::telem::Series(x::telem::Timestamp(30)));
     indexed.emplace(2, x::telem::Series(1.5f));
-    ASSERT_EQ(first_timestamp(header, indexed), x::telem::TimeStamp(30));
+    ASSERT_EQ(first_timestamp(header, indexed), x::telem::Timestamp(30));
     x::telem::Frame unindexed;
     auto series = x::telem::Series(1.5f);
-    series.time_range.start = x::telem::TimeStamp(20);
+    series.time_range.start = x::telem::Timestamp(20);
     unindexed.emplace(2, std::move(series));
-    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::TimeStamp(20));
+    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::Timestamp(20));
     x::telem::Frame bare;
     bare.emplace(2, x::telem::Series(1.5f));
     ASSERT_FALSE(first_timestamp(header, bare).has_value());
@@ -2024,7 +2024,7 @@ namespace {
 /// @returns frame_of(value) with a time range that starts at time.
 x::telem::Frame stamped_at(const float value, const std::int64_t time) {
     auto series = x::telem::Series(std::vector<float>{value});
-    series.time_range = {x::telem::TimeStamp(time), x::telem::TimeStamp(time + 1)};
+    series.time_range = {x::telem::Timestamp(time), x::telem::Timestamp(time + 1)};
     x::telem::Frame frame;
     frame.emplace(1, std::move(series));
     return frame;
@@ -2049,24 +2049,24 @@ TEST_F(SpoolTest, MarksTheChannelsOfItsSegments) {
         ASSERT_EQ(writer->segments().size(), 1);
         first = writer->segments().front();
     }
-    ASSERT_FALSE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
-    ASSERT_FALSE(order.blocked(b, {1}, x::telem::TimeStamp(10)));
-    ASSERT_TRUE(order.blocked(b, {1}, x::telem::TimeStamp(11)));
-    ASSERT_FALSE(order.blocked(b, {2}, x::telem::TimeStamp(11)));
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(11)));
+    ASSERT_FALSE(order.blocked(b, {1}, x::telem::Timestamp(10)));
+    ASSERT_TRUE(order.blocked(b, {1}, x::telem::Timestamp(11)));
+    ASSERT_FALSE(order.blocked(b, {2}, x::telem::Timestamp(11)));
     spool->share(first);
-    ASSERT_TRUE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
-    ASSERT_FALSE(order.blocked(a, {1}, x::telem::TimeStamp(11), false));
+    ASSERT_TRUE(order.blocked(a, {1}, x::telem::Timestamp(11)));
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(11), false));
     // The drainer writes channels 1 and 2 together, so a writer on 2 blocks it.
     order.set_open(b, {2});
-    ASSERT_FALSE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(11)));
     order.set_closed(b);
     const auto claimed = spool->claim(
         [&](const Header &h) { return h.task == header.task; },
         b
     );
     ASSERT_EQ(claimed, std::vector<std::uint64_t>{first});
-    ASSERT_FALSE(order.blocked(b, {1}, x::telem::TimeStamp(11)));
-    ASSERT_TRUE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
+    ASSERT_FALSE(order.blocked(b, {1}, x::telem::Timestamp(11)));
+    ASSERT_TRUE(order.blocked(a, {1}, x::telem::Timestamp(11)));
     ASSERT_NIL(spool->remove(first));
     ASSERT_TRUE(order.empty());
     {

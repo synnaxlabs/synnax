@@ -589,7 +589,7 @@ TEST(Writer, SendJSONValues) {
     c.fix(b.key, synnax::icd::BooleanWriteValue{.value = true});
     c.fix(
         t.key,
-        synnax::icd::TimestampWriteValue{.value = x::telem::TimeStamp(x::telem::SECOND)}
+        synnax::icd::TimestampWriteValue{.value = x::telem::Timestamp(x::telem::SECOND)}
     );
     c.fix(j.key, synnax::icd::JSONWriteValue{.value = R"({"k":[1]})"});
     c.fix(id.key, synnax::icd::UUIDWriteValue{.value = key});

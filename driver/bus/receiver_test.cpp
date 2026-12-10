@@ -40,7 +40,7 @@
 
 namespace driver::bus {
 namespace {
-const x::telem::TimeStamp ARRIVED(1000);
+const x::telem::Timestamp ARRIVED(1000);
 
 /// @brief Memory is a transport whose reads return the chunks that a spec queues, and
 /// whose writes keep their bytes.
@@ -61,7 +61,7 @@ public:
     /// @brief chunks holds each read to come.
     std::deque<Read> chunks;
     /// @brief time is the arrival time of each chunk.
-    x::telem::TimeStamp time = ARRIVED;
+    x::telem::Timestamp time = ARRIVED;
     /// @brief timeouts holds the timeout of each read.
     std::vector<x::telem::TimeSpan> timeouts;
     /// @brief writes holds the bytes of each write.

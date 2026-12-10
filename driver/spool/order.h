@@ -48,7 +48,7 @@ private:
         Kind kind;
         std::uint64_t id;
         Owner owner;
-        x::telem::TimeStamp time;
+        x::telem::Timestamp time;
     };
 
     mutable std::mutex mu;
@@ -62,7 +62,7 @@ private:
     /// @brief the channels of each owner with a writer open on the Core.
     std::unordered_map<Owner, std::vector<std::uint32_t>> open;
     /// @brief the time of the op that each waiting owner waits to send.
-    std::unordered_map<Owner, x::telem::TimeStamp> waiting;
+    std::unordered_map<Owner, x::telem::Timestamp> waiting;
     /// @brief the channels of each segment with marks, which a writer of the segment
     /// opens together.
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> segment_channels;
@@ -140,7 +140,7 @@ private:
     [[nodiscard]] bool earlier(
         const Owner owner,
         const std::uint32_t channel,
-        const x::telem::TimeStamp time,
+        const x::telem::Timestamp time,
         const bool drainer
     ) const {
         return this->any_mark(channel, [&](const Mark &m) {
@@ -150,9 +150,9 @@ private:
     }
 
     /// @returns the earliest mark of owner on channel, if any. Requires mu.
-    [[nodiscard]] std::optional<x::telem::TimeStamp>
+    [[nodiscard]] std::optional<x::telem::Timestamp>
     first(const Owner owner, const std::uint32_t channel) const {
-        std::optional<x::telem::TimeStamp> first;
+        std::optional<x::telem::Timestamp> first;
         const auto it = this->marks.find(channel);
         if (it == this->marks.end()) return first;
         for (const auto &m: it->second)
@@ -162,8 +162,8 @@ private:
 
     /// @returns the earliest mark of owner, or now when it has none earlier. Requires
     /// mu.
-    [[nodiscard]] x::telem::TimeStamp
-    position(const Owner owner, const x::telem::TimeStamp now) const {
+    [[nodiscard]] x::telem::Timestamp
+    position(const Owner owner, const x::telem::Timestamp now) const {
         auto position = now;
         for (const auto &[ch, list]: this->marks)
             for (const auto &m: list)
@@ -177,7 +177,7 @@ private:
     [[nodiscard]] bool stuck(
         const Owner owner,
         const std::unordered_set<Owner> &blockers,
-        const x::telem::TimeStamp at
+        const x::telem::Timestamp at
     ) const {
         return std::ranges::all_of(blockers, [&](const Owner blocker) {
             const auto it = this->waiting.find(blocker);
@@ -207,7 +207,7 @@ public:
     }
 
     /// @brief records that owner waits for its turn to send an op at time.
-    void set_waiting(const Owner owner, const x::telem::TimeStamp time) {
+    void set_waiting(const Owner owner, const x::telem::Timestamp time) {
         std::lock_guard lock(this->mu);
         this->waiting[owner] = time;
         this->changed();
@@ -215,7 +215,7 @@ public:
 
     /// @brief records that owner waits for its turn to open a writer, before its
     /// earliest mark.
-    void set_waiting_open(const Owner owner, const x::telem::TimeStamp now) {
+    void set_waiting_open(const Owner owner, const x::telem::Timestamp now) {
         std::lock_guard lock(this->mu);
         this->waiting[owner] = this->position(owner, now);
         this->changed();
@@ -239,7 +239,7 @@ public:
         const std::uint64_t key,
         const Owner owner,
         const std::uint32_t channel,
-        const x::telem::TimeStamp time
+        const x::telem::Timestamp time
     ) {
         std::lock_guard lock(this->mu);
         auto &channels = this->segment_marks[key];
@@ -252,7 +252,7 @@ public:
 
     /// @brief moves the marks of the segment key to time, the time of its next frame
     /// to send, unless they are later.
-    void advance(const std::uint64_t key, const x::telem::TimeStamp time) {
+    void advance(const std::uint64_t key, const x::telem::Timestamp time) {
         std::lock_guard lock(this->mu);
         const auto it = this->segment_marks.find(key);
         if (it == this->segment_marks.end()) return;
@@ -308,7 +308,7 @@ public:
     std::uint64_t mark_change(
         const Owner owner,
         const std::vector<std::uint32_t> &channels,
-        const x::telem::TimeStamp time
+        const x::telem::Timestamp time
     ) {
         std::lock_guard lock(this->mu);
         const auto id = this->next_change++;
@@ -321,17 +321,17 @@ public:
     }
 
     /// @returns the time of the change id, or zero when it has no mark.
-    [[nodiscard]] x::telem::TimeStamp change_time(const std::uint64_t id) const {
+    [[nodiscard]] x::telem::Timestamp change_time(const std::uint64_t id) const {
         std::lock_guard lock(this->mu);
         const auto it = this->change_marks.find(id);
-        if (it == this->change_marks.end()) return x::telem::TimeStamp(0);
+        if (it == this->change_marks.end()) return x::telem::Timestamp(0);
         for (const auto ch: it->second) {
             const auto list = this->marks.find(ch);
             if (list == this->marks.end()) continue;
             for (const auto &m: list->second)
                 if (m.kind == Kind::CHANGE && m.id == id) return m.time;
         }
-        return x::telem::TimeStamp(0);
+        return x::telem::Timestamp(0);
     }
 
     /// @brief removes the marks of the change id.
@@ -364,7 +364,7 @@ public:
     [[nodiscard]] bool blocked(
         const Owner owner,
         const std::vector<std::uint32_t> &channels,
-        const x::telem::TimeStamp time,
+        const x::telem::Timestamp time,
         const bool drainer = true
     ) const {
         if (this->empty()) return false;
@@ -384,7 +384,7 @@ public:
     [[nodiscard]] bool blocked_open(
         const Owner owner,
         const std::vector<std::uint32_t> &channels,
-        const x::telem::TimeStamp now
+        const x::telem::Timestamp now
     ) const {
         if (this->empty()) return false;
         std::lock_guard lock(this->mu);

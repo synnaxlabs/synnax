@@ -27,8 +27,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// openLog opens and runs Cesium on the pointer log in fs, with opts, and returns its
-// close.
+// openLog opens and runs Cesium on the pointer log in fs, with the smallest log and
+// opts, and returns its close. The smallest log keeps each crash image small: an open
+// writes its whole log file as zeros.
 func openLog(
 	ctx context.Context,
 	fs xfs.FS,
@@ -37,6 +38,7 @@ func openLog(
 	db, err := cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
+		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 	}, opts...)...)
 	if err != nil {
@@ -50,9 +52,6 @@ func openLog(
 		return db.Close()
 	}, nil
 }
-
-// minLog keeps each crash image small: an open writes its whole log file as zeros.
-var minLog = cesium.WithLogFileSize(minLogFileSize)
 
 // durableFS calls onEvent after each call that changes what a crash keeps: a create, a
 // truncate, a sync, a remove, a rename, and a directory sync. It calls onWrite, when
@@ -147,7 +146,7 @@ func (im *images) take() {
 		EntrySurvivalRate: 0.5,
 		DataSurvivalRate:  0.5,
 	}))
-	_, closeImage, err := openLog(im.ctx, image, minLog)
+	_, closeImage, err := openLog(im.ctx, image)
 	if err == nil {
 		err = closeImage()
 	}
@@ -184,7 +183,7 @@ var _ = Describe("Pointer log open check", func() {
 			}
 			im.taking.Store(true)
 			_, closeDB := MustSucceed2(
-				openLog(ctx, durableFS{FS: im.disk, onEvent: im.take}, minLog),
+				openLog(ctx, durableFS{FS: im.disk, onEvent: im.take}),
 			)
 			Expect(closeDB()).To(Succeed())
 			im.taking.Store(false)
@@ -207,7 +206,7 @@ var _ = Describe("Pointer log open check", func() {
 				FS:      im.disk,
 				onEvent: im.take,
 				onWrite: im.take,
-			}, minLog))
+			}))
 			im.taking.Store(true)
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: 1, IsIndex: true, DataType: telem.TimestampT,
@@ -227,7 +226,7 @@ var _ = Describe("Pointer log open check", func() {
 			Key: 1, IsIndex: true, DataType: telem.TimestampT,
 		}
 		disk := MustSucceed(fault.New(fault.Config{}))
-		db, closeDB := MustSucceed2(openLog(ctx, disk, minLog))
+		db, closeDB := MustSucceed2(openLog(ctx, disk))
 		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
 		ch = MustSucceed(db.RetrieveChannel(ctx, 1))
 		Expect(closeDB()).To(Succeed())
@@ -239,7 +238,7 @@ var _ = Describe("Pointer log open check", func() {
 			image := MustSucceed(disk.Crash(fault.CrashConfig{
 				Image: fault.Config{RunKey: runKey, ReadCorruptionRate: 1},
 			}))
-			db, closeImage, err := openLog(ctx, image, minLog)
+			db, closeImage, err := openLog(ctx, image)
 			if err != nil {
 				failures = append(failures, fmt.Sprintf("run key %d: %v", runKey, err))
 				continue
@@ -279,7 +278,9 @@ var _ = Describe("Pointer log open check", func() {
 
 	It("Should create a channel on a disk with room for it but not for the next log",
 		func(ctx SpecContext) {
-			disk := MustSucceed(fault.New(fault.Config{Capacity: log.FileSize + 1<<20}))
+			disk := MustSucceed(
+				fault.New(fault.Config{Capacity: minLogFileSize + 1<<20}),
+			)
 			db, closeDB := MustSucceed2(openLog(ctx, disk))
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: 1, IsIndex: true, DataType: telem.TimestampT,

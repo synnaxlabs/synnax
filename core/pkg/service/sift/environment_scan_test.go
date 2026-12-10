@@ -107,13 +107,11 @@ var _ = Describe("Environment scan", func() {
 		GinkgoHelper()
 		return store(ctx, newEnvironment(ctx, addr, key))
 	}
-	// closedAddress returns a local address that nothing listens on.
+	// closedAddress returns a local address that nothing listens on. A freed ephemeral
+	// port can go to the fake server of a parallel process, so it uses port 1.
 	closedAddress := func() xnet.Address {
 		GinkgoHelper()
-		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		addr := ln.Addr().String()
-		Expect(ln.Close()).To(Succeed())
-		return addressOf(addr)
+		return addressOf("127.0.0.1:1")
 	}
 	eventualStatus := func(
 		ctx SpecContext,

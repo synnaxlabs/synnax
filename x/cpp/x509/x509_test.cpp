@@ -48,7 +48,7 @@ zqJ/caxt+tVnaBYVCv4s
 )";
 
 /// @brief a certificate valid from 1960-01-01 to 9999-12-31, outside the range of a
-/// TimeStamp.
+/// Timestamp.
 const std::string CERT_WIDE = R"(-----BEGIN CERTIFICATE-----
 MIIBITCByKADAgECAhQrFoZ0JsEpQhxVZ0sKXm2nvdQRRzAKBggqhkjOPQQDAjAQ
 MQ4wDAYDVQQDDAVSYW5nZTAgFw02MDAxMDEwMDAwMDBaGA85OTk5MTIzMTIzNTk1
@@ -125,8 +125,8 @@ TEST(CertificateTest, ParsePem) {
     ASSERT_EQ(cert.subject(), "CN=Test Client,O=Synnax");
     ASSERT_EQ(cert.issuer(), "CN=Test Client,O=Synnax");
     ASSERT_EQ(cert.uri(), "urn:synnax:test:certificate");
-    ASSERT_EQ(cert.not_before(), telem::TimeStamp(1767225600000000000));
-    ASSERT_EQ(cert.not_after(), telem::TimeStamp(4922899199000000000));
+    ASSERT_EQ(cert.not_before(), telem::Timestamp(1767225600000000000));
+    ASSERT_EQ(cert.not_after(), telem::Timestamp(4922899199000000000));
     ASSERT_EQ(cert.thumbprint(), "915D90FFF8FB63289202F5155CE6CBC027CC1C57");
     ASSERT_EQ(cert.sha1(), "915d90fff8fb63289202f5155ce6cbc027cc1c57");
     ASSERT_EQ(
@@ -168,12 +168,12 @@ TEST(CertificateTest, NamesGoRefuses) {
     ASSERT_EQ(ASSERT_NIL_P(Certificate::parse(CERT_BAD_BMP)).subject(), "CN=badbmp");
 }
 
-/// @brief it should clamp the validity period to the range of a TimeStamp, as the
+/// @brief it should clamp the validity period to the range of a Timestamp, as the
 /// Core does.
 TEST(CertificateTest, ValidityClamps) {
     const auto cert = ASSERT_NIL_P(Certificate::parse(CERT_WIDE));
-    ASSERT_EQ(cert.not_before(), telem::TimeStamp(0));
-    ASSERT_EQ(cert.not_after(), telem::TimeStamp::max());
+    ASSERT_EQ(cert.not_before(), telem::Timestamp(0));
+    ASSERT_EQ(cert.not_after(), telem::Timestamp::max());
 }
 
 /// @brief it should give the same certificate after a PEM or DER round trip.
@@ -294,7 +294,7 @@ TEST(CertificateTest, ParseRejectsGarbage) {
 /// @brief it should report the validity period.
 TEST(CertificateTest, ValidAt) {
     const auto cert = ASSERT_NIL_P(Certificate::parse(testutil::CERTIFICATE));
-    ASSERT_TRUE(cert.valid_at(telem::TimeStamp::now()));
+    ASSERT_TRUE(cert.valid_at(telem::Timestamp::now()));
     ASSERT_TRUE(cert.valid_at(cert.not_before()));
     ASSERT_TRUE(cert.valid_at(cert.not_after()));
     ASSERT_FALSE(cert.valid_at(cert.not_after() + telem::SECOND));

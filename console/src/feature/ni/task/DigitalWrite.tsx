@@ -39,6 +39,7 @@ const root = deep.path<Task.Values<DigitalWriteSchemas>>();
 
 const Properties = () => (
   <Flex.Box x>
+    <Task.Fields.ExecutionRate />
     <Task.Fields.StateUpdateRate />
   </Flex.Box>
 );

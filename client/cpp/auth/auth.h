@@ -102,7 +102,7 @@ session_from_pb(const grpc::auth::Session &pb) {
             .key = key,
             .subject = subject_from_pb(pb.subject()),
             .credential = credential,
-            .last_active = x::telem::TimeStamp(pb.last_active()),
+            .last_active = x::telem::Timestamp(pb.last_active()),
         },
         x::errors::NIL,
     };

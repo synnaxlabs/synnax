@@ -162,8 +162,8 @@ inline std::string queue_create(
     r.key = x::uuid::create();
     r.name = name;
     r.time_range = x::telem::TimeRange{
-        x::telem::TimeStamp::now(),
-        x::telem::TIME_STAMP_MAX
+        x::telem::Timestamp::now(),
+        x::telem::TIMESTAMP_MAX
     };
     r.color = std::move(c);
     if (!parent.empty()) {
@@ -206,7 +206,7 @@ inline std::string queue_end(
     }
     if (const auto err = outbox.end_range(
             uid,
-            x::telem::TimeStamp::now(),
+            x::telem::Timestamp::now(),
             on_done(calls, END_FAILURE_MSG)
         )) {
         refuse(outbox, calls, END_FAILURE_MSG, err.data());

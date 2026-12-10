@@ -18,8 +18,8 @@ namespace driver::spool {
 namespace {
 constexpr auto POLL = std::chrono::milliseconds(5);
 
-x::telem::TimeStamp at(const std::int64_t t) {
-    return x::telem::TimeStamp(t);
+x::telem::Timestamp at(const std::int64_t t) {
+    return x::telem::Timestamp(t);
 }
 }
 

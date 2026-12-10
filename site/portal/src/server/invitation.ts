@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { and, desc, eq, gt, inArray } from "drizzle-orm";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type Reader, schema, type Store } from "@/server/db";
 import { type Directory, roleName } from "@/server/directory";

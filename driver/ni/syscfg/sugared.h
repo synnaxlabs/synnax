@@ -61,6 +61,13 @@ public:
         NISysCfgResourceHandle *resourceHandle
     );
 
+    x::errors::Error NextExpertInfo(
+        NISysCfgEnumExpertHandle expertEnumHandle,
+        char expertName[],
+        char displayName[],
+        char version[]
+    );
+
     x::errors::Error GetResourceProperty(
         NISysCfgResourceHandle resourceHandle,
         NISysCfgResourceProperty propertyID,
