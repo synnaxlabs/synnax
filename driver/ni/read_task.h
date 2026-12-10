@@ -409,8 +409,10 @@ private:
         res.error = this->curr_read_err;
 
         if (this->curr_read_err.matches(daqmx::REQUIRES_RESTART)) {
-            res.error = translate_error(this->restart());
-            this->curr_read_err = res.error;
+            if (const auto err = this->restart()) {
+                res.error = translate_error(err);
+                this->curr_read_err = res.error;
+            }
             return res;
         }
 
