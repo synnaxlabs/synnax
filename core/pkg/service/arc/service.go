@@ -84,7 +84,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	MatchTasks func(arcs ...Key) task.Filter
-	// Status is used to check whether an Arc's task is running before undeploying it.
+	// Status reads whether an Arc's task is running before an undeploy, and holds the
+	// warnings that an import of an older file writes.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -619,13 +620,14 @@ func (s *Service) buildIn(
 	case AutomationArc:
 		var program arc.Program
 		program, b.err = s.compileWith(ctx, root, v)
+		compiled := b.err == nil
 		b.loaded = arctext.LoadedPaths(root)
 		_, graph := v.Source.Variant.(GraphSource)
 		held := programChannels(program.IR, graph)
-		if b.err == nil {
+		if compiled {
 			b.err = guard.Check(ctx, held)
 		}
-		if b.err == nil {
+		if !compiled || b.err == nil {
 			if err = s.buildModules(ctx, snap, &b); err != nil {
 				return Build{}, err
 			}
@@ -649,7 +651,8 @@ func (s *Service) buildIn(
 // buildModules builds each module that the compile of b loaded, as buildIn does, since
 // the compile reads a module through the loader with no guard of the lists of the
 // module. b.err becomes the failure of the first module that does not build, named by
-// its path. buildModules reads through snap and records each lookup in b.
+// its path, in place of a failure of the compile of b, which such a module can cause.
+// buildModules reads through snap and records each lookup in b.
 func (s *Service) buildModules(
 	ctx context.Context,
 	snap gorp.Snapshot,
