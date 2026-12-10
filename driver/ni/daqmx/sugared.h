@@ -39,6 +39,7 @@ inline const x::errors::Error ATTRIBUTE_NOT_SUPPORTED = CRITICAL_ERROR.sub("2001
 inline const x::errors::Error MISSED_SAMPLE_CLOCK = CRITICAL_ERROR.sub("209802");
 inline const x::errors::Error MISSED_SAMPLE_CLOCKS = CRITICAL_ERROR.sub("201027");
 inline const x::errors::Error WRITE_LATE = CRITICAL_ERROR.sub("209801");
+inline const x::errors::Error MULTIPLE_WRITES_PER_CLOCK = CRITICAL_ERROR.sub("200748");
 inline const auto TEMPORARILY_UNREACHABLE = x::errors::Error(
     TEMPORARY_ERROR,
     "The device is temporarily unreachable. The Driver will keep trying to reach it."
