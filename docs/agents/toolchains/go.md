@@ -19,9 +19,12 @@ Modules reference siblings via relative-path `replace` directives in each `go.mo
   module that can import the package. CI passes `-base` with a checkout of the target
   branch, so it fails on the findings that a change adds. It also fails on every finding
   of a module and usage (`unused` or `tests-only`) that `.github/exports-go.json` lists.
-  A PR that brings a pair to zero adds it there. The file's `pending` list names an
-  identifier and the PR that adds its first caller, so the identifier can land before
-  its caller. The check then fails on the caller's PR until that PR deletes the entry.
+  A PR that brings a pair to zero adds it there. A file in `.github/exports-go/` names
+  identifiers and the PR that adds their first caller, so an identifier can land before
+  its caller. Use one file per caller, named after the caller's branch with each `/`
+  changed to `-`, so PRs with other callers do not conflict. The check fails on a
+  subfolder or a file that is not JSON. The check then fails on the caller's PR until
+  that PR deletes the file.
 - Suites: `cd x/go && go run ./cmd/ginkgosuite ../../core` prints each package with
   Ginkgo specs but no `RunSpecs` call. Its specs never run. The lint job of each module
   runs it.
