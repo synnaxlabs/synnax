@@ -554,7 +554,7 @@ func allowedCategories(
 	case nestingSequenceBody:
 		// A sequence body accepts `stage` / nested `sequence` declarations
 		// plus flow statements and single invocations (per the grammar's
-		// `sequenceItem`). That allows channel references, flow / exec-both
+		// `bodyItem`). That allows channel references, flow / exec-both
 		// functions, constants, and module-qualified members alongside the
 		// stage keyword.
 		return categorySequenceKeyword | categoryValue | categoryFunction
