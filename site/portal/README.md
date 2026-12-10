@@ -58,7 +58,9 @@ The key spec of the KMS key sets the algorithm in the header of each license key
 `LICENSE_KID` names the public key that the Core checks it with. A Core accepts
 `ML_DSA_87` and `ML_DSA_44` keys. Make a new key with `--key-spec ML_DSA_87`. Before the
 portal signs with a new key, add its public key to the anchors in
-`core/pkg/service/license/key.go` under a new `LICENSE_KID`, and release that Core.
+`core/pkg/service/license/key.go` under a new `LICENSE_KID`, and release that Core. An
+older Core refuses a key that the new key signs, so switch the portal only after
+customers run a Core that trusts it.
 
 ### Neon
 
