@@ -55,19 +55,26 @@ def _ai_channel(
 
 
 class _Driver:
-    """Runs a fake Driver on a thread. join raises the error that ended the thread, so
-    an assertion in the Driver fails the test."""
+    """Runs a fake Driver on a thread and returns once the Driver is ready. The target
+    takes the ready event as its first argument. join raises the error that ended the
+    thread, so an assertion in the Driver fails the test."""
 
     def __init__(self, target: Callable[..., None], *args: object) -> None:
         self._error: BaseException | None = None
-        self._thread = threading.Thread(target=self._run, args=(target, *args))
+        ready = threading.Event()
+        self._thread = threading.Thread(target=self._run, args=(target, ready, *args))
         self._thread.start()
+        ready.wait()
 
-    def _run(self, target: Callable[..., None], *args: object) -> None:
+    def _run(
+        self, target: Callable[..., None], ready: threading.Event, *args: object
+    ) -> None:
         try:
-            target(*args)
+            target(ready, *args)
         except BaseException as e:
             self._error = e
+        finally:
+            ready.set()
 
     def join(self) -> None:
         self._thread.join()
@@ -75,28 +82,24 @@ class _Driver:
             raise self._error
 
 
+def _read_command(client: sy.Synnax, ready: threading.Event) -> sy.task.Command:
+    """Sets ready once it streams task commands, then returns the next command."""
+    with client.open_streamer("sy_task_cmd") as s:
+        ready.set()
+        f = s.read(timeout=5)
+    assert f is not None
+    return sy.task.Command.model_validate(f["sy_task_cmd"][0])
+
+
 def _reply_to_next_command(
-    client: sy.Synnax,
     ready: threading.Event,
+    client: sy.Synnax,
     variant: sy.status.Variant,
     message: str,
     description: str,
 ) -> None:
     """Answers the next task command with one status, as a driver does."""
-    with client.open_streamer("sy_task_cmd") as s:
-        ready.set()
-        f = s.read(timeout=5)
-        assert f is not None
-        cmd = sy.task.Command.model_validate(f["sy_task_cmd"][0])
-        client.statuses.set(
-            sy.task.Status(
-                variant=variant,
-                message=message,
-                description=description,
-                details=sy.task.StatusDetails(running=False, cmd=cmd.key),
-                owner=sy.task.resource_id(cmd.task),
-            )
-        )
+    _set_reply(client, _read_command(client, ready), variant, message, description)
 
 
 @pytest.fixture(scope="module")
@@ -167,17 +170,33 @@ def _wake(client: sy.Synnax) -> None:
 
 
 def _set_reply(
-    client: sy.Synnax, cmd: sy.task.Command, variant: sy.status.Variant
+    client: sy.Synnax,
+    cmd: sy.task.Command,
+    variant: sy.status.Variant,
+    message: str = "Starting task",
+    description: str = "",
 ) -> None:
     """Writes the status a Driver sends in reply to the command."""
     client.statuses.set(
         sy.task.Status(
             variant=variant,
-            message="Starting task",
+            message=message,
+            description=description,
             details=sy.task.StatusDetails(running=False, cmd=cmd.key),
             owner=sy.task.resource_id(cmd.task),
         )
     )
+
+
+def _sent_command(s: sy.Streamer, key: str) -> dict[str, Any]:
+    """Returns the command with the key from the commands that s streams."""
+    for _ in range(10):
+        f = s.read(timeout=1)
+        assert f is not None, "timed out waiting for the command"
+        for c in f["sy_task_cmd"]:
+            if isinstance(c, dict) and c["key"] == key:
+                return c
+    raise AssertionError("the command was not sent")
 
 
 @pytest.mark.task
@@ -425,25 +444,14 @@ class TestTaskClient:
         assert_eventually(check)
 
     def test_execute_command_sync(self, client: sy.Synnax) -> None:
-        def driver(ev: threading.Event) -> None:
-            with client.open_streamer("sy_task_cmd") as s:
-                ev.set()
-                f = s.read(timeout=1)
-                assert f is not None
-                cmd = sy.task.Command.model_validate(f["sy_task_cmd"][0])
-                client.statuses.set(
-                    sy.task.Status(
-                        variant=sy.status.VARIANT_SUCCESS,
-                        message="Command executed.",
-                        details=sy.task.StatusDetails(running=False, cmd=cmd.key),
-                        owner=sy.task.resource_id(cmd.task),
-                    )
-                )
-
-        ev = threading.Event()
-        t = _Driver(driver, ev)
+        t = _Driver(
+            _reply_to_next_command,
+            client,
+            sy.status.VARIANT_SUCCESS,
+            "Command executed.",
+            "",
+        )
         tsk = client.tasks.create(name="test", type="pagerduty_alert")
-        ev.wait()
         tsk.execute_command_sync("test", args={"key": "value"})
         t.join()
 
@@ -483,24 +491,19 @@ class TestTaskClient:
         rack = client.racks.create(name=f"dying-{uuid4()}")
         tsk = client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
 
-        def driver(ev: threading.Event) -> None:
-            with client.open_streamer("sy_task_cmd") as s:
-                ev.set()
-                f = s.read(timeout=5)
-                assert f is not None
-                client.statuses.set(
-                    sy.rack.Status(
-                        variant=sy.status.VARIANT_WARNING,
-                        message="Driver not running",
-                        description="The Core has not heard from the Driver.",
-                        details=sy.rack.StatusDetails(),
-                        owner=sy.rack.resource_id(rack.key),
-                    )
+        def driver(ready: threading.Event) -> None:
+            _read_command(client, ready)
+            client.statuses.set(
+                sy.rack.Status(
+                    variant=sy.status.VARIANT_WARNING,
+                    message="Driver not running",
+                    description="The Core has not heard from the Driver.",
+                    details=sy.rack.StatusDetails(),
+                    owner=sy.rack.resource_id(rack.key),
                 )
+            )
 
-        ev = threading.Event()
-        t = _Driver(driver, ev)
-        ev.wait()
+        t = _Driver(driver)
         timer = sy.Timer()
         with pytest.raises(RuntimeError) as err:
             tsk.execute_command_sync("test", timeout=60)
@@ -522,32 +525,19 @@ class TestTaskClient:
         rack = client.racks.create(name=f"alive-{uuid4()}")
         tsk = client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
 
-        def driver(ev: threading.Event) -> None:
-            with client.open_streamer("sy_task_cmd") as s:
-                ev.set()
-                f = s.read(timeout=5)
-                assert f is not None
-                cmd = sy.task.Command.model_validate(f["sy_task_cmd"][0])
-                client.statuses.set(
-                    sy.rack.Status(
-                        variant=variant,
-                        message="Driver is running",
-                        details=sy.rack.StatusDetails(running=True),
-                        owner=sy.rack.resource_id(rack.key),
-                    )
+        def driver(ready: threading.Event) -> None:
+            cmd = _read_command(client, ready)
+            client.statuses.set(
+                sy.rack.Status(
+                    variant=variant,
+                    message="Driver is running",
+                    details=sy.rack.StatusDetails(running=True),
+                    owner=sy.rack.resource_id(rack.key),
                 )
-                client.statuses.set(
-                    sy.task.Status(
-                        variant=sy.status.VARIANT_SUCCESS,
-                        message="Command executed.",
-                        details=sy.task.StatusDetails(running=False, cmd=cmd.key),
-                        owner=sy.task.resource_id(cmd.task),
-                    )
-                )
+            )
+            _set_reply(client, cmd, sy.status.VARIANT_SUCCESS, "Command executed.")
 
-        ev = threading.Event()
-        t = _Driver(driver, ev)
-        ev.wait()
+        t = _Driver(driver)
         status = tsk.execute_command_sync("test", timeout=60)
         assert status.message == "Command executed."
         t.join()
@@ -559,30 +549,14 @@ class TestTaskClient:
         final status even after the timeout."""
         tsk = client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
 
-        def driver(ev: threading.Event) -> None:
-            with client.open_streamer("sy_task_cmd") as s:
-                ev.set()
-                f = s.read(timeout=5)
-                assert f is not None
-                cmd = sy.task.Command.model_validate(f["sy_task_cmd"][0])
-                replies: list[tuple[sy.status.Variant, str]] = [
-                    (sy.status.VARIANT_LOADING, "Starting task"),
-                    (sy.status.VARIANT_SUCCESS, "Started task"),
-                ]
-                for variant, message in replies:
-                    client.statuses.set(
-                        sy.task.Status(
-                            variant=variant,
-                            message=message,
-                            details=sy.task.StatusDetails(running=False, cmd=cmd.key),
-                            owner=sy.task.resource_id(cmd.task),
-                        )
-                    )
-                    sy.sleep(2)
+        def driver(ready: threading.Event) -> None:
+            cmd = _read_command(client, ready)
+            _set_reply(client, cmd, sy.status.VARIANT_LOADING)
+            sy.sleep(2)
+            _set_reply(client, cmd, sy.status.VARIANT_SUCCESS, "Started task")
+            sy.sleep(2)
 
-        ev = threading.Event()
-        t = _Driver(driver, ev)
-        ev.wait()
+        t = _Driver(driver)
         status = tsk.execute_command_sync("start", timeout=1)
         assert status.variant == sy.status.VARIANT_SUCCESS
         assert status.message == "Started task"
@@ -595,16 +569,13 @@ class TestTaskClient:
         tsk = sy.pagerduty.AlertTask(
             client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
         )
-        ready = threading.Event()
         t = _Driver(
             _reply_to_next_command,
             client,
-            ready,
             sy.status.VARIANT_ERROR,
             "Failed",
             "slave 1 refused",
         )
-        ready.wait()
         with pytest.raises(RuntimeError) as err:
             tsk.start(timeout=5)
         assert str(err.value) == "Failed: slave 1 refused"
@@ -618,16 +589,13 @@ class TestTaskClient:
         tsk = sy.pagerduty.AlertTask(
             client.tasks.create(name="test", type="pagerduty_alert")
         )
-        ready = threading.Event()
         t = _Driver(
             _reply_to_next_command,
             client,
-            ready,
             sy.status.VARIANT_ERROR,
             "Failed to read data",
             "",
         )
-        ready.wait()
         tsk.stop(timeout=5)
         t.join()
 
@@ -639,11 +607,9 @@ class TestTaskClient:
         tsk = sy.pagerduty.AlertTask(
             client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
         )
-        ready = threading.Event()
         t = _Driver(
-            _reply_to_next_command, client, ready, sy.status.VARIANT_SUCCESS, "Done", ""
+            _reply_to_next_command, client, sy.status.VARIANT_SUCCESS, "Done", ""
         )
-        ready.wait()
         getattr(tsk, command)(timeout=5)
         t.join()
 
@@ -657,22 +623,16 @@ class TestTaskClient:
         )
         timers = _ManualTimers()
 
-        def driver(ev: threading.Event) -> None:
-            with client.open_streamer("sy_task_cmd") as s:
-                ev.set()
-                f = s.read(timeout=5)
-                assert f is not None
-                cmd = sy.task.Command.model_validate(f["sy_task_cmd"][0])
-                _set_reply(client, cmd, sy.status.VARIANT_LOADING)
-                with timers.released(client):
-                    final = timers.started(1)
-                    assert final.span == 2 * sy.TimeSpan.MINUTE
-                    final.passed = True
-                    _wake(client)
+        def driver(ready: threading.Event) -> None:
+            cmd = _read_command(client, ready)
+            _set_reply(client, cmd, sy.status.VARIANT_LOADING)
+            with timers.released(client):
+                final = timers.started(1)
+                assert final.span == 2 * sy.TimeSpan.MINUTE
+                final.passed = True
+                _wake(client)
 
-        ev = threading.Event()
-        t = _Driver(driver, ev)
-        ev.wait()
+        t = _Driver(driver)
         with pytest.raises(TimeoutError) as err:
             tsk.execute_command_sync("start", timeout=5, timer=timers)
         assert (
@@ -689,24 +649,18 @@ class TestTaskClient:
         )
         timers = _ManualTimers()
 
-        def driver(ev: threading.Event) -> None:
-            with client.open_streamer("sy_task_cmd") as s:
-                ev.set()
-                f = s.read(timeout=5)
-                assert f is not None
-                cmd = sy.task.Command.model_validate(f["sy_task_cmd"][0])
+        def driver(ready: threading.Event) -> None:
+            cmd = _read_command(client, ready)
+            _set_reply(client, cmd, sy.status.VARIANT_LOADING)
+            with timers.released(client):
+                first = timers.started(1)
                 _set_reply(client, cmd, sy.status.VARIANT_LOADING)
-                with timers.released(client):
-                    first = timers.started(1)
-                    _set_reply(client, cmd, sy.status.VARIANT_LOADING)
-                    timers.started(2)
-                    first.passed = True
-                    _wake(client)
-                    _set_reply(client, cmd, sy.status.VARIANT_SUCCESS)
+                timers.started(2)
+                first.passed = True
+                _wake(client)
+                _set_reply(client, cmd, sy.status.VARIANT_SUCCESS)
 
-        ev = threading.Event()
-        t = _Driver(driver, ev)
-        ev.wait()
+        t = _Driver(driver)
         status = tsk.execute_command_sync("start", timeout=5, timer=timers)
         assert status.variant == sy.status.VARIANT_SUCCESS
         t.join()
@@ -718,18 +672,7 @@ class TestTaskClient:
         tsk = client.tasks.create(name="test", type="pagerduty_alert")
         with client.open_streamer("sy_task_cmd") as s:
             key = tsk.execute_command("test")
-            matches: list[dict[str, Any]] = []
-            for _ in range(10):
-                f = s.read(timeout=1)
-                assert f is not None, "timed out waiting for the command"
-                matches = [
-                    c
-                    for c in f["sy_task_cmd"]
-                    if isinstance(c, dict) and c["key"] == key
-                ]
-                if len(matches) > 0:
-                    break
-            assert matches[0]["args"] == {}
+            assert _sent_command(s, key)["args"] == {}
 
     def test_execute_command_converts_args_to_json(self, client: sy.Synnax) -> None:
         """Should send a UUID in the command args as a string."""
@@ -737,18 +680,7 @@ class TestTaskClient:
         target = uuid4()
         with client.open_streamer("sy_task_cmd") as s:
             key = tsk.execute_command("test", args={"target": target})
-            matches: list[dict[str, Any]] = []
-            for _ in range(10):
-                f = s.read(timeout=1)
-                assert f is not None, "timed out waiting for the command"
-                matches = [
-                    c
-                    for c in f["sy_task_cmd"]
-                    if isinstance(c, dict) and c["key"] == key
-                ]
-                if len(matches) > 0:
-                    break
-            assert matches[0]["args"] == {"target": str(target)}
+            assert _sent_command(s, key)["args"] == {"target": str(target)}
 
     def test_create_converts_dict_config_to_json(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
