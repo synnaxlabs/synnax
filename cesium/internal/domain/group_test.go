@@ -48,7 +48,7 @@ var _ = Describe("Group", func() {
 	// openWriter opens a writer on a domain that starts at start seconds.
 	openWriter := func(ctx context.Context, start int) *domain.Writer {
 		GinkgoHelper()
-		return DeferClose(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+		return DeferCloseContext(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 			Start: telem.TimeStamp(start) * telem.SecondTS,
 		})))
 	}
@@ -167,7 +167,7 @@ var _ = Describe("Group", func() {
 				var (
 					g  domain.Group
 					w1 = openWriter(ctx, 10)
-					w2 = DeferClose(MustSucceed(other.OpenWriter(
+					w2 = DeferCloseContext(MustSucceed(other.OpenWriter(
 						ctx,
 						domain.WriterConfig{Start: 10 * telem.SecondTS},
 					)))

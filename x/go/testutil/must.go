@@ -134,6 +134,17 @@ func MustOpenContext[T interface {
 	return v
 }
 
+// DeferCloseContext is DeferClose for a value whose Close takes a ctx. The cleanup
+// closes the value under its own ctx.
+func DeferCloseContext[T interface {
+	Close(ctx context.Context) error
+}](v T) T {
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
+		gomega.Expect(v.Close(ctx)).To(gomega.Succeed())
+	})
+	return v
+}
+
 func DeferClose[T io.Closer](v T) T {
 	ginkgo.DeferCleanup(func() { gomega.Expect(v.Close()).To(gomega.Succeed()) })
 	return v

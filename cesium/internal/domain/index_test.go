@@ -32,7 +32,7 @@ var _ = Describe("Index", func() {
 
 		openWriter := func(ctx context.Context, start telem.TimeStamp) *domain.Writer {
 			GinkgoHelper()
-			w := DeferClose(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+			w := DeferCloseContext(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 				Start:                    start,
 				AutoIndexPersistInterval: telem.Hour,
 			})))

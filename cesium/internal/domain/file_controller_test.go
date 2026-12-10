@@ -715,7 +715,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(w2.Close(ctx)).To(Succeed())
 						Eventually(readAsync(ctx), watchdog).Should(BeClosed())
 						By("Reopening the reclaimed file for writing")
-						Expect(openAt(ctx, 30).Close()).To(Succeed())
+						Expect(openAt(ctx, 30).Close(ctx)).To(Succeed())
 						Expect(fs.Exists("3.domain")).To(BeFalse())
 					},
 				)
@@ -736,7 +736,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						Expect(MustSucceed(i.OpenReader(ctx)).Close()).To(Succeed())
 						Expect(i.Close()).To(Succeed())
 						rec.Reset()
-						Expect(openAt(ctx, 30).Close()).To(Succeed())
+						Expect(openAt(ctx, 30).Close(ctx)).To(Succeed())
 						Expect(rec.Count(MatchOp(OpOpen))).To(BeZero())
 					},
 				)
@@ -781,7 +781,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						"Should close a file whose size lookup fails",
 						func(ctx SpecContext) {
 							openDB(faulty, 2)
-							Expect(commitAt(ctx, 10).Close()).To(Succeed())
+							Expect(commitAt(ctx, 10).Close(ctx)).To(Succeed())
 							Expect(db.Close()).To(Succeed())
 							openDB(faulty, 2)
 							handles := faulty.OpenFiles()
@@ -792,7 +792,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							})).Error().To(MatchError(errHandleFault))
 							failStat.Store(false)
 							Expect(faulty.OpenFiles()).To(Equal(handles))
-							Expect(openAt(ctx, 30).Close()).To(Succeed())
+							Expect(openAt(ctx, 30).Close(ctx)).To(Succeed())
 							Expect(fs.Exists("2.domain")).To(BeFalse())
 						},
 					)
@@ -801,7 +801,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						"Should retire a reader whose close fails",
 						func(ctx SpecContext) {
 							openDB(faulty, 1)
-							Expect(commitAt(ctx, 10).Close()).To(Succeed())
+							Expect(commitAt(ctx, 10).Close(ctx)).To(Succeed())
 							Eventually(readAsync(ctx), watchdog).Should(BeClosed())
 							failClose.Store(true)
 							Expect(db.OpenWriter(ctx, domain.WriterConfig{
@@ -827,7 +827,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						"Should retire a writer whose close fails",
 						func(ctx SpecContext) {
 							openDB(faulty, 1)
-							Expect(commitAt(ctx, 10).Close()).To(Succeed())
+							Expect(commitAt(ctx, 10).Close(ctx)).To(Succeed())
 							i := db.OpenIterator(
 								domain.IteratorConfig{Bounds: telem.TimeRangeMax},
 							)
@@ -836,7 +836,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							Expect(i.OpenReader(ctx)).Error().
 								To(MatchError(errHandleFault))
 							Expect(i.Close()).To(Succeed())
-							Expect(commitAt(ctx, 20).Close()).To(Succeed())
+							Expect(commitAt(ctx, 20).Close(ctx)).To(Succeed())
 						},
 					)
 				})

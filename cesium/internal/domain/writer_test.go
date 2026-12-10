@@ -499,7 +499,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								FileSize:        10 * telem.Byte,
 								Instrumentation: PanicLogger(),
 							}))
-							w := MustOpen(db2.OpenWriter(
+							w := MustOpenContext(db2.OpenWriter(
 								ctx,
 								domain.WriterConfig{Start: 1 * telem.SecondTS},
 							))
@@ -508,7 +508,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed(w.Write([]byte{6, 7, 8, 9, 10, 11, 12, 13}))
 							Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).
 								To(MatchError(validate.ErrValidation))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(db2.Close()).To(Succeed())
 						},
 					)
@@ -1145,7 +1145,7 @@ var _ = Describe("Writer limits", func() {
 				FS:              shiftedFS{FS: xfs.NewMem(), shift: math.MaxUint32 - 2},
 				Instrumentation: PanicLogger(),
 			}))
-			w := DeferClose(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+			w := DeferCloseContext(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 				Start: 10 * telem.SecondTS,
 			})))
 			MustSucceed(w.Write([]byte{1, 2, 3, 4}))

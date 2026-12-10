@@ -2203,7 +2203,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						buf = buf[:runtime.Stack(buf, true)]
 						return strings.Contains(string(buf), ").acquireWriter(")
 					}
-					closeWriters := func() {
+					closeWriters := func(ctx context.Context) {
 						GinkgoHelper()
 						var waiting *unary.Writer
 						Eventually(opened).Should(Receive(&waiting))
@@ -2224,7 +2224,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						}()
 						Eventually(acquiringWriter).Should(BeTrue())
 					})
-					It("Should close a writer", func() {
+					It("Should close a writer", func(ctx SpecContext) {
 						closed := make(chan struct{})
 						go func() {
 							defer GinkgoRecover()
@@ -2232,21 +2232,27 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(writers[0].Close(ctx)).To(Succeed())
 						}()
 						Eventually(closed).Should(BeClosed())
-						closeWriters()
+						closeWriters(ctx)
 					})
-					It("Should make WriteCursor wait for the opening writer", func() {
-						cursor := make(chan telem.Alignment, 1)
-						go func() {
-							defer GinkgoRecover()
-							cursor <- MustSucceed(db.WriteCursor(101 * telem.SecondTS))
-						}()
-						Consistently(cursor, 50*time.Millisecond).ShouldNot(Receive())
-						Expect(writers[0].Close(ctx)).To(Succeed())
-						Eventually(
-							cursor,
-						).Should(Receive(Equal(telem.NewAlignment(telem.LeadingDomain+101, 0))))
-						closeWriters()
-					})
+					It(
+						"Should make WriteCursor wait for the opening writer",
+						func(ctx SpecContext) {
+							cursor := make(chan telem.Alignment, 1)
+							go func() {
+								defer GinkgoRecover()
+								cursor <- MustSucceed(db.WriteCursor(101 * telem.SecondTS))
+							}()
+							Consistently(
+								cursor,
+								50*time.Millisecond,
+							).ShouldNot(Receive())
+							Expect(writers[0].Close(ctx)).To(Succeed())
+							Eventually(
+								cursor,
+							).Should(Receive(Equal(telem.NewAlignment(telem.LeadingDomain+101, 0))))
+							closeWriters(ctx)
+						},
+					)
 				})
 			})
 

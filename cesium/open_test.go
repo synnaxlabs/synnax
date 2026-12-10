@@ -547,11 +547,13 @@ var _ = Describe("Open after a crash", func() {
 						newSeries(1, 2),
 					},
 				))).To(Succeed())
-				w := DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Start:    10 * telem.SecondTS,
-					Clock:    idx,
-				})))
+				w := DeferCloseContext(
+					MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: keys,
+						Start:    10 * telem.SecondTS,
+						Clock:    idx,
+					})),
+				)
 				mustWrite(ctx, w, telem.MultiFrame(
 					keys,
 					[]telem.Series{

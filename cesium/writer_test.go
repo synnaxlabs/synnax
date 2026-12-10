@@ -155,7 +155,7 @@ func (c *clockWriters) Commit(ctx context.Context) (telem.TimeStamp, error) {
 }
 
 // Close closes each writer.
-func (c *clockWriters) Close() error {
+func (c *clockWriters) Close(ctx context.Context) error {
 	var err error
 	for _, w := range c.writers {
 		err = errors.Join(err, w.Close(ctx))
@@ -1855,7 +1855,7 @@ var _ = Describe("Writer Behavior", func() {
 								}).Should(Succeed())
 
 								By("Closing the writer")
-								Expect(ws.Close()).To(Succeed())
+								Expect(ws.Close(ctx)).To(Succeed())
 							},
 						)
 
@@ -1912,7 +1912,7 @@ var _ = Describe("Writer Behavior", func() {
 									},
 								))).To(Succeed())
 								MustSucceed(ws.Commit(ctx))
-								Expect(ws.Close()).To(Succeed())
+								Expect(ws.Close(ctx)).To(Succeed())
 
 								By(
 									"Writing telemetry that would collide with previous domains",
@@ -2082,7 +2082,7 @@ var _ = Describe("Writer Behavior", func() {
 							It(
 								"Should persist the index on Sync",
 								func(ctx SpecContext) {
-									w := DeferClose(open(ctx))
+									w := DeferCloseContext(open(ctx))
 									writeAndCommit(ctx, w)
 									Expect(w.Sync()).To(Succeed())
 									expectPersisted()
@@ -2092,7 +2092,7 @@ var _ = Describe("Writer Behavior", func() {
 							It(
 								"Should not persist the index on Commit alone",
 								func(ctx SpecContext) {
-									w := DeferClose(open(ctx))
+									w := DeferCloseContext(open(ctx))
 									writeAndCommit(ctx, w)
 									f := MustSucceed(
 										db.Read(ctx, telem.TimeRangeMax, basic1),
@@ -2800,7 +2800,7 @@ var _ = Describe("Writer Behavior", func() {
 								},
 							))).To(Succeed())
 							MustSucceed(ws.Commit(ctx))
-							Expect(ws.Close()).To(Succeed())
+							Expect(ws.Close(ctx)).To(Succeed())
 						},
 					)
 				})
