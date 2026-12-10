@@ -120,7 +120,12 @@ func (s *Service) pick(
 		if in.Virtual {
 			continue
 		}
-		fr, err := lastSamples(ctx, s.framer, channel.Keys{in.Index()}, telem.TimeStampMax)
+		fr, err := lastSamples(
+			ctx,
+			s.framer,
+			channel.Keys{in.Index()},
+			telem.TimeStampMax,
+		)
 		if err != nil {
 			readErr = errors.Combine(readErr, errors.Wrapf(
 				err,
@@ -208,11 +213,17 @@ func (w Writer) setPrimary(
 // checkClock returns an error wrapping validate.ErrValidation when primary, one of
 // inputs, has no index and another input has one.
 func checkClock(primary channel.Key, inputs []channel.Channel) error {
-	p, _ := lo.Find(inputs, func(ch channel.Channel) bool { return ch.Key() == primary })
+	p, _ := lo.Find(
+		inputs,
+		func(ch channel.Channel) bool { return ch.Key() == primary },
+	)
 	if p.Index() != 0 {
 		return nil
 	}
-	timed, ok := lo.Find(inputs, func(ch channel.Channel) bool { return ch.Index() != 0 })
+	timed, ok := lo.Find(
+		inputs,
+		func(ch channel.Channel) bool { return ch.Index() != 0 },
+	)
 	if !ok {
 		return nil
 	}

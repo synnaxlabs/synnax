@@ -326,8 +326,9 @@ var _ = Describe("Analyze", func() {
 	DescribeTable(
 		"TextOrder",
 		func(ctx SpecContext, expression string, order channel.Keys) {
-			r := StaticResolver{}
-			for i, name := range []string{"a", "b", "c"} {
+			names := []string{"a", "b", "c"}
+			r := make(StaticResolver, 0, len(names))
+			for i, name := range names {
 				r = append(r, symbol.Symbol{
 					Name: name,
 					Kind: symbol.KindChannel,

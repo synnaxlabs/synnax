@@ -99,6 +99,23 @@ func (a *Analyzer) WithChannels(
 	return a
 }
 
+// reset readies r for an analysis that resolves channels through guard.
+func (r *cachingResolver) reset(guard *resolver.BareGuard) {
+	r.SymbolResolver = guard
+	r.unresolved = make(set.Set[string])
+	r.readErr = nil
+	r.resolved = nil
+}
+
+// textOrder returns the keys of reads in the order that the analysis first resolved
+// them.
+func (r *cachingResolver) textOrder(reads map[uint32]string) channel.Keys {
+	return lo.Filter(r.resolved, func(k channel.Key, _ int) bool {
+		_, ok := reads[uint32(k)]
+		return ok
+	})
+}
+
 func (r *cachingResolver) Resolve(
 	ctx context.Context,
 	name string,
@@ -180,10 +197,7 @@ func (a *Analyzer) AnalyzeExpression(
 	if err != nil {
 		return AnalysisResult{}, err
 	}
-	a.resolver.SymbolResolver = guard
-	a.resolver.unresolved = make(set.Set[string])
-	a.resolver.readErr = nil
-	a.resolver.resolved = nil
+	a.resolver.reset(guard)
 	t, parseErr := parser.ParseBlock(fmt.Sprintf("{%s}", expression), a.cfg)
 	if parseErr != nil {
 		return AnalysisResult{}, parseErr
@@ -226,12 +240,9 @@ func (a *Analyzer) AnalyzeExpression(
 		inferredDataType = telem.Float64T
 	}
 	return AnalysisResult{
-		ChanDataType: inferredDataType,
-		Deps:         keysOf(readNames),
-		TextOrder: lo.Filter(a.resolver.resolved, func(k channel.Key, _ int) bool {
-			_, ok := readNames[uint32(k)]
-			return ok
-		}),
+		ChanDataType:         inferredDataType,
+		Deps:                 keysOf(readNames),
+		TextOrder:            a.resolver.textOrder(readNames),
 		Reads:                readNames,
 		ExpressionReturnType: dataType,
 	}, nil
