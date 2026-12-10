@@ -156,7 +156,7 @@ func (s *testService) Decode(
 
 func (*testService) Match(map[string]any) bool { return false }
 
-func (*testService) KeepsZeroLinks() bool { return false }
+func (*testService) RequiresLinks() bool { return false }
 
 func (s *testService) Export(
 	ctx context.Context,
@@ -203,7 +203,7 @@ func (errorService) Type() resource.Type { return resource.TypeDevice }
 
 func (errorService) Match(map[string]any) bool { return false }
 
-func (errorService) KeepsZeroLinks() bool { return false }
+func (errorService) RequiresLinks() bool { return false }
 
 func (errorService) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return nil, errors.New("importer error: forced failure")
@@ -218,13 +218,13 @@ func (errorService) Export(
 }
 
 type noopImporter struct {
-	typ   resource.Type
-	keeps bool
+	typ      resource.Type
+	required bool
 }
 
 func (noopImporter) Match(map[string]any) bool { return false }
 
-func (n noopImporter) KeepsZeroLinks() bool { return n.keeps }
+func (n noopImporter) RequiresLinks() bool { return n.required }
 
 func (n noopImporter) Decode(context.Context, imex.Envelope) (imex.Write, error) {
 	return func(context.Context, gorp.Tx, imex.ImportOptions) (resource.ID, error) {
@@ -552,40 +552,40 @@ var _ = Describe("Service", func() {
 		)
 	})
 
-	Describe("KeepsZeroLinks", func() {
+	Describe("RequiresLinks", func() {
 		var s *imex.Service
 		BeforeEach(func() {
 			s = imex.NewService()
-			Expect(s.RegisterImporter("keeps", matchImporter{
-				noopImporter{typ: resource.TypeTask, keeps: true}, "config",
+			Expect(s.RegisterImporter("requires", matchImporter{
+				noopImporter{typ: resource.TypeTask, required: true}, "config",
 			})).To(Succeed())
-			Expect(s.RegisterImporter("drops", matchImporter{
+			Expect(s.RegisterImporter("optional", matchImporter{
 				noopImporter{typ: resource.TypeLog}, "channels",
 			})).To(Succeed())
 		})
 
 		DescribeTable(
 			"Should answer for the importer of the envelope",
-			func(env string, keeps bool) {
+			func(env string, required bool) {
 				var e imex.Envelope
 				Expect(json.Unmarshal([]byte(env), &e)).To(Succeed())
-				Expect(s.KeepsZeroLinks(e)).To(Equal(keeps))
+				Expect(s.RequiresLinks(e)).To(Equal(required))
 			},
 			Entry(
-				"a typed envelope of an importer that keeps",
-				`{"type":"keeps"}`,
+				"a typed envelope of an importer that requires links",
+				`{"type":"requires"}`,
 				true,
 			),
 			Entry(
-				"a typed envelope of an importer that drops",
-				`{"type":"drops"}`,
+				"a typed envelope of an importer that does not",
+				`{"type":"optional"}`,
 				false,
 			),
 			Entry("a typeless envelope that a matcher claims", `{"config":{}}`, true),
 		)
 
 		It("Should reject an unregistered type", func() {
-			Expect(s.KeepsZeroLinks(imex.Envelope{Type: "nonexistent"})).Error().To(
+			Expect(s.RequiresLinks(imex.Envelope{Type: "nonexistent"})).Error().To(
 				SatisfyAll(
 					MatchError(ContainSubstring("no importer registered")),
 					MatchError(validate.ErrValidation),
@@ -596,7 +596,7 @@ var _ = Describe("Service", func() {
 		It("Should reject a typeless envelope that no matcher claims", func() {
 			var e imex.Envelope
 			Expect(json.Unmarshal([]byte(`{"foo":1}`), &e)).To(Succeed())
-			Expect(s.KeepsZeroLinks(e)).Error().To(SatisfyAll(
+			Expect(s.RequiresLinks(e)).Error().To(SatisfyAll(
 				MatchError(
 					ContainSubstring("does not match any known resource format"),
 				),

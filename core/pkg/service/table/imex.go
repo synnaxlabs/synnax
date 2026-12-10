@@ -34,8 +34,9 @@ func (*Service) Match(body map[string]any) bool {
 	return hasLayout && hasCells
 }
 
-// KeepsZeroLinks reports false: the import drops each channel link that holds 0.
-func (*Service) KeepsZeroLinks() bool { return false }
+// RequiresLinks reports false: a table works with no channel in a cell, and the import
+// keeps a link that holds 0 as no channel.
+func (*Service) RequiresLinks() bool { return false }
 
 // Decode decodes env into a Table that its Write creates under opts.Parent, which must
 // be a project. A group must be in the parent project. The key on the wire is discarded

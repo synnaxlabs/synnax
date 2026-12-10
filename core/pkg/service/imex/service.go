@@ -128,14 +128,14 @@ func (s *Service) ResolveType(envelope Envelope) (string, error) {
 	return "", newFieldError("type", "file does not match any known resource format")
 }
 
-// KeepsZeroLinks returns the Importer.KeepsZeroLinks of the Importer that Decode routes
+// RequiresLinks returns the Importer.RequiresLinks of the Importer that Decode routes
 // envelope to. It fails as Decode fails when nothing claims envelope.
-func (s *Service) KeepsZeroLinks(envelope Envelope) (bool, error) {
+func (s *Service) RequiresLinks(envelope Envelope) (bool, error) {
 	importer, _, err := s.importerOf(envelope)
 	if err != nil {
 		return false, err
 	}
-	return importer.KeepsZeroLinks(), nil
+	return importer.RequiresLinks(), nil
 }
 
 // importerOf returns the Importer of envelope and its type, which ResolveType finds

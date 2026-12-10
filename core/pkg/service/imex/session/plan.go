@@ -36,9 +36,9 @@ type File struct {
 // PlanImport plans the import of f as snap holds it, with the picks of opts. The plan
 // holds one entry for each distinct raw key of a channel link in f. The entry of a live
 // channel keeps the link by default, and has the path of the channel unless the subject
-// cannot retrieve a group above it. It offers drop too, unless the importer of f keeps
-// a channel link that holds 0 (imex.Importer.KeepsZeroLinks). The entry of a key of no
-// live channel takes drop, or detach for such an importer, and offers nothing. A path
+// cannot retrieve a group above it. It offers drop too, unless a record of the type of
+// f needs each of its channel links (imex.Importer.RequiresLinks). The entry of a key
+// of no live channel takes drop, or detach for such a type, and offers nothing. A path
 // of f that matches no channel fails, as the import route fails. PlanImport writes
 // nothing.
 func PlanImport(
@@ -133,7 +133,7 @@ func planFile(
 			"file",
 		)
 	}
-	keeps, err := registry.KeepsZeroLinks(env)
+	required, err := registry.RequiresLinks(env)
 	if err != nil {
 		return filePlan{}, err
 	}
@@ -156,7 +156,7 @@ func planFile(
 	}
 	p.plan.Entries = make([]impact.Entry, 0, len(keys))
 	for _, k := range keys {
-		e, err := entryOf(k, paths, keeps, *chosen)
+		e, err := entryOf(k, paths, required, *chosen)
 		if err != nil {
 			return filePlan{}, err
 		}
@@ -184,21 +184,21 @@ func planFile(
 func entryOf(
 	k channel.Key,
 	paths map[channel.Key]string,
-	keeps bool,
+	required bool,
 	chosen impact.Picks,
 ) (impact.Entry, error) {
 	e := impact.Entry{Record: channel.ResourceID(k)}
 	path, live := paths[k]
 	if !live {
 		e.Effect = impact.EffectDrop
-		if keeps {
+		if required {
 			e.Effect = impact.EffectDetach
 		}
 		_, err := chosen.Of(e)
 		return e, err
 	}
 	e.Choices = []impact.Effect{impact.EffectKeep}
-	if !keeps {
+	if !required {
 		e.Choices = append(e.Choices, impact.EffectDrop)
 	}
 	e.Default = new(impact.EffectKeep)
