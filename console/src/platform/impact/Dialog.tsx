@@ -24,7 +24,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Header } from "@synnaxlabs/lyra/header";
-import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
+import { useAsyncEffect, useSpinner } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
@@ -36,7 +36,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { compare, type record, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { compare, type record } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type ReactNode,
@@ -62,10 +62,6 @@ const ITEM_HEIGHT = Component.HEIGHTS.large;
 const DISPLAY_ITEMS = 8;
 /** Past this many entries, every group but the first starts closed. */
 const MANY_ENTRIES = 100;
-/** A spinner shows only after this long, so a fast load shows none. */
-const SPINNER_DELAY = TimeSpan.milliseconds(150);
-/** A spinner that shows stays at least this long, so it never flashes. */
-const SPINNER_MIN = TimeSpan.milliseconds(300);
 
 /** The effects that the dialog groups its entries by. */
 type GroupEffect = "restrict" | "cascade" | "detach" | "delete";
@@ -278,28 +274,6 @@ interface FooterStatus {
 }
 
 const UPDATING: FooterStatus = { variant: "loading", message: "Updating the records" };
-
-/**
- * Returns whether to show a spinner for a load: from SPINNER_DELAY after loading starts
- * until it stops, and for at least SPINNER_MIN.
- */
-const useSpinner = (loading: boolean): boolean => {
-  const [shownAt, setShownAt] = useState<TimeStamp | null>(null);
-  useEffect(() => {
-    if (loading && shownAt == null) {
-      const timer = setTimeout(
-        () => setShownAt(TimeStamp.now()),
-        SPINNER_DELAY.milliseconds,
-      );
-      return () => clearTimeout(timer);
-    }
-    if (loading || shownAt == null) return;
-    const left = SPINNER_MIN.milliseconds - TimeStamp.since(shownAt).milliseconds;
-    const timer = setTimeout(() => setShownAt(null), Math.max(0, left));
-    return () => clearTimeout(timer);
-  }, [loading, shownAt]);
-  return shownAt != null;
-};
 
 /** Matches the checks and the selector triggers of the picks, in document order. */
 const PICK_CONTROLS = `.${CSS.BE("impact", "pick")} :is(input, button)`;
