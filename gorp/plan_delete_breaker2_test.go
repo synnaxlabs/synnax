@@ -107,6 +107,7 @@ func b2PlotPlottedReference() gorp.Reference[string, b2Plot] {
 // openB2Plots opens the plot table, which cascades from its task and detaches the
 // channels it plots.
 func openB2Plots(ctx SpecContext, db *gorp.DB) *gorp.Table[string, b2Plot] {
+	GinkgoHelper()
 	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Plot]{
 		DB:   db,
 		Name: "plot",
@@ -130,6 +131,7 @@ func openB2Plots(ctx SpecContext, db *gorp.DB) *gorp.Table[string, b2Plot] {
 
 // openB2Statuses opens the status table, which cascades from its channel.
 func openB2Statuses(ctx SpecContext, db *gorp.DB) *gorp.Table[string, b2Status] {
+	GinkgoHelper()
 	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Status]{
 		DB:   db,
 		Name: "status",

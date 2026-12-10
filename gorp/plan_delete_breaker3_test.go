@@ -47,6 +47,7 @@ var errB3Rollback = errors.New("rolled back")
 // openB3Guards opens the guard table, which restricts the delete of its channel and
 // cascades from its status.
 func openB3Guards(ctx SpecContext, db *gorp.DB) *gorp.Table[string, b3Guard] {
+	GinkgoHelper()
 	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b3Guard]{
 		DB:   db,
 		Name: "guard",

@@ -96,6 +96,7 @@ func pdDetachRef[E gorp.Entry[string]](
 
 // openPDChannels opens the channel table that the planned delete specs reference.
 func openPDChannels(ctx SpecContext, db *gorp.DB) *gorp.Table[uint32, pdChannel] {
+	GinkgoHelper()
 	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, pdChannel]{
 		DB:     db,
 		Name:   "channel",
@@ -105,6 +106,7 @@ func openPDChannels(ctx SpecContext, db *gorp.DB) *gorp.Table[uint32, pdChannel]
 
 // openPDCalcs opens the calc table, which a delete of its output channel cascades to.
 func openPDCalcs(ctx SpecContext, db *gorp.DB) *gorp.Table[string, pdCalc] {
+	GinkgoHelper()
 	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdCalc]{
 		DB:   db,
 		Name: "calc",
@@ -119,6 +121,7 @@ func openPDCalcs(ctx SpecContext, db *gorp.DB) *gorp.Table[string, pdCalc] {
 // openPDHolders opens the holder table, which detaches, restricts, and weakly holds
 // channels.
 func openPDHolders(ctx SpecContext, db *gorp.DB) *gorp.Table[string, pdHolder] {
+	GinkgoHelper()
 	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdHolder]{
 		DB:   db,
 		Name: "holder",
