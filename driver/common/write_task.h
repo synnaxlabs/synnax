@@ -243,6 +243,12 @@ public:
     /// task calls it while the sink runs, from the write thread and another thread.
     [[nodiscard]] virtual Warning held_warning() { return {}; }
 
+    /// @brief writes the commands that the sink still holds, and waits until the
+    /// hardware applies them. The task calls it after the last write() and before
+    /// stop().
+    /// @returns the error of the last write to the hardware, if no write() returned it.
+    virtual x::errors::Error flush() { return x::errors::NIL; }
+
     virtual x::errors::Error stop() { return x::errors::NIL; }
 
     [[nodiscard]] synnax::framer::StreamerConfig streamer_config() const {
@@ -705,8 +711,16 @@ class WriteTask final : public driver::task::Task {
         this->failed = false;
         this->running_without_commands = false;
         const auto stopped = std::exchange(this->sink_started, false);
-        if (stopped)
-            this->state.error(this->sink->internal->stop(), "Failed to stop task");
+        if (stopped) {
+            const auto write_err = this->sink->internal->flush();
+            const auto stop_err = this->sink->internal->stop();
+            if (write_err && stop_err)
+                LOG(ERROR) << this->name() << ": failed to stop task: " << stop_err;
+            if (write_err)
+                this->state.error(write_err, "Failed to write commands");
+            else
+                this->state.error(stop_err, "Failed to stop task");
+        }
         // A start the streamer never answered still needs its reply.
         for (const auto &key: this->pending_starts)
             this->state.ack(key, false);
