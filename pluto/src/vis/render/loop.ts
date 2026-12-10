@@ -73,8 +73,25 @@ export type Priority = "high" | "low";
 export const priorityOf = (reason: RenderReason): Priority =>
   reason === "data" ? "low" : "high";
 
-/** The CPU time of a frame, in milliseconds, that no low request takes it past. */
-const BUDGET = 8;
+/**
+ * The share of the frame interval that the renders of a frame may take. The rest is
+ * for the work that the worker does between frames, such as reading new data.
+ */
+const HEADROOM = 0.75;
+
+/**
+ * The frame interval that the budget assumes, in milliseconds, until the loop has seen
+ * two frames in a row: that of a 120 Hz display. Until then, a display of up to 120 Hz
+ * gets a budget within its frame.
+ */
+const FIRST_INTERVAL = 1000 / 120;
+
+/**
+ * The longest frame interval that the budget uses, in milliseconds: that of a 60 Hz
+ * display. Frames slower than this come from slow drawing as often as from the
+ * display, and a budget that grew with them would keep the frames slow.
+ */
+const MAX_INTERVAL = 1000 / 60;
 
 const CANVAS_BITS: Record<CanvasVariant, number> = { gl: 1, lower2d: 2, upper2d: 4 };
 
@@ -106,13 +123,11 @@ interface LoopParams {
   present?: (drawn: Set<CanvasVariant>) => void;
   /** Records each frame while its stats are on. */
   stats?: Stats;
-  /** The clock that times each render and the stats, in milliseconds. */
-  now?: () => number;
   /**
-   * The CPU time of a frame, in milliseconds, that a low request may not take it past.
-   * Defaults to 8.
+   * The clock that times each render and the stats, in milliseconds. It must be the
+   * clock of the timestamps that requestAnimationFrame gives.
    */
-  budget?: number;
+  now?: () => number;
 }
 
 /**
@@ -127,7 +142,10 @@ interface LoopParams {
  * A frame draws every high request. It then draws low requests, oldest first, while the
  * time that their last renders on the same canvases took keeps the frame within its
  * budget, and always at least one. The rest wait for a later frame, ahead of newer
- * requests, and keep what they drew until then.
+ * requests, and keep what they drew until then. The budget is three quarters of the
+ * shortest time between two frames in a row, from the timestamps that
+ * requestAnimationFrame gives, and at most that of a 60 Hz display. Until the loop has
+ * seen two frames in a row, it assumes a 120 Hz display.
  */
 export class Loop {
   /** Stores the current requests for rendering. */
@@ -143,7 +161,18 @@ export class Loop {
    * milliseconds.
    */
   private readonly costs = new Map<string, Map<number, number>>();
-  private readonly budget: number;
+  /**
+   * The shortest time between the timestamps of two frames in a row, in milliseconds,
+   * and at most MAX_INTERVAL, or null until the loop has seen two frames in a row. The
+   * display's refresh interval is the shortest time that can pass between two frames.
+   */
+  private interval: number | null = null;
+  /**
+   * The timestamp of the last frame, when it asked for the next one and ended within
+   * the interval. A frame that ended later can make the next one late by itself, so
+   * the time until the next one tells nothing of the display.
+   */
+  private lastFrame: number | null = null;
   private readonly clear: (region: box.Box, canvases: CanvasVariant[]) => void;
   /** A callback to run after each render call. */
   private readonly afterRender?: () => void;
@@ -166,10 +195,8 @@ export class Loop {
     now = () => performance.now(),
     handleError,
     clear,
-    budget = BUDGET,
   }: LoopParams) {
     this.clear = clear;
-    this.budget = budget;
     this.afterRender = afterRender;
     this.present = present;
     this.stats = stats;
@@ -297,6 +324,7 @@ export class Loop {
   private take(forced: Set<string>): Map<string, Request> {
     const frame = new Map<string, Request>();
     const low: Request[] = [];
+    const budget = HEADROOM * (this.interval ?? FIRST_INTERVAL);
     let elapsed = 0;
     this.requests.forEach((req) => {
       if (req.priority === "low" && !forced.has(req.key)) {
@@ -308,7 +336,7 @@ export class Loop {
     });
     for (let i = 0; i < low.length; i++) {
       const cost = this.cost(low[i]);
-      if (i > 0 && elapsed + cost > this.budget) break;
+      if (i > 0 && elapsed + cost > budget) break;
       frame.set(low[i].key, low[i]);
       elapsed += cost;
     }
@@ -418,13 +446,20 @@ export class Loop {
     });
   }
 
-  private readonly frame = (): void => {
+  // frame takes the timestamp that requestAnimationFrame gives, which is on the same
+  // clock as performance.now().
+  private readonly frame = (time: number): void => {
+    if (this.lastFrame != null && time > this.lastFrame)
+      this.interval = Math.min(this.interval ?? MAX_INTERVAL, time - this.lastFrame);
     try {
       this.render();
     } catch (e) {
       this.handleError(e, "Failed to render");
     }
     this.scheduled = false;
-    if (this.requests.size > 0 || (!this.glLost && this.held.size > 0)) this.wake();
+    this.lastFrame = null;
+    if (this.requests.size === 0 && (this.glLost || this.held.size === 0)) return;
+    this.wake();
+    if (this.now() - time <= (this.interval ?? FIRST_INTERVAL)) this.lastFrame = time;
   };
 }
