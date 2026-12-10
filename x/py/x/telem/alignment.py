@@ -34,9 +34,9 @@ class Alignment(int):
     However, this requires us to know the size of all arrays, which is not always
     possible.
 
-    While not as meaningful as a single number, Alignment is a uint64 that guarantees
-    that a larger value is, in fact, 'positionally' after a smaller value. This is
-    useful for ordering samples correctly.
+    Alignment packs both indexes into a uint64, so in one domain a larger value comes
+    after a smaller one. Domains have no order in time: a stream can step to a lower
+    domain, so order samples by time across domains.
 
     The Alignment constructor accepts various types:
 
