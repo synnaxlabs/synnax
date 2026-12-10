@@ -187,9 +187,10 @@ func isChoice(e Effect) bool {
 		EffectUpdateText:
 		return true
 	case EffectRestrict, EffectCascade, EffectDetach, EffectRename:
+		fallthrough
+	default:
 		return false
 	}
-	return false
 }
 
 // Of returns the pick for e, or its default, or nothing when e allows no pick. A pick
@@ -418,6 +419,10 @@ func choose(
 		case EffectRestrict, EffectCascade, EffectDetach, EffectRename, EffectRetarget,
 			EffectKeep, EffectUpdateText:
 			// No entry of a record delete offers these.
+		case "":
+			// The entry allows no pick.
+		default:
+			panic(errors.Newf("[impact] - unknown effect %q", pick))
 		}
 	}
 	for _, r := range p.restricts {
