@@ -11,6 +11,8 @@
 """Creates simulated NI and LabJack devices, so the Console shows them with no
 hardware."""
 
+from uuid import uuid4
+
 import synnax as sy
 from synnax import labjack, ni
 
@@ -22,10 +24,18 @@ print(f"Using rack: {rack_key}")
 client.ni.devices.create(
     [
         ni.device.Device(
-            rack=rack_key, name="PXI-6255", resource_name="Dev1", model="PXI-6255"
+            rack=rack_key,
+            name="PXI-6255",
+            resource_name=str(uuid4()),
+            alias="Dev1",
+            model="PXI-6255",
         ),
         ni.device.Device(
-            rack=rack_key, name="USB-6000", resource_name="Dev2", model="USB-6000"
+            rack=rack_key,
+            name="USB-6000",
+            resource_name=str(uuid4()),
+            alias="Dev2",
+            model="USB-6000",
         ),
     ]
 )
@@ -52,12 +62,15 @@ client.labjack.devices.create(
 # A cDAQ chassis shows in the Console's resource tree with its modules under it.
 chassis = client.ni.chassis.create(
     ni.chassis.Chassis(
-        rack=rack_key, name="cDAQ-9178 (Sim)", resource_name="cDAQ1", model="cDAQ-9178"
+        rack=rack_key,
+        name="cDAQ-9178 (Sim)",
+        resource_name=str(uuid4()),
+        model="cDAQ-9178",
     )
 )
 print(f"Created chassis: {chassis.name} (key={chassis.key})")
 
-for model, resource_name in [
+for model, alias in [
     ("NI 9205", "cDAQ1Mod1"),
     ("NI 9263", "cDAQ1Mod2"),
     ("NI 9401", "cDAQ1Mod3"),
@@ -66,7 +79,8 @@ for model, resource_name in [
         ni.device.Device(
             rack=rack_key,
             name=f"{model} (Sim)",
-            resource_name=resource_name,
+            resource_name=str(uuid4()),
+            alias=alias,
             model=model,
             chassis=chassis.key,
         )
@@ -75,7 +89,11 @@ for model, resource_name in [
 
 standalone = client.ni.devices.create(
     ni.device.Device(
-        rack=rack_key, name="USB-6289 (Sim)", resource_name="Dev3", model="USB-6289"
+        rack=rack_key,
+        name="USB-6289 (Sim)",
+        resource_name=str(uuid4()),
+        alias="Dev3",
+        model="USB-6289",
     )
 )
 print(f"  Created standalone: {standalone.name}")
