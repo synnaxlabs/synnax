@@ -275,6 +275,17 @@ describe("formatFloat", () => {
     expect(strings.formatFloat(Math.fround(value), 32)).toEqual(expected);
   });
 
+  it.each([
+    [2 ** 87, "1.5474251e+26"],
+    [2 ** 90, "1.2379401e+27"],
+    [-(2 ** 87), "-1.5474251e+26"],
+  ])(
+    "should format the float32 power of two %s with its shortest text %s",
+    (value, expected) => {
+      expect(strings.formatFloat(value, 32)).toEqual(expected);
+    },
+  );
+
   it("should keep the sign of a value that rounds to float32 zero", () => {
     expect(strings.formatFloat(-1e-50, 32)).toEqual("-0");
   });
