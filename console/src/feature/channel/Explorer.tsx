@@ -10,8 +10,8 @@
 import "@/feature/channel/Explorer.css";
 
 import { channel, type group, status, view } from "@synnaxlabs/client";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Component } from "@synnaxlabs/lyra/component";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -43,7 +43,7 @@ import { View } from "@/platform/view";
 // channels.
 const ITEM_HEIGHT = 27;
 
-const BY_NAME: channel.Order = { field: "name" };
+const BY_NAME: channel.Order = { field: "name", descending: false };
 
 const WHERE_PATH = deep.path<{ where?: channel.Where }>().where;
 
@@ -110,8 +110,8 @@ interface TreeLayoutProps {
 }
 
 /**
- * Shows the channels under their groups, as the sidebar does. A filter or a search shows
- * only the matches, each under the groups that hold it.
+ * Shows the channels under their groups, as the sidebar does. A filter or a search
+ * shows only the matches, each under the groups that hold it.
  */
 const TreeLayout = ({ where, term, empty }: TreeLayoutProps): ReactElement => {
   const search = useSearch(channel.TYPE_RESOURCE_ID, {

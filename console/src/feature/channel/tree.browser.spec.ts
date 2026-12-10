@@ -278,7 +278,7 @@ describe("channel/tree", () => {
     it("leaves the data type out of the sidebar", async () => {
       const ch = await createChannel();
       await renderChannelTree(hostChannels(ch));
-      const row = await findTreeRow(ch.name);
+      const row = await screen.findByRole("treeitem", { name: new RegExp(ch.name) });
       expect(within(row).getByText(ch.name)).toBeVisible();
       expect(within(row).getByText("Timestamp")).not.toBeVisible();
     });

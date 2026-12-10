@@ -171,8 +171,7 @@ const DATA_TYPE: View.Filter.Property<channel.Where, string[]> = {
   Value: ({ value }) => <>{summarize(value.map(nameOf), "data types")}</>,
 };
 
-const VIRTUAL_KEYS = ["virtual", "stored"] as const;
-type Kind = (typeof VIRTUAL_KEYS)[number];
+type Kind = "virtual" | "stored";
 
 const KindPicker = ({
   value,
