@@ -177,14 +177,8 @@ fn open_tls_proxy<R: tauri::Runtime>(
         .then(|| context.config().build.dev_url.as_ref())
         .flatten()
         .map(|url| url.origin().ascii_serialization());
-    let open = || -> Result<_, Box<dyn std::error::Error>> {
-        let ca = std::env::var_os(tls_proxy::CA_CERT_VAR).map(std::path::PathBuf::from);
-        let config = tls_proxy::config(ca.as_deref())?;
-        let proxy = tls_proxy::Proxy::bind(tls_proxy::origins(dev), config)?;
-        let url = proxy.url()?;
-        Ok((proxy, url))
-    };
-    open()
+    let ca = std::env::var_os(tls_proxy::CA_CERT_VAR);
+    tls_proxy::start(dev, ca.as_deref())
         .inspect_err(|e| eprintln!("failed to start the CNSA 2.0 proxy: {e}"))
         .ok()
 }
