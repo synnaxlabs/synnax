@@ -49,7 +49,8 @@ type Deleter struct {
 	// that a channel delete replaces. Its entries offer no choice. The plan drops an
 	// entry for a record that the delete removes, and an entry for a record that
 	// already holds an effect of the delete gives its notes to that record's entry, so
-	// each record has one. It reads snap only. Nil adds none.
+	// each record has one. It reads snap only. Apply and Stopping skip it when they
+	// have no token and no picks. Nil adds none.
 	Entries func(
 		ctx context.Context,
 		snap gorp.Snapshot,
@@ -144,7 +145,7 @@ func (s *Service) Plan(
 	if err != nil {
 		return Plan{}, err
 	}
-	r, err := s.resolve(ctx, snap, records, chosen)
+	r, err := s.resolve(ctx, snap, records, chosen, true)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -159,6 +160,11 @@ type ApplyOptions struct {
 	// Picks are the picks of PlanOptions.Picks.
 	Picks map[resource.ID]Effect
 }
+
+// listed reports whether Apply with o returns or checks the entries of its plan. Only
+// then does a pick reach an entry of a Deleter's Entries, which offers no choice, so
+// an Apply that is not listed skips them.
+func (o ApplyOptions) listed() bool { return o.Token != "" || len(o.Picks) > 0 }
 
 // Picks are the picks of PlanOptions, checked by NewPicks.
 type Picks struct{ named map[resource.ID]Effect }
@@ -246,10 +252,10 @@ func (p Picks) Check(entries []Entry) error {
 // Apply deletes records in tx with the picks of opts. It plans the delete with the
 // picks in tx, as Plan does, and fails with a PlanChangedError before any write when
 // opts.Token names another plan; an empty token skips the check. With no picks and no
-// token, it returns a plan with no entries. Otherwise it returns the entries that it
-// applied. A restrict entry that takes cancel fails Apply with the gorp.RestrictError
-// of its record. Each type's records go through its Deleter, each holder before what it
-// holds. Picks fail as they fail Plan.
+// token, it returns a plan with no entries and calls no Deleter's Entries. Otherwise it
+// returns the entries that it applied. A restrict entry that takes cancel fails Apply
+// with the gorp.RestrictError of its record. Each type's records go through its
+// Deleter, each holder before what it holds. Picks fail as they fail Plan.
 func (s *Service) Apply(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -260,7 +266,7 @@ func (s *Service) Apply(
 	if err != nil {
 		return Plan{}, err
 	}
-	r, err := s.resolve(ctx, tx, records, chosen)
+	r, err := s.resolve(ctx, tx, records, chosen, opts.listed())
 	if err != nil {
 		return Plan{}, err
 	}
@@ -289,7 +295,7 @@ func (s *Service) Apply(
 			return Plan{}, err
 		}
 	}
-	if len(opts.Picks) == 0 && opts.Token == "" {
+	if !opts.listed() {
 		return Plan{Records: records}, nil
 	}
 	return r.plan, nil
@@ -310,7 +316,7 @@ func (s *Service) Stopping(
 	if err != nil {
 		return nil, err
 	}
-	r, err := s.resolve(ctx, snap, records, chosen)
+	r, err := s.resolve(ctx, snap, records, chosen, opts.listed())
 	if err != nil || r.cancel != nil {
 		return nil, err
 	}
@@ -358,11 +364,14 @@ type resolution struct {
 // resolve plans the delete of records in snap with chosen, then plans again with each
 // record that picks add to it. The plan holds the entries of the last plan and, for the
 // records that picks added, the entries that earlier plans gave them, sorted by record.
+// listed reports whether the caller returns, checks, or picks from the entries, as
+// planDelete takes it.
 func (s *Service) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
 	chosen Picks,
+	listed bool,
 ) (resolution, error) {
 	var (
 		r       resolution
@@ -371,7 +380,7 @@ func (s *Service) resolve(
 		deleted = set.New(records...)
 	)
 	for {
-		p, err := s.planDelete(ctx, snap, all)
+		p, err := s.planDelete(ctx, snap, all, listed)
 		if err != nil {
 			return resolution{}, err
 		}
