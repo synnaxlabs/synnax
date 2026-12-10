@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType } from "@synnaxlabs/client";
+import { DataType, type group } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -282,6 +282,74 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
       );
       expect(analytics.capture).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("folders", () => {
+    const createFolder = async (): Promise<group.Group> =>
+      await client.groups.create({ name: uniqueName("folder"), scope: "channel" });
+
+    const fill = async (name: string): Promise<void> => {
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      await userEvent.click(editor);
+      await userEvent.keyboard("return 1");
+    };
+
+    const clickCreate = async (): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(findButton("Create"));
+      });
+    };
+
+    /** @returns the folder of the channel of the name, wherever the channel is. */
+    const folderOf = async (name: string): Promise<group.Key | undefined> => {
+      const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+      return ch.group;
+    };
+
+    it("should create the channel in the folder that opens the modal", async () => {
+      const folder = await createFolder();
+      await openModal({ group: folder.key });
+      expect(await screen.findByText(folder.name)).toBeTruthy();
+      const name = uniqueName("calc_folder");
+      await fill(name);
+      await clickCreate();
+      await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
+    });
+
+    it("should keep the folder for the next channel when create more is enabled", async () => {
+      const folder = await createFolder();
+      await openModal({ group: folder.key });
+      fireEvent.click(getSwitch("Create more"));
+      const first = uniqueName("calc_folder");
+      await fill(first);
+      await clickCreate();
+      await waitFor(async () => expect(await folderOf(first)).toEqual(folder.key));
+      await waitFor(() =>
+        expect(
+          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
+        ).toBe(""),
+      );
+      const second = uniqueName("calc_folder");
+      await fill(second);
+      await clickCreate();
+      await waitFor(async () => expect(await folderOf(second)).toEqual(folder.key));
+    });
+
+    it("should not offer a folder when editing a channel", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("calc"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 2",
+      });
+      await openModal({ channelKey: ch.key });
+      expect(await screen.findByDisplayValue(ch.name)).toBeTruthy();
+      expect(screen.queryByText("Folder")).toBeNull();
     });
   });
 });

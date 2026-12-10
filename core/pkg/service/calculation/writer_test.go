@@ -415,8 +415,8 @@ var _ = Describe("Writer", func() {
 						return err
 					})
 				}
-				Expect(setFrom("return   4 // four", "return 2")).To(Succeed())
-				Expect(setFrom("return 5", "return   4 // four")).To(Succeed())
+				Expect(setFrom("return   4 // four\n", "return 2")).To(Succeed())
+				Expect(setFrom("return 5", "return   4 // four\n")).To(Succeed())
 				Expect(retrieve(ctx, out.Key())).
 					To(ConsistOf(HaveField("Expression", "return 5")))
 			},

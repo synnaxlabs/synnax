@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeSpan } from "@synnaxlabs/x";
+import { id, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { calculation } from "@/calculation";
 import type { channel } from "@/channel";
-import { ExpressionChangedError, PathError } from "@/index";
+import { ExpressionChangedError, NotFoundError, PathError } from "@/index";
 import { query } from "@/query";
 import {
   createChannelGroup,
@@ -170,6 +170,24 @@ describe("calculation", () => {
         calculation.setExpression({ expression: "return 2" }),
       );
       expect((await storedOf(c)).expression).toEqual("return 2");
+    });
+
+    it("should set the expression from a client that never retrieved the calculation", async () => {
+      const c = await createCalculation();
+      await createTestClient().calculations.dispatch(
+        c.key,
+        calculation.setExpression({ expression: "return 2" }),
+      );
+      expect((await storedOf(c)).expression).toEqual("return 2");
+    });
+
+    it("should throw NotFoundError for a calculation that does not exist", async () => {
+      await expect(
+        client.calculations.dispatch(
+          uuid.create(),
+          calculation.setExpression({ expression: "return 2" }),
+        ),
+      ).rejects.toThrow(NotFoundError);
     });
 
     it("should show the new expression in the cache before the Core answers", async () => {

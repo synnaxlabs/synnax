@@ -131,12 +131,22 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
 const CreateItem = ({ group }: Group.CreateItemProps): ReactElement | null => {
   const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const create = Channel.useCreateModal();
+  const createCalculated = Channel.useCalculatedModal();
   if (!granted) return null;
   return (
-    <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
-      <PChannel.CreateIcon />
-      Create channel
-    </Menu.Item>
+    <>
+      <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
+        <PChannel.CreateIcon />
+        Create channel
+      </Menu.Item>
+      <Menu.Item
+        itemKey="createCalculatedChannel"
+        onClick={() => createCalculated({ group })}
+      >
+        <PChannel.CreateCalculatedIcon />
+        Create calculated channel
+      </Menu.Item>
+    </>
   );
 };
 
