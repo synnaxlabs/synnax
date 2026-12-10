@@ -240,8 +240,8 @@ export class Client<
   }
 
   /**
-   * Creates the resources. The Core gives each new resource a status. The doc of each
-   * client names that status and the checks of the Core.
+   * Creates the resources. The doc of each client names the status, if any, that the
+   * Core gives a new resource, and the checks of the Core.
    * @throws {Error} if a resource does not parse, before any send.
    * @throws {ValidationError} if the Core refuses a resource.
    */

@@ -277,14 +277,20 @@ const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
   return [{ type: op.type, reset: op.reset, duration: op.duration }];
 };
 
-/** @returns the operations of a calculation that the form's operations stand for. */
+/**
+ * @returns the operations of a calculation that the form's operations stand for. The
+ * form holds copies of its values, so a duration it loaded is a plain object until the
+ * schema parses it.
+ */
 const fromFormOperations = (ops: FormOperation[]): calculation.Operation[] =>
-  ops.flatMap((op): calculation.Operation[] => {
-    if (op.type === "none") return [];
-    if (op.type === "derivative") return [{ type: "derivative" }];
-    const { type, duration, reset } = op;
-    return [reset == null ? { type, duration } : { type, duration, reset }];
-  });
+  calculation.operationZ.array().parse(
+    ops.flatMap((op) => {
+      if (op.type === "none") return [];
+      if (op.type === "derivative") return [{ type: "derivative" }];
+      const { type, duration, reset } = op;
+      return [reset == null ? { type, duration } : { type, duration, reset }];
+    }),
+  );
 
 const toCalculatedFormValues = (
   ch: channel.Channel,

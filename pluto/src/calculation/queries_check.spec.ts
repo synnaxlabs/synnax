@@ -1,0 +1,142 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  calculation,
+  channel,
+  NotFoundError,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  newVirtualChannel,
+  waitForStreamLive,
+} from "@synnaxlabs/client/testutil";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { id, TimeStamp } from "@synnaxlabs/x";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { Calculation } from "@/calculation";
+import { Channel } from "@/channel";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+
+const root = createTestClient();
+
+const FRAMER = { type: "framer", key: "" };
+
+const createCalculation = async (expression: string) =>
+  await root.calculations.create({ name: id.create(), expression });
+
+const setStatus = async (key: calculation.Key, description: string) =>
+  await root.statuses.set({
+    name: "calc",
+    variant: "error",
+    message: "Failed to compute",
+    description,
+    time: TimeStamp.now(),
+    owner: calculation.resourceID(key),
+  });
+
+/** The hooks that the channel tree reads for an item. */
+const useTreeItem = (key: channel.Key) => {
+  const { data: calc } = Channel.useResultCalculation({ key });
+  const { data: status } = Calculation.useResultStatus(
+    calc == null ? null : { key: calc },
+  );
+  const { data: kind } = Channel.useResultKind({ key });
+  return { calc, status, icon: kind?.icon };
+};
+
+const live = async (client: Client) => {
+  await waitForStreamLive(client.connection);
+  return await createAsyncSynnaxWrapper({ client });
+};
+
+describe("Check: calculation queries", () => {
+  describe("tree item", () => {
+    it("should show a status whose description alone changes", async () => {
+      const src = await newVirtualChannel(root);
+      const calc = await createCalculation(`return ${src.name} * 2`);
+      const wrapper = await live(createTestClient());
+      const { result } = renderHook(() => useTreeItem(calc.output), { wrapper });
+      await waitFor(() => expect(result.current.calc).toEqual(calc.key));
+      expect(result.current.icon).toBe(Icon.Calculation);
+      await setStatus(calc.key, "first");
+      await waitFor(() => expect(result.current.status?.description).toEqual("first"));
+      expect(result.current.status?.message).toEqual("Failed to compute");
+      await setStatus(calc.key, "second");
+      await waitFor(() => expect(result.current.status?.description).toEqual("second"));
+    });
+
+    it("should show the icon and no status to a reader without it", async () => {
+      const src = await newVirtualChannel(root);
+      const calc = await createCalculation(`return ${src.name} * 2`);
+      await setStatus(calc.key, "hidden");
+      const reader = await createTestClientWithPolicy(root, {
+        name: "check",
+        objects: [channel.TYPE_RESOURCE_ID, FRAMER],
+        actions: ["retrieve"],
+      });
+      const wrapper = await live(reader);
+      const { result } = renderHook(() => useTreeItem(calc.output), { wrapper });
+      await waitFor(() => expect(result.current.icon).toBe(Icon.Calculation));
+      expect(result.current.calc).toBeUndefined();
+      expect(result.current.status).toBeUndefined();
+    });
+  });
+
+  describe("calculated form", () => {
+    it("should show an expression that another client saves", async () => {
+      const src = await newVirtualChannel(root);
+      const calc = await createCalculation(`return ${src.name} * 2`);
+      const wrapper = await live(createTestClient());
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current.form.get("expression").value).toEqual(calc.expression),
+      );
+      const next = `return ${src.name} * 3`;
+      await root.calculations.setExpression(calc.key, next);
+      await waitFor(() =>
+        expect(result.current.form.get("expression").value).toEqual(next),
+      );
+      expect(result.current.form.get("calculation").value).toEqual(calc.key);
+    });
+
+    it("should keep the values when the Core refuses a create", async () => {
+      const client = createTestClient();
+      const wrapper = await live(client);
+      const name = id.create();
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current).not.toBeNull());
+      act(() => {
+        result.current.form.set("name", name);
+        result.current.form.set("expression", "return nope");
+      });
+      let saved = true;
+      await act(async () => {
+        saved = await result.current.saveAsync();
+      });
+      expect(saved).toBe(false);
+      expect(result.current.variant).toEqual("error");
+      expect(result.current.form.get("key").value).toEqual(0);
+      expect(result.current.form.get("calculation").value).toBeUndefined();
+      expect(result.current.form.get("expression").value).toEqual("return nope");
+      await expect(root.channels.retrieve(name)).rejects.toSatisfy(
+        NotFoundError.matches,
+      );
+    });
+  });
+});
