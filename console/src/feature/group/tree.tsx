@@ -27,11 +27,10 @@ const useRenameInPlace = Tree.createUseRename({
 
 // A channel group's name is part of each channel path in it, so its rename and its
 // moves plan through the Core first, which edits the text that names those paths.
-const useRename = () => {
-  const root = Tree.useRoot();
+const useRenameUnder = () => {
   const renameInPlace = useRenameInPlace();
   const renameThroughPlan = Impact.useRename();
-  return (resource: Tree.Resource) => {
+  return (resource: Tree.Resource, root: resource.ID) => {
     if (root.type !== "channel") {
       renameInPlace(resource);
       return;
@@ -39,6 +38,12 @@ const useRename = () => {
     const { key } = resource.id;
     renameThroughPlan({ resource, changeOf: (name) => impact.renameGroup(key, name) });
   };
+};
+
+const useRename = () => {
+  const root = Tree.useRoot();
+  const rename = useRenameUnder();
+  return (resource: Tree.Resource) => rename(resource, root);
 };
 
 const useDrop = (): Tree.Drop => {
@@ -150,7 +155,7 @@ export const createTreeItems = (
     const firstID = ids[0];
     const resources = Tree.useResources(state, ids);
     const first = resources[0];
-    const rename = useRename();
+    const rename = useRenameUnder();
     const isSingle = ids.length === 1;
     // A closed group has unknown children, so it shows "Ungroup".
     const isDelete = ids.every(
@@ -173,7 +178,7 @@ export const createTreeItems = (
       <ContextMenu.Menu>
         {isSingle && hasUpdatePermission && (
           <ContextMenu.RenameItem
-            onClick={() => rename(first)}
+            onClick={() => rename(first, rootID)}
             shortcut={ContextMenu.RENAME_COMMAND}
           />
         )}

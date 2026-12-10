@@ -221,7 +221,13 @@ const renderChannelTree = async (top: group.Group): Promise<void> => {
     client,
     root: channel.TYPE_RESOURCE_ID,
     items: CHANNEL_ITEMS,
-    listRoot: (c) => [Tree.createSource(c.groups, [top.key], Tree.toResource("group"))],
+    listRoot: (c) => [
+      Tree.createSource(
+        c.groups,
+        { where: { key: { in: [top.key] } } },
+        Tree.toResource("group"),
+      ),
+    ],
   });
   await findTreeRow(top.name);
   expandTreeRow(top.name);
