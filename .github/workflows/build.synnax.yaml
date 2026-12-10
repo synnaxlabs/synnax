@@ -212,7 +212,8 @@ permissions:
 
 jobs:
   setup:
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     outputs:
       VERSION: ${{ steps.version.outputs.VERSION }}
       PURE_VERSION: ${{ steps.version.outputs.PURE_VERSION }}
@@ -1220,7 +1221,8 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.setup.outputs.matrix) }}
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     steps:
       - name: Download cached Driver
         if: inputs.driver && env.DRIVER_REF_RUN_ID != ''

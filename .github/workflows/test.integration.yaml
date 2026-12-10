@@ -108,7 +108,8 @@ permissions:
 
 jobs:
   setup:
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
     permissions:
       actions: read
       contents: read

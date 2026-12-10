@@ -232,7 +232,9 @@ jobs:
             shard: 1
             node: ""
             lint: true
-    runs-on: ${{ matrix.os }}
+    runs-on:
+      ${{ github.event_name == 'merge_group' && matrix.os == 'ubuntu-latest' &&
+      'ubuntu-build-bot' || matrix.os }}
     # An expression cannot add, so a raised step bound gets the larger job bound.
     timeout-minutes: ${{ inputs.test_timeout > 20 && 120 || 45 }}
     steps:

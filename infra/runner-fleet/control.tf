@@ -31,11 +31,12 @@ variable "control_instance_type" {
 }
 
 # Each runner runs one job at a time. An idle runner uses about 80 MiB. A merge group's
-# integration turn gate holds a runner while it waits, so leave room for one per group.
+# Fail fast job and integration turn gate each hold a runner while they wait, so leave
+# room for two per group.
 variable "control_runners" {
   description = "Runners on the control host"
   type        = number
-  default     = 40
+  default     = 64
   validation {
     condition = (
       var.control_runners > 0 && floor(var.control_runners) == var.control_runners

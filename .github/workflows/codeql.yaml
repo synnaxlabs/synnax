@@ -202,7 +202,9 @@ jobs:
     if:
       ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name ==
       'merge_group') }}
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'merge_group' && fromJSON('["self-hosted", "control"]')
+      || 'ubuntu-latest' }}
     permissions:
       contents: read
       security-events: read
