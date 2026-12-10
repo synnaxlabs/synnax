@@ -157,8 +157,7 @@ message Where {
   optional NodeKeySet leaseholder = 6;
   // data_type selects by data_type.
   optional TelemDataTypeSet data_type = 7;
-  // is_index selects by is_index. The migration that ends index channels drops it from
-  // each stored filter.
+  // is_index matches the index channels, or every other channel when false.
   optional .x.filter.pb.Bool is_index = 8;
   // builtin matches the built-in channels, or every other channel when false.
   optional .x.filter.pb.Bool builtin = 9;

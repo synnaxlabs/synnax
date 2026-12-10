@@ -437,10 +437,7 @@ Where filter Channel {
     leaseholder
     data_type
     is_index    {
-        @doc value """
-            selects by is_index. The migration that ends index channels drops it from
-            each stored filter.
-        """
+        @doc value "matches the index channels, or every other channel when false."
     }
     builtin     filter.Bool        {
         @doc value "matches the built-in channels, or every other channel when false."

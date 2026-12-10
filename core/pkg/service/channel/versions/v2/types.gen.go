@@ -129,8 +129,7 @@ type Where struct {
 	Leaseholder *filter.Set[node.Key] `json:"leaseholder,omitzero" msgpack:"leaseholder,omitempty"`
 	// DataType selects by data_type.
 	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
-	// IsIndex selects by is_index. The migration that ends index channels drops it from
-	// each stored filter.
+	// IsIndex matches the index channels, or every other channel when false.
 	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
 	// Builtin matches the built-in channels, or every other channel when false.
 	Builtin *filter.Bool `json:"builtin,omitzero" msgpack:"builtin,omitempty"`
