@@ -197,6 +197,8 @@ func newSource(
 		if b, err = codec.NewBinary(binaryMessages); err == nil {
 			s.decoder = b
 		}
+	default:
+		panic(errors.Newf("read: unknown payload format %s", s.format))
 	}
 	if err != nil {
 		return nil, validate.PathedError(err, rd.Path...)

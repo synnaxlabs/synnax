@@ -49,8 +49,8 @@ type Signals struct {
 	Channel *channel.Service
 	// Framer streams the change channels.
 	Framer *framer.Service
-	// Provider publishes the changes of the service under test. It writes nothing
-	// until Run.
+	// Provider publishes the changes of the service under test. It writes nothing until
+	// Run.
 	Provider *signals.Provider
 }
 

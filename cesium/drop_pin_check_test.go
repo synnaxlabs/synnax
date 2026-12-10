@@ -46,13 +46,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		StartRun(db.Run)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 	})
 	// write writes the samples of seconds to both keys in one writer, so each key gets
 	// one segment for each call.
@@ -143,11 +137,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		write(ctx, 10, 11, 12)
 		idx2, other := GenerateChannelKey(), GenerateChannelKey()
 		others := []cesium.ChannelKey{idx2, other}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx2, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: other, Index: idx2, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx2, other, telem.Int64T)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: others,
 			Clock:    idx2,

@@ -19,7 +19,8 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Text } from "@synnaxlabs/lyra/text";
 import { errors, primitive, type record } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
+import { $ZodError } from "zod/v4/core";
 
 import { CSS } from "@/css";
 import { stack } from "@/errors/stack";
@@ -49,7 +50,7 @@ const MAX_CAUSE_DEPTH = 10;
 const causeChain = (err: Error): string[] =>
   Array.from(errors.causes(err, MAX_CAUSE_DEPTH), (cause) => {
     const asError = errors.fromUnknown(cause);
-    return asError instanceof z.core.$ZodError
+    return asError instanceof $ZodError
       ? z.prettifyError(asError)
       : `${asError.name}: ${asError.message}`;
   });
@@ -95,8 +96,7 @@ export const Fallback = ({
 
   // A raw ZodError's message is its entire issues array as JSON; prettify it for
   // display. Copy diagnostics keeps the raw message for full fidelity.
-  const message =
-    error instanceof z.core.$ZodError ? z.prettifyError(error) : error.message;
+  const message = error instanceof $ZodError ? z.prettifyError(error) : error.message;
   const multiline = message.includes("\n");
   const causes = causeChain(error);
 

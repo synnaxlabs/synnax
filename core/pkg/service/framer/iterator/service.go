@@ -319,7 +319,7 @@ func (s *Service) newCalculationTransform(
 	channels []channel.Channel,
 ) (*calculationTransform, *groupSizer, error) {
 	originalKeys := slices.Clone(cfg.Keys)
-	channels, calcs, err := s.retrieveCalculations(ctx, cfg.Keys, channels)
+	channels, calcs, err := s.retrieveCalculations(ctx, channels)
 	if err != nil || len(calcs) == 0 {
 		return nil, nil, err
 	}
@@ -408,13 +408,11 @@ func refuseVirtual(channels []channel.Channel) error {
 	return nil
 }
 
-// retrieveCalculations returns channels, the stored channels of keys, with the
-// calculated channels that write their free indexes added, since a free index has no
-// calculation of its own. It also returns the calculations that write any of those
-// channels, by output.
+// retrieveCalculations returns channels with the calculated channels that write their
+// free indexes added, since a free index has no calculation of its own. It also returns
+// the calculations that write any of those channels, by output.
 func (s *Service) retrieveCalculations(
 	ctx context.Context,
-	keys []channel.Key,
 	channels []channel.Channel,
 ) ([]channel.Channel, map[channel.Key]calculation.Calculation, error) {
 	freeIndexes := lo.FilterMap(
@@ -424,7 +422,11 @@ func (s *Service) retrieveCalculations(
 		},
 	)
 	if len(freeIndexes) == 0 {
-		calcs, err := s.cfg.Calculation.Outputs(ctx, s.cfg.DB, keys...)
+		calcs, err := s.cfg.Calculation.Outputs(
+			ctx,
+			s.cfg.DB,
+			channel.VirtualKeys(channels)...,
+		)
 		return channels, calcs, err
 	}
 	var (
@@ -441,7 +443,7 @@ func (s *Service) retrieveCalculations(
 		calcs, err = s.cfg.Calculation.Outputs(
 			ctx,
 			snap,
-			channel.KeysFromChannels(slices.Concat(channels, indexed))...,
+			channel.VirtualKeys(slices.Concat(channels, indexed))...,
 		)
 		return err
 	}); err != nil {

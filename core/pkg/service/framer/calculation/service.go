@@ -326,7 +326,7 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 	calcs, err := s.cfg.Calculation.Outputs(
 		ctx,
 		s.cfg.DB,
-		channel.KeysFromChannels(changed)...,
+		channel.VirtualKeys(changed)...,
 	)
 	if err != nil {
 		return err
@@ -336,17 +336,20 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 	for _, ch := range changed {
 		c, calculated := calcs[ch.Key()]
 		switch {
-		case calculated && s.state.graph.Contains(ch.Key()):
+		case calculated:
+			// The graph can hold ch as a dependency of another calculation while
+			// requests wait on ch, so the change can be for an update and a request.
 			s.update(ctx, ch, c)
-		case calculated && s.state.pending[ch.Key()] > 0:
-			// A calculation now writes a channel that requests wait on.
 			n := s.state.pending[ch.Key()]
+			if n == 0 {
+				continue
+			}
 			delete(s.state.pending, ch.Key())
 			for range n {
 				s.request(ctx, ch, c)
 			}
 			rebuild = true
-		case !calculated && s.state.graph.Contains(ch.Key()):
+		case s.state.graph.Contains(ch.Key()):
 			// The calculation was deleted, so its requests wait for a new one.
 			n := s.state.graph.Requests(ch.Key())
 			for range n {
@@ -755,8 +758,8 @@ func (s *Service) updateRequests(
 	return err
 }
 
-// applyRequests adds a request for each of the channels with the added keys, and
-// removes a request for each of the removed keys. It runs on the goroutine of Run, as
+// applyRequests adds a request for each virtual channel with an added key, and removes
+// a request for each of the removed keys. It runs on the goroutine of Run, as
 // applyChanges does, so no calculation change lands between its read and its requests.
 func (s *Service) applyRequests(
 	ctx context.Context,
@@ -773,7 +776,11 @@ func (s *Service) applyRequests(
 			Exec(ctx, snap); err != nil {
 			return err
 		}
-		calcs, err = s.cfg.Calculation.Outputs(ctx, snap, added...)
+		calcs, err = s.cfg.Calculation.Outputs(
+			ctx,
+			snap,
+			channel.VirtualKeys(channels)...,
+		)
 		return err
 	}); err != nil {
 		return err
@@ -790,8 +797,9 @@ func (s *Service) applyRequests(
 	for _, ch := range channels {
 		if c, ok := calcs[ch.Key()]; ok {
 			s.request(ctx, ch, c)
-		} else {
-			// The request waits for a calculation to write the channel.
+		} else if ch.Virtual {
+			// The request waits for a calculation to write the channel. Only a
+			// virtual channel can be the output of a calculation.
 			s.state.pending[ch.Key()]++
 		}
 	}

@@ -14,6 +14,7 @@ package coalesce
 
 import (
 	"context"
+	"io"
 	"runtime/pprof"
 	"sync"
 
@@ -68,6 +69,8 @@ type Worker[K comparable, V any] struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
+
+var _ io.Closer = (*Worker[int, int])(nil)
 
 // Open starts a Worker whose goroutine runs until ctx ends or Close runs. Close it to
 // wait for the goroutine.

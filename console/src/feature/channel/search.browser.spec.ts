@@ -134,6 +134,12 @@ describe("channel/search layout", () => {
     }
     const ch = await newVirtualChannel(client, folder);
     const { item, name, folder: shown } = await renderRow(ch, path.join("."), 340);
+    // A name narrower than its text by a fraction of a pixel scrolls, and so fades.
+    const text = document.createRange();
+    text.selectNodeContents(name);
+    expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+      text.getBoundingClientRect().width,
+    );
     expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
     expect(shown.scrollWidth).toBeGreaterThan(shown.clientWidth);
     expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth);

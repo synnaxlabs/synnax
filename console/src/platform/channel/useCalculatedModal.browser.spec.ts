@@ -36,9 +36,9 @@ const openModal = async (
     analytics,
   });
   await screen.findByPlaceholderText("Channel name");
-  // The expression editor suspends until Monaco loads, and Monaco draws its text after
-  // the editor mounts. A suspension during the synchronous act of a later fireEvent
-  // fails the test.
+  // The expression editor suspends until Monaco loads, and Monaco draws its text layer
+  // after the editor mounts. A suspension during the synchronous act of a later
+  // fireEvent fails the test.
   await waitFor(
     () => expect(document.querySelector(".pluto-editor .view-lines")).not.toBeNull(),
     { timeout: MONACO_TIMEOUT },

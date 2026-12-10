@@ -29,6 +29,10 @@ import (
 // undoneSuffix ends the name that an undo gives each file of the pointer log layout.
 const undoneSuffix = ".undone"
 
+// undoneFile reports whether name is the name that an undo gives a file of the pointer
+// log layout.
+func undoneFile(name string) bool { return strings.HasSuffix(name, undoneSuffix) }
+
 // MetaFiles returns the paths in fs of the metadata files of every channel of the
 // database in fs. A copy of these files is a backup of the database without telemetry.
 // No DB may be open on fs.

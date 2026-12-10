@@ -11,6 +11,8 @@ package api_test
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 	"uuid"
 
@@ -18,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
+	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -47,8 +50,8 @@ var _ = Describe("Calculation batch breaker", func() {
 	}
 
 	It(
-		"Should not stream an edit of a batch that names a channel the subject "+
-			"cannot read when a later edit of the batch undoes it",
+		"Should not stream an edit of a dispatch that names a channel the subject "+
+			"cannot read when a later edit of the dispatch undoes it",
 		func(ctx SpecContext) {
 			visible, secret := virtual(ctx), virtual(ctx)
 			c := calculation.Calculation{
@@ -106,34 +109,40 @@ var _ = Describe("Calculation batch breaker", func() {
 				Keys: channel.Keys{actions.Key()},
 			})).To(Succeed())
 			Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
-			editor := newUser(
-				ctx,
-				resource.TypeChannel,
-				resource.TypeCalculation,
-				resource.TypeFramer,
+			setExpression := func(format, name string) calculation.Action {
+				return calculation.NewSetExpressionAction(
+					calculation.SetExpressionPayload{
+						Expression: fmt.Sprintf(format, name),
+					},
+				)
+			}
+			dispatch := func(acts ...calculation.Action) {
+				GinkgoHelper()
+				Expect(post(
+					rootToken,
+					"/api/v1/calculation/dispatch",
+					apicalculation.DispatchRequest{Key: c.Key, Actions: acts},
+					nil,
+				)).To(Succeed())
+			}
+			dispatch(
+				setExpression("return %s * 2", secret.Name),
+				setExpression("return %s * 3", visible.Name),
 			)
-			MustSucceed(execBatch(ctx, editor, fmt.Sprintf(`{"requests": [
-				{
-					"endpoint": "/channel/dispatch",
-					"payload": {"key": %[1]d, "actions": [{"type": "set", "set": {
-						"path": ["expression"], "value": "return %[2]s * 2"
-					}}]}
-				},
-				{
-					"endpoint": "/channel/dispatch",
-					"payload": {"key": %[1]d, "actions": [{"type": "set", "set": {
-						"path": ["expression"], "value": "return %[3]s * 3"
-					}}]}
-				}
-			]}`, output.Key(), secret.Name, visible.Name)))
-			res := MustSucceed(client.Receive())
+			// The viewer reads the next edit, so it marks the end of what to check.
+			marker := fmt.Sprintf("return %s * 4", visible.Name)
+			dispatch(setExpression("return %s * 4", visible.Name))
 			var received []string
-			for _, series := range res.Frame.Get(actions.Key()).Series {
-				for sample := range series.Samples() {
-					received = append(received, string(sample))
+			for !slices.ContainsFunc(received, func(s string) bool {
+				return strings.Contains(s, marker)
+			}) {
+				res := MustSucceed(client.Receive())
+				for _, series := range res.Frame.Get(actions.Key()).Series {
+					for sample := range series.Samples() {
+						received = append(received, string(sample))
+					}
 				}
 			}
-			Expect(received).ToNot(BeEmpty())
 			for _, s := range received {
 				Expect(s).ToNot(ContainSubstring(secret.Name))
 			}

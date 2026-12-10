@@ -289,8 +289,8 @@ func (s Series) String() string {
 
 // Downsample returns a copy of the series that keeps the samples whose alignment is a
 // multiple of factor, so series that share an alignment space keep the same samples.
-// The copy has the alignment of its first sample and an alignment multiple of factor.
-// A factor below 2 returns the series unchanged.
+// The copy has the alignment of its first sample and an alignment multiple of factor. A
+// factor below 2 returns the series unchanged.
 func (s Series) Downsample(factor uint32) Series {
 	if factor <= 1 || len(s.Data) == 0 {
 		return s

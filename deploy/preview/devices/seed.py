@@ -205,12 +205,11 @@ def seed_http(client: sy.Synnax, host: str) -> None:
 
 
 def seed_mqtt(client: sy.Synnax, host: str) -> None:
-    dev = client.devices.create(
-        mqtt.Device(
-            host=host,
-            port=common.MQTT_PORT,
+    broker = client.mqtt.brokers.create(
+        mqtt.broker.Broker(
             name="MQTT Simulator",
             rack=running_rack(client, "mqtt").key,
+            address=net.Address(host=host, port=common.MQTT_PORT),
         )
     )
     names = ["temperature", "pressure"]
@@ -223,7 +222,7 @@ def seed_mqtt(client: sy.Synnax, host: str) -> None:
     client.tasks.configure(
         mqtt.ReadTask(
             name="MQTT Read",
-            device=dev.key,
+            device=broker.key,
             data_saving_disabled=True,
             entries=[
                 mqtt.PlainReadEntry(
