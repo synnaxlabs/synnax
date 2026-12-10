@@ -10,7 +10,6 @@
 package channel_test
 
 import (
-	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"uuid"
@@ -18,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -28,12 +28,12 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Old API breaker d", func() {
@@ -56,13 +56,40 @@ var _ = Describe("Old API breaker d", func() {
 			resource.ID{Type: resource.TypeGroup},
 		)
 	})
-	calculated := func(input channel.Channel) apichannel.Channel {
-		return apichannel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float32T,
-			Virtual:    true,
-			Expression: fmt.Sprintf("return %s * 2", input.Name),
+	// calculated returns a calculation of input that makes its own output.
+	calculated := func(input channel.Channel) apicalculation.Input {
+		return apicalculation.Input{
+			Name: UniqueChannelName(),
+			Calculation: calculation.Calculation{
+				Expression: fmt.Sprintf("return %s * 2", input.Name),
+			},
 		}
+	}
+	retrieveOne := func(ctx SpecContext, key channel.Key) apichannel.Channel {
+		GinkgoHelper()
+		return retrieveChannelAs(ctx, u, key)
+	}
+	// createCalculated creates inputs through the calculation API as u, and returns the
+	// outputs that they make.
+	createCalculated := func(
+		ctx SpecContext,
+		inputs ...apicalculation.Input,
+	) []apichannel.Channel {
+		GinkgoHelper()
+		res := MustSucceed(createCalculations(
+			AuthedCtx(ctx, u),
+			apicalculation.CreateRequest{Calculations: inputs},
+		))
+		Expect(res.Calculations).To(HaveLen(len(inputs)))
+		out := make([]apichannel.Channel, len(inputs))
+		for i, c := range res.Calculations {
+			out[i] = retrieveOne(ctx, c.Output)
+		}
+		return out
+	}
+	createOne := func(ctx SpecContext, input apicalculation.Input) apichannel.Channel {
+		GinkgoHelper()
+		return createCalculated(ctx, input)[0]
 	}
 	create := func(ctx SpecContext, ch apichannel.Channel) apichannel.Channel {
 		GinkgoHelper()
@@ -82,13 +109,35 @@ var _ = Describe("Old API breaker d", func() {
 			Where(channel.MatchKeys(key)).
 			Exists(ctx, db))
 	}
+	// apply applies acts with the dispatch key breaker-d to the calculation that writes
+	// the channel with key, as the calculation API does.
+	apply := func(ctx SpecContext, key channel.Key, acts ...calculation.Action) {
+		GinkgoHelper()
+		c := calculationOf(ctx, key)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.Calculation.NewWriter(tx).
+				WithDispatchKey("breaker-d").
+				Apply(ctx, c.Key, acts...)
+			return err
+		})).To(Succeed())
+	}
+	setExpression := func(expression string) calculation.Action {
+		return calculation.NewSetExpressionAction(
+			calculation.SetExpressionPayload{Expression: expression},
+		)
+	}
+	setOperations := func(ops ...calculation.Operation) calculation.Action {
+		return calculation.NewSetAction(
+			calculation.SetPayload{Path: []string{"operations"}, Value: ops},
+		)
+	}
 
 	Describe("Index of a calculated channel", func() {
-		It("Should delete the index when the old API deletes the channel", func(
+		It("Should delete the index when the channel API deletes the channel", func(
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			ch := create(ctx, calculated(input))
+			ch := createOne(ctx, calculated(input))
 			Expect(ch.Index).ToNot(BeZero())
 			Expect(deleteChannels(AuthedCtx(ctx, u), apichannel.DeleteRequest{
 				Keys: channel.Keys{ch.Key},
@@ -104,7 +153,8 @@ var _ = Describe("Old API breaker d", func() {
 			g := createChannelGroup(ctx, "Breaker d "+uuid.New().String())
 			req := calculated(input)
 			req.Group = &g.Key
-			ch := create(ctx, req)
+			ch := createOne(ctx, req)
+			Expect(ch.Group).To(Equal(&g.Key))
 			Expect(deleteChannels(AuthedCtx(ctx, u), apichannel.DeleteRequest{
 				Keys: channel.Keys{ch.Key},
 			})).Error().To(Succeed())
@@ -117,7 +167,7 @@ var _ = Describe("Old API breaker d", func() {
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			ch := create(ctx, calculated(input))
+			ch := createOne(ctx, calculated(input))
 			g := createChannelGroup(ctx, "Breaker d "+uuid.New().String())
 			Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 				Key:     ch.Key,
@@ -125,33 +175,6 @@ var _ = Describe("Old API breaker d", func() {
 			})).Error().To(Succeed())
 			Expect(retrieveChannel(ctx, ch.Key).Group).To(Equal(&g.Key))
 			Expect(retrieveChannel(ctx, ch.Index).Group).To(Equal(&g.Key))
-		})
-	})
-
-	Describe("Virtual filter", func() {
-		retrieve := func(ctx SpecContext, key channel.Key, virtual bool) []channel.Key {
-			GinkgoHelper()
-			res := MustSucceed(retrieveChannels(
-				AuthedCtx(ctx, u),
-				apichannel.RetrieveRequest{Where: &channel.Where{
-					Key:     &filter.Set[channel.Key]{In: []channel.Key{key}},
-					Virtual: new(virtual),
-				}},
-			))
-			keys := make([]channel.Key, len(res.Channels))
-			for i, ch := range res.Channels {
-				keys[i] = ch.Key
-			}
-			return keys
-		}
-
-		It("Should leave a calculated channel out of the virtual channels", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			ch := create(ctx, calculated(input))
-			Expect(retrieve(ctx, ch.Key, true)).To(BeEmpty())
-			Expect(retrieve(ctx, ch.Key, false)).To(ConsistOf(ch.Key))
 		})
 	})
 
@@ -171,106 +194,55 @@ var _ = Describe("Old API breaker d", func() {
 			return out
 		}
 
-		It(
-			"Should broadcast the created channel with no expression, then its "+
-				"expression",
+		It("Should broadcast the created channel, then the calculation that writes it",
 			func(ctx SpecContext) {
 				input := createChannel(ctx, telem.Float32T)
-				req := calculated(input)
-				ch := create(ctx, req)
+				ch := createOne(ctx, calculated(input))
+				c := calculationOf(ctx, ch.Key)
 				acts := actionsOn(ch.Key, "")
 				created := slices.IndexFunc(acts, func(a channel.Action) bool {
 					return a.Create != nil
 				})
 				Expect(created).To(BeNumerically(">=", 0))
-				Expect(acts[created].Create.Channel.Expression).To(BeEmpty())
-				Expect(acts[created+1:]).
-					To(ContainElement(set("expression", req.Expression)))
-			},
-		)
-
-		// apply applies acts with the dispatch key breaker-d to the calculation that
-		// writes the channel with key, as the calculation API does.
-		apply := func(ctx SpecContext, key channel.Key, acts ...calculation.Action) {
-			GinkgoHelper()
-			var c calculation.Calculation
-			Expect(layer.Calculation.NewRetrieve().
-				Where(calculation.MatchOutputs(key)).
-				Entry(&c).
-				Exec(ctx, db)).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Calculation.NewWriter(tx).
-					WithDispatchKey("breaker-d").
-					Apply(ctx, c.Key, acts...)
-				return err
-			})).To(Succeed())
-		}
-
-		It("Should broadcast a calculation API set of the expression on the channel",
-			func(ctx SpecContext) {
-				input := createChannel(ctx, telem.Float32T)
-				ch := create(ctx, calculated(input))
-				expression := fmt.Sprintf("return %s * 3", input.Name)
-				apply(ctx, ch.Key, calculation.NewSetExpressionAction(
-					calculation.SetExpressionPayload{Expression: expression},
-				))
-				Expect(actionsOn(ch.Key, "breaker-d")).
-					To(ContainElement(set("expression", expression)))
-			},
-		)
-
-		It("Should broadcast the operations of a calculation API set on the channel",
-			func(ctx SpecContext) {
-				input := createChannel(ctx, telem.Float32T)
-				ch := create(ctx, calculated(input))
-				apply(ctx, ch.Key, calculation.NewSetAction(calculation.SetPayload{
-					Path: []string{"operations"},
-					Value: []calculation.Operation{{Variant: calculation.AvgOperation{
-						Window: calculation.Window{Duration: telem.Second},
-					}}},
-				}))
-				Expect(actionsOn(ch.Key, "breaker-d")).To(ContainElement(
-					set("operations", []channel.Operation{{
-						Type:     channel.OperationTypeAvg,
-						Duration: telem.Second,
-					}}),
+				Expect(acts[created+1:]).To(ContainElements(
+					set("calculated", true),
+					set("calculation", new(c.Key)),
 				))
 			},
 		)
-	})
 
-	Describe("Status", func() {
-		It("Should compose the status with the calculation as its owner", func(
-			ctx SpecContext,
-		) {
+		It("Should send the calculation again only when an expression edit changes "+
+			"the channels it reads", func(ctx SpecContext) {
 			input := createChannel(ctx, telem.Float32T)
-			ch := create(ctx, calculated(input))
-			// The graph writes the error status once the input is gone.
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Delete(ctx, input.Key(), false)
-			})).To(Succeed())
-			var st *apichannel.Status
-			Eventually(func(g Gomega) {
-				res, err := retrieveChannels(
-					AuthedCtx(ctx, u),
-					apichannel.RetrieveRequest{
-						Where: &channel.Where{
-							Key: &filter.Set[channel.Key]{Eq: &ch.Key},
-						},
-						IncludeStatus: true,
-					},
-				)
-				g.Expect(err).ToNot(HaveOccurred())
-				g.Expect(res.Channels).To(HaveLen(1))
-				g.Expect(res.Channels[0].Status).ToNot(BeNil())
-				st = res.Channels[0].Status
-			}).Should(Succeed())
-			var c calculation.Calculation
-			Expect(layer.Calculation.NewRetrieve().
-				Where(calculation.MatchOutputs(ch.Key)).
-				Entry(&c).
-				Exec(ctx, db)).To(Succeed())
-			Expect(st.Owner).To(Equal(new(calculation.ResourceID(c.Key))))
+			other := createChannel(ctx, telem.Float32T)
+			ch := createOne(ctx, calculated(input))
+			c := calculationOf(ctx, ch.Key)
+			apply(ctx, ch.Key, setExpression(fmt.Sprintf("return %s * 3", input.Name)))
+			Expect(actionsOn(ch.Key, "breaker-d")).To(BeEmpty())
+			apply(ctx, ch.Key, setExpression(fmt.Sprintf("return %s * 3", other.Name)))
+			Expect(actionsOn(ch.Key, "breaker-d")).
+				To(ConsistOf(set("calculation", new(c.Key))))
+		})
+
+		It("Should send the calculation again only when operations change the "+
+			"channels it reads", func(ctx SpecContext) {
+			input := createChannel(ctx, telem.Float32T)
+			reset := createChannel(ctx, telem.BooleanT)
+			ch := createOne(ctx, calculated(input))
+			c := calculationOf(ctx, ch.Key)
+			apply(ctx, ch.Key, setOperations(calculation.Operation{
+				Variant: calculation.AvgOperation{
+					Window: calculation.Window{Duration: telem.Second},
+				},
+			}))
+			Expect(actionsOn(ch.Key, "breaker-d")).To(BeEmpty())
+			apply(ctx, ch.Key, setOperations(calculation.Operation{
+				Variant: calculation.MaxOperation{
+					Window: calculation.Window{Reset: new(reset.Key())},
+				},
+			}))
+			Expect(actionsOn(ch.Key, "breaker-d")).
+				To(ConsistOf(set("calculation", new(c.Key))))
 		})
 	})
 
@@ -281,19 +253,8 @@ var _ = Describe("Old API breaker d", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			input = createChannel(ctx, telem.Float32T)
-			ch = create(ctx, calculated(input))
+			ch = createOne(ctx, calculated(input))
 		})
-		retrieveAs := func(ctx SpecContext, subject user.User) apichannel.Channel {
-			GinkgoHelper()
-			res := MustSucceed(retrieveChannels(
-				AuthedCtx(ctx, subject),
-				apichannel.RetrieveRequest{
-					Where: &channel.Where{Key: &filter.Set[channel.Key]{Eq: &ch.Key}},
-				},
-			))
-			Expect(res.Channels).To(HaveLen(1))
-			return res.Channels[0]
-		}
 		reader := func(ctx SpecContext, objects ...resource.ID) user.User {
 			GinkgoHelper()
 			r := MustSucceed(rbactestutil.CreateUser(
@@ -312,23 +273,24 @@ var _ = Describe("Old API breaker d", func() {
 			return r
 		}
 
-		It(
-			"Should hide the expression from a subject that cannot retrieve the calculation",
-			func(ctx SpecContext) {
-				r := reader(ctx, resource.ID{Type: resource.TypeChannel})
-				got := retrieveAs(ctx, r)
-				Expect(got.Expression).To(BeEmpty())
-			},
-		)
+		It("Should give the calculation key to a subject that can retrieve it", func(
+			ctx SpecContext,
+		) {
+			Expect(ch.Calculation).To(Equal(new(calculationOf(ctx, ch.Key).Key)))
+		})
 
-		It(
-			"Should tell a subject that cannot retrieve the calculation that the channel is calculated",
-			func(ctx SpecContext) {
-				Expect(ch.Calculated).To(BeTrue())
-				r := reader(ctx, resource.ID{Type: resource.TypeChannel})
-				Expect(retrieveAs(ctx, r).Calculated).To(BeTrue())
-			},
-		)
+		It("Should hide the calculation key from a subject that cannot retrieve the "+
+			"calculation", func(ctx SpecContext) {
+			r := reader(ctx, resource.ID{Type: resource.TypeChannel})
+			Expect(retrieveChannelAs(ctx, r, ch.Key).Calculation).To(BeNil())
+		})
+
+		It("Should tell a subject that cannot retrieve the calculation that the "+
+			"channel is calculated", func(ctx SpecContext) {
+			Expect(ch.Calculated).To(BeTrue())
+			r := reader(ctx, resource.ID{Type: resource.TypeChannel})
+			Expect(retrieveChannelAs(ctx, r, ch.Key).Calculated).To(BeTrue())
+		})
 
 		It("Should not call a virtual channel that no calculation writes calculated",
 			func(ctx SpecContext) {
@@ -338,30 +300,19 @@ var _ = Describe("Old API breaker d", func() {
 					Virtual:  true,
 				})
 				Expect(plain.Calculated).To(BeFalse())
-				res := MustSucceed(retrieveChannels(
-					AuthedCtx(ctx, u),
-					apichannel.RetrieveRequest{
-						Where: &channel.Where{
-							Key: &filter.Set[channel.Key]{Eq: &plain.Key},
-						},
-					},
-				))
-				Expect(res.Channels).To(HaveLen(1))
-				Expect(res.Channels[0].Calculated).To(BeFalse())
+				Expect(retrieveOne(ctx, plain.Key).Calculated).To(BeFalse())
 			},
 		)
 
-		It("Should hide the expression from a subject that cannot retrieve its input",
-			func(ctx SpecContext) {
-				r := reader(
-					ctx,
-					channel.ResourceID(ch.Key),
-					resource.ID{Type: resource.TypeCalculation},
-				)
-				got := retrieveAs(ctx, r)
-				Expect(got.Expression).ToNot(ContainSubstring(input.Name))
-			},
-		)
+		It("Should hide the calculation key from a subject that cannot retrieve its "+
+			"input", func(ctx SpecContext) {
+			r := reader(
+				ctx,
+				channel.ResourceID(ch.Key),
+				resource.ID{Type: resource.TypeCalculation},
+			)
+			Expect(retrieveChannelAs(ctx, r, ch.Key).Calculation).To(BeNil())
+		})
 
 		It("Should rename a calculated channel for a subject that can update it", func(
 			ctx SpecContext,
@@ -390,44 +341,18 @@ var _ = Describe("Old API breaker d", func() {
 	})
 
 	Describe("Records", func() {
-		retrieveOne := func(ctx SpecContext, key channel.Key) apichannel.Channel {
-			GinkgoHelper()
-			res := MustSucceed(retrieveChannels(
-				AuthedCtx(ctx, u),
-				apichannel.RetrieveRequest{
-					Where: &channel.Where{
-						Key: &filter.Set[channel.Key]{Eq: &key},
-					},
-					IncludeStatus: true,
-				},
-			))
-			Expect(res.Channels).To(HaveLen(1))
-			return res.Channels[0]
-		}
-		recordOf := func(ctx SpecContext, key channel.Key) calculation.Calculation {
-			GinkgoHelper()
-			var c calculation.Calculation
-			Expect(layer.Calculation.NewRetrieve().
-				Where(calculation.MatchOutputs(key)).
-				Entry(&c).
-				Exec(ctx, db)).To(Succeed())
-			return c
-		}
-
-		It(
-			"Should serve a channel whose calculation is deleted with no expression",
-			func(
-				ctx SpecContext,
-			) {
+		It("Should serve a channel whose calculation is deleted as not calculated",
+			func(ctx SpecContext) {
 				input := createChannel(ctx, telem.Float32T)
 				reset := createChannel(ctx, telem.BooleanT)
 				req := calculated(input)
-				req.Operations = []channel.Operation{{
-					Type:         channel.OperationTypeMax,
-					ResetChannel: reset.Key(),
+				req.Calculation.Operations = []calculation.Operation{{
+					Variant: calculation.MaxOperation{
+						Window: calculation.Window{Reset: new(reset.Key())},
+					},
 				}}
-				ch := create(ctx, req)
-				c := recordOf(ctx, ch.Key)
+				ch := createOne(ctx, req)
+				c := calculationOf(ctx, ch.Key)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return statusSvc.NewWriter(tx).Set(
 						ctx,
@@ -438,9 +363,18 @@ var _ = Describe("Old API breaker d", func() {
 					return layer.Calculation.NewWriter(tx).Delete(ctx, c.Key)
 				})).To(Succeed())
 				got := retrieveOne(ctx, ch.Key)
-				Expect(got.Expression).To(BeEmpty())
-				Expect(got.Operations).To(BeEmpty())
-				Expect(got.Status).To(BeNil())
+				Expect(got.Calculated).To(BeFalse())
+				Expect(got.Calculation).To(BeNil())
+				res := MustSucceed(retrieveCalculations(
+					AuthedCtx(ctx, u),
+					apicalculation.RetrieveRequest{
+						Where: &calculation.Where{
+							Output: &filter.Set[channel.Key]{Eq: &ch.Key},
+						},
+						IncludeStatus: true,
+					},
+				))
+				Expect(res.Calculations).To(BeEmpty())
 			},
 		)
 
@@ -448,152 +382,66 @@ var _ = Describe("Old API breaker d", func() {
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			ch := create(ctx, calculated(input))
-			c := recordOf(ctx, ch.Key)
+			ch := createOne(ctx, calculated(input))
 			expression := fmt.Sprintf("return %s * 5", input.Name)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Calculation.NewWriter(tx).Apply(
-					ctx,
-					c.Key,
-					calculation.NewSetExpressionAction(
-						calculation.SetExpressionPayload{Expression: expression},
-					),
-				)
-				return err
-			})).To(Succeed())
-			Expect(retrieveOne(ctx, ch.Key).Expression).To(Equal(expression))
-		})
-
-		It("Should serve the expression of each calculated channel on every page", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			prefix := "brkd" + uuid.New().String()[:8]
-			want := map[channel.Key]string{}
-			for i := range 5 {
-				req := calculated(input)
-				req.Name = fmt.Sprintf("%s_%d", prefix, i)
-				req.Expression = fmt.Sprintf("return %s * %d", input.Name, i+1)
-				ch := create(ctx, req)
-				want[ch.Key] = req.Expression
-			}
-			got := map[channel.Key]string{}
-			var after *apichannel.Cursor
-			for range 5 {
-				res := MustSucceed(retrieveChannels(
-					AuthedCtx(ctx, u),
-					apichannel.RetrieveRequest{
-						Where: &channel.Where{
-							Name:    &filter.String{StartsWith: &prefix},
-							IsIndex: &filter.Bool{Eq: new(false)},
-						},
-						Order: &apichannel.Order{Field: apichannel.OrderFieldName},
-						After: after,
-						Limit: new(uint32(2)),
-					},
-				))
-				if len(res.Channels) == 0 {
-					break
-				}
-				for _, ch := range res.Channels {
-					got[ch.Key] = ch.Expression
-				}
-				last := res.Channels[len(res.Channels)-1]
-				after = &apichannel.Cursor{Key: last.Key, Name: &last.Name}
-			}
-			Expect(got).To(Equal(want))
-		})
-	})
-
-	Describe("Wire shape", func() {
-		// v062 returns ch as the v0.62 translator did, from the stored channel and the
-		// expression and operations it stored as sent.
-		v062 := func(
-			ctx SpecContext,
-			ch apichannel.Channel,
-			req apichannel.Channel,
-		) apichannel.Channel {
-			GinkgoHelper()
-			stored := retrieveChannel(ctx, ch.Key)
-			var calc *uuid.UUID
-			if req.Expression != "" {
-				var c calculation.Calculation
-				Expect(layer.Calculation.NewRetrieve().
-					Where(calculation.MatchOutputs(ch.Key)).
-					Entry(&c).
-					Exec(ctx, db)).To(Succeed())
-				calc = new(c.Key)
-			}
-			return apichannel.Channel{
-				Key:         stored.Key(),
-				Name:        stored.Name,
-				Leaseholder: stored.Leaseholder,
-				DataType:    stored.DataType,
-				IsIndex:     stored.IsIndex,
-				Index:       stored.Index(),
-				Virtual:     stored.Virtual,
-				Expression:  req.Expression,
-				Operations:  req.Operations,
-				Group:       stored.Group,
-				// Additive since v0.62, which a v0.62 client ignores.
-				Calculated:  req.Expression != "",
-				Calculation: calc,
-			}
-		}
-		roundTrip := func(ctx SpecContext, req apichannel.Channel) {
-			GinkgoHelper()
-			created := create(ctx, req)
-			res := MustSucceed(retrieveChannels(
+			apply(ctx, ch.Key, setExpression(expression))
+			res := MustSucceed(retrieveCalculations(
 				AuthedCtx(ctx, u),
-				apichannel.RetrieveRequest{
-					Where: &channel.Where{
-						Key: &filter.Set[channel.Key]{Eq: &created.Key},
-					},
-				},
+				apicalculation.RetrieveRequest{Where: &calculation.Where{
+					Output: &filter.Set[channel.Key]{Eq: &ch.Key},
+				}},
 			))
-			Expect(res.Channels).To(HaveLen(1))
-			want := v062(ctx, created, req)
-			Expect(created).To(Equal(want))
-			Expect(res.Channels[0]).To(Equal(want))
-			Expect(MustSucceed(json.Marshal(res.Channels[0]))).
-				To(MatchJSON(MustSucceed(json.Marshal(want))))
-			Expect(MustSucceed(msgpack.Marshal(res.Channels[0]))).
-				To(Equal(MustSucceed(msgpack.Marshal(want))))
-		}
-
-		It("Should return windowed operations as v0.62 did", func(ctx SpecContext) {
-			input := createChannel(ctx, telem.Float32T)
-			reset := createChannel(ctx, telem.BooleanT)
-			req := calculated(input)
-			req.Operations = []channel.Operation{
-				{Type: channel.OperationTypeAvg, Duration: telem.Second},
-				{Type: channel.OperationTypeMax, ResetChannel: reset.Key()},
-			}
-			roundTrip(ctx, req)
+			Expect(res.Calculations).To(ConsistOf(
+				HaveField("Expression", expression),
+			))
 		})
+
+		It("Should serve the calculation of each calculated channel on every page",
+			func(ctx SpecContext) {
+				input := createChannel(ctx, telem.Float32T)
+				prefix := "brkd" + uuid.New().String()[:8]
+				want := map[channel.Key]*calculation.Key{}
+				for i := range 5 {
+					req := calculated(input)
+					req.Name = fmt.Sprintf("%s_%d", prefix, i)
+					req.Calculation.Expression = fmt.Sprintf(
+						"return %s * %d",
+						input.Name,
+						i+1,
+					)
+					ch := createOne(ctx, req)
+					want[ch.Key] = new(calculationOf(ctx, ch.Key).Key)
+				}
+				got := map[channel.Key]*calculation.Key{}
+				var after *apichannel.Cursor
+				for range 5 {
+					res := MustSucceed(retrieveChannels(
+						AuthedCtx(ctx, u),
+						apichannel.RetrieveRequest{
+							Where: &channel.Where{
+								Name:    &filter.String{StartsWith: &prefix},
+								IsIndex: &filter.Bool{Eq: new(false)},
+							},
+							Order: &apichannel.Order{Field: apichannel.OrderFieldName},
+							After: after,
+							Limit: new(uint32(2)),
+						},
+					))
+					if len(res.Channels) == 0 {
+						break
+					}
+					for _, ch := range res.Channels {
+						got[ch.Key] = ch.Calculation
+					}
+					last := res.Channels[len(res.Channels)-1]
+					after = &apichannel.Cursor{Key: last.Key, Name: &last.Name}
+				}
+				Expect(got).To(Equal(want))
+			},
+		)
 	})
 
 	Describe("Create batches", func() {
-		It("Should return the stored expression when a create finds the channel", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			first := create(ctx, calculated(input))
-			again := calculated(input)
-			again.Name = first.Name
-			again.Expression = fmt.Sprintf("return %s * 7", input.Name)
-			res := MustSucceed(createChannels(
-				AuthedCtx(ctx, u),
-				apichannel.CreateRequest{
-					Channels:             []apichannel.Channel{again},
-					RetrieveIfNameExists: true,
-				},
-			))
-			Expect(res.Channels).To(HaveLen(1))
-			Expect(res.Channels[0].Key).To(Equal(first.Key))
-			Expect(res.Channels[0].Expression).To(Equal(first.Expression))
-		})
-
 		It("Should make no channel of a batch whose later calculation fails", func(
 			ctx SpecContext,
 		) {
@@ -601,12 +449,13 @@ var _ = Describe("Old API breaker d", func() {
 			level := createChannel(ctx, telem.Float32T)
 			good := calculated(input)
 			bad := calculated(input)
-			bad.Operations = []channel.Operation{{
-				Type:         channel.OperationTypeMax,
-				ResetChannel: level.Key(),
+			bad.Calculation.Operations = []calculation.Operation{{
+				Variant: calculation.MaxOperation{
+					Window: calculation.Window{Reset: new(level.Key())},
+				},
 			}}
-			Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
-				Channels: []apichannel.Channel{good, bad},
+			Expect(createCalculations(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+				Calculations: []apicalculation.Input{good, bad},
 			})).Error().To(MatchError(ContainSubstring("reset")))
 			Expect(MustSucceed(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(
@@ -619,61 +468,83 @@ var _ = Describe("Old API breaker d", func() {
 		})
 	})
 
-	Describe("Create with a key", func() {
-		It("Should refuse a calculated channel whose key is stored", func(
+	Describe("Create on a calculated channel", func() {
+		It("Should refuse a second calculation of a channel that one writes", func(
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			ch := create(ctx, calculated(input))
-			again := ch
-			again.Name = UniqueChannelName()
-			again.Expression = fmt.Sprintf("return %s * 4", input.Name)
-			Expect(createChannels(
-				AuthedCtx(ctx, u),
-				apichannel.CreateRequest{Channels: []apichannel.Channel{again}},
-			)).Error().To(MatchError(validate.ErrValidation))
-			Expect(MustSucceed(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(again.Name)).
-				Exists(ctx, db))).To(BeFalse())
+			ch := createOne(ctx, calculated(input))
+			before := calculationOf(ctx, ch.Key)
+			Expect(createCalculations(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+				Calculations: []apicalculation.Input{{
+					Calculation: calculation.Calculation{
+						Output:     ch.Key,
+						Expression: fmt.Sprintf("return %s * 4", input.Name),
+					},
+				}},
+			})).Error().To(MatchError(validate.ErrValidation))
+			var all []calculation.Calculation
+			Expect(layer.Calculation.NewRetrieve().
+				Where(calculation.MatchOutputs(ch.Key)).
+				Entries(&all).
+				Exec(ctx, db)).To(Succeed())
+			Expect(all).To(ConsistOf(before))
 		})
 	})
 
 	Describe("Operation types", func() {
-		It("Should refuse a dispatch of an operation with an unknown type", func(
+		It("Should refuse a dispatch of an operation with no type", func(
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			ch := create(ctx, calculated(input))
+			ch := createOne(ctx, calculated(input))
 			var err error
 			Expect(func() {
-				_, err = dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-					Key: ch.Key,
-					Actions: []channel.Action{set("operations", []channel.Operation{{
-						Type:     "sum",
-						Duration: telem.Second,
-					}})},
-				})
+				_, err = dispatchCalculation(
+					AuthedCtx(ctx, u),
+					apicalculation.DispatchRequest{
+						Key: calculationOf(ctx, ch.Key).Key,
+						Actions: []calculation.Action{
+							setOperations(calculation.Operation{}),
+						},
+					},
+				)
 			}).ToNot(Panic())
 			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(calculationOf(ctx, ch.Key).Operations).To(BeEmpty())
 		})
 
 		It("Should refuse a create of an operation with an unknown type", func(
 			ctx SpecContext,
 		) {
 			input := createChannel(ctx, telem.Float32T)
-			req := calculated(input)
-			req.Operations = []channel.Operation{
-				{Type: "sum", Duration: telem.Second},
-			}
-			var err error
+			name := UniqueChannelName()
+			body := MustSucceed(xjson.Codec.Encode(map[string]any{
+				"calculations": []any{map[string]any{
+					"name": name,
+					"calculation": map[string]any{
+						"expression": fmt.Sprintf("return %s * 2", input.Name),
+						"operations": []any{map[string]any{
+							"type":     "sum",
+							"duration": int64(telem.Second),
+						}},
+					},
+				}},
+			}))
+			var (
+				req apicalculation.CreateRequest
+				err error
+			)
 			Expect(func() {
-				_, err = createChannels(
-					AuthedCtx(ctx, u),
-					apichannel.CreateRequest{Channels: []apichannel.Channel{req}},
-				)
+				if err = xjson.Codec.Decode(body, &req); err != nil {
+					return
+				}
+				_, err = createCalculations(AuthedCtx(ctx, u), req)
 			}).ToNot(Panic())
 			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(ContainSubstring("0.operations.0.type")))
+			Expect(MustSucceed(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(name)).
+				Exists(ctx, db))).To(BeFalse())
 		})
 	})
 })
