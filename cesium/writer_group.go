@@ -366,18 +366,13 @@ func (w *idxWriter) Commit(
 			&w.group,
 			skip,
 			func() (err error) {
-				dataSkipped, committed, err = w.commitData(
-					ctx,
-					end.Lower,
-					skip,
-					w.held,
-				)
+				dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip)
 				return err
 			},
 		)
 		committed = committed || (!left && !indexSkipped)
 	} else {
-		dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip, w.held)
+		dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip)
 	}
 	if err != nil {
 		return 0, false, err
@@ -397,9 +392,8 @@ func (w *idxWriter) Commit(
 // holdUnstamped holds the samples of the group until the clock stamps them. It keeps
 // the promise of each channel that an earlier held commit made and that no write
 // changed since. It asks skip once for each other channel, with no lock, and promises
-// each channel that skip does not hold and that no write held. A later commit asks skip
-// again for each channel without a promise. It returns as with nothing to commit, or
-// true when skip holds a channel.
+// each channel that skip does not hold and that no write held. It returns as with
+// nothing to commit, or true when skip holds a channel.
 func (w *idxWriter) holdUnstamped(
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
@@ -489,17 +483,16 @@ func (w *idxWriter) commitPromised(
 	return !left, nil
 }
 
-// commitData commits every data channel of the group with end, except the channels in
-// leave and the channels for which skip returns true. A channel that a held commit
-// promised, with no write in it since, commits through the end of that commit without
-// skip. It leaves a channel as Commit does. It returns true for skipped when it skipped
-// a channel or when skip holds a channel in leave, and true for committed when it
-// committed one. It commits every channel, and returns the first error.
+// commitData commits every data channel of the group with end, except the held channels
+// and the channels for which skip returns true. A channel that a held commit promised,
+// with no write in it since, commits through the end of that commit without skip. It
+// leaves a channel as Commit does. It returns true for skipped when it skipped a
+// channel or held one that skip holds, and true for committed when it committed one. It
+// commits every channel, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
 	skip func(ChannelKey) bool,
-	leave set.Set[ChannelKey],
 ) (skipped, committed bool, err error) {
 	for key, chW := range w.internal {
 		if key == w.idx.ch.Key {
@@ -513,7 +506,7 @@ func (w *idxWriter) commitData(
 			}
 			continue
 		}
-		if leave.Contains(key) {
+		if len(w.held) > 0 && w.held.Contains(key) {
 			skipped = skipped || skip != nil && skip(key)
 			continue
 		}

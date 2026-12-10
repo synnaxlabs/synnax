@@ -1611,9 +1611,9 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					DescribeTable(
-						"Should store at a later commit with control each channel "+
-							"that a held commit skipped",
-						func(ctx SpecContext, holdAgain bool) {
+						"Should store each channel that a held commit skipped when a "+
+							"later commit has control",
+						func(ctx SpecContext, holdAgain, atClose bool) {
 							a, b, iw, dw := openPairBehindClock(ctx)
 							lost := set.New(b)
 							end, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
@@ -1625,16 +1625,19 @@ var _ = Describe("Writer Behavior", func() {
 								Expect(skipped).To(BeFalse())
 							}
 							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
-							end, skipped = MustSucceed2(dw.Commit(ctx, nil))
-							Expect(end).To(Equal(12*telem.SecondTS + 1))
-							Expect(skipped).To(BeFalse())
+							if !atClose {
+								end, skipped = MustSucceed2(dw.Commit(ctx, nil))
+								Expect(end).To(Equal(12*telem.SecondTS + 1))
+								Expect(skipped).To(BeFalse())
+							}
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
 							expectData(ctx, a)
 							expectData(ctx, b)
 						},
-						Entry("once the clock stamps the samples", false),
-						Entry("after a second held commit", true),
+						Entry("once the clock stamps the samples", false, false),
+						Entry("after a second held commit", true, false),
+						Entry("at Close after a second held commit", true, true),
 					)
 
 					DescribeTable(
@@ -1706,8 +1709,8 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					DescribeTable(
-						"Should ask skip again once a write adds samples to a held "+
-							"commit",
+						"Should store each channel through the samples that a write "+
+							"adds after a held commit",
 						func(ctx SpecContext, holdAgain bool) {
 							a, b, iw, dw := openPairBehindClock(ctx)
 							lost := set.New(b)
