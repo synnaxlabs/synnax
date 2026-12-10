@@ -62,7 +62,10 @@ fi
 (cd "$tmp" && echo "$sum" | sha256sum -c -)
 mkdir -p "$dir"
 if [ "$ext" = zip ]; then
-    unzip -q -o "$tmp/$file" -d "$dir"
+    # Git Bash has no unzip, and its GNU tar cannot read a zip. The bsdtar that ships
+    # with Windows can, and it takes Windows paths.
+    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$tmp/$file")" \
+        -C "$(cygpath -w "$dir")"
 else
     tar -xzf "$tmp/$file" -C "$dir" --strip-components 1
 fi

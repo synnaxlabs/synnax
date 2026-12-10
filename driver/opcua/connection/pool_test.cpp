@@ -1061,13 +1061,13 @@ TEST_F(SessionLimitPoolTest, TimeoutClosesChannel) {
 /// @brief it should record the time of the last reply from the server.
 TEST_F(SessionLimitPoolTest, LastReply) {
     Pool pool(testutil::create_store());
-    EXPECT_EQ(pool.last_reply(conn_cfg), x::telem::TimeStamp());
-    const auto before = x::telem::TimeStamp::now();
+    EXPECT_EQ(pool.last_reply(conn_cfg), x::telem::Timestamp());
+    const auto before = x::telem::Timestamp::now();
     auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
     EXPECT_GE(pool.last_reply(conn_cfg), before);
     Config other = conn_cfg;
     other.password = "other";
-    EXPECT_EQ(pool.last_reply(other), x::telem::TimeStamp());
+    EXPECT_EQ(pool.last_reply(other), x::telem::Timestamp());
 }
 
 /// @brief it should not send a request on a lost connection, since open62541 would

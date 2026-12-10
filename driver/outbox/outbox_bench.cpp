@@ -119,7 +119,7 @@ BENCHMARK(BM_SetStatus)->Iterations(20000);
 /// time a ranges.create node runs.
 void BM_CreateRange(benchmark::State &state) {
     Bench b;
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     x::bench::Latency latency;
     for (auto _: state) {
         const synnax::ranger::Range range{
@@ -145,7 +145,7 @@ BENCHMARK(BM_CreateRange)->Iterations(20000);
 /// count only the end.
 void BM_EndRange(benchmark::State &state) {
     Bench b;
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     x::bench::Latency latency;
     for (auto _: state) {
         const synnax::ranger::Range range{

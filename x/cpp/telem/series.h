@@ -684,7 +684,7 @@ public:
 
     /// @brief constructs a series with a data type of TIMESTAMP containing the given
     /// vector of timestamps.
-    explicit Series(const std::vector<TimeStamp> &d):
+    explicit Series(const std::vector<Timestamp> &d):
         type(TIMESTAMP_T),
         capacity(d.size()),
         sample_count(d.size()),
@@ -702,7 +702,7 @@ public:
     /// @brief constructs a series of size 1 with a data type of TIMESTAMP from the
     /// given timestamp.
     /// @param v the timestamp to be used.
-    explicit Series(const TimeStamp v):
+    explicit Series(const Timestamp v):
         type(TIMESTAMP_T),
         capacity(1),
         sample_count(1),
@@ -931,11 +931,11 @@ public:
     }
     // NOLINTEND(bugprone-signed-char-misuse)
 
-    /// @brief sets a TimeStamp at an index.
+    /// @brief sets a Timestamp at an index.
     /// @param index the index to set the timestamp at. If negative, the index is
     /// treated as an offset from the end of the series.
     /// @param value the timestamp value to set.
-    void set(const int &index, const TimeStamp value) {
+    void set(const int &index, const Timestamp value) {
         this->set(index, value.nanoseconds());
     }
 
@@ -953,14 +953,14 @@ public:
         if (std::holds_alternative<std::string>(val)) {
             throw std::runtime_error("cannot set string value on non-string series");
         }
-        if (std::holds_alternative<TimeStamp>(val)) {
-            this->set(index, std::get<TimeStamp>(val));
+        if (std::holds_alternative<Timestamp>(val)) {
+            this->set(index, std::get<Timestamp>(val));
             return;
         }
         std::visit(
             [this, index]<typename T>(const T &v) {
                 if constexpr (
-                    !std::is_same_v<T, std::string> && !std::is_same_v<T, TimeStamp>
+                    !std::is_same_v<T, std::string> && !std::is_same_v<T, Timestamp>
                 ) {
                     this->set(index, v);
                 }
@@ -1082,13 +1082,13 @@ public:
             this->sample_count++;
             this->capacity = this->sample_count;
             return 1;
-        } else if constexpr (std::is_same_v<T, TimeStamp>)
+        } else if constexpr (std::is_same_v<T, Timestamp>)
             return this->write(d.nanoseconds());
         else {
             static_assert(
                 std::is_arithmetic_v<T>,
                 "generic argument to write must be a numeric type, string, or "
-                "TimeStamp"
+                "Timestamp"
             );
             this->validate_density<T>();
             if (this->size() >= this->cap()) return 0;
@@ -1102,7 +1102,7 @@ public:
     /// @brief Optimized hot path for writing timestamps to the series.
     /// @param ts the timestamp to write
     /// @returns 1 if the timestamp was written, 0 if the series is at capacity
-    size_t write(const TimeStamp &ts) { return this->write(ts.nanoseconds()); }
+    size_t write(const Timestamp &ts) { return this->write(ts.nanoseconds()); }
 
     /// @brief writes the given array of numeric data to the series.
     /// @param d the array of numeric data to be written.
@@ -1219,8 +1219,8 @@ public:
                 ++j;
             }
             return value;
-        } else if constexpr (std::is_same_v<T, TimeStamp>)
-            return TimeStamp(this->at<int64_t>(index));
+        } else if constexpr (std::is_same_v<T, Timestamp>)
+            return Timestamp(this->at<int64_t>(index));
         else if constexpr (std::is_same_v<T, x::uuid::UUID>) {
             if (!this->data_type().matches({UUID_T}))
                 throw std::runtime_error("cannot bind a UUID on a non-UUID series");
@@ -1264,7 +1264,7 @@ public:
         if (dt == UINT16_T) return this->at<uint16_t>(index);
         if (dt == UINT8_T) return this->at<uint8_t>(index);
         if (dt == BOOLEAN_T) return this->at<uint8_t>(index);
-        if (dt == TIMESTAMP_T) return this->at<TimeStamp>(index);
+        if (dt == TIMESTAMP_T) return this->at<Timestamp>(index);
         if (dt.is_variable()) return this->at<std::string>(index);
         throw std::runtime_error("unsupported data type for at: " + dt.name());
     }
@@ -1317,8 +1317,8 @@ public:
     /// @param inclusive Whether to include the end timestamp as the last value
     /// @returns The number of timestamps written
     size_t write_linspace(
-        const TimeStamp &start,
-        const TimeStamp &end,
+        const Timestamp &start,
+        const Timestamp &end,
         const size_t count,
         const bool inclusive = false
     ) {
@@ -1351,8 +1351,8 @@ public:
     /// in the series.
     /// @return A Series containing evenly spaced timestamps
     static Series linspace(
-        const TimeStamp &start,
-        const TimeStamp &end,
+        const Timestamp &start,
+        const Timestamp &end,
         const size_t count,
         const bool inclusive = false
     ) {

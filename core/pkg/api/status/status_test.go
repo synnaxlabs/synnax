@@ -110,6 +110,19 @@ var _ = Describe("Service.Set", func() {
 		Entry("channel string", channelOwner, "not an object"),
 	)
 
+	It(
+		"Should reject an owner of an unknown type at the owner path",
+		func(ctx SpecContext) {
+			s := newStatus(&resource.ID{Type: "nope", Key: "1"}, nil)
+			Expect(set(ctx, s)).Error().To(MatchError(
+				And(
+					ContainSubstring("statuses.0.owner"),
+					ContainSubstring("unknown owner type nope"),
+				),
+			))
+		},
+	)
+
 	DescribeTable(
 		"Should accept details the owner can decode",
 		func(ctx SpecContext, create func(SpecContext) resource.ID, details any) {
