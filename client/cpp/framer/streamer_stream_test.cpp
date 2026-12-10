@@ -237,6 +237,8 @@ public:
     }
 
     void close_send() override {}
+
+    void cancel() override {}
 };
 
 class BadFrameClient final : public StreamerClient {

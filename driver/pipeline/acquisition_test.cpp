@@ -1719,7 +1719,7 @@ public:
 /// @brief it should interrupt a write that waits when it stops, and keep its frame.
 TEST(AcquisitionPipeline, StopInterruptsAWaitingWrite) {
     const auto factory = std::make_shared<WaitingWriterFactory>();
-    const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
+    const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
     auto pipeline = Acquisition(
         factory,
         synnax::framer::WriterConfig(),
