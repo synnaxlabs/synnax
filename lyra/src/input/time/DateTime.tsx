@@ -74,6 +74,8 @@ export interface DateTimeProps extends Control<number | undefined, number>, Base
   clearLabel?: string;
   /** The zone the input shows, reads, and nudges in. Defaults to local. */
   timeZone?: TimeZone;
+  /** Shown at rest in place of the value, such as an icon. */
+  children?: ReactNode;
 }
 
 const resolveAnchors = (
@@ -126,6 +128,7 @@ export const DateTime = ({
   className,
   tooltip,
   timeZone = "local",
+  children,
   ...rest
 }: DateTimeProps): ReactElement => {
   const isEmpty = value == null || (emptyValue != null && value === emptyValue);
@@ -191,7 +194,8 @@ export const DateTime = ({
   }
 
   let label: ReactNode;
-  if (stamp == null)
+  if (children != null) label = children;
+  else if (stamp == null)
     label = <span className={CSS.BE("datetime", "empty")}>{placeholder}</span>;
   else {
     const showDay = sharedDay == null || !stamp.isSameDay(sharedDay, timeZone);

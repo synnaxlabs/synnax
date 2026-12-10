@@ -97,6 +97,8 @@ export interface Selection extends z.infer<typeof selectionZ> {}
 export const methodsZ = {
   /** Returns the selection at the time of the call. */
   selection: z.function({ input: z.tuple([]), output: selectionZ }),
+  /** Moves a paused view to a time, a decimal count of nanoseconds. */
+  seek: z.function({ input: z.tuple([z.string()]), output: z.void() }),
 };
 
 /**
@@ -345,10 +347,11 @@ export class Log
     });
     i.theme = theming.use(ctx);
     i.font = theme.fontString(i.theme, { level: this.state.font, variant: "code" });
+    let restored: string | null = null;
     if (this.renderKey === "") {
       this.renderKey = `${this.type}-${this.key}`;
       if (this.state.scrolling && this.state.position !== "")
-        this.seeking = BigInt(this.state.position);
+        restored = this.state.position;
     }
 
     i.textColor = this.state.color ?? i.theme.colors.gray.l11;
@@ -388,6 +391,7 @@ export class Log
     // The source skips an unchanged set, so each update calls setChannels, the first
     // included.
     i.telem.wrapped.setChannels?.(channelKeys);
+    if (restored != null) this.seek(restored);
     const { data } = i.telem.value();
     this.entries = data;
 
@@ -845,7 +849,7 @@ export class Log
   // evicted anchor maps to the oldest entry.
   private reanchor(): void {
     const { start, end, scroll } = this.anchors;
-    if (this.seeking != null && this.state.scrolling) this.seek(this.seeking);
+    if (this.seeking != null && this.state.scrolling) this.reach(this.seeking);
     else if (scroll != null && this.state.scrolling) {
       const offset = Math.max(
         this.calcMinOffset(this.internal.lineHeight),
@@ -875,7 +879,7 @@ export class Log
 
   // Waits at the oldest entry while older pages can still reach the time. When no
   // stored sample does, the view stays there. Entries that share the time all show.
-  private seek(time: bigint): void {
+  private reach(time: bigint): void {
     const { lineHeight, telem } = this.internal;
     this.moveView(0, lineHeight);
     if (this.entries.length === 0) return;
@@ -891,6 +895,18 @@ export class Log
     }
     this.seeking = null;
     this.anchors.scroll = this.entries[this.scrollState.offset - 1];
+  }
+
+  seek(time: string): void {
+    const t = BigInt(time);
+    const { telem } = this.internal;
+    this.seeking = t;
+    this.scrollState = { ...ZERO_SCROLLBACK, scrollRef: this.state.wheelPos };
+    telem.wrapped.seek?.(new TimeStamp(t));
+    this.entries = telem.value().data;
+    this.reanchor();
+    this.loadNearEdges();
+    if (this.state.visible) this.requestRender();
   }
 
   private renderSelection(

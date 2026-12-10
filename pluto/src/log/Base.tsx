@@ -17,7 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { box, strings } from "@synnaxlabs/x";
+import { box, strings, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
@@ -31,6 +31,14 @@ export const SELECT_ALL_COMMAND = "log_select_all";
 export const CLEAR_SELECTION_COMMAND = "log_clear_selection";
 /** Pauses or resumes the scrolling of the log. */
 export const HOLD_COMMAND = "log_toggle_hold";
+
+const [SeekContext, useSeekContext] = context.create<(time: TimeStamp) => void>({
+  displayName: "Log.SeekContext",
+  providerName: "Log.Base",
+});
+
+/** Returns a function that pauses the enclosing log at a time. */
+export const useSeek = (): ((time: TimeStamp) => void) => useSeekContext("Log.useSeek");
 
 // Pixels the log scrolls per frame for each pixel a selection drag is past its edge.
 const EDGE_SCROLL_RATE = 0.2;
@@ -130,6 +138,11 @@ export const Base = ({
   const setHold = (hold: boolean) => {
     setState((s) => ({ ...s, scrolling: hold }));
     onHold?.(hold);
+  };
+
+  const seek = (time: TimeStamp) => {
+    if (!scrolling) setHold(true);
+    methods.seek(time.valueOf().toString());
   };
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
@@ -329,7 +342,7 @@ export const Base = ({
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
         <NewLinesContext value={newLines}>
-          {empty ? emptyContent : children}
+          <SeekContext value={seek}>{empty ? emptyContent : children}</SeekContext>
         </NewLinesContext>
       </div>
     </Menu.ContextMenu>
