@@ -287,8 +287,8 @@ jobs:
         with:
           cache-dependency-glob: scripts/runners/uv.lock
 
-      # An outage posts once: a run posts only when the last check passed.
-      # When the lookup fails, failed stays empty, so the job still posts.
+      # Each kind of failure posts once: a run posts only when the last check ended
+      # another way. When the lookup fails, kind stays empty, so the job still posts.
       - name: Find the last check
         id: last
         if: github.event_name == 'schedule'
@@ -298,8 +298,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          failed=$(uv run --locked --no-dev login_check.py --failed-before)
-          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+          kind=$(uv run --locked --no-dev login_check.py --last-kind)
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
 
       # When every login is at a usage limit, the controller leaves each seat stopped,
       # and reviews and agent jobs wait with no other alert.
@@ -324,8 +324,8 @@ jobs:
 
       - name: Post the failure to Slack
         if: >-
-          failure() && github.event_name == 'schedule' && steps.last.outputs.failed !=
-          'true'
+          failure() && github.event_name == 'schedule' && steps.last.outputs.kind !=
+          (steps.usage.outputs.outage == 'true' && 'outage' || 'error')
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           RUN_URL:

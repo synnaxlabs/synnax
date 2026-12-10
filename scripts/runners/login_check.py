@@ -13,12 +13,12 @@ login will reset, because each is expired or broken or none is stored, it prints
 state but passes: the daily login check reports that case.
 
     uv run login_check.py
-    uv run login_check.py --failed-before
+    uv run login_check.py --last-kind
 
 Run by the Check - Runners workflow. Reads the tags of the logins and of the seat
 instances, never a login token. Prints one line for each shared agent that has a seat,
-with no login name. With --failed-before, it prints whether the last finished usage
-check of a scheduled run found an outage, so the workflow posts an outage only once.
+with no login name. With --last-kind, it prints the kind of the last finished usage
+check of a scheduled run, so the workflow posts each kind of failure only once.
 """
 
 import argparse
@@ -86,22 +86,27 @@ def check(
     return ok, lines
 
 
-def failed_before(get: Callable[[str], dict]) -> bool:
-    """Whether the last finished usage check of a scheduled run found an outage, not
-    an error. get returns the JSON body of a GitHub API path. The daily run skips the
-    check, so it looks past runs with no finished check."""
+def last_kind(get: Callable[[str], dict]) -> str:
+    """The kind of the last finished usage check of a scheduled run: passed, outage,
+    error, or none when no check finished. get returns the JSON body of a GitHub API
+    path. The daily run skips the check, so it looks past runs with no finished
+    check."""
     runs = get(
         f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs"
         "?event=schedule&status=completed&per_page=5"
     )
     for run in runs["workflow_runs"]:
         for job in get(f"/repos/{REPO}/actions/runs/{run['id']}/jobs")["jobs"]:
-            if job["name"] == JOB and job["conclusion"] in ("success", "failure"):
-                return any(
-                    step["name"] == STEP and step["conclusion"] == "failure"
-                    for step in job.get("steps", [])
-                )
-    return False
+            if job["name"] != JOB or job["conclusion"] not in ("success", "failure"):
+                continue
+            if job["conclusion"] == "success":
+                return "passed"
+            outage = any(
+                step["name"] == STEP and step["conclusion"] == "failure"
+                for step in job.get("steps", [])
+            )
+            return "outage" if outage else "error"
+    return "none"
 
 
 def get(path: str) -> dict:
@@ -114,9 +119,9 @@ def get(path: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--failed-before", action="store_true")
-    if parser.parse_args().failed_before:
-        print(str(failed_before(get)).lower(), flush=True)
+    parser.add_argument("--last-kind", action="store_true")
+    if parser.parse_args().last_kind:
+        print(last_kind(get), flush=True)
         return 0
     aws = AWS()
     # The role names the holders of a login, which this check never writes.

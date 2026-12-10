@@ -9,7 +9,7 @@
 
 from typing import Any
 
-from login_check import JOB, STEP, check, failed_before, recovers
+from login_check import JOB, STEP, check, last_kind, recovers
 from logins import MAX_HOLDERS, Login
 
 # 2027-01-15 08:00 UTC.
@@ -158,27 +158,39 @@ ERROR_RUN = [usage("failure")]
 PASSED_RUN = [usage("success")]
 
 
-class TestFailedBefore:
-    """Tests for whether the last usage check found an outage, so it posts once."""
+def posts(now: str, *runs: list[dict]) -> bool:
+    """Whether a check that ends as now posts after runs, newest first."""
+    return last_kind(api(*runs).__getitem__) != now
+
+
+class TestLastKind:
+    """Tests for the kind of the last usage check, so each kind of failure posts
+    once."""
 
     def test_should_not_post_an_outage_after_an_outage(self) -> None:
-        assert failed_before(api(OUTAGE_RUN, PASSED_RUN).__getitem__)
+        assert not posts("outage", OUTAGE_RUN, PASSED_RUN)
 
-    def test_should_post_an_outage_after_a_check_that_could_not_run(self) -> None:
-        assert not failed_before(api(ERROR_RUN, OUTAGE_RUN).__getitem__)
+    def test_should_not_post_an_error_after_an_error(self) -> None:
+        assert not posts("error", ERROR_RUN, PASSED_RUN)
+
+    def test_should_post_an_outage_after_an_error(self) -> None:
+        assert posts("outage", ERROR_RUN, OUTAGE_RUN)
+
+    def test_should_post_an_error_after_an_outage(self) -> None:
+        assert posts("error", OUTAGE_RUN, ERROR_RUN)
 
     def test_should_post_an_outage_after_a_passed_check(self) -> None:
-        assert not failed_before(api(PASSED_RUN, OUTAGE_RUN).__getitem__)
+        assert posts("outage", PASSED_RUN, OUTAGE_RUN)
 
     def test_should_look_past_a_run_that_skipped_the_check(self) -> None:
         daily = [
             usage("skipped"),
             {"name": "Check the Claude logins", "conclusion": "failure", "steps": []},
         ]
-        assert failed_before(api(daily, OUTAGE_RUN).__getitem__)
+        assert last_kind(api(daily, OUTAGE_RUN).__getitem__) == "outage"
 
     def test_should_look_past_a_cancelled_check(self) -> None:
-        assert failed_before(api([usage("cancelled")], OUTAGE_RUN).__getitem__)
+        assert last_kind(api([usage("cancelled")], ERROR_RUN).__getitem__) == "error"
 
-    def test_should_be_false_with_no_finished_check(self) -> None:
-        assert not failed_before(api().__getitem__)
+    def test_should_be_none_with_no_finished_check(self) -> None:
+        assert last_kind(api().__getitem__) == "none"
