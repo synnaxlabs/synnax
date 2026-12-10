@@ -154,6 +154,9 @@ const expectFolderGone = async (folder: group.Group): Promise<void> =>
 
 const pathOf = (...names: string[]): string => names.join(".");
 
+/** The class of a button that warns, as the delete of a channel does. */
+const WARNS = "lyra--status-error";
+
 describe("folder impact dialog", () => {
   describe("delete", () => {
     it("should delete a folder that holds nothing with no dialog", async () => {
@@ -206,7 +209,9 @@ describe("folder impact dialog", () => {
       expect(list.textContent).toContain(
         pathOf(parent.name, folder.name, deleted.name),
       );
-      fireEvent.click(await findEnabled("Delete"));
+      const remove = await findEnabled("Delete");
+      expect(remove.className).toContain(WARNS);
+      fireEvent.click(remove);
       await expectFolderGone(folder);
     });
 
@@ -241,7 +246,7 @@ describe("folder impact dialog", () => {
       await createChannel(folder);
       await pressInMenu("Delete", folder, parent);
       const dialog = await screen.findByRole("dialog");
-      await within(dialog).findByText(/Failed to/);
+      await within(dialog).findByText("Failed to delete group");
       expect((await client.groups.retrieve({ key: folder.key })).name).toBe(
         folder.name,
       );
@@ -272,7 +277,9 @@ describe("folder impact dialog", () => {
       expect(within(dialog).getByText(`Ungroup ${folder.name}`)).toBeTruthy();
       const list = await findGroupOf("Older deleted channel that cannot move");
       expect(list.textContent).toContain(pathOf(parent.name, folder.name, name));
-      fireEvent.click(await findEnabled("Ungroup"));
+      const ungroup = await findEnabled("Ungroup");
+      expect(ungroup.className).not.toContain(WARNS);
+      fireEvent.click(ungroup);
       await expectFolderGone(folder);
       expect(await shownBy(holder)).toBe(deleted.key);
     });

@@ -84,11 +84,8 @@ const NO_RECONNECT =
 const NO_RECONNECT_ONE =
   "A new channel with its name will not reconnect the records that show it.";
 
-/** The change types that the dialog plans. */
-type KindType = "delete" | "delete_groups" | "ungroup_groups";
-
 /** The text and rules of the dialog that depend on the type of the change. */
-interface Kind {
+interface ChangeSpec {
   icon: Icon.ReactElement;
   breadcrumb: string;
   /** noun names the change in a sentence: "this delete touches". */
@@ -107,11 +104,19 @@ interface Kind {
    * record, and countOf counts the entries of an effect.
    */
   groups: (plural: boolean, countOf: (effect: impact.Effect) => number) => GroupSpec[];
-  /** outcome says where the user sees what an unanswered apply did. */
-  outcome: string;
+  /** kept says that count more records keep a link and show a deleted channel. */
+  kept: (count: number, plural: boolean) => string;
   /** applyEmpty is true when a first plan with no entry applies with no dialog. */
   applyEmpty: boolean;
 }
+
+/** Returns the line for count records that keep a display link to the channel. */
+const keptOf = (count: number, plural: boolean): string => {
+  const channel = plural ? "a channel" : "the channel";
+  return count === 1
+    ? `1 more record keeps a link and shows ${channel} as deleted.`
+    : `${count} more records keep a link and show ${channel} as deleted.`;
+};
 
 /** Returns `${one} ${name}` for one name, or `${verb} ${count} ${plural}` for more. */
 const nameOrCount = (names: string[], one: string, verb: string, plural: string) =>
@@ -119,7 +124,7 @@ const nameOrCount = (names: string[], one: string, verb: string, plural: string)
 
 const GROUP_ICON = <Icon.Group />;
 
-const KINDS: Record<KindType, Kind> = {
+const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
   delete: {
     icon: <Icon.Channel />,
     breadcrumb: "Channel.Delete",
@@ -149,7 +154,7 @@ const KINDS: Record<KindType, Kind> = {
         note: plural ? NO_RECONNECT : NO_RECONNECT_ONE,
       },
     ],
-    outcome: "The Channels list shows the outcome.",
+    kept: keptOf,
     applyEmpty: false,
   },
   delete_groups: {
@@ -175,7 +180,7 @@ const KINDS: Record<KindType, Kind> = {
         },
       ];
     },
-    outcome: "The Channels list shows the outcome.",
+    kept: (count) => keptOf(count, true),
     applyEmpty: true,
   },
   ungroup_groups: {
@@ -225,15 +230,17 @@ const KINDS: Record<KindType, Kind> = {
         },
       ];
     },
-    outcome: "The Channels list shows the outcome.",
+    kept: (count) => keptOf(count, true),
     applyEmpty: true,
   },
 };
 
-/** Returns the kind of change. The dialog plans only the types in KINDS. */
-const changeKindOf = (change: impact.Change): Kind => {
-  if (change.type in KINDS) return KINDS[change.type as KindType];
-  throw new Error(`the impact dialog cannot plan a ${change.type} change`);
+/** Returns the spec of change. The dialog plans only the types in CHANGE_SPECS. */
+const specOf = (change: impact.Change): ChangeSpec => {
+  const spec = CHANGE_SPECS[change.type];
+  if (spec == null)
+    throw new Error(`the impact dialog cannot plan a ${change.type} change`);
+  return spec;
 };
 
 /** Picks maps the text form of the record of each picked entry to its pick. */
@@ -261,15 +268,7 @@ const picksOf = (picks: Picks): impact.Pick[] =>
     effect,
   }));
 
-/** Returns the line for count records that keep a display link to the channel. */
-const keptOf = (count: number, plural: boolean): string => {
-  const channel = plural ? "a channel" : "the channel";
-  return count === 1
-    ? `1 more record keeps a link and shows ${channel} as deleted.`
-    : `${count} more records keep a link and show ${channel} as deleted.`;
-};
-
-const blockedOf = (count: number, { noun }: Kind): string =>
+const blockedOf = (count: number, { noun }: ChangeSpec): string =>
   count === 1 ? `1 record blocks the ${noun}` : `${count} records block the ${noun}`;
 
 /**
@@ -301,21 +300,21 @@ const blockedNextOf = (
 /** What failed: listing the records, or the change itself. */
 type Step = "plan" | "apply";
 
-const deniedReasonOf = (step: Step, { noun }: Kind): string =>
+const deniedReasonOf = (step: Step, { noun }: ChangeSpec): string =>
   step === "plan"
     ? `Your role cannot see a record that this ${noun} touches. Ask an admin for ` +
       "access, then try again."
     : `Your role cannot see or change a record that this ${noun} touches. Ask an ` +
       `admin for access or to ${noun} it for you, or cancel.`;
 
-const unreachableOf = (step: Step, { verb }: Kind): string =>
+const unreachableOf = (step: Step, { verb }: ChangeSpec): string =>
   step === "plan"
     ? "Check the connection to the Core, then try again."
     : `Check the connection to the Core, then press ${verb} again.`;
 
 /** The next step when the Core may have the change but no answer came back. */
-const unansweredOf = ({ noun, outcome }: Kind): string =>
-  `The Core can still apply the ${noun}. ${outcome}`;
+const unansweredOf = ({ noun }: ChangeSpec): string =>
+  `The Core can still apply the ${noun}. The Channels list shows the outcome.`;
 
 /** Reports whether err leaves the Core holding a request that it can still apply. */
 const unanswered = (err: unknown): boolean =>
@@ -326,13 +325,13 @@ const unanswered = (err: unknown): boolean =>
  * error's own text and cause chain, as Status.fromException gives them. A denial gives
  * our sentence alone, since its text names users and records by key.
  */
-const reasonOf = (err: unknown, step: Step, kind: Kind): string => {
-  if (AccessDeniedError.matches(err)) return deniedReasonOf(step, kind);
+const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
+  if (AccessDeniedError.matches(err)) return deniedReasonOf(step, spec);
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;
   if (step === "apply" && unanswered(err))
-    return `${unansweredOf(kind)} ${description}`;
-  return `${unreachableOf(step, kind)} ${description}`;
+    return `${unansweredOf(spec)} ${description}`;
+  return `${unreachableOf(step, spec)} ${description}`;
 };
 
 /** A plan with the records it names, as the dialog shows it. */
@@ -857,15 +856,15 @@ interface EntriesProps extends Pick<
   "picks" | "unpicked" | "onPick" | "onPickAll" | "disabled"
 > {
   view: View;
-  kind: Kind;
+  spec: ChangeSpec;
   plural: boolean;
 }
 
-const Entries = ({ view, kind, plural, ...rest }: EntriesProps): ReactElement => {
+const Entries = ({ view, spec, plural, ...rest }: EntriesProps): ReactElement => {
   const many = view.plan.entries.length > MANY_ENTRIES;
   const countOf = (effect: impact.Effect): number =>
     view.plan.entries.filter((e) => e.effect === effect).length;
-  const groups = kind.groups(plural, countOf);
+  const groups = spec.groups(plural, countOf);
   const first = groups.find(({ effect }) =>
     view.plan.entries.some((e) => e.effect === effect),
   );
@@ -997,7 +996,7 @@ const Dialog = ({
 }: Modals.ContentProps<DialogParams, void>): ReactElement => {
   const client = Synnax.use();
   const addStatus = Status.useAdder();
-  const kind = changeKindOf(change);
+  const spec = specOf(change);
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
   const { picks, request } = selection;
   // shownPlan is the plan that the user saw when the Core refused a stale token, which
@@ -1071,7 +1070,7 @@ const Dialog = ({
       setUnpicked(new Set(blockers.map(recordKey)));
       setFooter({
         variant: "error",
-        message: blockedOf(blockers.length, kind),
+        message: blockedOf(blockers.length, spec),
         description: blockedNextOf(kinds, plural),
       });
       return;
@@ -1109,11 +1108,11 @@ const Dialog = ({
       setFooter({
         variant: "error",
         message: AccessDeniedError.matches(failure)
-          ? kind.denied(names)
+          ? spec.denied(names)
           : unanswered(failure)
             ? "No answer from the Core"
-            : kind.failure(names),
-        description: reasonOf(failure, "apply", kind),
+            : spec.failure(names),
+        description: reasonOf(failure, "apply", spec),
       });
       return;
     }
@@ -1141,7 +1140,7 @@ const Dialog = ({
       }
       if (signal.aborted) return;
       if (next == null) {
-        setSettled({ request, error: reasonOf(failure, "plan", kind) });
+        setSettled({ request, error: reasonOf(failure, "plan", spec) });
         return;
       }
       shownPlan.current = null;
@@ -1154,7 +1153,7 @@ const Dialog = ({
       });
       const first = firstPlan.current;
       firstPlan.current = false;
-      if (first && kind.applyEmpty && touchesNothing(planned.plan)) {
+      if (first && spec.applyEmpty && touchesNothing(planned.plan)) {
         setUnseen(true);
         await apply(planned);
       }
@@ -1212,8 +1211,8 @@ const Dialog = ({
       className={CSS.cls(CSS.B("impact"), !painted && CSS.BM("impact", "unpainted"))}
       aria-labelledby={titleID}
     >
-      <Modal.Header icon={kind.icon} closeDisabled={busy}>
-        {kind.breadcrumb}
+      <Modal.Header icon={spec.icon} closeDisabled={busy}>
+        {spec.breadcrumb}
       </Modal.Header>
       <Modal.Body gap="medium" className={CSS.BE("impact", "body")}>
         {changed && (
@@ -1224,13 +1223,13 @@ const Dialog = ({
           </Note.Note>
         )}
         <Text.Text level="h3" weight={450} id={titleID}>
-          {kind.message(names)}
+          {spec.message(names)}
         </Text.Text>
-        <Text.Text weight={450}>{kind.description(names, empty)}</Text.Text>
+        <Text.Text weight={450}>{spec.description(names, empty)}</Text.Text>
         {listing && (
           <Status.Summary
             variant="loading"
-            message={`Listing the records that this ${kind.noun} touches`}
+            message={`Listing the records that this ${spec.noun} touches`}
           />
         )}
         {listFailed && (
@@ -1243,7 +1242,7 @@ const Dialog = ({
           >
             <Status.Summary
               variant="error"
-              message={`Failed to list the records that this ${kind.noun} touches`}
+              message={`Failed to list the records that this ${spec.noun} touches`}
               description={failure}
               center={false}
             />
@@ -1256,7 +1255,7 @@ const Dialog = ({
         {shown != null && !empty && (
           <Entries
             view={shown}
-            kind={kind}
+            spec={spec}
             plural={plural}
             picks={picks}
             unpicked={unpicked}
@@ -1267,7 +1266,7 @@ const Dialog = ({
         )}
         {plan != null && plan.kept > 0 && (
           <Text.Text level="small" color={9}>
-            {keptOf(plan.kept, plural || change.type !== "delete")}
+            {spec.kept(plan.kept, plural)}
           </Text.Text>
         )}
       </Modal.Body>
@@ -1308,7 +1307,7 @@ const Dialog = ({
           </Button.Button>
           <Button.Button
             variant="filled"
-            status={busy ? "loading" : kind.destructive ? "error" : undefined}
+            status={busy ? "loading" : spec.destructive ? "error" : undefined}
             disabled={shown == null || failure != null || planning || updating}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
@@ -1316,7 +1315,7 @@ const Dialog = ({
               if (view != null) void apply(view);
             }}
           >
-            {kind.verb}
+            {spec.verb}
           </Button.Button>
         </Nav.Bar.End>
       </Modal.Footer>
