@@ -370,7 +370,11 @@ live. The output of `min`, `max`, and `avg` can then be different from the live 
   </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"channel <name> has no index, so it cannot time the calculation while channel <other> has one"}>
+<Problem.Item
+  message={
+    "channel <name> has no index, so it cannot time the calculation while channel <other> has one"
+  }
+>
   <Problem.Cause>
     The named primary input is virtual with no index, and another input has an index.
   </Problem.Cause>
