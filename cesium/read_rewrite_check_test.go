@@ -380,6 +380,204 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					true,
 				),
 			)
+
+			// In the checks of a chunk read that stops inside a domain, a value is its
+			// version times 1e6 plus the milliseconds of its stamp, so each value names
+			// its instant. Version 0 is the old domain, at 10 s to 19 s.
+			type rewrite struct {
+				version, first, last, step int64
+			}
+			ms := func(m int64) telem.TimeStamp { return telem.TimeStamp(m) * telem.MillisecondTS }
+			DescribeTable(
+				"Should give the rest of the old domain, then the data past its end, "+
+					"each instant once and in time order, with no error, when a delete "+
+					"and a rewrite replace the domain that a chunk read stopped inside",
+				func(ctx SpecContext, writes []rewrite, want []int64) {
+					db := mustOpenDBOnFS(ctx, makeFS())
+					idx, a := GenerateChannelKey(), GenerateChannelKey()
+					keys := []cesium.ChannelKey{idx, a}
+					Expect(db.CreateChannel(
+						ctx,
+						cesium.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+					)).To(Succeed())
+					write := func(r rewrite) {
+						GinkgoHelper()
+						var (
+							stamps []telem.TimeStamp
+							values []int64
+						)
+						for m := r.first; m <= r.last; m += r.step {
+							stamps = append(stamps, ms(m))
+							values = append(values, r.version*1_000_000+m)
+						}
+						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: keys,
+							Clock:    idx,
+							Start:    stamps[0],
+						}))
+						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+						}), nil))
+						MustSucceed2(w.Commit(ctx, nil))
+						Expect(w.Close()).To(Succeed())
+					}
+					write(rewrite{first: 10_000, last: 19_000, step: 1_000})
+					for _, r := range writes {
+						if r.version == 0 {
+							write(r)
+						}
+					}
+					iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+						Bounds:        telem.TimeRangeMax,
+						Channels:      []cesium.ChannelKey{a},
+						AutoChunkSize: 5,
+					}))
+					DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+					read := func() []int64 {
+						series := iter.Value().Get(a)
+						out := make([]int64, 0, series.Len())
+						for _, s := range series.Series {
+							out = append(out, s.Unmarshal[int64]()...)
+						}
+						return out
+					}
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(
+						read(),
+					).To(Equal([]int64{10_000, 11_000, 12_000, 13_000, 14_000}))
+					Expect(db.DeleteTimeRange(
+						ctx,
+						keys,
+						(10 * telem.SecondTS).Range(20*telem.SecondTS),
+					)).To(Succeed())
+					for _, r := range writes {
+						if r.version != 0 {
+							write(r)
+						}
+					}
+					// The bound makes a read that does not end fail instead of hang.
+					var after []int64
+					for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
+						after = append(after, read()...)
+					}
+					Expect(iter.Error()).To(Succeed())
+					Expect(after).To(Equal(want))
+				},
+				Entry(
+					"when the rewrite has fewer stamps before the position of the read",
+					[]rewrite{{version: 1, first: 10_000, last: 28_000, step: 2_000}},
+					[]int64{
+						15_000, 16_000, 17_000, 18_000, 19_000,
+						1_020_000, 1_022_000, 1_024_000, 1_026_000, 1_028_000,
+					},
+				),
+				Entry(
+					"when the rewrite starts after the domain started",
+					[]rewrite{{version: 1, first: 12_000, last: 29_000, step: 1_000}},
+					[]int64{
+						15_000, 16_000, 17_000, 18_000, 19_000,
+						1_020_000, 1_021_000, 1_022_000, 1_023_000, 1_024_000,
+						1_025_000, 1_026_000, 1_027_000, 1_028_000, 1_029_000,
+					},
+				),
+				Entry(
+					"when the delete has no rewrite, and a later domain follows",
+					[]rewrite{{first: 30_000, last: 34_000, step: 1_000}},
+					[]int64{
+						15_000, 16_000, 17_000, 18_000, 19_000,
+						30_000, 31_000, 32_000, 33_000, 34_000,
+					},
+				),
+			)
+
+			It("Should give the rest of the old domain once, in time order, with no "+
+				"error, when a delete and a rewrite with the same stamps and shorter "+
+				"strings replace the domain that a chunk read stopped inside",
+				func(ctx SpecContext) {
+					db := mustOpenDBOnFS(ctx, makeFS())
+					idx, str := GenerateChannelKey(), GenerateChannelKey()
+					keys := []cesium.ChannelKey{idx, str}
+					Expect(db.CreateChannel(
+						ctx,
+						cesium.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
+					)).To(Succeed())
+					// write writes one domain at 10 s to 19 s. Each value is "v",
+					// the version, pad underscores, "@", and the milliseconds of its
+					// stamp.
+					write := func(version, pad int) {
+						GinkgoHelper()
+						var (
+							stamps []telem.TimeStamp
+							values []string
+						)
+						for m := int64(10_000); m <= 19_000; m += 1_000 {
+							stamps = append(stamps, ms(m))
+							values = append(values, "v"+strconv.Itoa(version)+
+								strings.Repeat("_", pad)+"@"+strconv.FormatInt(m, 10))
+						}
+						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: keys,
+							Clock:    idx,
+							Start:    stamps[0],
+						}))
+						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+						}), nil))
+						MustSucceed2(w.Commit(ctx, nil))
+						Expect(w.Close()).To(Succeed())
+					}
+					write(0, 12)
+					iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+						Bounds:        telem.TimeRangeMax,
+						Channels:      []cesium.ChannelKey{str},
+						AutoChunkSize: 4,
+					}))
+					DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+					read := func() []string {
+						var out []string
+						for _, s := range iter.Value().Get(str).Series {
+							for _, v := range s.Unmarshal[string]() {
+								out = append(out, strings.ReplaceAll(v, "_", ""))
+							}
+						}
+						return out
+					}
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(read()).To(Equal([]string{
+						"v0@10000", "v0@11000", "v0@12000", "v0@13000",
+					}))
+					Expect(db.DeleteTimeRange(
+						ctx,
+						keys,
+						(10 * telem.SecondTS).Range(20*telem.SecondTS),
+					)).To(Succeed())
+					write(1, 0)
+					// The bound makes a read that does not end fail instead of hang.
+					var after []string
+					for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
+						after = append(after, read()...)
+					}
+					Expect(iter.Error()).To(Succeed())
+					Expect(after).To(Equal([]string{
+						"v0@14000", "v0@15000", "v0@16000",
+						"v0@17000", "v0@18000", "v0@19000",
+					}))
+				},
+			)
 		})
 	}
 })
