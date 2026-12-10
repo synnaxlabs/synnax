@@ -12,7 +12,7 @@ import { aether } from "@synnaxlabs/pluto/ether";
 import { TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Log } from "@/feature/log";
 import { renderLog } from "@/feature/log/toolbar/testutil";
