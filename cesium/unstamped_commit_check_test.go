@@ -46,8 +46,7 @@ var _ = Describe(
 			}
 		}
 		// closeRefused closes w, which a refusal broke, and checks that the close
-		// returns
-		// the refusal.
+		// returns the refusal.
 		closeRefused := func(w *cesium.Writer) {
 			GinkgoHelper()
 			writers = slices.DeleteFunc(
@@ -405,11 +404,23 @@ var _ = Describe(
 			),
 		)
 
+		// When the index commits the seconds after 12 s, and what the writers store,
+		// in the checks of two writers of the data channel alone.
+		const (
+			beforeB = iota
+			beforeA
+			afterA
+		)
+		const (
+			storesBoth = iota
+			refusesA
+			misplacesBoth
+		)
+
 		DescribeTable(
-			"Should judge a later write of a writer of the data channel alone, in a "+
-				"session that another writer starts, from the stamp after its last "+
-				"sample",
-			func(ctx SpecContext, later []int, stampFirst, stores bool) {
+			"Should judge the writes of two writers of the data channel alone that "+
+				"start at 11 s and 15 s by the stamps that the index commits after 12 s",
+			func(ctx SpecContext, when int, later []int, outcome int) {
 				create(ctx)
 				c := open(ctx, 11*telem.SecondTS, idx)
 				write(
@@ -423,11 +434,11 @@ var _ = Describe(
 				a := open(ctx, 11*telem.SecondTS, data)
 				write(ctx, a, keys, telem.NewSeriesV[int64](110, 120))
 				MustSucceed2(a.Commit(ctx, nil))
-				// b starts a session at 15 s, past the next position of the domain.
-				b := open(ctx, 15*telem.SecondTS, data)
-				write(ctx, b, keys, telem.NewSeriesV[int64](150))
-				stampLater := func() {
+				stampLater := func(step int) {
 					GinkgoHelper()
+					if step != when {
+						return
+					}
 					ts := make([]telem.TimeStamp, len(later))
 					for i, s := range later {
 						ts[i] = telem.TimeStamp(s) * telem.SecondTS
@@ -435,75 +446,118 @@ var _ = Describe(
 					write(ctx, c, []cesium.ChannelKey{idx}, telem.NewSeries(ts))
 					MustSucceed2(c.Commit(ctx, nil))
 				}
-				if stampFirst {
-					stampLater()
-				}
+				stampLater(beforeB)
+				// b restarts the domain at 15 s only when the index committed 15 s
+				// before b wrote. Else b writes at the next position of the domain.
+				b := open(ctx, 15*telem.SecondTS, data)
+				write(ctx, b, keys, telem.NewSeriesV[int64](150))
+				stampLater(beforeA)
 				next := telem.UnaryFrame(data, telem.NewSeriesV[int64](151))
-				if stampFirst && !stores {
+				if outcome == refusesA {
 					Expect(a.Write(ctx, next, nil)).
 						Error().
 						To(MatchError(index.ErrDiscontinuous))
 				} else {
 					MustSucceed2(a.Write(ctx, next, nil))
 				}
-				if !stampFirst {
-					stampLater()
-				}
-				if stores {
+				stampLater(afterA)
+				samples := []int64{110, 120}
+				seconds := map[int]int64{11: 110, 12: 120}
+				switch outcome {
+				case storesBoth:
 					MustSucceed2(a.Commit(ctx, nil))
-				} else if !stampFirst {
+					MustSucceed2(b.Commit(ctx, nil))
+					samples = append(samples, 150, 151)
+					seconds[15], seconds[16] = 150, 151
+				case refusesA:
+					MustSucceed2(b.Commit(ctx, nil))
+					samples = append(samples, 150)
+					seconds[15] = 150
+				case misplacesBoth:
 					Expect(a.Commit(ctx, nil)).
 						Error().
 						To(MatchError(index.ErrDiscontinuous))
+					Expect(b.Commit(ctx, nil)).
+						Error().
+						To(MatchError(index.ErrDiscontinuous))
 				}
-				MustSucceed2(b.Commit(ctx, nil))
-				expect := func() {
-					GinkgoHelper()
-					samples := []int64{110, 120, 150}
-					seconds := map[int]int64{11: 110, 12: 120, 15: 150}
-					if stores {
-						samples = append(samples, 151)
-						seconds[16] = 151
-					} else {
-						Expect(at(ctx, 16)).To(BeEmpty())
-					}
-					Expect(at(ctx, 13)).To(BeEmpty())
-					Expect(at(ctx, 14)).To(BeEmpty())
-					expectData(ctx, samples, seconds)
-				}
-				expect()
-				if !stores {
+				expectData(ctx, samples, seconds)
+				if outcome != storesBoth {
 					closeRefused(a)
 				}
+				if outcome == misplacesBoth {
+					closeRefused(b)
+				}
 				closeWriters()
-				expect()
+				expectData(ctx, samples, seconds)
 				reopen(ctx)
-				expect()
+				expectData(ctx, samples, seconds)
 			},
 			Entry(
-				"when the index stamps 15 s straight after 12 s after the write",
+				"when the index stamps 15 s straight after 12 s after both writes",
+				afterA,
 				[]int{15, 16},
-				false,
-				true,
+				storesBoth,
 			),
 			Entry(
-				"when the index stamps 13 s first after the write",
-				[]int{13, 14, 15, 16},
-				false,
-				false,
-			),
-			Entry(
-				"when the index stamps 13 s first before the write",
-				[]int{13, 14, 15, 16},
-				true,
-				false,
-			),
-			Entry(
-				"when the index stamps 15 s straight after 12 s before the write",
+				"when the index stamps 15 s straight after 12 s between the writes",
+				beforeA,
 				[]int{15, 16},
-				true,
-				true,
+				storesBoth,
+			),
+			Entry(
+				"when the index stamps 13 s first after both writes",
+				afterA,
+				[]int{13, 14, 15, 16},
+				misplacesBoth,
+			),
+			Entry(
+				"when the index stamps 13 s first between the writes",
+				beforeA,
+				[]int{13, 14, 15, 16},
+				misplacesBoth,
+			),
+			Entry(
+				"when the index stamps 13 s first before both writes",
+				beforeB,
+				[]int{13, 14, 15, 16},
+				refusesA,
 			),
 		)
+
+		It("Should store a later write of a writer of the data channel alone, in a "+
+			"session that a writer of both channels starts at 15 s, at the stamp of "+
+			"its position", func(ctx SpecContext) {
+			create(ctx)
+			c := open(ctx, 11*telem.SecondTS, idx)
+			write(ctx, c, []cesium.ChannelKey{idx}, telem.NewSeriesSecondsTSV(11, 12))
+			MustSucceed2(c.Commit(ctx, nil))
+			keys := []cesium.ChannelKey{data}
+			a := open(ctx, 11*telem.SecondTS, data)
+			write(ctx, a, keys, telem.NewSeriesV[int64](110, 120))
+			MustSucceed2(a.Commit(ctx, nil))
+			b := open(ctx, 15*telem.SecondTS, idx, data)
+			write(
+				ctx,
+				b,
+				[]cesium.ChannelKey{idx, data},
+				telem.NewSeriesSecondsTSV(15),
+				telem.NewSeriesV[int64](150),
+			)
+			MustSucceed2(
+				a.Write(ctx, telem.UnaryFrame(data, telem.NewSeriesV[int64](151)), nil),
+			)
+			MustSucceed2(b.Commit(ctx, nil))
+			write(ctx, c, []cesium.ChannelKey{idx}, telem.NewSeriesSecondsTSV(16))
+			MustSucceed2(c.Commit(ctx, nil))
+			MustSucceed2(a.Commit(ctx, nil))
+			samples := []int64{110, 120, 150, 151}
+			seconds := map[int]int64{11: 110, 12: 120, 15: 150, 16: 151}
+			expectData(ctx, samples, seconds)
+			closeWriters()
+			expectData(ctx, samples, seconds)
+			reopen(ctx)
+			expectData(ctx, samples, seconds)
+		})
 	},
 )
