@@ -286,6 +286,23 @@ TEST(testTLS, emptyCACertIsError) {
     }
 }
 
+/// @brief trust anchors that are not valid PEM are an error, from the CA file or from
+/// the roots file variable.
+TEST(testTLS, invalidTrustAnchorsAreError) {
+    const auto path = (std::filesystem::temp_directory_path() / "invalid.pem").string();
+    std::ofstream(path) << "not a certificate";
+    const auto [creds, err] = ssl_credentials(path);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find(path), std::string::npos);
+    EXPECT_EQ(creds, nullptr);
+    x::env::set(priv::ROOTS_FILE_ENV, path);
+    const auto [env_creds, env_err] = ssl_credentials("");
+    x::env::unset(priv::ROOTS_FILE_ENV);
+    ASSERT_OCCURRED_AS(env_err, x::errors::VALIDATION);
+    EXPECT_NE(env_err.data().find(path), std::string::npos);
+    EXPECT_EQ(env_creds, nullptr);
+}
+
 /// @brief a pool built from an error fails unary calls and streams with it.
 TEST(testTLS, errorPoolFailsEveryCall) {
     const auto err = x::errors::Error(x::errors::VALIDATION, "no credentials");

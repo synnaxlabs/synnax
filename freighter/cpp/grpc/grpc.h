@@ -92,12 +92,13 @@ inline x::errors::Error err_from_status(const ::grpc::Status &status) {
 /// named by GRPC_DEFAULT_SSL_ROOTS_FILE_PATH, or the system trust store when that is
 /// unset.
 /// @returns the credentials, or an error when the file at ca_cert cannot be read or
-/// holds no certificates.
+/// holds no certificates, or when the trust anchors are not valid PEM.
 inline std::pair<std::shared_ptr<::grpc::ChannelCredentials>, x::errors::Error>
 ssl_credentials(const std::string &ca_cert) {
     // Both files go in as explicit roots, because gRPC allows a leaf certificate as
     // the anchor only there, not in the store it builds from the variable.
     std::string roots;
+    std::string roots_path = ca_cert;
     if (!ca_cert.empty()) {
         auto [contents, err] = x::fs::read_file(ca_cert);
         if (err) return {nullptr, err};
@@ -114,16 +115,24 @@ ssl_credentials(const std::string &ca_cert) {
     } else if (
         const char *path = std::getenv(priv::ROOTS_FILE_ENV.c_str()); path != nullptr
     )
-        if (auto [contents, err] = x::fs::read_file(path); !err)
+        if (auto [contents, err] = x::fs::read_file(path); !err) {
             roots = std::move(contents);
+            roots_path = path;
+        }
     ::grpc::experimental::TlsChannelCredentialsOptions opts;
     if (!roots.empty()) {
         auto provider = std::make_shared<
             ::grpc::experimental::InMemoryCertificateProvider>();
-        if (const auto status = provider->UpdateRoot(roots); !status.ok())
+        auto status = provider->UpdateRoot(roots);
+        if (status.ok()) status = provider->ValidateCredentials();
+        if (!status.ok())
             return {
                 nullptr,
-                x::errors::Error(x::errors::VALIDATION, std::string(status.message()))
+                x::errors::Error(
+                    x::errors::VALIDATION,
+                    "the trust anchors in " + roots_path +
+                        " are not valid: " + std::string(status.message())
+                )
             };
         opts.set_root_certificate_provider(provider);
     }
