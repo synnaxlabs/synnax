@@ -75,7 +75,11 @@ var _ = Describe("Service helpers", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(channel.KeysFromChannels(channels)).To(ConsistOf(keys))
 			Expect(channels).To(HaveEach(HaveField("Virtual", BeTrue())))
-			Expect(set.New(channel.Names(channels)...)).To(HaveLen(3))
+			names := make(set.Set[string], len(channels))
+			for _, ch := range channels {
+				names.Add(ch.Name)
+			}
+			Expect(names).To(HaveLen(3))
 		})
 
 		It("Should create no channels for a zero count", func(ctx SpecContext) {

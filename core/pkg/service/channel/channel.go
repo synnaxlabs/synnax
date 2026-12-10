@@ -66,7 +66,7 @@ func VirtualKeys(channels []Channel) Keys {
 	return keys
 }
 
-// Names returns the names of the channels.
-func Names(channels []Channel) []string {
+// namesOf returns the names of the channels.
+func namesOf(channels []Channel) []string {
 	return lo.Map(channels, func(channel Channel, _ int) string { return channel.Name })
 }

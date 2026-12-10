@@ -570,7 +570,7 @@ func checkCreatedNames(
 	}
 	// A repeat fails here on every Core, so a clash of the name index names one
 	// position.
-	return validateRepeatedNames(Names(channels))
+	return validateRepeatedNames(namesOf(channels))
 }
 
 // validateLeasedVirtual refuses a leased virtual channel that the create writes and
@@ -637,7 +637,7 @@ func (w Writer) resetStored(
 	keys Keys,
 ) (set.Set[int], error) {
 	var reset set.Set[int]
-	names := normalizeNames(Names(channels))
+	names := normalizeNames(namesOf(channels))
 	keyed := lo.Filter(keys, func(k Key, _ int) bool { return k.LocalKey() != 0 })
 	if len(keyed) > 0 {
 		var byKey []Channel
@@ -747,7 +747,7 @@ func (w Writer) adoptIndexes(
 	if len(indexChannels) == 0 {
 		return regroup, nil
 	}
-	indexNames := Names(indexChannels)
+	indexNames := namesOf(indexChannels)
 	var existing []Channel
 	if err := w.svc.NewRetrieve().
 		Where(MatchNames(indexNames...)).
@@ -992,7 +992,7 @@ func (w Writer) allocateAndWrite(
 		Exec(ctx, w.tx); err != nil {
 		// A request repeats no name (validateRepeatedNames), so the name of a clash
 		// sits at one position.
-		return nameTaken(err, Names(channels), requested)
+		return nameTaken(err, namesOf(channels), requested)
 	}
 	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
 		stored := channel.ToStorage(allocated)
@@ -1049,7 +1049,7 @@ func (w Writer) refuseTakenNames(
 				Space:  nameSpace,
 				Holder: gorp.NewTarget(tableName, k),
 				Value:  channels[i].Name,
-			}, Names(channels), requested)
+			}, namesOf(channels), requested)
 		}
 	}
 	return nil
