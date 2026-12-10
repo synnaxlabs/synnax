@@ -1829,14 +1829,12 @@ func (w *Writer) Close() error {
 	if s := w.wrote; s != nil && s != w.reported && !s.hand(w.wroteTo) {
 		w.reportHeld()
 	}
-	dw, last := w.claim.Release()
-	if !last {
-		return nil
-	}
-	// No holder is left to change the session of dw or to wait for its lock.
-	_, _, err := w.commitHanded(context.Background(), dw, nil, nil)
-	dw.reportClosed("before the domain closed")
-	return w.wrapError(errors.Combine(err, dw.Close()))
+	return w.wrapError(w.claim.Release(func(dw *sharedWriter) error {
+		// No holder is left to change the session of dw or to wait for its lock.
+		_, _, err := w.commitHanded(context.Background(), dw, nil, nil)
+		dw.reportClosed("before the domain closed")
+		return errors.Combine(err, dw.Close())
+	}))
 }
 
 // reportHeld reports an error that wraps index.ErrDiscontinuous for the samples of the

@@ -125,8 +125,9 @@ type region[R any] struct {
 	resource R
 	set      *Set[R]
 	claims   set.Set[*Claim[R]]
-	// opening closes when the resource opens or fails to. Guarded by set.mu.
-	opening   chan struct{}
+	// pending closes when the resource opens or fails to, or when the last claim closes
+	// it. Guarded by set.mu.
+	pending   chan struct{}
 	timeRange telem.TimeRange
 	bounded   bool
 	// use serializes the holders of the region in Use.
@@ -141,7 +142,7 @@ type hold struct {
 
 // Open opens a claim on cfg.TimeRange. It joins the region the time range reaches, or
 // opens a new region with cfg.Open when there is none. It waits for a hold or a region
-// that is opening on the time range. It returns an error that wraps
+// that is opening or closing on the time range. It returns an error that wraps
 // validate.ErrValidation when cfg.Open is nil or cfg.TimeRange is zero, an error that
 // wraps ErrHeld when a bounded open reaches a claim or an open reaches two claims, and
 // the error of cfg.Open when that fails.
@@ -181,8 +182,8 @@ func (s *Set[R]) joinOrCreate(cfg Config[R]) (
 		if (r.bounded && !cfg.Bounded) || !r.timeRange.OverlapsWith(cfg.TimeRange) {
 			continue
 		}
-		if r.opening != nil {
-			return nil, nil, r.opening, nil
+		if r.pending != nil {
+			return nil, nil, r.pending, nil
 		}
 		if cfg.Bounded || joined != nil {
 			return nil, nil, nil, heldBy(r, cfg.TimeRange, false)
@@ -224,7 +225,7 @@ func (s *Set[R]) insertOpening(cfg Config[R]) *region[R] {
 		claims:    set.New[*Claim[R]](),
 		timeRange: cfg.TimeRange,
 		bounded:   cfg.Bounded,
-		opening:   make(chan struct{}),
+		pending:   make(chan struct{}),
 	}
 	s.regions = append(s.regions, r)
 	return r
@@ -234,10 +235,10 @@ func (s *Set[R]) remove(r *region[R]) {
 	s.regions = slices.DeleteFunc(s.regions, func(o *region[R]) bool { return o == r })
 }
 
-// wake wakes the opens that wait for r. The caller must hold r.set.mu.
+// wake wakes the callers that wait for r. The caller must hold r.set.mu.
 func (r *region[R]) wake() {
-	close(r.opening)
-	r.opening = nil
+	close(r.pending)
+	r.pending = nil
 }
 
 // add adds a claim of cfg to r. The caller must hold r.set.mu.
@@ -249,10 +250,10 @@ func (r *region[R]) add(cfg Config[R]) *Claim[R] {
 }
 
 // Hold keeps every writer off tr until release runs: an open that reaches tr waits
-// until then. Hold waits for a hold or a region that is opening on tr, and returns an
-// error that wraps ErrHeld when tr reaches a claim. A caller that holds several time
-// ranges at once must hold them in one fixed order, or two callers can wait on each
-// other forever. The caller must run release once.
+// until then. Hold waits for a hold or a region that is opening or closing on tr, and
+// returns an error that wraps ErrHeld when tr reaches a claim. A caller that holds
+// several time ranges at once must hold them in one fixed order, or two callers can
+// wait on each other forever. The caller must run release once.
 func (s *Set[R]) Hold(tr telem.TimeRange) (release func(), err error) {
 	for {
 		var wait <-chan struct{}
@@ -275,8 +276,8 @@ func (s *Set[R]) hold(
 		if !r.timeRange.OverlapsWith(tr) {
 			continue
 		}
-		if r.opening != nil {
-			return nil, r.opening, nil
+		if r.pending != nil {
+			return nil, r.pending, nil
 		}
 		return nil, nil, heldBy(r, tr, false)
 	}
@@ -303,9 +304,10 @@ func (s *Set[R]) holdAt(tr telem.TimeRange) *hold {
 
 // ResourceAt returns the resource of a region that tr reaches, preferring a bounded
 // region, and false when there is none. Unless a bounded region reaches tr, it first
-// waits for each hold and each region that is opening on tr, so a caller must not hold
-// a lock that the holder or the opener needs. The caller holds no claim on the
-// resource, so it may read only state that is safe to read without one.
+// waits for each hold and each region that is opening or closing on tr, so a caller
+// must not hold a lock that the holder, the opener, or the closer needs. The caller
+// holds no claim on the resource, so it may read only state that is safe to read
+// without one.
 func (s *Set[R]) ResourceAt(tr telem.TimeRange) (R, bool) {
 	for {
 		res, ok, wait := s.resourceAt(tr)
@@ -328,8 +330,8 @@ func (s *Set[R]) resourceAt(
 		if !r.timeRange.OverlapsWith(tr) {
 			continue
 		}
-		if r.opening != nil {
-			wait = r.opening
+		if r.pending != nil {
+			wait = r.pending
 			continue
 		}
 		res, ok = r.resource, true
@@ -400,17 +402,28 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 	return nil
 }
 
-// Release releases the claim, which the caller must do once. It returns the resource of
-// its region, and true when the claim was the last of its region. The caller then owns
-// the resource and must close it: a Set closes no resource.
-func (c *Claim[R]) Release() (R, bool) {
+// Release releases the claim, which the caller must do once. When the claim is the last
+// of its region, Release calls closeLast with the resource of the region and returns
+// its error: a Set closes no resource itself. Until closeLast returns, opens, holds,
+// and ResourceAt on the time range of the region wait, as they wait for a region that
+// is opening.
+func (c *Claim[R]) Release(closeLast func(R) error) error {
 	r := c.region
 	r.set.mu.Lock()
-	defer r.set.mu.Unlock()
 	r.claims.Remove(c)
 	last := len(r.claims) == 0
 	if last {
-		r.set.remove(r)
+		r.pending = make(chan struct{})
 	}
-	return r.resource, last
+	r.set.mu.Unlock()
+	if !last {
+		return nil
+	}
+	defer func() {
+		r.set.mu.Lock()
+		defer r.set.mu.Unlock()
+		r.set.remove(r)
+		r.wake()
+	}()
+	return closeLast(r.resource)
 }
