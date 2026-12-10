@@ -11,8 +11,8 @@
 
 declare const IS_DEV: boolean;
 /**
- * True in a Synnax Desktop build. Only the composition root (`app/`) and `flags.ts` may
- * read it; lower layers stay the same for both apps, except for what a flag hides.
+ * True in a Synnax Desktop build. Only the composition root (`app/`) may read it, so
+ * lower layers stay the same for both apps.
  */
 declare const DESKTOP: boolean;
 /** True only in a Desktop release that CI builds. Local and test builds leave it off. */
