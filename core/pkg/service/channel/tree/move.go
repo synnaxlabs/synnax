@@ -28,8 +28,10 @@ import (
 // entry with the effect retarget, or keep when picked, and the choices retarget and
 // keep. The tombstone is an entry with the effect delete and its path, and offers no
 // choice. A record that holds the deleted channel only through links that a heal leaves
-// counts in Plan.Kept. A pick that its entry does not offer, or a folder that is not a
-// channel folder, fails with a validation error.
+// counts in Plan.Kept. A free index that the move deletes, as channel.Service.Displaced
+// reports, is an entry with the effect delete, and offers no choice. A pick that its
+// entry does not offer, or a folder that is not a channel folder, fails with a
+// validation error.
 func (s *Service) PlanMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -51,11 +53,12 @@ func (s *Service) PlanMove(
 
 // ApplyMove moves the channels keys to the channel folder to in tx, or out of any
 // folder for nil, and heals each tombstone at a new path with the picks of opts, as
-// PlanMove plans. It plans the move in tx, as PlanMove does, and fails with an
-// impact.PlanChangedError before any write when opts.Token names another plan. An empty
-// token skips the check. With no picks and no token, the plan it returns holds no
-// entries; otherwise it holds the entries that it applied. A channel whose new path
-// holds a channel fails the move, as channel.Writer.SetGroup does.
+// PlanMove plans, and deletes each free index that the plan lists. It plans the move in
+// tx, as PlanMove does, and fails with an impact.PlanChangedError before any write when
+// opts.Token names another plan. An empty token skips the check. With no picks and no
+// token, the plan it returns holds no entries; otherwise it holds the entries that it
+// applied. A channel whose new path holds a channel that the plan does not delete fails
+// the move, as channel.Writer.SetGroup does.
 func (s *Service) ApplyMove(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -218,7 +221,8 @@ type healing struct {
 	// heals are the heals that the move makes.
 	heals []channel.Heal
 	// entries are the entries of the records that hold a healed tombstone's deleted
-	// channel, and of the healed tombstones, sorted by record.
+	// channel, of the healed tombstones, and of the free indexes that the move deletes,
+	// sorted by record.
 	entries []impact.Entry
 	// kept is the number of records that hold a deleted channel only through links that
 	// a heal leaves.
@@ -229,8 +233,9 @@ type healing struct {
 
 // planHeals returns the heals that moving each channel of moves to the folder that it
 // maps to, and renaming each channel of renames to the name that it maps to, make, as
-// snap sees them, with their entries. A holder's entry takes the pick of chosen, or
-// offers no choice when chosen is nil.
+// snap sees them, with their entries and an entry with the effect delete for each free
+// index that the move deletes. A holder's entry takes the pick of chosen, or offers no
+// choice when chosen is nil.
 func (s *Service) planHeals(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -238,14 +243,23 @@ func (s *Service) planHeals(
 	renames map[channel.Key]string,
 	chosen *impact.Picks,
 ) (healing, error) {
-	heals, err := s.cfg.Channel.Heals(ctx, snap, moves, renames)
-	if err != nil || len(heals) == 0 {
+	displaced, err := s.cfg.Channel.Displaced(ctx, snap, moves)
+	if err != nil {
 		return healing{}, err
 	}
-	h := healing{heals: heals}
+	var h healing
+	for _, k := range displaced {
+		h.entries = append(h.entries, impact.Entry{
+			Record: channel.ResourceID(k),
+			Effect: impact.EffectDelete,
+		})
+	}
+	if h.heals, err = s.cfg.Channel.Heals(ctx, snap, moves, renames); err != nil {
+		return healing{}, err
+	}
 	listed := make(set.Set[resource.ID])
-	tombstones := make([]channel.Tombstone, len(heals))
-	for i, heal := range heals {
+	tombstones := make([]channel.Tombstone, len(h.heals))
+	for i, heal := range h.heals {
 		tombstones[i] = heal.Tombstone
 		for _, holder := range heal.Holders {
 			record := s.cfg.RecordOf(holder)
@@ -271,7 +285,7 @@ func (s *Service) planHeals(
 		}
 	}
 	kept := make(set.Set[resource.ID])
-	for _, heal := range heals {
+	for _, heal := range h.heals {
 		for _, holder := range heal.Kept {
 			if record := s.cfg.RecordOf(holder); !listed.Contains(record) {
 				kept.Add(record)

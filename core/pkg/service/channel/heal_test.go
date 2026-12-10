@@ -247,6 +247,134 @@ var _ = Describe("Heal", func() {
 		Entry("free, as the signal channels are", node.KeyFree),
 	)
 
+	createFree := func(ctx SpecContext, name string, g group.Group) channel.Channel {
+		GinkgoHelper()
+		free := channel.Channel{
+			Name:        name,
+			Group:       &g.Key,
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &free)
+		})).To(Succeed())
+		return free
+	}
+	exists := func(ctx SpecContext, k channel.Key) bool {
+		GinkgoHelper()
+		return MustSucceed(
+			svc.NewRetrieve().Where(channel.MatchKeys(k)).Exists(ctx, db),
+		)
+	}
+	groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
+		GinkgoHelper()
+		var ch channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Entry(&ch).
+			Exec(ctx, db)).To(Succeed())
+		return ch.Group
+	}
+	setGroup := func(ctx SpecContext, g group.Group, keys ...channel.Key) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, keys...)
+		})
+	}
+
+	Describe("Displaced", func() {
+		It("Should return the free index at the new path of a moved calculated "+
+			"channel's index", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): &g.Key,
+			})).To(Equal(channel.Keys{free.Key()}))
+		})
+
+		It("Should return no free index that a record holds", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			hold(ctx, free.Key())
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): &g.Key,
+			})).To(BeEmpty())
+		})
+
+		It("Should return no free index that is a key of the moves", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): &g.Key,
+				free.Key(): &g.Key,
+			})).To(BeEmpty())
+		})
+
+		It("Should return none for a calculated channel that keeps its folder", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(svc.Displaced(ctx, db, map[channel.Key]*group.Key{
+				calc.Key(): nil,
+			})).To(BeEmpty())
+		})
+
+		It("Should let Writer.SetGroup delete the free index when the index moves "+
+			"before its calculated channel", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(setGroup(ctx, g, calc.Index(), calc.Key())).To(Succeed())
+			Expect(exists(ctx, free.Key())).To(BeFalse())
+			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
+		})
+
+		It("Should let Writer.SetGroup keep a free index that the same move takes to "+
+			"the path", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", createFolder(ctx))
+			calc := createCalculated(ctx, name)
+			Expect(setGroup(ctx, g, free.Key(), calc.Key())).
+				To(MatchError(ContainSubstring(free.Name)))
+			Expect(exists(ctx, free.Key())).To(BeTrue())
+		})
+
+		It("Should let Writer.Apply delete the free index at the new path of a moved "+
+			"calculated channel's index", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(
+					ctx,
+					calc.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"group"},
+						Value: &g.Key,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Expect(exists(ctx, free.Key())).To(BeFalse())
+			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
+		})
+	})
+
 	Describe("Once Heal runs", func() {
 		BeforeEach(func(ctx SpecContext) { Expect(svc.Heal(ctx)).To(Succeed()) })
 
@@ -463,6 +591,21 @@ var _ = Describe("Heal", func() {
 			moveAndHeal(ctx, g, live.Key())
 			Expect(held(ctx, display)).To(Equal(live.Key()))
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
+		})
+
+		It("Should refuse a move of a calculated channel's index onto a held free "+
+			"index", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			display := hold(ctx, free.Key())
+			calc := createCalculated(ctx, name)
+			Expect(nameOf(ctx, calc.Index())).To(Equal(free.Name))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
+			})).To(MatchError(ContainSubstring(free.Name)))
+			Expect(held(ctx, display)).To(Equal(free.Key()))
+			Expect(nameOf(ctx, free.Key())).To(Equal(free.Name))
 		})
 
 		It(

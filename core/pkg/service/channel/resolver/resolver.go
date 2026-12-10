@@ -12,9 +12,7 @@
 package resolver
 
 import (
-	"cmp"
 	"context"
-	"slices"
 	"strings"
 	"sync"
 
@@ -23,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -36,9 +35,11 @@ func New(channels *channel.Service, snap gorp.Snapshot) arc.SymbolResolver {
 }
 
 // NewSubject returns a resolver like New that sees only the channels that a subject can
-// retrieve. A name or a key finds a channel in any folder, and a path passes only
-// folders that the subject can retrieve. access returns whether the subject can
-// retrieve a record, and the resolver calls it at each lookup.
+// retrieve. A name finds the channel of that name at the top level, and a path passes
+// only folders that the subject can retrieve. The symbol of a name holds, as Namesakes,
+// the path of each channel in a folder of that name that the subject can retrieve, so
+// that an editor can warn. access returns whether the subject can retrieve a record,
+// and the resolver calls it at each lookup.
 func NewSubject(
 	channels *channel.Service,
 	snap gorp.Snapshot,
@@ -96,11 +97,9 @@ func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error)
 	})), nil
 }
 
-// Resolve resolves a single cluster channel by path when name holds a '.', or else by
-// name in NFC. Digits are a name, never a key. A resolved path is the name of its
-// symbol. Only names stored before the Core refused a repeated name can have several
-// holders. Of those, it resolves the one with the highest key. A v0.62 Core took one in
-// no fixed order, so this fixed pick is one that it could make.
+// Resolve resolves a single cluster channel by path when name holds a '.', or else the
+// channel of that name at the top level. Names compare in NFC. Digits are a name, never
+// a key. A resolved path is the name of its symbol.
 func (r *symbolResolver) Resolve(
 	ctx context.Context,
 	name string,
@@ -110,24 +109,47 @@ func (r *symbolResolver) Resolve(
 		return nil, err
 	}
 	path := strings.IndexByte(name, channel.PathSeparator) >= 0
-	match := channel.MatchNames(channel.NormalizeName(name))
+	match := channel.MatchSiblings(group.Sibling{Name: name})
 	if path {
 		match = channel.MatchPaths(name)
 	}
-	var matches []channel.Channel
-	if err = q.Where(match).Entries(&matches).Exec(ctx, r.snap); err != nil {
+	var ch channel.Channel
+	if err = q.Where(match).Entry(&ch).Exec(ctx, r.snap); err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return nil, errors.Wrapf(query.ErrNotFound, "no channel at %q", name)
+		}
 		return nil, err
 	}
-	if len(matches) == 0 {
-		return nil, errors.Wrapf(query.ErrNotFound, "no channel named %q", name)
-	}
-	sym := r.toSymbol(slices.MaxFunc(matches, func(a, b channel.Channel) int {
-		return cmp.Compare(a.Key(), b.Key())
-	}))
+	sym := r.toSymbol(ch)
 	if path {
 		sym.Name = name
+		return sym, nil
+	}
+	if r.access != nil {
+		if sym.Namesakes, err = r.namesakes(ctx, ch.Name); err != nil {
+			return nil, err
+		}
 	}
 	return sym, nil
+}
+
+// namesakes returns the path of each channel in a folder with name that the subject of
+// r can retrieve, leaving out a channel in a folder that the subject cannot retrieve.
+func (r *symbolResolver) namesakes(ctx context.Context, name string) ([]string, error) {
+	q, err := r.retrieve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var channels []channel.Channel
+	if err = q.
+		Where(channel.MatchNames(name)).
+		Where(channel.MatchHasGroup(true)).
+		Entries(&channels).
+		Exec(ctx, r.snap); err != nil {
+		return nil, err
+	}
+	_, paths, err := r.visiblePaths(ctx, channels)
+	return paths, err
 }
 
 // ResolveKey resolves the cluster channel with key.
@@ -166,27 +188,47 @@ func (r *symbolResolver) Search(
 		Entries(&results).Exec(ctx, r.snap); err != nil {
 		return nil, err
 	}
-	paths, err := channel.Paths(ctx, r.snap, results)
+	results, paths, err := r.visiblePaths(ctx, results)
 	if err != nil {
 		return nil, err
 	}
-	var allowed func(resource.ID) bool
-	if r.access != nil {
-		if allowed, err = r.access(ctx); err != nil {
-			return nil, err
-		}
-	}
-	texts := channel.PathTexts(paths)
-	symbols := make([]*symbol.Symbol, 0, len(results))
+	symbols := make([]*symbol.Symbol, len(results))
 	for i, ch := range results {
-		if allowed != nil && !paths[i].Visible(allowed) {
-			continue
-		}
-		sym := r.toSymbol(ch)
-		sym.Name = texts[i]
-		symbols = append(symbols, sym)
+		symbols[i] = r.toSymbol(ch)
+		symbols[i].Name = paths[i]
 	}
 	return symbols, nil
+}
+
+// visiblePaths returns each of channels whose folders the subject of r can retrieve,
+// and the path of each.
+func (r *symbolResolver) visiblePaths(
+	ctx context.Context,
+	channels []channel.Channel,
+) ([]channel.Channel, []string, error) {
+	paths, err := channel.Paths(ctx, r.snap, channels)
+	if err != nil {
+		return nil, nil, err
+	}
+	texts := channel.PathTexts(paths)
+	if r.access == nil {
+		return channels, texts, nil
+	}
+	allowed, err := r.access(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var (
+		visible      = make([]channel.Channel, 0, len(channels))
+		visibleTexts = make([]string, 0, len(channels))
+	)
+	for i, ch := range channels {
+		if paths[i].Visible(allowed) {
+			visible = append(visible, ch)
+			visibleTexts = append(visibleTexts, texts[i])
+		}
+	}
+	return visible, visibleTexts, nil
 }
 
 // NewConsistent returns a resolver that answers each name and key the way r first

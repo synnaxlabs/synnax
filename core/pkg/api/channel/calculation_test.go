@@ -155,6 +155,26 @@ var _ = Describe("Calculation records", func() {
 		Expect(pathOf(calculated(input), badName)).To(Equal([]string{"1", "name"}))
 	})
 
+	It("Should refuse a calculated channel in a missing folder at its position", func(
+		ctx SpecContext,
+	) {
+		input := createChannel(ctx, telem.Float32T)
+		missing := uuid.New()
+		orphan := calculated(input)
+		orphan.Group = &missing
+		Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
+			Channels: []apichannel.Channel{calculated(input), orphan},
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(
+				fmt.Sprintf(
+					"1.group: group %s does not exist: validation error",
+					missing,
+				),
+			),
+		))
+	})
+
 	It("Should derive the data type of a calculated channel created without one", func(
 		ctx SpecContext,
 	) {
@@ -344,6 +364,24 @@ var _ = Describe("Calculation records", func() {
 		first := create(ctx, req)
 		Expect(create(ctx, req).Key).To(Equal(first.Key))
 		Expect(recordsOf(ctx, first.Key)).To(HaveLen(1))
+	})
+
+	It("Should find a channel by name only in the folder of the create", func(
+		ctx SpecContext,
+	) {
+		input := createChannel(ctx, telem.Float32T)
+		stand := createChannelGroup(ctx, UniqueChannelName())
+		grantOn(ctx, u.ResourceID(), access.AllActions, stand.ResourceID())
+		req := apichannel.CreateRequest{
+			Channels:             []apichannel.Channel{calculated(input)},
+			RetrieveIfNameExists: true,
+		}
+		atTop := create(ctx, req)
+		req.Channels[0].Group = &stand.Key
+		inStand := create(ctx, req)
+		Expect(inStand.Key).ToNot(Equal(atTop.Key))
+		Expect(create(ctx, req).Key).To(Equal(inStand.Key))
+		Expect(recordsOf(ctx, inStand.Key)).To(HaveLen(1))
 	})
 
 	It("Should update the record when a dispatch sets the expression", func(

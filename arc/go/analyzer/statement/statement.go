@@ -553,7 +553,7 @@ func getChannelSymbol(ctx context.Context[parser.IExpressionContext]) *symbol.Sy
 	if n.Head == "" {
 		return nil
 	}
-	sym, err := ctx.Scope.ResolveName(ctx, n)
+	sym, err := ctx.ResolveName(n)
 	if err != nil {
 		return nil
 	}

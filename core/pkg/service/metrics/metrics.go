@@ -84,7 +84,7 @@ func (s *Service) createMetrics(namePrefix string, idxKey channel.LocalKey) []me
 }
 
 // createCalculatedMetrics creates, in the group with key g, each calculated metric
-// whose output does not exist yet.
+// whose output does not exist there yet.
 func createCalculatedMetrics(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -94,16 +94,16 @@ func createCalculatedMetrics(
 ) error {
 	name := namePrefix + "total_size_gb"
 	exists, err := cfg.Channel.NewRetrieve().
-		Where(channel.MatchNames(name)).
+		Where(channel.MatchSiblings(group.Sibling{Parent: *g, Name: name})).
 		Exists(ctx, tx)
 	if err != nil || exists {
 		return err
 	}
 	c := calculation.Calculation{Expression: fmt.Sprintf(
-		"return %s%s + %s%s",
+		"return %[1]s.%[2]s%[3]s + %[1]s.%[2]s%[4]s",
+		folderName,
 		namePrefix,
 		tsSizeMetricName,
-		namePrefix,
 		kvSizeMetricName,
 	)}
 	_, err = cfg.Calculation.NewWriter(tx).CreateOutput(

@@ -112,7 +112,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 			Virtual:  true,
 		}
 		const expression = "return math.nan * 2.0"
-		_, saveErr := compiler.NewAnalyzer(resolver.New(channels, db)).
+		_, saveErr := compiler.NewAnalyzer(resolver.New(channels, db), db).
 			AnalyzeExpression(ctx, calc, expression, false)
 		Expect(saveErr).To(MatchError(ContainSubstring("math.nan does not exist")))
 		Expect(compiler.PreProcess(ctx, db, compiler.Config{

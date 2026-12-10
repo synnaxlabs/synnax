@@ -765,8 +765,9 @@ func (g *Graph) reconcile(
 }
 
 // applyChanges applies each change in latest to the Graph and adds the dependents to
-// reconcile to queued. It returns the changes to notify, the names and paths that a
-// dependent may now resolve, and the calculated channels whose data types changed.
+// reconcile to queued. It returns the changes to notify, the names of the top-level
+// channels and the paths of the channels in folders that a dependent may now resolve,
+// and the calculated channels whose data types changed.
 func (g *Graph) applyChanges(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -810,7 +811,9 @@ func (g *Graph) applyChanges(
 			Value: ch,
 			Kind:  gorp.ChangeUpdate,
 		})
-		unresolvedNames = append(unresolvedNames, ch.Name)
+		if ch.Group == nil {
+			unresolvedNames = append(unresolvedNames, ch.Name)
+		}
 		if update, changed := g.applyUpdate(
 			ctx, tx, ch, calcs, analyzer, queued,
 		); changed {
@@ -982,9 +985,9 @@ func (g *Graph) clearNodeStatus(
 }
 
 func (g *Graph) newAnalyzer(tx gorp.Tx) *compiler.Analyzer {
-	return compiler.NewAnalyzer(resolver.New(g.svc, tx), parser.Config{
+	return compiler.NewAnalyzer(resolver.New(g.svc, tx), tx, parser.Config{
 		AllowDashedNames: resolver.AllowDashedNames(g.svc),
-	})
+	}).WithChannels(g.svc, nil)
 }
 
 func (g *Graph) inspectNode(
@@ -1005,6 +1008,7 @@ func (g *Graph) inspectNode(
 		ch,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	nd := node{Channel: ch, calculation: c}
 	if err == nil {

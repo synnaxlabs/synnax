@@ -50,6 +50,7 @@ func expectDiagnostics(err error) {
 var _ = Describe("Writer", func() {
 	var (
 		node     disttestutil.Node
+		groups   *group.Service
 		channels *channel.Service
 		svc      *calculation.Service
 	)
@@ -59,7 +60,7 @@ var _ = Describe("Writer", func() {
 			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 		)
 		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        node.DB,
 			NameRules: channeltestutil.NameRules(),
 		}))
@@ -329,6 +330,50 @@ var _ = Describe("Writer", func() {
 				return err
 			})).To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, out.Key())).To(ConsistOf(c))
+		})
+
+		It("Should refuse an edit that reads by a bare name a channel that the "+
+			"calculation read in a folder, until an edit stops reading it", func(
+			ctx SpecContext,
+		) {
+			top := createVirtual(ctx, "pt")
+			plant := MustSucceed(
+				groups.CreateOrRetrieve(ctx, "plant", resource.TypeChannel),
+			)
+			createChannel(ctx, channel.Channel{
+				Name:     "pt",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    &plant.Key,
+			})
+			out := createVirtual(ctx, "doubled")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return plant.pt * 2",
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			apply := func(expression string) error {
+				return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).Apply(
+						ctx,
+						c.Key,
+						calculation.NewSetAction(calculation.SetPayload{
+							Path:  []string{"expression"},
+							Value: expression,
+						}),
+					)
+					return err
+				})
+			}
+			Expect(apply("return pt * 2")).To(MatchError(ContainSubstring(
+				`"pt" now reads a channel that is not in a folder, but it read ` +
+					`channel "plant.pt" before`,
+			)))
+			Expect(apply("return 2")).To(Succeed())
+			Expect(apply("return pt * 2")).To(Succeed())
+			Expect(retrieve(ctx, out.Key())).To(ConsistOf(
+				HaveField("Reads", ConsistOf(top.Key())),
+			))
 		})
 	})
 

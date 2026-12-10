@@ -311,6 +311,7 @@ func (w Writer) compile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	if err != nil {
 		return validate.PathedError(err, "expression")
@@ -392,6 +393,7 @@ func (w Writer) recompile(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
@@ -532,7 +534,7 @@ func (w Writer) newAnalyzer() *compiler.Analyzer {
 			}),
 		}
 	}
-	return w.svc.newAnalyzer(symbols)
+	return w.svc.newAnalyzer(w.tx, symbols)
 }
 
 // suggesting resolves as its SymbolResolver does and searches as search does, so a "did

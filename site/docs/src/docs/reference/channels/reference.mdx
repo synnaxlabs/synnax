@@ -162,14 +162,15 @@ type of an index channel.
 
 - A name contains only letters, digits, and underscores.
 - A name cannot start with a digit.
-- Each name is unique. Names are case-sensitive, so `tank_pressure` and `Tank_pressure`
-  are two different names.
+- Each name is unique in its group. Two channels in different groups can have the same
+  name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
+  different names.
 
 An administrator can turn off the first two rules on a Core with the
 [`--disable-channel-name-validation`](/reference/enterprise/cli-reference#flags) flag.
-Then a name can hold any valid UTF-8 text but a `.`, and each name stays unique. The
-Core stores each name in Unicode Normalization Form C (NFC), so two names that differ
-only in their Unicode form are the same name.
+Then a name can hold any valid UTF-8 text but a `.`, and each name stays unique in its
+group. The Core stores each name in Unicode Normalization Form C (NFC), so two names
+that differ only in their Unicode form are the same name.
 
 <Divider.Divider x />
 
@@ -179,9 +180,18 @@ only in their Unicode form are the same name.
 
 <Problem.List>
 
-<Problem.Item message={"channel with name '<name>' already exists"}>
-  <Problem.Cause>Another channel has this name.</Problem.Cause>
-  <Problem.Fix>Select a different name.</Problem.Fix>
+<Problem.Item
+  message={[
+    "a channel named '<name>' already exists in the same group",
+    "a channel named '<name>' already exists at the top level",
+  ]}
+>
+  <Problem.Cause>
+    Another channel in the same group has this name. The top level counts as one group.
+  </Problem.Cause>
+  <Problem.Fix>
+    Select a different name, or put the channel in another group.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"channel name '<name>' contains invalid characters"}>

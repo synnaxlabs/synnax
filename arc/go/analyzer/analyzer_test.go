@@ -2214,3 +2214,35 @@ var _ = DescribeTable("Reads of a top-level variable that is not a constant",
 		"1:8 error [E2007]: constant overflow: 300 overflows i8",
 	),
 )
+
+var _ = Describe("Namesakes", func() {
+	resolver := []symbol.Symbol{
+		{
+			Name:      "pt",
+			Kind:      symbol.KindChannel,
+			Type:      types.Chan(types.F32()),
+			ID:        10,
+			Namesakes: []string{"Stand A.pt"},
+		},
+		{Name: "out", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 11},
+	}
+	DescribeTable(
+		"Should warn at each bare use of a channel with a namesake that the code "+
+			"cannot read",
+		func(bCtx SpecContext, source string) {
+			prog := MustSucceed(parser.Parse(source))
+			ctx := context.NewRoot(bCtx, prog, NewRoot(nil, resolver...))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(*ctx.Diagnostics).To(ContainElement(SatisfyAll(
+				HaveField("Code", codes.UnreadableNamesake.Code),
+				HaveField("Message", ContainSubstring(
+					`'pt' reads the channel that is not in a folder, not "Stand A.pt"`,
+				)),
+			)))
+		},
+		Entry("a read", "func f() f32 {\n\treturn pt\n}"),
+		Entry("a write", "func f() {\n\tpt = 1.0\n}"),
+		Entry("a declaration", "func f() {\n\tx := pt\n\tout = x\n}"),
+		Entry("a flow", "pt -> out"),
+	)
+})

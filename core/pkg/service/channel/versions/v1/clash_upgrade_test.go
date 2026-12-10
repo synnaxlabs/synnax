@@ -89,21 +89,24 @@ var _ = Describe("NewClashMigration of a v0.62 store", func() {
 			))
 		})
 
-	It("Should write the new name of the channel that v0.62 bound when a channel in "+
-		"another folder keeps the old name", func(ctx SpecContext) {
-		calc := channel(3, "doubled", nil)
-		calc.Expression = "return Metrics * 2"
-		run(
-			ctx,
-			// v0.62 bound "Metrics" to the higher key, the top-level channel.
-			[]v1.Channel{
-				channel(1, v1.MetricsFolder, &first),
-				channel(2, v1.MetricsFolder, nil),
-				calc,
-			},
-			folder(first, "Plant"),
-			folder(second, v1.MetricsFolder),
-		)
-		Expect(expressionOf(ctx, 3)).To(Equal("return Metrics_2 * 2"))
-	})
+	It(
+		"Should write the new name of the channel with the highest key when a channel in "+
+			"another folder keeps the old name",
+		func(ctx SpecContext) {
+			calc := channel(3, "doubled", nil)
+			calc.Expression = "return Metrics * 2"
+			run(
+				ctx,
+				// "Metrics" reads the higher key, the top-level channel.
+				[]v1.Channel{
+					channel(1, v1.MetricsFolder, &first),
+					channel(2, v1.MetricsFolder, nil),
+					calc,
+				},
+				folder(first, "Plant"),
+				folder(second, v1.MetricsFolder),
+			)
+			Expect(expressionOf(ctx, 3)).To(Equal("return Metrics_2 * 2"))
+		},
+	)
 })

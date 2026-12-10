@@ -453,6 +453,84 @@ var _ = Describe("UniqueIndex", func() {
 		})
 	})
 
+	Describe("Taken", func() {
+		var itemIndex *gorp.UniqueIndex[uint32, uniqueItem, uniqueSibling]
+		BeforeEach(func(ctx SpecContext) {
+			openDB()
+			openFolders(ctx)
+			itemIndex = newItemIndex()
+			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+				DB:         db,
+				Name:       "item",
+				Indexes:    []gorp.Index[uint32, uniqueItem]{itemIndex},
+				References: []gorp.Reference[uint32, uniqueItem]{newItemFolderRef()},
+			}))
+			Expect(
+				createFolder(ctx, db, uniqueFolder{Key: "a", Name: "a"}),
+			).To(Succeed())
+			Expect(createItem(ctx, db, uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
+				To(Succeed())
+		})
+
+		It("Should return the holder of a value in any table of the space", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			holder, found := MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "a"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(holder).To(Equal(gorp.NewTarget("folder", "a")))
+			holder, found = MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Parent: "a", Name: "pt"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(holder).To(Equal(itemTarget(1)))
+			_, found = MustSucceed2(itemIndex.Taken(ctx, tx, uniqueSibling{Name: "pt"}))
+			Expect(found).To(BeFalse())
+		})
+
+		It("Should see a value that the transaction staged in another table", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			Expect(
+				createFolder(ctx, tx, uniqueFolder{Key: "b", Name: "staged"}),
+			).To(Succeed())
+			holder, found := MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "staged"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(holder).To(Equal(gorp.NewTarget("folder", "b")))
+			Expect(tx.Close()).To(Succeed())
+			tx = db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			_, found = MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "staged"}),
+			)
+			Expect(found).To(BeFalse())
+		})
+
+		It("Should allocate nothing for a value that no entry holds", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			missing := uniqueSibling{Name: "missing"}
+			var (
+				found bool
+				err   error
+			)
+			allocs := testing.AllocsPerRun(100, func() {
+				_, found, err = itemIndex.Taken(ctx, tx, missing)
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(found).To(BeFalse())
+			Expect(allocs).To(BeZero())
+		})
+	})
+
 	Describe("Filters", func() {
 		var itemIndex *gorp.UniqueIndex[uint32, uniqueItem, uniqueSibling]
 		BeforeEach(func(ctx SpecContext) {

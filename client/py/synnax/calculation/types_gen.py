@@ -149,7 +149,8 @@ class Calculation(BaseModel):
         operations: Are the operations applied to the computed samples, in order.
         primary: Is the channel that the expression reads whose samples time the output.
         reads: Are the channels that the expression reads, as its last compile that
-            succeeded found them.
+            succeeded found them, or as the upgrade from v0.62 set them. A compile
+            refuses a bare name that reads a channel in a folder of reads.
         status: Is the status of the calculation, joined on retrieve.
     """
 

@@ -57,16 +57,22 @@ type Unsaved struct {
 	// Compiled is true when a compile in the same transaction found Reads, so Inputs
 	// reads them instead of analyzing the expression again.
 	Compiled bool
-	// Reads are the channels that the expression reads, when Compiled is true.
+	// Reads are the channels that the stored calculation reads. Inputs reads them when
+	// Compiled is true, and otherwise passes them to the analysis as the kept channels.
 	Reads channel.Keys
 }
 
-// newAnalyzer returns an analyzer that resolves channels through symbols.
-func (s *Service) newAnalyzer(symbols arc.SymbolResolver) *compiler.Analyzer {
+// newAnalyzer returns an analyzer that resolves channels through symbols and reads
+// folders through snap.
+func (s *Service) newAnalyzer(
+	snap gorp.Snapshot,
+	symbols arc.SymbolResolver,
+) *compiler.Analyzer {
 	return compiler.NewAnalyzer(
 		symbols,
+		snap,
 		parser.Config{AllowDashedNames: resolver.AllowDashedNames(s.channels)},
-	)
+	).WithChannels(s.channels, nil)
 }
 
 // Inputs returns the stored channels that the calculations of outputs and the unsaved
@@ -103,7 +109,7 @@ func (s *Service) Inputs(
 	if len(level) == 0 {
 		return nil, nil
 	}
-	analyzer := s.newAnalyzer(resolver.New(s.channels, snap))
+	analyzer := s.newAnalyzer(snap, resolver.New(s.channels, snap))
 	for len(level) > 0 {
 		var next channel.Keys
 		for _, u := range level {
@@ -151,6 +157,7 @@ func (s *Service) pendingOf(
 			},
 			Expression: c.Expression,
 			Operations: c.Operations,
+			Reads:      c.Reads,
 		})
 	}
 	return level, nil
@@ -172,6 +179,7 @@ func calculationReads(
 		u.Output,
 		u.Expression,
 		compiler.HasDerivative(u.Operations),
+		u.Reads...,
 	)
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 		return nil, err

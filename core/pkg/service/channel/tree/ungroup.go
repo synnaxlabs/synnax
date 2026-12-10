@@ -43,7 +43,8 @@ type ungrouping struct {
 // snap, and the token that ApplyUngroup checks. Each tombstone in the folders whose new
 // path is taken drops: it is an entry with the effect drop and its current path. A
 // channel that moves onto the path of a tombstone heals it, as PlanMove plans, and each
-// record that the heal moves is an entry with the effect retarget. No entry offers a
+// record that the heal moves is an entry with the effect retarget. A free index that a
+// move deletes is an entry with the effect delete, as PlanMove plans. No entry offers a
 // choice. A group that is not a channel folder fails with a validation error.
 func (s *Service) PlanUngroup(
 	ctx context.Context,
@@ -60,11 +61,11 @@ func (s *Service) PlanUngroup(
 
 // ApplyUngroup ungroups the channel folders groups in tx. It moves their channels,
 // child folders, and tombstones to the parent of the outermost of them, heals each
-// tombstone at a new path of a channel, and deletes the folders. It plans the ungroup
-// in tx, as PlanUngroup does, and fails with an impact.PlanChangedError before any
-// write when token names another plan. An empty token skips the check, and the plan it
-// returns then holds no entries. A member whose new path is taken fails the ungroup, as
-// a move does.
+// tombstone at a new path of a channel, deletes each free index that the plan lists,
+// and deletes the folders. It plans the ungroup in tx, as PlanUngroup does, and fails
+// with an impact.PlanChangedError before any write when token names another plan. An
+// empty token skips the check, and the plan it returns then holds no entries. A member
+// whose new path is taken fails the ungroup, as a move does.
 func (s *Service) ApplyUngroup(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -267,11 +268,14 @@ func asideName(name string, taken set.Set[string]) string {
 }
 
 // moveMembers moves the channels and child folders of each folder of u to the folder
-// and parent that take them. A child folder that u ungroups does not move.
+// and parent that take them. A child folder that u ungroups does not move. The channels
+// that go to one folder move together, so a move never deletes a free index that the
+// ungroup moves, as the plan lists.
 func (s *Service) moveMembers(ctx context.Context, tx gorp.Tx, u ungrouping) error {
 	var (
-		cw = s.cfg.Channel.NewWriter(tx)
-		gw = s.cfg.Group.NewWriter(tx)
+		gw      = s.cfg.Group.NewWriter(tx)
+		targets []*group.Key
+		members [][]channel.Key
 	)
 	for _, f := range u.folders {
 		var children []group.Group
@@ -302,8 +306,21 @@ func (s *Service) moveMembers(ctx context.Context, tx gorp.Tx, u ungrouping) err
 		if len(channels) == 0 {
 			continue
 		}
-		ks := channel.KeysFromChannels(channels)
-		if err := cw.SetGroup(ctx, u.moves[f.Key], ks...); err != nil {
+		to := u.moves[f.Key]
+		i := slices.IndexFunc(
+			targets,
+			func(t *group.Key) bool { return sameGroup(t, to) },
+		)
+		if i < 0 {
+			i = len(targets)
+			targets = append(targets, to)
+			members = append(members, nil)
+		}
+		members[i] = append(members[i], channel.KeysFromChannels(channels)...)
+	}
+	cw := s.cfg.Channel.NewWriter(tx)
+	for i, to := range targets {
+		if err := cw.SetGroup(ctx, to, members[i]...); err != nil {
 			return err
 		}
 	}

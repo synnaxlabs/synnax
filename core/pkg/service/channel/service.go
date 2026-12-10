@@ -153,7 +153,6 @@ type Service struct {
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
 	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
 	indexes      indexes
-	names        *gorp.UniqueIndex[Key, Channel, string]
 	index        *gorp.KeyReference[Key, Channel, Key]
 	state        *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
@@ -194,7 +193,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		db:      cfg.DB,
 		indexes: newIndexes(),
-		names:   newNameIndex(),
 		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
@@ -254,12 +252,7 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], err
 			),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		// The name index runs first, so a clash of two channels names the rule that
-		// holds across the Core.
-		Indexes: append(
-			[]gorp.Index[Key, Channel]{s.names},
-			s.indexes.all()...,
-		),
+		Indexes:         s.indexes.all(),
 		References:      append(s.indexes.references(), s.index),
 		Issued:          s.cfg.Channel.Issued,
 		Instrumentation: s.cfg.Instrumentation,

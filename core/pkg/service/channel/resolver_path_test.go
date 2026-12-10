@@ -79,7 +79,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			To(HaveField("ID", int(first.Key())))
 		deleteChannel(ctx, first.Key())
 		Expect(resolver.New(svc, db).Resolve(ctx, path)).Error().
-			To(MatchError(ContainSubstring(`no channel named "` + path + `"`)))
+			To(MatchError(ContainSubstring(`no channel at "` + path + `"`)))
 		second := create(ctx, "pt_01")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, second.Key()) })
 		Expect(second.Key()).ToNot(Equal(first.Key()))
@@ -118,7 +118,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 		read := create(ctx, "tc_01")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, read.Key()) })
 		result := MustSucceed(
-			compiler.NewAnalyzer(resolver.New(svc, db)).AnalyzeExpression(
+			compiler.NewAnalyzer(resolver.New(svc, db), db).AnalyzeExpression(
 				ctx,
 				channel.Channel{Name: UniqueChannelName(), Virtual: true},
 				"return "+standDir+".tc_01 * 2",
@@ -134,7 +134,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 		expression string,
 	) error {
 		GinkgoHelper()
-		_, err := compiler.NewAnalyzer(r).AnalyzeExpression(
+		_, err := compiler.NewAnalyzer(r, db).AnalyzeExpression(
 			ctx,
 			channel.Channel{Name: UniqueChannelName(), Virtual: true},
 			expression,
@@ -152,6 +152,20 @@ var _ = Describe("Arc paths", Ordered, func() {
 			g.Expect(analyze(ctx, resolver.New(svc, db), "return flow_02 * 2")).
 				To(MatchError(ContainSubstring(
 					"did you mean: " + standDir + ".flow_01?",
+				)))
+		}).Should(Succeed())
+	})
+
+	It("Should suggest the path of a channel in a folder for its name", func(
+		ctx SpecContext,
+	) {
+		ch := create(ctx, "flow_21")
+		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, ch.Key()) })
+		Eventually(func(g Gomega) {
+			g.Expect(analyze(ctx, resolver.New(svc, db), "return flow_21 * 2")).
+				To(MatchError(SatisfyAll(
+					ContainSubstring("undefined symbol: flow_21"),
+					ContainSubstring("did you mean: "+standDir+".flow_21"),
 				)))
 		}).Should(Succeed())
 	})
@@ -178,9 +192,56 @@ var _ = Describe("Arc paths", Ordered, func() {
 		))
 	})
 
+	Describe("Calculated channels analyzed before they are stored", func() {
+		createMany := func(ctx SpecContext, reads func(first string) string) error {
+			GinkgoHelper()
+			analyzer := compiler.NewAnalyzer(resolver.New(svc, db), db)
+			first := channel.Channel{
+				Name:    UniqueChannelName(),
+				Virtual: true,
+				Group:   &stand,
+			}
+			if _, err := analyzer.AnalyzeExpression(
+				ctx,
+				first,
+				"return 1.0",
+				false,
+			); err != nil {
+				return err
+			}
+			_, err := analyzer.AnalyzeExpression(
+				ctx,
+				channel.Channel{
+					Name:    UniqueChannelName(),
+					Virtual: true,
+					Group:   &stand,
+				},
+				"return "+reads(first.Name)+" * 2",
+				false,
+			)
+			return err
+		}
+
+		It("Should resolve a channel in a folder at its path", func(ctx SpecContext) {
+			Expect(createMany(ctx, func(first string) string {
+				return standDir + "." + first
+			})).To(Succeed())
+		})
+
+		It("Should not resolve a channel in a folder by its name", func(
+			ctx SpecContext,
+		) {
+			var first string
+			Expect(createMany(ctx, func(name string) string {
+				first = name
+				return name
+			})).To(MatchError(ContainSubstring("undefined symbol: " + first)))
+		})
+	})
+
 	It("Should name a bare path that matches nothing", func(ctx SpecContext) {
 		missing := standDir + ".missing"
-		analyzer := compiler.NewAnalyzer(resolver.New(svc, db))
+		analyzer := compiler.NewAnalyzer(resolver.New(svc, db), db)
 		res, err := analyzer.AnalyzeExpression(
 			ctx,
 			channel.Channel{Name: UniqueChannelName(), Virtual: true},

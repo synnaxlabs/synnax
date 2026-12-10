@@ -1,0 +1,354 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// newPathMigration returns the migration that moves stored text to paths, since a bare
+// name now reads only a channel that is not in a folder. In the text of each Arc, each
+// graph function body, and the expression of each calculation, a bare name reads the
+// channel of that name with the highest key (channelv1.PathRename), since an older Core
+// read any one of them, in no fixed order. When that channel is in a folder, the name
+// becomes its path, read with cfg. The name stays bare when Arc cannot read the path,
+// or when the text cannot take it, and then an Arc adds the channel to its lists, and a
+// calculation to its reads, which their compiles check. A warning status reports each
+// name kept bare, except an Arc name whose path Arc cannot read, which the lists of the
+// Arc keep. It also reports each name in a folder whose path the upgrade wrote, when
+// channels in other folders also hold the name. It runs after newRenameReport, so text
+// holds the new names.
+func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migration {
+	return migrate.New(
+		"v63_channel_paths",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			p, err := newPathPass(ctx, tx, cfg)
+			if err != nil || p == nil {
+				return err
+			}
+			w := statuses.NewWriter(tx)
+			if err = p.arcs(ctx, tx, w); err != nil {
+				return err
+			}
+			return p.calculations(ctx, tx, w)
+		},
+	)
+}
+
+// pathPass is how stored text reads each channel name, and where each channel is.
+type pathPass struct {
+	cfg     parser.Config
+	renames *channelv1.Renames
+	// channels holds each channel in key order.
+	channels []channel.Channel
+	// holders holds the channels that hold each name.
+	holders map[string][]channel.Key
+}
+
+// newPathPass returns the pass over the channels of tx, or nil when no channel is in a
+// folder.
+func newPathPass(
+	ctx context.Context,
+	tx gorp.Tx,
+	cfg parser.Config,
+) (*pathPass, error) {
+	p := &pathPass{cfg: cfg, holders: make(map[string][]channel.Key)}
+	if err := gorp.NewRetrieve[channel.Key, channel.Channel]().
+		Entries(&p.channels).
+		Exec(ctx, tx); err != nil {
+		return nil, err
+	}
+	folded := false
+	for _, c := range p.channels {
+		p.holders[c.Name] = append(p.holders[c.Name], c.Key())
+		folded = folded || c.Group != nil
+	}
+	if !folded {
+		return nil, nil
+	}
+	var err error
+	p.renames, err = channel.PathRename(ctx, tx, p.channels, cfg)
+	return p, err
+}
+
+// arcs rewrites the text of each Arc. Each channel in a folder that a text still reads
+// by a bare name joins the lists of its Arc.
+func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error {
+	rw := channelv1.Rewriter{
+		Renames: p.renames,
+		Config:  p.cfg,
+		Ambient: storedArcSymbols(),
+	}
+	var arcs []arc.Arc
+	if err := gorp.NewRetrieve[arc.Key, arc.Arc]().
+		Entries(&arcs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	var changed []arc.Arc
+	for _, a := range arcs {
+		updated, err := p.arc(ctx, rw, w, &a)
+		if err != nil {
+			return err
+		}
+		if updated {
+			changed = append(changed, a)
+		}
+	}
+	return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, changed...)
+}
+
+// arc rewrites the text of a with rw, adds to its lists each channel in a folder that
+// the text still reads by a bare name, and reports whether it changed a.
+func (p *pathPass) arc(
+	ctx context.Context,
+	rw channelv1.Rewriter,
+	w status.Writer,
+	a *arc.Arc,
+) (bool, error) {
+	b := a.Base()
+	reads, writes := slices.Clone(b.Reads), slices.Clone(b.Writes)
+	read := make(set.Set[channel.Key])
+	done := func(src channelv1.Source, res channelv1.Result) error {
+		if err := p.reportKept(ctx, w, "Arc", b.Name, src.Function, res); err != nil {
+			return err
+		}
+		r, wr, err := rw.Held(ctx, src, res)
+		if err != nil {
+			return err
+		}
+		reads = append(reads, r...)
+		writes = append(writes, wr...)
+		read.Add(p.rewritten(res)...)
+		return nil
+	}
+	renamed, err := arc.RewriteSource(ctx, rw, a.Type(), &b.Source, done)
+	if err != nil {
+		return false, err
+	}
+	if err = p.reportRepeats(ctx, w, "Arc", b.Name, read); err != nil {
+		return false, err
+	}
+	slices.Sort(reads)
+	slices.Sort(writes)
+	reads, writes = slices.Compact(reads), slices.Compact(writes)
+	if !renamed && slices.Equal(reads, b.Reads) && slices.Equal(writes, b.Writes) {
+		return false, nil
+	}
+	b.Reads, b.Writes = reads, writes
+	a.SetBase(b)
+	return true, nil
+}
+
+// calculations rewrites the expression of each calculation. Its reads become the
+// channels that the expression read before the upgrade, and each channel in a folder
+// that it still names bare, which a compile then refuses (resolver.BareGuard).
+func (p *pathPass) calculations(
+	ctx context.Context,
+	tx gorp.Tx,
+	w status.Writer,
+) error {
+	rw := channelv1.Rewriter{
+		Renames: p.renames,
+		Config:  p.cfg,
+		Ambient: stl.NewSymbols(),
+	}
+	var calcs []calculation.Calculation
+	if err := gorp.NewRetrieve[calculation.Key, calculation.Calculation]().
+		Entries(&calcs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	names := make(map[channel.Key]string, len(p.channels))
+	for _, c := range p.channels {
+		names[c.Key()] = c.Name
+	}
+	var changed []calculation.Calculation
+	for _, c := range calcs {
+		src := channelv1.Source{Text: c.Expression, Form: channelv1.FormCalculation}
+		res, err := rw.Rewrite(ctx, src)
+		if err != nil {
+			return err
+		}
+		unreadable, err := rw.Unreadable(ctx, src)
+		if err != nil {
+			return err
+		}
+		const noun = "calculated channel"
+		name := names[c.Output]
+		kept := res
+		kept.References = slices.Concat(res.References, unreadable)
+		if err = p.reportKept(ctx, w, noun, name, "", kept); err != nil {
+			return err
+		}
+		written := p.rewritten(res)
+		if err = p.reportRepeats(ctx, w, noun, name, set.New(written...)); err != nil {
+			return err
+		}
+		reads, err := rw.Reads(ctx, src, res)
+		if err != nil {
+			return err
+		}
+		if res.Text != c.Expression || !slices.Equal(reads, c.Reads) {
+			c.Expression, c.Reads = res.Text, reads
+			changed = append(changed, c)
+		}
+	}
+	return gorp.WrapWriter[calculation.Key, calculation.Calculation](tx).
+		Set(ctx, changed...)
+}
+
+// rewritten returns the channel of each channel reference of res that the upgrade did
+// not keep bare.
+func (p *pathPass) rewritten(res channelv1.Result) []channel.Key {
+	var keys []channel.Key
+	for _, r := range res.References {
+		k, ok := p.renames.Bound(r.Name)
+		if ok && !r.Kept && r.Binding == symbol.KindChannel {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
+// reportKept writes a warning status for each reference that res kept bare in the text
+// of the noun named holder, or of its graph function named function.
+func (p *pathPass) reportKept(
+	ctx context.Context,
+	w status.Writer,
+	noun, holder, function string,
+	res channelv1.Result,
+) error {
+	text := noun
+	if function != "" {
+		text = fmt.Sprintf("function %q of %s", function, noun)
+	}
+	for _, r := range res.References {
+		if !r.Kept {
+			continue
+		}
+		why := "the text does not parse, or its names do not bind"
+		fix := "Fix the text, then write the path in it."
+		if _, unreadable := parser.UnreadableHint(r.NewName, p.cfg); unreadable {
+			why = "Arc cannot read a folder name of the path"
+			fix = "Rename the folder whose name Arc cannot read, then write the new " +
+				"path in the text."
+		} else if r.Captured {
+			why = "a symbol that the text declares holds the name there, or the " +
+				"path names a member of an imported module"
+			fix = "Rename the symbol or the folder that takes the name, then write " +
+				"the path in the text."
+		}
+		s := status.Status[any]{
+			Name:    holder,
+			Variant: status.VariantWarning,
+			Message: "Kept a channel name in text",
+			Description: fmt.Sprintf(
+				"The text of %s %q reads channel %q by a bare name at line %d, "+
+					"column %d. A bare name now reads only a channel that is not in a "+
+					"folder. The upgrade did not write the path %q of the channel "+
+					"that the text read before, because %s. %s %q does not compile "+
+					"until its text reads that path. %s",
+				text,
+				holder,
+				r.Name,
+				r.Line,
+				r.Column+1,
+				r.NewName,
+				why,
+				strings.ToUpper(noun[:1])+noun[1:],
+				holder,
+				fix,
+			),
+			Time: telem.Now(),
+		}
+		if err := w.Set(ctx, &s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reportRepeats writes a warning status for each channel in a folder that the text of
+// the noun named holder reads, of the keys in read, when other channels hold its name.
+func (p *pathPass) reportRepeats(
+	ctx context.Context,
+	w status.Writer,
+	noun, holder string,
+	read set.Set[channel.Key],
+) error {
+	keys := read.Slice()
+	slices.Sort(keys)
+	for _, k := range keys {
+		path, folded := p.renames.Path(k)
+		if !folded {
+			continue
+		}
+		name := p.pathName(k)
+		holders := p.holders[name]
+		if len(holders) < 2 {
+			continue
+		}
+		var others []string
+		for _, h := range holders {
+			if other, ok := p.renames.Path(h); h != k {
+				if !ok {
+					other = name
+				}
+				others = append(others, fmt.Sprintf("%q", other))
+			}
+		}
+		s := status.Status[any]{
+			Name:    holder,
+			Variant: status.VariantWarning,
+			Message: "Chose one of several channels of a name",
+			Description: fmt.Sprintf(
+				"The text of %s %q reads %q, which more than one channel holds. An "+
+					"older Core read any one of them, in no fixed order. The upgrade "+
+					"chose %q, the one with the highest key. The others are %s. To "+
+					"read another, use its path.",
+				noun,
+				holder,
+				name,
+				path,
+				strings.Join(others, ", "),
+			),
+			Time: telem.Now(),
+		}
+		if err := w.Set(ctx, &s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pathName returns the name of the channel in a folder with key: the last segment of
+// its path.
+func (p *pathPass) pathName(key channel.Key) string {
+	path, _ := p.renames.Path(key)
+	return path[strings.LastIndex(path, ".")+1:]
+}

@@ -257,6 +257,10 @@ type Symbol struct {
 	// emit a deprecation warning naming Deprecated.QualifiedName(), and the
 	// compiler routes the emitted call to Deprecated rather than s.
 	Deprecated *Symbol
+	// Namesakes holds the path of each other channel in a folder with the name of this
+	// channel, which a bare name does not read. Analysis warns at a bare name that
+	// reads this channel when it cannot read one of these paths there.
+	Namesakes []string
 	// Doc is the user-facing documentation body for this symbol. The LSP
 	// hover renderer appends it after the auto-generated title and
 	// signature. Contains only the description and examples — the title,
@@ -858,6 +862,47 @@ func (s *Symbol) resolvePath(
 		channel: true,
 		keyword: keyword,
 	})
+}
+
+// ReadsPath reports whether the dotted name path, read at s, reads a channel: the
+// parser config of the root lexes each segment of path as one identifier, and the
+// channel at path is the one symbol that path names at s. It is false when a member of
+// a module that s imports also holds path, or when no channel is at path.
+func (s *Symbol) ReadsPath(ctx context.Context, path string) (bool, error) {
+	if _, unreadable := parser.UnreadableHint(path, s.Root().parserConfig); unreadable {
+		return false, nil
+	}
+	head, tail, _ := strings.Cut(path, ".")
+	sym, err := s.ResolveName(
+		ctx,
+		parser.Name{Head: head, Tail: tail},
+		WithoutUsageTracking,
+	)
+	if _, clash := errors.AsType[*pathClashError](err); clash || isUndefined(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sym.Kind == KindChannel, nil
+}
+
+// PathHint returns the hint for the channel at the dotted name path when ReadsPath
+// rejects path at s. When the parser config of the root cannot lex a segment, it is the
+// hint of parser.UnreadableHint. Otherwise an imported module holds a member at path,
+// and the hint offers a rename of the first folder of path.
+func (s *Symbol) PathHint(path string) string {
+	if hint, unreadable := parser.UnreadableHint(
+		path,
+		s.Root().parserConfig,
+	); unreadable {
+		return hint
+	}
+	folder, _, _ := strings.Cut(path, ".")
+	return fmt.Sprintf(
+		"an imported module holds a member at the path. rename the folder %q",
+		folder,
+	)
 }
 
 // findModule returns the import alias that name refers to from s. Only an import makes

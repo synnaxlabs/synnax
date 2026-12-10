@@ -519,6 +519,17 @@ math.inf -> sensor_avg`,
 		Problem:  "The code uses a name that has a replacement.",
 		Example:  `sensor -> avg() -> sensor_avg`,
 	}
+	// UnreadableNamesake is a bare channel name that a channel in a folder also holds,
+	// where the code cannot read the path of that channel.
+	UnreadableNamesake = diagnostics.Kind{
+		Code:     "W4002",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "a channel of the same name cannot be read",
+		Problem: "A bare name reads the channel of that name that is not in a " +
+			"folder. Another channel of the name is in a folder, and the code " +
+			"cannot read its path.",
+		Example: `pressure -> sensor_avg`,
+	}
 
 	// AuthorityPlacement is an authority block after a function, flow, or sequence.
 	AuthorityPlacement = diagnostics.Kind{
@@ -823,6 +834,7 @@ var All = []diagnostics.Kind{
 	ChannelUndefined,
 	UnusedImport,
 	DeprecatedSymbol,
+	UnreadableNamesake,
 	AuthorityPlacement,
 	AuthorityDefault,
 	AuthorityDuplicate,

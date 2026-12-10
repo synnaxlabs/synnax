@@ -72,13 +72,13 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		})).To(Succeed())
 		stand = g.Key
 	})
-	createInStand := func(ctx SpecContext, name string) channel.Channel {
+	// create makes the channel name in the stand folder, or at the top level when
+	// inStand is false.
+	create := func(ctx SpecContext, name string, inStand bool) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     name,
-			DataType: telem.Int64T,
-			Virtual:  true,
-			Group:    &stand,
+		ch := channel.Channel{Name: name, DataType: telem.Int64T, Virtual: true}
+		if inStand {
+			ch.Group = &stand
 		}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return psvc.NewWriter(tx).Create(ctx, &ch)
@@ -103,7 +103,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 	}
 
 	DescribeTable("G1 heals a calculation when the channel at its path is made again",
-		func(ctx SpecContext, dep, ref string) {
+		func(ctx SpecContext, dep, ref string, inStand bool) {
 			MustOpen(graph.Open(ctx, graph.Config{
 				DB:          pdb,
 				Channel:     psvc,
@@ -111,7 +111,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 				Status:      pstatus,
 				Group:       pgroups,
 			}))
-			first := createInStand(ctx, dep)
+			first := create(ctx, dep, inStand)
 			calc := MustSucceed(pcalcs.Create(
 				ctx,
 				calctestutil.Calculation{
@@ -125,13 +125,13 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 			Eventually(func() bool { return hasStatus(ctx, calc.Key()) },
 				2*time.Second, 10*time.Millisecond).Should(BeTrue())
 			By("Making the channel again under the same path")
-			second := createInStand(ctx, dep)
+			second := create(ctx, dep, inStand)
 			Expect(second.Key()).ToNot(Equal(first.Key()))
 			Eventually(func() bool { return hasStatus(ctx, calc.Key()) },
 				2*time.Second, 10*time.Millisecond).Should(BeFalse(),
 				"the calculation that reads %s still has an error status", ref)
 		},
-		Entry("control: a bare name", "heal_name", "heal_name"),
-		Entry("a bare path", "heal_path", standDir+".heal_path"),
+		Entry("control: a bare name at the top level", "heal_name", "heal_name", false),
+		Entry("a bare path", "heal_path", standDir+".heal_path", true),
 	)
 })

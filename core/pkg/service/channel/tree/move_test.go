@@ -163,6 +163,49 @@ var _ = Describe("Move", func() {
 		})).To(Succeed())
 		return ch
 	}
+	createCalculated := func(
+		ctx SpecContext,
+		name string,
+		g *group.Group,
+	) channel.Channel {
+		GinkgoHelper()
+		calc := channel.Channel{
+			Name:        name,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		if g != nil {
+			calc.Group = &g.Key
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).Create(ctx, &calc, channel.FreeIndex())
+		})).To(Succeed())
+		return calc
+	}
+	// createFree creates a free index of name in g that no record holds, as an older
+	// release left behind.
+	createFree := func(ctx SpecContext, name string, g *group.Group) channel.Channel {
+		GinkgoHelper()
+		free := channel.Channel{
+			Name:        name,
+			Group:       &g.Key,
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).Create(ctx, &free)
+		})).To(Succeed())
+		return free
+	}
+	exists := func(ctx SpecContext, k channel.Key) bool {
+		GinkgoHelper()
+		return MustSucceed(channels.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Exists(ctx, db))
+	}
 	show := func(ctx SpecContext, keys ...channel.Key) string {
 		GinkgoHelper()
 		key := UniqueChannelName()
@@ -387,6 +430,19 @@ var _ = Describe("Move", func() {
 			}))
 		})
 
+		It("Should list the delete of a free index that the index of a moved "+
+			"calculated channel takes the path of", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", &g)
+			calc := createCalculated(ctx, name, nil)
+			planned := plan(ctx, []channel.Key{calc.Key()}, &g, impact.PlanOptions{})
+			Expect(planned.Entries).To(Equal([]impact.Entry{{
+				Record: channel.ResourceID(free.Key()),
+				Effect: impact.EffectDelete,
+			}}))
+		})
+
 		It("Should refuse a group that is not a channel folder", func(
 			ctx SpecContext,
 		) {
@@ -472,6 +528,39 @@ var _ = Describe("Move", func() {
 			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 			Expect(groupOf(ctx, live.Key())).To(BeNil())
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeTrue())
+		})
+
+		It("Should delete the free index that the plan lists", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", &g)
+			calc := createCalculated(ctx, name, nil)
+			keys := []channel.Key{calc.Index(), calc.Key()}
+			planned := plan(ctx, keys, &g, impact.PlanOptions{})
+			applied := MustSucceed(move(ctx, keys, &g, impact.ApplyOptions{
+				Token: planned.Token,
+			}))
+			Expect(applied).To(Equal(planned))
+			Expect(applied.Entries).To(HaveLen(1))
+			Expect(exists(ctx, free.Key())).To(BeFalse())
+			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
+		})
+
+		It("Should fail with the new plan when a record holds the free index after "+
+			"the plan", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", &g)
+			calc := createCalculated(ctx, name, nil)
+			keys := []channel.Key{calc.Key()}
+			planned := plan(ctx, keys, &g, impact.PlanOptions{})
+			show(ctx, free.Key())
+			_, err := move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})
+			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			Expect(changed.Plan.Entries).To(BeEmpty())
+			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+			Expect(exists(ctx, free.Key())).To(BeTrue())
+			Expect(groupOf(ctx, calc.Key())).To(BeNil())
 		})
 
 		It("Should return only the records when the token is empty", func(
@@ -850,16 +939,7 @@ var _ = Describe("Move", func() {
 				dead := create(ctx, name+"_time", &g)
 				p := show(ctx, dead.Key())
 				del(ctx, dead.Key())
-				calc := channel.Channel{
-					Name:        name,
-					DataType:    telem.Float32T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channels.NewWriter(tx).
-						Create(ctx, &calc, channel.FreeIndex())
-				})).To(Succeed())
+				calc := createCalculated(ctx, name, nil)
 				dispatch(ctx, calc.Key(), setGroup(g))
 				Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
 				Expect(shown(ctx, p)).To(Equal([]channel.Key{calc.Index()}))
@@ -903,6 +983,48 @@ var _ = Describe("Move", func() {
 			Expect(groupOf(ctx, live.Key())).To(Equal(&parent.Key))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeFalse())
+		})
+
+		ungroup := func(ctx SpecContext, groups []group.Key, token string) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.ApplyUngroup(ctx, tx, groups, token)
+				return err
+			})
+		}
+
+		It("Should list and apply the delete of a free index that the index of a "+
+			"member takes the path of", func(ctx SpecContext) {
+			parent := createFolder(ctx, nil)
+			f := createFolder(ctx, &parent)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", &parent)
+			calc := createCalculated(ctx, name, &f)
+			groups := []group.Key{f.Key}
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups))
+			Expect(planned.Entries).To(Equal([]impact.Entry{{
+				Record: channel.ResourceID(free.Key()),
+				Effect: impact.EffectDelete,
+			}}))
+			Expect(ungroup(ctx, groups, planned.Token)).To(Succeed())
+			Expect(exists(ctx, free.Key())).To(BeFalse())
+			Expect(groupOf(ctx, calc.Key())).To(Equal(&parent.Key))
+			Expect(groupOf(ctx, calc.Index())).To(Equal(&parent.Key))
+		})
+
+		It("Should keep a free index that the ungroup moves to the path of a "+
+			"member's index", func(ctx SpecContext) {
+			parent := createFolder(ctx, nil)
+			outer := createFolder(ctx, &parent)
+			inner := createFolder(ctx, &outer)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", &outer)
+			createCalculated(ctx, name, &inner)
+			groups := []group.Key{outer.Key, inner.Key}
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups))
+			Expect(planned.Entries).To(BeEmpty())
+			Expect(ungroup(ctx, groups, planned.Token)).
+				To(MatchError(ContainSubstring(free.Name)))
+			Expect(exists(ctx, free.Key())).To(BeTrue())
 		})
 	})
 })

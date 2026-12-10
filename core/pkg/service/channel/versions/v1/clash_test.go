@@ -298,9 +298,9 @@ var _ = Describe("NewClashMigration", func() {
 
 		It("Should write the new name of a renamed channel in a folder that Arc "+
 			"cannot read bare yet", func(ctx SpecContext) {
-			// A v0.62 Core bound "pt" to the user's channel, the higher key, which the
-			// built-in of the name in its folder takes from it. Until a bare name reads
-			// the top level, Arc reaches pt_2 in any folder.
+			// "pt" reads the user's channel, the higher key, and the built-in of the
+			// name in its folder takes the name from it. Until a bare name reads the
+			// top level, Arc reaches pt_2 in any folder.
 			builtin := channel(1, "pt", &first)
 			builtin.Internal = true
 			calc := channel(3, "doubled", nil)
@@ -369,7 +369,7 @@ var _ = Describe("TextRename", func() {
 			Expect(ok).To(BeFalse())
 		})
 
-	It("Should map no name when the channel that v0.62 bound keeps it", func(
+	It("Should map no name when the channel with the highest key keeps it", func(
 		ctx SpecContext,
 	) {
 		stage(ctx, v1.StagedRename{ID: id(3), From: "Metrics"})

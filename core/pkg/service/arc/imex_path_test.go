@@ -1,0 +1,253 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc_test
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json/v2"
+	"strings"
+	"sync"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("ImEx paths", func() {
+	// createIn creates a channel named name in the top-level folder named folder, or at
+	// the top level when folder is empty.
+	createIn := func(ctx context.Context, folder, name string) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:        name,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		if folder != "" {
+			f := MustSucceed(
+				groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel),
+			)
+			ch.Group = &f.Key
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+	// importText imports a file of version, with the file type fileType, that holds an
+	// Arc named name with the text raw, and returns the Arc that the Core stored.
+	importText := func(
+		ctx context.Context,
+		version imex.Version,
+		fileType, name, raw string,
+	) arc.Base {
+		GinkgoHelper()
+		file := MustSucceed(json.Marshal(map[string]any{
+			"version": version,
+			"type":    fileType,
+			"name":    name,
+			"source": map[string]any{
+				"mode": "text",
+				"text": map[string]any{"raw": raw},
+			},
+		}))
+		var env imex.Envelope
+		Expect(json.Unmarshal(file, &env)).To(Succeed())
+		var id resource.ID
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			id, err = imexSvc.Import(
+				ctx,
+				tx,
+				env,
+				imex.ImportOptions{Parent: testParent},
+			)
+			return err
+		})).To(Succeed())
+		key := MustSucceed(uuid.Parse(id.Key))
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, key)
+			})).To(Succeed())
+		})
+		var a arc.Arc
+		Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
+			To(Succeed())
+		return a.Base()
+	}
+	rawOf := func(b arc.Base) string {
+		GinkgoHelper()
+		return textOf(b).Materialize().Raw
+	}
+
+	It("Should write the path of a channel in a folder that an older file reads by a "+
+		"bare name", func(ctx SpecContext) {
+		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
+		createIn(ctx, folder, name)
+		expected := "func f() f32 { return " + folder + "." + name + " }"
+		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
+		Expect(rawOf(b)).To(Equal(expected))
+	})
+
+	It("Should leave a bare name whose path Arc cannot read, and list its "+
+		"channel", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		ch := createIn(ctx, "Stand "+rand.Text(), name)
+		text := "func f() f32 { return " + name + " }"
+		b := importText(ctx, 4, "arc", "paths", text)
+		Expect(rawOf(b)).To(Equal(text))
+		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
+		Expect(b.Writes).To(BeEmpty())
+	})
+
+	It("Should give the caches the lists of an Arc that an older file reads by a bare "+
+		"name", func(ctx SpecContext) {
+		var (
+			mu      sync.Mutex
+			batches []actions.Scoped[arc.Key, arc.Action]
+		)
+		DeferCleanup(svc.OnAction(
+			func(_ context.Context, b actions.Scoped[arc.Key, arc.Action]) {
+				mu.Lock()
+				defer mu.Unlock()
+				batches = append(batches, b)
+			},
+		))
+		name := channeltestutil.UniqueChannelName()
+		ch := createIn(ctx, "Stand "+rand.Text(), name)
+		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
+		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
+		mu.Lock()
+		defer mu.Unlock()
+		// A cache applies the actions in order, so the last create is the Arc it holds.
+		var last *arc.Arc
+		for _, batch := range batches {
+			if batch.Key != b.Key {
+				continue
+			}
+			Expect(batch.DispatchKey).To(BeEmpty())
+			for _, a := range batch.Actions {
+				if a.Type == arc.ActionTypeCreate {
+					last = &a.Create.Arc
+				}
+			}
+		}
+		Expect(last).ToNot(BeNil())
+		Expect(last.Base().Reads).To(Equal([]channel.Key{ch.Key()}))
+		Expect(last.Base().Writes).To(BeEmpty())
+	})
+
+	It("Should list the channel in a folder that an older file that does not parse "+
+		"reads by a bare name", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		createIn(ctx, "", name)
+		ch := createIn(ctx, "plant_"+rand.Text(), name)
+		text := "func f() f32 { return " + name
+		b := importText(ctx, 4, "arc", "paths", text)
+		Expect(rawOf(b)).To(Equal(text))
+		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
+		Expect(b.Writes).To(BeEmpty())
+	})
+
+	DescribeTable(
+		"Should refuse to compile an imported bare name of a channel in a folder that "+
+			"Arc cannot read",
+		func(ctx SpecContext, top bool) {
+			name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+			if top {
+				createIn(ctx, "", name)
+			}
+			createIn(ctx, place, name)
+			b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
+			Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
+				ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
+			))
+		},
+		Entry("beside a top-level channel of the name", true),
+		Entry("with no top-level channel of the name", false),
+	)
+
+	It("Should list a kept channel of an imported Arc that imports a module, and "+
+		"refuse its compile", func(ctx SpecContext) {
+		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+		createIn(ctx, "", name)
+		kept := createIn(ctx, place, name)
+		module := "m_" + strings.ToLower(rand.Text())
+		importText(ctx, 4, "arc-module", module, "export func f() f32 { return 1.0 }")
+		text := "import " + module + "\nfunc g() f32 { return " + name + " + " +
+			module + ".f() }"
+		b := importText(ctx, 4, "arc", "paths", text)
+		Expect(rawOf(b)).To(Equal(text))
+		Expect(b.Reads).To(Equal([]channel.Key{kept.Key()}))
+		Expect(b.Writes).To(BeEmpty())
+		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
+			ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
+		))
+	})
+
+	It("Should refuse to build an automation that imports a module that reads by a "+
+		"bare name a listed channel in a folder that Arc cannot read", func(
+		ctx SpecContext,
+	) {
+		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+		createIn(ctx, "", name)
+		kept := createIn(ctx, place, name)
+		module := "m_" + strings.ToLower(rand.Text())
+		m := importText(
+			ctx,
+			4,
+			"arc-module",
+			module,
+			"export func f() f32 { return "+name+" }",
+		)
+		Expect(m.Reads).To(Equal([]channel.Key{kept.Key()}))
+		a := newAutomation(arc.Base{
+			Name: "uses_" + module,
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "import " + module + "\n\nfunc g() f32 { return " + module +
+					".f() }",
+			}}},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
+			})).To(Succeed())
+		})
+		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring(`module "`+module+`"`),
+			ContainSubstring(`"`+name+`" reads channel "`+place+"."+name),
+		)))
+	})
+
+	It("Should keep the text of a file of the path version", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		createIn(ctx, "plant_"+rand.Text(), name)
+		text := "func f() f32 { return " + name + " }"
+		Expect(
+			rawOf(importText(ctx, versions.PathVersion, "arc", "paths", text)),
+		).To(Equal(text))
+	})
+})

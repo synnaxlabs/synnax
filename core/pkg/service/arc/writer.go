@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -97,10 +98,8 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 			"reads and writes: set by the Core at each compile",
 		)
 	}
-	if src, ok := b.Source.Variant.(TextSource); ok &&
-		len(src.Text.Doc.Inserts) == 0 && src.Text.Raw != "" {
-		src.Text.Doc = text.Create(src.Text.Raw)
-		b.Source.Variant = src
+	if src, ok := b.Source.Variant.(TextSource); ok {
+		b.Source.Variant = withDocument(src)
 	}
 	a.SetBase(b)
 	if err := a.Validate(); err != nil {
@@ -125,6 +124,15 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 		NewCreateAction(CreatePayload{Arc: *a}),
 	)
 	return nil
+}
+
+// withDocument returns src with a document of its raw text when it has no document, as
+// a client or a file gives a text.
+func withDocument(src TextSource) TextSource {
+	if len(src.Text.Doc.Inserts) == 0 && src.Text.Raw != "" {
+		src.Text.Doc = text.Create(src.Text.Raw)
+	}
+	return src
 }
 
 // CreateMany creates the given Arcs. It returns an error wrapping
@@ -395,20 +403,24 @@ func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
 	changed := !slices.Equal(base.Reads, b.reads) ||
 		!slices.Equal(base.Writes, b.writes)
 	if b.err == nil && changed {
-		return w.storeKeys(ctx, base.Key, b)
+		return w.storeKeys(ctx, base.Key, b.reads, b.writes)
 	}
 	return nil
 }
 
-// storeKeys writes the channel lists of b to the Arc with key, and attaches the change
-// as an action so that every cache sees it.
-func (w Writer) storeKeys(ctx context.Context, key Key, b Build) error {
+// storeKeys writes reads and writes as the channel lists of the Arc with key, and
+// attaches the change as an action so that every cache sees it.
+func (w Writer) storeKeys(
+	ctx context.Context,
+	key Key,
+	reads, writes []channel.Key,
+) error {
 	var synced Arc
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Arc](key)).
 		Change(func(_ gorp.Context, a Arc) Arc {
 			next := a.Base()
-			next.Reads, next.Writes = b.reads, b.writes
+			next.Reads, next.Writes = reads, writes
 			a.SetBase(next)
 			synced = a
 			return a

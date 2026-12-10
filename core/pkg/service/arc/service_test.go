@@ -44,6 +44,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
 
@@ -277,6 +278,47 @@ var _ = Describe("NewLSP", func() {
 			DiagnosticMessage,
 			ContainSubstring("lsp_stand.lsp_pt does not exist"),
 		)))
+	})
+
+	It("Should warn at a bare name while a channel of that name is in a folder that "+
+		"Arc cannot read", func(ctx SpecContext) {
+		folder := group.Group{Name: "LSP Stand", Scope: resource.TypeChannel}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, &folder)
+		})).To(Succeed())
+		for _, g := range []*group.Key{nil, &folder.Key} {
+			ch := channel.Channel{
+				Name:     "lsp_namesake",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    g,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+		}
+		server := MustSucceed(svc.NewLSP(lspConfig))
+		DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
+		client := &MockClient{}
+		server.SetClient(client)
+		OpenArcDocument(
+			server,
+			ctx,
+			"file:///namesake.arc",
+			"func test() {\n\tx := lsp_namesake\n}",
+		)
+		Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
+			HaveField("Severity", protocol.DiagnosticSeverityWarning),
+			WithTransform(DiagnosticMessage, ContainSubstring(
+				`'lsp_namesake' reads the channel that is not in a folder, not `+
+					`"LSP Stand.lsp_namesake"`,
+			)),
+		)))
+
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Rename(ctx, folder.Key, "lsp_stand_b")
+		})).To(Succeed())
+		Eventually(client.Diagnostics).Should(BeEmpty())
 	})
 
 	Context("Read access", func() {

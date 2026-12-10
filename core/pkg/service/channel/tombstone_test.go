@@ -405,23 +405,28 @@ var _ = Describe("Tombstone", Ordered, func() {
 			MustBeOk(tombstoneOf(ctx, dead.Key()))
 		})
 
-		It("Should skip only the tombstone paths of the channel's folder", func(
-			ctx SpecContext,
-		) {
-			g := createFolder(ctx)
-			name := UniqueChannelName()
-			deleteHeld(ctx, channel.Channel{Name: name + "_2"})
-			user := create(ctx, channel.Channel{Name: name, Group: &g.Key})
-			builtin := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtin)
-			})).To(Succeed())
-			var renamed channel.Channel
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(user.Key())).
-				Entry(&renamed).
-				Exec(ctx, db)).To(Succeed())
-			Expect(renamed.Name).To(Equal(name + "_2"))
-		})
+		It("Should skip only the channels and tombstone paths of the channel's folder",
+			func(ctx SpecContext) {
+				live, dead := createFolder(ctx), createFolder(ctx)
+				name := UniqueChannelName()
+				create(ctx, channel.Channel{Name: name + "_2", Group: &live.Key})
+				deleteHeld(ctx, channel.Channel{Name: name + "_2", Group: &dead.Key})
+				user := create(ctx, channel.Channel{Name: name})
+				builtin := channel.Channel{
+					Name:     name,
+					DataType: telem.JSONT,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Declare(ctx, &builtin)
+				})).To(Succeed())
+				var renamed channel.Channel
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchKeys(user.Key())).
+					Entry(&renamed).
+					Exec(ctx, db)).To(Succeed())
+				Expect(renamed.Name).To(Equal(name + "_2"))
+			},
+		)
 	})
 })

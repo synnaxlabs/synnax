@@ -494,6 +494,87 @@ func (s *Service) Heals(
 	return heals, nil
 }
 
+// Displaced returns the keys of the free indexes that Writer.SetGroup deletes when it
+// moves each channel in moves to the folder that it maps to, or out of any folder for
+// nil, as snap sees them, sorted. A calculated channel that takes its index along
+// deletes each free index at the index's new path that no record holds and that is not
+// a key of moves.
+func (s *Service) Displaced(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	moves map[Key]*group.Key,
+) (Keys, error) {
+	if len(moves) == 0 {
+		return nil, nil
+	}
+	keys := slices.Collect(maps.Keys(moves))
+	var moving []Channel
+	if err := s.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		Entries(&moving).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	moved := set.New(keys...)
+	gone := make(set.Set[Key])
+	for _, c := range moving {
+		from := c.Group
+		c.Group = moves[c.Key()]
+		takes, err := s.takesIndex(ctx, snap, c.Key(), from, c)
+		if err != nil {
+			return nil, err
+		}
+		if !takes {
+			continue
+		}
+		at, err := s.displaced(ctx, snap, c, moved)
+		if err != nil {
+			return nil, err
+		}
+		gone.Add(at...)
+	}
+	return slices.Sorted(maps.Keys(gone)), nil
+}
+
+// displaced returns the keys of the free indexes at the new path of the index that ch,
+// a calculated channel, takes along, as snap sees them: each that no record holds and
+// that moved does not contain.
+func (s *Service) displaced(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	ch Channel,
+	moved set.Set[Key],
+) (Keys, error) {
+	var idx Channel
+	if err := s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Channel](ch.Index())).
+		Entry(&idx).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var atPath []Channel
+	if err := s.NewRetrieve().
+		Where(MatchSiblings(siblingOf(ch.Group, idx.Name))).
+		Entries(&atPath).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var gone Keys
+	for _, c := range atPath {
+		if c.Key() == idx.Key() || moved.Contains(c.Key()) || !isFreeIndex(c) {
+			continue
+		}
+		deps, err := s.table.Dependents(ctx, snap, c.Key())
+		if err != nil {
+			return nil, err
+		}
+		if len(deps) == 0 {
+			gone = append(gone, c.Key())
+		}
+	}
+	return gone, nil
+}
+
 // arrivals maps the new path of each channel that moves or renames takes off its path,
 // and of each index that a moved channel takes along, to the key of that channel or
 // index.
@@ -555,7 +636,7 @@ func (s *Service) arrivals(
 		}
 		name := c.Name
 		if n, ok := renames[c.Key()]; ok {
-			name = NormalizeName(n)
+			name = normalizeName(n)
 		}
 		if name != c.Name || !sameGroup(c.Group, g) {
 			arrivals[pathOf(name, g)] = c.Key()

@@ -27,8 +27,8 @@ import (
 // createChannels creates channels in tx. The channel at each position of unsavedAt is
 // the output of the unsaved calculation at the same position of unsaved, made through
 // calculation.Writer.CreateOutput for a subject with allowed. When retrieveIfExists is
-// true, a channel whose name or key is stored is found as channel.RetrieveIfNameExists
-// finds it, and no calculation is made for it. It returns the stored channels in the
+// true, a stored channel that channel.RetrieveIfNameExists finds for a channel takes
+// its place, and no calculation is made for it. It returns the stored channels in the
 // order of channels, then the index channels of the new outputs. The error of a failed
 // channel has its position in channels as the first segment of its path.
 func (s *Service) createChannels(
@@ -41,11 +41,10 @@ func (s *Service) createChannels(
 	retrieveIfExists bool,
 ) ([]channel.Channel, error) {
 	var (
-		stored  = slices.Clone(channels)
-		plainAt []int
-		opts    []channel.CreateOption
-		byName  = map[string]channel.Channel{}
-		byKey   = map[channel.Key]channel.Channel{}
+		stored   = slices.Clone(channels)
+		plainAt  []int
+		opts     []channel.CreateOption
+		existing map[int]channel.Channel
 	)
 	for i := range channels {
 		if !slices.Contains(unsavedAt, i) {
@@ -54,12 +53,13 @@ func (s *Service) createChannels(
 	}
 	if retrieveIfExists {
 		opts = append(opts, channel.RetrieveIfNameExists())
-		found, err := s.storedChannels(ctx, tx, channels)
-		if err != nil {
-			return nil, err
+		outputs := make([]channel.Channel, len(unsaved))
+		for k, u := range unsaved {
+			outputs[k] = u.Output
 		}
-		for _, ch := range found {
-			byName[ch.Name], byKey[ch.Key()] = ch, ch
+		var err error
+		if existing, err = s.internal.Existing(ctx, tx, outputs); err != nil {
+			return nil, err
 		}
 	}
 	if err := s.createPlain(ctx, tx, stored, plainAt, opts); err != nil {
@@ -71,7 +71,7 @@ func (s *Service) createChannels(
 	)
 	for k, u := range unsaved {
 		i := unsavedAt[k]
-		if ch, ok := storedOf(byName, byKey, u.Output); ok && retrieveIfExists {
+		if ch, ok := existing[k]; ok {
 			stored[i] = ch
 			continue
 		}
@@ -127,40 +127,6 @@ func atRequest(err error, plainAt []int) error {
 	return validate.PathedError(pe.Err, path...)
 }
 
-// storedChannels returns the stored channels that have the name or key of a channel in
-// channels.
-func (s *Service) storedChannels(
-	ctx context.Context,
-	tx gorp.Tx,
-	channels []channel.Channel,
-) ([]channel.Channel, error) {
-	var byName []channel.Channel
-	if err := s.internal.NewRetrieve().
-		Where(channel.MatchNames(channel.Names(channels)...)).
-		Entries(&byName).
-		Exec(ctx, tx); err != nil {
-		return nil, err
-	}
-	var keys []channel.Key
-	for _, ch := range channels {
-		if ch.LocalKey != 0 {
-			keys = append(keys, ch.Key())
-		}
-	}
-	if len(keys) == 0 {
-		return byName, nil
-	}
-	var byKey []channel.Channel
-	if err := s.internal.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
-		Entries(&byKey).
-		Exec(ctx, tx); err != nil {
-		return nil, err
-	}
-	return slices.Concat(byName, byKey), nil
-}
-
 // checkKeyFree returns an error wrapping validate.ErrValidation when ch names the key
 // of a stored channel, which the old channel API refuses to create again.
 func (s *Service) checkKeyFree(
@@ -178,21 +144,6 @@ func (s *Service) checkKeyFree(
 		return err
 	}
 	return errors.Wrapf(validate.ErrValidation, "channel %s already exists", ch.Key())
-}
-
-// storedOf returns the stored channel that has the name or key of ch.
-func storedOf(
-	byName map[string]channel.Channel,
-	byKey map[channel.Key]channel.Channel,
-	ch channel.Channel,
-) (channel.Channel, bool) {
-	if ch.LocalKey != 0 {
-		if s, ok := byKey[ch.Key()]; ok {
-			return s, true
-		}
-	}
-	s, ok := byName[ch.Name]
-	return s, ok
 }
 
 // calculationFields are the members of a channel that the old channel API edits on its

@@ -16,7 +16,9 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -52,7 +54,7 @@ func MatchPaths(paths ...string) Filter {
 				s, found, err := r.siblingAt(
 					ctx,
 					ctx.Snapshot,
-					NormalizeName(p),
+					normalizeName(p),
 				)
 				if err != nil {
 					return nil, err
@@ -73,6 +75,18 @@ func MatchPaths(paths ...string) Filter {
 			return byKey
 		}
 		return gorp.Or(byKey, byPath)
+	}
+}
+
+// MatchSiblings returns a filter for the channels at places, each a folder and a name
+// in any normal form.
+func MatchSiblings(places ...group.Sibling) Filter {
+	normal := make([]group.Sibling, len(places))
+	for i, p := range places {
+		normal[i] = group.Sibling{Parent: p.Parent, Name: normalizeName(p.Name)}
+	}
+	return func(r Retrieve) gorp.Filter[Key, Channel] {
+		return r.indexes.sibling.Filter(normal...)
 	}
 }
 
@@ -186,6 +200,34 @@ func Paths(
 	return paths, nil
 }
 
+// PathRename returns how text that a Core wrote while a bare name read a channel in any
+// folder reads each channel name, read with cfg (channelv1.PathRename). channels holds
+// each channel that snap holds.
+func PathRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels []Channel,
+	cfg parser.Config,
+) (*channelv1.Renames, error) {
+	texts := make(map[Key]channelv1.TextChannel, len(channels))
+	var folded []Channel
+	for _, c := range channels {
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		if c.Group != nil {
+			folded = append(folded, c)
+		}
+	}
+	paths, err := Paths(ctx, snap, folded)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[Key]string, len(folded))
+	for i, path := range PathTexts(paths) {
+		byKey[folded[i].Key()] = path
+	}
+	return channelv1.PathRename(texts, byKey, cfg), nil
+}
+
 // Visible reports whether a subject that allowed accepts can see each folder of p.
 func (p Path) Visible(allowed func(resource.ID) bool) bool {
 	return lo.EveryBy(p.Folders, func(g group.Group) bool {
@@ -242,7 +284,7 @@ func (s *Service) notFound(
 	name := path[strings.LastIndexByte(path, PathSeparator)+1:]
 	var named []Channel
 	if err := s.NewRetrieve().
-		Where(MatchNames(NormalizeName(name))).
+		Where(MatchNames(normalizeName(name))).
 		Entries(&named).
 		Exec(ctx, snap); err != nil {
 		return err
