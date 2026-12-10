@@ -19,6 +19,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -34,6 +35,7 @@
 #include "x/cpp/thread/thread.h"
 
 #include "driver/bypass/outage.h"
+#include "driver/control/state.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/spool/spool.h"
 
@@ -63,8 +65,18 @@ using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
 struct Spill {
     std::mutex mu;
     std::condition_variable cv;
+    /// @brief a frame of pending.
+    struct Pending {
+        x::telem::Frame frame;
+        /// @brief true when the channels of the frame were checked at its write, so
+        /// the spill does not filter it.
+        bool filtered = false;
+        /// @brief the channels that the task held at the write, when not all of them.
+        /// The spill stores these.
+        std::optional<x::telem::Frame> held;
+    };
     /// @brief the frames that the spill thread has not yet stored.
-    std::deque<x::telem::Frame> pending;
+    std::deque<Pending> pending;
     /// @brief the bytes of pending and of the frames the spill thread stores now.
     size_t pending_bytes = 0;
     /// @brief true once the forwarder thread ends the spill. Writes then go to the
@@ -242,13 +254,42 @@ class Forwarder {
         "The Core takes frames more slowly than this task writes them, so the task "
         "waits for the Core.";
 
+    /// @brief the parts of an entry that most frames do not need.
+    struct Extra {
+        /// @brief for an authority change, the filter of the frames queued before it.
+        /// Null uses the filter of the forwarder.
+        Filter before;
+        /// @brief for a frame of which the task held some channels at the write,
+        /// those channels.
+        x::telem::Frame held;
+    };
+
+    /// @brief which channels of a frame the task held at its write. The spool keeps
+    /// those and does not filter the frame, since a hand-off of another task after
+    /// the write must not drop it. The Core gets the whole frame.
+    enum class Held : std::uint8_t {
+        /// @brief the write did not check, so the spool filters the frame.
+        UNCHECKED,
+        ALL,
+        /// @brief the channels in Extra::held.
+        SOME,
+        NONE,
+    };
+
     struct Entry {
         Op op;
         size_t bytes;
-        /// @brief for an authority change, the filter of the frames queued before it.
-        /// Null uses the filter of the forwarder. A pointer, so a frame entry stays a
-        /// plain move on the write path.
-        std::unique_ptr<const Filter> before;
+        /// @brief a pointer, so a frame entry stays small and a plain move on the
+        /// write path.
+        std::unique_ptr<Extra> extra;
+        Held held = Held::UNCHECKED;
+
+        [[nodiscard]] const Filter *before() const {
+            return this->extra != nullptr && this->extra->before ? &this->extra->before
+                                                                 : nullptr;
+        }
+
+        [[nodiscard]] bool filtered() const { return this->held != Held::UNCHECKED; }
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -665,10 +706,17 @@ class Forwarder {
         const Filter *keep = nullptr;
         size_t tail = this->batch.size();
         for (size_t i = this->batch.size(); i-- > 0;) {
-            if (this->batch[i].before) keep = this->batch[i].before.get();
+            if (const auto *before = this->batch[i].before()) keep = before;
             if (keep == nullptr) tail = i;
             const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op);
-            if (fr != nullptr) kept[i] = apply(keep ? *keep : this->filter, *fr);
+            if (fr == nullptr) continue;
+            const auto &entry = this->batch[i];
+            if (!entry.filtered())
+                kept[i] = apply(keep ? *keep : this->filter, *fr);
+            else if (entry.held == Held::SOME)
+                kept[i] = entry.extra->held.shallow_copy();
+            else if (entry.held == Held::ALL)
+                kept[i] = fr->shallow_copy();
         }
         // The frames after the last change of the batch keep the channels from before
         // the first change in the queue. The writer queues a change before the
@@ -678,14 +726,15 @@ class Forwarder {
         {
             std::lock_guard lock(this->mu);
             for (const auto &entry: this->queue)
-                if (entry.before) {
-                    queued = entry.before.get();
+                if (const auto *before = entry.before()) {
+                    queued = before;
                     break;
                 }
         }
         if (queued != nullptr)
             for (size_t i = tail; i < this->batch.size(); i++)
-                if (const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op))
+                if (const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op);
+                    fr != nullptr && !this->batch[i].filtered())
                     kept[i] = (*queued)(*fr);
         return kept;
     }
@@ -851,14 +900,20 @@ class Forwarder {
     /// stored hold spill_size bytes or more, it waits for the disk until interrupt().
     /// @returns false when the forwarder thread ended run first, so fr goes to the
     /// queue again. fr is unchanged then.
-    bool spill_to(Spill &run, x::telem::Frame &fr, const size_t bytes) {
+    bool spill_to(
+        Spill &run,
+        x::telem::Frame &fr,
+        const size_t bytes,
+        const bool filtered,
+        std::optional<x::telem::Frame> &held
+    ) {
         std::unique_lock lock(run.mu);
         run.cv.wait(lock, [&] {
             return run.ending || run.pending_bytes == 0 ||
                    run.pending_bytes + bytes <= this->spill_size || this->interrupted;
         });
         if (run.ending) return false;
-        run.pending.push_back(std::move(fr));
+        run.pending.push_back({std::move(fr), filtered, std::move(held)});
         run.pending_bytes += bytes;
         lock.unlock();
         run.cv.notify_all();
@@ -869,7 +924,7 @@ class Forwarder {
     /// ends run, then closes the writer into run.keys. Runs on the spill thread.
     void store_spill(Spill &run) {
         x::thread::set_name("spill:" + this->config.subject.name);
-        std::deque<x::telem::Frame> frames;
+        std::deque<Spill::Pending> frames;
         std::unique_lock lock(run.mu);
         while (true) {
             run.cv.wait(lock, [&] { return run.ending || !run.pending.empty(); });
@@ -878,20 +933,20 @@ class Forwarder {
             lock.unlock();
             size_t stored = 0;
             size_t refused = 0;
-            for (const auto &fr: frames) {
+            for (const auto &[fr, filtered, held]: frames) {
                 stored += frame_bytes(fr);
                 x::telem::Frame kept;
-                const auto *out = &fr;
-                if (this->filter) {
+                const auto *out = held ? &*held : &fr;
+                if (this->filter && !filtered) {
                     {
                         // An authority change sets before under the lock before the
                         // authority changes, so the live filter reads the old one.
                         std::lock_guard filter_lock(run.filter_mu);
                         kept = run.before ? run.before(fr) : this->filter(fr);
                     }
-                    if (kept.empty()) continue;
                     out = &kept;
                 }
+                if (out->empty()) continue;
                 x::errors::Error err;
                 if (run.writer == nullptr)
                     std::tie(run.writer, err) = this->open_segment(true);
@@ -1296,6 +1351,26 @@ class Forwarder {
         return fr;
     }
 
+    /// @brief the queue entry of fr. filtered and held are as queue_frame takes them.
+    static Entry frame_entry(
+        x::telem::Frame &fr,
+        const size_t bytes,
+        const bool filtered,
+        std::optional<x::telem::Frame> &held
+    ) {
+        Entry entry{.op = std::move(fr), .bytes = bytes};
+        if (!filtered) return entry;
+        if (!held)
+            entry.held = Held::ALL;
+        else if (held->empty())
+            entry.held = Held::NONE;
+        else {
+            entry.held = Held::SOME;
+            entry.extra = std::make_unique<Extra>(Extra{.held = std::move(*held)});
+        }
+        return entry;
+    }
+
     void run() {
         x::thread::set_name("fwd:" + this->config.subject.name);
         x::defer::defer settle([this] {
@@ -1449,17 +1524,21 @@ public:
     /// disk. Without a spool, it waits for space while a Core writer is open, and
     /// drops and counts fr while none is. interrupt() ends either wait. A frame larger
     /// than the whole budget goes through when the queue of this forwarder is empty.
+    /// @param routed tells which channels of fr the task held at the write, when the
+    /// control state could tell. The spool then keeps those instead of filtering fr.
     /// @returns the Core error that stopped the forwarder, if any. fr is unchanged
     /// then.
-    x::errors::Error write(x::telem::Frame &fr) {
-        if (auto err = this->write_frame(fr)) return err;
+    x::errors::Error write(x::telem::Frame &fr, control::Routed routed = {}) {
+        if (auto err = this->write_frame(fr, std::move(routed))) return err;
         if (fr.channels == nullptr) fr = this->reuse();
         return x::errors::NIL;
     }
 
     /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
     /// takes it.
-    x::errors::Error write_frame(x::telem::Frame &fr) {
+    x::errors::Error write_frame(x::telem::Frame &fr, control::Routed routed = {}) {
+        auto held = std::move(routed.kept);
+        const bool filtered = routed.checked;
         this->wait_for_pace();
         const auto bytes = frame_bytes(fr);
         while (true) {
@@ -1470,19 +1549,23 @@ public:
                 run = this->spill;
             }
             if (run == nullptr) {
-                auto [started, err] = this->queue_frame(fr, bytes);
+                auto [started, err] = this->queue_frame(fr, bytes, filtered, held);
                 if (err || started == nullptr) return err;
                 run = std::move(started);
             }
-            if (this->spill_to(*run, fr, bytes)) return x::errors::NIL;
+            if (this->spill_to(*run, fr, bytes, filtered, held)) return x::errors::NIL;
         }
     }
 
     /// @brief queues fr, or starts a spill when the budget is full.
     /// @returns the new spill, which fr goes to, and the Core error that stopped the
     /// forwarder, if any.
-    std::pair<std::shared_ptr<Spill>, x::errors::Error>
-    queue_frame(x::telem::Frame &fr, const size_t bytes) {
+    std::pair<std::shared_ptr<Spill>, x::errors::Error> queue_frame(
+        x::telem::Frame &fr,
+        const size_t bytes,
+        const bool filtered,
+        std::optional<x::telem::Frame> &held
+    ) {
         const auto fits = [&] {
             // With a spool, a frame that finds the queue of this forwarder empty goes
             // through, so other forwarders that fill the budget start no spill here.
@@ -1513,7 +1596,7 @@ public:
                 return {nullptr, this->err};
             }
             if (reserved)
-                wake = this->push_locked({.op = std::move(fr), .bytes = bytes});
+                wake = this->push_locked(frame_entry(fr, bytes, filtered, held));
             else if (this->spool != nullptr) {
                 this->spill = std::make_shared<Spill>();
                 run = this->spill;
@@ -1557,7 +1640,7 @@ public:
 
     /// @brief queues a copy of fr for the Core, as write(x::telem::Frame &) does. The
     /// copy shares the series buffers of fr.
-    x::errors::Error write(const x::telem::Frame &fr) {
+    x::errors::Error write(const x::telem::Frame &fr, control::Routed routed = {}) {
         auto copy = this->reuse();
         if (copy.channels == nullptr || copy.series == nullptr ||
             fr.channels == nullptr || fr.series == nullptr)
@@ -1567,13 +1650,13 @@ public:
             for (const auto &s: *fr.series)
                 copy.series->push_back(s.shallow_copy());
         }
-        return this->write_frame(copy);
+        return this->write_frame(copy, std::move(routed));
     }
 
     /// @brief queues fr for the Core, as write(x::telem::Frame &) does.
-    x::errors::Error write(x::telem::Frame &&fr) {
+    x::errors::Error write(x::telem::Frame &&fr, control::Routed routed = {}) {
         auto owned = std::move(fr);
-        return this->write_frame(owned);
+        return this->write_frame(owned, std::move(routed));
     }
 
     /// @brief queues authorities for the Core, in order with the frames. It never drops
@@ -1588,12 +1671,13 @@ public:
         Entry entry{
             .op = authorities,
             .bytes = authorities_bytes(authorities),
-            .before = before ? std::make_unique<const Filter>(std::move(before))
-                             : nullptr,
+            .extra = before
+                       ? std::make_unique<Extra>(Extra{.before = std::move(before)})
+                       : nullptr,
         };
         bool wake = false;
         std::vector<std::shared_ptr<Spill>> runs;
-        Filter kept = entry.before ? *entry.before : nullptr;
+        Filter kept = entry.before() != nullptr ? *entry.before() : nullptr;
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
