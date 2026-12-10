@@ -1,0 +1,88 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package plumber_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/confluence"
+	. "github.com/synnaxlabs/x/confluence/plumber"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/signal"
+)
+
+// sliceSource sends each of values, then returns and closes its output.
+type sliceSource struct {
+	confluence.AbstractUnarySource[int]
+	values []int
+}
+
+func (s *sliceSource) Run(ctx context.Context) error {
+	defer s.Out.Close()
+	for _, v := range s.values {
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case s.Out.Inlet() <- v:
+		}
+	}
+	return nil
+}
+
+// flowSink has Flow but no Run.
+type flowSink struct {
+	confluence.AbstractUnarySink[int]
+}
+
+func (*flowSink) Flow(signal.Context, ...confluence.Option) {}
+
+var _ = Describe("Run", func() {
+	It("Should close a shared stream after its last source returns",
+		func(ctx SpecContext) {
+			var (
+				pipe     = New()
+				addrs    = []address.Address{"first", "second"}
+				received []int
+			)
+			pipe.SetSource(addrs[0], &sliceSource{values: []int{1}})
+			pipe.SetSource(addrs[1], &sliceSource{values: []int{2, 3}})
+			pipe.SetSink("sink", &confluence.UnarySink[int]{
+				Sink: func(_ context.Context, v int) error {
+					received = append(received, v)
+					return nil
+				},
+			})
+			MultiRouter[int]{
+				SourceTargets: addrs,
+				SinkTargets:   []address.Address{"sink"},
+				Stitch:        StitchUnary,
+			}.MustRoute(pipe)
+			Expect(pipe.Run(ctx)).To(Succeed())
+			Expect(received).To(ConsistOf(1, 2, 3))
+		})
+	It("Should cancel the other segments on the first error", func(ctx SpecContext) {
+		failed := errors.New("failed")
+		pipe := New()
+		pipe.SetSource("source", &sliceSource{values: []int{1, 2}})
+		pipe.SetSink("sink", &confluence.UnarySink[int]{
+			Sink: func(context.Context, int) error { return failed },
+		})
+		pipe.MustConnect[int]("source", "sink", 0)
+		Expect(pipe.Run(ctx)).To(MatchError(failed))
+	})
+	It("Should return an error for a segment with no Run", func(ctx SpecContext) {
+		pipe := New()
+		pipe.SetSink("sink", &flowSink{})
+		Expect(pipe.Run(ctx)).To(MatchError(ContainSubstring("does not implement Run")))
+	})
+})

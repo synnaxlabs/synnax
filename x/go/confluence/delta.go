@@ -20,7 +20,7 @@ import (
 // Flow method, and is therefore not usable directly. It should be embedded in a
 // concrete segment.
 type Delta[I, O Value] struct {
-	UnarySink[I]
+	AbstractUnarySink[I]
 	abstractMultiSource[O]
 }
 

@@ -22,7 +22,7 @@ import (
 // without running, and run returns it when the requests end. A write gets a response
 // only when the writer is sync, or with the first error.
 type branch struct {
-	confluence.UnarySink[Request]
+	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	// err is the first error of a request.
 	err     error

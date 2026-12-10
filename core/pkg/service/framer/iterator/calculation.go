@@ -28,7 +28,7 @@ import (
 // calculationTransform runs calculations on each data response as it arrives, so a
 // read's memory stays bounded by the size of one response.
 type calculationTransform struct {
-	confluence.UnarySink[Response]
+	confluence.AbstractUnarySink[Response]
 	confluence.AbstractUnarySource[Response]
 	keepKeys         set.Set[channel.Key]
 	untimed          set.Set[channel.Key]

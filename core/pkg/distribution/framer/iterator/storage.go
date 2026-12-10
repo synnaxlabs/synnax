@@ -27,7 +27,7 @@ import (
 // each request with an acknowledgement, after one data response for each chunk that a
 // Next or a Prev reads.
 type storage struct {
-	confluence.UnarySink[Request]
+	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
 	iter *cesium.Iterator
 	// stamper is nil when no key of the read has a clock to read.

@@ -135,6 +135,10 @@ func (p *Pipeline) route[V cfs.Value](
 	}
 	stream.SetInletAddress(sinkTarget)
 	source.OutTo(stream)
+	if p.sources[stream] == nil {
+		p.sources[stream] = make(map[address.Address]struct{})
+	}
+	p.sources[stream][sourceTarget] = struct{}{}
 	stream.SetOutletAddress(sourceTarget)
 	sink.InFrom(stream)
 	return nil
