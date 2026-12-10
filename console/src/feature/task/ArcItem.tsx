@@ -21,7 +21,7 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { Access, Arc } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Arc as PlatformArc } from "@/platform/arc";
 import { CSS } from "@/platform/css";

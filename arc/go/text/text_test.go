@@ -11824,10 +11824,12 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			copies := lo.Filter(
 				slices.Concat(inter.Root.Strata...),
 				func(m ir.Member, _ int) bool {
-					return m.Scope != nil && m.Scope.Label == "main[a]"
+					return m.Scope != nil && strings.HasPrefix(m.Scope.Label, "main[")
 				},
 			)
 			Expect(copies).To(HaveLen(2))
+			Expect(copies[0].Scope.Label).To(Equal("main[holder.one.a]"))
+			Expect(copies[1].Scope.Label).To(Equal("main[holder.two.a]"))
 			Expect(copies[0].Scope.Key).ToNot(Equal(copies[1].Scope.Key))
 			Expect(copies[0].Scope.Activations).To(HaveLen(1))
 			Expect(copies[1].Scope.Activations).To(HaveLen(1))
@@ -12759,6 +12761,50 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			start => fill(1.0)
 		`, "circular function call: sequence 'drain' cannot start itself with a "+
 			"different argument"),
+		Entry("a variable of a stage that goes back to its declaration", `
+			stage fill {
+				out := drain
+				pressure > 1.0 => out
+			}
+			stage drain {
+				pressure < 1.0 => fill
+			}
+			start => fill
+		`, "circular function call: variable 'out' cannot name stage 'drain', which "+
+			"goes back to this declaration"),
+		Entry("a variable of a sequence that goes back through a stage", `
+			sequence fill {
+				stage open {
+					out := drain
+					pressure > 1.0 => out
+				}
+			}
+			sequence drain {
+				stage close {
+					pressure < 1.0 => rest
+				}
+			}
+			stage rest {
+				start => fill
+			}
+			start => fill
+		`, "circular function call: variable 'out' cannot name sequence 'drain', "+
+			"which goes back to this declaration"),
+		Entry("a variable that goes back through a second variable", `
+			stage fill {
+				out := drain
+				pressure > 1.0 => out
+			}
+			stage drain {
+				back := rest
+				pressure < 1.0 => back
+			}
+			stage rest {
+				start => fill
+			}
+			start => fill
+		`, "circular function call: variable 'out' cannot name stage 'drain', which "+
+			"goes back to this declaration"),
 	)
 
 	DescribeTable("Should place a copy in the scope that holds its use",
@@ -13263,17 +13309,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					"copy of itself",
 				"run)",
 			),
-			Entry("a variable in a stage whose body exits back to the stage", `
-				stage a {
-					x := c
-					start => x
-				}
-				stage c {
-					abort_cmd => a
-				}
-				start => a
-			`, "E3011", "circular function call: stage 'c' cannot hold an inline copy "+
-				"of itself", "x := c"),
 			Entry("a stage that runs in place the variable that names it", `
 				x := c
 				stage wrap(p stage) {
@@ -13302,8 +13337,8 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					inline wrap(xc)
 				}
 				start => wrap(xc)
-			`, "E3011", "circular function call: stage 'hold' cannot hold an inline "+
-				"copy of itself", "y := hold(p)"),
+			`, "E3011", "circular function call: variable 'y' cannot name stage 'hold', "+
+				"which goes back to this declaration", "y := hold(p)"),
 			Entry("two stages that exit to each other with a new copy each time", `
 				stage leaf {
 					1.0 -> valve

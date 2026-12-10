@@ -84,7 +84,7 @@ public:
     }
 
     /// @brief the stamp the last tick ran with.
-    [[nodiscard]] x::telem::TimeStamp now() const { return this->harness.now(); }
+    [[nodiscard]] x::telem::Timestamp now() const { return this->harness.now(); }
 
     /// @brief ingests a sample onto the given channel.
     void ingest(const std::string &name, x::telem::Series &&data) {
@@ -3945,7 +3945,7 @@ TEST(
 }
 
 /// @brief it should pass the trigger-time stamp to a function input.
-TEST(ComputedCallInputsTest, PassesTheTriggerTimeStampToAFunctionInput) {
+TEST(ComputedCallInputsTest, PassesTheTriggerTimestampToAFunctionInput) {
     Sequence h(
         R"(
     import time
@@ -4487,7 +4487,7 @@ Sequence new_h() {
 
 void ingest_pt(
     Sequence &h,
-    const std::vector<x::telem::TimeStamp> &stamps,
+    const std::vector<x::telem::Timestamp> &stamps,
     const std::vector<float> &values
 ) {
     h.ingest_indexed(

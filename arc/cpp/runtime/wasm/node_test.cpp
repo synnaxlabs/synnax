@@ -329,9 +329,9 @@ func double() {val f32} f32 {
     );
     auto on_time = x::telem::Series(
         std::vector{
-            x::telem::TimeStamp(1 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(2 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(3 * x::telem::MICROSECOND)
+            x::telem::Timestamp(1 * x::telem::MICROSECOND),
+            x::telem::Timestamp(2 * x::telem::MICROSECOND),
+            x::telem::Timestamp(3 * x::telem::MICROSECOND)
         }
     );
     on_time.alignment = x::telem::Alignment(1, 0);
@@ -367,7 +367,7 @@ func double() {val f32} f32 {
         std::vector{20.0f}
     );
     on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::vector{x::telem::TimeStamp(4 * x::telem::MICROSECOND)}
+        std::vector{x::telem::Timestamp(4 * x::telem::MICROSECOND)}
     );
     on_node_state.mark_fresh(0);
     ASSERT_NIL(node.next(ctx));
@@ -433,9 +433,9 @@ func double() {val f32} f32 {
 
     auto on_time = x::telem::Series(
         std::vector{
-            x::telem::TimeStamp(1 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(2 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(3 * x::telem::MICROSECOND)
+            x::telem::Timestamp(1 * x::telem::MICROSECOND),
+            x::telem::Timestamp(2 * x::telem::MICROSECOND),
+            x::telem::Timestamp(3 * x::telem::MICROSECOND)
         }
     );
     on_time.alignment = x::telem::Alignment(1, 0);
@@ -533,7 +533,7 @@ struct AddProgram {
     void feed(
         const std::string &source,
         const std::uint32_t domain,
-        const std::vector<x::telem::TimeStamp> &stamps,
+        const std::vector<x::telem::Timestamp> &stamps,
         const std::vector<float> &values
     ) const {
         auto [src, err] = state->node(source);
@@ -574,8 +574,8 @@ struct AddProgram {
     }
 };
 
-std::vector<x::telem::TimeStamp> seconds(const std::vector<int64_t> &values) {
-    std::vector<x::telem::TimeStamp> out;
+std::vector<x::telem::Timestamp> seconds(const std::vector<int64_t> &values) {
+    std::vector<x::telem::Timestamp> out;
     out.reserve(values.size());
     for (const auto v: values)
         out.emplace_back(v * x::telem::SECOND);
@@ -599,8 +599,8 @@ TEST(NodeTest, OmittedChannelHoldsItsLastSample) {
     EXPECT_FLOAT_EQ(p.output()->at<float>(0), 60.0f);
     ASSERT_EQ(p.output_time()->size(), 1);
     EXPECT_EQ(
-        p.output_time()->at<x::telem::TimeStamp>(0),
-        x::telem::TimeStamp(40 * x::telem::SECOND)
+        p.output_time()->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(40 * x::telem::SECOND)
     );
 }
 
@@ -625,8 +625,8 @@ TEST(NodeTest, OmittedChannelHoldsThroughTwoOmissions) {
     ASSERT_EQ(p.output()->size(), 1);
     EXPECT_FLOAT_EQ(p.output()->at<float>(0), 30.0f);
     EXPECT_EQ(
-        p.output_time()->at<x::telem::TimeStamp>(0),
-        x::telem::TimeStamp(20 * x::telem::SECOND)
+        p.output_time()->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(20 * x::telem::SECOND)
     );
 
     p.feed("a", 7, seconds({30}), {35});
@@ -634,8 +634,8 @@ TEST(NodeTest, OmittedChannelHoldsThroughTwoOmissions) {
     ASSERT_EQ(p.output()->size(), 1);
     EXPECT_FLOAT_EQ(p.output()->at<float>(0), 40.0f);
     EXPECT_EQ(
-        p.output_time()->at<x::telem::TimeStamp>(0),
-        x::telem::TimeStamp(30 * x::telem::SECOND)
+        p.output_time()->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(30 * x::telem::SECOND)
     );
 }
 
@@ -702,7 +702,7 @@ func divide_by_zero() {val i32} i32 {
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_data)
     );
-    auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
+    auto on_time = x::telem::Series(x::telem::Timestamp(1 * x::telem::MICROSECOND));
     on_time.alignment = x::telem::Alignment(1, 0);
     on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_time)
@@ -787,9 +787,9 @@ func reciprocal() {val i32} i32 {
     );
     auto on_time = x::telem::Series(
         std::vector{
-            x::telem::TimeStamp(1 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(2 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(3 * x::telem::MICROSECOND),
+            x::telem::Timestamp(1 * x::telem::MICROSECOND),
+            x::telem::Timestamp(2 * x::telem::MICROSECOND),
+            x::telem::Timestamp(3 * x::telem::MICROSECOND),
         }
     );
     on_time.alignment = x::telem::Alignment(1, 0);
@@ -912,7 +912,7 @@ func passthrough() {val f32} f32 {
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_data)
     );
-    auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
+    auto on_time = x::telem::Series(x::telem::Timestamp(1 * x::telem::MICROSECOND));
     on_time.alignment = x::telem::Alignment(1, 0);
     on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_time)
@@ -1065,7 +1065,7 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     auto func = ASSERT_NIL_P(wasm_mod->func(disp_node->type, disp_node->inputs));
     wasm::Node node(mod, *disp_node, std::move(node_state), func, wasm_mod->strings());
 
-    const auto now = x::telem::TimeStamp(50 * sec);
+    const auto now = x::telem::Timestamp(50 * sec);
     auto ctx = make_context();
     ctx.cycle.now = now;
     ctx.reserve_stamps = testutil::reserve_stamps(now);
@@ -1075,9 +1075,9 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     ASSERT_EQ(checker.output(0)->size(), 3);
     const auto &times = checker.output_time(0);
     ASSERT_EQ(times->size(), 3);
-    EXPECT_EQ(times->at<x::telem::TimeStamp>(0), now);
-    EXPECT_EQ(times->at<x::telem::TimeStamp>(1), now + int64_t{1});
-    EXPECT_EQ(times->at<x::telem::TimeStamp>(2), now + int64_t{2});
+    EXPECT_EQ(times->at<x::telem::Timestamp>(0), now);
+    EXPECT_EQ(times->at<x::telem::Timestamp>(1), now + int64_t{1});
+    EXPECT_EQ(times->at<x::telem::Timestamp>(2), now + int64_t{2});
 }
 
 /// @brief nodes with inputs execute on every call to next().
@@ -1124,7 +1124,7 @@ func double() {val i64} i64 {
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_data)
     );
-    auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
+    auto on_time = x::telem::Series(x::telem::Timestamp(1 * x::telem::MICROSECOND));
     on_time.alignment = x::telem::Alignment(1, 0);
     on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_time)
@@ -1151,7 +1151,7 @@ func double() {val i64} i64 {
     on_node_state2.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_data2)
     );
-    auto on_time2 = x::telem::Series(x::telem::TimeStamp(2 * x::telem::MICROSECOND));
+    auto on_time2 = x::telem::Series(x::telem::Timestamp(2 * x::telem::MICROSECOND));
     on_time2.alignment = x::telem::Alignment(2, 0);
     on_node_state2.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_time2)
@@ -1335,7 +1335,7 @@ func add_config(x i32){y i32} i32 {
         std::move(on_data)
     );
     auto on_time = x::telem::Series(
-        std::vector{x::telem::TimeStamp(1 * x::telem::MICROSECOND)}
+        std::vector{x::telem::Timestamp(1 * x::telem::MICROSECOND)}
     );
     on_time.alignment = x::telem::Alignment(1, 0);
     on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -1412,7 +1412,7 @@ func multi_config(a i32, b i32){c i32} i32 {
         std::move(on_data)
     );
     auto on_time = x::telem::Series(
-        std::vector{x::telem::TimeStamp(1 * x::telem::MICROSECOND)}
+        std::vector{x::telem::Timestamp(1 * x::telem::MICROSECOND)}
     );
     on_time.alignment = x::telem::Alignment(1, 0);
     on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -1539,7 +1539,7 @@ func counter() {trigger i64} i64 {
             std::move(on_data)
         );
         auto on_time = x::telem::Series(
-            std::vector{x::telem::TimeStamp(1 * x::telem::MICROSECOND)}
+            std::vector{x::telem::Timestamp(1 * x::telem::MICROSECOND)}
         );
         on_time.alignment = x::telem::Alignment(1, 0);
         on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -1871,7 +1871,7 @@ func read_chan(ch chan f32){trigger u8} f32 {
         std::move(on_data)
     );
     auto on_time = x::telem::Series(
-        std::vector{x::telem::TimeStamp(1 * x::telem::MICROSECOND)}
+        std::vector{x::telem::Timestamp(1 * x::telem::MICROSECOND)}
     );
     on_time.alignment = x::telem::Alignment(1, 0);
     on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -1977,9 +1977,9 @@ func str_len() {s str} i64 {
     );
     auto on_time = x::telem::Series(
         std::vector{
-            x::telem::TimeStamp(1 * x::telem::SECOND),
-            x::telem::TimeStamp(2 * x::telem::SECOND),
-            x::telem::TimeStamp(3 * x::telem::SECOND)
+            x::telem::Timestamp(1 * x::telem::SECOND),
+            x::telem::Timestamp(2 * x::telem::SECOND),
+            x::telem::Timestamp(3 * x::telem::SECOND)
         }
     );
     on_time.alignment = x::telem::Alignment(1, 0);
@@ -2094,7 +2094,7 @@ func labeler() {x i64} (label str, value i64) {
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_data)
     );
-    auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::SECOND));
+    auto on_time = x::telem::Series(x::telem::Timestamp(1 * x::telem::SECOND));
     on_time.alignment = x::telem::Alignment(1, 0);
     on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_time)
@@ -2203,9 +2203,9 @@ func qstr_len() {s str} i64 {
     );
     auto on_time = x::telem::Series(
         std::vector{
-            x::telem::TimeStamp(1 * x::telem::SECOND),
-            x::telem::TimeStamp(2 * x::telem::SECOND),
-            x::telem::TimeStamp(3 * x::telem::SECOND)
+            x::telem::Timestamp(1 * x::telem::SECOND),
+            x::telem::Timestamp(2 * x::telem::SECOND),
+            x::telem::Timestamp(3 * x::telem::SECOND)
         }
     );
     on_time.alignment = x::telem::Alignment(1, 0);
@@ -2389,7 +2389,7 @@ func concat_len() {a str, b str} i64 {
     on_a_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_a_data)
     );
-    auto on_a_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::SECOND));
+    auto on_a_time = x::telem::Series(x::telem::Timestamp(1 * x::telem::SECOND));
     on_a_time.alignment = x::telem::Alignment(1, 0);
     on_a_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_a_time)
@@ -2402,7 +2402,7 @@ func concat_len() {a str, b str} i64 {
     on_b_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_b_data)
     );
-    auto on_b_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::SECOND));
+    auto on_b_time = x::telem::Series(x::telem::Timestamp(1 * x::telem::SECOND));
     on_b_time.alignment = x::telem::Alignment(1, 0);
     on_b_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(on_b_time)
@@ -3017,7 +3017,7 @@ func loop_state() {trigger i64} i64 {
         on_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
             std::move(on_data)
         );
-        auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
+        auto on_time = x::telem::Series(x::telem::Timestamp(1 * x::telem::MICROSECOND));
         on_time.alignment = x::telem::Alignment(1, 0);
         on_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
             std::move(on_time)
@@ -3038,7 +3038,7 @@ func loop_state() {trigger i64} i64 {
             auto d = x::telem::Series(std::vector<int64_t>{1});
             d.alignment = x::telem::Alignment(alignment, 0);
             on_st.output(0) = x::mem::make_local_shared<x::telem::Series>(std::move(d));
-            auto t = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
+            auto t = x::telem::Series(x::telem::Timestamp(1 * x::telem::MICROSECOND));
             t.alignment = x::telem::Alignment(alignment, 0);
             on_st.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
                 std::move(t)
@@ -3211,7 +3211,7 @@ UnaryRun run_unary(
     ctx.report_error = [&](const x::errors::Error &err) { run.errors.push_back(err); };
     int64_t stamp = 1;
     for (const auto &frame: frames) {
-        std::vector<x::telem::TimeStamp> stamps;
+        std::vector<x::telem::Timestamp> stamps;
         stamps.reserve(frame.size());
         for (size_t i = 0; i < frame.size(); i++)
             stamps.emplace_back(stamp++ * x::telem::MICROSECOND);
@@ -3409,7 +3409,7 @@ const std::vector<x::telem::SampleValue> SAMPLE_VALUES = {
     uint32_t{200},
     uint16_t{300},
     uint8_t{255},
-    x::telem::TimeStamp(42),
+    x::telem::Timestamp(42),
 };
 
 /// @brief it should read each sample of every fixed-width type as Series::at does.
@@ -3525,7 +3525,7 @@ TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
         std::move(on_data)
     );
     auto on_time = x::telem::Series(
-        std::vector{x::telem::TimeStamp(1 * x::telem::MICROSECOND)}
+        std::vector{x::telem::Timestamp(1 * x::telem::MICROSECOND)}
     );
     on_time.alignment = x::telem::Alignment(1, 0);
     on_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -3553,7 +3553,7 @@ TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
             "): value 300 of an int64 series is out of range of uint8"
     );
     x::telem::Frame out;
-    state->flush_into(out, x::telem::TimeStamp(1000LL * 1000 * 1000 * 1000));
+    state->flush_into(out, x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
     EXPECT_FALSE(out.contains(valve_ch.key));
 }
 }

@@ -125,7 +125,8 @@ var _ = Describe("Scope paths", func() {
 	}
 	const a, b, g uint32 = 100, 101, 102
 
-	DescribeTable("Should report the label of each copy",
+	DescribeTable(
+		"Should report the label of each copy",
 		func(ctx SpecContext, source string, writes []write, expected [][][]string) {
 			copies := newRuntimeHarness(ctx, source, channelSymbols(
 				map[string]channelDef{
@@ -329,6 +330,60 @@ a == 1 => z`,
 				{{"arm[y]"}, {"arm[z]"}},
 				{{"arm[z]"}, {"main[arm[y].x]", "first"}},
 				{{"main[arm[y].x]", "second"}, {"main[arm[z].x]", "first"}},
+			},
+		),
+		Entry("a variable of one name in each of two stages with the stage of each",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm {
+    x := main
+    b == 1 => x
+}
+stage disarm {
+    x := main
+    b == 1 => x
+}
+a == 1 => arm
+a == 1 => disarm`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{
+				{{"arm"}, {"disarm"}},
+				{{"main[arm.x]", "first"}, {"main[disarm.x]", "first"}},
+			},
+		),
+		Entry(
+			"a variable of one name in each of two stages of a sequence with its stage",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+sequence holder {
+    stage one {
+        x := main
+        b == 1 => x
+        b == 2 => next
+    }
+    stage two {
+        x := main
+        b == 3 => x
+    }
+}
+a == 1 => holder`,
+			[]write{{a, 1}, {b, 2}, {b, 3}},
+			[][][]string{
+				{{"holder", "one"}},
+				{{"holder", "two"}},
+				{{"main[holder.two.x]", "first"}},
 			},
 		),
 		Entry("a sequence that a call passes with no name", `sequence main {

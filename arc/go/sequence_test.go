@@ -6421,7 +6421,8 @@ var _ = Describe("Sequence", func() {
 			Entry("in a typed unit", `d i64 ms := 5s`),
 		)
 
-		DescribeTable("Gives a function input a literal and a variable in the same way",
+		DescribeTable(
+			"Gives a function input a literal and a variable in the same way",
 			func(ctx SpecContext, param, arg, expected string) {
 				h := newRuntimeHarness(ctx, `
 				p := 14.7psi
@@ -6437,8 +6438,13 @@ var _ = Describe("Sequence", func() {
 			},
 			Entry("a literal in the same unit", `f64 psi`, `14.7psi`, "14.7"),
 			Entry("a variable in the same unit", `f64 psi`, `p`, "14.7"),
-			Entry("a literal in another unit", `f64 bar`, `14.7psi`, "1.01352972"),
-			Entry("a variable in another unit", `f64 bar`, `p`, "1.01352972"),
+			Entry(
+				"a literal in another unit",
+				`f64 bar`,
+				`14.7psi`,
+				"1.013529322095749",
+			),
+			Entry("a variable in another unit", `f64 bar`, `p`, "1.013529322095749"),
 		)
 
 		DescribeTable("Holds a value as the number in its unit in a calculation",

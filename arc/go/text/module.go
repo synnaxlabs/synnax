@@ -43,7 +43,7 @@ type unit struct {
 	ir       ir.IR
 	varNodes map[*symbol.Symbol]varEntry
 	// names, lines, runs, and holders hold what the status labels of the scopes need.
-	names   map[string]string
+	names   map[string]*symbol.Symbol
 	lines   map[string]int
 	runs    set.Set[string]
 	holders map[string]string

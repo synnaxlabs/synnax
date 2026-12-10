@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -61,6 +62,9 @@ var _ = Describe("Codec", func() {
 				Labels:    []uuid.UUID{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.StreamConfig]()).To(Equal("sift_stream_config"))
+		})
 	})
 })
 
