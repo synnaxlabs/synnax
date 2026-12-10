@@ -7,16 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { Command } from "@/app/command";
 import { Palette } from "@/app/palette";
 import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
-import { createConsoleWrapper, MONACO_TIMEOUT, selectTestProject } from "@/testutil";
+import {
+  createConsoleWrapper,
+  MONACO_TIMEOUT,
+  selectTestProject,
+  uniqueToken,
+} from "@/testutil";
 
 const READ_DOCS = "Read documentation";
 
@@ -56,6 +69,22 @@ const openPalette = async (): Promise<HTMLInputElement> => {
   fireEvent.click(btn);
   return await paletteInput();
 };
+
+/** Whether the element shows at its center, so no box clips or covers it there. */
+const showsAtCenter = (el: Element): boolean => {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+  return hit != null && el.contains(hit);
+};
+
+const findResult = async (name: string): Promise<HTMLElement> =>
+  await waitFor(() => {
+    const result = screen
+      .getAllByRole("option")
+      .find(({ textContent }) => textContent?.includes(name));
+    if (result == null) throw new Error(`no result for ${name}`);
+    return result;
+  });
 
 /** Presses Ctrl and the key, with Shift when asked. */
 const pressChord = async (key: string, shiftKey = false): Promise<HTMLInputElement> => {
@@ -179,6 +208,117 @@ describe("Palette", () => {
     expect(open).toHaveBeenCalledTimes(1);
     await waitFor(() => {
       expect(document.querySelector(".console-palette__input")).toBeNull();
+    });
+  });
+
+  describe("description", () => {
+    const createChannels = async (
+      client: ReturnType<typeof createTestClient>,
+      tok: string,
+      description: string,
+    ) => {
+      const index = await client.channels.create({
+        name: uniqueName("time"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const [byName, byDescription] = await client.channels.create([
+        { name: `${tok}_pt`, dataType: DataType.FLOAT32, index: index.key },
+        {
+          name: uniqueName("pt"),
+          dataType: DataType.FLOAT32,
+          index: index.key,
+          description,
+        },
+      ]);
+      return { byName, byDescription };
+    };
+
+    it("should show the matched part after the name, and keep the facts at the end", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const { byName, byDescription } = await createChannels(
+        client,
+        tok,
+        `Pressure at the inlet, upstream of the ${tok} filter`,
+      );
+      fireEvent.change(await openPalette(), { target: { value: tok } });
+      const described = await findResult(byDescription.name);
+      const named = await findResult(byName.name);
+      const snippet = `\u2026of the ${tok} filter`;
+      await waitFor(() => expect(described.textContent).toContain(snippet));
+      const text = described.textContent ?? "";
+      expect(text.indexOf(byDescription.name)).toBeLessThan(text.indexOf(snippet));
+      expect(text.indexOf(snippet)).toBeLessThan(text.indexOf("float32"));
+      const mark = described.querySelector("mark");
+      expect(mark?.textContent).toBe(tok);
+      expect(named.textContent).not.toContain("Pressure");
+      const fact = (result: HTMLElement): HTMLElement =>
+        within(result).getByText("float32");
+      expect(fact(described).getBoundingClientRect().right).toBe(
+        fact(named).getBoundingClientRect().right,
+      );
+      assert(mark != null);
+      expect(getComputedStyle(mark).fontSize).toBe(
+        getComputedStyle(fact(named)).fontSize,
+      );
+    });
+
+    it("should leave the matched part room beside a name too long for the line", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const [ch] = await client.channels.create([
+        {
+          name: uniqueName(
+            "inlet_line_pressure_behind_the_strainer_ahead_of_the_valve",
+          ),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          description: `Read for the ${tok} check`,
+        },
+      ]);
+      fireEvent.change(await openPalette(), { target: { value: tok } });
+      const result = await findResult(ch.name);
+      const mark = await waitFor(() => {
+        const found = result.querySelector("mark");
+        if (found == null) throw new Error("no matched word");
+        return found;
+      });
+      expect(showsAtCenter(mark)).toBe(true);
+    });
+
+    it("should keep the facts in view under a long description in a short pane", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const lines = Array.from(
+        { length: 8 },
+        (_, i) => `Line ${i} of the ${tok} notes`,
+      );
+      const index = await client.channels.create({
+        name: uniqueName("time"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const ch = await client.channels.create({
+        name: uniqueName("pt"),
+        dataType: DataType.FLOAT32,
+        index: index.key,
+        description: lines.join("\n"),
+      });
+      fireEvent.change(await openPalette(), { target: { value: tok } });
+      await findResult(ch.name);
+      const fact = await screen.findByText(`Indexed by ${index.name}`);
+      expect(showsAtCenter(fact)).toBe(true);
+    });
+
+    it("should show a description that matches at its start whole", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const { byDescription } = await createChannels(client, tok, `${tok} outlet`);
+      fireEvent.change(await openPalette(), { target: { value: tok } });
+      const described = await findResult(byDescription.name);
+      await waitFor(() => expect(described.textContent).toContain(`${tok} outlet`));
+      expect(described.textContent).not.toContain("\u2026");
     });
   });
 });

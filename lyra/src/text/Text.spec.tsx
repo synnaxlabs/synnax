@@ -318,6 +318,22 @@ describe("Text", () => {
       expect(c.getByText("pressure").querySelector("mark")).toBeNull();
     });
 
+    describe("firstMatch", () => {
+      it("should return 0 when the first word matches", () => {
+        expect(Text.firstMatch("Pressure at the inlet", "press")).toBe(0);
+      });
+
+      it("should find a word after a separator", () => {
+        expect(Text.firstMatch("inlet_pressure", "pre")).toBe(6);
+        expect(Text.firstMatch("tank.oxygen", "OX")).toBe(5);
+      });
+
+      it("should return -1 when no word matches", () => {
+        expect(Text.firstMatch("pressure", "sure")).toBe(-1);
+        expect(Text.firstMatch("pressure", "")).toBe(-1);
+      });
+    });
+
     describe("Editable", () => {
       const editable = (c: ReturnType<typeof render>): HTMLElement =>
         c.getByText((_, node) => node?.tagName === "P");

@@ -20,6 +20,7 @@ import {
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
+import { CSS } from "@/platform/css";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -78,6 +79,7 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
       name={item.name}
       icon={ICON}
       folder={ch == null ? null : <PChannel.Folder channel={ch} />}
+      description={ch?.description}
     >
       {kind != null && (
         <Text.Text level="small" color={9}>
@@ -99,6 +101,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
     ch == null || ch.index === 0 || ch.isIndex ? null : { key: ch.index },
   ).data;
   const actions = useActions(item);
+  const term = Palette.useTerm();
   return (
     <>
       <Search.Detail
@@ -111,6 +114,20 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         {ch != null && (
           <Search.Fields
             fields={[
+              {
+                value:
+                  ch.description === "" ? null : (
+                    <Text.Text
+                      level="small"
+                      color={10}
+                      highlight={term}
+                      lineClamp={3}
+                      className={CSS.BE("palette", "pane-description")}
+                    >
+                      {ch.description}
+                    </Text.Text>
+                  ),
+              },
               { value: index == null ? null : `Indexed by ${index.name}` },
               {
                 value: channel.isCalculated(ch.payload) ? (

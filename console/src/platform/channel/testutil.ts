@@ -9,6 +9,18 @@
 
 import { type channel, DataType, type Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
+import { onTestFinished } from "vitest";
+import { page, server } from "vitest/browser";
+
+/**
+ * Sizes the page until the spec ends. The default page is narrower than a dialog, so a
+ * dialog there is always as wide as the page and no growth shows.
+ */
+export const resizePage = async (width: number, height: number): Promise<void> => {
+  const initial = server.config.browser.viewport;
+  onTestFinished(async () => await page.viewport(initial.width, initial.height));
+  await page.viewport(width, height);
+};
 
 /** Creates a real timestamp index channel on the connected Core. */
 export const createTestIndexChannel = async (
