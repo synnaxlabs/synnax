@@ -366,9 +366,10 @@ func (w *idxWriter) writeIndex(
 		w.idx.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
 		ref, n := uWriter.WrittenTo()
 		idx.stamps = unary.Stamps{
-			Last: w.idx.highWaterMark,
-			Ref:  ref,
-			At:   n - series.Len(),
+			First: first,
+			Last:  w.idx.highWaterMark,
+			Ref:   ref,
+			At:    n - series.Len(),
 		}
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
 		w.landed()
@@ -448,6 +449,16 @@ func (w *idxWriter) Commit(
 			},
 		)
 		committed = committed || (!left && !indexSkipped)
+		if err == nil && !indexSkipped {
+			var undecidedSkipped, undecidedCommitted bool
+			undecidedSkipped, undecidedCommitted, err = w.commitUndecided(
+				ctx,
+				end.Lower,
+				skip,
+			)
+			dataSkipped = dataSkipped || undecidedSkipped
+			committed = committed || undecidedCommitted
+		}
 	} else {
 		dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip)
 	}
@@ -467,6 +478,31 @@ func (w *idxWriter) Commit(
 	}
 	w.lastCommitEnd = end.Lower
 	return end.Lower, false, nil
+}
+
+// commitUndecided publishes the group and commits its data channels again with end, as
+// commitData does, when the index could not place the stamps of a write of the group
+// before. A lookup sees the stamps of the index commit of the group only once the group
+// publishes.
+func (w *idxWriter) commitUndecided(
+	ctx context.Context,
+	end telem.TimeStamp,
+	skip func(ChannelKey) bool,
+) (skipped, committed bool, err error) {
+	for key, chW := range w.internal {
+		if key == w.idx.ch.Key {
+			continue
+		}
+		undecided, err := chW.Undecided()
+		if err != nil {
+			return false, false, err
+		}
+		if undecided {
+			w.group.Publish()
+			return w.commitData(ctx, end, skip)
+		}
+	}
+	return false, false, nil
 }
 
 // commitData commits every data channel of the group with end, except the channels for

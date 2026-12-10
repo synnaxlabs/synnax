@@ -1287,6 +1287,205 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						[]int64{0, 1},
 					),
 				)
+				// stored returns the committed values of the data channel.
+				stored := func(ctx context.Context) []int64 {
+					GinkgoHelper()
+					f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
+					var values []int64
+					for s := range f.Series() {
+						values = append(values, s.Unmarshal[int64]()...)
+					}
+					return values
+				}
+				DescribeTable(
+					"Held commit of a data series with stamps after the samples of a "+
+						"writer of the data alone",
+					func(ctx SpecContext, stamps unary.Stamps, refused bool) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 12 * telem.SecondTS},
+						)))
+						a, _ := MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeries([]int64{0, 1}), nil),
+						)
+						MustSucceed2(
+							iw.WriteUnless(ctx, telem.NewSeriesSecondsTSV(12), nil),
+						)
+						MustSucceed2(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{2}),
+							a.AddSamples(2),
+							stamps,
+							nil,
+						))
+						Expect(MustSucceed(w2.Undecided())).To(BeFalse())
+						end := stamps.Last + 1
+						if refused {
+							Expect(w2.CommitHeldUnless(ctx, end, nil, nil)).Error().
+								To(MatchError(index.ErrDiscontinuous))
+							Expect(stored(ctx)).To(BeEmpty())
+							return
+						}
+						MustSucceed2(w2.CommitHeldUnless(ctx, end, nil, nil))
+						Expect(MustSucceed(iw.Commit(ctx))).To(Equal(end))
+						Expect(stored(ctx)).To(Equal([]int64{0, 1, 2}))
+					},
+					Entry(
+						"at the position of its stamps",
+						unary.Stamps{
+							First: 12 * telem.SecondTS,
+							Last:  12 * telem.SecondTS,
+							Ref:   10 * telem.SecondTS,
+							At:    2,
+						},
+						false,
+					),
+					Entry(
+						"at the position of its stamps counted from another stamp",
+						unary.Stamps{
+							First: 12 * telem.SecondTS,
+							Last:  12 * telem.SecondTS,
+							Ref:   11 * telem.SecondTS,
+							At:    1,
+						},
+						false,
+					),
+					Entry(
+						"one sample past the position of its stamps",
+						unary.Stamps{
+							First: 11 * telem.SecondTS,
+							Last:  11 * telem.SecondTS,
+							Ref:   10 * telem.SecondTS,
+							At:    1,
+						},
+						true,
+					),
+				)
+				Specify(
+					"Held commit of a data series with stamps that the index cannot place "+
+						"yet, once it can",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 11 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 12 * telem.SecondTS},
+						)))
+						a, _ := MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeries([]int64{1}), nil),
+						)
+						MustSucceed2(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{2}),
+							a.AddSamples(1),
+							unary.Stamps{
+								First: 12 * telem.SecondTS,
+								Last:  12 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								At:    2,
+							},
+							nil,
+						))
+						Expect(MustSucceed(w2.Undecided())).To(BeTrue())
+						end := 12*telem.SecondTS + 1
+						MustSucceed2(w2.CommitHeldUnless(ctx, end, nil, nil))
+						Expect(stored(ctx)).To(BeEmpty())
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(12),
+							nil,
+						))
+						Expect(MustSucceed(iw.Commit(ctx))).To(Equal(end))
+						MustSucceed2(w2.CommitHeldUnless(ctx, end, nil, nil))
+						Expect(MustSucceed(w2.Undecided())).To(BeFalse())
+						Expect(stored(ctx)).To(Equal([]int64{1, 2}))
+					},
+				)
+				Specify(
+					"Held commit of a data series with stamps that starts the domain at "+
+						"its own first stamp, in an index domain that starts before it",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(12, 13),
+							nil,
+						))
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 12 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 13 * telem.SecondTS},
+						)))
+						a := telem.NewAlignment(5, 0)
+						MustSucceed2(w1.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{2}),
+							a,
+							unary.Stamps{
+								First: 12 * telem.SecondTS,
+								Last:  12 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								At:    2,
+							},
+							nil,
+						))
+						MustSucceed2(w2.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{3}),
+							a.AddSamples(1),
+							unary.Stamps{
+								First: 13 * telem.SecondTS,
+								Last:  13 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								At:    3,
+							},
+							nil,
+						))
+						Expect(MustSucceed(w1.Undecided())).To(BeFalse())
+						Expect(MustSucceed(w2.Undecided())).To(BeFalse())
+						end := 13*telem.SecondTS + 1
+						Expect(MustSucceed(iw.Commit(ctx))).To(Equal(end))
+						MustSucceed2(w2.CommitHeldUnless(ctx, end, nil, nil))
+						Expect(stored(ctx)).To(Equal([]int64{2, 3}))
+					},
+				)
 				Specify(
 					"Held commit of the samples of two writers that write the data "+
 						"channel alone in turns",

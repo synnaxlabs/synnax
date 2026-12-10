@@ -5294,6 +5294,39 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1}))
 		})
 
+	It("Should store the samples of a write whose stamps the index commit of its own "+
+		"commit places, in that commit",
+		func(ctx SpecContext) {
+			c := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(
+				ctx,
+				c,
+				telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10, 11)),
+			)
+			a := dataAt(ctx, 11*telem.SecondTS)
+			mustWrite(ctx, a, dataFrame(110))
+			b := MustSucceed(db.OpenWriter(ctx, config(12*telem.SecondTS)))
+			mustWrite(ctx, b, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(12),
+					telem.NewSeriesV[int64](120),
+				},
+			))
+			Expect(mustCommit(ctx, b)).To(Equal(12*telem.SecondTS + 1))
+			Expect(b.Close()).To(Succeed())
+			Expect(values(ctx, telem.NewRangeSeconds(11, 12), data)).
+				To(Equal([]int64{110}))
+			Expect(values(ctx, telem.NewRangeSeconds(12, 13), data)).
+				To(Equal([]int64{120}))
+			Expect(a.Close()).To(Succeed())
+			Expect(c.Close()).To(Succeed())
+		},
+	)
 	It("Should store the samples that another holder wrote in the range of a commit",
 		func(ctx SpecContext) {
 			a := MustSucceed(db.OpenWriter(ctx, config(1*telem.SecondTS)))

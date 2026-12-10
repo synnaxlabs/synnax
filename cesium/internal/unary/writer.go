@@ -178,6 +178,19 @@ type session struct {
 	// in the order of their positions. No commit stores a sample from the first one
 	// that the index does not stamp as its own.
 	joins []join
+	// pairings are the writes with stamps that the index could not place at the write,
+	// in the order of their positions. No commit stores a sample from the first one
+	// that the index cannot place yet.
+	pairings []pairing
+}
+
+// pairing is a write of data with stamps into a session whose first sample sits at
+// anchor in the index.
+type pairing struct {
+	// from and to are the sample counts of the session before and after the write.
+	from, to int64
+	anchor   position
+	stamps   Stamps
 }
 
 // join is the first write of a writer of the data alone into a session that holds
@@ -376,8 +389,8 @@ func (w *Writer) WriteUnless(
 // Stamps locates the index series written with a series of data. The zero value means
 // that no index series comes with the series.
 type Stamps struct {
-	// Last is the last stamp of the index series.
-	Last telem.TimeStamp
+	// First and Last are the first and last stamps of the index series.
+	First, Last telem.TimeStamp
 	// Ref is a stamp of the index. The first stamp of the index series is sample At
 	// counted from Ref, with the samples that the index holds or that writers of the
 	// index wrote.
@@ -395,12 +408,13 @@ type position struct {
 // It stamps series with a, an alignment in the sample space of the channel's index.
 // When stamps is not zero, it locates the index series written with series, and the
 // domain commits through its last stamp. A commit counts the samples of series as
-// stamped only when they land at the positions of those stamps. It calls skip as
-// WriteUnless does. It returns the alignment of the first sample written, and true when
-// it skipped the series. When the shared domain holds samples and a is before its next
-// position in the same alignment domain, it writes series at that position, with the
-// alignment of that position. It writes nothing and returns ErrMisaligned when a is any
-// other position.
+// stamped only when they land at the positions of those stamps. While the committed
+// index cannot tell, no commit stores the samples of series or the samples after them.
+// It calls skip as WriteUnless does. It returns the alignment of the first sample
+// written, and true when it skipped the series. When the shared domain holds samples
+// and a is before its next position in the same alignment domain, it writes series at
+// that position, with the alignment of that position. It writes nothing and returns
+// ErrMisaligned when a is any other position.
 //
 // When stamps is zero and the shared domain holds samples of other writers, the first
 // write of the writer in the domain that it stores at the next position in place of its
@@ -651,10 +665,15 @@ func (w *Writer) writeLocked(
 			return 0, err
 		}
 	}
-	paired := false
+	anchor := dw.anchor
+	if dw.Len() == 0 {
+		anchor = position{ref: w.domainStart}
+	}
+	// A write with no stamps of its own has none at the positions of its samples.
+	placed := misplaced
 	if stored && stamps.Last != 0 && !w.Channel.IsIndex {
 		var err error
-		if paired, err = w.paired(ctx, dw, from, stamps); err != nil {
+		if placed, err = w.place(ctx, anchor, from, stamps); err != nil {
 			return 0, err
 		}
 	}
@@ -698,29 +717,37 @@ func (w *Writer) writeLocked(
 		dw.first = w
 	}
 	dw.shared = dw.shared || dw.first != w
-	if paired {
-		dw.stamped = dw.tracker.count(dw.Writer)
+	switch count := dw.tracker.count(dw.Writer); placed {
+	case stamped:
+		dw.stamped = count
 		dw.anchor = position{ref: stamps.Ref, at: stamps.At - from}
+	case pending:
+		dw.session.pairings = append(dw.session.pairings, pairing{
+			from:   from,
+			to:     count,
+			anchor: anchor,
+			stamps: stamps,
+		})
 	}
-	w.noteWrite(dw, from, before, paired, p)
+	w.noteWrite(dw, from, before, placed == stamped, p)
 	return a, nil
 }
 
-// paired returns true when the samples of a write of data from sample from of the
-// session of dw land at the positions in the index of the stamps that come with them.
-// It returns false when the index cannot place the session in relation to stamps.Ref.
-// The caller holds the claim's lock.
-func (w *Writer) paired(
+// place returns stamped when the samples of a write of data from sample from of a
+// session whose first sample sits at anchor in the index land at the positions of the
+// stamps that come with them, and misplaced when they do not. It returns pending while
+// the committed index cannot place anchor in relation to the stamps.
+func (w *Writer) place(
 	ctx context.Context,
-	dw *sharedWriter,
+	anchor position,
 	from int64,
 	stamps Stamps,
-) (bool, error) {
-	anchor := dw.anchor
-	if dw.Len() == 0 {
-		anchor = position{ref: w.domainStart}
-	}
-	if anchor.ref != stamps.Ref {
+) (verdict, error) {
+	switch {
+	case anchor.ref == stamps.Ref:
+	case anchor.ref == stamps.First:
+		anchor.at += stamps.At
+	default:
 		d, err := w.idx.Distance(
 			ctx,
 			telem.TimeRange{
@@ -731,9 +758,9 @@ func (w *Writer) paired(
 		)
 		switch {
 		case unstamped(err), err == nil && !(d.Exact() && d.StartExact && d.EndExact):
-			return false, nil
+			return pending, nil
 		case err != nil:
-			return false, err
+			return pending, err
 		}
 		if anchor.ref < stamps.Ref {
 			anchor.at -= d.Lower
@@ -741,7 +768,10 @@ func (w *Writer) paired(
 			anchor.at += d.Lower
 		}
 	}
-	return anchor.at+from == stamps.At, nil
+	if anchor.at+from == stamps.At {
+		return stamped, nil
+	}
+	return misplaced, nil
 }
 
 // noteWrite records a write of the writer in the session of dw at placement p. from is
@@ -868,17 +898,37 @@ func unstamped(err error) bool {
 }
 
 // capAt returns the count of the first n samples of the session of dw that come before
-// the first join that the index does not stamp as its own, and true when that verdict
-// is final. It judges the pending joins of the session again, and drops each that the
-// index now stamps as its own. The caller holds the claim's lock.
+// the first join that the index does not stamp as its own, or before the first write
+// with stamps that the index cannot place yet, and true when the verdict on a join is
+// final. It judges the pending joins and pairings of the session again, and drops each
+// join that the index now stamps as its own and each pairing that the index now places.
+// The caller holds the claim's lock.
 func (w *Writer) capAt(
 	ctx context.Context,
 	dw *sharedWriter,
 	n int64,
 ) (int64, bool, error) {
 	s := dw.session
+	for len(s.pairings) > 0 {
+		p := s.pairings[0]
+		v, err := w.place(ctx, p.anchor, p.from, p.stamps)
+		if err != nil {
+			return 0, false, err
+		}
+		if v == pending {
+			n = min(n, p.from)
+			break
+		}
+		if v == stamped {
+			dw.stamped = max(dw.stamped, p.to)
+		}
+		s.pairings = s.pairings[1:]
+	}
 	for len(s.joins) > 0 {
 		j := &s.joins[0]
+		if j.from >= n {
+			break
+		}
 		if j.verdict == pending {
 			if err := w.judge(ctx, dw, j); err != nil {
 				return 0, false, err
@@ -911,6 +961,22 @@ func (w *Writer) capError(dw *sharedWriter, limit int64) error {
 		w.wroteTo-1,
 		dw.sessionStart,
 	)
+}
+
+// Undecided returns true when no commit stores samples of the writer's last write until
+// the index can place the stamps of a write that comes before them or with them.
+func (w *Writer) Undecided() (bool, error) {
+	if w.closed {
+		return false, w.wrapError(ErrWriterClosed)
+	}
+	undecided := false
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		s := dw.session
+		undecided = w.wrote == s && len(s.pairings) > 0 &&
+			s.pairings[0].from < w.wroteTo
+		return nil
+	})
+	return undecided, w.wrapError(err)
 }
 
 // WrittenTo returns where the last sample that the writer stored sits: it is sample n-1
