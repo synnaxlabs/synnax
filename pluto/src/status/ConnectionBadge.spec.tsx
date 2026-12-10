@@ -10,11 +10,11 @@
 import { status } from "@synnaxlabs/client";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import * as z from "zod";
+import type { z } from "zod";
 
 import { Status } from "@/status";
 
-const detailsZ = z.object({ connected: z.boolean() });
+type DetailsSchema = z.ZodObject<{ connected: z.ZodBoolean }>;
 
 interface CreateStatusArgs {
   variant: status.Variant;
@@ -26,7 +26,7 @@ const createStatus = ({
   connected,
   ...rest
 }: CreateStatusArgs): Status.ConnectionStatus =>
-  status.create<typeof detailsZ>({
+  status.create<DetailsSchema>({
     details: { connected },
     ...rest,
   });

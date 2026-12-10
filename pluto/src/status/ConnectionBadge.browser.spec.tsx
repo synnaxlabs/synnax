@@ -13,15 +13,15 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import * as z from "zod";
+import type { z } from "zod";
 
 import { Status } from "@/status";
 
-const detailsZ = z.object({ connected: z.boolean() });
+type DetailsSchema = z.ZodObject<{ connected: z.ZodBoolean }>;
 
 describe("ConnectionBadge", () => {
   it("should show the message and the description in its tooltip", async () => {
-    const s = status.create<typeof detailsZ>({
+    const s = status.create<DetailsSchema>({
       variant: "error",
       message: "Health check failed",
       description: "The server returned 503.",
@@ -39,7 +39,7 @@ describe("ConnectionBadge", () => {
   });
 
   it("should show the message of a disabled status in its tooltip", async () => {
-    const s = status.create<typeof detailsZ>({
+    const s = status.create<DetailsSchema>({
       variant: "disabled",
       message: "Device disabled",
       details: { connected: false },
