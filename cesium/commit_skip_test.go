@@ -755,15 +755,15 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 	DescribeTable(
 		"Should commit the earlier samples of a skipped data channel through their "+
 			"own stamp at the next commit with control",
-		func(ctx SpecContext, refusedFirst bool) {
+		func(ctx SpecContext, refuse func(cesium.ChannelKey) bool) {
 			clock := openClock(ctx, data)
 			mustWrite(ctx, clock, clockFrame(10, data))
 			Expect(mustCommit(ctx, clock)).To(Equal(10*telem.SecondTS + 1))
 			mustWrite(ctx, clock, clockFrame(11, data))
 			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(12, data), skipData))
 			Expect(skipped).To(BeTrue())
-			if refusedFirst {
-				end, refused := MustSucceed2(clock.Commit(ctx, skipData))
+			if refuse != nil {
+				end, refused := MustSucceed2(clock.Commit(ctx, refuse))
 				Expect(refused).To(BeTrue())
 				Expect(end).To(BeZero())
 				Expect(stored(ctx, data)).To(Equal([]int64{10}))
@@ -775,8 +775,9 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(fr.Get(data).Series[0].TimeRange.End).
 				To(Equal(11*telem.SecondTS + 1))
 		},
-		Entry("right after the write", false),
-		Entry("after a commit that skip refused", true),
+		Entry("right after the write", nil),
+		Entry("after a commit that skip refused", skipData),
+		Entry("after a commit that skipped the index", skipIndex),
 	)
 	DescribeTable(
 		"Should commit the earlier samples of a skipped data channel through their own "+

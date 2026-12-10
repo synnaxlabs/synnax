@@ -182,8 +182,8 @@ func (w *Writer) Write(
 // skips nothing. On the old layout, the first commit after a write that skipped a
 // channel and landed in none commits nothing, unless a later write lands in a channel.
 // On that layout, a commit stores a data channel that a write skipped through the stamp
-// of its own last sample, and past the samples that another writer added after it,
-// until a later write lands in the channel.
+// of its own last sample, and past the samples that another writer added after that
+// sample once the index stamps them, until a later write lands in the channel.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
