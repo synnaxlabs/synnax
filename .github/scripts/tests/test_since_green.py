@@ -97,6 +97,7 @@ class TestMatches:
 
     def test_should_read_every_pattern_of_the_change_map(self) -> None:
         filters = yaml.safe_load((SCRIPTS.parent / "filters.yaml").read_text())
+        assert not {"green", "reuse"} & set(filters)
         for value in filters.values():
             for pattern in patterns(value):
                 matches("integration/a.py", pattern)
@@ -157,11 +158,14 @@ class TestOutputs:
 
     def test_should_keep_the_filters_with_no_record_name(self) -> None:
         api = FakeApi()
-        assert outputs(api, "o/r", "", PATHS, FILTERS, no_diff) == PATHS
+        assert outputs(api, "o/r", "", PATHS, FILTERS, no_diff) == (PATHS, False)
         assert api.calls == []
 
     def test_should_keep_the_filters_with_no_green_run(self) -> None:
-        assert outputs(FakeApi(head=""), "o/r", NAME, PATHS, FILTERS, no_diff) == PATHS
+        assert outputs(FakeApi(head=""), "o/r", NAME, PATHS, FILTERS, no_diff) == (
+            PATHS,
+            False,
+        )
 
     def test_should_narrow_when_only_integration_changed(self) -> None:
         calls: list[tuple[str, str]] = []
@@ -170,33 +174,38 @@ class TestOutputs:
             calls.append((base, head))
             return ["integration/a.py", "integration/b.json"]
 
-        assert outputs(FakeApi(), "o/r", NAME, PATHS, FILTERS, diff) == {
-            "core": "false",
-            "lint_integration": "true",
-            "py": "true",
-        }
+        assert outputs(FakeApi(), "o/r", NAME, PATHS, FILTERS, diff) == (
+            {"core": "false", "lint_integration": "true", "py": "true"},
+            True,
+        )
         assert calls == [("abc", HEAD)]
 
     def test_should_keep_the_filters_when_another_file_changed(self) -> None:
         def diff(base: str, head: str) -> list[str]:
             return ["integration/a.py", "core/a.go"]
 
-        assert outputs(FakeApi(), "o/r", NAME, PATHS, FILTERS, diff) == PATHS
+        assert outputs(FakeApi(), "o/r", NAME, PATHS, FILTERS, diff) == (PATHS, False)
 
     def test_should_keep_the_filters_for_an_empty_diff(self) -> None:
-        assert outputs(FakeApi(), "o/r", NAME, PATHS, FILTERS, lambda b, h: []) == PATHS
+        assert outputs(FakeApi(), "o/r", NAME, PATHS, FILTERS, lambda b, h: []) == (
+            PATHS,
+            False,
+        )
 
     def test_should_keep_the_filters_when_the_api_fails(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        assert outputs(failing_api, "o/r", NAME, PATHS, FILTERS, no_diff) == PATHS
+        assert outputs(failing_api, "o/r", NAME, PATHS, FILTERS, no_diff) == (
+            PATHS,
+            False,
+        )
         assert "::warning::Cannot read the last green run" in capsys.readouterr().err
 
     def test_should_keep_the_filters_when_the_diff_fails(self) -> None:
         def diff(base: str, head: str) -> list[str]:
             raise subprocess.CalledProcessError(128, ["git", "fetch"])
 
-        assert outputs(FakeApi(), "o/r", NAME, PATHS, FILTERS, diff) == PATHS
+        assert outputs(FakeApi(), "o/r", NAME, PATHS, FILTERS, diff) == (PATHS, False)
 
     def test_should_keep_the_filters_for_a_pattern_it_cannot_match(self) -> None:
         filters = {**FILTERS, "odd": ["a.{ts,tsx}"]}
@@ -204,12 +213,11 @@ class TestOutputs:
         out = outputs(
             FakeApi(), "o/r", NAME, paths, filters, lambda b, h: ["integration/a.py"]
         )
-        assert out == paths
+        assert out == (paths, False)
 
     def test_should_set_a_filter_with_no_output_false(self) -> None:
-        assert outputs(FakeApi(), "o/r", "", {}, FILTERS, no_diff) == dict.fromkeys(
-            FILTERS, "false"
-        )
+        out, _ = outputs(FakeApi(), "o/r", "", {}, FILTERS, no_diff)
+        assert out == dict.fromkeys(FILTERS, "false")
 
     def test_should_say_why_jobs_do_not_run(
         self, capsys: pytest.CaptureFixture[str]
@@ -269,6 +277,21 @@ class TestMain:
             "lint_integration=true",
             "py=true",
             "green=green-7-main",
+            "reuse=false",
+        ]
+
+    def test_should_print_that_the_green_run_is_reused(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setattr(since_green, "_gh_api", FakeApi())
+        monkeypatch.setattr(since_green, "changed", lambda b, h: ["integration/a.py"])
+        since_green.main(["since_green.py", "7", "main", "o/r"])
+        assert capsys.readouterr().out.splitlines() == [
+            "core=false",
+            "lint_integration=true",
+            "py=true",
+            "green=green-7-main",
+            "reuse=true",
         ]
 
     @pytest.mark.parametrize(
@@ -278,7 +301,7 @@ class TestMain:
         self, argv: list[str], capsys: pytest.CaptureFixture[str]
     ) -> None:
         since_green.main(["since_green.py", *argv])
-        assert capsys.readouterr().out.splitlines()[-1] == "green="
+        assert capsys.readouterr().out.splitlines()[-2:] == ["green=", "reuse=false"]
 
     def test_should_call_the_api_through_gh_api_sh(
         self, monkeypatch: pytest.MonkeyPatch

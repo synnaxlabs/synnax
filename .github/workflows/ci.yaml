@@ -102,8 +102,8 @@ permissions:
 jobs:
   # One output per key in .github/filters.yaml, true when the pull request or merge
   # group touched one of its paths. The ci output is a JSON list of the jobs that an
-  # edit to this file or the change map selects. spec_only is true when the change
-  # touches only unit tests.
+  # edit to this file or the change map selects. since_green.py leaves out of both what
+  # a green run passed. spec_only is true when the change touches only unit tests.
   changes:
     name: Changes
     # The API lists the changed files of a pull request and its green run records.
@@ -226,13 +226,18 @@ jobs:
           echo "$filters"
           echo "$filters" >> "$GITHUB_OUTPUT"
 
+      # The green run passed the jobs of a CI edit, and the push changed no CI file.
       - name: Find the jobs a CI edit selects
         id: ci
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          REUSE: ${{ steps.filter.outputs.reuse }}
         run: |
-          jobs=$(uv run --locked --no-dev --project .github/scripts \
-            python .github/scripts/changed_jobs.py "$BASE")
+          jobs='[]'
+          if [[ "$REUSE" != true ]]; then
+            jobs=$(uv run --locked --no-dev --project .github/scripts \
+              python .github/scripts/changed_jobs.py "$BASE")
+          fi
           echo "$jobs"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
@@ -1837,7 +1842,7 @@ jobs:
           done
 
   # GitHub skips a job whose dependency failed or was skipped, so always() makes this
-  # one run and report. A skipped job passed: the change map left it out on purpose.
+  # one run and report. A skipped job passed: the changes job left it out on purpose.
   ok:
     name: OK
     if: always()

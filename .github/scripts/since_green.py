@@ -100,25 +100,26 @@ def outputs(
     name: str,
     paths: dict[str, str],
     filters: dict[str, Any],
-    diff: Diff = changed,
-) -> dict[str, str]:
-    """Returns the output of each filter, narrowed when the record of name allows."""
+    diff: Diff,
+) -> tuple[dict[str, str], bool]:
+    """Returns the output of each filter, and True if the green run narrowed them."""
     out = {k: paths.get(k, "false") for k in filters}
     if not name:
-        return out
+        return out, False
     try:
         head = green_head(api, repo, name)
         files = diff(head, HEAD) if head else []
         if files and all(f.startswith(ROOT) for f in files):
-            out = narrow(paths, filters, files)
+            narrowed = narrow(paths, filters, files)
             print(
                 f"::notice::Only {ROOT} changed since the green run of {head[:10]},"
                 " so the jobs that passed in that run do not run again.",
                 file=sys.stderr,
             )
+            return narrowed, True
     except (subprocess.CalledProcessError, OSError, ValueError) as e:
         print(f"::warning::Cannot read the last green run: {e}", file=sys.stderr)
-    return out
+    return out, False
 
 
 def _gh_api(*args: str) -> str:
@@ -136,9 +137,11 @@ def main(argv: list[str]) -> None:
     # A fork runs fewer jobs, so its green run settles nothing.
     name = record(pr, base_ref) if pr and head_repo == repo else ""
     filters = yaml.safe_load(Path(FILTERS).read_text())
-    for k, v in outputs(_gh_api, repo, name, json.load(sys.stdin), filters).items():
+    out, reuse = outputs(_gh_api, repo, name, json.load(sys.stdin), filters, changed)
+    for k, v in out.items():
         print(f"{k}={v}")
     print(f"green={name}")
+    print(f"reuse={str(reuse).lower()}")
 
 
 if __name__ == "__main__":
