@@ -40,6 +40,7 @@ func openLog(
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
+		cesium.WithLogFileSize(minLogFileSize),
 	}, opts...)...)
 	if err != nil {
 		return nil, nil, err
@@ -286,6 +287,7 @@ var _ = Describe("Pointer log open check", func() {
 				Key: 1, IsIndex: true, DataType: telem.TimestampT,
 			})).To(Succeed())
 			Expect(closeDB()).To(Succeed())
+			Expect(disk.Stat(log.Name(2))).Error().To(MatchError(os.ErrNotExist))
 		},
 	)
 })

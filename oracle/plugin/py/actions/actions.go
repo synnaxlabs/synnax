@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/py/keywords"
 	pytypes "github.com/synnaxlabs/oracle/plugin/py/types"
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/errors"
 )
 
 // Options configures the actions plugin output.
@@ -57,6 +58,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	req = req.OmitFields("py")
 	resp := &plugin.Response{Files: make([]plugin.File, 0)}
 	types := append(req.Resolutions.StructTypes(), req.Resolutions.UnionTypes()...)
+	owners := make(map[string]string)
 	for _, typ := range types {
 		actions := typ.Actions()
 		if len(actions) == 0 || omit.IsSkipped(typ, "py") {
@@ -66,6 +68,16 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		if outputPath == "" {
 			continue
 		}
+		// Each type's actions declare the same names, such as Action and Reduce.
+		if other, ok := owners[outputPath]; ok {
+			return nil, errors.Newf(
+				"%s: only one type with actions is allowed per output, found %s and %s",
+				outputPath,
+				other,
+				typ.QualifiedName,
+			)
+		}
+		owners[outputPath] = typ.QualifiedName
 		content, err := p.generateFile(typ, actions, outputPath, req)
 		if err != nil {
 			return nil, err

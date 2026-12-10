@@ -13,7 +13,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { activationFor, licenseFor, requireStaff } from "@/access";
 import type { Portal } from "@/portal";
 import type { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { HASH_A, HASH_B, HASH_C } from "@/server/license/testutil";
 import type { Session } from "@/server/session";
 import {
@@ -38,16 +38,14 @@ const OUTSIDER = session({ userID: "user_x" });
 const STAFF = session({ userID: "user_staff", staff: true });
 
 describe("access", () => {
-  let store: Memory;
+  const store = useMemory();
   let portal: Portal;
   let org: schema.Organization;
   let lic: schema.License;
   beforeAll(async () => {
-    store = await openMemory();
     portal = createHarness(store).portal;
   });
   beforeEach(async () => {
-    await store.clear();
     org = await createOrganization(store, { kind: "team", clerkOrgID: "org_acme" });
     lic = await createLicense(store, { organization: org.key });
   });

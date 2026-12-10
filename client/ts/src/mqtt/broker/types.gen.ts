@@ -298,7 +298,7 @@ export const brokerZ = z.object({
    * clientId is the MQTT client ID. Absent derives one from the key of the broker. A
    * broker only has to accept IDs of 1 to 23 bytes.
    */
-  clientId: z.string().min(1).optional(),
+  clientId: z.string().min(1, "Client ID is required").optional(),
   /** keepAlive is the keep alive interval, in whole seconds. */
   keepAlive: telem.numericTimeSpanZ
     .check(z.gte(1000000000), z.lte(65535000000000))
