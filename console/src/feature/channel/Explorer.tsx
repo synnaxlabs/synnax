@@ -165,6 +165,8 @@ const GroupPath = ({ group }: GroupPathProps): ReactElement | null => {
   );
 };
 
+const ICON_CLASS = CSS.BE("channel-explorer", "icon");
+
 const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
   const { itemKey } = props;
   const ch = List.useItem<channel.Key, channel.Channel>(itemKey);
@@ -215,7 +217,7 @@ const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
       {ch.virtual && (
         <Tooltip.Dialog location="left">
           <Text.Text level="small">Virtual</Text.Text>
-          <Icon.Virtual color={9} aria-label="Virtual" />
+          <Icon.Virtual color={9} aria-label="Virtual" className={ICON_CLASS} />
         </Tooltip.Dialog>
       )}
     </>
@@ -235,7 +237,7 @@ const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
         })
       }
     >
-      <KindIcon color={10} />
+      <KindIcon color={10} className={ICON_CLASS} />
       <Flex.Box
         x
         align="center"

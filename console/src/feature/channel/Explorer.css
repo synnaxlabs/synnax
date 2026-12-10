@@ -9,21 +9,25 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-channel-explorer__tree .console-channel-tree-item__data-type {
-    display: block;
-}
-
 /* One column for the data type in both layouts. It is wide enough for the widest name,
    "Timestamp", so the status and virtual badges before it keep their place. */
 .console-channel-explorer__tree .console-channel-tree-item__data-type,
 .console-channel-explorer__data-type {
+    display: block;
     min-width: 9ch;
     text-align: right;
 }
 
+/* The right padding of a tree line, so the data type column ends at the same place in
+   both layouts. */
 .console-channel-explorer__item {
-    padding-right: 3rem;
+    padding-right: 1.5rem;
     gap: 1.5rem;
+}
+
+/* The size of a tree line's icons, so the icons line up when the layout changes. */
+.console-channel-explorer__icon {
+    font-size: 2.5rem;
 }
 
 .console-channel-explorer__summary {
