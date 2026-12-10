@@ -3457,26 +3457,58 @@ var _ = Describe("CollectBodyCopies", func() {
 	It("Should declare a variable that names a member of the copy of a variable", func(
 		bCtx SpecContext,
 	) {
-		scope := collect(bCtx, "a := hold\nb := a.watch")
+		scope := collect(
+			bCtx,
+			"sequence run {\n stage open {\n }\n}\na := run\nb := a.open",
+		)
 		a := MustSucceed(scope.Resolve(bCtx, "a"))
 		Expect(MustSucceed(scope.Resolve(bCtx, "b")).CopyOrigin()).To(BeIdenticalTo(a))
 	})
+
+	It(
+		"Should declare no variable that names no member of the copy of a variable",
+		func(
+			bCtx SpecContext,
+		) {
+			scope := collect(bCtx, "a := hold\nb := a.watch")
+			Expect(scope.Resolve(bCtx, "b")).Error().To(
+				MatchError(ContainSubstring("undefined symbol: b")),
+			)
+		},
+	)
 })
 
 var _ = Describe("A variable that names a member of a copy of a body", func() {
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		channel := func(name string, t types.Type, id int) symbol.Symbol {
+			return symbol.Symbol{
+				Name: name,
+				Kind: symbol.KindChannel,
+				Type: types.Chan(t),
+				ID:   id,
+			}
+		}
+		ast := MustSucceed(parser.Parse(
+			"sequence run {\n stage open {\n }\n stage close {\n }\n}\n" + source,
+		))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(
+			nil,
+			channel("start", types.Bool(), 1),
+			channel("out", types.U8(), 2),
+			channel("a.trig", types.U8(), 3),
+			channel("a.close", types.U8(), 4),
+		))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+
 	DescribeTable("Should report the declaration one time",
 		func(bCtx SpecContext, source, name string, line int) {
-			root := symbol.NewRoot(nil, append(stl.NewSymbols(), &symbol.Symbol{
-				Name: "start",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.Bool()),
-				ID:   1,
-			}))
-			ast := MustSucceed(parser.Parse(
-				"sequence run {\n stage open {\n }\n stage close {\n }\n}\n" + source,
-			))
-			ctx := context.NewRoot(bCtx, ast, root)
-			analyzer.AnalyzeProgram(ctx)
+			ctx := analyze(bCtx, source)
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			d := (*ctx.Diagnostics)[0]
 			Expect(d.Code).To(Equal(codes.AssignmentTarget.Code))
@@ -3495,9 +3527,32 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 		Entry("with a flow that names the variable",
 			"a := run\nb := a.open\nstart => b", "a.open", 7),
 		Entry("in a stage", "a := run\nstage holder {\n b := a.open\n}", "a.open", 8),
-		Entry("a member that does not exist", "a := run\nb := a.nope", "a.nope", 7),
 		Entry("through a second variable",
 			"a := run\nc := a\nb := c.open", "c.open", 8),
+	)
+
+	DescribeTable(
+		"Should accept a channel path that starts with the name of the variable",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("at the top level", "a := run\nt := a.trig\nt -> out"),
+		Entry("in a stage", "a := run\nstage holder {\n t := a.trig\n t -> out\n}"),
+	)
+
+	DescribeTable("Should keep the error of a name that is no member of the body",
+		func(bCtx SpecContext, source string, kind diagnostics.Kind, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(kind.Code))
+			Expect(d.Message).To(ContainSubstring(message))
+		},
+		Entry("a name that does not exist", "a := run\nb := a.nope",
+			codes.ChannelUndefined, "a.nope does not exist"),
+		Entry("a stage that is also a channel", "a := run\nb := a.close",
+			codes.PathClash, "a.close (variable a)"),
 	)
 })
 

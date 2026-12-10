@@ -177,6 +177,14 @@ func copyOrigin[T antlr.ParserRuleContext](
 	if err != nil {
 		return nil, ""
 	}
+	if member == "" {
+		return variable, ""
+	}
+	// A rest that is no stage or sequence of the body can be a channel path.
+	sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil || (sym.Kind != symbol.KindStage && sym.Kind != symbol.KindSequence) {
+		return nil, ""
+	}
 	return variable, member
 }
 
