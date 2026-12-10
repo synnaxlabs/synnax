@@ -87,6 +87,7 @@ const TRUE = ["1", "true", "yes"];
 const FALSE = ["0", "false", "no"];
 
 const NO_HOST_MSG = "give a host, or set SYNNAX_CLIENT_HOST";
+const DENIED_MSG = "Deno has no permission to look for Synnax Desktop";
 const OLD_DESKTOP_MSG =
   "Synnax Desktop saved its API key in an older format. Update Synnax Desktop and " +
   "open it.";
@@ -289,11 +290,9 @@ const readDesktopFile = (system: System, env: Env): [string, string] => {
   }
   if (latest != null) return [latest[1], latest[2]];
   if (failed.length === 0 && denied != null)
-    throw new ValidationError(
-      `${NO_HOST_MSG}. Deno has no permission to look for Synnax Desktop: ` +
-        denied.message,
-      { cause: denied },
-    );
+    throw new ValidationError(`${NO_HOST_MSG}. ${DENIED_MSG}: ${denied.message}`, {
+      cause: denied,
+    });
   if (failed.length === 0) throw new ValidationError(NO_HOST_MSG);
   throw new ValidationError(
     failed.map(([path, err]) => `Cannot read ${path}: ${err.message}`).join(". "),
