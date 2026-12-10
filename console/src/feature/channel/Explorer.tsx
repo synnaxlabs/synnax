@@ -27,7 +27,7 @@ import { deep, location } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { ContextMenu } from "@/feature/channel/ContextMenu";
-import { FILTER_PROPERTIES } from "@/feature/channel/filter";
+import { FILTER_PROPERTIES, groupPath } from "@/feature/channel/filter";
 import { Open } from "@/feature/channel/open";
 import { EXPLORER_TAB_TYPE } from "@/feature/channel/tab";
 import { listTreeRoot } from "@/feature/channel/tree";
@@ -130,19 +130,6 @@ const TreeLayout = ({ where, term, empty }: TreeLayoutProps): ReactElement => {
       />
     </Flex.Box>
   );
-};
-
-/** @returns the names of the groups from the top down to the group with the key. */
-const groupPath = (key: group.Key, groups: group.Group[]): string[] => {
-  const byKey = new Map(groups.map((g) => [g.key, g]));
-  const names: string[] = [];
-  let current = byKey.get(key);
-  while (current != null) {
-    names.unshift(current.name);
-    const parent = current.parent;
-    current = parent?.type === "group" ? byKey.get(parent.key) : undefined;
-  }
-  return names;
 };
 
 interface GroupPathProps {

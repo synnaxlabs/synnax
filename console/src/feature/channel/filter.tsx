@@ -29,16 +29,15 @@ const AnyOf = <V,>({ value }: View.Filter.ConditionProps<V[]>): ReactElement => 
   </View.Filter.ChipOperator>
 );
 
-/** @returns the names of the groups above the group with the key, from the top. */
-const parentNames = (key: group.Key, groups: group.Group[]): string[] => {
+/** @returns the names of the groups from the top down to the group with the key. */
+export const groupPath = (key: group.Key, groups: group.Group[]): string[] => {
   const byKey = new Map(groups.map((g) => [g.key, g]));
   const names: string[] = [];
-  let parent = byKey.get(key)?.parent;
-  while (parent?.type === "group") {
-    const above = byKey.get(parent.key);
-    if (above == null) break;
-    names.unshift(above.name);
-    parent = above.parent;
+  let current = byKey.get(key);
+  while (current != null) {
+    names.unshift(current.name);
+    const parent = current.parent;
+    current = parent?.type === "group" ? byKey.get(parent.key) : undefined;
   }
   return names;
 };
@@ -50,7 +49,7 @@ const GroupItem = ({
   const item = List.useItem<group.Key, group.Group>(itemKey);
   const above = Group.useResultAncestors({ keys: [itemKey] }).data;
   if (item == null) return null;
-  const parents = parentNames(itemKey, above ?? []);
+  const parents = groupPath(itemKey, above ?? []).slice(0, -1);
   return (
     <Select.Item<group.Key> itemKey={itemKey} {...rest}>
       <Icon.Group />
