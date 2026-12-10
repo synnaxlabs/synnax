@@ -180,8 +180,9 @@ func (w *Writer) Write(
 // commit. The samples of a skipped channel stay uncommitted. Commit calls skip as Write
 // does. A nil skip skips nothing. A group in which a write skipped a channel and landed
 // in none since its last commit, with no later write landing in it, commits nothing. On
-// the old layout, after a write that skipped a data channel and landed in another, the
-// next commit of the group leaves the samples of the skipped channel.
+// the old layout, after a write that skipped a data channel and landed in another, each
+// commit of the group leaves the samples of the skipped channel until a later write
+// lands in it.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

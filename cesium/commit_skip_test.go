@@ -511,17 +511,47 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			},
 		),
 	)
-	It(
-		"Should commit the earlier samples of a skipped data channel when the writer "+
-			"ends its domain",
-		func(ctx SpecContext) {
+	DescribeTable(
+		"Should commit the earlier samples of a skipped data channel through their own "+
+			"stamp when the writer ends its domain",
+		func(ctx SpecContext, before func(SpecContext, *cesium.Writer)) {
 			clock := openClock(ctx, data)
 			mustWrite(ctx, clock, clockFrame(10, data))
 			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
 			Expect(skipped).To(BeTrue())
+			before(ctx, clock)
 			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
 			Expect(stamps(ctx)).To(HaveLen(2))
 			Expect(stored(ctx, data)).To(Equal([]int64{10}))
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(fr.Get(data).Series[0].TimeRange.End).
+				To(Equal(10*telem.SecondTS + 1))
+		},
+		Entry("right after the write", func(SpecContext, *cesium.Writer) {}),
+		Entry(
+			"after a commit",
+			func(ctx SpecContext, clock *cesium.Writer) {
+				GinkgoHelper()
+				Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
+			},
+		),
+		Entry(
+			"after an end of domain that skip refused",
+			func(ctx SpecContext, clock *cesium.Writer) {
+				GinkgoHelper()
+				Expect(clock.EndDomain(ctx, skipData)).To(BeTrue())
+			},
+		),
+	)
+	It(
+		"Should end the domains of a writer whose writes all skipped its data channel",
+		func(ctx SpecContext) {
+			clock := openClock(ctx, data)
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(10, data), skipData))
+			Expect(skipped).To(BeTrue())
+			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
+			Expect(stamps(ctx)).To(Equal([]telem.TimeStamp{10 * telem.SecondTS}))
+			Expect(stored(ctx, data)).To(BeEmpty())
 		},
 	)
 	It(

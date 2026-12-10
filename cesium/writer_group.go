@@ -73,7 +73,7 @@ type idxWriter struct {
 	writeSkipped bool
 	// held holds the data channels that a write skipped while it landed in another
 	// channel of the group, with no later write landing in them. Commit leaves their
-	// samples until it commits the data channels of the group.
+	// samples, and endDomain commits them through the stamp of their own last sample.
 	held set.Set[ChannelKey]
 	// lastCommitEnd stores the end timestamp from the last successful commit,
 	// returned when Commit is called with no new data to commit.
@@ -299,8 +299,8 @@ func (w *idxWriter) landed(key ChannelKey) {
 // group had samples to commit. The first commit after a write that skipped a channel
 // and landed in none commits nothing and returns the end of the last commit. So does a
 // commit that leaves every channel of the samples that a skipped index held back. After
-// a write that skipped a data channel and landed in another, the next commit of the
-// data channels leaves the samples of the skipped channel.
+// a write that skipped a data channel and landed in another, each commit leaves the
+// samples of the skipped channel until a later write lands in it.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -348,14 +348,11 @@ func (w *idxWriter) Commit(
 	if err != nil {
 		return 0, false, err
 	}
-	// A skipped index holds the data back until a later commit, and keeps the held
-	// channels held. A skipped data channel ends its uncommitted data: the writer that
-	// commits it may advance its domain past this writer's high water mark.
+	// A skipped index holds the data back until a later commit. A skipped data channel
+	// ends its uncommitted data: the writer that commits it may advance its domain past
+	// this writer's high water mark.
 	w.dataPending = indexSkipped
 	w.hasUncommittedData = false
-	if !indexSkipped {
-		clear(w.held)
-	}
 	if indexSkipped || dataSkipped {
 		return 0, true, nil
 	}
@@ -404,16 +401,16 @@ func (w *idxWriter) endDomain(
 ) (bool, error) {
 	// Ending a domain commits at once after a write that skipped a channel.
 	w.writeSkipped = false
-	held := w.held.Copy()
 	if _, skipped, err := w.Commit(ctx, skip); err != nil || skipped {
 		return skipped, err
 	}
-	for key := range held {
+	for key := range w.held {
 		_, skipped, err := w.internal[key].CommitHeldUnless(ctx, 0, nil, skip)
 		if err != nil || skipped {
 			return skipped, err
 		}
 	}
+	clear(w.held)
 	// A data domain that outlives its index domain cannot resolve its samples, so the
 	// index ends last, and only if every data domain ended.
 	for key, chW := range w.internal {
