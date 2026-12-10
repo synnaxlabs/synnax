@@ -483,8 +483,8 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
-// clocks returns the index of each stored channel in channels that channels does not
-// hold and that subject may create. A writer of channels writes only these indexes.
+// clocks returns the index of each channel in channels that channels does not hold and
+// that subject may create. A writer of channels writes only these indexes.
 func (s *Service) clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -500,7 +500,7 @@ func (s *Service) clocks(
 	var clocks channel.Keys
 	for _, ch := range channels {
 		index := ch.Index()
-		if index == 0 || ch.Virtual || keys.Contains(index) || clocks.Contains(index) {
+		if index == 0 || keys.Contains(index) || clocks.Contains(index) {
 			continue
 		}
 		if allowed(framer.ResourceIDs(channel.Keys{index})[0]) {

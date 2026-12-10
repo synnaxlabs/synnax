@@ -642,8 +642,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		})
 
 		DescribeTable("Should take the clock at the data authority that a "+
-			"SetAuthority set before the switch, and move the clock with a SetAuthority "+
-			"after it",
+			"SetAuthority set before the switch, and move the clock with a "+
+			"SetAuthority after it",
 			func(ctx SpecContext, keyed bool) {
 				clock := openClock(ctx, 100)
 				Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
