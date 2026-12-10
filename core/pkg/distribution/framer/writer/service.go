@@ -75,10 +75,13 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Keys channel.Keys
-	// Clocks are the indexes outside Keys that the writer may write. On the pointer
-	// log, the service writer takes a series or an end of the domain of the index of a
-	// stored channel in Keys only when Clocks holds that index, and stops with an error
-	// that denies access otherwise. The distribution writer ignores Clocks.
+	// Clocks are the indexes outside Keys that the requests to the writer may carry. On
+	// the pointer log, the service writer takes a series of the index of a stored
+	// channel in Keys, and with it a join of the control of that index, or an end of
+	// the domain of that index, only when Clocks holds the index. It stops with an
+	// error that denies access otherwise. Clocks does not limit the stamps of
+	// AutoIndex, which are the Core's own writes: the API checks access on those
+	// indexes when it opens the writer. The distribution writer ignores Clocks.
 	//
 	// [OPTIONAL] - Defaults to no indexes.
 	Clocks channel.Keys
