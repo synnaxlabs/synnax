@@ -744,7 +744,7 @@ var _ = Describe("Validation Rules", func() {
 		ExpectContent(resp, "types.gen.ts").ToContain(
 			`points: pointZ.array().min(2, "Points must hold at least 2 items")`+
 				`.check(zod.increasing((item: Point) => item.preScaled, "preScaled")),`,
-			`.array().min(1, "Coeffs must be non-empty")`+
+			`.array().min(1, "Coeffs is required")`+
 				`.check(zod.increasing((item: number) => item)),`,
 		)
 	})

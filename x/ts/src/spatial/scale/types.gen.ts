@@ -72,7 +72,7 @@ export const polynomialScaleZ = z.object({
    * coeffs are the coefficients from the constant term up, so that index i holds the
    * coefficient of x^i.
    */
-  coeffs: z.number().array().min(1, "Coeffs must be non-empty"),
+  coeffs: z.number().array().min(1, "Coeffs is required"),
 });
 export interface PolynomialScale extends z.infer<typeof polynomialScaleZ> {}
 

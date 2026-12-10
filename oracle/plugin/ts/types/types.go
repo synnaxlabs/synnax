@@ -1972,7 +1972,8 @@ func (p *Plugin) wrapArray(
 	switch {
 	case rules.MinLength == nil:
 	case *rules.MinLength == 1:
-		fmt.Fprintf(&b, ".min(1, %s)", tsStringLiteral(label+" must be non-empty"))
+		// A minimum length of 1 refuses only an empty list, so it reads as required.
+		fmt.Fprintf(&b, ".min(1, %s)", tsStringLiteral(label+" is required"))
 	default:
 		fmt.Fprintf(
 			&b,
