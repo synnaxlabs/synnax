@@ -94,6 +94,49 @@ func pdDetachRef[E gorp.Entry[string]](
 	})
 }
 
+// openPDChannels opens the channel table that the planned delete specs reference.
+func openPDChannels(ctx SpecContext, db *gorp.DB) *gorp.Table[uint32, pdChannel] {
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, pdChannel]{
+		DB:     db,
+		Name:   "channel",
+		Issued: func(uint32) bool { return true },
+	}))
+}
+
+// openPDCalcs opens the calc table, which a delete of its output channel cascades to.
+func openPDCalcs(ctx SpecContext, db *gorp.DB) *gorp.Table[string, pdCalc] {
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdCalc]{
+		DB:   db,
+		Name: "calc",
+		References: []gorp.Reference[string, pdCalc]{
+			pdChannelRef("output", gorp.Cascade, func(c *pdCalc) []uint32 {
+				return []uint32{c.Output}
+			}, 0),
+		},
+	}))
+}
+
+// openPDHolders opens the holder table, which detaches, restricts, and weakly holds
+// channels.
+func openPDHolders(ctx SpecContext, db *gorp.DB) *gorp.Table[string, pdHolder] {
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdHolder]{
+		DB:   db,
+		Name: "holder",
+		References: []gorp.Reference[string, pdHolder]{
+			pdDetachRef(
+				"plotted",
+				func(h *pdHolder) *[]uint32 { return &h.Plotted },
+			),
+			pdChannelRef("tasks", gorp.Restrict, func(h *pdHolder) []uint32 {
+				return slices.Clone(h.Tasks)
+			}, pdTaskTag),
+			pdChannelRef("symbol", gorp.Weak, func(h *pdHolder) []uint32 {
+				return []uint32{h.Symbol}
+			}, 0),
+		},
+	}))
+}
+
 var _ = Describe("PlanDelete", func() {
 	var (
 		db       *gorp.DB
@@ -108,20 +151,8 @@ var _ = Describe("PlanDelete", func() {
 				append(opts, gorp.WithCodec(msgpack.Codec))...,
 			))
 			StartRun(db.Run)
-			channels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, pdChannel]{
-				DB:     db,
-				Name:   "channel",
-				Issued: func(uint32) bool { return true },
-			}))
-			calcs = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdCalc]{
-				DB:   db,
-				Name: "calc",
-				References: []gorp.Reference[string, pdCalc]{
-					pdChannelRef("output", gorp.Cascade, func(c *pdCalc) []uint32 {
-						return []uint32{c.Output}
-					}, 0),
-				},
-			}))
+			channels = openPDChannels(ctx, db)
+			calcs = openPDCalcs(ctx, db)
 			widgets = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdWidget]{
 				DB:   db,
 				Name: "widget",
@@ -140,22 +171,7 @@ var _ = Describe("PlanDelete", func() {
 					}, 0),
 				},
 			}))
-			holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdHolder]{
-				DB:   db,
-				Name: "holder",
-				References: []gorp.Reference[string, pdHolder]{
-					pdDetachRef(
-						"plotted",
-						func(h *pdHolder) *[]uint32 { return &h.Plotted },
-					),
-					pdChannelRef("tasks", gorp.Restrict, func(h *pdHolder) []uint32 {
-						return slices.Clone(h.Tasks)
-					}, pdTaskTag),
-					pdChannelRef("symbol", gorp.Weak, func(h *pdHolder) []uint32 {
-						return []uint32{h.Symbol}
-					}, 0),
-				},
-			}))
+			holders = openPDHolders(ctx, db)
 			for k := uint32(1); k <= 3; k++ {
 				Expect(channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db)).
 					To(Succeed())
@@ -386,20 +402,8 @@ var _ = Describe("Planned delete", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		channels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, pdChannel]{
-			DB:     db,
-			Name:   "channel",
-			Issued: func(uint32) bool { return true },
-		}))
-		calcs = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdCalc]{
-			DB:   db,
-			Name: "calc",
-			References: []gorp.Reference[string, pdCalc]{
-				pdChannelRef("output", gorp.Cascade, func(c *pdCalc) []uint32 {
-					return []uint32{c.Output}
-				}, 0),
-			},
-		}))
+		channels = openPDChannels(ctx, db)
+		calcs = openPDCalcs(ctx, db)
 		holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, pdHolder]{
 			DB:   db,
 			Name: "holder",

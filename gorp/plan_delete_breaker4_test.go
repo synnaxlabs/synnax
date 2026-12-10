@@ -95,73 +95,9 @@ var _ = Describe("Planned delete breaker 4", func() {
 				return onDetach(ctx, tx, t)
 			},
 		}))
-		plots = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Plot]{
-			DB:   db,
-			Name: "plot",
-			References: []gorp.Reference[string, b2Plot]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Plot, string]{
-					Name:     "task",
-					Table:    "task",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets: func(p *b2Plot) []string {
-						if p.Task == "" {
-							return nil
-						}
-						return []string{p.Task}
-					},
-				}),
-				b2PlotPlottedReference(),
-			},
-		}))
-		statuses = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Status]{
-			DB:   db,
-			Name: "status",
-			References: []gorp.Reference[string, b2Status]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Status, uint32]{
-					Name:     "channel",
-					Table:    "channel",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets: func(s *b2Status) []uint32 {
-						if s.Channel == 0 {
-							return nil
-						}
-						return []uint32{s.Channel}
-					},
-				}),
-			},
-		}))
-		guards = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b3Guard]{
-			DB:   db,
-			Name: "guard",
-			References: []gorp.Reference[string, b3Guard]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b3Guard, uint32]{
-					Name:     "channel",
-					Table:    "channel",
-					OnDelete: gorp.Restrict,
-					Kind:     gorp.Use,
-					Targets: func(g *b3Guard) []uint32 {
-						if g.Channel == 0 {
-							return nil
-						}
-						return []uint32{g.Channel}
-					},
-				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b3Guard, string]{
-					Name:     "status",
-					Table:    "status",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets: func(g *b3Guard) []string {
-						if g.Status == "" {
-							return nil
-						}
-						return []string{g.Status}
-					},
-				}),
-			},
-		}))
+		plots = openB2Plots(ctx, db)
+		statuses = openB2Statuses(ctx, db)
+		guards = openB3Guards(ctx, db)
 		formulas = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b4Formula]{
 			DB:   db,
 			Name: "formula",

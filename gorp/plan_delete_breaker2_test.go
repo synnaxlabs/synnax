@@ -104,6 +104,52 @@ func b2PlotPlottedReference() gorp.Reference[string, b2Plot] {
 	})
 }
 
+// openB2Plots opens the plot table, which cascades from its task and detaches the
+// channels it plots.
+func openB2Plots(ctx SpecContext, db *gorp.DB) *gorp.Table[string, b2Plot] {
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Plot]{
+		DB:   db,
+		Name: "plot",
+		References: []gorp.Reference[string, b2Plot]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Plot, string]{
+				Name:     "task",
+				Table:    "task",
+				OnDelete: gorp.Cascade,
+				Kind:     gorp.Place,
+				Targets: func(p *b2Plot) []string {
+					if p.Task == "" {
+						return nil
+					}
+					return []string{p.Task}
+				},
+			}),
+			b2PlotPlottedReference(),
+		},
+	}))
+}
+
+// openB2Statuses opens the status table, which cascades from its channel.
+func openB2Statuses(ctx SpecContext, db *gorp.DB) *gorp.Table[string, b2Status] {
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Status]{
+		DB:   db,
+		Name: "status",
+		References: []gorp.Reference[string, b2Status]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Status, uint32]{
+				Name:     "channel",
+				Table:    "channel",
+				OnDelete: gorp.Cascade,
+				Kind:     gorp.Place,
+				Targets: func(s *b2Status) []uint32 {
+					if s.Channel == 0 {
+						return nil
+					}
+					return []uint32{s.Channel}
+				},
+			}),
+		},
+	}))
+}
+
 var _ = Describe("Planned delete breaker 2", func() {
 	var (
 		db       *gorp.DB
@@ -121,33 +167,8 @@ var _ = Describe("Planned delete breaker 2", func() {
 			Name:       "task",
 			References: b2TaskReferences(),
 		}))
-		plots = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Plot]{
-			DB:   db,
-			Name: "plot",
-			References: []gorp.Reference[string, b2Plot]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Plot, string]{
-					Name:     "task",
-					Table:    "task",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets:  func(p *b2Plot) []string { return []string{p.Task} },
-				}),
-				b2PlotPlottedReference(),
-			},
-		}))
-		statuses = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Status]{
-			DB:   db,
-			Name: "status",
-			References: []gorp.Reference[string, b2Status]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Status, uint32]{
-					Name:     "channel",
-					Table:    "channel",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets:  func(s *b2Status) []uint32 { return []uint32{s.Channel} },
-				}),
-			},
-		}))
+		plots = openB2Plots(ctx, db)
+		statuses = openB2Statuses(ctx, db)
 		for k := uint32(1); k <= 2; k++ {
 			Expect(channels.NewCreate().Entry(&b2Channel{Key: k}).Exec(ctx, db)).
 				To(Succeed())

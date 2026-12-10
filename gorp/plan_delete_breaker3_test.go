@@ -44,6 +44,41 @@ func (l b3Label) GorpKey() string { return l.Key }
 
 var errB3Rollback = errors.New("rolled back")
 
+// openB3Guards opens the guard table, which restricts the delete of its channel and
+// cascades from its status.
+func openB3Guards(ctx SpecContext, db *gorp.DB) *gorp.Table[string, b3Guard] {
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b3Guard]{
+		DB:   db,
+		Name: "guard",
+		References: []gorp.Reference[string, b3Guard]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b3Guard, uint32]{
+				Name:     "channel",
+				Table:    "channel",
+				OnDelete: gorp.Restrict,
+				Kind:     gorp.Use,
+				Targets: func(g *b3Guard) []uint32 {
+					if g.Channel == 0 {
+						return nil
+					}
+					return []uint32{g.Channel}
+				},
+			}),
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b3Guard, string]{
+				Name:     "status",
+				Table:    "status",
+				OnDelete: gorp.Cascade,
+				Kind:     gorp.Place,
+				Targets: func(g *b3Guard) []string {
+					if g.Status == "" {
+						return nil
+					}
+					return []string{g.Status}
+				},
+			}),
+		},
+	}))
+}
+
 var _ = Describe("Planned delete breaker 3", func() {
 	var (
 		db          *gorp.DB
@@ -83,63 +118,9 @@ var _ = Describe("Planned delete breaker 3", func() {
 				},
 			},
 		}))
-		plots = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Plot]{
-			DB:   db,
-			Name: "plot",
-			References: []gorp.Reference[string, b2Plot]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Plot, string]{
-					Name:     "task",
-					Table:    "task",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets: func(p *b2Plot) []string {
-						if p.Task == "" {
-							return nil
-						}
-						return []string{p.Task}
-					},
-				}),
-				b2PlotPlottedReference(),
-			},
-		}))
-		statuses = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Status]{
-			DB:   db,
-			Name: "status",
-			References: []gorp.Reference[string, b2Status]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Status, uint32]{
-					Name:     "channel",
-					Table:    "channel",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets:  func(s *b2Status) []uint32 { return []uint32{s.Channel} },
-				}),
-			},
-		}))
-		guards = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b3Guard]{
-			DB:   db,
-			Name: "guard",
-			References: []gorp.Reference[string, b3Guard]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b3Guard, uint32]{
-					Name:     "channel",
-					Table:    "channel",
-					OnDelete: gorp.Restrict,
-					Kind:     gorp.Use,
-					Targets:  func(g *b3Guard) []uint32 { return []uint32{g.Channel} },
-				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b3Guard, string]{
-					Name:     "status",
-					Table:    "status",
-					OnDelete: gorp.Cascade,
-					Kind:     gorp.Place,
-					Targets: func(g *b3Guard) []string {
-						if g.Status == "" {
-							return nil
-						}
-						return []string{g.Status}
-					},
-				}),
-			},
-		}))
+		plots = openB2Plots(ctx, db)
+		statuses = openB2Statuses(ctx, db)
+		guards = openB3Guards(ctx, db)
 		for k := uint32(1); k <= 3; k++ {
 			Expect(channels.NewCreate().Entry(&b2Channel{Key: k}).Exec(ctx, db)).
 				To(Succeed())
