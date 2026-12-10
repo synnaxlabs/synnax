@@ -59,9 +59,9 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
       if (this.state.visible) this.requestRender("layout");
     });
-    render.control(ctx, (reason) => {
+    render.control(ctx, (reason, priority) => {
       if (!this.state.visible) return;
-      this.requestRender(reason);
+      this.requestRender(reason, priority);
     });
     if (!this.state.visible) {
       i.renderCtx.loop.remove(this.renderKey);
@@ -116,12 +116,15 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     }
   }
 
-  private requestRender(reason: render.RenderReason): void {
+  private requestRender(
+    reason: render.RenderReason,
+    priority: render.Priority = render.priorityOf(reason),
+  ): void {
     const { renderCtx } = this.internal;
     renderCtx.loop.set({
       key: this.renderKey,
       render: this.render.bind(this),
-      priority: render.priorityOf(reason),
+      priority,
       canvases: CANVASES,
       region: box.construct(this.state.region),
       overscan: xy.construct(this.state.clearOverScan),

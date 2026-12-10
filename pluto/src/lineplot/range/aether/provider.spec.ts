@@ -508,7 +508,7 @@ describe("Provider", () => {
       // The render loop drops the frames that a frame asks for.
       requested.mockClear();
       vi.advanceTimersByTime(1);
-      expect(requested).toHaveBeenCalledWith("tool");
+      expect(requested).toHaveBeenCalledWith("tool", "low");
       draw(provider, near);
       expect(provider.state.count).toEqual(1);
     } finally {
@@ -591,6 +591,26 @@ describe("Provider", () => {
       draw(provider, props);
       expect(provider.state.hovered?.key).toEqual(rng.key);
       expect(provider.state.hovered?.viewport.upper).toBeCloseTo(0.75);
+    });
+
+    it("should ask at low priority for the redraws of its loads and its pulse", async () => {
+      const now = createAnchor();
+      await createRunning(now);
+      try {
+        const { provider } = mount();
+        const props = { ...lastMinute(now), newest: now.sub(TimeSpan.seconds(75)) };
+        await pollRendered(provider, props).toEqual(1);
+        expect(requested).toHaveBeenCalledWith("tool", "low");
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        requested.mockImplementation(() => draw(provider, props));
+        draw(provider, props);
+        requested.mockClear();
+        vi.advanceTimersByTime(1000);
+        expect(requested.mock.calls).toEqual(Array(15).fill(["tool", "low"]));
+      } finally {
+        requested.mockReset();
+        vi.useRealTimers();
+      }
     });
 
     it("should redraw as the strip changes, and stop when it hides", async () => {

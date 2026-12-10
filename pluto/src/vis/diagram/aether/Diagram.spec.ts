@@ -136,6 +136,25 @@ describe("Diagram", () => {
     },
   );
 
+  it("asks for a tool render at the low priority that a child asks for", () => {
+    const recorder = canvasTest.record();
+    const h = renderAether(diagram.Diagram, {
+      state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+      render: recorder,
+      registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+      children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+    });
+    recorder.clear();
+    h.setChildState("r", canvasTest.Requester.TYPE, {
+      reason: "tool",
+      priority: "low",
+    });
+    expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+      priority: "low",
+      reason: "tool",
+    });
+  });
+
   describe("elements", () => {
     const valueAt = (y: number) => ({
       type: value.Value.TYPE,
