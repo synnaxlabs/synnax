@@ -125,8 +125,8 @@ var _ = Describe("Disabled password method", func() {
 		StartRun(other.Run)
 		disabled = newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodAPIKey: apiKeySvc,
+			Authenticators: auth.Authenticators{
+				APIKey: apiKeySvc,
 			},
 		})))
 	})

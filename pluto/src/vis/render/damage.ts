@@ -74,8 +74,9 @@ export class Damage<C extends LayoutContext, L extends BoxedLayout | null> {
    * Lays out each marked element.
    * @returns the boxes that changed, in canvas pixels: the last box and the new box of
    * each marked element, and the last box of each element that is gone. Each grows by a
-   * pixel and rounds out to a device pixel at dpr. More than five merge into their
-   * bound. When every element is marked, the region of ctx.
+   * pixel and rounds out to a device pixel at dpr, and a box that repeats counts once.
+   * More than five merge into their bound. When every element is marked, the region of
+   * ctx.
    */
   collect(elements: readonly KeyedElement<C, L>[], ctx: C, dpr: number): box.Box[] {
     this.failed.clear();
@@ -96,7 +97,13 @@ export class Damage<C extends LayoutContext, L extends BoxedLayout | null> {
     });
     this.marked.clear();
     const rounded = changed.map((b) => roundOut(b, dpr));
-    return rounded.length > MAX_BOXES ? [box.bound(rounded)] : rounded;
+    const distinct: box.Box[] = [];
+    for (const b of rounded) {
+      if (distinct.some((d) => box.equals(d, b))) continue;
+      if (distinct.length === MAX_BOXES) return [box.bound(rounded)];
+      distinct.push(b);
+    }
+    return distinct;
   }
 
   /**

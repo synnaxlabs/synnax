@@ -334,6 +334,27 @@ var _ = Describe("CodeAction", func() {
 				}}))
 			})
 
+		It("should add inline to an anonymous stage", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, "true => stage {}\n")
+			diags := client.Diagnostics()
+			Expect(diags).To(HaveLen(1))
+			Expect(
+				DiagnosticCode(diags[0]),
+			).To(Equal(string(codes.InlineRequired.Code)))
+			actions := asCodeActions(
+				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+			)
+			Expect(actions).To(HaveLen(1))
+			Expect(actions[0].Title).To(Equal("Add inline"))
+			Expect(actions[0].Edit.Changes[uri]).To(Equal([]protocol.TextEdit{{
+				Range: protocol.Range{
+					Start: protocol.Position{Character: 8},
+					End:   protocol.Position{Character: 8},
+				},
+				NewText: "inline ",
+			}}))
+		})
+
 		It("should give no fix from the analysis of older content",
 			func(ctx SpecContext) {
 				OpenArcDocument(
