@@ -18,6 +18,7 @@ import {
   Face,
   LIGHT,
   METAL,
+  Pipe,
   type Point,
   project,
   SIGNAL,
@@ -152,28 +153,16 @@ const TankFarm = (): ReactElement => (
       <Box key={y} x={440} y={y} width={7} depth={7} height={36} material={DARK} />
     ))}
     {[0, 1, 2].map((i) => (
-      <g key={i}>
-        <Wire
-          vertices={[
-            [324, 48 + i * 9, 26],
-            [425 + i * 7, 48 + i * 9, 26],
-            [425 + i * 7, 157, 26],
-            [480, 157, 26],
-            [480, 205, 26],
-          ]}
-          className="scene-pipe-shadow"
-        />
-        <Wire
-          vertices={[
-            [324, 48 + i * 9, 26],
-            [425 + i * 7, 48 + i * 9, 26],
-            [425 + i * 7, 157, 26],
-            [480, 157, 26],
-            [480, 205, 26],
-          ]}
-          className="scene-pipe"
-        />
-      </g>
+      <Pipe
+        key={i}
+        vertices={[
+          [324, 48 + i * 9, 26],
+          [425 + i * 7, 48 + i * 9, 26],
+          [425 + i * 7, 157, 26],
+          [480, 157, 26],
+          [480, 205, 26],
+        ]}
+      />
     ))}
   </g>
 );
