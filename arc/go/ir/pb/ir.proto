@@ -114,6 +114,9 @@ message Scope {
   // transitions contains state-transition rules in source order. A parallel scope holds
   // only exits.
   repeated Transition transitions = 7;
+  // label is the text that a status shows for the scope. A scope with no label is not
+  // shown.
+  string label = 8;
 }
 
 // Body is raw function body source code with optional parsed AST.

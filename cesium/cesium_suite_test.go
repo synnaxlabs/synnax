@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strconv"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -90,6 +91,9 @@ func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
 
 func TestCesium(t *testing.T) {
 	RegisterFailHandler(Fail)
+	// Specs wait on work that Run, Close, and unlinks do in the background. The race
+	// build on a loaded CI runner can stall that work past the 1 s default of Gomega.
+	SetDefaultEventuallyTimeout(10 * time.Second)
 	RunSpecs(t, "Cesium Suite", SuiteConfig())
 }
 

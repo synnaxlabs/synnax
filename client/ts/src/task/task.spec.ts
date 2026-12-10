@@ -17,7 +17,7 @@ import {
   uuid,
 } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";

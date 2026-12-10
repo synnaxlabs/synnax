@@ -51,7 +51,13 @@ order_field_from_pb(::api::certificate::pb::OrderField pb) {
         case ::api::certificate::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -515,7 +521,7 @@ certificate_from_proto(const ::service::certificate::pb::Certificate &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Certificate: no variant set")
+                x::errors::Error(x::errors::DECODE, "Certificate: no variant set")
             };
     }
 }

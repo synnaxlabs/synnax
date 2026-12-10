@@ -25,7 +25,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { batch } from "@/batch";
@@ -116,6 +116,7 @@ const setupStore = (
   });
   const epochs = new observe.Observer<number>();
   const downs = new observe.Observer<void>();
+  const misses = new observe.Observer<void>();
   const send = vi.fn<actions.SendDispatch<string, Action>>(
     opts.send ?? (async () => []),
   );
@@ -124,6 +125,7 @@ const setupStore = (
     onError,
     onEpoch: (callback) => epochs.onChange(callback),
     onStreamDown: (callback) => downs.onChange(callback),
+    onMissed: (callback) => misses.onChange(callback),
     applied: async () => {},
     reduce: reducer,
     send,
@@ -138,7 +140,7 @@ const setupStore = (
   });
   // A live change stream, so echoes arrive.
   epochs.notify(1);
-  return { errors, docs, epochs, downs, controller, send };
+  return { errors, docs, epochs, downs, misses, controller, send };
 };
 
 const set = (key: string, value: number): Action => ({ type: "set", key, value });
@@ -303,6 +305,7 @@ describe("actions.Controller", () => {
         onError: () => {},
         onEpoch: () => () => {},
         onStreamDown: () => () => {},
+        onMissed: () => () => {},
         applied: async () => {},
         reduce: reducer,
       });
@@ -1597,6 +1600,7 @@ describe("actions.Controller", () => {
             onError: () => {},
             onEpoch: (callback) => cache.onEpoch(callback),
             onStreamDown: (callback) => cache.onStreamDown(callback),
+            onMissed: (callback) => cache.onMissed(callback),
             applied: async () => await cache.applied(),
             reduce: reducer,
             send,
@@ -2229,6 +2233,56 @@ describe("actions.Controller", () => {
     });
   });
 
+  describe("misses", () => {
+    it("should settle an answered dispatch when the stream misses changes", async () => {
+      const { docs, misses, controller } = setupStore({
+        send: async () => [set("h", 9)],
+      });
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      misses.notify();
+      expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 1, h: 9 } });
+    });
+
+    it("should settle a dispatch sent before a miss when its send resolves", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, misses, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      misses.notify();
+      expect(controller.hasPending("k")).toBe(true);
+      const events = vi.fn();
+      docs.subscribe(events, "k");
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.hasPending("k")).toBe(false);
+      // A list that the Core answered before it applied the dispatch places the doc
+      // again.
+      expect(events).toHaveBeenCalledWith(
+        expect.objectContaining({ variant: "set", key: "k" }),
+      );
+    });
+
+    it("should drop the echo of a dispatch that a miss settled", async () => {
+      const { docs, misses, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      misses.notify();
+      controller.applyRemote("k", 0, send.mock.calls[0][2], [set("a", 1)]);
+      controller.applyRemote("k", 0, "foreign", [set("b", 2)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });
+    });
+
+    it("should wait for the echo of a dispatch sent after a miss", async () => {
+      const { docs, misses, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      misses.notify();
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(controller.hasPending("k")).toBe(true);
+    });
+  });
+
   describe("a frame that the read of the doc holds", () => {
     it("keeps the undo entry of an edit made after the read", async () => {
       const { send, calls } = createHeldSend();
@@ -2510,6 +2564,7 @@ describe("actions.Controller", () => {
         onError,
         onEpoch: (callback) => epochs.onChange(callback),
         onStreamDown: () => () => {},
+        onMissed: () => () => {},
         applied: async () => {},
         reduce,
         send: async () => [color],
@@ -2619,6 +2674,7 @@ describe("actions.Controller", () => {
         onError: () => {},
         onEpoch: (callback) => epochs.onChange(callback),
         onStreamDown: () => () => {},
+        onMissed: () => () => {},
         applied: async () => {},
         reduce,
         send: async () => [],
