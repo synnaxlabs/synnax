@@ -65,6 +65,7 @@ class Layout(Protocol):
 
     page: Page
     ctx_menu: ContextMenu
+    MODAL_SELECTOR: str
 
     def press_key(self, key: str) -> None: ...
 
