@@ -80,7 +80,7 @@ func run(ctx context.Context, addr address.Address, certFile string) error {
 		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(false)},
 		Branches: []server.Branch{
-			&server.SecureHTTPBranch{Transports: []fhttp.BindableTransport{router}},
+			&server.SecureHTTPBranch{Router: router},
 			&server.GRPCBranch{},
 		},
 	})
