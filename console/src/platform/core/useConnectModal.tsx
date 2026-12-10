@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
-import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -16,6 +15,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import * as z from "zod";
@@ -58,30 +58,12 @@ const SECURITY_TRIGGER_PROPS = { style: { width: SECURITY_WIDTH } };
 // The list has no search, so it needs no room for one and matches the trigger.
 const SECURITY_DIALOG_PROPS = { style: { minWidth: 0 } };
 
-// Lyra's Text is a flex box, so a sentence with inline code is a plain paragraph. The
-// width fits the tooltip beside the list.
+// The width fits the tooltip beside the list.
 const CNSA2_TOOLTIP = (
-  <p
-    className={PCSS.cls(
-      PCSS.B("text"),
-      PCSS.BM("text", "small"),
-      PCSS.M("color", "11"),
-    )}
-    style={{ maxWidth: "50rem" }}
-  >
+  <Text.Text level="small" color={11} flow style={{ maxWidth: "50rem" }}>
     Uses only CNSA 2.0 algorithms: ML-KEM-1024 and AES-256. The Core must start with{" "}
-    <code
-      className={PCSS.cls(
-        PCSS.B("text"),
-        PCSS.BM("text", "small"),
-        PCSS.BM("text", "code"),
-      )}
-      style={{ whiteSpace: "nowrap" }}
-    >
-      --key-exchange=cnsa2
-    </code>
-    .
-  </p>
+    <Text.Code>--key-exchange=cnsa2</Text.Code>.
+  </Text.Text>
 );
 
 /**
