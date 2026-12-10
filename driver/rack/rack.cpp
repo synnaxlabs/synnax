@@ -101,6 +101,21 @@ status::Health outbox_stuck(
     };
 }
 
+status::Health
+outbox_write_failed(const std::filesystem::path &dir, const x::errors::Error &err) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = OUTBOX_WRITE_MSG,
+        .description =
+            "The Driver cannot write Arc status sets or range changes to its outbox "
+            "in " +
+            dir.string() + ": " + sentence(err) +
+            " It keeps them in memory and sends them once the Core takes them, but "
+            "loses them if the Driver stops first. Check that the disk has free space "
+            "and has no faults.",
+    };
+}
+
 std::unique_ptr<outbox::Outbox>
 open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     const auto data = cfg.state_dir / DATA_DIR;
@@ -121,6 +136,14 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
             LOG(WARNING) << health.message << ". " << health.description;
             alert->raise(std::move(health));
         };
+    outbox_cfg.on_write_fault = [alert = cfg.outbox_write_alert,
+                                 dir = outbox_cfg.dir](const x::errors::Error &err) {
+        if (!err) {
+            alert->clear();
+            return;
+        }
+        alert->raise(outbox_write_failed(dir, err));
+    };
     // The outbox serves only Arc status sets and range calls, so the rack runs
     // without it.
     auto [outbox, outbox_err] =
