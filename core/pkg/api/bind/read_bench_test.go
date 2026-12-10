@@ -29,6 +29,7 @@ func benchBind(
 	b *testing.B,
 	bindTo func(*fmock.UnaryServer[labelQuery, []label.Label]),
 ) {
+	b.Helper()
 	server := fmock.NewNetwork[labelQuery, []label.Label]().UnaryServer("")
 	latencies := make([]time.Duration, 0, b.N)
 	for b.Loop() {
