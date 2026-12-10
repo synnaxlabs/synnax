@@ -61,8 +61,8 @@ cc_test(
     deps = [
         ":connection",
         ":versions",
-        "//core/pkg/api/channel:channel_grpc",
         "//client/cpp/errors",
+        "//core/pkg/api/channel:channel_grpc",
         "//freighter/cpp/testutil",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
