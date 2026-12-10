@@ -295,6 +295,12 @@ var keywordDocs = map[string]string{
 		doc.Divider(),
 		doc.Code("arc", "stage first {\n    pressure > 500 => next\n}"),
 	).Render(),
+	parser.LiteralINLINE: doc.New(
+		doc.TitleWithKind(parser.LiteralINLINE, "Keyword"),
+		doc.Paragraph("Runs a copy of a stage or sequence in this place."),
+		doc.Divider(),
+		doc.Code("arc", "stage main {\n    inline watch(500)\n}"),
+	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,
 		"Signed 8-bit integer.",
@@ -686,18 +692,32 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	case symbol.KindChannel:
 		d = doc.New(doc.TitleWithKind(displayName, "Channel"))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
-	case symbol.KindSequence:
-		d = doc.New(doc.TitleWithKind(displayName, "Sequence"))
-		if stages := formatSequenceStagesList(sym); len(stages) > 0 {
-			d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
-		}
-	case symbol.KindStage:
-		d = doc.New(doc.TitleWithKind(displayName, "Stage"))
+	case symbol.KindSequence, symbol.KindStage:
+		d = bodyDoc(sym, displayName)
 	case symbol.KindBlock, symbol.KindLoop, symbol.KindLoopVariable, symbol.KindAmbient:
 		d = doc.New(doc.Title(displayName))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	default:
 		panic("unknown symbol kind " + sym.Kind.String())
+	}
+	return d
+}
+
+// bodyDoc returns the hover of the stage or sequence sym, titled displayName.
+func bodyDoc(sym *symbol.Symbol, displayName string) doc.Doc {
+	kind := "Stage"
+	if sym.Kind == symbol.KindSequence {
+		kind = "Sequence"
+	}
+	d := doc.New(doc.TitleWithKind(displayName, kind))
+	if sym.IsParameterized() {
+		d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
+	}
+	if sym.Kind != symbol.KindSequence {
+		return d
+	}
+	if stages := formatSequenceStagesList(sym); len(stages) > 0 {
+		d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
 	}
 	return d
 }
@@ -748,6 +768,14 @@ func formatFunctionSignatureContent(sym *symbol.Symbol) string {
 			writeParams(&sig, "(", sym.Type.Outputs, ")")
 		}
 	}
+	return sig.String()
+}
+
+// formatParameterSignature returns the header of a sequence or stage with parameters.
+func formatParameterSignature(sym *symbol.Symbol) string {
+	var sig strings.Builder
+	sig.WriteString(sym.AST.GetStart().GetText() + " " + sym.Name)
+	writeParams(&sig, "(", sym.Type.Inputs, ")")
 	return sig.String()
 }
 
@@ -802,15 +830,28 @@ func (s *Server) symbolToLocation(
 	if sym.AST == nil {
 		return nil
 	}
-	start := sym.AST.GetStart()
-	if start == nil {
+	tok := nameToken(sym.AST, sym.Name)
+	if tok == nil {
+		if tok = sym.AST.GetStart(); tok == nil {
+			return nil
+		}
+	}
+	return &protocol.Location{URI: docURI, Range: tokenRange(tok)}
+}
+
+// nameToken returns the first identifier in tree that reads name.
+func nameToken(tree antlr.Tree, name string) antlr.Token {
+	if t, ok := tree.(antlr.TerminalNode); ok {
+		tok := t.GetSymbol()
+		if tok.GetTokenType() == parser.ArcLexerIDENTIFIER && tok.GetText() == name {
+			return tok
+		}
 		return nil
 	}
-	pos := diagnostics.TokenStart(start)
-	end := pos
-	end.Character += uint32(len(sym.Name))
-	return &protocol.Location{
-		URI:   docURI,
-		Range: protocol.Range{Start: pos, End: end},
+	for _, child := range tree.GetChildren() {
+		if tok := nameToken(child, name); tok != nil {
+			return tok
+		}
 	}
+	return nil
 }

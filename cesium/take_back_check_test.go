@@ -76,18 +76,21 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
-	// open opens db on fs. stopped matches the errors of Run and Close, which succeed
-	// when it is empty.
-	open := func(ctx context.Context, fs xfs.FS, stopped ...types.GomegaMatcher) {
+	// open opens db on fs with opts. stopped matches the errors of Run and Close, which
+	// succeed when it is empty.
+	open := func(
+		ctx context.Context,
+		fs xfs.FS,
+		opts []cesium.Option,
+		stopped ...types.GomegaMatcher,
+	) {
 		GinkgoHelper()
-		d := MustSucceed(cesium.Open(
-			ctx,
-			"",
+		d := MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
+		}, opts...)...))
 		closed := Succeed()
 		if len(stopped) > 0 {
 			closed = SatisfyAll(stopped...)
@@ -129,7 +132,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			"it takes back from the view of readers",
 			func(ctx SpecContext, suffix string, stopped ...types.GomegaMatcher) {
 				fs := takeBackFS{FS: xfs.NewMem(), suffix: suffix, failing: failing}
-				open(ctx, fs, stopped...)
+				open(ctx, fs, nil, stopped...)
 				create(ctx, telem.Int64T)
 				var (
 					mu      sync.Mutex
@@ -185,11 +188,13 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 
 	Describe("A segment that a commit sealed full", func() {
 		// big is the size of each sample of the full segment, and per is the number of
-		// samples of each write to it.
+		// samples of each write to it. The file size cap seals the segment after a few
+		// writes.
 		const (
 			big = 4 << 10
-			per = 1 << 14
+			per = 1 << 8
 		)
+		capped := []cesium.Option{cesium.WithFileSizeCap(4 * telem.Megabyte)}
 		durable := []string{"a1", "a2", "a3"}
 		// stamp is the stamp of sample i of the full segment, one millisecond apart
 		// from 100 s.
@@ -273,14 +278,8 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		It("Should keep in view only the samples that the log holds after a failed "+
 			"sync that follows a full seal, and read each sample of the sealed "+
 			"segment after the next Open", func(ctx SpecContext) {
-			// The full segment needs a gibibyte of samples, so its files go on the
-			// disk.
-			fs := takeBackFS{
-				FS:      MustSucceed(xfs.Default.Sub(GinkgoT().TempDir())),
-				suffix:  ".seg",
-				failing: failing,
-			}
-			open(ctx, fs)
+			fs := takeBackFS{FS: xfs.NewMem(), suffix: ".seg", failing: failing}
+			open(ctx, fs, capped)
 			create(ctx, telem.StringT)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
@@ -294,8 +293,8 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Sync(ctx)).To(Succeed())
 			stamps := make([]telem.TimeStamp, per)
-			// A commit seals the segment of data once its samples pass a gibibyte, and
-			// the next write creates a new segment. sealed is the number of samples of
+			// A commit seals the segment of data once its samples pass the cap, and the
+			// next write creates a new segment. sealed is the number of samples of
 			// the full segment before that write.
 			sealed := 0
 			for n := 0; segments(fs) < 2; n++ {
@@ -320,7 +319,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			Expect(w.Close()).To(MatchError(errTakeBackSync))
 			stop()
 			Expect(db.Close()).To(Succeed())
-			open(ctx, fs)
+			open(ctx, fs, capped)
 			check(ctx, sealed)
 		})
 	})

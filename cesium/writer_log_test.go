@@ -1499,7 +1499,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 		})).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(failed).Should(Receive(SatisfyAll(
-			MatchError(errRootSyncRefused),
+			MatchError(errSyncRefused),
 			beMarked(cesium.ErrRemoveFailed),
 		)))
 		Expect(mem.Exists(dir)).To(BeFalse())

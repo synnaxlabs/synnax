@@ -71,6 +71,7 @@ func newTakeoverEngine(
 	ack crash.Ack,
 	opts ...func() cesium.Option,
 ) (*takeoverEngine, error) {
+	opts = append([]func() cesium.Option{smallLog}, opts...)
 	e := &takeoverEngine{fs: fs, opts: opts, ack: ack}
 	if err := e.open(ctx); err != nil {
 		return nil, err
@@ -78,15 +79,15 @@ func newTakeoverEngine(
 	return e, nil
 }
 
-// smallLog sets the smallest log file, which keeps the scan of the log at each crash
-// recovery short.
+// smallLog sets the smallest log file, which each takeover engine opens on. It keeps
+// the scan of the log at each crash recovery short, and the memory of each check small.
 func smallLog() cesium.Option { return cesium.WithLogFileSize(minLogFileSize) }
 
 func openTakeoverEngine(
 	ack crash.Ack,
 ) func(context.Context, xfs.FS) (crash.Engine, error) {
 	return func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
-		e, err := newTakeoverEngine(ctx, fs, ack, smallLog)
+		e, err := newTakeoverEngine(ctx, fs, ack)
 		if err != nil {
 			return nil, err
 		}
