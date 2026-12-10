@@ -341,3 +341,75 @@ var _ = Describe("Links", Ordered, func() {
 		})
 	})
 })
+
+var _ = Describe("Links of names that read as keys", Ordered, func() {
+	var (
+		db       *gorp.DB
+		svc      *channel.Service
+		channels map[string]channel.Channel
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		cfg, groupSvc := serviceConfig(ctx, node, node.DB)
+		// A Core with name checks off stores a name of digits only.
+		cfg.ValidateNames = new(false)
+		svc = MustOpen(channel.OpenService(ctx, cfg))
+		channels = make(map[string]channel.Channel)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			g := group.Group{Name: "Years", Scope: resource.TypeChannel}
+			if err := groupSvc.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			for _, c := range []struct {
+				path, name string
+				group      *group.Key
+			}{
+				{path: "2024", name: "2024"},
+				{path: "007", name: "007"},
+				{path: "99999999999", name: "99999999999"},
+				{path: "Years.2024", name: "2024", group: &g.Key},
+			} {
+				ch := channel.Channel{
+					Name:     c.name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Group:    c.group,
+				}
+				if err := svc.NewWriter(tx).Create(ctx, &ch); err != nil {
+					return err
+				}
+				channels[c.path] = ch
+			}
+			return nil
+		})).To(Succeed())
+	})
+
+	DescribeTable("Should write a link that reads back as its channel", func(
+		ctx SpecContext,
+		path string,
+		asKey bool,
+	) {
+		ch := channels[path]
+		data := MustSucceed(json.Marshal(
+			linkHolder{Channel: ch.Key()},
+			svc.LinkWriter(ctx, db, nil),
+		))
+		if asKey {
+			Expect(data).To(MatchJSON(`{"channel": ` + ch.Key().String() + `}`))
+		} else {
+			Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
+		}
+		r := svc.NewLinkReader(ctx, db, nil)
+		var v linkHolder
+		Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
+		Expect(v.Channel).To(Equal(ch.Key()))
+		Expect(r.Err()).To(Succeed())
+	},
+		Entry("a name of digits only at the top level, as its key", "2024", true),
+		Entry("a name with a leading zero at the top level, as its key", "007", true),
+		Entry("a name of digits past the largest key, as its path", "99999999999", false),
+		Entry("a name of digits only in a folder, as its path", "Years.2024", false),
+	)
+})

@@ -29,8 +29,9 @@ import (
 // LinkWriter returns the JSON options that write each channel key as the exact path of
 // its channel, as snap holds it, and a key of no channel as 0. A channel that readable
 // refuses, or one in a folder that readable refuses, writes its raw key, so the file
-// names no record that the exporting subject cannot retrieve. A nil readable allows
-// every record. The options cache each link that they write, so pass one value to every
+// names no record that the exporting subject cannot retrieve. A channel whose path holds
+// only digits writes its raw key too, since MatchPaths reads that path as a key. A nil
+// readable allows every record. The options cache each link that they write, so pass one value to every
 // file of one export. They are not safe for concurrent use.
 func (s *Service) LinkWriter(
 	ctx context.Context,
@@ -48,11 +49,12 @@ func (s *Service) LinkWriter(
 	return json.WithMarshalers(json.MarshalToFunc(w.write))
 }
 
-// link is how a channel or a folder appears in an exported file: its path text, or
-// hidden when the exporting subject cannot retrieve it or a folder above it.
+// link is how a channel or a folder appears in an exported file: its path text, or its
+// raw key when the exporting subject cannot retrieve it or a folder above it, or when
+// its path reads as a key.
 type link struct {
-	text   string
-	hidden bool
+	text string
+	raw  bool
 }
 
 type linkWriter struct {
@@ -74,7 +76,7 @@ func (w *linkWriter) write(enc *jsontext.Encoder, k Key) error {
 		return err
 	}
 	switch {
-	case l.hidden:
+	case l.raw:
 		return enc.WriteToken(jsontext.Uint(uint64(k)))
 	case l.text == "":
 		return enc.WriteToken(jsontext.Uint(0))
@@ -99,13 +101,16 @@ func (w *linkWriter) link(k Key) (link, error) {
 	if err != nil {
 		return link{}, err
 	}
-	l := link{text: ch.Name, hidden: !w.readable(ch.ResourceID())}
-	if !l.hidden && ch.Group != nil {
+	l := link{text: ch.Name, raw: !w.readable(ch.ResourceID())}
+	if !l.raw && ch.Group != nil {
 		prefix, err := w.prefix(*ch.Group)
 		if err != nil {
 			return link{}, err
 		}
-		l = link{text: prefix.text + l.text, hidden: prefix.hidden}
+		l = link{text: prefix.text + l.text, raw: prefix.raw}
+	}
+	if _, isKey := pathKey(l.text); isKey {
+		l.raw = true
 	}
 	w.links[k] = l
 	return l, nil
@@ -129,8 +134,8 @@ func (w *linkWriter) prefix(folder group.Key) (link, error) {
 		b.WriteString(g.Name)
 		b.WriteByte(pathSeparator)
 		prefix = link{
-			text:   b.String(),
-			hidden: prefix.hidden || !w.readable(g.ResourceID()),
+			text: b.String(),
+			raw:  prefix.raw || !w.readable(g.ResourceID()),
 		}
 		w.folders[g.Key] = prefix
 	}
