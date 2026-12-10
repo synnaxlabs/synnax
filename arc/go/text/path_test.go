@@ -153,4 +153,46 @@ stand.trig -> f()
 		)
 		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
 	})
+
+	Describe("A root that hides channel names", func() {
+		hint := func(ctx SpecContext, source string) string {
+			GinkgoHelper()
+			root := symbol.NewRoot(
+				StaticResolver{channel("W q.pt_01", types.Chan(types.F64()), 50)},
+				nil,
+				symbol.WithChannelNamesHidden(true),
+			)
+			_, diagnostics := text.Analyze(
+				ctx,
+				MustSucceed(text.Parse(text.Text{Raw: source})),
+				root,
+			)
+			return diagnostics.String()
+		}
+
+		DescribeTable("Should offer the rename of a folder as the text spells it",
+			func(ctx SpecContext, written, folder, stored string) {
+				Expect(hint(ctx, "func f() f64 {\n    return "+written+"\n}")).
+					To(SatisfyAll(
+						ContainSubstring(`note: folder "`+folder+`" cannot be read in `+
+							`Arc yet. rename the folder`),
+						Not(ContainSubstring(stored)),
+						Not(ContainSubstring(`no channel has the name "q.pt_01"`)),
+					))
+			},
+			Entry("as the folder is stored", "W q.pt_01", "W q", "W q.pt_01"),
+			Entry("in another case", "w q.pt_01", "w q", `"W q"`),
+		)
+
+		It("Should point to the editor when the text does not spell the path", func(
+			ctx SpecContext,
+		) {
+			Expect(hint(ctx, "func f() f64 {\n    return v q.pt_01\n}")).To(SatisfyAll(
+				ContainSubstring(`no channel has the name "q.pt_01". open it in the `+
+					`editor to see similar names`),
+				Not(ContainSubstring("W q")),
+				Not(ContainSubstring("folder")),
+			))
+		})
+	})
 })

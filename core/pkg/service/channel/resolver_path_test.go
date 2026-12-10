@@ -158,7 +158,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 		}).Should(Succeed())
 	})
 
-	It("Should suggest the path of a channel in a folder for its name", func(
+	It("Should name no path of a channel in a folder for its name", func(
 		ctx SpecContext,
 	) {
 		ch := create(ctx, "flow_21")
@@ -167,7 +167,9 @@ var _ = Describe("Arc paths", Ordered, func() {
 			g.Expect(analyze(ctx, resolver.New(svc, db), "return flow_21 * 2")).
 				To(MatchError(SatisfyAll(
 					ContainSubstring("undefined symbol: flow_21"),
-					ContainSubstring("did you mean: "+standDir+".flow_21"),
+					ContainSubstring(`channels in folders have the name "flow_21". `+
+						`read one by its path`),
+					Not(ContainSubstring(standDir)),
 				)))
 		}).Should(Succeed())
 	})
