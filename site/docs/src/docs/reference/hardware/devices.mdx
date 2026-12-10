@@ -117,15 +117,15 @@ Right-click a device in the devices toolbar to open its menu.
 | Item                                | What it does                                                                                                                            |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Rename                              | Changes the device name.                                                                                                                |
-| Group selection                     | Puts the selected devices in a new group. Not for NI devices.                                                                           |
+| Group selection                     | Puts the selected devices in a new group. Only for UDP devices.                                                                         |
 | Configure                           | Names a new NI or LabJack device and sets its identifier. Changes the name, identifier, and settings of an EtherCAT module at any time. |
 | Change identifier                   | Changes the identifier of a configured NI or LabJack device.                                                                            |
-| Edit connection                     | Changes the address and settings of a Modbus, OPC UA, HTTP, serial, TCP, or UDP device.                                                 |
+| Edit connection                     | Changes the address and settings of a Modbus, OPC UA, HTTP, MQTT, Kafka, serial, TCP, or UDP device.                                    |
 | Disable, Enable                     | Turns an [EtherCAT module](/reference/hardware/ethercat/configure-device) off or on for tasks.                                          |
 | Create read task, Create write task | Creates a task for the device. NI devices have one item for each NI task type.                                                          |
 | Copy                                | Copies the names of the selected devices.                                                                                               |
-| Copy link                           | Copies a link to the device. Not for NI devices, and not in Synnax Desktop.                                                             |
-| Copy as JSON                        | Copies the device properties to the clipboard as JSON. Not for NI devices.                                                              |
+| Copy link                           | Copies a link to the device. Only for Modbus, HTTP, serial, TCP, and UDP devices, and not in Synnax Desktop.                            |
+| Copy as JSON                        | Copies the device properties to the clipboard as JSON. Only for Modbus, OPC UA, HTTP, serial, TCP, and UDP devices.                     |
 | Delete                              | Removes the device. The Driver adds found hardware back as a new device at its next scan.                                               |
 
 Creating a task for a device that is not configured opens **Configure** first.
