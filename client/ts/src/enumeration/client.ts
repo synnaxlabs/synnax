@@ -118,11 +118,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Enumeration, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(unary, "/enumeration/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       encode,
