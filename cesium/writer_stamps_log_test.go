@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -310,12 +311,15 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		w := openData(ctx, 10*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, values(1, 2), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(MatchError(ContainSubstring(fmt.Sprintf(
-			"clock %d has not made the stamps from %d to %d durable",
-			idx,
-			10*telem.SecondTS,
-			11*telem.SecondTS,
-		))))
+		Expect(w.Close()).To(SatisfyAll(
+			MatchError(index.ErrDiscontinuous),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"clock %d has not made the stamps from %d to %d durable",
+				idx,
+				10*telem.SecondTS,
+				11*telem.SecondTS,
+			))),
+		))
 		Expect(read(ctx, data)).To(BeEmpty())
 		Expect(clock.Close()).To(Succeed())
 	})
@@ -470,7 +474,10 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		))
 		MustSucceed2(clock.Commit(ctx, nil))
 	})
-	openData := func(ctx context.Context, syncClock func(context.Context)) *cesium.Writer {
+	openData := func(
+		ctx context.Context,
+		syncClock func(context.Context) error,
+	) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:     idx,
@@ -530,9 +537,9 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 
 	It("Should sync the clock through SyncClock and return", func(ctx SpecContext) {
 		calls := 0
-		w := openData(ctx, func(ctx context.Context) {
+		w := openData(ctx, func(ctx context.Context) error {
 			calls++
-			Expect(clock.Sync(ctx)).To(Succeed())
+			return clock.Sync(ctx)
 		})
 		for v := range int64(1000) {
 			Expect(commitOne(ctx, w, v, 5*time.Second)).To(Succeed())
@@ -549,9 +556,9 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		ctx SpecContext,
 	) {
 		calls := 0
-		w := openData(ctx, func(ctx context.Context) {
+		w := openData(ctx, func(ctx context.Context) error {
 			calls++
-			Expect(clock.Sync(ctx)).To(Succeed())
+			return clock.Sync(ctx)
 		})
 		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
 		Expect(syncWithin(ctx, w)).To(Succeed())
@@ -571,9 +578,9 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		calls int,
 	) {
 		n := 0
-		w := openData(ctx, func(ctx context.Context) {
+		w := openData(ctx, func(ctx context.Context) error {
 			n++
-			Expect(clock.Sync(ctx)).To(Succeed())
+			return clock.Sync(ctx)
 		})
 		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
 		if durable {
@@ -588,4 +595,19 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		Entry("not durable", false, 1),
 		Entry("durable", true, 0),
 	)
+
+	It("Should take back its commits at Close with an error that keeps the error of a "+
+		"failed SyncClock", func(ctx SpecContext) {
+		errSync := errors.New("clock sync failed")
+		w := openData(ctx, func(context.Context) error { return errSync })
+		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
+		Expect(w.Close()).To(SatisfyAll(
+			MatchError(index.ErrDiscontinuous),
+			MatchError(errSync),
+			MatchError(ContainSubstring("clock %d has not made the stamps", idx)),
+		))
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data[0])).Get(data[0]).
+			Len()).To(BeZero())
+		Expect(clock.Close()).To(Succeed())
+	})
 })

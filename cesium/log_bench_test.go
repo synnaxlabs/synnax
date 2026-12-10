@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"context"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -71,14 +70,10 @@ func benchmarkCommitData(b *testing.B, channels, samples int) {
 	keys := createIndexedChannels(b, db, 1, channels)
 	clock := openBenchClock(b, db, keys[:1])
 	data, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-		Channels: keys[1:],
-		Clock:    1,
-		Start:    telem.SecondTS,
-		SyncClock: func(ctx context.Context) {
-			if err := clock.Sync(ctx); err != nil {
-				b.Error(err)
-			}
-		},
+		Channels:  keys[1:],
+		Clock:     1,
+		Start:     telem.SecondTS,
+		SyncClock: clock.Sync,
 	})
 	if err != nil {
 		b.Fatal(err)

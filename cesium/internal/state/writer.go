@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -747,7 +748,7 @@ func (s *State) checkStamps(clock uint32, c *log.Commit) error {
 		return nil
 	}
 	return errors.Wrapf(
-		errConflict,
+		index.ErrDiscontinuous,
 		"commit of %d samples at alignment %d from %d to %d finds no stored stamps "+
 			"of clock %d",
 		c.Samples,

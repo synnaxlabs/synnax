@@ -49,7 +49,7 @@ type logWriter struct {
 	stamps *placer
 	failed error
 	// syncClock is the SyncClock of the writer's config.
-	syncClock func(context.Context)
+	syncClock func(context.Context) error
 	// whole and cuts hold the series of the frame in writeData and the byte offset that
 	// each has written, or -1 for a series that it skips.
 	whole []telem.Series
@@ -985,16 +985,27 @@ func (w *logWriter) dropKept() error {
 	return err
 }
 
-// waitStamps waits until the stamps of the logged commits are durable. When they are
-// not yet, it first calls syncClock.
-func (w *logWriter) waitStamps(ctx context.Context) error {
+// waitStamps returns nil once the stamps of the logged commits are durable, and waits
+// for them when wait is true. When they are not durable yet, it first calls syncClock,
+// and an error it returns then keeps the error of syncClock.
+func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
+	var syncErr error
 	if w.syncClock != nil {
 		if w.st.StampsDurable(w.logged...) == nil {
 			return nil
 		}
-		w.syncClock(ctx)
+		syncErr = w.syncClock(ctx)
 	}
-	return w.st.WaitStamps(ctx, w.logged...)
+	var err error
+	if wait {
+		err = w.st.WaitStamps(ctx, w.logged...)
+	} else {
+		err = w.st.StampsDurable(w.logged...)
+	}
+	if err != nil {
+		return errors.Join(err, syncErr)
+	}
+	return nil
 }
 
 // waitEnded reports whether err is the end of a sync's wait for stamps at the end of
@@ -1015,8 +1026,8 @@ func waitEnded(ctx context.Context, err error) bool {
 func (w *logWriter) sync(ctx context.Context) error { return w.syncWith(ctx, true) }
 
 // syncWith syncs as sync does. When wait is false, it does not wait for the stamps of a
-// writer that does not write its clock, and takes back the commits whose stamps are not
-// durable.
+// writer that does not write its clock: after one call of syncClock, it takes back the
+// commits whose stamps are still not durable.
 func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
@@ -1026,11 +1037,7 @@ func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 	}
 	err := w.e.budget.Sync(handles)
 	if err == nil && w.stamps != nil && len(w.logged) > 0 {
-		if wait {
-			err = w.waitStamps(ctx)
-		} else {
-			err = w.st.StampsDurable(w.logged...)
-		}
+		err = w.waitStamps(ctx, wait)
 		if waitEnded(ctx, err) {
 			return err
 		}

@@ -557,25 +557,22 @@ func (c *clockWriter) Sync(ctx context.Context) error {
 	return e.sync(ctx, c.member)
 }
 
-// syncClock syncs the writers of the entry's clock, for an own writer of data against
-// the clock's stamps, which calls it before it waits for them. The session of a writer
-// sees its failed sync at its next call, so syncClock only logs it.
-func (c *clockWriter) syncClock(ctx context.Context) {
+// syncClock syncs the writers of the entry's clock for an own writer of data against
+// the clock's stamps, which calls it when they are not durable. It returns the errors
+// of those syncs to the writer of data. The session of each writer also sees its
+// failed sync at its next call.
+func (c *clockWriter) syncClock(ctx context.Context) error {
 	e := c.entry
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	var err error
 	if e.w != nil {
-		e.warn(
-			e.sync(ctx, nil),
-			"failed to sync the clock before a writer of data against it",
-		)
+		err = e.sync(ctx, nil)
 	}
 	for _, w := range e.own {
-		e.warn(
-			w.Sync(ctx),
-			"failed to sync the clock of a session before a writer of data against it",
-		)
+		err = errors.Join(err, w.Sync(ctx))
 	}
+	return err
 }
 
 // syncEntry syncs the entry's writer for the samples of the session that a transfer

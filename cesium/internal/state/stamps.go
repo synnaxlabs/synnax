@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync/atomic"
 
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -58,7 +59,7 @@ func (r *stampWaitRequest) undurable(cause error) error {
 	first, last := r.needs[0].first, r.needs[len(r.needs)-1].last
 	msg := "clock %d has not made the stamps from %d to %d durable"
 	if cause == nil {
-		return errors.Wrapf(errConflict, msg, r.w.cfg.Clock, first, last)
+		return errors.Wrapf(index.ErrDiscontinuous, msg, r.w.cfg.Clock, first, last)
 	}
 	return errors.Wrapf(cause, msg, r.w.cfg.Clock, first, last)
 }
@@ -77,7 +78,7 @@ func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 			return false, nil
 		}
 		return true, errors.Wrapf(
-			errConflict,
+			index.ErrDiscontinuous,
 			"clock %d took back the stamps from %d to %d",
 			clock,
 			n.first,

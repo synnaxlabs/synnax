@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -1193,10 +1194,10 @@ var _ = Describe("Writer", func() {
 
 		DescribeTable(
 			"Should refuse a commit unless the clock holds its stamps",
-			func(samples, number, index uint32, first, last int64) {
-				Expect(data.Commit(commit(samples, n+number, index, first, last,
+			func(samples, number, offset uint32, first, last int64) {
+				Expect(data.Commit(commit(samples, n+number, offset, first, last,
 					slot(id, samples*8)))).Error().To(SatisfyAll(
-					conflict(),
+					MatchError(index.ErrDiscontinuous),
 					MatchError(ContainSubstring("finds no stored stamps of clock 5")),
 				))
 			},
@@ -1230,7 +1231,7 @@ var _ = Describe("Writer", func() {
 			dataID := MustSucceed(d.NewSegment(8))
 			Expect(d.Commit(commit(5, m, 0, 200, 240, slot(dataID, 40)))).Error().
 				To(SatisfyAll(
-					conflict(),
+					MatchError(index.ErrDiscontinuous),
 					MatchError(ContainSubstring("finds no stored stamps of clock 7")),
 				))
 		})
@@ -1266,7 +1267,8 @@ var _ = Describe("Writer", func() {
 			))
 			Expect(data.WaitStamps(ctx, c)).
 				To(SatisfyAll(MatchError(context.DeadlineExceeded), undurable))
-			Expect(data.StampsDurable(c)).To(undurable)
+			Expect(data.StampsDurable(c)).
+				To(SatisfyAll(MatchError(index.ErrDiscontinuous), undurable))
 			durable(create(clockID, 5, 5), clockStamp)
 			Expect(data.WaitStamps(context.Background(), c)).To(Succeed())
 			Expect(data.StampsDurable(c)).To(Succeed())
@@ -1294,9 +1296,12 @@ var _ = Describe("Writer", func() {
 			Expect(segments(s.Channel(6))).To(ContainElement(
 				HaveField("Pointers", WithTransform(pointerList, BeEmpty())),
 			))
-			Eventually(waited).Should(Receive(MatchError(ContainSubstring(
-				"clock 5 took back the stamps from 110 to 110",
-			))))
+			Eventually(waited).Should(Receive(SatisfyAll(
+				MatchError(index.ErrDiscontinuous),
+				MatchError(
+					ContainSubstring("clock 5 took back the stamps from 110 to 110"),
+				),
+			)))
 		})
 	})
 
