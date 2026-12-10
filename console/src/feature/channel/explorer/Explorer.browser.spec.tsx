@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, group, view } from "@synnaxlabs/client";
+import { type channel, DataType, group, type Synnax, view } from "@synnaxlabs/client";
 import {
   createChannelGroup,
   createTestClient,
   failRequests,
+  holdRequests,
   holdResponses,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -44,9 +45,19 @@ const ITEMS: Tree.Items = {
  * Renders the explorer in a tab that shows the saved view, or all channels, in a pane
  * of the given width.
  */
-const renderExplorer = async (shown?: view.View, width?: number): Promise<void> => {
+interface RenderOptions {
+  /** The width of the pane. */
+  width?: number;
+  /** The client the Console reads through. */
+  viewer?: Synnax;
+}
+
+const renderExplorer = async (
+  shown?: view.View,
+  { width, viewer = client }: RenderOptions = {},
+): Promise<void> => {
   const { wrapper } = await createTabWrapper({
-    client,
+    client: viewer,
     tab:
       shown == null
         ? { variant: "view", type: Channel.Explorer.TAB_TYPE }
@@ -189,6 +200,31 @@ describe("channel explorer", () => {
       );
     });
 
+    it("should not call the groups of a filter deleted while it reads them", async () => {
+      const { inner } = await createGrouped();
+      const shown = await createView("list", { within: [inner.key] });
+      // A new client has no groups cached, so the chip reads them from the Core.
+      const viewer = createTestClient();
+      await viewer.connect();
+      const { release, sent } = holdRequests(viewer, "/group/retrieve");
+      await renderExplorer(shown, { viewer });
+      await waitFor(() => expect(sent()).toBeGreaterThan(0));
+      expect(screen.queryByText("Deleted group")).toBeNull();
+      release();
+      expect(await screen.findByText(inner.name)).toBeTruthy();
+    });
+
+    it("should say that the groups of a filter are unavailable when it cannot read them", async () => {
+      const { inner } = await createGrouped();
+      const shown = await createView("list", { within: [inner.key] });
+      const viewer = createTestClient();
+      await viewer.connect();
+      failRequests(viewer, "/group/retrieve", new Error("the Core is unreachable"));
+      await renderExplorer(shown, { viewer });
+      expect(await screen.findByText("Unavailable group")).toBeTruthy();
+      expect(screen.queryByText("Deleted group")).toBeNull();
+    });
+
     it.each(view.CHANNEL_LAYOUTS)(
       "should say in the %s layout that no channels match a filter of a deleted group, and clear it",
       async (layout) => {
@@ -270,7 +306,9 @@ describe("channel explorer", () => {
 
     it("should fold the group path first in a narrow pane, so the name keeps its room", async () => {
       const { outer, inner, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { within: [inner.key] }), 400);
+      await renderExplorer(await createView("list", { within: [inner.key] }), {
+        width: 400,
+      });
       const item = await screen.findByRole("listitem", { name: alpha.name });
       const path = await within(item).findByText(`${outer.name} / ${inner.name}`);
       expect(path).not.toBeVisible();
@@ -280,7 +318,9 @@ describe("channel explorer", () => {
 
     it("should fold the data type in a pane as narrow as the sidebar", async () => {
       const { inner, alpha } = await createGrouped();
-      await renderExplorer(await createView("list", { within: [inner.key] }), 250);
+      await renderExplorer(await createView("list", { within: [inner.key] }), {
+        width: 250,
+      });
       const item = await screen.findByRole("listitem", { name: alpha.name });
       expect(within(item).getByText(alpha.name)).toBeVisible();
       expect(within(item).getByText("uint8")).not.toBeVisible();

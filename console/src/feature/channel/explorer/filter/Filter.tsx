@@ -96,9 +96,13 @@ const GroupValue = ({
   value,
 }: View.Filter.ConditionProps<group.Key[]>): ReactElement => {
   // A filter keeps the key of a deleted group, so the chip names only the groups that
-  // still exist.
-  const { data: groups = [] } = Group.useResultList({ key: { in: value } });
-  if (groups.length === 0) return <>Deleted group</>;
+  // still exist. Only a read that succeeds can tell that none of them does.
+  const { variant, data: groups = [] } = Group.useResultList({ key: { in: value } });
+  if (groups.length === 0) {
+    if (variant === "success") return <>Deleted group</>;
+    if (variant === "error") return <>Unavailable group</>;
+    return <Icon.Loading />;
+  }
   return (
     <>
       {summarize(
