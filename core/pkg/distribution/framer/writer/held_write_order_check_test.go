@@ -221,7 +221,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			Eventually(reports).Should(
 				Receive(MatchError(ContainSubstring("discontinuous"))),
 			)
-			Expect(reports).ToNot(Receive())
+			Consistently(reports, 250*time.Millisecond).ShouldNot(Receive())
 			var order []string
 			for len(writes.Outlet()) > 0 {
 				var res relay.Response
