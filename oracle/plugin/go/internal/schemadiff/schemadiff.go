@@ -195,11 +195,24 @@ func refsEqual(
 	oldTable, newTable *resolution.Table,
 	visiting set.Set[string],
 ) bool {
+	return refsMatch(old, next, oldTable, newTable, func(o, n resolution.Type) bool {
+		return typesEqual(o, n, oldTable, newTable, visiting)
+	})
+}
+
+// refsMatch reports whether old and next have matching type arguments and array
+// sizes, and whether same holds for the types they resolve to. Two refs that do not
+// resolve match by name.
+func refsMatch(
+	old, next resolution.TypeRef,
+	oldTable, newTable *resolution.Table,
+	same func(old, next resolution.Type) bool,
+) bool {
 	if len(old.TypeArgs) != len(next.TypeArgs) {
 		return false
 	}
 	for i := range old.TypeArgs {
-		if !refsEqual(old.TypeArgs[i], next.TypeArgs[i], oldTable, newTable, visiting) {
+		if !refsMatch(old.TypeArgs[i], next.TypeArgs[i], oldTable, newTable, same) {
 			return false
 		}
 	}
@@ -215,7 +228,7 @@ func refsEqual(
 	if !oldOk {
 		return old.Name == next.Name
 	}
-	return typesEqual(oldResolved, newResolved, oldTable, newTable, visiting)
+	return same(oldResolved, newResolved)
 }
 
 // --- Schema diff (used by auto-copy generation) ---
@@ -596,30 +609,10 @@ func refsIdentityEqual(
 	oldTable, newTable *resolution.Table,
 	counterpart func(string) string,
 ) bool {
-	if len(old.TypeArgs) != len(next.TypeArgs) {
-		return false
-	}
-	for i := range old.TypeArgs {
-		if !refsIdentityEqual(
-			old.TypeArgs[i], next.TypeArgs[i], oldTable, newTable, counterpart,
-		) {
-			return false
-		}
-	}
-	oldHasSize, newHasSize := old.ArraySize != nil, next.ArraySize != nil
-	if oldHasSize != newHasSize || (oldHasSize && *old.ArraySize != *next.ArraySize) {
-		return false
-	}
-	oldResolved, oldOk := old.Resolve(oldTable)
-	newResolved, newOk := next.Resolve(newTable)
-	if oldOk != newOk {
-		return false
-	}
-	if !oldOk {
-		return old.Name == next.Name
-	}
-	return newResolved.QualifiedName == oldResolved.QualifiedName ||
-		newResolved.QualifiedName == counterpart(oldResolved.QualifiedName)
+	return refsMatch(old, next, oldTable, newTable, func(o, n resolution.Type) bool {
+		return n.QualifiedName == o.QualifiedName ||
+			n.QualifiedName == counterpart(o.QualifiedName)
+	})
 }
 
 func diffRefWalk(

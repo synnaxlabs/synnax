@@ -794,6 +794,23 @@ var _ = Describe("Go Query Plugin", func() {
 				},
 			)
 
+			It("Should reject a @retrieve type with no key", func() {
+				source := `
+					@go output "core/pkg/service/rack"
+
+					Rack struct {
+						name string {
+							@filter
+						}
+						@retrieve
+					}
+				`
+				req := MustGenerateRequest(source, "rack", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"rack.Rack: @retrieve needs a @key field or a @retrieve key",
+				)))
+			})
+
 			It("Should reject @filter on the @key field", func() {
 				source := `
 					@go output "core/pkg/service/rack"
