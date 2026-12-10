@@ -347,8 +347,7 @@ export class TauriRuntime<
   }
 
   async setResizable(value: boolean): Promise<void> {
-    // For some reason, listening to window resize events when the window is not
-    // resizable causes issues. To resolve this, we unmount the listener
+    // A resize listener on a window that is not resizable causes errors, so remove it.
     if (TauriEventKey.WINDOW_RESIZED in this.unsubscribe && !value) {
       this.unsubscribe[TauriEventKey.WINDOW_RESIZED]?.();
 

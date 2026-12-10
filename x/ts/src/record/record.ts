@@ -28,13 +28,11 @@ export interface Unknown extends z.infer<ReturnType<typeof unknownZ>> {}
 
 /** Interface for objects that have a key property. */
 export interface Keyed<K extends Key = Key> {
-  /** The key identifier for this object */
   key: K;
 }
 
 /** Interface for objects that have both a key and a name property. */
 export interface KeyedNamed<K extends Key = string> {
-  /** The key identifier for this object */
   key: K;
   /** The display name for this object */
   name: string;
