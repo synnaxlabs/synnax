@@ -7,17 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
+import { udp } from "@synnaxlabs/client";
 
-import { Device } from "@/feature/udp/device";
-import { Bus } from "@/platform/bus";
+import { Socket } from "@/feature/udp/socket";
+import type { Bus } from "@/platform/bus";
 
-/** What the bus task forms need from the UDP device module. */
-export const DEVICE = {
-  channels: Bus.createDeviceChannels(Device.SCHEMAS),
-  use: Device.use,
-  resourceID: device.resourceID,
-  useConnectModal: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Select: Device.Select,
+/** The socket of a task form. A socket holds its whole address, so it is configured. */
+export interface View extends udp.socket.Socket {
+  configured: true;
+}
+
+const useView = (query: { key: udp.socket.Key }): View => ({
+  ...Socket.use(query),
+  configured: true,
+});
+
+/** What the bus task forms need from the UDP socket module. */
+export const DEVICE: Bus.DeviceModule<View> = {
+  channels: Socket.CHANNELS,
+  use: useView,
+  resourceID: udp.socket.resourceID,
+  useConnectModal: Socket.useConnectModal,
+  useNoneSelected: Socket.useNoneSelected,
+  Select: Socket.Select,
 };
