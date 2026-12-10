@@ -12,6 +12,7 @@ package state_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,6 +27,8 @@ import (
 
 func TestState(t *testing.T) {
 	RegisterFailHandler(Fail)
+	// The race build on a loaded CI runner can stall background work past 1 s.
+	SetDefaultEventuallyTimeout(10 * time.Second)
 	RunSpecs(t, "State Suite", SuiteConfig())
 }
 

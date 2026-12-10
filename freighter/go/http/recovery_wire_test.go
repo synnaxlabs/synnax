@@ -11,9 +11,7 @@ package http_test
 
 import (
 	"context"
-	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
@@ -25,11 +23,6 @@ import (
 
 var _ = Describe("Recovery (wire)", func() {
 	It("should contain a handler panic and keep serving", func(ctx context.Context) {
-		app := newFiberApp(fiber.Config{})
-		app.Get(
-			"/health",
-			func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) },
-		)
 		router := MustSucceed(
 			fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
 		)
@@ -45,11 +38,7 @@ var _ = Describe("Recovery (wire)", func() {
 				return testutil.Response(req), nil
 			},
 		)
-		router.BindTo(app)
-		addr := serveApp(app)
-		Eventually(func(g Gomega) {
-			g.Expect(pollHealth("http://" + addr.String() + "/health")).To(Succeed())
-		}).WithPolling(time.Millisecond).Should(Succeed())
+		addr := serveRouter(router)
 
 		client := MustSucceed(
 			fhttp.NewUnaryClient[testutil.Request, testutil.Response](

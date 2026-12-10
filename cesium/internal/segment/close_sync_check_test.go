@@ -12,7 +12,6 @@ package segment_test
 import (
 	"os"
 	"sync"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -59,7 +58,7 @@ var _ = Describe("Close and sync check", func() {
 				created <- MustSucceed(b.Create(fs, name))
 			}()
 			var c *segment.Handle
-			Eventually(created).WithTimeout(2 * time.Second).Should(Receive(&c))
+			Eventually(created).Should(Receive(&c))
 			return c
 		}
 		synced := make(chan error, 2)
