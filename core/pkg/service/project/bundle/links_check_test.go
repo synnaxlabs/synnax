@@ -59,6 +59,8 @@ func (l linkImporter) Decode(_ context.Context, env imex.Envelope) (imex.Write, 
 
 func (linkImporter) Match(map[string]any) bool { return false }
 
+func (linkImporter) KeepsZeroLinks() bool { return false }
+
 var _ = Describe("Import link checks", func() {
 	uniqueName := channeltestutil.UniqueChannelName
 	createFolder := func(ctx SpecContext, name string) group.Key {
