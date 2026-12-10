@@ -1665,20 +1665,36 @@ var _ = Describe("Writer Behavior", func() {
 							true,
 						),
 						Entry(
-							"at a later commit after a second held commit",
+							"at a later commit, when the writer takes back every "+
+								"channel before a second held commit",
 							true,
 							true,
 							true,
 						),
 					)
 
-					It(
+					DescribeTable(
 						"Should commit nothing at a later commit when the held commit "+
-							"skipped every channel",
-						func(ctx SpecContext) {
+							"leaves every channel",
+						func(ctx SpecContext, writeSkipped bool) {
 							a, b, iw, dw := openPairBehindClock(ctx)
-							all := set.New(a, b)
-							_, skipped := MustSucceed2(dw.Commit(ctx, all.Contains))
+							lost := set.New(a, b)
+							if writeSkipped {
+								fr := telem.MultiFrame(
+									[]cesium.ChannelKey{a, b},
+									[]telem.Series{
+										telem.NewSeriesV[int64](4),
+										telem.NewSeriesV[int64](4),
+									},
+								)
+								_, skipped := MustSucceed2(
+									dw.Write(ctx, fr, set.New(b).Contains),
+								)
+								Expect(skipped).To(BeTrue())
+								lost.Remove(b)
+							}
+							end, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
+							Expect(end).To(BeZero())
 							Expect(skipped).To(BeTrue())
 							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
 							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
@@ -1687,12 +1703,54 @@ var _ = Describe("Writer Behavior", func() {
 							expectNoData(ctx, a)
 							expectNoData(ctx, b)
 						},
+						Entry("when skip holds every channel", false),
+						Entry(
+							"when skip holds every channel that a write did not skip",
+							true,
+						),
 					)
 
 					DescribeTable(
-						"Should leave the channel that a write skipped before a held "+
+						"Should ask skip again once a write adds samples to a held "+
 							"commit",
-						func(ctx SpecContext, commitLater bool) {
+						func(ctx SpecContext, holdAgain bool) {
+							a, b, iw, dw := openPairBehindClock(ctx)
+							lost := set.New(b)
+							_, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
+							Expect(skipped).To(BeTrue())
+							mustWrite(ctx, dw, telem.MultiFrame(
+								[]cesium.ChannelKey{a, b},
+								[]telem.Series{
+									telem.NewSeriesV[int64](4),
+									telem.NewSeriesV[int64](4),
+								},
+							))
+							if holdAgain {
+								end := mustCommit(ctx, dw)
+								Expect(end).To(Equal(10 * telem.SecondTS))
+							}
+							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+							if !holdAgain {
+								end := mustCommit(ctx, dw)
+								Expect(end).To(Equal(13*telem.SecondTS + 1))
+							}
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							for _, key := range []cesium.ChannelKey{a, b} {
+								f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+								Expect(f.Get(key).Series).To(HaveLen(1))
+								Expect(f.SeriesAt(0)).To(
+									MatchSeriesDataV[int64](1, 2, 3, 4),
+								)
+							}
+						},
+						Entry("at a later commit", false),
+						Entry("at Close after a second held commit", true),
+					)
+
+					DescribeTable(
+						"Should leave the channel that a write skipped",
+						func(ctx SpecContext, held, commitLater bool) {
 							a, b, iw, dw := openPairBehindClock(ctx)
 							_, skipped := MustSucceed2(dw.Write(ctx, telem.MultiFrame(
 								[]cesium.ChannelKey{a, b},
@@ -1702,7 +1760,11 @@ var _ = Describe("Writer Behavior", func() {
 								},
 							), set.New(b).Contains))
 							Expect(skipped).To(BeTrue())
-							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							if held {
+								Expect(mustCommit(ctx, dw)).To(
+									Equal(10 * telem.SecondTS),
+								)
+							}
 							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
 							if commitLater {
 								Expect(mustCommit(ctx, dw)).To(
@@ -1718,8 +1780,9 @@ var _ = Describe("Writer Behavior", func() {
 							)
 							expectNoData(ctx, b)
 						},
-						Entry("at a later commit", true),
-						Entry("at Close", false),
+						Entry("at a prompt commit", false, true),
+						Entry("at a later commit after a held commit", true, true),
+						Entry("at Close after a held commit", true, false),
 					)
 
 					It(

@@ -75,8 +75,8 @@ type idxWriter struct {
 	// or left. A later commit and Close leave the same channels when they commit those
 	// samples.
 	unstampedSkip set.Set[ChannelKey]
-	// unstampedCount is the sample count of the group at that commit. The samples keep
-	// the skip answers of that commit only while no write adds to it.
+	// unstampedCount is the sample count of the group at that commit. The skip answers
+	// of that commit hold only while no write adds samples.
 	unstampedCount int64
 	// writeSkipped is true when a write skipped a channel of the group, landed in none,
 	// and no later write landed in the group. The next Commit then commits nothing.
@@ -313,7 +313,9 @@ func (w *idxWriter) landed(key ChannelKey) {
 // commit that leaves every channel of the samples that a skipped index held back, and a
 // commit of a group whose clock has not committed the stamps of its samples yet. After
 // a write that skipped a data channel and landed in another, each commit leaves the
-// samples of the skipped channel until a later write lands in it.
+// samples of the skipped channel until a later write lands in it. Until a write adds
+// samples, held samples commit under the skip answers of the commit that held them, as
+// a prompt commit would have.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -364,7 +366,7 @@ func (w *idxWriter) Commit(
 			&w.group,
 			skip,
 			func() (err error) {
-				dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip, w.held)
+				dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip, leave)
 				return err
 			},
 		)
@@ -391,39 +393,34 @@ func (w *idxWriter) Commit(
 }
 
 // holdUnstamped holds the samples of the group until the clock stamps them. It asks
-// skip once for each channel, with no lock, and records the skipped channels with the
-// channels that a write held.
-// It returns as with nothing to commit, or true when it skips a channel. When it skips
-// every channel, it ends the uncommitted data of the group.
+// skip once for each channel, with no lock, and records the channels that skip holds
+// and the channels that a write held. It returns as with nothing to commit, or true
+// when skip holds a channel. When those channels include every channel of the group, it
+// ends the uncommitted data of the group and records nothing.
 func (w *idxWriter) holdUnstamped(
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
-	var skipped set.Set[ChannelKey]
+	var refused bool
+	leave := w.held.Copy()
 	if skip != nil {
 		for key := range w.internal {
 			if !skip(key) {
 				continue
 			}
-			if skipped == nil {
-				skipped = make(set.Set[ChannelKey])
+			if leave == nil {
+				leave = make(set.Set[ChannelKey])
 			}
-			skipped.Add(key)
+			leave.Add(key)
+			refused = true
 		}
 	}
-	if len(skipped) == len(w.internal) {
+	if len(leave) == len(w.internal) {
 		w.unstamped = false
 		w.hasUncommittedData = false
 		return 0, true, nil
 	}
-	refused := len(skipped) > 0
-	for key := range w.held {
-		if skipped == nil {
-			skipped = make(set.Set[ChannelKey], len(w.held))
-		}
-		skipped.Add(key)
-	}
 	w.unstamped = true
-	w.unstampedSkip = skipped
+	w.unstampedSkip = leave
 	w.unstampedCount = w.sampleCount
 	if refused {
 		return 0, true, nil
