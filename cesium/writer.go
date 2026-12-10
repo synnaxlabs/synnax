@@ -107,9 +107,9 @@ func (w *idxWriter) persist() error {
 
 // Close releases the writer and makes its commits durable, as Sync does. When a commit
 // held samples because the clock did not stamp them yet, Close commits each channel
-// that the held commit did not skip or leave and that no later commit stored. If the
-// clock still does not stamp those samples, or a later write landed in one of those
-// channels, Close stores none of them and returns an error that wraps
+// that the held commit did not skip, that no write held, and that no later commit
+// stored. If the clock still does not stamp those samples, or a later write landed in
+// one of those channels, Close stores none of them and returns an error that wraps
 // index.ErrDiscontinuous. A broken writer stores none of them. Close returns the error
 // that broke the writer, if any, joined with any error from the release. A second Close
 // returns the same error.
@@ -196,14 +196,12 @@ func (w *Writer) Write(
 // On the old layout, a writer of data channels without their clock commits nothing
 // while the clock does not stamp all its samples yet. It calls skip once for each
 // channel, with no lock held, and returns as with nothing to commit, or true when it
-// skipped a channel. When skip holds every channel that the commit does not leave, the
-// samples stay uncommitted. A later commit or Close commits each channel that this
-// commit did not skip or leave through the end of this commit, until a write lands in
-// that channel. A later commit leaves the channels that this commit skipped or left
-// until a write adds samples. A later commit does not call skip for those channels, and
-// does not return true for them. After a write that skipped every channel, only Close
-// commits them. The commit fails when the start of the writer lies inside a committed
-// domain of the clock and is not a stamp.
+// skipped a channel. A later commit or Close commits each channel that this commit did
+// not skip, and that no write held, through the end of this commit, until a write lands
+// in that channel. A later commit calls skip again for each other channel, and stores
+// it as a prompt commit does. After a write that skipped every channel, only Close
+// commits the held samples. The commit fails when the start of the writer lies inside a
+// committed domain of the clock and is not a stamp.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

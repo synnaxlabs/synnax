@@ -1611,74 +1611,66 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					DescribeTable(
-						"Should commit a held commit under the skip answers that it "+
-							"recorded",
-						func(ctx SpecContext, retake, holdAgain, commitLater bool) {
+						"Should store at a later commit with control each channel "+
+							"that a held commit skipped",
+						func(ctx SpecContext, holdAgain bool) {
 							a, b, iw, dw := openPairBehindClock(ctx)
 							lost := set.New(b)
 							end, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
 							Expect(end).To(BeZero())
 							Expect(skipped).To(BeTrue())
-							if retake {
-								lost = set.New[cesium.ChannelKey]()
-							} else {
-								lost.Add(a)
-							}
 							if holdAgain {
-								end, skipped = MustSucceed2(
-									dw.Commit(ctx, lost.Contains),
-								)
+								end, skipped = MustSucceed2(dw.Commit(ctx, nil))
 								Expect(end).To(Equal(10 * telem.SecondTS))
 								Expect(skipped).To(BeFalse())
 							}
 							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+							end, skipped = MustSucceed2(dw.Commit(ctx, nil))
+							Expect(end).To(Equal(12*telem.SecondTS + 1))
+							Expect(skipped).To(BeFalse())
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							expectData(ctx, a)
+							expectData(ctx, b)
+						},
+						Entry("once the clock stamps the samples", false),
+						Entry("after a second held commit", true),
+					)
+
+					DescribeTable(
+						"Should store only the channels that a held commit promised "+
+							"while skip holds the others",
+						func(ctx SpecContext, commitLater bool) {
+							a, b, iw, dw := openPairBehindClock(ctx)
+							lost := set.New(b)
+							end, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
+							Expect(end).To(BeZero())
+							Expect(skipped).To(BeTrue())
+							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
 							if commitLater {
 								end, skipped = MustSucceed2(
-									dw.Commit(ctx, lost.Contains),
+									dw.Commit(ctx, set.New(a, b).Contains),
 								)
-								Expect(end).To(Equal(12*telem.SecondTS + 1))
-								Expect(skipped).To(BeFalse())
+								Expect(end).To(BeZero())
+								Expect(skipped).To(BeTrue())
 							}
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
 							expectData(ctx, a)
 							expectNoData(ctx, b)
 						},
-						Entry(
-							"at Close, when the skip later holds every channel",
-							false,
-							false,
-							false,
-						),
-						Entry(
-							"at a later commit, when the skip later holds every "+
-								"channel",
-							false,
-							false,
-							true,
-						),
-						Entry(
-							"at a later commit, when the writer takes back every "+
-								"channel",
-							true,
-							false,
-							true,
-						),
-						Entry(
-							"at a later commit, when the writer takes back every "+
-								"channel before a second held commit",
-							true,
-							true,
-							true,
-						),
+						Entry("at Close", false),
+						Entry("at a later commit", true),
 					)
 
 					DescribeTable(
-						"Should commit nothing at a later commit when the held commit "+
-							"leaves every channel",
+						"Should store at a later commit with control the samples of a "+
+							"held commit that skip held",
 						func(ctx SpecContext, writeSkipped bool) {
 							a, b, iw, dw := openPairBehindClock(ctx)
 							lost := set.New(a, b)
+							want := telem.NewSeriesV[int64](1, 2, 3)
+							end := 12*telem.SecondTS + 1
 							if writeSkipped {
 								fr := telem.MultiFrame(
 									[]cesium.ChannelKey{a, b},
@@ -1692,22 +1684,25 @@ var _ = Describe("Writer Behavior", func() {
 								)
 								Expect(skipped).To(BeTrue())
 								lost.Remove(b)
+								want = telem.NewSeriesV[int64](1, 2, 3, 4)
+								end = 13*telem.SecondTS + 1
 							}
-							end, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
-							Expect(end).To(BeZero())
+							_, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
 							Expect(skipped).To(BeTrue())
 							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
-							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(mustCommit(ctx, dw)).To(Equal(end))
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
-							expectNoData(ctx, a)
-							expectNoData(ctx, b)
+							Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, a)).
+								SeriesAt(0).Data).To(Equal(want.Data))
+							if writeSkipped {
+								expectNoData(ctx, b)
+							} else {
+								expectData(ctx, b)
+							}
 						},
-						Entry("when skip holds every channel", false),
-						Entry(
-							"when skip holds every channel that a write did not skip",
-							true,
-						),
+						Entry("for every channel", false),
+						Entry("for every channel that a write did not skip", true),
 					)
 
 					DescribeTable(
