@@ -142,10 +142,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
-		DB:      db,
-		RBAC:    rbacSvc,
-		Held:    apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	linkOIDC = bind.WritePrepared(binder, apiSvc.PrepareLink, apiSvc.Link)
 	retrieveOIDCLinks = bind.Read(binder, func(

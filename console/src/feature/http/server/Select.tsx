@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/pluto";
 import type { FC, ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/http/server/Connect";
@@ -44,55 +44,18 @@ const ListItem = (props: List.ItemRenderProps<http.server.Key>) => {
   );
 };
 
-// Matches the height of an item in Select.css.
-const ITEM_HEIGHT = 48;
-
-const DIALOG_PROPS = { className: CSS.BE("http-server-select", "dialog") };
-
-const renderStatus = (entry: unknown): ReactElement | undefined => {
-  const parsed = http.server.serverZ.safeParse(entry);
-  return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
-  ) : undefined;
-};
-
-const BASE_QUERY = { includeStatus: true } as const;
-
-const SelectList = ({
-  value,
-  onChange,
-  resourceName = "HTTP server",
-  ...rest
-}: Device.SelectListProps): ReactElement => {
-  const { data, getItem, subscribe, status, more, search } = Flux.useList<
-    http.server.RetrieveRequest,
-    http.server.Server,
-    http.server.RetrieveSingleParams
-  >((client) => client.http.servers, {
-    name: "HTTP servers",
-    query: BASE_QUERY,
-    itemQuery: (key: http.server.Key) => ({ ...BASE_QUERY, key }),
-  });
-  return (
-    <LSelect.Single<http.server.Key, http.server.Server | undefined>
-      {...rest}
-      resourceName={resourceName}
-      value={value}
-      onChange={onChange}
-      data={data}
-      getItem={getItem}
-      subscribe={subscribe}
-      onFetchMore={more}
-      onSearch={search}
-      status={status}
-      itemHeight={ITEM_HEIGHT}
-      dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus }}
-    >
-      {({ key, ...p }) => <ListItem key={key} {...p} />}
-    </LSelect.Single>
-  );
-};
+const SelectList = Device.createTypedList<
+  http.server.RetrieveRequest,
+  http.server.Server,
+  http.server.RetrieveSingleParams
+>({
+  source: (client) => client.http.servers,
+  name: "HTTP servers",
+  resourceName: "HTTP server",
+  schema: http.server.serverZ,
+  block: "http-server-select",
+  Item: ListItem,
+});
 
 // A server holds its whole connection, so it is always configured.
 const SOURCE: Device.SelectSource = {

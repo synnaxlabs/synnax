@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/view/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -108,6 +109,9 @@ var _ = Describe("Codec", func() {
 				},
 			}}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.View]()).To(Equal("View"))
+		})
 	})
 })
 

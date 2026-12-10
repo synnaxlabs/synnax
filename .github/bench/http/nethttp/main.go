@@ -8,9 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Command nethttp serves a Freighter unary echo route through net/http: HTTP/1.1 and
-// h2c
-// on one address, and HTTP/2 over TLS on another. It writes the PEM certificate of the
-// TLS address to the file that -cert names, then prints "ready".
+// h2c on one address, and HTTP/2 over TLS on another. It writes the PEM certificate
+// of the TLS address to the file that -cert names, then prints "ready".
 package main
 
 import (
