@@ -231,7 +231,7 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
                 param.type
             );
             auto time_series = x::mem::make_local_shared<x::telem::Series>(
-                x::telem::TimeStamp(0)
+                x::telem::Timestamp(0)
             );
 
             aligned_data[i] = data_series;
@@ -342,8 +342,8 @@ void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }
 
-x::telem::TimeStamp
-State::flush_into(x::telem::Frame &out, const x::telem::TimeStamp now) {
+x::telem::Timestamp
+State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
     const auto highest = this->channel->flush_into(out, now);
     this->series->clear();
     this->strings->clear();
@@ -409,7 +409,7 @@ int Node::time_source_idx() const {
     return best;
 }
 
-void Node::stamp_cycle(const x::telem::TimeStamp now, const size_t output_idx) const {
+void Node::stamp_cycle(const x::telem::Timestamp now, const size_t output_idx) const {
     auto &t = this->output_time(output_idx);
     t->resize(1);
     t->set(0, now);
@@ -567,12 +567,20 @@ stl::channels::Read Node::read_series(const types::ChannelKey key) const {
     return this->state.channel->read_series(key);
 }
 
-void Node::write_series(
+x::errors::Error Node::write_series(
     const types::ChannelKey key,
     const Series &data,
     const Series &time
 ) const {
-    this->state.channel->write_series(key, data, time);
+    return this->state.channel->write_series(key, data, time);
+}
+
+x::errors::Error Node::take_write_error() const {
+    return this->state.channel->take_write_error();
+}
+
+std::string Node::channel_text(const types::ChannelKey key) const {
+    return this->state.channel->channel_text(key);
 }
 
 const Series &Node::input_time(const size_t param_index) const {

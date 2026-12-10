@@ -10,7 +10,7 @@
 import type { ChildProcess } from "node:child_process";
 
 import { errors, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ValidationError } from "@/errors";
 
@@ -26,6 +26,8 @@ export interface Given {
   password?: string;
   token?: string;
   oidc?: object;
+  insecure?: boolean;
+  /** The inverse of insecure. Deprecated, and removed in 0.64. */
   secure?: boolean;
   caCert?: string;
 }
@@ -58,7 +60,7 @@ export interface System {
   run: (path: string, signal?: AbortSignal) => Promise<Run | null>;
   /**
    * True in Deno, where TLS trusts only the store that --cert or DENO_CERT fills, so
-   * the SYNNAX_CA_CERT file is not read.
+   * the SYNNAX_CLIENT_CA_CERT file is not read.
    */
   caCertUnsupported?: boolean;
 }
@@ -69,14 +71,14 @@ interface Resolved {
   apiKey?: string;
   /** Loads the API key from Synnax Desktop, when no other source gives one. */
   loadAPIKey?: (signal?: AbortSignal) => Promise<string>;
-  secure: boolean;
+  insecure: boolean;
   caCert?: string;
 }
 
 interface Desktop {
   host: string;
   port: number;
-  secure: boolean;
+  insecure: boolean;
   loadAPIKey: (signal?: AbortSignal) => Promise<string>;
 }
 
@@ -84,23 +86,25 @@ const DEFAULT_PORT = 9090;
 const TRUE = ["1", "true", "yes"];
 const FALSE = ["0", "false", "no"];
 
-const NO_HOST_MSG = "give a host, or set SYNNAX_HOST";
+const NO_HOST_MSG = "give a host, or set SYNNAX_CLIENT_HOST";
 const OLD_DESKTOP_MSG =
   "Synnax Desktop saved its API key in an older format. Update Synnax Desktop and " +
   "open it.";
 const NOT_RUNNING_MSG =
   "Synnax Desktop is not running. Open it and try again. To connect to another Core, " +
   "give a host and a port.";
-const CA_NEEDS_SECURE_MSG =
-  "SYNNAX_CA_CERT requires SYNNAX_SECURE; leave SYNNAX_SECURE out or set it to true";
 const HELPER_TIMEOUT = TimeSpan.seconds(30);
 
-const desktopFileZ = z.object({
-  host: z.string(),
-  port: z.number(),
-  secure: z.boolean(),
-  api_key_helper: z.string(),
-});
+// Synnax Desktop writes secure, the inverse of insecure.
+const desktopFileZ = z
+  .object({
+    host: z.string(),
+    port: z.number(),
+    insecure: z.boolean().optional(),
+    secure: z.boolean().optional(),
+    api_key_helper: z.string(),
+  })
+  .refine((f) => f.insecure != null || f.secure != null);
 
 const isNotFound = (e: Error | undefined): boolean =>
   e != null && "code" in e && e.code === "ENOENT";
@@ -120,24 +124,123 @@ const read = (env: Env, name: string): string => {
   }
 };
 
-const readPort = (env: Env): number | undefined => {
-  const raw = read(env, "SYNNAX_PORT");
+const readString = (env: Env, name: string): string | undefined => {
+  const value = read(env, name);
+  return value === "" ? undefined : value;
+};
+
+const readPort = (env: Env, name: string): number | undefined => {
+  const raw = read(env, name);
   if (raw === "") return undefined;
   const port = /^\d+$/.test(raw) ? Number(raw) : 0;
   if (port < 1 || port > 65535)
-    throw new ValidationError(
-      `SYNNAX_PORT must be a port from 1 to 65535, not "${raw}"`,
-    );
+    throw new ValidationError(`${name} must be a port from 1 to 65535, not "${raw}"`);
   return port;
 };
 
-const readSecure = (env: Env): boolean | undefined => {
-  const raw = read(env, "SYNNAX_SECURE");
+const readBoolean = (env: Env, name: string): boolean | undefined => {
+  const raw = read(env, name);
   if (raw === "") return undefined;
   const value = raw.toLowerCase();
   if (TRUE.includes(value)) return true;
   if (FALSE.includes(value)) return false;
-  throw new ValidationError(`SYNNAX_SECURE must be true or false, not "${raw}"`);
+  throw new ValidationError(`${name} must be true or false, not "${raw}"`);
+};
+
+/** The deprecated secure option and its replacement, insecure. */
+export interface InsecureParams {
+  insecure?: boolean;
+  /** The inverse of insecure. Deprecated, and removed in 0.64. */
+  secure?: boolean;
+}
+
+/**
+ * @param options.warn - Whether the deprecated secure alone logs a warning. A caller
+ * that resolves the same params again and again, such as a check loop, passes false.
+ * @returns insecure, or the inverse of the deprecated secure. Undefined when neither
+ * is given.
+ * @throws {ValidationError} if insecure and secure are both given and disagree.
+ */
+export const resolveInsecure = (
+  { insecure, secure }: InsecureParams,
+  { warn = true }: { warn?: boolean } = {},
+): boolean | undefined => {
+  if (secure == null) return insecure;
+  if (insecure === secure)
+    throw new ValidationError("insecure and secure disagree. Give insecure only.");
+  // Both names that agree serve clients older and newer than 0.63 at once.
+  if (insecure != null) return insecure;
+  if (warn)
+    console.warn(
+      "secure is deprecated and goes in 0.64. Use insecure: true in place of " +
+        "secure: false.",
+    );
+  return !secure;
+};
+
+interface Variable<T> {
+  name: string;
+  value: T;
+}
+
+interface Renamed<T> {
+  name: string;
+  deprecated: string;
+  parse: (env: Env, name: string) => T | undefined;
+  /** Maps a value of the deprecated name to the new one, for a name that inverts. */
+  convert?: (value: T) => T;
+  /** How to move from the deprecated name. Defaults to "Use <name>". */
+  replacement?: string;
+}
+
+// The deprecated name applies only when the new one is unset and skipDeprecated is
+// false, and is not read otherwise: the Core reads SYNNAX_ variables as its own flags,
+// so a shell can hold them for it.
+const readRenamed = <T>(
+  env: Env,
+  { name, deprecated, parse, convert = (v) => v, replacement }: Renamed<T>,
+  skipDeprecated: boolean = false,
+): Variable<T> | undefined => {
+  const value = parse(env, name);
+  if (value != null) return { name, value };
+  if (skipDeprecated) return undefined;
+  const old = parse(env, deprecated);
+  if (old == null) return undefined;
+  const use = replacement ?? `Use ${name}`;
+  console.warn(`${deprecated} is deprecated and goes in 0.64. ${use}.`);
+  return { name: deprecated, value: convert(old) };
+};
+
+const HOST: Renamed<string> = {
+  name: "SYNNAX_CLIENT_HOST",
+  deprecated: "SYNNAX_HOST",
+  parse: readString,
+};
+
+const PORT: Renamed<number> = {
+  name: "SYNNAX_CLIENT_PORT",
+  deprecated: "SYNNAX_PORT",
+  parse: readPort,
+};
+
+const API_KEY: Renamed<string> = {
+  name: "SYNNAX_CLIENT_API_KEY",
+  deprecated: "SYNNAX_API_KEY",
+  parse: readString,
+};
+
+const CA_CERT: Renamed<string> = {
+  name: "SYNNAX_CLIENT_CA_CERT",
+  deprecated: "SYNNAX_CA_CERT",
+  parse: readString,
+};
+
+const INSECURE: Renamed<boolean> = {
+  name: "SYNNAX_CLIENT_INSECURE",
+  deprecated: "SYNNAX_SECURE",
+  parse: readBoolean,
+  convert: (secure) => !secure,
+  replacement: "Use SYNNAX_CLIENT_INSECURE=true in place of SYNNAX_SECURE=false",
 };
 
 const isAbsolute = (path: string, platform: string): boolean =>
@@ -194,11 +297,12 @@ const readDesktopFile = (system: System, env: Env): [string, string] => {
 
 // The user chose this file, so unlike the file of Synnax Desktop, a Deno permission
 // error is not the same as no file.
-const readCA = (system: System | undefined, path: string): string => {
+const readCA = (
+  system: System | undefined,
+  { name, value: path }: Variable<string>,
+): string => {
   const cannotRead = (reason: string, cause?: Error): ValidationError =>
-    new ValidationError(`Cannot read SYNNAX_CA_CERT file "${path}": ${reason}`, {
-      cause,
-    });
+    new ValidationError(`Cannot read ${name} file "${path}": ${reason}`, { cause });
   if (system == null) throw cannotRead("this runtime has no file access");
   let text: string | null;
   try {
@@ -208,11 +312,11 @@ const readCA = (system: System | undefined, path: string): string => {
     throw cannotRead(err.message, err);
   }
   if (text == null)
-    throw new ValidationError(`SYNNAX_CA_CERT names "${path}", which does not exist`);
+    throw new ValidationError(`${name} names "${path}", which does not exist`);
   if (text.trim() === "")
-    throw new ValidationError(`SYNNAX_CA_CERT names "${path}", which is empty`);
+    throw new ValidationError(`${name} names "${path}", which is empty`);
   if (!text.includes("-----BEGIN CERTIFICATE-----"))
-    throw new ValidationError(`SYNNAX_CA_CERT names "${path}", which is not PEM text`);
+    throw new ValidationError(`${name} names "${path}", which is not PEM text`);
   return text;
 };
 
@@ -221,15 +325,23 @@ const resolveTLS = (
   env: Env,
   system: System | undefined,
   desktop: Desktop | undefined,
-): Pick<Resolved, "secure" | "caCert"> => {
-  if (params.secure != null || params.caCert != null)
-    return { secure: params.secure ?? true, caCert: params.caCert };
-  const secure = readSecure(env);
-  const path = read(env, "SYNNAX_CA_CERT");
-  if (path === "") return { secure: secure ?? desktop?.secure ?? true };
-  if (secure === false) throw new ValidationError(CA_NEEDS_SECURE_MSG);
-  if (system?.caCertUnsupported === true) return { secure: true };
-  return { secure: true, caCert: readCA(system, path) };
+): Pick<Resolved, "insecure" | "caCert"> => {
+  const insecure = resolveInsecure(params);
+  if (insecure != null || params.caCert != null)
+    return { insecure: insecure ?? false, caCert: params.caCert };
+  const envInsecure = readRenamed(env, INSECURE);
+  const inherited = envInsecure?.value ?? desktop?.insecure ?? false;
+  // A shell can hold SYNNAX_CA_CERT for the Core, so an insecure client skips it.
+  const path = readRenamed(env, CA_CERT, inherited);
+  if (path == null) return { insecure: inherited };
+  if (envInsecure?.value === true) {
+    const tls = envInsecure.name === INSECURE.deprecated ? "true" : "false";
+    throw new ValidationError(
+      `${path.name} requires TLS; leave ${envInsecure.name} out or set it to ${tls}`,
+    );
+  }
+  if (system?.caCertUnsupported === true) return { insecure: false };
+  return { insecure: false, caCert: readCA(system, path) };
 };
 
 const runHelper = async (
@@ -277,9 +389,11 @@ const loadDesktop = (system: System | undefined, env: Env): Desktop => {
     throw new ValidationError(OLD_DESKTOP_MSG);
   const parsed = desktopFileZ.safeParse(raw);
   if (!parsed.success) throw new ValidationError(unreadable, { cause: parsed.error });
-  const { api_key_helper: helper, ...file } = parsed.data;
+  const { host, port, insecure, secure, api_key_helper: helper } = parsed.data;
   return {
-    ...file,
+    host,
+    port,
+    insecure: insecure ?? secure === false,
     loadAPIKey: async (signal) => await readKey(system, helper, signal),
   };
 };
@@ -358,49 +472,59 @@ export const nodeSystem = (
 
 /**
  * Fills each connection parameter from the params, then its environment variable, then
- * Synnax Desktop when neither gives a host, then its default (port 9090, secure true).
- * The API key comes from SYNNAX_API_KEY or Synnax Desktop only when the params give no
- * credentials, token, or OpenID Connect code. The key of Synnax Desktop comes as
- * loadAPIKey, which runs its key helper and rejects with a ValidationError if the
- * helper is gone, fails, or does not finish in time. Secure and the CA certificate come
- * as a pair from the first source that sets either one: the params (secure, caCert),
- * then the variables (SYNNAX_SECURE, and SYNNAX_CA_CERT as the path of a PEM file),
- * then Synnax Desktop. A CA certificate with no secure turns secure on. When
- * system.caCertUnsupported is true, SYNNAX_CA_CERT turns secure on but its file is not
- * read. Reads only the variables of missing fields. Variable values are trimmed, and an
- * empty value is unset. In Deno, a variable the script has no permission to read is
- * unset.
- * @param system - Finds Synnax Desktop and reads the SYNNAX_CA_CERT file. Undefined in
- * a runtime that cannot.
+ * Synnax Desktop when neither gives a host, then its default (port 9090, insecure
+ * false). The API key comes from SYNNAX_CLIENT_API_KEY or Synnax Desktop only when the
+ * params give no credentials, token, or OpenID Connect code. The key of Synnax Desktop
+ * comes as loadAPIKey, which runs its key helper and rejects with a ValidationError if
+ * the helper is gone, fails, or does not finish in time. Insecure and the CA
+ * certificate come as a pair from the first source that sets either one: the params
+ * (insecure, caCert), then the variables (SYNNAX_CLIENT_INSECURE, and
+ * SYNNAX_CLIENT_CA_CERT as the path of a PEM file), then Synnax Desktop. The deprecated
+ * secure gives the opposite of insecure and logs a warning. Secure throws when insecure
+ * disagrees. Each variable also reads its deprecated name (SYNNAX_HOST, SYNNAX_PORT,
+ * SYNNAX_API_KEY, SYNNAX_CA_CERT, and SYNNAX_SECURE as the inverse of
+ * SYNNAX_CLIENT_INSECURE), with a warning, only when the new name is unset. The one
+ * exception to the order is the deprecated SYNNAX_CA_CERT: when a variable or Synnax
+ * Desktop turns TLS off, the client ignores it, with no warning. When
+ * system.caCertUnsupported is true, SYNNAX_CLIENT_CA_CERT turns TLS on but its file is
+ * not read. Reads only the variables of missing fields. Variable values are trimmed,
+ * and an empty value is unset. In Deno, a variable the script has no permission to read
+ * is unset.
+ * @param system - Finds Synnax Desktop and reads the SYNNAX_CLIENT_CA_CERT file.
+ * Undefined in a runtime that cannot.
  * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
- * SYNNAX_PORT or SYNNAX_SECURE is not valid, if SYNNAX_CA_CERT is set with
- * SYNNAX_SECURE false, if the SYNNAX_CA_CERT file is missing, empty, not PEM text, or
- * cannot be read, if the desktop.json of Synnax Desktop cannot be read, or if Synnax
- * Desktop is too old. Reads the desktop.json of the config directory of the OS or of
- * ~/.synnax that was modified last. In Deno, a missing permission to read the file is
- * the same as no file.
+ * SYNNAX_CLIENT_PORT, SYNNAX_CLIENT_INSECURE, or a deprecated name it reads is not
+ * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
+ * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty, not
+ * PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be read, or
+ * if Synnax Desktop is too old. Reads the desktop.json of the config directory of the
+ * OS or of ~/.synnax that was modified last. In Deno, a missing permission to read the
+ * file is the same as no file.
  */
 export const resolveParams = <P extends Given>(
   params: P,
   env: Env = {},
   system?: System,
-): Omit<P, keyof Resolved> & Resolved => {
+): Omit<Omit<P, "secure">, keyof Resolved> & Resolved => {
   const given =
-    params.host != null && params.host !== "" ? params.host : read(env, "SYNNAX_HOST");
+    params.host != null && params.host !== ""
+      ? params.host
+      : (readRenamed(env, HOST)?.value ?? "");
   const desktop = given === "" ? loadDesktop(system, env) : undefined;
   const { apiKey, username, password, token, oidc } = params;
   const credentials = apiKey ?? username ?? password ?? token ?? oidc;
   let key = apiKey;
   let loadAPIKey: (() => Promise<string>) | undefined;
   if (credentials == null) {
-    const envKey = read(env, "SYNNAX_API_KEY");
-    if (envKey !== "") key = envKey;
+    const envKey = readRenamed(env, API_KEY)?.value;
+    if (envKey != null) key = envKey;
     else loadAPIKey = desktop?.loadAPIKey;
   }
+  const { secure: _, ...rest } = params;
   return {
-    ...params,
+    ...rest,
     host: desktop?.host ?? given,
-    port: params.port ?? readPort(env) ?? desktop?.port ?? DEFAULT_PORT,
+    port: params.port ?? readRenamed(env, PORT)?.value ?? desktop?.port ?? DEFAULT_PORT,
     apiKey: key,
     loadAPIKey,
     ...resolveTLS(params, env, system, desktop),

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -171,6 +172,9 @@ var _ = Describe("Codec", func() {
 				LjmScanBacklogWarnOnCount:    10,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.ReadConfig]()).To(Equal("labjack_read_config"))
+		})
 	})
 	Describe("ScanConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -196,6 +200,9 @@ var _ = Describe("Codec", func() {
 				TCPScanMultiplier: 0,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.ScanConfig]()).To(Equal("labjack_scan_config"))
+		})
 	})
 	Describe("WriteChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -248,6 +255,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.WriteChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.WriteConfig]()).To(Equal("labjack_write_config"))
+		})
 	})
 })
 

@@ -42,8 +42,8 @@ const (
 	// take-back of a writer of about 2,000 or more channels may not fit in it, so
 	// DeleteReserve is the production value.
 	MinDeleteReserve = 64 << 10
-	// MaxDeleteReserve is the largest Config.DeleteReserve, so that MinFileSizeAt of
-	// it does not overflow.
+	// MaxDeleteReserve is the largest Config.DeleteReserve, so that MinFileSizeAt of it
+	// does not overflow.
 	MaxDeleteReserve = 1 << 30
 
 	headerVersion uint16 = 1

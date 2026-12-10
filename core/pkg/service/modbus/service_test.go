@@ -56,7 +56,6 @@ func channel(cfg msgpack.EncodedJSON) map[string]any {
 	return ch
 }
 
-// openRack opens a rack service on db.
 func openRack(ctx SpecContext, db *gorp.DB, statusSvc *status.Service) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -70,8 +69,8 @@ func openRack(ctx SpecContext, db *gorp.DB, statusSvc *status.Service) *rack.Ser
 	}))
 }
 
-// createServer creates a Modbus server under key on rack rk and returns its key. A
-// zero key gets a new one.
+// createServer creates a Modbus server under key on rack rk and returns its key. A zero
+// key gets a new one.
 func createServer(
 	ctx SpecContext,
 	db *gorp.DB,

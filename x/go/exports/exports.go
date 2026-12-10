@@ -588,9 +588,9 @@ func inRoot(root, path string) bool {
 }
 
 // stdFiles holds the parsed files of the standard library for the life of the process,
-// so that each load after the first skips their parse. Each load uses fset, which
-// holds the positions of these files, and removes its other files from fset when it
-// ends. The files under GOROOT do not change while a process runs.
+// so that each load after the first skips their parse. Each load uses fset, which holds
+// the positions of these files, and removes its other files from fset when it ends. The
+// files under GOROOT do not change while a process runs.
 var stdFiles = struct {
 	sync.Mutex
 	fset  *token.FileSet
