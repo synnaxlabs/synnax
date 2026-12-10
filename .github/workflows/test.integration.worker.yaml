@@ -96,8 +96,9 @@ jobs:
           VERSION_SKEW: true
         run: integration/scripts/download_artifacts.sh
 
-      # A failed download falls back to the script, which retries a throttled store
-      # for longer and clears a partial download first.
+      # A download by name puts the files in path, so path names the folder of the
+      # artifact, as gh run download makes. A failed download falls back to the script,
+      # which retries a throttled store for longer and clears a partial download first.
       - name: Download the Core artifact
         id: core
         continue-on-error: true
@@ -106,8 +107,9 @@ jobs:
           'true' && steps.present-ubuntu.outputs.present != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: synnax-core*${{ runner.os == 'Windows' && 'windows' || 'linux' }}
-          path: binaries
+          name: synnax-core-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path:
+            binaries/synnax-core-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
 
       - name: Download the Driver artifact
         id: driver
@@ -115,8 +117,10 @@ jobs:
         if: steps.core.outcome == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: synnax-driver-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
-          path: driver-binaries
+          name: synnax-driver-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path:
+            driver-binaries/synnax-driver-${{ runner.os == 'Windows' && 'windows' ||
+            'linux' }}
 
       - name: Download the release-stamped Driver artifact
         id: release
@@ -124,9 +128,11 @@ jobs:
         if: steps.core.outcome == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern:
+          name:
             synnax-driver-release-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
-          path: release-binaries
+          path:
+            release-binaries/synnax-driver-release-${{ runner.os == 'Windows' &&
+            'windows' || 'linux' }}
 
       - name: Download and setup artifacts (Windows)
         if: runner.os == 'Windows'
