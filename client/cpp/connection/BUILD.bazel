@@ -92,3 +92,14 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_binary(
+    name = "replay_bench",
+    srcs = ["replay_bench.cpp"],
+    deps = [
+        ":connection",
+        "//freighter/cpp:freighter",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark",
+    ],
+)
