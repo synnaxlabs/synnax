@@ -8,29 +8,35 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { Device } from "@/platform/device";
-import { createTestDevice } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 
 const client = createTestClient();
 
-const openConfigure = async (location: string, name?: string): Promise<void> => {
-  const dev = await createTestDevice(client, {
-    configured: false,
-    make: NI.Device.MAKE,
-    location,
+const openConfigure = async (
+  alias: string,
+  name: string = uniqueName("ni_device"),
+): Promise<void> => {
+  const rack = await client.racks.create({ name: uniqueName("ni_rack") });
+  const dev = await client.ni.devices.create({
+    rack: rack.key,
     name,
+    resourceName: id.create(),
+    model: "NI 9205",
+    alias,
   });
   await renderModalOpener(
     Device.useConfigureModal,
     [{ deviceKey: dev.key, hardware: NI.Device.HARDWARE }],
     { client },
   );
-  await screen.findByText(location);
+  await screen.findByText(alias);
 };
 
 describe("NI.Device.HARDWARE.Configure", () => {
