@@ -123,24 +123,16 @@ describe("rack tree item", () => {
         moved: [{ id, ancestors }],
       });
 
-    it("should accept a device or group of its own rack", () => {
-      expect(canDrop(device.resourceID("d"), [rack.resourceID(1), root])).toBe(true);
+    it("should accept a group of its own rack", () => {
       expect(canDrop(group.resourceID("g"), [rack.resourceID(1), root])).toBe(true);
     });
 
-    it("should refuse a device or group from another rack", () => {
-      expect(canDrop(device.resourceID("d"), [rack.resourceID(2), root])).toBe(false);
+    it("should refuse a group from another rack", () => {
       expect(canDrop(group.resourceID("g"), [rack.resourceID(2), root])).toBe(false);
     });
 
-    it("should refuse a device under another device", () => {
-      expect(
-        canDrop(device.resourceID("d"), [
-          device.resourceID("p"),
-          rack.resourceID(1),
-          root,
-        ]),
-      ).toBe(false);
+    it("should refuse a legacy device", () => {
+      expect(canDrop(device.resourceID("d"), [rack.resourceID(1), root])).toBe(false);
     });
 
     it("should refuse a rack", () => {
