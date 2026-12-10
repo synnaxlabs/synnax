@@ -1463,6 +1463,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			w          *framer.Writer
 			outlet     confluence.Outlet[streamer.Response]
 			compileErr atomic.Pointer[error]
+			failures   atomic.Int32
 		)
 		// setUp opens a service whose compiles fail with compileErr, a writer to base,
 		// and a streamer of calc. Each spec calls it, as the writer closes with the
@@ -1486,6 +1487,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					cfgs ...compiler.Config,
 				) (compiler.Module, error) {
 					if err := compileErr.Load(); err != nil {
+						failures.Add(1)
 						return compiler.Module{}, *err
 					}
 					return compiler.Compile(compileCtx, db, cfgs...)
@@ -1624,6 +1626,66 @@ var _ = Describe("Calculation", Ordered, func() {
 				expectOutput(1, 4)
 				Expect(rm.Close()).To(Succeed())
 				expectStopped()
+			},
+		)
+
+		It(
+			"Should compile a calculation that fails again once for all of its "+
+				"rejected requests",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				requests := []*calculation.RequestManager{
+					request(ctx),
+					request(ctx),
+					request(ctx),
+				}
+				DeferCleanup(func() {
+					for _, rm := range requests {
+						Expect(rm.Close()).To(Succeed())
+					}
+				})
+				Eventually(failures.Load).Should(BeEquivalentTo(len(requests)))
+				failures.Store(0)
+				again := errors.New("compile failed again")
+				compileErr.Store(&again)
+				setExpression(ctx, fmt.Sprintf("return %s * 3", base.Name))
+				Eventually(failures.Load).Should(BeEquivalentTo(1))
+				Consistently(failures.Load, 200*time.Millisecond).
+					Should(BeEquivalentTo(1))
+			},
+		)
+
+		It(
+			"Should start a rejected request for a calculation that reads the fixed "+
+				"one through another calculation",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				middle := createDouble(ctx, calc)
+				top := createDouble(ctx, middle)
+				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        channel.Keys{top.Key()},
+					SendOpenAck: new(true),
+				}))
+				sCtx, cancel := signal.Isolated()
+				DeferCleanup(cancel)
+				_, topOutlet := confluencetestutil.Attach(s, 1)
+				s.Flow(sCtx)
+				Eventually(topOutlet.Outlet()).Should(Receive())
+				rm := svc.OpenRequestManager()
+				Expect(rm.Set(ctx, channel.Keys{top.Key()})).To(Succeed())
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				compileErr.Store(nil)
+				setExpression(ctx, fmt.Sprintf("return %s * 3", base.Name))
+				Eventually(func(g Gomega) {
+					g.Expect(w.Write(
+						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1)),
+					)).To(BeTrue())
+					var res framer.StreamerResponse
+					g.Eventually(topOutlet.Outlet(), 200*time.Millisecond).
+						Should(Receive(&res))
+					g.Expect(res.Frame.Get(top.Key()).Series[0]).
+						To(MatchSeriesDataV[int64](12))
+				}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
 			},
 		)
 	})
