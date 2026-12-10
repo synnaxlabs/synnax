@@ -126,10 +126,7 @@ export const moveGroupsChangeZ = z.object({
 });
 export interface MoveGroupsChange extends z.infer<typeof moveGroupsChangeZ> {}
 
-/**
- * ImportChange imports one file, and plans each channel link of the file that holds a
- * raw key.
- */
+/** ImportChange imports one file, and plans each raw channel key that it holds. */
 export const importChangeZ = z.object({
   type: z.literal("import"),
   /** file is the text of the file to import, as the import route takes it. */

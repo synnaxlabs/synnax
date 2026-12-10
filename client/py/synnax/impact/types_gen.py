@@ -130,7 +130,7 @@ class MoveGroupsChange(BaseModel):
 
 
 class ImportChange(BaseModel):
-    """Imports one file, and plans each channel link of the file that holds a raw key."""
+    """Imports one file, and plans each raw channel key that it holds."""
 
     type: Literal["import"] = "import"
     file: str

@@ -45,8 +45,7 @@ const (
 	RenameGroupChangeType ChangeType = "rename_group"
 	// MoveGroupsChangeType moves channel folders into a channel folder, or to the top.
 	MoveGroupsChangeType ChangeType = "move_groups"
-	// ImportChangeType imports one file, and plans each channel link of the file that
-	// holds a raw key.
+	// ImportChangeType imports one file, and plans each raw channel key that it holds.
 	ImportChangeType ChangeType = "import"
 )
 
@@ -133,8 +132,7 @@ type MoveGroupsChange struct {
 
 func (MoveGroupsChange) isChangeVariant() {}
 
-// ImportChange imports one file, and plans each channel link of the file that holds a
-// raw key.
+// ImportChange imports one file, and plans each raw channel key that it holds.
 type ImportChange struct {
 	// File is the text of the file to import, as the import route takes it.
 	File string `json:"file" msgpack:"file"`

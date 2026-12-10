@@ -108,10 +108,7 @@ Change union on type {
             @doc value "is the group to put the imported record in."
         }
 
-        @doc value """
-            imports one file, and plans each channel link of the file that holds a raw
-            key.
-        """
+        @doc value "imports one file, and plans each raw channel key that it holds."
     }
 
     @doc value "is a change that a plan covers."
