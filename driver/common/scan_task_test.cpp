@@ -610,9 +610,8 @@ TEST(TestScanTask, PartialScanReturnsItsError) {
 
 /// @brief it should return the error of a failed scan, and not count the scan.
 TEST(TestScanTask, FailedScanIsNotCounted) {
-    auto scanner = std::make_unique<MockScanner>(
-        std::vector{x::errors::Error("scan failed")}
-    );
+    const auto failed = x::errors::Error(x::errors::INTERNAL, "scan failed");
+    auto scanner = std::make_unique<MockScanner>(std::vector{failed});
     auto *scanner_ptr = scanner.get();
     ScanTask scan_task(
         std::move(scanner),
@@ -622,7 +621,7 @@ TEST(TestScanTask, FailedScanIsNotCounted) {
         scan_config(x::telem::HERTZ * 1),
         std::make_unique<MockClusterAPI>()
     );
-    EXPECT_EQ(scan_task.scan().err.data(), "scan failed");
+    ASSERT_OCCURRED_AS(scan_task.scan().err, failed);
     ASSERT_NIL(scan_task.scan().err);
     ASSERT_NIL(scan_task.scan().err);
     EXPECT_EQ(scanner_ptr->counts, (std::vector<std::size_t>{0, 0, 1}));
