@@ -179,6 +179,8 @@ func compileCondition(ctx context.Context[parser.IExpressionContext]) error {
 		ctx.Writer.WriteF64Const(0)
 		ctx.Writer.WriteOpcode(wasm.OpF64Ne)
 	case wasm.I32:
+	default:
+		return errors.Newf("condition of unsupported type %v", t)
 	}
 	return nil
 }
