@@ -194,7 +194,7 @@ message that matches its APID.
 An ICD message matches one field. When restrictions stack, such as an APID on a group of
 packets and a packet type on each packet, Synnax keeps the nearest one and leaves out
 the rest. It then refuses the file if a packet could match two messages: when the
-messages match different parameters, or the same parameter on the same value.
+messages match different bits of the packet, or the same bits on the same value.
 
 Synnax skips command definitions (`MetaCommand`) and reads only telemetry. It refuses a
 file whose telemetry uses a feature it does not read, and names the container and the

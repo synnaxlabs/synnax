@@ -952,7 +952,47 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 		Entry(
 			"messages matched by different parameters that leave out a restriction",
 			xtceStacked(`<Comparison parameterRef="KIND" value="2"/>`, ""),
-			"/S/A and /S/B are matched by different parameters (KIND and APID)",
+			"/S/A and /S/B are matched by different bits (parameters KIND and APID)",
+		),
+		Entry(
+			"messages that match one parameter at different bits",
+			xtceDoc(xtceTypes+`
+<ParameterSet>
+  <Parameter name="APID" parameterTypeRef="U8"/>
+  <Parameter name="PAD" parameterTypeRef="U8"/>
+  <Parameter name="KIND" parameterTypeRef="U8"/>
+</ParameterSet>
+<ContainerSet>
+  <SequenceContainer name="H" abstract="true">
+    <EntryList><ParameterRefEntry parameterRef="APID"/></EntryList>
+  </SequenceContainer>
+  <SequenceContainer name="G1" abstract="true">
+    <EntryList><ParameterRefEntry parameterRef="KIND"/></EntryList>
+    <BaseContainer containerRef="H">
+      <RestrictionCriteria><Comparison parameterRef="APID" value="5"/></RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+  <SequenceContainer name="G2" abstract="true">
+    <EntryList>
+      <ParameterRefEntry parameterRef="PAD"/>
+      <ParameterRefEntry parameterRef="KIND"/>
+    </EntryList>
+    <BaseContainer containerRef="H">
+      <RestrictionCriteria><Comparison parameterRef="APID" value="6"/></RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+  <SequenceContainer name="A"><EntryList/>
+    <BaseContainer containerRef="G1">
+      <RestrictionCriteria><Comparison parameterRef="KIND" value="1"/></RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+  <SequenceContainer name="C"><EntryList/>
+    <BaseContainer containerRef="G2">
+      <RestrictionCriteria><Comparison parameterRef="KIND" value="2"/></RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+</ContainerSet>`),
+			"/S/A and /S/C are matched by different bits (parameters KIND and KIND)",
 		),
 		Entry(
 			"messages that only a left-out restriction tells apart",

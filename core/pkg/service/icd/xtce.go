@@ -457,7 +457,9 @@ func xtceMessages(order []*xtceSeq) ([]Message, error) {
 // xtceMatch is the restriction that a message keeps as its identifier.
 type xtceMatch struct {
 	param *xtceParam
-	raw   uint64
+	// bits are the bits of the message that the identifier reads.
+	bits BitRange
+	raw  uint64
 	// dropped is true when a container further up the base chain also has a
 	// restriction, which the identifier leaves out.
 	dropped bool
@@ -466,7 +468,7 @@ type xtceMatch struct {
 // checkXTCEMatches refuses messages that a packet could match more than one of because
 // their identifiers leave out a restriction. An ICD message matches one field, so when
 // any message drops a restriction, every message with an identifier must match the
-// same parameter, each with its own value.
+// same bits, each with its own value.
 func checkXTCEMatches(seqs []*xtceSeq, matches []xtceMatch) error {
 	if !slices.ContainsFunc(matches, func(m xtceMatch) bool { return m.dropped }) {
 		return nil
@@ -480,10 +482,10 @@ func checkXTCEMatches(seqs []*xtceSeq, matches []xtceMatch) error {
 		if first < 0 {
 			first = i
 		}
-		if m.param != matches[first].param {
+		if m.bits != matches[first].bits {
 			return dataErrorf(
-				"%s and %s are matched by different parameters (%s and %s) while a "+
-					"base container restriction is left out, so a packet could match "+
+				"%s and %s are matched by different bits (parameters %s and %s) while "+
+					"a base container restriction is left out, so a packet could match "+
 					"both: an ICD message matches one field",
 				seqs[first].path,
 				seqs[i].path,
@@ -1054,11 +1056,17 @@ func (l *xtceLayout) match(
 			"%s: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
 		)
 	}
+	bits, err := NewBitRange(placed.field.Base())
+	if err != nil {
+		return nil, xtceMatch{}, dataErrorf(
+			"%s: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
+		)
+	}
 	raw, _ := RawBits(placed.field, value)
 	return &Identifier{Variant: FieldIdentifier{
 		Field: placed.field.Base().Key,
 		Value: value,
-	}}, xtceMatch{param: p, raw: raw}, nil
+	}}, xtceMatch{param: p, bits: bits, raw: raw}, nil
 }
 
 // xtceRawValue returns the raw value that the comparison cmp tests the field of p for.
