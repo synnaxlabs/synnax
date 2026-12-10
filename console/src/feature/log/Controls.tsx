@@ -103,7 +103,7 @@ const Search = (): ReactElement => {
           tooltip={
             <Text.Text level="small" color={11}>
               Close
-              <Triggers.Text trigger={Triggers.ESCAPE} level="small" />
+              <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />
             </Text.Text>
           }
           aria-label="Close search"
