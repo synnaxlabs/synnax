@@ -11,12 +11,12 @@ package writer_test
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -440,29 +440,38 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		})
 
-		DescribeTable("Should fail the session on a frame that leaves out the clock "+
-			"or its data after the switch", func(ctx SpecContext, next func() frame.Frame) {
-			clock := openClock(ctx, 100)
-			Expect(clock.Write(clockAt(10, 11))).To(BeTrue())
-			committed(clock)
-			Expect(clock.Close()).To(Succeed())
-			d := openData(ctx, 100)
-			Expect(d.Write(stamped([]telem.TimeStamp{20}, 1))).To(BeTrue())
-			took := SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(fmt.Sprintf(
-					"the writer writes index %d since its first frame that held it",
-					idx,
-				))),
-			)
-			Expect(d.Write(next())).Error().To(took)
-			Expect(d.Commit()).Error().To(took)
-			Expect(d.Close()).To(took)
-			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11)))
-			Expect(stored(ctx, data)).To(BeEmpty())
-		},
-			Entry("data alone", func() frame.Frame { return values(2) }),
-			Entry("the clock alone", func() frame.Frame { return clockAt(21) }),
+		took := MatchError(ContainSubstring(
+			"the writer writes the index since its first frame that held it",
+		))
+		DescribeTable(
+			"Should fail the session on a refused frame after the switch, and name "+
+				"the switch only for a frame that leaves out the clock or its data",
+			func(ctx SpecContext, next func() frame.Frame, cause types.GomegaMatcher) {
+				clock := openClock(ctx, 100)
+				Expect(clock.Write(clockAt(10, 11))).To(BeTrue())
+				committed(clock)
+				Expect(clock.Close()).To(Succeed())
+				d := openData(ctx, 100)
+				Expect(d.Write(stamped([]telem.TimeStamp{20}, 1))).To(BeTrue())
+				refused := SatisfyAll(MatchError(validate.ErrValidation), cause)
+				Expect(d.Write(next())).Error().To(refused)
+				Expect(d.Commit()).Error().To(refused)
+				Expect(d.Close()).To(refused)
+				Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11)))
+				Expect(stored(ctx, data)).To(BeEmpty())
+			},
+			Entry("data alone", func() frame.Frame { return values(2) }, took),
+			Entry("the clock alone", func() frame.Frame { return clockAt(21) }, took),
+			Entry(
+				"the clock and its data at two lengths",
+				func() frame.Frame { return stamped([]telem.TimeStamp{21, 22}, 2) },
+				SatisfyAll(
+					MatchError(ContainSubstring(
+						"frame must have the same length for all series",
+					)),
+					Not(took),
+				),
+			),
 		)
 
 		It("Should refuse the write of the clock below the authority of its holder, "+

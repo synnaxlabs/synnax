@@ -487,12 +487,12 @@ func (c *clockWriter) Write(
 	if c.took && errors.Is(err, validate.ErrValidation) &&
 		!holdsAll(fr, c.member.keys) {
 		// The session never opened the clock, so a refusal of a frame that leaves out
-		// the clock or a data channel says why the frame needs it.
-		err = errors.Wrapf(
+		// the clock or a data channel says why the frame needs it. The cause names the
+		// index as a channel error, which the API names by record.
+		err = errors.Wrap(
 			err,
-			"the writer writes index %d since its first frame that held it, so each "+
-				"frame must hold the index and every data channel of it in the writer",
-			c.clock,
+			"the writer writes the index since its first frame that held it, so each "+
+				"frame must hold the index and each of its data channels in the writer",
 		)
 	}
 	return written, skipped, err
@@ -516,8 +516,7 @@ func (c *clockWriter) takeClock(
 		return refuse(fr, c.member.keys)
 	}
 	// The stamps of the clock turn durable before c.own writes: its Write can sync
-	// under
-	// e.mu, and a sync that waits for stamps calls SyncClock, which takes e.mu.
+	// under e.mu, and a sync that waits for stamps calls SyncClock, which takes e.mu.
 	var err error
 	switch mode {
 	case ModePersistStream:
