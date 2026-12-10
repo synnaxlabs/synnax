@@ -531,6 +531,38 @@ trig > 0 => m.set(out8)
 		})
 	})
 
+	Describe("Failed paths", func() {
+		It("Should list every module that did not load, at any depth, by path", func(
+			ctx SpecContext,
+		) {
+			sources["d"] = `export func h() i64 { return nope }`
+			sources["a"] = "import d\n\nexport func f() i64 { return d.h() }"
+			root := newRoot()
+			_, diag := text.Analyze(
+				ctx,
+				parse("import a\n\ntrig -> a.f() -> out"),
+				root,
+			)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(text.FailedPaths(root)).To(Equal([]string{"a", "d"}))
+		})
+
+		It("Should list a path that holds no module", func(ctx SpecContext) {
+			root := newRoot()
+			_, diag := text.Analyze(
+				ctx,
+				parse("import missing\n\ntrig -> missing.f() -> out"),
+				root,
+			)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(text.FailedPaths(root)).To(Equal([]string{"missing"}))
+		})
+
+		It("Should list nothing for a root with no module resolver", func() {
+			Expect(text.FailedPaths(symbol.NewRoot(chans, nil))).To(BeNil())
+		})
+	})
+
 	Describe("Keys", func() {
 		// A loaded module lowers with its import path on every key it owns.
 		analyzeAt := func(ctx context.Context, path, source string) ir.IR {
