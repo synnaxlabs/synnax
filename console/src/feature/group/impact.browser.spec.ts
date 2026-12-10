@@ -1,0 +1,273 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  channel,
+  DataType,
+  device,
+  group,
+  impact,
+  type lineplot,
+  NotFoundError,
+  resource,
+} from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { Channel } from "@/feature/channel";
+import { createPlot } from "@/feature/channel/testutil";
+import { Device } from "@/feature/device";
+import { Group } from "@/feature/group";
+import { Rack } from "@/feature/rack";
+import { findLastButton } from "@/platform/modals/testutil";
+import {
+  createResource,
+  renderTreeContextMenu,
+  retrieveChildGroupKeys,
+} from "@/platform/tree/testutil";
+
+const client = createTestClient();
+
+const ChannelFolder = Group.createTreeItems([Channel.GROUP_MEMBER]).group;
+const DeviceGroup = Group.createTreeItems([
+  Device.GROUP_MEMBER,
+  Rack.GROUP_MEMBER,
+]).group;
+
+const createFolder = async (parent?: group.Group): Promise<group.Group> =>
+  await client.groups.create({
+    ...(parent == null
+      ? { scope: "channel" }
+      : { parent: group.resourceID(parent.key) }),
+    name: uniqueName("folder"),
+  });
+
+const createChannel = async (
+  folder: group.Group,
+  name: string = uniqueName("ch"),
+): Promise<channel.Channel> =>
+  await client.channels.create({
+    name,
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    group: folder.key,
+  });
+
+/**
+ * Creates a channel in folder that a line plot shows, then deletes it, which leaves a
+ * deleted channel at its path.
+ */
+const createDeleted = async (
+  folder: group.Group,
+  name: string = uniqueName("ch"),
+): Promise<{ deleted: channel.Channel; plot: lineplot.LinePlot }> => {
+  const deleted = await createChannel(folder, name);
+  const plot = await createPlot(client, deleted.key);
+  const change = impact.deleteChannels([deleted.key]);
+  const { token } = await client.impact.plan(change);
+  await client.impact.apply(change, { token });
+  return { deleted, plot };
+};
+
+const plotted = async (plot: lineplot.LinePlot): Promise<channel.Key[]> => {
+  const { channels } = await client.lineplots.retrieve(plot.key);
+  return channels.y1 ?? [];
+};
+
+const folderResource = (g: group.Group) =>
+  createResource(group.resourceID(g.key), g.name);
+
+const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key));
+
+/**
+ * Opens the menu of folder, under parent, and presses the menu item named verb. An open
+ * folder that shows no child offers Delete, and any other offers Ungroup.
+ */
+const pressInMenu = async (
+  verb: "Delete" | "Ungroup",
+  folder: group.Group,
+  parent: group.Group,
+): Promise<void> => {
+  const nodes: PTree.Node<string>[] = [
+    {
+      key: nodeKey(parent),
+      children: [
+        { key: nodeKey(folder), children: verb === "Delete" ? [] : undefined },
+      ],
+    },
+  ];
+  const expanded =
+    verb === "Delete" ? [nodeKey(parent), nodeKey(folder)] : [nodeKey(parent)];
+  assertDefined(ChannelFolder.ContextMenu);
+  await renderTreeContextMenu(ChannelFolder.ContextMenu, {
+    client,
+    resources: [folderResource(parent), folderResource(folder)],
+    selected: [group.resourceID(folder.key)],
+    parentID: group.resourceID(parent.key),
+    stateOverrides: { nodes, expanded },
+  });
+  fireEvent.click(await screen.findByText(verb));
+};
+
+/** Waits until the dialog's button named verb takes a click, then returns it. */
+const findEnabled = async (verb: string): Promise<HTMLButtonElement> => {
+  let button: HTMLButtonElement | null = null;
+  await waitFor(() => {
+    button = findLastButton(verb);
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+  });
+  assertDefined(button);
+  return button;
+};
+
+const findGroupOf = async (title: string): Promise<HTMLElement> =>
+  await screen.findByRole("region", { name: title });
+
+const expectFolderGone = async (folder: group.Group): Promise<void> =>
+  await waitFor(async () => {
+    await expect(client.groups.retrieve({ key: folder.key })).rejects.toSatisfy((e) =>
+      NotFoundError.matches(e),
+    );
+  });
+
+const pathOf = (...names: string[]): string => names.join(".");
+
+describe("folder impact dialog", () => {
+  describe("delete", () => {
+    it("should delete a folder that holds nothing with no dialog", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      await pressInMenu("Delete", folder, parent);
+      await expectFolderGone(folder);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("should list each deleted channel of the folder by its path", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const { deleted } = await createDeleted(folder);
+      await pressInMenu("Delete", folder, parent);
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(`Delete group ${folder.name}`)).toBeTruthy();
+      expect(within(dialog).getByText("Group.Delete")).toBeTruthy();
+      const list = await findGroupOf("Deleted channels");
+      expect(list.textContent).toContain(
+        pathOf(parent.name, folder.name, deleted.name),
+      );
+      fireEvent.click(await findEnabled("Delete"));
+      await expectFolderGone(folder);
+    });
+
+    it("should keep the folder when the user cancels", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      await createDeleted(folder);
+      await pressInMenu("Delete", folder, parent);
+      await findGroupOf("Deleted channels");
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect((await client.groups.retrieve({ key: folder.key })).name).toBe(
+        folder.name,
+      );
+    });
+
+    it("should show why the delete failed when the folder still holds a channel", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      // The tree shows the folder open and empty, but the Core holds a channel in it.
+      await createChannel(folder);
+      await pressInMenu("Delete", folder, parent);
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(/Failed to/);
+      expect((await client.groups.retrieve({ key: folder.key })).name).toBe(
+        folder.name,
+      );
+    });
+  });
+
+  describe("ungroup", () => {
+    it("should move a deleted channel to the parent, so a new channel there reconnects the plot", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      await createChannel(folder);
+      const { deleted, plot } = await createDeleted(folder);
+      await pressInMenu("Ungroup", folder, parent);
+      await expectFolderGone(folder);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      const created = await createChannel(parent, deleted.name);
+      await waitFor(async () => expect(await plotted(plot)).toEqual([created.key]));
+    });
+
+    it("should list a deleted channel that cannot move because the parent has its name", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const name = uniqueName("ch");
+      const { deleted, plot } = await createDeleted(folder, name);
+      await createChannel(parent, name);
+      await pressInMenu("Ungroup", folder, parent);
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(`Ungroup ${folder.name}`)).toBeTruthy();
+      expect(within(dialog).getByText("Group.Ungroup")).toBeTruthy();
+      const list = await findGroupOf("Cannot move");
+      expect(list.textContent).toContain(pathOf(parent.name, folder.name, name));
+      fireEvent.click(await findEnabled("Ungroup"));
+      await expectFolderGone(folder);
+      expect(await plotted(plot)).toEqual([deleted.key]);
+    });
+
+    it("should list the records that show a moved channel in place of a deleted one", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const name = uniqueName("ch");
+      const { plot } = await createDeleted(parent, name);
+      const moved = await createChannel(folder, name);
+      await pressInMenu("Ungroup", folder, parent);
+      const shows = await findGroupOf("Shows a moved channel");
+      await within(shows).findByText(plot.name);
+      const replaced = await findGroupOf("Replaced by a moved channel");
+      expect(replaced.textContent).toContain(pathOf(parent.name, name));
+      fireEvent.click(await findEnabled("Ungroup"));
+      await expectFolderGone(folder);
+      expect(await plotted(plot)).toEqual([moved.key]);
+    });
+  });
+
+  it("should ungroup a device group with no plan", async () => {
+    const parent = await client.groups.create({
+      scope: "device",
+      name: uniqueName("devices"),
+    });
+    const child = await client.groups.create({
+      parent: group.resourceID(parent.key),
+      name: uniqueName("devices"),
+    });
+    const grandchild = await client.groups.create({
+      parent: group.resourceID(child.key),
+      name: uniqueName("devices"),
+    });
+    assertDefined(DeviceGroup.ContextMenu);
+    await renderTreeContextMenu(DeviceGroup.ContextMenu, {
+      client,
+      resources: [folderResource(parent), folderResource(child)],
+      selected: [group.resourceID(child.key)],
+      rootID: device.TYPE_RESOURCE_ID,
+      parentID: group.resourceID(parent.key),
+    });
+    fireEvent.click(await screen.findByText("Ungroup"));
+    await waitFor(async () =>
+      expect(
+        await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
+      ).toEqual([grandchild.key]),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

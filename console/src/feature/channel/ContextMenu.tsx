@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, isCalculated } from "@synnaxlabs/client";
+import { channel, impact, isCalculated } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
@@ -119,7 +119,10 @@ export const ContextMenu = ({
       {canDelete && (
         <Base.DeleteItem
           onClick={() =>
-            openDelete({ channels: keys, names: channels.map((ch) => ch.name) })
+            openDelete({
+              change: impact.deleteChannels(keys),
+              names: channels.map((ch) => ch.name),
+            })
           }
         />
       )}

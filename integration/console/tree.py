@@ -412,9 +412,10 @@ class Tree:
     def delete_group(self, item: Locator | str, *, only_if_empty: bool = False) -> None:
         """Delete/ungroup a group via context menu.
 
-        Accepts either a Locator or a group name string. Groups are deleted
-        immediately without a confirmation dialog. The context menu shows
-        "Delete" for empty groups and "Ungroup" for non-empty groups.
+        Accepts either a Locator or a group name string. The context menu shows
+        "Delete" for empty groups and "Ungroup" for non-empty groups. A channel group
+        that holds deleted channels opens a dialog that lists them, and the helper
+        presses its button. Any other group changes with no dialog.
 
         :param item: The Locator for the group, or the group name as a string.
         :param only_if_empty: If True, only delete the group when the context
@@ -428,11 +429,38 @@ class Tree:
             self.collapse(item)
         self.ctx_menu.open_on(item)
         if self.ctx_menu.has_option("Delete"):
-            self.ctx_menu.click_option("Delete")
+            verb = "Delete"
         elif not only_if_empty and self.ctx_menu.has_option("Ungroup"):
-            self.ctx_menu.click_option("Ungroup")
+            verb = "Ungroup"
         else:
             self.ctx_menu.close()
+            return
+        self.ctx_menu.click_option(verb)
+        self._confirm_plan(item, verb)
+
+    def _confirm_plan(self, item: Locator, verb: str) -> None:
+        """Press the button of the dialog that a group change opens, if one opens.
+
+        The change applies with no dialog when it touches nothing, so the group leaves
+        the tree. A dialog shows when the change touches deleted channels or when its
+        apply is slow; the button is enabled only once the dialog waits for the user.
+
+        :param item: The Locator for the group.
+        :param verb: The label of the dialog's button.
+        :raises PlaywrightTimeoutError: If neither the dialog nor the change ends.
+        """
+        modal = self.page.locator(self.layout.MODAL_SELECTOR)
+        button = modal.get_by_role("button", name=verb, exact=True)
+        deadline = time.monotonic() + _DEFAULT_TIMEOUT_MS / 1000
+        while time.monotonic() < deadline:
+            if button.count() > 0 and button.is_enabled():
+                button.click()
+                modal.wait_for(state="hidden", timeout=_DEFAULT_TIMEOUT_MS)
+                return
+            if item.count() == 0 and modal.count() == 0:
+                return
+            self.page.wait_for_timeout(_POLL_MS)
+        raise PlaywrightTimeoutError(f"{verb} did not end within the timeout")
 
     def move_to_group(self, source: Locator, group_name: str) -> None:
         """Move a tree item into a group via drag-and-drop.
