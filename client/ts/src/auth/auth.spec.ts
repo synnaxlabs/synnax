@@ -10,7 +10,7 @@
 import type { Context, UnaryClient } from "@synnaxlabs/freighter";
 import { errors, id, TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { auth } from "@/auth";
 import {
