@@ -544,11 +544,17 @@ func (d *Driver) runOnce(
 	if err != nil {
 		return restart.Stop, err
 	}
+	launchedAt := time.Now()
 	stdoutPipe, stderrPipe, err := startCmd(cmd)
 	if err != nil {
 		return restart.Stop, err
 	}
 	startedAt := time.Now()
+	d.cfg.L.Info(
+		"started Driver process",
+		zap.Int("pid", cmd.Process.Pid),
+		zap.Duration("duration", startedAt.Sub(launchedAt)),
+	)
 
 	internalSCtx, cancel := signal.Isolated(
 		signal.WithInstrumentation(d.cfg.Instrumentation),
@@ -558,7 +564,7 @@ func (d *Driver) runOnce(
 	// Wait closes the pipes, so it runs only after both readers reach EOF, or a
 	// loader error written just before the exit can be lost. Cancel and the kill
 	// after WaitDelay do not depend on Wait.
-	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce)
+	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce, startedAt)
 	exited := make(chan struct{})
 	restarted := d.watchRestart(internalSCtx, stopRun, exited)
 	internalSCtx.Go(func(context.Context) error {
@@ -622,9 +628,17 @@ func (d *Driver) pipeOutput(
 	sCtx signal.Context,
 	stdout, stderr io.ReadCloser,
 	startedOnce *sync.Once,
+	startedAt time.Time,
 ) *output {
 	out := &output{}
+	var firstLine sync.Once
 	onLoaded := func(crash bool) {
+		firstLine.Do(func() {
+			d.cfg.L.Info(
+				"Driver wrote its first line",
+				zap.Duration("since_start", time.Since(startedAt)),
+			)
+		})
 		if crash {
 			out.crashed.Store(true)
 		} else {
@@ -891,17 +905,28 @@ func (d *Driver) extractBinary() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	begin := time.Now()
 	sum := sha256.Sum256(data)
 	name := binaryPrefix + hex.EncodeToString(sum[:])[:binaryHashLen] +
 		filepath.Ext(driverName)
+	reused := true
 	if _, err = binFS.Stat(name); errors.Is(err, fs.ErrNotExist) {
+		reused = false
 		err = writeBinary(binFS, name, data)
 	}
 	if err != nil {
 		return "", err
 	}
+	path := filepath.Join(d.cfg.BinaryDirname, name)
+	d.cfg.L.Info(
+		"extracted Driver binary",
+		zap.String("path", path),
+		zap.Int("size", len(data)),
+		zap.Bool("reused", reused),
+		zap.Duration("duration", time.Since(begin)),
+	)
 	d.removeOldBinaries(binFS, name)
-	return filepath.Join(d.cfg.BinaryDirname, name), nil
+	return path, nil
 }
 
 // writeBinary writes data to name through a uniquely named temp file, so concurrent
