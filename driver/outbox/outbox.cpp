@@ -896,6 +896,7 @@ void Outbox::sync_once(
     }
     if (compacting) this->compact();
     std::optional<journal::Offset> offset;
+    std::shared_ptr<journal::Writer> sent_writer;
     {
         std::lock_guard lock(this->mu);
         const auto due = stopping || this->segment_sent ||
@@ -903,12 +904,15 @@ void Outbox::sync_once(
         this->segment_sent = false;
         if (due && this->sent.has_value()) {
             offset = this->sent;
-            // A saved offset never passes bytes that are not on the disk.
             if (const auto it = this->writers.find(offset->segment);
                 it != this->writers.end())
-                offset->pos = std::min(offset->pos, it->second->synced_pos());
+                sent_writer = it->second;
         }
     }
+    // A saved offset never passes bytes that are not on the disk. synced_pos waits for
+    // a write in progress, so it runs outside the lock to not block a push.
+    if (sent_writer != nullptr)
+        offset->pos = std::min(offset->pos, sent_writer->synced_pos());
     if (!offset.has_value() ||
         (this->saved.has_value() && this->saved->segment == offset->segment &&
          this->saved->pos == offset->pos))
