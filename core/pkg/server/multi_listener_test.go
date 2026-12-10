@@ -248,10 +248,10 @@ var _ = Describe("MultiListener", func() {
 					TLS:      prov.TLSConfigFor(src),
 				}},
 				Branches: []server.Branch{
-					&server.SecureHTTPBranch{Router: r},
 					&server.GRPCBranch{Transports: []fgrpc.BindableTransport{
 						healthTransport{Server: health.NewServer()},
 					}},
+					&server.SecureHTTPBranch{Router: r},
 				},
 			}))
 			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
