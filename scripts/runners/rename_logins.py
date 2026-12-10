@@ -36,7 +36,6 @@ RENAMES = {
     "claude-5-patrick": "login-patrick",
     "claude-6-bobbyjoe": "login-bobbyjoe",
     "claude-7-beyonce": "login-beyonce",
-    "review-2": "login-review-2",
 }
 RECOVERY_DAYS = 30
 NAME = re.compile(r"login-[a-z0-9-]+")
