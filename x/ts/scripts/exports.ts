@@ -12,8 +12,10 @@ import path from "node:path";
 
 import { namespaceExports } from "@synnaxlabs/vite-plugin";
 
+import { DIRECTORIES } from "../vite.config";
+
 const root = path.resolve(import.meta.dirname, "..");
 const manifestPath = path.join(root, "package.json");
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-manifest.exports = namespaceExports(root);
+manifest.exports = namespaceExports(root, DIRECTORIES);
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
