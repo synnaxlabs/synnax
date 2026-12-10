@@ -174,6 +174,27 @@ var _ = Describe("Link checks", func() {
 			},
 		)
 
+		It("Should read paths through a folder inside a folder of the same name",
+			func(ctx SpecContext) {
+				a := UniqueChannelName()
+				var outer, inner channel.Channel
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					outerKey := folder(ctx, tx, a, nil)
+					outer = create(ctx, tx, UniqueChannelName(), &outerKey)
+					inner = create(ctx, tx, UniqueChannelName(), new(
+						folder(ctx, tx, a, &outerKey),
+					))
+					return nil
+				})).To(Succeed())
+				nested := strconv.Quote(a + "." + a + "." + inner.Name)
+				data := []byte(`{"list": [` + nested + `, ` +
+					strconv.Quote(a+"."+outer.Name) + `, ` + nested + `]}`)
+				Expect(load(ctx, data)).To(Equal(checkFile{
+					List: []channel.Key{inner.Key(), outer.Key(), inner.Key()},
+				}))
+			},
+		)
+
 		It("Should write a folder rename and a move only through the transaction that "+
 			"holds them", func(ctx SpecContext) {
 			a, b := UniqueChannelName(), UniqueChannelName()

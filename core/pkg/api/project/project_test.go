@@ -10,6 +10,7 @@
 package project_test
 
 import (
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -209,7 +210,7 @@ var _ = Describe("Import", func() {
 		}()
 		Eventually(errs).Should(Receive(MatchError(validate.ErrValidation)))
 	})
-	It("Should migrate each member before it waits for the write lock", func(
+	It("Should migrate each member once an open transaction ends", func(
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
@@ -217,12 +218,14 @@ var _ = Describe("Import", func() {
 		files["Metrics.json"] = []byte(
 			`{"version":99,"type":"log","name":"Metrics","channels":[]}`,
 		)
-		DeferCleanup(db.OpenTx().Close)
+		writing := DeferClose(db.OpenTx())
 		errs := make(chan error, 1)
 		go func() {
 			_, err := importBundle(importCtx(ctx, u), files)
 			errs <- err
 		}()
+		Consistently(errs).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		Expect(writing.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("newer than this Core supports")),

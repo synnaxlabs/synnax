@@ -569,8 +569,9 @@ func childOfType(
 	return resource.Resource{}
 }
 
-// importFiles decodes files and imports them on the per-spec tx, so created rows roll
-// back and the shared DB's counts stay intact for the other specs.
+// importFiles decodes files, then opens the per-spec tx and imports them on it, so
+// created rows roll back and the shared DB's counts stay intact for the other specs.
+// Decode reads a snapshot of the DB, which waits for each open transaction.
 func importFiles(
 	ctx SpecContext,
 	files zip.Files,
@@ -580,6 +581,7 @@ func importFiles(
 	if err != nil {
 		return project.Project{}, err
 	}
+	tx = DeferClose(db.OpenTx())
 	return svc.Import(ctx, tx, b)
 }
 
@@ -590,7 +592,6 @@ var _ = Describe("Import", func() {
 	}
 
 	Describe("A whole bundle directory", func() {
-		BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
 		// The fixture is a bundle as the Console writes one to disk: nested group
 		// directories, panels referencing members across them, an Arc and a task that
 		// only a panel tab pulls in, suffixed name collisions, and a stray file.
@@ -747,7 +748,6 @@ var _ = Describe("Import", func() {
 			leaf(resourceTab(grouped.ResourceID())),
 		)
 		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, files)
 		Expect(proj.Key).ToNot(Equal(src.Key))
 		Expect(proj.Name).To(Equal("Test Stand 12"))
@@ -768,7 +768,6 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should name the project from the manifest", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{"manifest.json": bundleManifest("Named")})
 		Expect(proj.Name).To(Equal("Named"))
 		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(BeEmpty())
@@ -777,7 +776,6 @@ var _ = Describe("Import", func() {
 	It("Should fall back to the filename when the manifest is nameless", func(
 		ctx SpecContext,
 	) {
-		tx = DeferClose(db.OpenTx())
 		proj := MustSucceed(importFiles(
 			ctx,
 			zip.Files{"manifest.json": bundleManifest("")},
@@ -787,7 +785,6 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should recreate nested directories as nested groups", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":     bundleManifest("Grouped"),
 			"A/B/Pressure.json": bundleLog("Pressure"),
@@ -807,7 +804,6 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should place a panel under its directory's group", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":      bundleManifest("Paneled"),
 			"Deck/Pressure.json": bundleLog("Pressure"),
@@ -840,7 +836,6 @@ var _ = Describe("Import", func() {
 				"root":    map[string]any{"variant": "leaf", "tabs": []any{}},
 				"color":   named,
 			}))
-			tx = DeferClose(db.OpenTx())
 			proj := importProject(ctx, zip.Files{
 				"manifest.json": bundleManifest("Colored"),
 				"Controls.json": member,
@@ -864,7 +859,6 @@ var _ = Describe("Import", func() {
 			ctx, "Controls", src.Key, leaf(resourceTab(t.ResourceID())),
 		)
 		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, files)
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(1))
@@ -894,7 +888,6 @@ var _ = Describe("Import", func() {
 				),
 			)
 		})).To(Succeed())
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, files)
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(1))
@@ -926,13 +919,11 @@ var _ = Describe("Import", func() {
 			ctx, "Controls", src.Key, leaf(resourceTab(a.ResourceID())),
 		)
 		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
-		tx = DeferClose(db.OpenTx())
 		Expect(importFiles(ctx, files, "Fallback.zip")).Error().
 			To(MatchError(ContainSubstring(`name "Startup" is already used`)))
 	})
 
 	It("Should ignore files that are not members", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{
 			"manifest.json": bundleManifest("Tidy"),
 			"Metrics.json":  bundleLog("Metrics"),
@@ -945,7 +936,6 @@ var _ = Describe("Import", func() {
 	It("Should allow equal member names in different directories", func(
 		ctx SpecContext,
 	) {
-		tx = DeferClose(db.OpenTx())
 		proj := importProject(ctx, zip.Files{
 			"manifest.json":   bundleManifest("Shadowed"),
 			"Pressure.json":   bundleLog("Pressure"),
@@ -955,7 +945,6 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should reject a member with no registered importer", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		files := zip.Files{
 			"manifest.json": bundleManifest("Plots"),
 			"Plot.json":     []byte(`{"version":1,"type":"lineplot","name":"Plot"}`),
@@ -970,7 +959,6 @@ var _ = Describe("Import", func() {
 	It("Should reject a panel referencing a file outside the bundle", func(
 		ctx SpecContext,
 	) {
-		tx = DeferClose(db.OpenTx())
 		files := zip.Files{
 			"manifest.json": bundleManifest("Dangling"),
 			"Controls.json": bundlePanel("Controls", "Missing.json"),
@@ -1113,7 +1101,6 @@ var _ = Describe("Legacy import", func() {
 	}
 
 	It("Should name the project after the filename", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		proj := importLegacy(ctx, zip.Files{
 			"LAYOUT.json": legacyLayoutFile(nil),
 		})
@@ -1123,7 +1110,6 @@ var _ = Describe("Legacy import", func() {
 
 	DescribeTable("Should name a layout's component file after the layout",
 		func(ctx SpecContext, filename string, extra map[string]any) {
-			tx = DeferClose(db.OpenTx())
 			proj := importLegacy(ctx, zip.Files{
 				"LAYOUT.json": legacyLayoutFile(logLayout),
 				filename:      legacyLogState(extra),
@@ -1142,7 +1128,6 @@ var _ = Describe("Legacy import", func() {
 
 	DescribeTable("Should import a lone surrogate escape as U+FFFD",
 		func(ctx SpecContext, layout, member []byte, name string) {
-			tx = DeferClose(db.OpenTx())
 			proj := importLegacy(
 				ctx,
 				zip.Files{"LAYOUT.json": layout, "k1.json": member},
@@ -1167,7 +1152,6 @@ var _ = Describe("Legacy import", func() {
 	It("Should skip layouts whose type is not a frozen legacy type", func(
 		ctx SpecContext,
 	) {
-		tx = DeferClose(db.OpenTx())
 		proj := importLegacy(ctx, zip.Files{
 			"LAYOUT.json": legacyLayoutFile(map[string]map[string]any{
 				"m1": {"key": "m1", "type": "mosaic", "name": "Main"},
@@ -1181,7 +1165,6 @@ var _ = Describe("Legacy import", func() {
 	) {
 		t := createTask(ctx)
 		env := MustSucceed(imexSvc.Export(ctx, db, task.ResourceID(t.Key)))
-		tx = DeferClose(db.OpenTx())
 		proj := importLegacy(ctx, zip.Files{
 			"LAYOUT.json": legacyLayoutFile(map[string]map[string]any{
 				"t1": {"key": "t1", "type": "pagerduty_alert", "name": "Sequence"},
@@ -1218,7 +1201,6 @@ func legacyLeaf(keys ...string) map[string]any {
 }
 
 var _ = Describe("Legacy tiling", func() {
-	BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
 	importTiling := func(ctx SpecContext, files zip.Files) project.Project {
 		GinkgoHelper()
 		return MustSucceed(importFiles(ctx, files, "Legacy Project.zip"))

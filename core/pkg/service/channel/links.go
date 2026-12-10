@@ -200,7 +200,9 @@ type LinkReader struct {
 // NewLinkReader returns a LinkReader that resolves paths against snap through the
 // folders and channels that readable allows, or through every one when readable is
 // nil. Pass one value to every file of one import, so that Err lists every path that
-// matches nothing.
+// matches nothing. The reader keeps each folder that a path passes, so snap must be one
+// read view, such as a gorp.Tx or the Snapshot that gorp.DB.WithSnapshot passes: every
+// path resolves as of snap.
 func (s *Service) NewLinkReader(
 	ctx context.Context,
 	snap gorp.Snapshot,

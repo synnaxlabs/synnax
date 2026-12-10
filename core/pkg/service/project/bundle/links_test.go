@@ -13,6 +13,8 @@ import (
 	"encoding/json/v2"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/project/bundle"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/defaults"
 	xjson "github.com/synnaxlabs/x/encoding/json"
@@ -156,7 +159,6 @@ var _ = Describe("Channel links", func() {
 		Expect(memberOfType(files, "log")["channels"]).To(ConsistOf(
 			HaveKeyWithValue("channel", folder+"."+name),
 		))
-		tx = DeferClose(db.OpenTx())
 		proj := MustSucceed(importFiles(ctx, files, "Fallback.zip"))
 		Expect(importedLogChannels(ctx, proj.Key)).To(Equal([]channel.Key{key}))
 	})
@@ -176,7 +178,6 @@ var _ = Describe("Channel links", func() {
 	})
 
 	It("Should list every missing path and import nothing", func(ctx SpecContext) {
-		tx = DeferClose(db.OpenTx())
 		files := zip.Files{
 			"manifest.json": bundleManifest("Missing"),
 			"Pressures.json": MustSucceed(json.Marshal(map[string]any{
@@ -213,7 +214,6 @@ var _ = Describe("Channel links", func() {
 			HaveKeyWithValue("graph", HaveKeyWithValue("inputs", node)),
 		)
 		renameArc(ctx, a, "Source "+folder)
-		tx = DeferClose(db.OpenTx())
 		proj := MustSucceed(importFiles(ctx, files, "Fallback.zip"))
 		Expect(importedLogChannels(ctx, proj.Key)).To(Equal([]channel.Key{key}))
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
@@ -251,7 +251,6 @@ var _ = Describe("Channel links", func() {
 			}
 		}
 		renameArc(ctx, a, "Source "+folder)
-		tx = DeferClose(db.OpenTx())
 		Expect(importFiles(ctx, files, "Missing.zip")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
@@ -259,4 +258,143 @@ var _ = Describe("Channel links", func() {
 			)),
 		))
 	})
+})
+
+var _ = Describe("Channel links during a concurrent rename", func() {
+	var (
+		folder, first, second string
+		oldFolder             group.Key
+		oldFirst, oldSecond   channel.Key
+		files                 zip.Files
+	)
+	// createFolder makes a channel folder named folder that holds the channels first
+	// and second, and returns the key of the folder and the keys of the channels.
+	createFolder := func(
+		ctx SpecContext,
+		tx gorp.Tx,
+	) (group.Key, []channel.Key, error) {
+		g := group.Group{Name: folder, Scope: resource.TypeChannel}
+		if err := groupSvc.NewWriter(tx).Create(ctx, &g); err != nil {
+			return group.Key{}, nil, err
+		}
+		chs := []channel.Channel{{Name: first}, {Name: second}}
+		for i := range chs {
+			chs[i].DataType, chs[i].Virtual, chs[i].Group = telem.Float32T, true, &g.Key
+		}
+		if err := channelSvc.NewWriter(tx).CreateMany(ctx, &chs); err != nil {
+			return group.Key{}, nil, err
+		}
+		return g.Key, []channel.Key{chs[0].Key(), chs[1].Key()}, nil
+	}
+
+	BeforeEach(func(ctx SpecContext) {
+		folder = "links_" + uuid.New().String()[:8]
+		first, second = folder+"_first", folder+"_second"
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			var (
+				keys []channel.Key
+				err  error
+			)
+			if oldFolder, keys, err = createFolder(ctx, tx); err != nil {
+				return err
+			}
+			oldFirst, oldSecond = keys[0], keys[1]
+			return nil
+		})).To(Succeed())
+		files = zip.Files{
+			"manifest.json": bundleManifest("Remade"),
+			"Pressures.json": MustSucceed(json.Marshal(map[string]any{
+				"version": 5,
+				"type":    "log",
+				"name":    "Pressures",
+				"channels": []any{
+					map[string]any{"channel": folder + "." + first},
+					map[string]any{"channel": folder + "." + second},
+				},
+			})),
+		}
+	})
+
+	// remake renames the folder and its channels, then makes a new folder with the old
+	// name that holds new channels with the old names, and returns their keys.
+	remake := func(ctx SpecContext, tx gorp.Tx) ([]channel.Key, error) {
+		if err := groupSvc.NewWriter(tx).
+			Rename(ctx, oldFolder, folder+"_old"); err != nil {
+			return nil, err
+		}
+		if err := channelSvc.NewWriter(tx).RenameMany(
+			ctx,
+			[]channel.Key{oldFirst, oldSecond},
+			[]string{first + "_old", second + "_old"},
+			false,
+		); err != nil {
+			return nil, err
+		}
+		_, keys, err := createFolder(ctx, tx)
+		return keys, err
+	}
+
+	importDecoded := func(ctx SpecContext, b bundle.Bundle) []channel.Key {
+		GinkgoHelper()
+		tx = DeferClose(db.OpenTx())
+		return importedLogChannels(ctx, MustSucceed(svc.Import(ctx, tx, b)).Key)
+	}
+
+	It(
+		"Should resolve every path as before a rename that starts during the decode",
+		func(ctx SpecContext) {
+			renamed := make(chan error, 1)
+			var once sync.Once
+			readable := func(id resource.ID) bool {
+				if id == channel.ResourceID(oldFirst) {
+					once.Do(func() {
+						go func() {
+							defer GinkgoRecover()
+							renamed <- db.WithTx(ctx, func(tx gorp.Tx) error {
+								_, err := remake(ctx, tx)
+								return err
+							})
+						}()
+						// A decode that reads the live database would read the
+						// second path after the rename commits.
+						select {
+						case err := <-renamed:
+							renamed <- err
+						case <-time.After(100 * time.Millisecond):
+						}
+					})
+				}
+				return true
+			}
+			b := MustSucceed(svc.Decode(ctx, files, "Remade.zip", readable))
+			Eventually(renamed).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
+			Expect(importDecoded(ctx, b)).To(Equal([]channel.Key{oldFirst, oldSecond}))
+		},
+		SpecTimeout(30*time.Second),
+	)
+
+	It(
+		"Should wait for an open rename and resolve every path as after it",
+		func(ctx SpecContext) {
+			type result struct {
+				b   bundle.Bundle
+				err error
+			}
+			writing := DeferClose(db.OpenTx())
+			remade := MustSucceed(remake(ctx, writing))
+			decoded := make(chan result, 1)
+			go func() {
+				defer GinkgoRecover()
+				b, err := svc.Decode(ctx, files, "Remade.zip", readAll)
+				decoded <- result{b, err}
+			}()
+			Consistently(decoded).WithTimeout(100 * time.Millisecond).
+				ShouldNot(Receive())
+			Expect(writing.Commit(ctx)).To(Succeed())
+			var res result
+			Eventually(decoded).WithTimeout(10 * time.Second).Should(Receive(&res))
+			Expect(importDecoded(ctx, MustSucceed(res.b, res.err))).To(Equal(remade))
+		},
+		SpecTimeout(30*time.Second),
+	)
 })
