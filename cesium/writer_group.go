@@ -184,16 +184,22 @@ func (w *idxWriter) write(
 
 // holdBack ends the uncommitted data of a write that skipped a channel. The data that a
 // skipped index held back stays pending for a later commit. While a skip holds samples
-// back, a commit of them also commits the index past this write, so each channel with
-// uncommitted samples becomes pending too. uncommitted is true when a write landed in
-// the group since the last commit, before this write.
+// back, a commit of them also commits the index past this write, so each channel that
+// this write did not skip becomes pending too. A channel that it skipped stops being
+// pending, because a commit would store its samples with an end past their own stamps.
+// uncommitted is true when a write landed in the group since the last commit, before
+// this write.
 func (w *idxWriter) holdBack(indexSkipped, uncommitted bool, excluded []ChannelKey) {
 	switch {
-	case uncommitted && (indexSkipped || len(w.pending) > 0):
-		w.holdAll()
-	case !indexSkipped && len(w.pending) > 0:
+	case indexSkipped:
+		if uncommitted {
+			w.holdAll()
+		}
+	case len(w.pending) > 0:
 		for key := range w.internal {
-			if !slices.Contains(excluded, key) {
+			if slices.Contains(excluded, key) {
+				w.pending.Remove(key)
+			} else {
 				w.pending.Add(key)
 			}
 		}
