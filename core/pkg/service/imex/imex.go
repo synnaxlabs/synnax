@@ -133,10 +133,11 @@ type Envelope struct {
 	decodeOptions []json.Options
 }
 
-// MarshalJSONTo writes the body built by Encode. It returns an error when the envelope
-// has no body, so a service that returns an empty Envelope from Export fails loudly
-// instead of sending null. Indentation, member ordering and escaping come from the
-// encoder: the codec an export writes through owns them, not this method.
+// MarshalJSONTo writes the body that Freeze wrote, or else the body built by Encode. It
+// returns an error when the envelope has no body, so a service that returns an empty
+// Envelope from Export fails loudly instead of sending null. Indentation and escaping
+// come from the encoder: the codec an export writes through owns them, not this method.
+// Member order comes from Freeze when it wrote the body, and from the encoder if not.
 func (e Envelope) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if e.encoded != nil {
 		return enc.WriteValue(e.encoded)
