@@ -133,13 +133,6 @@
       "package": "github.com/synnaxlabs/x/math",
       "name": "ErrOverflow",
       "caller": "sy-5707-g115-codecs"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/calculation",
-      "receiver": "Service",
-      "name": "Denied",
-      "caller": "sy-6389-calculation-api-and-python-client"
     }
   ]
 }

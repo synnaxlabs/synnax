@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,8 +23,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -36,7 +39,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Old API edits that let a subject read a calculation", func() {
+var _ = Describe("Calculation edits on the channel action stream", func() {
 	type batch = actions.Scoped[channel.Key, channel.Action]
 	var (
 		ch     channel.Channel
@@ -45,6 +48,7 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 			apiframer.StreamerResponse,
 		]
 		oldAPI   *apichannel.Service
+		calcAPI  *apicalculation.Service
 		retrieve freighter.UnaryHandler[
 			apichannel.RetrieveRequest,
 			apichannel.RetrieveResponse,
@@ -69,19 +73,19 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 			IdempotencySecret: []byte("secret"),
 		}))
 		retrieve = bind.Read(binder, oldAPI.Retrieve)
+		calcAPI = MustSucceed(apicalculation.NewService(apicalculation.ServiceConfig{
+			Calculation: svc.Calculation,
+			Status:      svc.Status,
+			RBAC:        svc.RBAC,
+		}))
 		Expect(channelSvc.NewRetrieve().
 			Where(channel.MatchNames("sy_channel_action_set")).
 			Entry(&ch).
 			Exec(ctx, db)).To(Succeed())
 	})
-	// stream opens a stream of the channel action channel as a new user that may
-	// retrieve it and granted.
-	stream := func(ctx SpecContext, granted ...resource.ID) user.User {
+	// open opens a stream of the channel action channel as u.
+	open := func(ctx SpecContext, u user.User) {
 		GinkgoHelper()
-		u := createUserGranted(
-			ctx,
-			append(svcframer.ResourceIDs(channel.Keys{ch.Key()}), granted...)...,
-		)
 		var server apiframer.StreamerStream
 		client, server = freightertestutil.NewStreams[
 			apiframer.StreamerRequest,
@@ -96,7 +100,29 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 		Expect(client.Send(apiframer.StreamerRequest{Keys: channel.Keys{ch.Key()}})).
 			To(Succeed())
 		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+	}
+	// stream opens a stream of the channel action channel as a new user that may
+	// retrieve it and granted.
+	stream := func(ctx SpecContext, granted ...resource.ID) user.User {
+		GinkgoHelper()
+		u := createUserGranted(
+			ctx,
+			append(svcframer.ResourceIDs(channel.Keys{ch.Key()}), granted...)...,
+		)
+		open(ctx, u)
 		return u
+	}
+	// streamAsDriver opens a stream of the channel action channel as a new user with
+	// the Driver role.
+	streamAsDriver := func(ctx SpecContext) {
+		GinkgoHelper()
+		u := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
+			Name: "api-framer-driver-" + uuid.New().String(),
+		}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return userSvc.NewWriter(tx).SetRole(ctx, rbacSvc.Builtin.DriverKey, u.Key)
+		})).To(Succeed())
+		open(ctx, u)
 	}
 	// until returns the batches that the stream receives up to and with the first
 	// rename of witness. The stream can receive the batches of a commit from before it
@@ -178,6 +204,25 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 				Key:     key,
 				Actions: acts,
 			})
+			return err
+		})).To(Succeed())
+	}
+	// dispatch applies acts through the calculation API, as root, to the calculation
+	// that writes output.
+	dispatch := func(ctx SpecContext, output channel.Key, acts ...calculation.Action) {
+		GinkgoHelper()
+		var c calculation.Calculation
+		Expect(svc.Calculation.NewRetrieve().
+			Where(calculation.MatchOutputs(output)).
+			Entry(&c).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := calcAPI.Dispatch(
+				rootCtx(ctx),
+				tx,
+				nil,
+				apicalculation.DispatchRequest{Key: c.Key, Actions: acts},
+			)
 			return err
 		})).To(Succeed())
 	}
@@ -270,5 +315,49 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 			Expect(announced).To(ContainElement(Satisfy(setsPath("operations"))))
 		},
 		SpecTimeout(30*time.Second),
+	)
+
+	DescribeTable(
+		"Should send the new expression of the output after a calculation API "+
+			"expression edit",
+		func(ctx SpecContext, driver bool) {
+			in, next, witness := virtual(ctx, telem.Float32T),
+				virtual(ctx, telem.Float32T),
+				virtual(ctx, telem.Float32T)
+			output := createOutput(ctx, calculation.Calculation{Expression: double(in)})
+			if driver {
+				streamAsDriver(ctx)
+			} else {
+				stream(
+					ctx,
+					calcType,
+					channel.ResourceID(in.Key()),
+					channel.ResourceID(next.Key()),
+					channel.ResourceID(output.Key()),
+					channel.ResourceID(witness.Key()),
+				)
+			}
+			rename(ctx, witness)
+			until(witness.Key())
+			dispatch(ctx, output.Key(), calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"expression"},
+				Value: double(next),
+			}))
+			rename(ctx, witness)
+			announced := onKey(until(witness.Key()), output.Key())
+			Expect(announced).To(ContainElement(Satisfy(func(b batch) bool {
+				return slices.ContainsFunc(b.Actions, func(a channel.Action) bool {
+					return a.Set != nil &&
+						slices.Equal(a.Set.Path, []string{"expression"}) &&
+						a.Set.Value == double(next)
+				})
+			})))
+		},
+		Entry(
+			"to a subject who reads the calculation",
+			false,
+			SpecTimeout(30*time.Second),
+		),
+		Entry("to a subject with the Driver role", true, SpecTimeout(30*time.Second)),
 	)
 })

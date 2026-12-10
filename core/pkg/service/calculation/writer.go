@@ -64,13 +64,6 @@ func (w Writer) WithAllowed(allowed func(resource.ID) bool) Writer {
 	return w
 }
 
-// Announce attaches a set of the expression and the operations of c for its output to
-// the transaction of w on the channel stream, as one batch that goes only to a subject
-// who reads c.
-func (w Writer) Announce(c Calculation) {
-	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
-}
-
 func (w Writer) channelWriter() channel.Writer {
 	return w.channels.NewWriter(w.tx).WithDispatchKey(w.dispatchKey)
 }
@@ -235,12 +228,15 @@ func outputError(format string, ch channel.Channel) error {
 	)
 }
 
-// Apply applies the actions to the calculation with the given key, and the commit
-// broadcasts them. It returns an error wrapping validate.ErrValidation when an action
-// is a create or the result is not valid, and an error wrapping query.ErrNotFound when
-// no calculation has the key. It fails as compile does, and sets the data type of the
-// output to the type of the expression. It returns the actions it adds to acts, such as
-// a set of the reads that the new expression changed.
+// Apply applies the actions to the calculation with the given key. The commit
+// broadcasts an action for each field that they changed, with its new value, in place
+// of the actions. When the expression or the operations change, the commit also sends
+// all the calculation fields of the output on the channel stream to each subject who
+// reads the calculation. It returns an error wrapping validate.ErrValidation when an
+// action is a create or the result is not valid, and an error wrapping
+// query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
+// the data type of the output to the type of the expression. It returns the actions it
+// adds to acts, such as a set of the reads that the new expression changed.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := w.table.NewRetrieve().
@@ -249,39 +245,38 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
-	_, computed, err := w.ApplyTo(ctx, c, acts...)
-	return computed, err
+	return w.ApplyTo(ctx, c, acts...)
 }
 
 // ApplyTo applies the actions to c, which the caller read in the transaction of w, as
-// Apply does. It also returns the calculation that it stores.
+// Apply does.
 func (w Writer) ApplyTo(
 	ctx context.Context,
 	c Calculation,
 	acts ...Action,
-) (Calculation, []Action, error) {
+) ([]Action, error) {
 	next, err := Reduce(c, acts...)
 	if err != nil {
-		return Calculation{}, nil, err
+		return nil, err
 	}
 	if err = next.Validate(); err != nil {
-		return Calculation{}, nil, err
+		return nil, err
 	}
 	var output channel.Channel
 	if err = w.channels.NewRetrieve().
 		Where(channel.MatchKeys(next.Output)).
 		Entry(&output).
 		Exec(ctx, w.tx); err != nil {
-		return Calculation{}, nil, err
+		return nil, err
 	}
 	if err = w.compile(ctx, output, &next); err != nil {
-		return Calculation{}, nil, err
+		return nil, err
 	}
 	if err = w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Calculation](c.Key)).
 		Change(func(gorp.Context, Calculation) Calculation { return next }).
 		Exec(ctx, w.tx); err != nil {
-		return Calculation{}, nil, err
+		return nil, err
 	}
 	var computed []Action
 	if !slices.Equal(next.Reads, c.Reads) {
@@ -290,8 +285,47 @@ func (w Writer) ApplyTo(
 			Value: next.Reads,
 		}))
 	}
-	w.attach(next, slices.Concat(acts, computed)...)
-	return next, computed, nil
+	w.attach(next, slices.Concat(changes(c, next), computed)...)
+	if next.Expression != c.Expression || !sameOperations(next, c) {
+		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
+	}
+	return computed, nil
+}
+
+// changes returns an action for each editable field that differs between c and next,
+// with its value in next. The broadcast carries no value of a state before next, which
+// a reader of next may not read.
+func changes(c, next Calculation) []Action {
+	var acts []Action
+	if next.Expression != c.Expression {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"expression"},
+			Value: next.Expression,
+		}))
+	}
+	if !sameOperations(next, c) {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"operations"},
+			Value: next.Operations,
+		}))
+	}
+	switch {
+	case next.Primary == nil && c.Primary != nil:
+		acts = append(acts, NewRemoveAction(RemovePayload{Key: "primary"}))
+	case next.Primary != nil && (c.Primary == nil || *next.Primary != *c.Primary):
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"primary"},
+			Value: *next.Primary,
+		}))
+	}
+	return acts
+}
+
+func sameOperations(a, b Calculation) bool {
+	return slices.Equal(
+		ToChannelOperations(a.Operations),
+		ToChannelOperations(b.Operations),
+	)
 }
 
 // compile analyzes c as the calculation that writes output. It returns the analysis
