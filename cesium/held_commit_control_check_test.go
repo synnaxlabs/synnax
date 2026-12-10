@@ -300,9 +300,9 @@ var _ = Describe(
 				)
 				DescribeTable(
 					"Should store the samples of a channel that a commit had control of, "+
-						"when a later write or commit skips that channel and a later "+
-						"commit has control, whether the index commits the stamps before "+
-						"or after the first commit",
+						"and the samples that a later commit skipped, when a later commit "+
+						"has control, whether the index commits the stamps before or after "+
+						"the first commit",
 					func(ctx SpecContext, lagging, skipByCommit bool) {
 						idx := GenerateChannelKey()
 						held, other := GenerateChannelKey(), GenerateChannelKey()
@@ -397,10 +397,21 @@ var _ = Describe(
 							return series[0]
 						}
 						heldSeries := read(held)
-						Expect(heldSeries.Unmarshal[int64]()).To(Equal([]int64{1, 2}))
-						Expect(heldSeries.TimeRange).To(Equal(
-							(10 * telem.SecondTS).Range(11*telem.SecondTS + 1),
-						))
+						if skipByCommit {
+							Expect(
+								heldSeries.Unmarshal[int64](),
+							).To(Equal([]int64{1, 2, 3, 4}))
+							Expect(heldSeries.TimeRange).To(Equal(
+								(10 * telem.SecondTS).Range(13*telem.SecondTS + 1),
+							))
+						} else {
+							Expect(
+								heldSeries.Unmarshal[int64](),
+							).To(Equal([]int64{1, 2}))
+							Expect(heldSeries.TimeRange).To(Equal(
+								(10 * telem.SecondTS).Range(11*telem.SecondTS + 1),
+							))
+						}
 						otherSeries := read(other)
 						Expect(
 							otherSeries.Unmarshal[int64](),
