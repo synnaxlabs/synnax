@@ -90,7 +90,9 @@ const renderSelect = async ({
     <>
       <Device.Select icon={icon} source={source} {...props} />
       <RackProbe />
-      <CreateGrantProbe resource={props.connect?.resource ?? device.TYPE_RESOURCE_ID} />
+      <CreateGrantProbe
+        resource={props.connect?.resource ?? Device.SCOPE_RESOURCE_ID}
+      />
       <Modals.Stack />
     </>,
     { deviceKey: "", client: as },
@@ -157,7 +159,7 @@ describe("Device.Select", () => {
         resource: channel.TYPE_RESOURCE_ID,
       },
       as: await createTestClientWithGrants(client, {
-        create: [device.TYPE_RESOURCE_ID],
+        create: [Device.SCOPE_RESOURCE_ID],
       }),
     });
     await screen.findByText("create granted:false");

@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack, type Synnax } from "@synnaxlabs/client";
+import { rack, type Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/feature/device/Connect";
 import { useSearch } from "@/feature/device/search";
+import { Device as PlatformDevice } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
 import { Rack } from "@/platform/rack";
@@ -34,10 +35,10 @@ const listTreeRoot = (client: Synnax): Tree.Source[] => [
 
 const Content = (): ReactElement => {
   const openConnect = useConnectModal();
-  const canCreate = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
+  const canCreate = Access.useCreateGranted(PlatformDevice.SCOPE_RESOURCE_ID);
   const canCreateRack = Access.useCreateGranted(rack.TYPE_RESOURCE_ID);
   const openCreateRack = Rack.useCreateModal();
-  const search = useSearch(device.TYPE_RESOURCE_ID);
+  const search = useSearch(PlatformDevice.SCOPE_RESOURCE_ID);
   return (
     <Toolbar.Content>
       <Toolbar.Header>
@@ -71,7 +72,7 @@ const Content = (): ReactElement => {
       </Toolbar.Header>
       <Toolbar.Body>
         <Tree.Tree
-          root={device.TYPE_RESOURCE_ID}
+          root={PlatformDevice.SCOPE_RESOURCE_ID}
           listRoot={listTreeRoot}
           emptyContent={
             <Empty.Action
@@ -96,5 +97,5 @@ export const TOOLBAR: Nav.Toolbar = {
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 600 },
   keys: ["D"],
-  useVisible: () => Access.useRetrieveGranted(device.TYPE_RESOURCE_ID),
+  useVisible: () => Access.useRetrieveGranted(PlatformDevice.SCOPE_RESOURCE_ID),
 };

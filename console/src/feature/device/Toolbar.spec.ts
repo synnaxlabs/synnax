@@ -13,6 +13,7 @@ import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Device as PlatformDevice } from "@/platform/device";
 import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
@@ -66,7 +67,7 @@ describe("device toolbar permissions", () => {
   });
 
   const READS = [
-    device.TYPE_RESOURCE_ID,
+    PlatformDevice.SCOPE_RESOURCE_ID,
     rackClient.TYPE_RESOURCE_ID,
     group.TYPE_RESOURCE_ID,
   ];

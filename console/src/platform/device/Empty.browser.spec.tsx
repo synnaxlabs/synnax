@@ -99,7 +99,7 @@ const renderNoneSelected = async ({
         />
       </Errors.SuspenseBoundary>
       <FormProbe />
-      <CreateGrantProbe resource={connect.resource ?? device.TYPE_RESOURCE_ID} />
+      <CreateGrantProbe resource={connect.resource ?? Device.SCOPE_RESOURCE_ID} />
     </>,
     { deviceKey: "", client: as, mode },
   );
@@ -210,7 +210,7 @@ describe("device empty states", () => {
           resource: channel.TYPE_RESOURCE_ID,
         },
         as: await createTestClientWithGrants(client, {
-          create: [device.TYPE_RESOURCE_ID],
+          create: [Device.SCOPE_RESOURCE_ID],
         }),
       });
       await screen.findByText("No test devices connected");

@@ -16,6 +16,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
@@ -78,7 +79,7 @@ describe("group tree item", () => {
   });
 
   it("should refuse a rack into a group under a rack", () => {
-    const root = device.TYPE_RESOURCE_ID;
+    const root = Device.SCOPE_RESOURCE_ID;
     const DeviceItem = Group.createTreeItems([Rack.GROUP_MEMBER]).group;
     const canDrop = (ancestors: resource.ID[]): boolean =>
       DeviceItem.canDrop({

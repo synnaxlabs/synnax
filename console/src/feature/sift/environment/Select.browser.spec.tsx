@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Sift } from "@/feature/sift";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
@@ -66,9 +67,9 @@ describe("Sift.Environment.Select", () => {
   it("should not offer the connect form to a user who may create only devices", async () => {
     const restricted = await createTestClientWithGrants(client, {
       retrieve: [sift.environment.TYPE_RESOURCE_ID],
-      create: [device.TYPE_RESOURCE_ID],
+      create: [Device.SCOPE_RESOURCE_ID],
     });
-    await awaitGranted(restricted, device.TYPE_RESOURCE_ID);
+    await awaitGranted(restricted, Device.SCOPE_RESOURCE_ID);
     await renderSelect("", restricted);
     fireEvent.click(await findDialogTrigger());
     expect(await screen.findByPlaceholderText("Search environments...")).toBeTruthy();

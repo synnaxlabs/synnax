@@ -27,6 +27,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Device as PlatformDevice } from "@/platform/device";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -111,7 +112,7 @@ const createRackWriter = async (...creatable: resource.ID[]) =>
 
 describe("rack tree item", () => {
   describe("drop", () => {
-    const root = device.TYPE_RESOURCE_ID;
+    const root = PlatformDevice.SCOPE_RESOURCE_ID;
     const destination = createResource(rack.resourceID(1), "rack");
     const canDrop = (id: resource.ID, ancestors: resource.ID[]): boolean =>
       Item.canDrop({
@@ -330,7 +331,7 @@ describe("permission to write the rack", () => {
 
   it("should offer Connect device to a subject who may create devices", async () => {
     const r = await createRack();
-    await renderMenu([r], await createRackWriter(device.TYPE_RESOURCE_ID));
+    await renderMenu([r], await createRackWriter(PlatformDevice.SCOPE_RESOURCE_ID));
     expect(await screen.findByText("Connect device")).toBeTruthy();
   });
 

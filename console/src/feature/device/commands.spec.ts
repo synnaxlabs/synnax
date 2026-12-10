@@ -14,6 +14,7 @@ import { assertDefined } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Device as PlatformDevice } from "@/platform/device";
 import { Device } from "@/feature/device";
 import { findCommand } from "@/platform/command/testutil";
 import {
@@ -47,7 +48,7 @@ describe("Device Commands", () => {
 
   it("should withhold Create rack from a subject who cannot create racks", async () => {
     const { result } = await renderCreateRackGate({
-      retrieve: [rack.TYPE_RESOURCE_ID, device.TYPE_RESOURCE_ID],
+      retrieve: [rack.TYPE_RESOURCE_ID, PlatformDevice.SCOPE_RESOURCE_ID],
     });
     await waitFor(() => expect(result.current.loaded).toBe(true));
     expect(result.current.visible).toBe(false);

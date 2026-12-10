@@ -44,6 +44,7 @@ import {
   onTestFinished,
 } from "vitest";
 
+import { Device } from "@/platform/device";
 import { EtherCAT } from "@/feature/ethercat";
 import {
   createBusSlave,
@@ -269,7 +270,7 @@ const createTaskDeleter = async (): Promise<Client> =>
         arc.TYPE_RESOURCE_ID,
         arc.directory.TYPE_RESOURCE_ID,
         rack.TYPE_RESOURCE_ID,
-        device.TYPE_RESOURCE_ID,
+        Device.SCOPE_RESOURCE_ID,
         channel.TYPE_RESOURCE_ID,
         ranger.TYPE_RESOURCE_ID,
         panel.TYPE_RESOURCE_ID,

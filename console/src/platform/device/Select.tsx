@@ -9,7 +9,7 @@
 
 import "@/platform/device/Select.css";
 
-import { device, type resource } from "@synnaxlabs/client";
+import type { device, resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -20,6 +20,7 @@ import { deep } from "@synnaxlabs/x";
 import { type ComponentType, type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { SCOPE_RESOURCE_ID } from "@/platform/device/scope";
 import {
   type RetrieveSelected,
   useHandleChange,
@@ -113,9 +114,7 @@ export const Select = ({
   showHelpText,
   variant,
 }: SelectProps) => {
-  const canConnect = Access.useCreateGranted(
-    connect?.resource ?? device.TYPE_RESOURCE_ID,
-  );
+  const canConnect = Access.useCreateGranted(connect?.resource ?? SCOPE_RESOURCE_ID);
   const handleChange = useHandleChange(onConfigure, path, source.retrieve);
   const [visible, setVisible] = useState(false);
   Form.useFocusHandler(path, () => setVisible(true));
