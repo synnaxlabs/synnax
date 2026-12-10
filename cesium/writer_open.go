@@ -70,9 +70,9 @@ type WriterConfig struct {
 	// [OPTIONAL]
 	Holder any
 	// SyncClock makes the stamps of the clock durable. On the pointer log layout, a
-	// writer of channels without their clock calls it before it waits for the stamps of
-	// its commits, in Sync and in a Commit that syncs, with no lock of the database
-	// held.
+	// writer of channels without their clock calls it when the stamps of its commits
+	// are not durable, before it waits for them in Sync and in a Commit that syncs,
+	// with no lock of the database held.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context)

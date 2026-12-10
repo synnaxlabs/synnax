@@ -985,7 +985,10 @@ func (w *logWriter) dropKept() error {
 // waitStamps waits until the stamps of the logged commits are durable. When they are
 // not yet, it first calls syncClock.
 func (w *logWriter) waitStamps(ctx context.Context) error {
-	if w.syncClock != nil && w.st.StampsDurable(w.logged...) != nil {
+	if w.syncClock != nil {
+		if w.st.StampsDurable(w.logged...) == nil {
+			return nil
+		}
 		w.syncClock(ctx)
 	}
 	return w.st.WaitStamps(ctx, w.logged...)
