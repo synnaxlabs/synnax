@@ -78,6 +78,7 @@ var _ = Describe("Entries", func() {
 			RecordOf: func(t gorp.Target) resource.ID {
 				return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 			},
+			Names: noNames,
 		}))
 	})
 

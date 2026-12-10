@@ -97,6 +97,7 @@ var _ = Describe("Stop", func() {
 			RecordOf: func(t gorp.Target) resource.ID {
 				return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 			},
+			Names: noNames,
 		}))
 	})
 
@@ -202,6 +203,7 @@ var _ = Describe("Stop", func() {
 				RecordOf: func(t gorp.Target) resource.ID {
 					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 				},
+				Names: noNames,
 			}))
 		})
 		dropPick := impact.ApplyOptions{
@@ -327,6 +329,7 @@ var _ = Describe("Stop", func() {
 					RecordOf: func(t gorp.Target) resource.ID {
 						return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 					},
+					Names: noNames,
 				}))
 				Expect(gorp.NewCreate[string, linkedLabel]().
 					Entry(&linkedLabel{Key: "1"}).

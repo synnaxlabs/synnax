@@ -540,5 +540,86 @@ var _ = Describe("Delete", Ordered, func() {
 			}))
 			Expect(exists(ctx, ch.Key())).To(BeFalse())
 		})
+
+		planOf := func(ctx SpecContext, id resource.ID) impact.Plan {
+			GinkgoHelper()
+			return MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				[]resource.ID{id},
+				impact.PlanOptions{},
+			))
+		}
+		taskKey := func(id resource.ID) task.Key {
+			GinkgoHelper()
+			return MustSucceed(task.KeysFromResourceIDs([]resource.ID{id}))[0]
+		}
+		DescribeTable("Should refuse a stale token with the record's new name and "+
+			"write nothing",
+			func(
+				ctx SpecContext,
+				create func(SpecContext) resource.ID,
+				change func(SpecContext, gorp.Tx, resource.ID) (string, error),
+			) {
+				id := create(ctx)
+				stale := planOf(ctx, id)
+				Expect(planOf(ctx, id)).To(Equal(stale))
+				var name string
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					name, err = change(ctx, tx, id)
+					return err
+				})).To(Succeed())
+				_, err := applyTo(
+					ctx,
+					[]resource.ID{id},
+					impact.ApplyOptions{Token: stale.Token},
+				)
+				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				Expect(changed.Plan.Token).ToNot(Equal(stale.Token))
+				Expect(changed.Plan).To(Equal(planOf(ctx, id)))
+				Expect(MustSucceed(layer.Resource.Names(ctx, db, []resource.ID{id}))).
+					To(Equal([]string{name}))
+			},
+			Entry("when another viewer renames a channel",
+				func(ctx SpecContext) resource.ID {
+					return channel.ResourceID(
+						createChannel(ctx, channel.Channel{}).Key(),
+					)
+				},
+				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
+					name := UniqueChannelName()
+					key := MustSucceed(channel.ParseKey(id.Key))
+					return name, layer.Channel.NewWriter(tx).
+						Rename(ctx, key, name, false)
+				},
+			),
+			Entry("when another viewer renames a task",
+				func(ctx SpecContext) resource.ID {
+					ch := createChannel(ctx, channel.Channel{})
+					return task.ResourceID(createTask(ctx, ch.Key()).Key)
+				},
+				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
+					name := "renamed_read"
+					_, err := layer.Task.NewWriter(tx).Apply(
+						ctx,
+						taskKey(id),
+						task.NewSetAction(task.SetPayload{
+							Path:  []string{"name"},
+							Value: name,
+						}),
+					)
+					return name, err
+				},
+			),
+			Entry("when another viewer deletes a task",
+				func(ctx SpecContext) resource.ID {
+					ch := createChannel(ctx, channel.Channel{})
+					return task.ResourceID(createTask(ctx, ch.Key()).Key)
+				},
+				func(ctx SpecContext, tx gorp.Tx, id resource.ID) (string, error) {
+					return "", layer.Task.NewWriter(tx).Delete(ctx, taskKey(id), false)
+				},
+			),
+		)
 	})
 })
