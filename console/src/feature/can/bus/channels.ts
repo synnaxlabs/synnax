@@ -12,12 +12,11 @@ import { can } from "@synnaxlabs/client";
 import { Bus } from "@/platform/bus";
 
 /** Keeps the channels of CAN task deploys in the reads and writes of the bus. */
-export const CHANNELS = Bus.createTypedChannelStore<can.bus.Bus>({
+export const CHANNELS = Bus.createTypedChannelStore<can.bus.Bus, can.bus.Action>({
   retrieve: async (client, key) => await client.can.buses.retrieve({ key }),
-  set: async (client, key, { reads, writes }) => {
-    const actions: can.bus.Action[] = [];
-    if (reads != null) actions.push(can.bus.set({ path: ["reads"], value: reads }));
-    if (writes != null) actions.push(can.bus.set({ path: ["writes"], value: writes }));
+  dispatch: async (client, key, actions) => {
     await client.can.buses.dispatch(key, actions);
   },
+  set: can.bus.set,
+  remove: can.bus.remove,
 });
