@@ -301,6 +301,25 @@ var _ = Describe("Group", func() {
 			Expect(i.SeekLast(ctx)).To(BeTrue())
 			Expect(i.TimeRange()).To(Equal(seconds(50, 60)))
 		})
+
+		It("Should move on Prev to the published part of a domain that grew into it",
+			func(ctx SpecContext) {
+				var g domain.Group
+				w := openWriter(ctx, 10)
+				commitIn(ctx, w, 20, nil)
+				commitIn(ctx, openWriter(ctx, 30), 40, nil)
+				i := DeferClose(db.OpenIterator(domain.IterRange(telem.TimeRangeMax)))
+				Expect(i.SeekGE(ctx, 30*telem.SecondTS)).To(BeTrue())
+				MustSucceed(db.Delete(
+					ctx,
+					seconds(30, 40),
+					fixedOffset(0),
+					fixedOffset(1),
+				))
+				commitIn(ctx, w, 35, &g)
+				Expect(i.Prev()).To(BeTrue())
+				Expect(i.TimeRange()).To(Equal(seconds(10, 20)))
+			})
 	})
 
 	Describe("Deletes", func() {

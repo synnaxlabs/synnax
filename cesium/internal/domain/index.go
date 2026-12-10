@@ -497,6 +497,7 @@ func (idx *index) prev(
 	cur pointer,
 ) (i int, ptr pointer, rewrites uint64, ok bool) {
 	idx.read(func() {
+		// The visible end of the domain at i can be at or before cur.Start.
 		i = min(idx.unprotectedFirstEndAfter(cur.Start), len(idx.mu.pointers)-1)
 		i, ptr, rewrites, ok = idx.unprotectedVisible(i, -1)
 		for ok && ptr.End > cur.Start {

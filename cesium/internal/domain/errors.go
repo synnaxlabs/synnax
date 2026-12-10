@@ -37,8 +37,9 @@ var (
 	// ErrTorn marks an error of Config.ErrorHandler: Open dropped the domains that a
 	// crash left torn, with their data.
 	ErrTorn = errors.New("torn domains")
-	// ErrDeletedDuringRead is returned by a read that a delete changed after the read
-	// started. A new read sees the data after the delete.
+	// ErrDeletedDuringRead is returned by Iterator.OpenReader when a delete changed the
+	// domain after the iterator loaded it, and GC rewrote its file, so the old bytes
+	// are gone. A new seek reads the data as it is after the delete.
 	ErrDeletedDuringRead = errors.New("data deleted during the read")
 )
 
