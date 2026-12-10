@@ -42,10 +42,10 @@ type validator struct {
 
 func newValidator(
 	channels map[channel.Key]channel.Channel,
-	pointerLog bool,
+	pointerLogEnabled bool,
 ) *validator {
 	v := &validator{channels: channels, clocks: set.New[channel.Key]()}
-	if pointerLog {
+	if pointerLogEnabled {
 		for _, ch := range channels {
 			if idx := ch.Index(); idx != 0 {
 				if _, ok := channels[idx]; !ok {

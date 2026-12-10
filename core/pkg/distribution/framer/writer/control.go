@@ -202,6 +202,9 @@ func (cs *controls) openGates(
 	cfg Config,
 	channels []cesium.Channel,
 ) (g *gates, transfers []transfer, err error) {
+	if cfg.Start.IsZero() {
+		cfg.Start = telem.Now()
+	}
 	g = &gates{
 		controls: cs,
 		cfg:      cfg,
@@ -220,9 +223,6 @@ func (cs *controls) openGates(
 	for _, ch := range channels {
 		byKey[channel.Key(ch.Key)] = ch
 	}
-	if cfg.Start.IsZero() {
-		cfg.Start = telem.Now()
-	}
 	persistOnly := cfg.Mode == ModePersistOnly
 	for i, key := range cfg.Keys {
 		ch, ok := byKey[key]
@@ -232,7 +232,12 @@ func (cs *controls) openGates(
 		if (!ch.Virtual && !ch.IsIndex) || (ch.Virtual && persistOnly) {
 			continue
 		}
-		if transfers, err = g.open(cfg.Authorities[i], ch, transfers); err != nil {
+		if transfers, err = g.open(
+			cfg.Authorities[i],
+			cfg.ErrOnUnauthorized,
+			ch,
+			transfers,
+		); err != nil {
 			return g, transfers, err
 		}
 		if ch.IsIndex {
@@ -244,7 +249,12 @@ func (cs *controls) openGates(
 		if ch.Virtual || ch.IsIndex || ch.Index == 0 {
 			continue
 		}
-		if transfers, err = g.open(cfg.Authorities[i], ch, transfers); err != nil {
+		if transfers, err = g.open(
+			cfg.Authorities[i],
+			cfg.ErrOnUnauthorized,
+			ch,
+			transfers,
+		); err != nil {
 			return g, transfers, err
 		}
 		g.group(channel.Key(ch.Index)).dataAuth[key] = cfg.Authorities[i]
@@ -253,9 +263,11 @@ func (cs *controls) openGates(
 }
 
 // open opens the gate of the session on ch at auth, and appends its transfer to
-// transfers. A persist only session opens no gate.
+// transfers. A persist only session opens no gate. An open below the authority of the
+// holder fails when errOnUnauthorized is true.
 func (g *gates) open(
 	auth control.Authority,
+	errOnUnauthorized *bool,
 	ch cesium.Channel,
 	transfers []transfer,
 ) ([]transfer, error) {
@@ -273,7 +285,7 @@ func (g *gates) open(
 		TimeRange:             cfg.Start.Range(telem.TimeStampMax),
 		Subject:               cfg.ControlSubject,
 		Authority:             auth,
-		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
+		ErrOnUnauthorizedOpen: errOnUnauthorized,
 		Flight:                g.flight,
 	})
 	if err != nil {
@@ -295,14 +307,15 @@ func (g *gates) group(index channel.Key) *group {
 
 // join opens the gate of the session on index at the highest authority of the data
 // channels of index that the session writes, and makes the session a writer of index.
-// It appends the transfer of the open to transfers.
+// It appends the transfer of the open to transfers. The open does not fail below the
+// holder of index: the session then lacks control of it.
 func (g *gates) join(index cesium.Channel, transfers []transfer) ([]transfer, error) {
 	grp := g.group(channel.Key(index.Key))
 	var auth control.Authority
 	for _, a := range grp.dataAuth {
 		auth = max(auth, a)
 	}
-	transfers, err := g.open(auth, index, transfers)
+	transfers, err := g.open(auth, new(false), index, transfers)
 	if err == nil {
 		grp.written = true
 	}

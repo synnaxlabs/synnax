@@ -501,18 +501,27 @@ func (c *clockWriter) takeClock(
 	if mode != ModePersistOnly && !e.leads(c.member) {
 		return refuse(fr, c.member.keys)
 	}
+	// The stamps of the clock turn durable before c.own writes: its Write can sync
+	// under
+	// e.mu, and a sync that waits for stamps calls SyncClock, which takes e.mu.
 	var err error
 	switch mode {
 	case ModePersistStream:
 		err = e.release(ctx)
 	case ModePersistOnly:
 		err = e.syncAll(ctx)
+	case ModeStreamOnly:
+		// An unstored writer claims nothing, so the stored clock stays with its writer.
 	}
 	if err != nil {
 		return fr, false, err
 	}
 	written, skipped, err := c.own.Write(ctx, fr, skip)
 	if err != nil {
+		// A failed write can keep the claim of the clock, which the next leader needs
+		// at the close of the session.
+		err = errors.Join(err, c.own.Close())
+		c.own = nil
 		return written, skipped, err
 	}
 	c.deferred = nil
@@ -525,6 +534,8 @@ func (c *clockWriter) takeClock(
 	case ModePersistOnly:
 		e.own[c.member] = c.own
 		c.synced = true
+	case ModeStreamOnly:
+		// The unstored writer stays the own writer of the session.
 	}
 	return written, skipped, nil
 }

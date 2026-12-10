@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -524,9 +525,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 13, 15, 20)))
 		})
 
-		It("Should take the clock at the data authority that a SetAuthority set "+
-			"before the switch, and move the clock with its data after it",
-			func(ctx SpecContext) {
+		DescribeTable("Should take the clock at the data authority that a "+
+			"SetAuthority set before the switch, and move the clock with a SetAuthority "+
+			"after it",
+			func(ctx SpecContext, keyed bool) {
 				clock := openClock(ctx, 100)
 				Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
 				committed(clock)
@@ -539,10 +541,11 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				})).To(Succeed())
 				Expect(d.Write(stamped([]telem.TimeStamp{20}, 2))).To(BeTrue())
 				committed(d)
-				Expect(d.SetAuthority(writer.Config{
-					Keys:        channel.Keys{channel.Key(data)},
-					Authorities: []control.Authority{10},
-				})).To(Succeed())
+				after := writer.Config{Authorities: []control.Authority{10}}
+				if keyed {
+					after.Keys = channel.Keys{channel.Key(data)}
+				}
+				Expect(d.SetAuthority(after)).To(Succeed())
 				Expect(clock.Write(clockAt(21))).To(BeTrue())
 				committed(clock)
 				Expect(d.Write(stamped([]telem.TimeStamp{22}, 3))).To(BeFalse())
@@ -550,7 +553,57 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				Expect(clock.Close()).To(Succeed())
 				Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 20, 21)))
 				Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
-			})
+			},
+			Entry("named for the data channel", true),
+			Entry("with no keys", false),
+		)
+
+		It("Should refuse the write of the clock below the authority of its holder "+
+			"for a session that errs on an unauthorized open", func(ctx SpecContext) {
+			clock := openClock(ctx, 200)
+			Expect(clock.Write(clockAt(10))).To(BeTrue())
+			committed(clock)
+			d := MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject:           control.Subject{Key: "data", Name: "data"},
+				Keys:                     channel.Keys{channel.Key(data)},
+				Start:                    10 * telem.SecondTS,
+				Mode:                     writer.ModePersistStream,
+				Authorities:              []control.Authority{100},
+				ErrOnUnauthorized:        new(true),
+				EnableAutoCommit:         new(false),
+				AutoIndexPersistInterval: telem.Hour,
+				Sync:                     new(true),
+			}))
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 1))).To(BeFalse())
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+		})
+
+		It("Should leave the clock writable for its last holder when the switch "+
+			"fails after it claims the clock", func(ctx SpecContext) {
+			tsFS := WrapFaultyFS(fs.NewMem())
+			db = mustOpenLogDBOnFS(ctx, tsFS)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			clock := openClock(ctx, 100)
+			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
+			committed(clock)
+			d := openData(ctx, 200)
+			Expect(d.Write(values(1, 2))).To(BeTrue())
+			committed(d)
+			tsFS.SetOptions(WithFailOpen())
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 3))).Error().
+				To(MatchError(ContainSubstring("faulty file system")))
+			tsFS.SetOptions()
+			Expect(clock.Write(clockAt(21))).To(BeTrue())
+			committed(clock)
+			Expect(clock.Close()).To(Succeed())
+			Expect(d.Close()).To(MatchError(ContainSubstring("faulty file system")))
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 21)))
+		})
 
 		It("Should take the control of the clock for a session that only streams, and "+
 			"leave the stored clock to its holder", func(ctx SpecContext) {
@@ -616,6 +669,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(other.Close()).To(Succeed())
 			Expect(d.Close()).To(Succeed())
 			Expect(stored(ctx, data2)).To(Equal(telem.NewSeriesV[int64](5, 6).Data))
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 20, 21)))
+			Expect(
+				stored(ctx, data),
+			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		})
 	})
 })

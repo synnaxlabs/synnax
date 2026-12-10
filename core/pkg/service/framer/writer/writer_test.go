@@ -415,6 +415,19 @@ var _ = Describe("Writer", func() {
 					To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
 			},
 		)
+		It("Should refuse a series of the clock of the wrong data type on the "+
+			"pointer log", func(ctx SpecContext) {
+			_, idx, data, w := open(ctx, true)
+			Expect(w.Write(frame.NewMulti(
+				[]channel.Key{idx.Key(), data.Key()},
+				[]telem.Series{telem.NewSeriesV(10.0), telem.NewSeriesV[int64](1)},
+			))).Error().To(MatchError(fmt.Sprintf(
+				"channel <%d>: expected data type timestamp, got float64: "+
+					"validation error",
+				idx.Key(),
+			)))
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		})
 		It("Should refuse the clock of a written channel on the old layout",
 			func(ctx SpecContext) {
 				_, idx, data, w := open(ctx, false)
