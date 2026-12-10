@@ -339,7 +339,8 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 	// clockFrame returns a frame of the stamp at second s and the sample s of each of
 	// keys.
 	clockFrame := func(s telem.TimeStamp, keys ...cesium.ChannelKey) cesium.Frame {
-		series := []telem.Series{telem.NewSeriesSecondsTSV(s)}
+		series := make([]telem.Series, 0, 1+len(keys))
+		series = append(series, telem.NewSeriesSecondsTSV(s))
 		for range keys {
 			series = append(series, telem.NewSeriesV(int64(s)))
 		}
@@ -360,7 +361,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 	stamps := func(ctx SpecContext) []telem.TimeStamp {
 		GinkgoHelper()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
-		var values []telem.TimeStamp
+		values := make([]telem.TimeStamp, 0, fr.Get(index).Len())
 		for _, s := range fr.Get(index).Series {
 			values = append(values, s.Unmarshal[telem.TimeStamp]()...)
 		}
