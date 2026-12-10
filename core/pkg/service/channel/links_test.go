@@ -52,6 +52,7 @@ var _ = Describe("Links", Ordered, func() {
 		root       channel.Channel
 		top        channel.Channel
 		nested     channel.Channel
+		beside     channel.Channel
 		twin       channel.Channel
 		hidden     channel.Channel
 		inSecret   channel.Channel
@@ -95,6 +96,7 @@ var _ = Describe("Links", Ordered, func() {
 			root = create(tx, ctx, nil)
 			top = create(tx, ctx, &standKey)
 			nested = create(tx, ctx, &sensorsKey)
+			beside = create(tx, ctx, &sensorsKey)
 			twin = create(tx, ctx, new(folder(tx, ctx, sensors, nil)))
 			hidden = create(tx, ctx, nil)
 			inSecret = create(tx, ctx, &secret)
@@ -326,11 +328,14 @@ var _ = Describe("Links", Ordered, func() {
 				r := svc.NewLinkReader(ctx, snap, readable)
 				read(r, `{"channel": "`+root.Name+`"}`)
 				atTop := snap.reads
-				read(r, `{"channel": "`+stand+"."+sensors+"."+nested.Name+`"}`)
+				inSensors := stand + "." + sensors + "."
+				read(r, `{"channel": "`+inSensors+nested.Name+`"}`)
 				snap.reads = 0
-				Expect(read(r, `{"channel": "`+stand+"."+top.Name+`"}`).Channel).
-					To(Equal(top.Key()))
-				Expect(snap.reads).To(Equal(atTop))
+				Expect(read(r, `{"list": [
+					"`+stand+"."+top.Name+`",
+					"`+inSensors+beside.Name+`"
+				]}`).List).To(Equal([]channel.Key{top.Key(), beside.Key()}))
+				Expect(snap.reads).To(Equal(2 * atTop))
 				Expect(r.Err()).To(Succeed())
 			})
 
