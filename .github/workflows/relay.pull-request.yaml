@@ -122,6 +122,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
+      - name: Measure the token limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api rate_limit --jq '.resources | {core, graphql}'
+
       - name: Check the rules
         env:
           GH_TOKEN: ${{ github.token }}
