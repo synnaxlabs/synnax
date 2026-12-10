@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -37,8 +38,8 @@ const benchGroups = 10
 
 // BenchmarkLinks measures the export and the import of one log whose entries link n
 // channels in ten groups, through the plain registry that writes raw keys and through
-// a session that writes paths. It reports the time per link, which stays flat as n
-// grows when each path resolves once.
+// a session that writes paths, and the impact plan of the file with raw keys. It
+// reports the time per link, which stays flat as n grows when each path resolves once.
 func BenchmarkLinks(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
@@ -90,6 +91,11 @@ func BenchmarkLinks(b *testing.B) {
 					func() { importBenchLog(b, node.DB, l, proj.Key, file, paths) },
 				)
 			})
+			if !paths {
+				b.Run(fmt.Sprintf("plan/keys/%d", n), func(b *testing.B) {
+					perLink(b, func() { planBenchLog(b, node.DB, l, proj.Key, file) })
+				})
+			}
 		}
 	}
 }
@@ -209,5 +215,28 @@ func importBenchLog(
 		Parent: project.ResourceID(proj),
 	}); err != nil {
 		b.Fatalf("failed to write: %v", err)
+	}
+}
+
+// planBenchLog plans the import of file into proj through impact, with no picks.
+func planBenchLog(
+	b *testing.B,
+	db *gorp.DB,
+	l *service.Layer,
+	proj project.Key,
+	file []byte,
+) {
+	b.Helper()
+	f := session.File{
+		Text: string(file),
+		Options: imex.ImportOptions{
+			Filename: "Bench.json",
+			Parent:   project.ResourceID(proj),
+		},
+	}
+	if _, err := session.PlanImport(
+		b.Context(), l.ImEx, l.Channel, db, f, impact.PlanOptions{},
+	); err != nil {
+		b.Fatalf("failed to plan: %v", err)
 	}
 }
