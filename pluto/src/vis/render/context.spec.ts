@@ -468,11 +468,13 @@ describe("render.Context", () => {
       m.lose();
       m.restore();
       expect(m.renderCtx.buffers.generation).toBe(1);
+      // Drop the counts of the programs that a restore builds again.
+      m.renderCtx.stats.read(true);
       s.updateGLBuffer(m.renderCtx.buffers);
       expect(m.renderCtx.stats.read().outside).toMatchObject({
-        created: 2,
-        uploads: 2,
-        bytes: 24,
+        created: 1,
+        uploads: 1,
+        bytes: 12,
       });
     });
 

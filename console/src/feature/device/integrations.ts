@@ -22,7 +22,6 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
 import type { Device as PlatformDevice } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
@@ -63,7 +62,7 @@ export const NETWORK: Network[] = [
   { ...Sift.Environment.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
   { ...Serial.Port.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
   { ...TCP.Server.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
-  { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
+  { ...UDP.Socket.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
   { ...CAN.Device.NETWORK, ContextMenuItems: CAN.ContextMenuItems },
 ];
 
@@ -96,18 +95,3 @@ export const FIND_HARDWARE: Findable[] = [
   { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
   ETHERCAT_HARDWARE,
 ];
-
-const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
-  ...(FLAGS.typedUDPSockets
-    ? { [UDP.Device.INTEGRATION_KEY]: UDP.Socket.Connect }
-    : {}),
-};
-
-/**
- * The integrations that the connect picker connects by address. With `typedUDPSockets`
- * on, a new UDP socket goes to its typed socket table.
- */
-export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
-  const Connect = TYPED_CONNECTS[n.key];
-  return Connect == null ? n : { ...n, Connect };
-});
