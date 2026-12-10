@@ -234,8 +234,6 @@ type Segment struct {
 	TimeRange telem.TimeRange
 	// Alignment is the alignment of the segment's first sample.
 	Alignment telem.Alignment
-	// Offset is the position of the segment's first sample in its domain.
-	Offset int64
 	// Len is the number of samples in the segment.
 	Len int64
 }
@@ -278,7 +276,6 @@ func (i *Domain) AppendSegments(
 			dst = append(dst, Segment{
 				TimeRange: iter.TimeRange(),
 				Alignment: iter.Alignment().AddSamples(uint32(lo - base)),
-				Offset:    lo - base,
 				Len:       hi - lo,
 			})
 		}

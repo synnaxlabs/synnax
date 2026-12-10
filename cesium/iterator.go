@@ -303,9 +303,14 @@ func (i *Iterator) read(
 		}
 		ok = true
 		fr = fr.Extend(u.Value())
-		stamps = addStamps(stamps, u.Time())
+		if i.stamps != nil {
+			stamps = addStamps(stamps, u.Time())
+		}
 	}
-	if err := emitFrame(emit, fr.Extend(stamps)); err != nil {
+	if i.stamps != nil {
+		fr = fr.Extend(stamps)
+	}
+	if err := emitFrame(emit, fr); err != nil {
 		return false, err
 	}
 	return ok, nil
@@ -356,9 +361,14 @@ func (i *Iterator) readInChunks(
 			}
 			ok = true
 			chunk = chunk.Extend(u.Value())
-			stamps = addStamps(stamps, u.Time())
+			if i.stamps != nil {
+				stamps = addStamps(stamps, u.Time())
+			}
 		}
-		if err = emitFrame(emit, chunk.Extend(stamps)); err != nil {
+		if i.stamps != nil {
+			chunk = chunk.Extend(stamps)
+		}
+		if err = emitFrame(emit, chunk); err != nil {
 			return false, err
 		}
 		if end >= last {

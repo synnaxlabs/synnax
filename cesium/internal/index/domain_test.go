@@ -11,6 +11,7 @@ package index_test
 
 import (
 	"sync/atomic"
+	"unsafe"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,6 +26,10 @@ import (
 )
 
 var _ = Describe("Domain", func() {
+	It("Should keep a Segment at 32 bytes", func() {
+		Expect(unsafe.Sizeof(index.Segment{})).To(Equal(uintptr(32)))
+	})
+
 	for fsName, openFS := range FileSystems {
 		Describe("FS:"+fsName, Ordered, func() {
 			var (
@@ -532,7 +537,6 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: first,
 								Alignment: telem.NewAlignment(0, 2),
-								Offset:    2,
 								Len:       2,
 							},
 							{
@@ -551,7 +555,6 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: first,
 								Alignment: telem.NewAlignment(0, 2),
-								Offset:    2,
 								Len:       1,
 							},
 						},
@@ -572,7 +575,6 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: second,
 								Alignment: telem.NewAlignment(1, 1),
-								Offset:    1,
 								Len:       2,
 							},
 						},
@@ -583,7 +585,6 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: first,
 								Alignment: telem.NewAlignment(0, 3),
-								Offset:    3,
 								Len:       1,
 							},
 							{
@@ -608,7 +609,6 @@ var _ = Describe("Domain", func() {
 							{
 								TimeRange: third,
 								Alignment: telem.NewAlignment(2, 1),
-								Offset:    1,
 								Len:       1,
 							},
 						},
