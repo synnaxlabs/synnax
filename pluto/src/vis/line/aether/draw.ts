@@ -34,8 +34,8 @@ export interface DrawOperation {
   /** The stretch of the op's y series, or undefined when it is unknown. */
   stretch?: bigint;
   /**
-   * True for the partial group that a reducer builds again each frame. It holds 3
-   * samples at most, so it draws from the CPU and owns no GL buffer.
+   * True for the op of a partial group, which a reducer builds again as samples
+   * arrive. It holds 3 points at most, so it draws from the CPU and owns no GL buffer.
    */
   tail?: boolean;
 }

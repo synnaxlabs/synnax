@@ -675,7 +675,8 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       : undefined;
     try {
       const regionTransform = ctx.renderCtx.scaleRegion(props.region).transform;
-      // Each op draws with the program of its y GL data type, one pass per type.
+      // Each op but a tail draws with the program of its y GL data type, one pass per
+      // type. A tail draws with the bridges.
       for (let i = 0; i < buffered.length; i++) {
         const dt = buffered[i].y.glDataType;
         let drawn = false;
