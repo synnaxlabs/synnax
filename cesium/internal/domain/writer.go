@@ -291,31 +291,24 @@ func (w *Writer) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Commit commits the domain to the DB, making it available for reading by other
-// processes. If the WriterConfig.End parameter was set, Commit will ignore the provided
-// timestamp and use the WriterConfig.End parameter instead. If the WriterConfig.End
-// parameter was not set, Commit will validate that the provided timestamp is strictly
-// greater than the previous commit. If the provided timestamp is not strictly greater
-// than the previous commit, Commit will return an error. If the domain formed by the
-// WriterConfig.Start and the provided timestamp overlaps with any other domains within
-// the DB, Commit will return an ErrWriteConflict. If
-// WriterConfig.AutoIndexPersistInterval is greater than 0, then the changes committed
-// would only be persisted to disk after the set interval.
+// CommitPrefix commits the first size bytes that the writer wrote to its domain to the
+// DB, so readers see them. size counts as Len does, so Len commits every written byte.
+// The bytes past size stay written for a later commit. The writer moves to a new file
+// only at a commit of every byte, so a file grows past its size limit while bytes past
+// size wait.
+//
+// When WriterConfig.End is set, end must not be after it, and the commit ends at
+// WriterConfig.End in place of end. CommitPrefix returns an error that wraps
+// validate.ErrValidation when the end of the commit is before the previous commit or
+// not after WriterConfig.Start, when size is past Len, or when size is before the bytes
+// that an earlier commit or file of the domain holds. It returns ErrWriteConflict when
+// the domain overlaps another domain of the DB. When
+// WriterConfig.AutoIndexPersistInterval is positive, the commit reaches disk only once
+// the interval passes.
 //
 // When g is not nil, the commit is in g: readers see the domain as it was before the
 // commit until g publishes. A writer holds one such domain at a time, so readers also
 // see it once the writer commits to another domain or closes.
-func (w *Writer) Commit(ctx context.Context, end telem.TimeStamp, g *Group) error {
-	return w.CommitPrefix(ctx, end, w.len, g)
-}
-
-// CommitPrefix commits the first size bytes that the writer wrote to its domain, as
-// Commit commits every byte. size counts as Len does, so a commit of every written byte
-// passes Len. The bytes past size stay written for a later commit. CommitPrefix returns
-// an error that wraps validate.ErrValidation when size is past Len, or before the bytes
-// that an earlier commit or file of the domain holds. The writer moves to a new file
-// only at a commit of every byte, so a file grows past its size limit while bytes past
-// size wait.
 func (w *Writer) CommitPrefix(
 	ctx context.Context,
 	end telem.TimeStamp,
