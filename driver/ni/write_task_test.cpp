@@ -1102,7 +1102,7 @@ TEST(WriteTaskSinkTest, testClockedLateBackToBackWriteHoldsMissedTicks) {
     ASSERT_EVENTUALLY_EQ(s.held_warning().message, MISSED_CLOCK_TICKS.message);
     auto third = command(1, 3);
     ASSERT_NIL(s.write(third));
-    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 3);
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 4);
     EXPECT_EQ(s.held_warning(), MISSED_CLOCK_TICKS);
     ASSERT_NIL(s.stop());
     ASSERT_NIL(s.start("", cancel));
@@ -1127,13 +1127,36 @@ TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
     ASSERT_NIL(s.start("", cancel));
     auto fr = command(2, 7);
     ASSERT_NIL(s.write(fr));
-    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
     EXPECT_TRUE(s.held_warning().empty());
     EXPECT_EQ(state_of(s, 12), 7);
     ASSERT_NIL(s.stop());
     EXPECT_TRUE(s.held_warning().empty());
     ASSERT_EQ(written->size(), 1);
     EXPECT_EQ(written->at(0), (std::vector<double>{0, 7}));
+}
+
+/// @brief it should wait for the next tick after a late wait before it writes again,
+/// since a late wait returns before the tick that applies the last write.
+TEST(WriteTaskSinkTest, testClockedLateWaitWaitsForTickBeforeNextWrite) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
+    hw->wait_responses = {{.late = true}, {.blocks = true}, {}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_TRUE(hw->wait_until_waiting(std::chrono::seconds(5)));
+    auto second = command(1, 2);
+    ASSERT_NIL(s.write(second));
+    EXPECT_EQ(hw->write_call_count.load(), 1);
+    hw->tick();
+    ASSERT_EVENTUALLY_EQ(hw->write_call_count.load(), 2);
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 2);
+    EXPECT_EQ(written->at(1), (std::vector<double>{2, 0}));
 }
 
 /// @brief it should write the pending command of a clocked sink before it stops, and

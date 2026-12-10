@@ -69,7 +69,7 @@ struct Writer : virtual Hardware {
     /// values of the last write to the outputs.
     /// @param timeout the longest time to wait.
     /// @returns whether the task missed a tick before this one, and the error of the
-    /// wait.
+    /// wait. A late wait can return before the tick that applies the last write.
     [[nodiscard]] virtual std::pair<bool, x::errors::Error>
     wait(x::telem::TimeSpan timeout) = 0;
 };

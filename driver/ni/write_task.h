@@ -472,6 +472,10 @@ private:
             if (!err) {
                 std::ranges::copy(this->active, this->written.begin());
                 auto [wait_late, wait_err] = this->hw_writer->wait(timeout);
+                // A late wait returns before the tick that applies the write, and
+                // DAQmx rejects a second write before that tick.
+                if (wait_late && !wait_err)
+                    wait_err = this->hw_writer->wait(timeout).second;
                 flagged = flagged || wait_late;
                 err = std::move(wait_err);
             }
