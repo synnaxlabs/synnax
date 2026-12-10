@@ -3350,6 +3350,31 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						},
 					)
 					It(
+						"Should not be held while a commit holds samples of the later "+
+							"domain",
+						func(ctx SpecContext) {
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								10*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(10, 11),
+							)).To(Succeed())
+							d := open(ctx, 10*telem.SecondTS)
+							write(ctx, d, 100, 110)
+							Expect(MustSucceed(d.Commit(ctx))).
+								To(Equal(11*telem.SecondTS + 1))
+							x := open(ctx, 15*telem.SecondTS)
+							Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+							g := open(ctx, 20*telem.SecondTS)
+							write(ctx, g, 200)
+							MustSucceed2(
+								g.CommitHeldUnless(ctx, 20*telem.SecondTS+1, nil, nil),
+							)
+							Expect(MustSucceed(g.Held())).To(BeTrue())
+							Expect(MustSucceed(d.Held())).To(BeFalse())
+						},
+					)
+					It(
 						"Should return the end of the domain of a dropped write once "+
 							"another holder ended it",
 						func(ctx SpecContext) {

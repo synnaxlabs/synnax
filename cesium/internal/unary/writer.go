@@ -1145,14 +1145,15 @@ func (w *Writer) capError(dw *sharedWriter, limit int64) error {
 // Held returns true when a commit asked to store samples of the domain that the writer
 // shares with the other holders of its claim, and no commit stored them. A later commit
 // of the writer stores the ones that the index stamps by then, also when the writer
-// wrote nothing new.
+// wrote nothing new. Held returns false when another holder ended the domain of the
+// writer's last write, as the writer then commits nothing into a later domain.
 func (w *Writer) Held() (bool, error) {
 	if w.closed {
 		return false, w.wrapError(ErrWriterClosed)
 	}
 	held := false
 	err := w.claim.Use(func(dw *sharedWriter) error {
-		held = dw.session.held()
+		held = !w.ended(dw) && dw.session.held()
 		return nil
 	})
 	return held, w.wrapError(err)
