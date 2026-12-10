@@ -560,8 +560,8 @@ func (e *clockEntry) leads(m *clockMember) bool {
 	return st != nil && st.Subject.Key == m.subject.Key
 }
 
-// ledByOther reports whether a session other than the session of m leads the control
-// of the clock of e. The caller holds e.mu.
+// ledByOther reports whether a session other than the session of m leads the control of
+// the clock of e. The caller holds e.mu.
 func (e *clockEntry) ledByOther(m *clockMember) bool {
 	st := e.ctl.c.LeadingState()
 	return st != nil && st.Subject.Key != m.subject.Key

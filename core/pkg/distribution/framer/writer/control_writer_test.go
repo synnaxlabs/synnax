@@ -853,6 +853,57 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					},
 				)
 				It(
+					"Should refuse with no error, and end nothing, the end of an index "+
+						"that a writer of its data alone does not write, while a stream "+
+						"only writer controls the data channel and no writer leads the "+
+						"index",
+					func(ctx SpecContext) {
+						stamps := MustSucceed(db.OpenWriter(ctx, config(
+							"stamps",
+							[]cesium.ChannelKey{idx},
+							10*telem.SecondTS,
+							1,
+						)))
+						MustSucceed(stamps.Write(ctx, telem.UnaryFrame(
+							idx,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+						)))
+						Expect(stamps.Commit(ctx)).To(Equal(12*telem.SecondTS + 1))
+						Expect(stamps.Close()).To(Succeed())
+						values := MustSucceed(db.OpenWriter(ctx, config(
+							"values",
+							[]cesium.ChannelKey{data},
+							10*telem.SecondTS,
+							1,
+						)))
+						MustSucceed(values.Write(ctx, telem.UnaryFrame(
+							data,
+							telem.NewSeriesV[int64](1, 2),
+						)))
+						cfg := config(
+							"taker",
+							[]cesium.ChannelKey{data},
+							10*telem.SecondTS,
+							2,
+						)
+						cfg.Mode = writer.ModeStreamOnly
+						taker := MustSucceed(db.OpenWriter(ctx, cfg))
+						Expect(
+							values.EndDomain(ctx, idx),
+						).To(MatchError(control.ErrUnauthorized))
+						Expect(taker.Close()).To(Succeed())
+						MustSucceed(values.Write(ctx, telem.UnaryFrame(
+							data,
+							telem.NewSeriesV[int64](3),
+						)))
+						Expect(values.Commit(ctx)).To(Equal(12*telem.SecondTS + 1))
+						Expect(values.Close()).To(Succeed())
+						series := read(ctx, data).Series
+						Expect(series).To(HaveLen(1))
+						Expect(series[0]).To(MatchSeriesDataV[int64](1, 2, 3))
+					},
+				)
+				It(
 					"Should end no domain while another writer holds a sibling channel",
 					func(ctx SpecContext) {
 						sibling := GenerateChannelKey()
