@@ -323,9 +323,10 @@ var _ = Describe("ImEx paths", func() {
 		)))
 	})
 
-	It("Should refuse to build an automation that imports a module that reads by a "+
-		"bare name a listed channel in a folder that Arc cannot read", func(
+	DescribeTable("Should refuse to build an automation that imports a module that "+
+		"reads by a bare name a listed channel in a folder that Arc cannot read", func(
 		ctx SpecContext,
+		topLevel bool,
 	) {
 		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
 		kept := createIn(ctx, place, name)
@@ -338,7 +339,9 @@ var _ = Describe("ImEx paths", func() {
 			"export func f() f32 { return "+name+" }",
 		)
 		Expect(m.Reads).To(Equal([]channel.Key{kept.Key()}))
-		createIn(ctx, "", name)
+		if topLevel {
+			createIn(ctx, "", name)
+		}
 		a := newAutomation(arc.Base{
 			Name: "uses_" + module,
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
@@ -358,7 +361,10 @@ var _ = Describe("ImEx paths", func() {
 			ContainSubstring(`module "`+module+`"`),
 			ContainSubstring(`"`+name+`" reads channel "`+place+"."+name),
 		)))
-	})
+	},
+		Entry("beside a top-level channel of the name", true),
+		Entry("with no top-level channel of the name", false),
+	)
 
 	It("Should keep the text of a file of the path version", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
