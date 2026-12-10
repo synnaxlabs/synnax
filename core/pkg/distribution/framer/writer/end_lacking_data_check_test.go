@@ -160,3 +160,94 @@ var _ = Describe("Check: the end by a writer of the clock that lacks its data ch
 		}
 	},
 )
+
+var _ = Describe(
+	"Check: the end by a writer of data while no writer holds the clock, in the "+
+		"pointer log",
+	func() {
+		for fsName, openFS := range FileSystems {
+			Context("FS: "+fsName, func() {
+				It("Should refuse the end, and change nothing that is stored, when no "+
+					"writer holds the clock and another writer controls the data "+
+					"channel", func(ctx SpecContext) {
+					db := mustOpenLogDBOnFS(ctx, openFS())
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
+					Expect(db.CreateChannel(
+						ctx,
+						cesium.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+					)).To(Succeed())
+					open := func(
+						subject string,
+						keys []cesium.ChannelKey,
+						authority xcontrol.Authority,
+						mode writer.Mode,
+					) *writer.Writer {
+						GinkgoHelper()
+						return MustSucceed(db.OpenWriter(ctx, storageConfig{
+							ControlSubject: xcontrol.Subject{
+								Key:  subject,
+								Name: subject,
+							},
+							Channels:    keys,
+							Authorities: []xcontrol.Authority{authority},
+							Start:       10 * telem.SecondTS,
+							Mode:        mode,
+						})).w
+					}
+					values := func(v ...int64) frame.Frame {
+						return frame.NewUnary(channel.Key(data), telem.NewSeriesV(v...))
+					}
+					clock := open(
+						"clock",
+						[]cesium.ChannelKey{idx},
+						250,
+						writer.ModePersistStream,
+					)
+					Expect(clock.Write(frame.NewUnary(
+						channel.Key(idx),
+						telem.NewSeriesSecondsTSV(10, 11, 12),
+					))).To(BeTrue())
+					_, authorized := MustSucceed2(clock.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(clock.Close()).To(Succeed())
+					w := open(
+						"lower",
+						[]cesium.ChannelKey{data},
+						200,
+						writer.ModePersistStream,
+					)
+					holder := open(
+						"holder",
+						[]cesium.ChannelKey{data},
+						250,
+						writer.ModeStreamOnly,
+					)
+					Expect(holder.Write(values(1, 2))).To(BeTrue())
+					Expect(w.Write(values(7))).To(BeFalse())
+					By("Refusing the end by the writer that lacks its data channel")
+					ended := MustSucceed(
+						w.EndDomain(channel.KeysFromUint32([]cesium.ChannelKey{idx})),
+					)
+					_, committed := MustSucceed2(w.Commit())
+					Expect(holder.Close()).To(Succeed())
+					Expect(w.Close()).To(Succeed())
+					Expect(
+						ended,
+					).To(BeFalse(), "the end by the writer that lacks its data")
+					Expect(committed).To(BeFalse())
+					fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, data))
+					Expect(fr.Get(data).Series).To(BeEmpty())
+					series := fr.Get(idx).Series
+					Expect(series).To(HaveLen(1))
+					Expect(series[0].Data).
+						To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12).Data))
+				})
+			})
+		}
+	},
+)
