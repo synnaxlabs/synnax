@@ -91,7 +91,10 @@ func dialWS(rawURL, proto, caFile string) *wsConn {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// A 101 response has no body, so closing it leaves the connection open.
+	// A 101 response has no body, so draining and closing it keeps the connection.
+	if _, err = io.Copy(io.Discard, res.Body); err != nil {
+		log.Fatal(err)
+	}
 	if err = res.Body.Close(); err != nil {
 		log.Fatal(err)
 	}
