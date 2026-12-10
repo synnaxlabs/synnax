@@ -1689,6 +1689,39 @@ var _ = Describe("Writer Behavior", func() {
 						},
 					)
 
+					DescribeTable(
+						"Should leave the channel that a write skipped before a held "+
+							"commit",
+						func(ctx SpecContext, commitLater bool) {
+							a, b, iw, dw := openPairBehindClock(ctx)
+							_, skipped := MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+								[]cesium.ChannelKey{a, b},
+								[]telem.Series{
+									telem.NewSeriesV[int64](4),
+									telem.NewSeriesV[int64](4),
+								},
+							), set.New(b).Contains))
+							Expect(skipped).To(BeTrue())
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+							if commitLater {
+								Expect(mustCommit(ctx, dw)).To(
+									Equal(13*telem.SecondTS + 1),
+								)
+							}
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, a))
+							Expect(f.Get(a).Series).To(HaveLen(1))
+							Expect(f.SeriesAt(0).Data).To(
+								Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data),
+							)
+							expectNoData(ctx, b)
+						},
+						Entry("at a later commit", true),
+						Entry("at Close", false),
+					)
+
 					It(
 						"Should fail Close when the writer wrote after the held commit",
 						func(ctx SpecContext) {

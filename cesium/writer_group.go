@@ -71,8 +71,9 @@ type idxWriter struct {
 	// unstamped is true when a commit held the samples of the group, as the clock did
 	// not stamp them all yet, and no later commit committed or skipped them.
 	unstamped bool
-	// unstampedSkip holds the channels that the commit which held the samples skipped.
-	// A later commit and Close leave the same channels when they commit those samples.
+	// unstampedSkip holds the channels that the commit which held the samples skipped
+	// or left. A later commit and Close leave the same channels when they commit those
+	// samples.
 	unstampedSkip set.Set[ChannelKey]
 	// unstampedCount is the sample count of the group at that commit. The samples keep
 	// the skip answers of that commit only while no write adds to it.
@@ -325,21 +326,21 @@ func (w *idxWriter) Commit(
 		return w.lastCommitEnd, false, nil
 	}
 	heldBack := !w.hasUncommittedData
-	held := w.unstamped && w.sampleCount == w.unstampedCount
+	recorded := w.unstamped && w.sampleCount == w.unstampedCount
 	end, stamped, err := w.resolveCommitEnd(ctx)
 	if err != nil {
 		return 0, false, err
 	}
 	if !stamped {
-		if held {
+		if recorded {
 			return w.lastCommitEnd, false, nil
 		}
 		return w.holdUnstamped(skip)
 	}
 	// Held samples keep the skip answers of the commit that held them, as a prompt
 	// commit would have used those answers.
-	var leave set.Set[ChannelKey]
-	if held {
+	leave := w.held
+	if recorded {
 		skip, leave = nil, w.unstampedSkip
 	}
 	w.unstamped = false
@@ -363,7 +364,7 @@ func (w *idxWriter) Commit(
 			&w.group,
 			skip,
 			func() (err error) {
-				dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip, nil)
+				dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip, w.held)
 				return err
 			},
 		)
@@ -390,7 +391,8 @@ func (w *idxWriter) Commit(
 }
 
 // holdUnstamped holds the samples of the group until the clock stamps them. It asks
-// skip once for each channel, with no lock, and records the skipped channels.
+// skip once for each channel, with no lock, and records the skipped channels with the
+// channels that a write held.
 // It returns as with nothing to commit, or true when it skips a channel. When it skips
 // every channel, it ends the uncommitted data of the group.
 func (w *idxWriter) holdUnstamped(
@@ -413,10 +415,17 @@ func (w *idxWriter) holdUnstamped(
 		w.hasUncommittedData = false
 		return 0, true, nil
 	}
+	refused := len(skipped) > 0
+	for key := range w.held {
+		if skipped == nil {
+			skipped = make(set.Set[ChannelKey], len(w.held))
+		}
+		skipped.Add(key)
+	}
 	w.unstamped = true
 	w.unstampedSkip = skipped
 	w.unstampedCount = w.sampleCount
-	if len(skipped) > 0 {
+	if refused {
 		return 0, true, nil
 	}
 	return w.lastCommitEnd, false, nil
@@ -442,9 +451,9 @@ func (w *idxWriter) commitUnstamped(ctx context.Context) error {
 }
 
 // commitData commits every data channel of the group with end, except the channels in
-// leave, the held channels, and the channels for which skip returns true. It leaves a
-// channel as Commit does. It returns true for skipped when it skipped a channel or held
-// one that skip holds, and true for committed when it committed one. It commits every
+// leave and the channels for which skip returns true. It leaves a channel as Commit
+// does. It returns true for skipped when it skipped a channel or when skip holds a
+// channel in leave, and true for committed when it committed one. It commits every
 // channel, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
@@ -453,10 +462,10 @@ func (w *idxWriter) commitData(
 	leave set.Set[ChannelKey],
 ) (skipped, committed bool, err error) {
 	for key, chW := range w.internal {
-		if key == w.idx.ch.Key || leave.Contains(key) {
+		if key == w.idx.ch.Key {
 			continue
 		}
-		if len(w.held) > 0 && w.held.Contains(key) {
+		if leave.Contains(key) {
 			skipped = skipped || skip != nil && skip(key)
 			continue
 		}
