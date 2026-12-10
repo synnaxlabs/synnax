@@ -64,9 +64,9 @@ type idxWriter struct {
 	// successful commit. This prevents stale commits when another writer of the claim
 	// advances the domain writer's prevCommit beyond this writer's highWaterMark.
 	hasUncommittedData bool
-	// dataPending is true when a skipped index held back data that the writer wrote. A
-	// later Commit commits it with the index, and leaves each channel that another
-	// holder's commit stored.
+	// dataPending is true when a skipped channel held back data that the writer wrote.
+	// A skipped index holds back its data channels too. A later Commit commits the
+	// data, and leaves each channel that another holder's commit stored.
 	dataPending bool
 	// unstamped is true when a commit held the samples of the group, as the clock did
 	// not stamp them all yet, and no later commit committed or skipped them.
@@ -325,15 +325,16 @@ func (w *idxWriter) landed(key ChannelKey) {
 // Commit commits every channel of the group except the channels for which skip returns
 // true. It leaves a channel when another holder's commit stored its samples with an end
 // at or past the end of the commit. It returns true when it skipped a channel and the
-// group had samples to commit. The first commit after a write that skipped a channel
-// and landed in none commits nothing and returns the end of the last commit. So does a
-// commit that leaves every channel of the samples that a skipped index held back, and a
-// commit of a group whose clock has not committed the stamps of its samples yet. After
-// a write that skipped a data channel and landed in another, each commit leaves the
-// samples of the skipped channel until a later write lands in it. Held samples commit
-// as a prompt commit would have: a channel that a held commit answered commit for
-// commits through the end of that commit until a write lands in it, and the channels
-// that it left stay left until a write adds samples to the group.
+// group had samples to commit. A later commit stores the samples of a skipped channel.
+// The first commit after a write that skipped a channel and landed in none commits
+// nothing and returns the end of the last commit. So does a commit that leaves every
+// channel of the samples that a skipped channel held back, and a commit of a group
+// whose clock has not committed the stamps of its samples yet. After a write that
+// skipped a data channel and landed in another, each commit leaves the samples of the
+// skipped channel until a later write lands in it. Held samples commit as a prompt
+// commit would have: a channel that a held commit answered commit for commits through
+// the end of that commit until a write lands in it, and the channels that it left stay
+// left until a write adds samples to the group.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -395,10 +396,7 @@ func (w *idxWriter) Commit(
 	if err != nil {
 		return 0, false, err
 	}
-	// A skipped index holds the data back until a later commit. A skipped data channel
-	// ends its uncommitted data: the writer that commits it may advance its domain past
-	// this writer's high water mark.
-	w.dataPending = indexSkipped
+	w.dataPending = indexSkipped || dataSkipped
 	w.hasUncommittedData = false
 	if indexSkipped || dataSkipped {
 		return 0, true, nil
