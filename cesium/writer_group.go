@@ -447,6 +447,62 @@ func (w *idxWriter) commitUnstamped(ctx context.Context) error {
 	return err
 }
 
+// validateHeld returns a validation error for the first key of keys that the group does
+// not write.
+func (w *idxWriter) validateHeld(keys []ChannelKey) error {
+	for _, key := range keys {
+		if _, ok := w.internal[key]; !ok {
+			return channel.Wrap(key, errors.Wrap(
+				validate.ErrValidation,
+				"the writer does not write the channel",
+			))
+		}
+	}
+	return nil
+}
+
+// commitHeld commits the samples of each channel of keys as CommitHeld does. It commits
+// every data channel, and returns the first error.
+func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
+	clock := w.idx.ch.Key
+	withClock := slices.Contains(keys, clock)
+	if withClock {
+		// A data channel reads the stamp of its last sample, which a reader sees only
+		// once the commit of the clock is visible, as in endDomain.
+		if _, _, err := w.internal[clock].CommitHeldUnless(
+			ctx,
+			0,
+			nil,
+			nil,
+		); err != nil {
+			return err
+		}
+	}
+	// Close drops the uncommitted stamps of a clock that the group writes, and the
+	// samples that wait for them.
+	ownStamps := w.writingToIdx && !withClock
+	defer w.group.Publish()
+	var err error
+	for _, key := range keys {
+		if key == clock {
+			continue
+		}
+		_, _, cErr := w.internal[key].CommitHeldUnless(ctx, 0, &w.group, nil)
+		if errors.IsAny(cErr, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
+			if ownStamps {
+				cErr = nil
+			} else {
+				cErr = channel.Wrap(key, unstampedError(w.lastCommitEnd))
+			}
+		}
+		if err == nil {
+			err = cErr
+		}
+		delete(w.held, key)
+	}
+	return err
+}
+
 // commitData commits every data channel of the group with end, except the channels in
 // leave and the channels for which skip returns true. It leaves a channel as Commit
 // does. It returns true for skipped when it skipped a channel or when skip holds a

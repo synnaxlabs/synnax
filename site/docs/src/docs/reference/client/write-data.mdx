@@ -264,7 +264,9 @@ each write.
 
 To make a group of writes available together, turn auto-commit off and call `commit`
 after the group. `commit` waits for the Core and returns the end of the committed time
-range. Samples that you did not commit are lost when the writer closes.
+range. Samples that you did not commit are lost when the writer closes. The exception is
+a channel that another writer took control of: when the writer closes, the Core stores
+the samples it wrote to that channel before it lost control.
 
 The <Client.Var py="commit_result" ts="commitResult" /> method commits in the same way,
 and also tells you if the writer had control. It returns `end` and `authorized`. When

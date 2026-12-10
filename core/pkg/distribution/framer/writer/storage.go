@@ -75,7 +75,7 @@ func (s *Service) newStorage(
 	// The gates open after the own Cesium writers, which can block, so that no other
 	// session's transfer or write waits on them.
 	if err = s.openOwn(ctx, cfg, ws); err != nil {
-		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ws))
+		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ws, nil))
 		s.controls.releaseClocks(ws)
 		releaseStored()
 		return nil, err
@@ -97,7 +97,7 @@ func (s *Service) newStorage(
 	unlock()
 	s.controls.notify(transfers)
 	if err != nil {
-		err = errors.Combine(err, closeOwn(ws))
+		err = errors.Combine(err, closeOwn(ws, nil))
 		s.controls.releaseClocks(ws)
 		releaseStored()
 		return nil, err
@@ -228,13 +228,21 @@ func leaveClocks(ws []*clockWriter) error {
 	return err
 }
 
-// closeOwn closes the own writer of each handle of ws.
-func closeOwn(ws []*clockWriter) error {
+// closeOwn closes the own writer of each handle of ws. First it commits, with no skip,
+// the samples of the keys that lost holds at the handle's position, whose control moved
+// off the session. lost is nil for a writer that did not finish its open.
+func closeOwn(ws []*clockWriter, lost [][]cesium.ChannelKey) error {
 	var err error
-	for _, c := range ws {
-		if c.own != nil {
-			err = errors.Join(err, c.own.Close())
+	for i, c := range ws {
+		if c.own == nil {
+			continue
 		}
+		var held error
+		if lost != nil && len(lost[i]) > 0 {
+			held = c.own.CommitHeld(context.Background(), lost[i])
+		}
+		// Close returns the error of a commit that broke the writer.
+		err = errors.Join(err, errors.Combine(c.own.Close(), held))
 	}
 	return err
 }
