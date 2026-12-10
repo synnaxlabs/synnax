@@ -13,11 +13,9 @@ Task Disconnect/Reconnect Base Class
 Provides generic disconnect/reconnect test behavior that can be mixed into
 any task-specific test class via multiple inheritance.
 
-This base class should be used with task-specific classes (ModbusRead, OpcuaRead, etc.)
-to create disconnect tests like:
-
-    class DisconnectModbus(DisconnectTask, ModbusRead):
-        pass
+Mix it into a task-specific class (ModbusReadMixed, OPCUAReadMixed, etc.) and implement
+device_key, delete_device, and assert_device_kept. DisconnectModbus and DisconnectOpcua
+below are examples.
 
 The base class provides the run() method that tests:
 1. The Core refuses to delete a device that a task uses
@@ -26,7 +24,7 @@ The base class provides the run() method that tests:
 4. Task operation after simulator restart
 """
 
-from abc import ABC
+from abc import ABC, abstractmethod
 from uuid import UUID
 
 import synnax as sy
@@ -44,13 +42,11 @@ class DisconnectTask[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]
     common test utilities. Overrides the run() method to execute a
     disconnect/reconnect test sequence.
 
-    Usage:
-        class DisconnectModbus(DisconnectTask, ModbusRead):
-            pass
+    A subclass must implement device_key, delete_device, and assert_device_kept.
+    Otherwise it stays abstract, and the conductor skips it.
 
     The class uses these methods from TaskCase:
     - self.assert_sample_count(): Verify task operation
-    - self.assert_device_exists(): Verify device existence
     - self.fail(): Fail the test with a message
     - self.log(): Log test progress
     - self.cleanup_simulator(): Kill simulator process
@@ -62,17 +58,17 @@ class DisconnectTask[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]
     - self.simulator_process: Running simulator process
     """
 
+    @abstractmethod
     def device_key(self) -> str:
-        """Return the key of the device that the task uses."""
-        return self.client.devices.retrieve(name=self.device_name).key
+        """Return the key of the resource that the task uses."""
 
+    @abstractmethod
     def delete_device(self, key: str) -> None:
-        """Delete the device that the task uses."""
-        self.client.devices.delete([key])
+        """Delete the resource that the task uses."""
 
+    @abstractmethod
     def assert_device_kept(self, key: str) -> None:
-        """Assert that the device that the task uses still exists."""
-        self.assert_device_exists(device_key=key)
+        """Assert that the resource that the task uses still exists."""
 
     def run(self) -> None:
         """Execute the disconnect/reconnect test sequence."""

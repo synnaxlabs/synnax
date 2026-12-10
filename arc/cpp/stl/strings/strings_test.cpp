@@ -457,6 +457,26 @@ TEST(StrModule, FormatU32MatchesGoFmtSprintf) {
     );
 }
 
+/// @brief it should apply the 0 flag, the # flag, and a zero precision to integers as
+/// Go's fmt does.
+TEST(StrModule, FormatIntFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 1, "#08x"), "0x00000001");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", -42, "#08x"), "-0x000002a");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_u32", 5, "#08b"), "0b00000101");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 42, "08O"), "0o00000052");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 42, "#O"), "0o052");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 0, "#O"), "0o0");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 8, "#.3o"), "010");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 8, "#08o"), "00000010");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 0, "+.0d"), "");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 0, "#5.0x"), "     ");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 65, "04c"), "000A");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 65, "-04c"), "A   ");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 42, "-08x"), "2a      ");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 42, "08.3x"), "     02a");
+}
+
 TEST(StrModule, FormatI64MatchesGoFmtSprintf) {
     StrModuleFixture f;
     EXPECT_EQ(
@@ -563,6 +583,24 @@ TEST(FormatFloatValue, FormatsEveryVerbWithAndWithoutAlt) {
     EXPECT_EQ(format_float_value("#.3G", 1e-7), "1.00E-07");
 }
 
+/// @brief it should keep a decimal point and 6 significant digits for %#g with no
+/// precision, as Go's fmt does.
+TEST(StrModule, FormatFloatSharpGMatchesGoFmtSprintf) {
+    StrModuleFixture f;
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 1.5, "#g"), "1.50000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", -2.25, "#g"), "-2.25000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 0.0, "#g"), "0.00000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 123456.0, "#g"), "123456.");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 0.000123, "#g"), "0.000123000");
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 1e6, "#G"), "1.00000E+06");
+    EXPECT_EQ(
+        call_format<double>(f, "call_format_f64", 1234567.89, "#g"),
+        "1.23456789e+06"
+    );
+    EXPECT_EQ(call_format<double>(f, "call_format_f64", 5e-324, "#g"), "5.00000e-324");
+    EXPECT_EQ(call_format<float>(f, "call_format_f32", 0.1f, "#10g"), "  0.100000");
+}
+
 /// @brief it should return an empty string for a verb that is not a float verb.
 TEST(FormatFloatValue, ReturnsEmptyForUnknownVerb) {
     EXPECT_EQ(format_float_value(".2d", 1.0), "");
@@ -665,6 +703,19 @@ TEST(StrModule, FormatStringWithXVerbHexEncodesBytes) {
     const auto h_full = f.state->create(std::string("\xDE\xAD", 2));
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "x"), "dead");
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "X"), "DEAD");
+}
+
+/// @brief it should pad strings with zeros for the 0 flag as Go's fmt does.
+TEST(StrModule, FormatStringZeroFlagMatchesGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto h = static_cast<int32_t>(f.state->create("ab"));
+    EXPECT_EQ(call_format_str(f, h, "05s"), "000ab");
+    EXPECT_EQ(call_format_str(f, h, "05.1s"), "0000a");
+    EXPECT_EQ(call_format_str(f, h, "-05s"), "ab   ");
+    EXPECT_EQ(call_format_str(f, h, "05q"), "0\"ab\"");
+    EXPECT_EQ(call_format_str(f, h, "08x"), "00006162");
+    const auto h_utf8 = static_cast<int32_t>(f.state->create("h\xC3\xA9"));
+    EXPECT_EQ(call_format_str(f, h_utf8, "04s"), "00h\xC3\xA9");
 }
 
 TEST(FormatSpec, ParsesAllSpecComponents) {

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -43,6 +44,31 @@ std::string format_float_general(T v) {
     );
     if (ec != std::errc{}) return "";
     return {buf, end};
+}
+
+/// Applies Go's # flag to an unsigned shortest %g body: the body keeps a decimal point
+/// and gets trailing zeros up to 6 significant digits.
+inline std::string sharp_shortest_general(const std::string &body) {
+    const size_t exp = body.find_first_of("eE");
+    std::string num = body.substr(0, exp);
+    const std::string tail = exp == std::string::npos ? "" : body.substr(exp);
+    int digits = 6;
+    bool has_point = false;
+    bool seen_nonzero = false;
+    for (const char c: num) {
+        if (c == '.') {
+            has_point = true;
+            continue;
+        }
+        if (c != '0') seen_nonzero = true;
+        if (seen_nonzero) --digits;
+    }
+    if (!has_point) {
+        if (num == "0") --digits;
+        num += '.';
+    }
+    if (digits > 0) num.append(digits, '0');
+    return num + tail;
 }
 
 /// Parsed Go-style format spec ([flags][width][.precision][verb]).
@@ -225,6 +251,15 @@ inline std::string apply_width(
     return std::string(pad, ' ') + sign + prefix + body;
 }
 
+/// Pads body to the spec width as Go's fmt does for %c, %s, %q, and string %x: width
+/// counts runes, and the 0 flag pads on the left with zeros.
+inline std::string pad_runes(const std::string &body, const FormatSpec &f) {
+    const int pad = f.width - utf8_rune_count(body);
+    if (pad <= 0) return body;
+    if (f.minus) return body + std::string(pad, ' ');
+    return std::string(pad, f.zero ? '0' : ' ') + body;
+}
+
 /// Formats an integer value to match Go's fmt.Sprintf("%"+spec, v). When
 /// is_signed is false, value is reinterpreted as uint64_t.
 inline std::string
@@ -285,14 +320,8 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
             alt_prefix = "0X";
             alt_applies = true;
             break;
-        case 'c': {
-            // %c outputs one rune; width is in rune count, not bytes.
-            std::string body_c = utf8_encode(value);
-            if (f.width <= 1) return body_c;
-            const int pad = f.width - 1;
-            if (f.minus) return body_c + std::string(pad, ' ');
-            return std::string(pad, f.zero ? '0' : ' ') + body_c;
-        }
+        case 'c':
+            return pad_runes(utf8_encode(value), f);
         case 'q': {
             // %q on a rune mirrors Go's strconv.QuoteRune: wrap in single
             // quotes and escape control chars / DEL; printable code points
@@ -365,12 +394,7 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
                 }
             }
             body_q += '\'';
-            if (f.width <= 0) return body_q;
-            const int body_runes = utf8_rune_count(body_q);
-            if (body_runes >= f.width) return body_q;
-            const int pad = f.width - body_runes;
-            if (f.minus) return body_q + std::string(pad, ' ');
-            return std::string(pad, f.zero ? '0' : ' ') + body_q;
+            return pad_runes(body_q, f);
         }
         case 'U': {
             std::string hex = convert_base(abs_v, 16, true);
@@ -383,16 +407,23 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
             return "%!" + std::string(1, f.verb) + "(int=" + raw + ")";
         }
     }
+    // Go writes only the padding for a zero value with a precision of zero.
+    if (f.precision == 0 && abs_v == 0) return std::string(std::max(f.width, 0), ' ');
+    // Go zero-pads the digits to the width less the sign, so a prefix widens the
+    // result.
+    int digits = f.precision;
+    if (digits < 0 && f.zero && !f.minus && f.width > 0)
+        digits = sign.empty() ? f.width : f.width - 1;
     body = convert_base(abs_v, base, upper);
-    // Go suppresses the '#' prefix only on `%#o` of zero, because the body
-    // "0" already carries the implicit octal prefix. `%#x`, `%#X`, and
-    // `%#b` keep their prefixes (0x0, 0X0, 0b0) even when the value is 0.
-    if (f.alt && alt_applies && (f.verb != 'o' || abs_v != 0)) prefix = alt_prefix;
-    if (f.precision > 0 && std::cmp_less(body.size(), f.precision))
-        body = std::string(f.precision - body.size(), '0') + body;
-    else if (f.precision == 0 && abs_v == 0)
-        body = "";
-    return apply_width(sign, prefix, body, f);
+    if (std::cmp_less(body.size(), digits))
+        body = std::string(digits - body.size(), '0') + body;
+    // The octal # prefix is a single 0, which Go adds only when the digits do not
+    // already start with one.
+    if (f.alt && alt_applies && (f.verb != 'o' || body[0] != '0')) prefix = alt_prefix;
+    if (f.verb == 'O' && f.alt && body[0] != '0') prefix += '0';
+    FormatSpec g = f;
+    g.zero = false;
+    return apply_width(sign, prefix, body, g);
 }
 
 /// Formats a float value to match Go's fmt.Sprintf("%"+spec, v). Delegates finite
@@ -442,6 +473,7 @@ std::string format_float_value(const std::string &spec_str, T v) {
         } else if (f.space) {
             sign = " ";
         }
+        if (f.alt) body = sharp_shortest_general(body);
         return apply_width(sign, "", body, f);
     }
     const int prec = f.precision >= 0 ? f.precision : 6;
@@ -596,15 +628,7 @@ inline std::string format_str_value(const std::string &spec_str, const std::stri
         default:
             return "%!" + std::string(1, f.verb) + "(string=" + v + ")";
     }
-    // Width compares against rune count for %s/%q, byte count for %x/%X.
-    if (f.width <= 0) return body;
-    const int body_len = (f.verb == 's' || f.verb == 'q')
-                           ? utf8_rune_count(body)
-                           : static_cast<int>(body.size());
-    if (body_len >= f.width) return body;
-    const int pad = f.width - body_len;
-    if (f.minus) return body + std::string(pad, ' ');
-    return std::string(pad, f.zero ? '0' : ' ') + body;
+    return pad_runes(body, f);
 }
 
 class Module : public stl::Module {

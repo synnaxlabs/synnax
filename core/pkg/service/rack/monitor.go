@@ -351,6 +351,11 @@ func (m *monitor) handleChange(
 			resource.TypeSerialPort,
 			resource.TypeCANBus:
 			m.mu.statusTimes[ch.Key] = ch.Value.Time
+		default:
+			m.L.Warn(
+				"status has an owner of unknown type",
+				zap.String("type", string(owner.Type)),
+			)
 		}
 	}
 }
