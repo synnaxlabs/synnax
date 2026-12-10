@@ -1169,6 +1169,6 @@ Schematic struct {
     @go entry
     @go imex
     @go marshal
-    @go migrate decodes
+    @go migrate    decodes
     @resource type "schematic"
 }
