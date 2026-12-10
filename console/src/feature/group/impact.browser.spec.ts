@@ -192,6 +192,12 @@ const holdPlan = (): HeldPlan => {
 /** How long the dialog waits for its plan before it shows a spinner. */
 const SPINNER_DELAY_MS = 150;
 
+/** The shortest time that the dialog shows a spinner. */
+const SPINNER_MIN_MS = 300;
+
+/** The clock error that a time check allows: the spinner counts whole milliseconds. */
+const CLOCK_SLACK_MS = 10;
+
 /** The class of a button that warns, as the delete of a channel does. */
 const WARNS = "lyra--status-error";
 
@@ -233,9 +239,11 @@ describe("folder impact dialog", () => {
       const answered = new Promise<void>((resolve) => {
         answer = resolve;
       });
+      let started = 0;
       const spy = vi
         .spyOn(client.impact, "apply")
         .mockImplementationOnce(async (...args) => {
+          started = performance.now();
           const applied = await apply(...args);
           await answered;
           return applied;
@@ -243,12 +251,13 @@ describe("folder impact dialog", () => {
       onTestFinished(() => spy.mockRestore());
       await pressInMenu("Delete", folder, parent);
       await waitFor(() => expect(isModalDrawn()).toBe(true));
-      await act(async () => {
-        answer();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-      expect(screen.queryByRole("dialog")).not.toBeNull();
+      await act(async () => answer());
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      // The spinner shows SPINNER_DELAY_MS after the apply starts and stays at least
+      // SPINNER_MIN_MS, so the dialog cannot close sooner, however late the answer is.
+      expect(performance.now() - started).toBeGreaterThanOrEqual(
+        SPINNER_DELAY_MS + SPINNER_MIN_MS - CLOCK_SLACK_MS,
+      );
       await expectFolderGone(folder);
     });
 
