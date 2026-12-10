@@ -219,12 +219,12 @@ func storedHint(name string, folders ...string) OmegaMatcher {
 }
 
 // storedGuard returns a matcher for the error of a stored compile of a text that reads
-// by the bare name name a listed channel in a folder whose name Arc cannot read. top is
-// whether a top-level channel has the name.
+// by the bare name name a listed channel in a folder that Arc cannot read by its path.
+// top is whether a top-level channel has the name.
 func storedGuard(name string, top bool, folders ...string) OmegaMatcher {
 	text := fmt.Sprintf(
-		"%q read a channel in a folder whose name Arc cannot read, but a bare name "+
-			"now reads only a channel that is not in a folder",
+		"%q read a channel in a folder that Arc cannot read by its path, but a "+
+			"bare name now reads only a channel that is not in a folder",
 		name,
 	)
 	suffix := text + ", and no such channel has the name"
