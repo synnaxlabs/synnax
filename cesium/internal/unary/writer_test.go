@@ -2250,6 +2250,55 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"Restart whose end of the shared domain conflicts with stored data "+
+						"that no live holder shares",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+						)).To(Succeed())
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							30*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(30),
+						)).To(Succeed())
+						Expect(unary.Write(
+							ctx,
+							dataDB,
+							12*telem.SecondTS,
+							telem.NewSeries([]int64{9}),
+						)).To(Succeed())
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(w1.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{1, 2, 3}),
+							telem.NewAlignment(1, 0),
+							unary.Stamps{},
+							nil,
+						))
+						Expect(w2.RestartAtUnless(
+							ctx,
+							30*telem.SecondTS,
+							telem.NewSeries([]int64{4}),
+							telem.NewAlignment(2, 0),
+							unary.Stamps{},
+							nil,
+						)).Error().To(MatchError(domain.ErrWriteConflict))
+						Expect(w2.Dropped()).To(BeFalse())
+						Expect(reports).To(BeEmpty())
+					},
+				)
+				Specify(
 					"Restart over the samples of another holder after a write of the "+
 						"writer, at the next position of the domain",
 					func(ctx SpecContext) {
