@@ -1817,10 +1817,9 @@ func (w *Writer) commitAt(
 // of the writer's last write that no commit stored go to the error handler of the DB as
 // an error that wraps index.ErrDiscontinuous, unless the writer already reported
 // samples of that domain: at once when another holder ended the domain, and else when
-// the domain ends or its last holder closes, if a commit asked for them. Before it
-// releases the claim, it stores the samples that closed holders handed to the domain,
-// its own included, as CommitHandedUnless does, so the last holder reports only the
-// samples that the index does not stamp.
+// the domain ends or its last holder closes, if a commit asked for them. The last
+// holder first stores the samples that closed holders handed to the domain and that the
+// index stamps, as CommitHandedUnless does, and reports only the rest.
 func (w *Writer) Close() error {
 	if w.closed {
 		return nil
@@ -1829,14 +1828,12 @@ func (w *Writer) Close() error {
 	if s := w.wrote; s != nil && s != w.reported && !s.hand(w.wroteTo) {
 		w.reportHeld()
 	}
-	err := w.claim.Use(func(dw *sharedWriter) error {
-		_, _, err := w.commitHanded(context.Background(), dw, nil, nil)
-		return err
-	})
 	dw, last := w.claim.Release()
 	if !last {
-		return w.wrapError(err)
+		return nil
 	}
+	// No holder is left to change the session of dw or to wait for its lock.
+	_, _, err := w.commitHanded(context.Background(), dw, nil, nil)
 	dw.reportClosed("before the domain closed")
 	return w.wrapError(errors.Combine(err, dw.Close()))
 }

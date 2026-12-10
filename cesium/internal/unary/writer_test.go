@@ -2055,25 +2055,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"",
 					),
 					Entry(
-						"which the index stamps, and a holder that is not the last stores "+
-							"as it closes",
-						func(ctx SpecContext, iw, _ *unary.Writer) {
-							w3 := MustSucceed(dataDB.OpenWriter(
-								ctx,
-								unary.WriterConfig{Start: 10 * telem.SecondTS},
-							))
-							MustSucceed2(
-								iw.WriteUnless(ctx, telem.NewSeriesSecondsTSV(12), nil),
-							)
-							Expect(MustSucceed(iw.Commit(ctx))).
-								To(Equal(12*telem.SecondTS + 1))
-							Expect(w3.Close()).To(Succeed())
-							Expect(stored(ctx)).To(Equal([]int64{0, 1, 2}))
-						},
-						[]int64{0, 1, 2},
-						"",
-					),
-					Entry(
 						"which the last writer closes with no commit",
 						func(SpecContext, *unary.Writer, *unary.Writer) {},
 						[]int64{0, 1},
