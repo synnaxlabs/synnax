@@ -292,8 +292,8 @@ func (w Writer) ApplyTo(
 	return computed, nil
 }
 
-// changes returns an action for each field that the actions changed from c to next,
-// with the value of next. The broadcast carries no value of a state before next, which
+// changes returns an action for each editable field that differs between c and next,
+// with its value in next. The broadcast carries no value of a state before next, which
 // a reader of next may not read.
 func changes(c, next Calculation) []Action {
 	var acts []Action

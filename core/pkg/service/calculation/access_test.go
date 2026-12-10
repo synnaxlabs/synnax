@@ -310,6 +310,27 @@ var _ = Describe("Access", func() {
 			Expect(apply(remove)).To(Equal([]calculation.Action{remove}))
 		})
 
+		It("Should send a set of the reads that a new expression changed after the "+
+			"changed fields", func(ctx SpecContext) {
+			before, after := virtual(ctx, "net_before"), virtual(ctx, "net_after")
+			c := calculate(ctx, before)
+			commit := commitOf(ctx, func(tx gorp.Tx) error {
+				return setExpression(ctx, tx, c, after)
+			})
+			batches := svc.Actions().Of(commit)
+			Expect(batches).To(HaveLen(1))
+			Expect(batches[0].Actions).To(Equal([]calculation.Action{
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"expression"},
+					Value: "return net_after * 3",
+				}),
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"reads"},
+					Value: []channel.Key{after.Key()},
+				}),
+			}))
+		})
+
 		It("Should send an empty batch for a dispatch that changes nothing, so its "+
 			"sender receives its echo", func(ctx SpecContext) {
 			input := virtual(ctx, "net_same")
