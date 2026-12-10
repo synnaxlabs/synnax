@@ -993,17 +993,21 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		Entry("after a commit that skipped the index", skipIndex),
 	)
 	DescribeTable(
-		"Should commit the earlier samples of a skipped data channel through their own "+
-			"stamp when the writer ends its domain",
+		"Should commit the earlier samples of a skipped data channel through their "+
+			"own stamp, and the channel that the write landed in, when the writer "+
+			"ends its domain",
 		func(ctx SpecContext, before func(SpecContext, *cesium.Writer)) {
-			clock := openClock(ctx, data)
-			mustWrite(ctx, clock, clockFrame(10, data))
-			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			clock := openClock(ctx, data, other)
+			mustWrite(ctx, clock, clockFrame(10, data, other))
+			_, skipped := MustSucceed2(
+				clock.Write(ctx, clockFrame(11, data, other), skipData),
+			)
 			Expect(skipped).To(BeTrue())
 			before(ctx, clock)
 			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
 			Expect(stamps(ctx)).To(HaveLen(2))
 			Expect(stored(ctx, data)).To(Equal([]int64{10}))
+			Expect(stored(ctx, other)).To(Equal([]int64{10, 11}))
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(fr.Get(data).Series[0].TimeRange.End).
 				To(Equal(10*telem.SecondTS + 1))

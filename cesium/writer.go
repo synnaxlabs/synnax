@@ -186,13 +186,12 @@ func (w *Writer) Write(
 // layout, it is the end of the last commit, or the start of the writer before its first
 // commit. The samples of a skipped channel stay uncommitted, and a later commit that
 // does not skip the channel stores them. On the old layout, Commit leaves a channel
-// whose samples another holder's commit already stored, and does not call skip for it.
-// A nil skip skips nothing. On the old layout, the first commit after a write that
-// skipped a channel and landed in none commits nothing, unless a later write lands in a
-// channel. On that layout, a commit stores a data channel that a write skipped through
-// the stamp of its own last sample, and past the samples that another writer added
-// after that sample once the index stamps them, until a later write lands in the
-// channel.
+// whose samples a commit already stored, and does not call skip for it. A nil skip
+// skips nothing. On the old layout, the first commit after a write that skipped a
+// channel and landed in none commits nothing, unless a later write lands in a channel.
+// On that layout, a commit stores a data channel that a write skipped through the stamp
+// of its own last sample, and past the samples that another writer added after that
+// sample once the index stamps them, until a later write lands in the channel.
 //
 // On the old layout, a writer of data channels without their clock commits nothing
 // while the clock does not stamp all its samples yet. It calls skip once for each
