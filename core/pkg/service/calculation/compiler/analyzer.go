@@ -132,6 +132,20 @@ func (r *cachingResolver) Resolve(
 	return sym, nil
 }
 
+// analysisRoot returns the root of one analysis. Its diagnostics name no channel that
+// the expression does not, unless a has a reader (WithAllowed).
+func (a *Analyzer) analysisRoot() *symbol.Symbol {
+	if a.stl == nil {
+		a.stl = calculationSymbols()
+	}
+	return symbol.NewRoot(
+		a.resolver,
+		a.stl,
+		symbol.WithParserConfig(a.cfg),
+		symbol.WithChannelNamesHidden(a.allowed == nil),
+	)
+}
+
 // newRoot returns the root that the expression of a calculation resolves in: the
 // channels that symbols gives and the standard library with no module that a program
 // can import, since a calculation imports none. cfg is how the expression is lexed. Its
@@ -194,15 +208,7 @@ func (a *Analyzer) AnalyzeExpression(
 	if parseErr != nil {
 		return AnalysisResult{}, parseErr
 	}
-	if a.stl == nil {
-		a.stl = calculationSymbols()
-	}
-	root := symbol.NewRoot(
-		a.resolver,
-		a.stl,
-		symbol.WithParserConfig(a.cfg),
-		symbol.WithChannelNamesHidden(a.allowed == nil),
-	)
+	root := a.analysisRoot()
 	guard.Bind(root)
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)

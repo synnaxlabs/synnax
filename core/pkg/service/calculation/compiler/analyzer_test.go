@@ -188,8 +188,9 @@ var _ = Describe("Kept channels", func() {
 			a := newAnalyzer().
 				WithChannels(channelSvc, nil).
 				WithAllowed(func(resource.ID) bool { return true })
-			Expect(keep(ctx, a, "return "+name+" * 2", kept)).Error().
-				To(MatchError(ContainSubstring(expected(name))))
+			res, err := keep(ctx, a, "return "+name+" * 2", kept)
+			Expect(err).To(MatchError(ContainSubstring(expected(name))))
+			Expect(res.Deps).To(HaveLen(1))
 		},
 		Entry(
 			"whose path Arc cannot read",
@@ -218,16 +219,13 @@ var _ = Describe("Kept channels", func() {
 		a := newAnalyzer().
 			WithChannels(channelSvc, nil).
 			WithAllowed(func(id resource.ID) bool { return id.Type != resource.TypeGroup })
-		Expect(
-			keep(ctx, a, "return "+name+" * 2", kept),
-		).Error().
-			To(MatchError(SatisfyAll(
-				ContainSubstring(
-					`"`+name+`" read a channel in a folder whose name Arc `+
-						`cannot read`,
-				),
-				Not(ContainSubstring("Stand A")),
-			)))
+		res, err := keep(ctx, a, "return "+name+" * 2", kept)
+		Expect(err).To(MatchError(SatisfyAll(
+			ContainSubstring(`"`+name+`" read a channel in a folder whose name Arc `+
+				`cannot read`),
+			Not(ContainSubstring("Stand A")),
+		)))
+		Expect(res.Deps).To(ConsistOf(kept))
 	})
 
 	It("Should read a kept channel by its path", func(ctx SpecContext) {
