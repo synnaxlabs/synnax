@@ -35,24 +35,27 @@ func channelsReference() *gorp.KeyReference[Key, LinePlot, channel.Key] {
 			keys := slices.Concat([]channel.Key{c.X1, c.X2}, c.Y1, c.Y2, c.Y3, c.Y4)
 			return slices.DeleteFunc(keys, func(k channel.Key) bool { return k == 0 })
 		},
-		Detach: func(p *LinePlot, t channel.Key) {
-			held := func(k channel.Key) bool { return k == t }
-			c := &p.Channels
-			if held(c.X1) {
-				c.X1 = 0
-				for i := range p.Lines {
-					if held(p.Lines[i].XChannel) {
-						p.Lines[i].XChannel = 0
-					}
-				}
-			}
-			if held(c.X2) {
-				c.X2 = 0
-			}
-			for _, y := range []*[]channel.Key{&c.Y1, &c.Y2, &c.Y3, &c.Y4} {
-				*y = slices.DeleteFunc(*y, held)
-			}
-			p.Lines = v10.ReconcileLines(p.Key, p.Channels, p.Lines)
-		},
+		Detach: detachChannel,
 	})
+}
+
+// detachChannel removes t from the axes of p and from the lines that plot it.
+func detachChannel(p *LinePlot, t channel.Key) {
+	held := func(k channel.Key) bool { return k == t }
+	c := &p.Channels
+	if held(c.X1) {
+		c.X1 = 0
+		for i := range p.Lines {
+			if held(p.Lines[i].XChannel) {
+				p.Lines[i].XChannel = 0
+			}
+		}
+	}
+	if held(c.X2) {
+		c.X2 = 0
+	}
+	for _, y := range []*[]channel.Key{&c.Y1, &c.Y2, &c.Y3, &c.Y4} {
+		*y = slices.DeleteFunc(*y, held)
+	}
+	p.Lines = v10.ReconcileLines(p.Key, p.Channels, p.Lines)
 }

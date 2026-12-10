@@ -135,6 +135,25 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Lines).To(HaveLen(2))
 		})
 
+		It("Should drop a channel link that holds 0 from its axis and lines", func(
+			ctx SpecContext,
+		) {
+			res := importAndRetrieve(ctx, envelope(fmt.Sprintf(`{
+				"version": 5,
+				"type": "lineplot",
+				"name": "Dropped",
+				"channels": {
+					"x1": 0, "x2": 0, "y1": [0, %[1]d], "y2": [0], "y3": [], "y4": []
+				},
+				"ranges": {"x1": ["recent"], "x2": []},
+				"lines": [],
+				"rules": []
+			}`, ch1)), imex.ImportOptions{Parent: proj.ResourceID()})
+			Expect(res.Channels.Y1).To(Equal([]channel.Key{ch1}))
+			Expect(res.Channels.Y2).To(BeEmpty())
+			Expect(res.Lines).To(HaveLen(1))
+		})
+
 		It(
 			"Should import a v0 Console state through the legacy chain",
 			func(ctx SpecContext) {

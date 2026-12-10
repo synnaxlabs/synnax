@@ -491,7 +491,7 @@ var _ = Describe("Import plans", func() {
 			return []channel.Key{kept.Key()}
 		}),
 		Entry("a line plot", "line plot", func() []channel.Key {
-			return []channel.Key{kept.Key(), 0, 0}
+			return []channel.Key{kept.Key()}
 		}),
 		Entry("a schematic", "schematic", func() []channel.Key {
 			return []channel.Key{kept.Key(), 0, 0}

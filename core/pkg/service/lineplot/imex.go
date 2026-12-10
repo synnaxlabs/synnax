@@ -64,6 +64,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err = s.table.DropDangling(ctx, tx, &lp); err != nil {
 			return resource.ID{}, err
 		}
+		// A link that the import drops decodes as 0, which the channels reference
+		// does not target.
+		detachChannel(&lp, 0)
 		lp.Group, lp.Project = opts.Group, &proj
 		if err = s.NewWriter(tx).Create(ctx, &lp); err != nil {
 			return resource.ID{}, err
