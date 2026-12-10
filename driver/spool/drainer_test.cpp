@@ -62,7 +62,7 @@ protected:
 
     /// @brief writes a closed segment with one frame at each of the times.
     void write_segment(
-        const std::vector<x::telem::TimeStamp> &times,
+        const std::vector<x::telem::Timestamp> &times,
         const x::uuid::UUID &cluster
     ) const {
         const auto writer = ASSERT_NIL_P(
@@ -77,7 +77,7 @@ protected:
         ASSERT_NIL(writer->close());
     }
 
-    void write_segment(const std::vector<x::telem::TimeStamp> &times) const {
+    void write_segment(const std::vector<x::telem::Timestamp> &times) const {
         this->write_segment(times, this->cluster);
     }
 
@@ -95,7 +95,7 @@ protected:
 /// @brief it should store a segment in the Core and remove it, so the same frames
 /// later reach stored data and drop as overlaps.
 TEST_F(DrainerTest, DrainsASegmentToTheCore) {
-    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const std::vector times{
         start,
         start + x::telem::SECOND,
@@ -113,7 +113,7 @@ TEST_F(DrainerTest, DrainsASegmentToTheCore) {
 /// @brief it should drop only the frames of a commit that reach stored data, and store
 /// the rest.
 TEST_F(DrainerTest, DropsOnlyTheFramesThatReachStoredData) {
-    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto drainer = this->drainer();
     this->write_segment({start, start + x::telem::SECOND});
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
@@ -129,7 +129,7 @@ TEST_F(DrainerTest, DropsOnlyTheFramesThatReachStoredData) {
 
 /// @brief it should delete and count a segment of another cluster.
 TEST_F(DrainerTest, DeletesASegmentOfAnotherCluster) {
-    this->write_segment({x::telem::TimeStamp::now()}, x::uuid::create());
+    this->write_segment({x::telem::Timestamp::now()}, x::uuid::create());
     const auto drainer = this->drainer();
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().segments, 1);
@@ -138,7 +138,7 @@ TEST_F(DrainerTest, DeletesASegmentOfAnotherCluster) {
 
 /// @brief it should set aside a segment with no cluster.
 TEST_F(DrainerTest, SetsAsideASegmentWithNoCluster) {
-    this->write_segment({x::telem::TimeStamp::now()}, x::uuid::UUID());
+    this->write_segment({x::telem::Timestamp::now()}, x::uuid::UUID());
     const auto drainer = this->drainer();
     ASSERT_EVENTUALLY_EQ(this->spool->bad_segments().size(), 1);
     ASSERT_TRUE(this->spool->segments().empty());
@@ -148,7 +148,7 @@ TEST_F(DrainerTest, SetsAsideASegmentWithNoCluster) {
 /// @brief it should leave the channels to a live writer of any authority, and send
 /// the segment once that writer closes.
 TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
-    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     auto holder = ASSERT_NIL_P(this->client->telem.open_writer({
         .channels = {this->index.key, this->data.key},
         .start = start,
@@ -173,7 +173,7 @@ TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
 /// @brief it should drain the segments of other channels while a live writer holds
 /// the channels of an earlier segment.
 TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
-    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     auto holder = ASSERT_NIL_P(this->client->telem.open_writer({
         .channels = {this->index.key, this->data.key},
         .start = start,
@@ -219,8 +219,8 @@ TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
         this->index.key,
         x::telem::Series(
             std::vector{
-                x::telem::TimeStamp::now() - x::telem::HOUR,
-                x::telem::TimeStamp::now() - x::telem::HOUR + x::telem::SECOND,
+                x::telem::Timestamp::now() - x::telem::HOUR,
+                x::telem::Timestamp::now() - x::telem::HOUR + x::telem::SECOND,
             }
         )
     );
@@ -234,7 +234,7 @@ TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
 
 /// @brief it should set aside a segment that fails its checks.
 TEST_F(DrainerTest, SetsAsideABadSegment) {
-    this->write_segment({x::telem::TimeStamp::now() - x::telem::HOUR});
+    this->write_segment({x::telem::Timestamp::now() - x::telem::HOUR});
     const auto key = this->spool->segments().at(0);
     const auto path = this->dir / (std::to_string(key) + ".seg");
     {
@@ -277,7 +277,7 @@ TEST_F(DrainerTest, CountsAFrameWithNoTimestamp) {
 /// @brief it should deliver the good frames of a segment before it sets aside the
 /// damage after them.
 TEST_F(DrainerTest, DeliversTheFramesBeforeTheDamage) {
-    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const std::vector times{
         start,
         start + x::telem::SECOND,
@@ -308,8 +308,8 @@ TEST_F(DrainerTest, ResumesADrainAfterAnOutage) {
     CorePipe pipe(test_client_config().port);
     auto cfg = test_client_config();
     cfg.port = pipe.port;
-    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
-    std::vector<x::telem::TimeStamp> times;
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    std::vector<x::telem::Timestamp> times;
     times.reserve(50);
     for (int i = 0; i < 50; i++)
         times.push_back(start + i * x::telem::MILLISECOND);
@@ -350,14 +350,14 @@ TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
         .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
     };
     x::telem::Frame indexed;
-    indexed.emplace(1, x::telem::Series(x::telem::TimeStamp(30)));
+    indexed.emplace(1, x::telem::Series(x::telem::Timestamp(30)));
     indexed.emplace(2, x::telem::Series(1.5f));
-    ASSERT_EQ(first_timestamp(header, indexed), x::telem::TimeStamp(30));
+    ASSERT_EQ(first_timestamp(header, indexed), x::telem::Timestamp(30));
     x::telem::Frame unindexed;
     auto series = x::telem::Series(1.5f);
-    series.time_range.start = x::telem::TimeStamp(20);
+    series.time_range.start = x::telem::Timestamp(20);
     unindexed.emplace(2, std::move(series));
-    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::TimeStamp(20));
+    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::Timestamp(20));
     x::telem::Frame bare;
     bare.emplace(2, x::telem::Series(1.5f));
     ASSERT_FALSE(first_timestamp(header, bare).has_value());
