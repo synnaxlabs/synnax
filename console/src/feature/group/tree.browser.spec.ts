@@ -145,8 +145,11 @@ describe("group tree item", () => {
         client,
         resources: [groupResource(g)],
       });
-      fireEvent.click(await screen.findByText("Create calculated channel"));
-      // The dialog suspends until Monaco loads.
+      const item = await screen.findByText("Create calculated channel");
+      // The dialog suspends until Monaco loads, so the click needs an awaited act.
+      await act(async () => {
+        fireEvent.click(item);
+      });
       expect(
         await screen.findByText(g.name, undefined, { timeout: MONACO_TIMEOUT }),
       ).toBeTruthy();

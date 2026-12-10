@@ -129,6 +129,13 @@ const Calculated = ({
             padHelpText={false}
             inputProps={{ ...NAME_INPUT_PROPS, ref: nameRef }}
           />
+          {!isEdit && (
+            <Form.Field path={path.group} label="Folder">
+              {({ value, onChange }) => (
+                <FolderSelect value={value} onChange={onChange} />
+              )}
+            </Form.Field>
+          )}
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
               <ExpressionEditor value={value} onChange={onChange} />
@@ -181,13 +188,6 @@ const Calculated = ({
               </>
             )}
           </Flex.Box>
-          {!isEdit && (
-            <Form.Field path={path.group} label="Folder">
-              {({ value, onChange }) => (
-                <FolderSelect value={value} onChange={onChange} />
-              )}
-            </Form.Field>
-          )}
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>
