@@ -111,10 +111,10 @@ TEST(LJMDeviceTest, testStreamReadWaitsForScans) {
     x::breaker::Breaker breaker;
     breaker.start();
     x::defer::defer stop_breaker([&] { breaker.stop(); });
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     ASSERT_NIL(dev.e_stream_read(&value, &dev_backlog, &ljm_backlog, breaker));
     EXPECT_GE(
-        x::telem::TimeStamp::now() - start,
+        x::telem::Timestamp::now() - start,
         STREAM_POLL_INTERVAL * LATE_SCANS_EMPTY_READS
     );
     EXPECT_EQ(value, READ_VALUE);
@@ -156,9 +156,9 @@ TEST(LJMDeviceTest, testStreamReadStopsWithBreaker) {
     double value = 0;
     int dev_backlog = 0;
     int ljm_backlog = 0;
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     const auto err = dev.e_stream_read(&value, &dev_backlog, &ljm_backlog, breaker);
-    const auto elapsed = x::telem::TimeStamp::now() - start;
+    const auto elapsed = x::telem::Timestamp::now() - start;
     stopper.join();
     EXPECT_TRUE(stalled);
     ASSERT_OCCURRED_AS(err, driver::errors::NOMINAL_SHUTDOWN_ERROR);

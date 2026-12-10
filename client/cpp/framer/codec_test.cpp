@@ -39,17 +39,17 @@ x::telem::Frame create_test_frame() {
     auto frame = x::telem::Frame(3);
     auto s1 = x::telem::Series(std::vector{1.0f, 2.0f, 3.0f});
     s1.alignment = x::telem::Alignment(10);
-    s1.time_range = {x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)};
+    s1.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
     frame.emplace(65537, std::move(s1));
 
     auto s2 = x::telem::Series(std::vector{4.0, 5.0, 6.0});
     s2.alignment = x::telem::Alignment(20);
-    s2.time_range = {x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)};
+    s2.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
     frame.emplace(65538, std::move(s2));
 
     auto s3 = x::telem::Series(std::vector{7, 8, 9});
     s3.alignment = x::telem::Alignment(30);
-    s3.time_range = {x::telem::TimeStamp(1500), x::telem::TimeStamp(2500)};
+    s3.time_range = {x::telem::Timestamp(1500), x::telem::Timestamp(2500)};
     frame.emplace(65539, std::move(s3));
 
     return frame;
@@ -75,7 +75,7 @@ x::telem::Frame create_float_frame(
 x::telem::Frame create_equal_properties_frame() {
     return create_float_frame(
         {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}, {7.0f, 8.0f, 9.0f}},
-        x::telem::TimeRange{x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)},
+        x::telem::TimeRange{x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
         x::telem::Alignment(10)
     );
 }
@@ -83,7 +83,7 @@ x::telem::Frame create_equal_properties_frame() {
 x::telem::Frame create_zero_properties_frame() {
     return create_float_frame(
         {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}, {7.0f, 8.0f, 9.0f}},
-        x::telem::TimeRange{x::telem::TimeStamp(0), x::telem::TimeStamp(0)},
+        x::telem::TimeRange{x::telem::Timestamp(0), x::telem::Timestamp(0)},
         x::telem::Alignment(0)
     );
 }
@@ -91,7 +91,7 @@ x::telem::Frame create_zero_properties_frame() {
 x::telem::Frame create_diff_lengths_frame() {
     return create_float_frame(
         {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f, 7.0f}, {7.0f, 8.0f}},
-        x::telem::TimeRange{x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)},
+        x::telem::TimeRange{x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
         x::telem::Alignment(10)
     );
 }
@@ -99,7 +99,7 @@ x::telem::Frame create_diff_lengths_frame() {
 x::telem::Frame create_large_equal_frame() {
     return create_float_frame(
         std::vector(500, std::vector{1.0f, 2.0f, 3.0f}),
-        x::telem::TimeRange{x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)},
+        x::telem::TimeRange{x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
         x::telem::Alignment(10)
     );
 }
@@ -321,7 +321,7 @@ TEST(CodecTests, LargeFrame) {
     auto frame = x::telem::Frame(1);
     std::vector large_data(100000, 3.14159f);
     auto large_series = x::telem::Series(large_data);
-    large_series.time_range = {x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)};
+    large_series.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
     large_series.alignment = x::telem::Alignment(42);
     frame.emplace(65537, std::move(large_series));
     const std::vector data_types = {x::telem::FLOAT32_T};
@@ -353,7 +353,7 @@ TEST(CodecTests, EncodeInt64SeriesForTimestampChannel) {
 
     auto frame = x::telem::Frame(1);
     auto series = x::telem::Series(std::vector<int64_t>{1778020940471336961LL});
-    series.time_range = {x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)};
+    series.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
     series.alignment = x::telem::Alignment(10);
     frame.emplace(65537, std::move(series));
 
@@ -371,8 +371,8 @@ TEST(CodecTests, EncodeTimestampSeriesForInt64Channel) {
     Codec codec(channels, data_types);
 
     auto frame = x::telem::Frame(1);
-    auto series = x::telem::Series(x::telem::TimeStamp(x::telem::SECOND));
-    series.time_range = {x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)};
+    auto series = x::telem::Series(x::telem::Timestamp(x::telem::SECOND));
+    series.time_range = {x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
     series.alignment = x::telem::Alignment(10);
     frame.emplace(65537, std::move(series));
 
@@ -391,7 +391,7 @@ TEST(CodecTests, EncodeFrameUnknownKey) {
     // Create a frame with an unknown key
     auto frame = x::telem::Frame(1);
     auto series = x::telem::Series(std::vector{7, 8, 9});
-    series.time_range = {x::telem::TimeStamp(1500), x::telem::TimeStamp(2500)};
+    series.time_range = {x::telem::Timestamp(1500), x::telem::Timestamp(2500)};
     series.alignment = x::telem::Alignment(30);
     // Using key 65539 which wasn't provided to the codec
     frame.emplace(65539, std::move(series));
@@ -425,7 +425,7 @@ std::string to_hex(const uint8_t *data, const size_t size) {
 /// @brief returns the time range of a golden series, or a zero range when it has none.
 x::telem::TimeRange time_range_of(const nlohmann::json &s) {
     const auto tr = s.value("time_range", std::vector<int64_t>{0, 0});
-    return x::telem::TimeRange(x::telem::TimeStamp(tr[0]), x::telem::TimeStamp(tr[1]));
+    return x::telem::TimeRange(x::telem::Timestamp(tr[0]), x::telem::Timestamp(tr[1]));
 }
 
 /// @brief returns a series of the golden series' data, which holds each variable sample
@@ -619,7 +619,7 @@ TEST(CodecTests, Rejects) {
         auto b = from_hex(CLOCK_FRAME);
         corrupt(b);
         const auto [_, err] = dec.decode(b);
-        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+        ASSERT_OCCURRED_AS(err, x::errors::DECODE);
         ASSERT_EQ(err.data(), msg);
         const auto [next, dropped] = dec.decode(from_hex(CLOCK_FRAME));
         ASSERT_EQ(
@@ -695,7 +695,7 @@ TEST(CodecTests, RejectsSeriesPastFrameEnd) {
     put_u32(short_frame, 7, 0xFFFFFFFF);
     Codec dec({1}, {x::telem::FLOAT32_T});
     const auto err = dec.decode(short_frame).second;
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(err, x::errors::DECODE);
     ASSERT_EQ(err.data(), "remote sent a frame that ends early");
 }
 
