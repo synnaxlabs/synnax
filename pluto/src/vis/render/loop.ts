@@ -77,7 +77,7 @@ export const priorityOf = (reason: RenderReason): Priority =>
  * The share of the frame interval that the renders of a frame may take. The rest is
  * for the work that the worker does between frames, such as reading new data.
  */
-const HEADROOM = 0.75;
+const BUDGET_SHARE = 0.75;
 
 /**
  * The frame interval that the budget assumes, in milliseconds, until the loop has seen
@@ -167,12 +167,14 @@ export class Loop {
    * display's refresh interval is the shortest time that can pass between two frames.
    */
   private interval: number | null = null;
-  /**
-   * The timestamp of the last frame, when it asked for the next one and ended within
-   * the interval. A frame that ended later can make the next one late by itself, so
-   * the time until the next one tells nothing of the display.
-   */
+  /** The timestamp of the last frame, when it asked for the next one. */
   private lastFrame: number | null = null;
+  /**
+   * The time from the timestamp of the last frame to its end. A frame that ends past
+   * one refresh interval puts two intervals or more before the next frame, so a gap
+   * counts only when the frame before it ended in the first half of the gap.
+   */
+  private lastLength = 0;
   private readonly clear: (region: box.Box, canvases: CanvasVariant[]) => void;
   /** A callback to run after each render call. */
   private readonly afterRender?: () => void;
@@ -324,7 +326,7 @@ export class Loop {
   private take(forced: Set<string>): Map<string, Request> {
     const frame = new Map<string, Request>();
     const low: Request[] = [];
-    const budget = HEADROOM * (this.interval ?? FIRST_INTERVAL);
+    const budget = BUDGET_SHARE * (this.interval ?? FIRST_INTERVAL);
     let elapsed = 0;
     this.requests.forEach((req) => {
       if (req.priority === "low" && !forced.has(req.key)) {
@@ -449,8 +451,9 @@ export class Loop {
   // frame takes the timestamp that requestAnimationFrame gives, which is on the same
   // clock as performance.now().
   private readonly frame = (time: number): void => {
-    if (this.lastFrame != null && time > this.lastFrame)
-      this.interval = Math.min(this.interval ?? MAX_INTERVAL, time - this.lastFrame);
+    const gap = this.lastFrame == null ? 0 : time - this.lastFrame;
+    if (gap > 0 && 2 * this.lastLength <= gap)
+      this.interval = Math.min(this.interval ?? MAX_INTERVAL, gap);
     try {
       this.render();
     } catch (e) {
@@ -460,6 +463,7 @@ export class Loop {
     this.lastFrame = null;
     if (this.requests.size === 0 && (this.glLost || this.held.size === 0)) return;
     this.wake();
-    if (this.now() - time <= (this.interval ?? FIRST_INTERVAL)) this.lastFrame = time;
+    this.lastFrame = time;
+    this.lastLength = this.now() - time;
   };
 }

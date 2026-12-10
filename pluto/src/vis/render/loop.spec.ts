@@ -604,6 +604,8 @@ describe("Loop", () => {
     const HZ_60 = 1000 / 60;
     /** The frame interval of a 120 Hz display, in milliseconds. */
     const HZ_120 = 1000 / 120;
+    /** The frame interval of a 144 Hz display, in milliseconds. */
+    const HZ_144 = 1000 / 144;
     const KEYS = Array.from({ length: 8 }, (_, i) => `a${i}`);
     /** A region of its own for each of KEYS, away from REGION. */
     const slot = (i: number): box.Box => box.construct(200 + i * 10, 200, 10, 10);
@@ -964,6 +966,25 @@ describe("Loop", () => {
         setMany();
         const times = [0, 1, 2, 3].map((i) => 100 + i * HZ_120);
         expect(counts(...times)).toEqual([6, 6, 6, 2]);
+      });
+
+      it("should take three quarters of the frame of a display faster than 120 Hz", () => {
+        const { loop, timed, many, setMany, counts } = createMany();
+        const big = () => timed("big", { cost: 6, region: slot(60) });
+        loop.set(big());
+        counts(50);
+        loop.set(many("b0"));
+        loop.set(big());
+        expect(counts(100)).toEqual([1]);
+        setMany();
+        expect(counts(100 + HZ_144, 100 + 2 * HZ_144)).toEqual([1, 5]);
+      });
+
+      it("should keep the budget of a display faster than 120 Hz within its frame after a frame that missed one", () => {
+        const { loop, timed, setMany, counts } = createMany();
+        setMany();
+        loop.set(timed("hover", { priority: "high", cost: 2, region: slot(60) }));
+        expect(counts(100, 100 + 2 * HZ_144)).toEqual([7, 6]);
       });
 
       it("should keep the budget of a 60 Hz display on a host that paces frames slower", () => {
