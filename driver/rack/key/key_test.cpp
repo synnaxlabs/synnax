@@ -100,13 +100,13 @@ x::errors::Error log_in(const std::string &token) {
 }
 }
 
-/// @brief it should rotate the key before it expires, save the new token, and log in
-/// with it, so the old token stops working.
+/// @brief it should rotate the key before it expires, save the new token, and keep its
+/// session. The old token should log in until the new token does.
 TEST(KeyRenewerTest, RotatesBeforeExpiry) {
     const auto token = rack_token(4 * x::telem::SECOND);
     const auto client = token_client(token);
     ASSERT_NIL(client->auth->authenticate());
-    const auto old = client->auth->current_session().credential;
+    const auto session = client->auth->current_session();
     Saved saved;
     const auto alert = std::make_shared<status::Alert>();
     const Renewer renewer(FAST, client, saved.save(), alert);
@@ -116,14 +116,14 @@ TEST(KeyRenewerTest, RotatesBeforeExpiry) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(50)
     );
-    ASSERT_EVENTUALLY_EQ(
-        log_in(token).matches(synnax::auth::ERR_INVALID_CREDENTIALS),
-        true
-    );
+    ASSERT_EQ(client->auth->current_session().key, session.key);
+    ASSERT_NIL_P(client->api_keys.retrieve());
+    ASSERT_NIL(log_in(token));
     ASSERT_NIL(log_in(saved.last()));
+    ASSERT_OCCURRED_AS(log_in(token), synnax::auth::ERR_INVALID_CREDENTIALS);
     ASSERT_NIL(client->auth->log_out());
     ASSERT_NIL(client->auth->authenticate());
-    ASSERT_EQ(client->auth->current_session().credential, old);
+    ASSERT_EQ(client->auth->current_session().credential, session.credential);
     ASSERT_EVENTUALLY_EQ(health_message(alert), "");
 }
 
@@ -215,9 +215,9 @@ TEST(KeyRenewerTest, ReportsRefusedKey) {
     ASSERT_EQ(saved.count(), 0);
 }
 
-/// @brief it should report an error when the Core refuses the new key at the login
-/// after the save.
-TEST(KeyRenewerTest, ReportsKeyRefusedAfterSave) {
+/// @brief it should report an error at the next rotation when the key is deleted after
+/// it saves the new one.
+TEST(KeyRenewerTest, ReportsKeyDeletedAfterSave) {
     const auto admin = new_test_client();
     const auto rack = ASSERT_NIL_P(admin.racks.create("key renewal"));
     const auto created = ASSERT_NIL_P(admin.api_keys.create(
@@ -239,7 +239,7 @@ TEST(KeyRenewerTest, ReportsKeyRefusedAfterSave) {
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         health_message(alert),
         std::string("API key not accepted"),
-        std::chrono::seconds(3),
+        std::chrono::seconds(6),
         std::chrono::milliseconds(20)
     );
     ASSERT_EQ(saves, 1);
