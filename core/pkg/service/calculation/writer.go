@@ -232,8 +232,8 @@ func outputError(format string, ch channel.Channel) error {
 
 // Apply applies the actions to the calculation with the given key. The commit
 // broadcasts an action for each field that they changed, with its new value, in place
-// of the actions. When the expression or the operations change, the commit also sends
-// all the calculation fields of the output on the channel stream to each subject who
+// of the actions. When the channels that the calculation links change, the commit also
+// sends the calculation key of the output on the channel stream to each subject who
 // reads the calculation. It returns an error wrapping validate.ErrValidation when an
 // action is a create or the result is not valid, an error wrapping query.ErrNotFound
 // when no calculation has the key, and an ExpressionChangedError when the base of a
