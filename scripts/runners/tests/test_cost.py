@@ -230,7 +230,7 @@ class TestState:
 
 
 class TestCalculated:
-    """The expressions of the calculated cost channels."""
+    """Tests for the expressions of the calculated cost channels."""
 
     def test_should_give_a_region_with_no_runners_a_float32_zero(
         self, cost: Cost
