@@ -87,8 +87,8 @@ func (w Writer) writeStatus(ctx context.Context, d *Device) error {
 // Create creates the given device and attaches a create action that holds it. A device
 // with a parent cannot sit in a group. Create stores the status provided on the device,
 // or the default "unknown" status when none is provided, and sets device.Status to it.
-// Create returns an error wrapping validate.ErrValidation when the device or its
-// properties fail to validate, or when a device with the key exists.
+// Create returns an error wrapping validate.ErrValidation when the device fails to
+// validate, or when a device with the key exists.
 func (w Writer) Create(ctx context.Context, device *Device) error {
 	if err := device.Validate(); err != nil {
 		return err
@@ -118,8 +118,8 @@ func (w Writer) Create(ctx context.Context, device *Device) error {
 }
 
 // CreateMany creates the given devices. It returns an error wrapping
-// validate.ErrValidation when a device or its properties fail to validate, or when a
-// device with one of their keys exists.
+// validate.ErrValidation when a device fails to validate, or when a device with one of
+// their keys exists.
 func (w Writer) CreateMany(ctx context.Context, devices *[]Device) error {
 	for i := range *devices {
 		if err := w.Create(ctx, &(*devices)[i]); err != nil {
@@ -164,9 +164,8 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // Apply applies the actions to the device with the given key and attaches them to the
 // transaction of w. A change of name or rack also updates the device's status. Apply
 // returns an error wrapping validate.ErrValidation when an action is a create, the
-// result or its properties fail to validate, or the device's group does not sit under
-// its rack or parent, and an error wrapping query.ErrNotFound when no device has the
-// key.
+// result fails to validate, or the device's group does not sit under its rack or
+// parent, and an error wrapping query.ErrNotFound when no device has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev Device
 	if err := w.table.NewRetrieve().
