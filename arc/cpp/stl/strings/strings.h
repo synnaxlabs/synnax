@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -187,6 +188,15 @@ inline std::string apply_width(
     return std::string(pad, ' ') + sign + prefix + body;
 }
 
+/// Pads body to the spec width as Go's fmt does for %c, %s, and %q: width counts
+/// runes, and the 0 flag pads on the left with zeros.
+inline std::string pad_runes(const std::string &body, const FormatSpec &f) {
+    const int pad = f.width - utf8_rune_count(body);
+    if (pad <= 0) return body;
+    if (f.minus) return body + std::string(pad, ' ');
+    return std::string(pad, f.zero ? '0' : ' ') + body;
+}
+
 /// Formats an integer value to match Go's fmt.Sprintf("%"+spec, v). When
 /// is_signed is false, value is reinterpreted as uint64_t.
 inline std::string
@@ -247,14 +257,8 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
             alt_prefix = "0X";
             alt_applies = true;
             break;
-        case 'c': {
-            // %c outputs one rune; width is in rune count, not bytes.
-            std::string body_c = utf8_encode(value);
-            if (f.width <= 1) return body_c;
-            const int pad = f.width - 1;
-            if (f.minus) return body_c + std::string(pad, ' ');
-            return std::string(pad, ' ') + body_c;
-        }
+        case 'c':
+            return pad_runes(utf8_encode(value), f);
         case 'q': {
             // %q on a rune mirrors Go's strconv.QuoteRune: wrap in single
             // quotes and escape control chars / DEL; printable code points
@@ -305,12 +309,7 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
                 }
             }
             body_q += '\'';
-            if (f.width <= 0) return body_q;
-            const int body_runes = utf8_rune_count(body_q);
-            if (body_runes >= f.width) return body_q;
-            const int pad = f.width - body_runes;
-            if (f.minus) return body_q + std::string(pad, ' ');
-            return std::string(pad, ' ') + body_q;
+            return pad_runes(body_q, f);
         }
         case 'U': {
             std::string hex = convert_base(abs_v, 16, true);
@@ -323,16 +322,23 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
             return "%!" + std::string(1, f.verb) + "(int=" + raw + ")";
         }
     }
+    // Go writes only the padding for a zero value with a precision of zero.
+    if (f.precision == 0 && abs_v == 0) return std::string(std::max(f.width, 0), ' ');
+    // Go zero-pads the digits to the width less the sign, so a prefix widens the
+    // result.
+    int digits = f.precision;
+    if (digits < 0 && f.zero && !f.minus && f.width > 0)
+        digits = sign.empty() ? f.width : f.width - 1;
     body = convert_base(abs_v, base, upper);
-    // Go suppresses the '#' prefix only on `%#o` of zero, because the body
-    // "0" already carries the implicit octal prefix. `%#x`, `%#X`, and
-    // `%#b` keep their prefixes (0x0, 0X0, 0b0) even when the value is 0.
-    if (f.alt && alt_applies && (f.verb != 'o' || abs_v != 0)) prefix = alt_prefix;
-    if (f.precision > 0 && std::cmp_less(body.size(), f.precision))
-        body = std::string(f.precision - body.size(), '0') + body;
-    else if (f.precision == 0 && abs_v == 0)
-        body = "";
-    return apply_width(sign, prefix, body, f);
+    if (std::cmp_less(body.size(), digits))
+        body = std::string(digits - body.size(), '0') + body;
+    // The octal # prefix is a single 0, which Go adds only when the digits do not
+    // already start with one.
+    if (f.alt && alt_applies && (f.verb != 'o' || body[0] != '0')) prefix = alt_prefix;
+    if (f.verb == 'O' && f.alt && body[0] != '0') prefix += '0';
+    FormatSpec g = f;
+    g.zero = false;
+    return apply_width(sign, prefix, body, g);
 }
 
 /// Formats a float value to match Go's fmt.Sprintf("%"+spec, v). Delegates finite
