@@ -15,7 +15,7 @@ import {
   UntrustedCertificate,
 } from "@synnaxlabs/freighter";
 import { array, errors, strings, type url } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export class SynnaxError extends errors.createTyped("sy") {}
 

@@ -10,7 +10,7 @@
 import { arc, type rack, status, task } from "@synnaxlabs/client";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { array, deep, type record, verbs, xy } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { Node } from "@/arc/graph/node";
 import { Scope } from "@/arc/scope";
