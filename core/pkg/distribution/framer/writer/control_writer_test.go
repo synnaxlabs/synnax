@@ -106,10 +106,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						MustSucceed(db.Read(ctx, telem.TimeRangeMax, y)).Get(y).Len(),
 					).
 						To(Equal(int64(3)))
-					Expect(
-						a.Commit(ctx),
-					).Error().
-						To(MatchError(control.ErrUnauthorized))
+					MustSucceed(a.Commit(ctx))
 					series := MustSucceed(
 						db.Read(ctx, telem.TimeRangeMax, x),
 					).Get(x).
@@ -117,6 +114,81 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					Expect(series).To(HaveLen(1))
 					Expect(series[0]).To(MatchSeriesDataV[int64](10, 11))
 					Expect(b.Close()).To(Succeed())
+					Expect(a.Close()).To(Succeed())
+				},
+			)
+			It(
+				"Should refuse a commit while samples remain on a channel that "+
+					"another writer stored only in part",
+				func(ctx SpecContext) {
+					ix, x, iy, y := GenerateChannelKey(), GenerateChannelKey(),
+						GenerateChannelKey(), GenerateChannelKey()
+					Expect(db.CreateChannel(
+						ctx,
+						cesium.Channel{
+							Key:      ix,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesium.Channel{
+							Key:      x,
+							Index:    ix,
+							DataType: telem.Int64T,
+						},
+						cesium.Channel{
+							Key:      iy,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesium.Channel{
+							Key:      y,
+							Index:    iy,
+							DataType: telem.Int64T,
+						},
+					)).To(Succeed())
+					keys := []cesium.ChannelKey{ix, x, iy, y}
+					fr := func(values ...int64) cesium.Frame {
+						stamps := make([]telem.TimeStamp, len(values))
+						for i, v := range values {
+							stamps[i] = telem.TimeStamp(v) * telem.SecondTS
+						}
+						return telem.MultiFrame(keys, []telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+						})
+					}
+					takeY := func(key string) *storageWriter {
+						GinkgoHelper()
+						return MustSucceed(db.OpenWriter(ctx, storageConfig{
+							ControlSubject: control.Subject{Key: key, Name: key},
+							Channels:       keys,
+							Start:          10 * telem.SecondTS,
+							Authorities:    []control.Authority{50, 50, 200, 200},
+						}))
+					}
+					a := MustSucceed(db.OpenWriter(ctx, storageConfig{
+						ControlSubject: control.Subject{Key: "a", Name: "a"},
+						Channels:       keys,
+						Start:          10 * telem.SecondTS,
+						Authorities:    []control.Authority{100},
+					}))
+					MustSucceed(a.Write(ctx, fr(10, 11)))
+					b := takeY("b")
+					expectUnauthorized(b.Write(ctx, fr(12)))
+					MustSucceed(b.Commit(ctx))
+					Expect(b.Close()).To(Succeed())
+					MustSucceed(a.Write(ctx, fr(13)))
+					c := takeY("c")
+					Expect(
+						a.Commit(ctx),
+					).Error().
+						To(MatchError(control.ErrUnauthorized))
+					Expect(
+						MustSucceed(db.Read(ctx, telem.TimeRangeMax, y)).Get(y).Data(),
+					).To(Equal(telem.NewSeriesV[int64](10, 11, 12).Data))
+					Expect(c.Close()).To(Succeed())
 					Expect(a.Close()).To(Succeed())
 				},
 			)

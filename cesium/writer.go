@@ -177,12 +177,14 @@ func (w *Writer) Write(
 // with samples to commit. The end is then zero on the old layout. On the pointer log
 // layout, it is the end of the last commit, or the start of the writer before its first
 // commit. The samples of a skipped channel stay uncommitted, and a later commit that
-// does not skip the channel stores them. Commit calls skip as Write does. A nil skip
-// skips nothing. On the old layout, the first commit after a write that skipped a
-// channel and landed in none commits nothing, unless a later write lands in a channel.
-// On that layout, a commit stores a data channel that a write skipped through the stamp
-// of its own last sample, and past the samples that another writer added after that
-// sample once the index stamps them, until a later write lands in the channel.
+// does not skip the channel stores them. On the old layout, Commit leaves a channel
+// whose samples another holder's commit already stored, and does not call skip for it.
+// A nil skip skips nothing. On the old layout, the first commit after a write that
+// skipped a channel and landed in none commits nothing, unless a later write lands in a
+// channel. On that layout, a commit stores a data channel that a write skipped through
+// the stamp of its own last sample, and past the samples that another writer added
+// after that sample once the index stamps them, until a later write lands in the
+// channel.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
