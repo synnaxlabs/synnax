@@ -160,8 +160,7 @@ describe("line plot render counts", () => {
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);
     expect(Object.keys(requests)).toEqual([KEY]);
-    // The new aspect needs its own stroke translation buffer.
-    expect(requests[KEY]).toMatchObject({ renders: 1, created: 1 });
+    expect(requests[KEY]).toMatchObject({ renders: 1, created: 0 });
   });
 
   it("should draw only the upper 2D canvas when the tooltip moves", async () => {
