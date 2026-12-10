@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -31,7 +32,10 @@ const createDevice = async (identifier = "") => {
 
 describe("LabJack.Task create", () => {
   it("should start a read task on the only configured LabJack on its rack", async () => {
-    const dev = await createDevice(uniqueName("lj"));
+    // An identifier holds 2 to 12 letters, digits, and underscores.
+    const dev = await createDevice(
+      `lj${id.create().replace(/[^a-zA-Z0-9]/g, "")}`.slice(0, 12),
+    );
     const tsk = await createWithHook(
       LabJack.Task.useCreateRead,
       LabJack.Task.READ_SCHEMAS,
