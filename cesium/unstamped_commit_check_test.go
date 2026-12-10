@@ -10,9 +10,12 @@
 package cesium_test
 
 import (
+	"slices"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/index"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -21,7 +24,7 @@ import (
 var _ = Describe(
 	"Check: a shared commit and the data samples that the index does not stamp yet",
 	func() {
-		const index, data cesium.ChannelKey = 1, 2
+		const idx, data cesium.ChannelKey = 1, 2
 		var (
 			db      *cesium.DB
 			fs      xfs.FS
@@ -42,6 +45,17 @@ var _ = Describe(
 				Expect(err).ToNot(HaveOccurred())
 			}
 		}
+		// closeRefused closes w, which a refusal broke, and checks that the close
+		// returns
+		// the refusal.
+		closeRefused := func(w *cesium.Writer) {
+			GinkgoHelper()
+			writers = slices.DeleteFunc(
+				writers,
+				func(o *cesium.Writer) bool { return o == w },
+			)
+			Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
+		}
 		create := func(ctx SpecContext, o ...cesium.Option) {
 			GinkgoHelper()
 			fs, opts = xfs.NewMem(), o
@@ -50,8 +64,8 @@ var _ = Describe(
 			DeferCleanup(closeWriters)
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 		}
 		reopen := func(ctx SpecContext) {
@@ -68,7 +82,7 @@ var _ = Describe(
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
-				Clock:    index,
+				Clock:    idx,
 				Start:    start,
 			}))
 			writers = append(writers, w)
@@ -108,13 +122,13 @@ var _ = Describe(
 		// yet. Then a commits. It returns d and c.
 		commitBeforeStamp := func(ctx SpecContext) (*cesium.Writer, *cesium.Writer) {
 			GinkgoHelper()
-			a := open(ctx, 1*telem.SecondTS, index, data)
+			a := open(ctx, 1*telem.SecondTS, idx, data)
 			d := open(ctx, 2*telem.SecondTS, data)
-			c := open(ctx, 4*telem.SecondTS, index)
+			c := open(ctx, 4*telem.SecondTS, idx)
 			write(
 				ctx,
 				a,
-				[]cesium.ChannelKey{index, data},
+				[]cesium.ChannelKey{idx, data},
 				telem.NewSeriesSecondsTSV(1, 2),
 				telem.NewSeriesV[int64](1, 2),
 			)
@@ -130,7 +144,7 @@ var _ = Describe(
 			"gives it later", func(ctx SpecContext, o ...cesium.Option) {
 			create(ctx, o...)
 			d, c := commitBeforeStamp(ctx)
-			write(ctx, c, []cesium.ChannelKey{index}, telem.NewSeriesSecondsTSV(4))
+			write(ctx, c, []cesium.ChannelKey{idx}, telem.NewSeriesSecondsTSV(4))
 			MustSucceed2(c.Commit(ctx, nil))
 			Expect(at(ctx, 2)).To(Equal([]int64{2}))
 			Expect(at(ctx, 3)).To(BeEmpty())
@@ -176,10 +190,40 @@ var _ = Describe(
 			),
 		)
 
+		// stampIndex opens one holder of the index alone for each group of stamps, at
+		// the first stamp of the group, and writes the group. It returns the holders.
+		stampIndex := func(ctx SpecContext, stamps [][]int) []*cesium.Writer {
+			GinkgoHelper()
+			holders := make([]*cesium.Writer, 0, len(stamps))
+			for _, seconds := range stamps {
+				ts := make([]telem.TimeStamp, len(seconds))
+				for i, s := range seconds {
+					ts[i] = telem.TimeStamp(s) * telem.SecondTS
+				}
+				c := open(ctx, ts[0], idx)
+				write(ctx, c, []cesium.ChannelKey{idx}, telem.NewSeries(ts))
+				holders = append(holders, c)
+			}
+			return holders
+		}
+		// expectData checks that the data channel holds exactly samples, that the
+		// sample of the second at each key of at is its value, and that a read of
+		// each second from 1 s to 29 s succeeds.
+		expectData := func(ctx SpecContext, samples []int64, seconds map[int]int64) {
+			GinkgoHelper()
+			for s, v := range seconds {
+				Expect(at(ctx, s)).To(Equal([]int64{v}))
+			}
+			for s := 1; s < 30; s++ {
+				at(ctx, s)
+			}
+			Expect(all(ctx)).To(Equal(samples))
+		}
+
 		DescribeTable(
-			"Should commit the samples of a writer of the data channel alone, "+
-				"and keep each read whole, when another writer of the channel writes "+
-				"samples that the index never stamps",
+			"Should refuse the write of a writer of the data channel alone whose "+
+				"samples would take stamps that do not follow its start, and store "+
+				"the samples of the other writer at their stamps",
 			func(
 				ctx SpecContext,
 				stamps [][]int,
@@ -188,32 +232,115 @@ var _ = Describe(
 				values []int64,
 			) {
 				create(ctx)
-				for _, seconds := range stamps {
-					ts := make([]telem.TimeStamp, len(seconds))
-					for i, s := range seconds {
-						ts[i] = telem.TimeStamp(s) * telem.SecondTS
-					}
-					c := open(ctx, ts[0], index)
-					write(ctx, c, []cesium.ChannelKey{index}, telem.NewSeries(ts))
+				for _, c := range stampIndex(ctx, stamps) {
 					MustSucceed2(c.Commit(ctx, nil))
 				}
 				keys := []cesium.ChannelKey{data}
 				d := open(ctx, telem.TimeStamp(first)*telem.SecondTS, data)
 				e := open(ctx, start, data)
 				write(ctx, d, keys, telem.NewSeriesV(int64(10*first)))
-				write(ctx, e, keys, telem.NewSeriesV(values...))
+				Expect(
+					e.Write(
+						ctx,
+						telem.UnaryFrame(data, telem.NewSeriesV(values...)),
+						nil,
+					),
+				).
+					Error().
+					To(MatchError(index.ErrDiscontinuous))
 				write(ctx, d, keys, telem.NewSeriesV(int64(10*(first+1))))
 				MustSucceed2(d.Commit(ctx, nil))
 				expect := func() {
 					GinkgoHelper()
-					Expect(at(ctx, first)).To(Equal([]int64{int64(10 * first)}))
-					for s := 1; s < 30; s++ {
-						at(ctx, s)
-					}
-					Expect(all(ctx)).To(ContainElement(int64(10 * first)))
-					Expect(all(ctx)).ToNot(ContainElement(BeElementOf(values)))
+					expectData(
+						ctx,
+						[]int64{int64(10 * first), int64(10 * (first + 1))},
+						map[int]int64{
+							first:     int64(10 * first),
+							first + 1: int64(10 * (first + 1)),
+						},
+					)
 				}
 				expect()
+				closeRefused(e)
+				closeWriters()
+				expect()
+				reopen(ctx)
+				expect()
+			},
+			Entry(
+				"past the end of the index domain of its start, before a later domain",
+				[][]int{{10, 11, 12}, {20, 21, 22}},
+				20,
+				10*telem.SecondTS,
+				[]int64{100, 101, 102, 103, 104},
+			),
+			Entry(
+				"from a start between two stamps",
+				[][]int{{10, 11, 12, 13}},
+				12,
+				10*telem.SecondTS+telem.SecondTS/2,
+				[]int64{105},
+			),
+			Entry(
+				"from a start in the gap between two index domains, before the later "+
+					"domain",
+				[][]int{{10, 11, 12}, {20, 21, 22}},
+				20,
+				15*telem.SecondTS,
+				[]int64{150, 151},
+			),
+			Entry(
+				"from a start in the gap between two index domains, after the domain "+
+					"of the other writer",
+				[][]int{{10, 11, 12}, {20, 21, 22}},
+				10,
+				15*telem.SecondTS,
+				[]int64{150},
+			),
+		)
+
+		DescribeTable(
+			"Should store the samples of a shared commit only up to a write that the "+
+				"index stamps later at stamps that do not follow its start, and refuse "+
+				"the commit of each writer with samples past it",
+			func(
+				ctx SpecContext,
+				stamps [][]int,
+				first int,
+				start telem.TimeStamp,
+				values []int64,
+			) {
+				create(ctx)
+				holders := stampIndex(ctx, stamps)
+				keys := []cesium.ChannelKey{data}
+				d := open(ctx, telem.TimeStamp(first)*telem.SecondTS, data)
+				e := open(ctx, start, data)
+				write(ctx, d, keys, telem.NewSeriesV(int64(10*first)))
+				write(ctx, e, keys, telem.NewSeriesV(values...))
+				write(ctx, d, keys, telem.NewSeriesV(int64(10*(first+1))))
+				for _, c := range holders {
+					MustSucceed2(c.Commit(ctx, nil))
+				}
+				Expect(
+					d.Commit(ctx, nil),
+				).Error().
+					To(MatchError(index.ErrDiscontinuous))
+				Expect(
+					e.Commit(ctx, nil),
+				).Error().
+					To(MatchError(index.ErrDiscontinuous))
+				expect := func() {
+					GinkgoHelper()
+					expectData(
+						ctx,
+						[]int64{int64(10 * first)},
+						map[int]int64{first: int64(10 * first)},
+					)
+				}
+				expect()
+				closeRefused(d)
+				closeRefused(e)
 				closeWriters()
 				expect()
 				reopen(ctx)
