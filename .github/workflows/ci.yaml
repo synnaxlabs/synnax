@@ -106,7 +106,7 @@ jobs:
   # touches only unit tests.
   changes:
     name: Changes
-    # paths-filter lists the changed files of a pull request through the API.
+    # lint_inputs_moved.py reads the pull request of a merge group.
     permissions:
       contents: read
       pull-requests: read
@@ -197,13 +197,14 @@ jobs:
         id: base
         run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
-      # A pull request lists its changes through the API and ignores base.
+      # Without a token, a pull request also lists its changes with a git diff against
+      # base, at no cost to the API limit.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
-          base:
-            ${{ github.event_name == 'merge_group' && steps.base.outputs.sha || '' }}
+          base: ${{ steps.base.outputs.sha }}
           filters: .github/filters.yaml
+          token: ""
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
