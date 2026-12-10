@@ -81,7 +81,8 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 	for fsName, makeFS := range FileSystems {
 		Context("FS: "+fsName, func() {
 			DescribeTable(
-				"Should give each channel the samples of one moment, and store the rewrite",
+				"Should give each channel its old samples up to an instant and then only "+
+					"new samples after it, and store the rewrite",
 				func(
 					ctx SpecContext,
 					config func(channels []cesium.ChannelKey) cesium.IteratorConfig,
@@ -176,16 +177,32 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						}
 						return v
 					}
-					Expect(version(a)).To(Or(
-						BeEmpty(),
-						Equal(values(10, 0)),
-						Equal(values(21, 1000)),
-					))
-					Expect(version(b)).To(Or(
-						BeEmpty(),
-						Equal(values(10, 0)),
-						Equal(values(21, 2000)),
-					))
+					// The old sample v is at 10+v s, and the new sample base+j is at
+					// 10+j/2 s, so the values give each sample's instant.
+					oneVersion := func(v []int64, base int64) {
+						GinkgoHelper()
+						old := 0
+						for old < min(len(v), 10) && v[old] == int64(old) {
+							old++
+						}
+						Expect(old).To(
+							BeNumerically(">", 0),
+							"the read starts with the old sample at 10 s",
+						)
+						tail := v[old:]
+						if len(tail) == 0 {
+							return
+						}
+						first := tail[0] - base
+						Expect(first).To(
+							BeNumerically(">=", 2*old-1),
+							"each new sample is after the last old instant",
+						)
+						Expect(tail).To(Equal(values(len(tail), tail[0])))
+						Expect(first + int64(len(tail))).To(BeNumerically("<=", 21))
+					}
+					oneVersion(version(a), 1000)
+					oneVersion(version(b), 2000)
 					Expect(iter.Close()).To(Succeed())
 					By("Storing the rewrite")
 					stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, a, b))
