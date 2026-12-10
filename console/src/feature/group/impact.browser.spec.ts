@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  channel,
+  type channel,
   DataType,
   device,
   group,

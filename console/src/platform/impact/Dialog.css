@@ -128,6 +128,7 @@
 .console-impact__folders {
     color: var(--pluto-gray-l9);
 }
+
 .console-impact__icon {
     display: flex;
     flex-shrink: 0;

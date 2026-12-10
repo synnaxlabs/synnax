@@ -130,7 +130,7 @@ export const createTreeItems = (
         return;
       }
       const keys = ids.map(({ key }) => key);
-      void openPlan({
+      openPlan({
         change: isDelete ? impact.deleteGroups(keys) : impact.ungroupGroups(keys),
         names: resources.map(({ name }) => name),
       });

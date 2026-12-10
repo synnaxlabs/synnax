@@ -202,10 +202,8 @@ const KINDS: Record<KindType, Kind> = {
             ? "Older deleted channel that cannot move"
             : "Older deleted channels that cannot move",
           note: oneDrop
-            ? "The parent already holds its name, so the ungroup deletes it. " +
-              NO_RECONNECT_ONE
-            : "The parent already holds each name, so the ungroup deletes them. " +
-              NO_RECONNECT,
+            ? `The parent already holds its name, so the ungroup deletes it. ${NO_RECONNECT_ONE}`
+            : `The parent already holds each name, so the ungroup deletes them. ${NO_RECONNECT}`,
         },
         {
           effect: "retarget",
