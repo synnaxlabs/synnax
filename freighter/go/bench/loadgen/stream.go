@@ -91,6 +91,10 @@ func dialWS(rawURL, proto, caFile string) *wsConn {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// A 101 response has no body, so closing it leaves the connection open.
+	if err = res.Body.Close(); err != nil {
+		log.Fatal(err)
+	}
 	if res.StatusCode != http.StatusSwitchingProtocols {
 		log.Fatalf("upgrade answered %d", res.StatusCode)
 	}
