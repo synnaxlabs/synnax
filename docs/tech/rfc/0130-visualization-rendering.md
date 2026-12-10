@@ -625,22 +625,24 @@ of a buffer, and no path needs the padded copy that deck.gl
 takes the direction of a segment from the difference of its two samples, so a segment
 between two equal samples has zero length and draws nothing.
 
-The fragment shader writes one opaque color (`frag.glsl`), and the line draw sets no
-blending (`line.ts:231`). A faded or translucent line draws as its color over the
-background of the plot, as it does today. With no blending, the GPU keeps its
-hidden-surface removal. The canvas multisamples, as it does today, so the shader does no
-edge smoothing.
+The fragment shader writes one opaque color (`frag.glsl`), and the line program draws
+with no blending (`GLProgram.bindState` in `line.ts`). A faded or translucent line draws
+as its color over the background of the plot, as it does today. With no blending, the
+GPU keeps its hidden-surface removal. The canvas multisamples, as it does today, so the
+shader does no edge smoothing.
 
 The width is `max((3w × dpr + 5) / 8, 1)` device pixels for a `strokeWidth` of `w`
-(`line.ts:306-307`): three eighths of the stroke width plus five eighths of a device
-pixel, and never less than one. Today the width is in clip units, `1 / (5000 × aspect)`
-(`line.ts:804-808`), so it changes with the canvas height and ignores the device pixel
-ratio. The new rule gives today's width on a canvas 900 px tall, and keeps that width on
-every canvas size. The bridges between series and the segments of each live tail (§4.9)
-draw as the same quads, from one buffer that the line fills each frame (`draw.ts:151`,
-`line.ts:185`), so they keep the line width. Each stretch of finite samples still draws
-as its own call (`line.ts:214-215`), so no quad reaches across a non-finite sample, a
-gap, or the end of an operation.
+(`lineWidth` in `line.ts`): three eighths of the stroke width plus five eighths of a
+device pixel, and never less than one. Today the width is in clip units,
+`1 / (5000 × aspect)` (`line.ts:804-808`), so it changes with the canvas height and
+ignores the device pixel ratio. The new rule gives today's width on a canvas 900 px
+tall, and keeps that width on every canvas size. The canvas covers the whole Console
+window, so the window is 900 px tall too. The bridges between series and the segments of
+each live tail (§4.9) draw as the same quads, from one buffer that the line fills each
+frame (`bridgeVertices` in `draw.ts`, `GLProgram.bridges` in `line.ts`), so they keep
+the line width. Each stretch of finite samples still draws as its own call (`finiteRuns`
+in `draw.ts`, through `GLProgram.draw`), so no quad reaches across a non-finite sample,
+a gap, or the end of an operation.
 
 Each program gets one vertex array object. It holds the corner attribute and the enabled
 instanced attributes, and each draw points x and y at its stretch, because the offset
@@ -657,7 +659,9 @@ earlier draft of this section drew round capsules with an edge that smoothed ove
 device pixel, through premultiplied alpha blending. The overlap of the capsules blended
 each edge pixel twice at every sample. Every blended design measured slower than `main`,
 because blending turns off the GPU's hidden-surface removal. The build draws the opaque
-quads above, and its width rule matches `main` on a window 900 px tall.
+quads above, and its width rule matches `main` on a canvas 900 px tall. The citations of
+the build in this section name symbols in the code as built through phase 17 (PR
+#10939). The citations of today's code stay at the audit commit (§1.0).
 
 ### 4.9 The live path
 
