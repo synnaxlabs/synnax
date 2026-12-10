@@ -128,11 +128,11 @@ does not encrypt this file.
 
 ## Client libraries
 
-| Client     | TLS                                                                                                                                                                                                                         | Status                                            |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Python     | The OpenSSL of the Python runtime, and the trust store of the operating system, or `ca_cert`. With OpenSSL before 3.5, the client issues a `PostQuantumTLSWarning`. The CLI keeps API keys in the operating system keyring. | Hybrid with OpenSSL 3.5 or later, else classical. |
-| TypeScript | The TLS of the runtime: Node.js, Bun, Deno, or the browser.                                                                                                                                                                 | Hybrid when the runtime offers X25519MLKEM768.    |
-| C++        | BoringSSL through gRPC, the same as the Driver.                                                                                                                                                                             | Hybrid with the Core.                             |
+| Client     | TLS                                                                                                                                                                                                                         | Status                                                     |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Python     | The OpenSSL of the Python runtime, and the trust store of the operating system, or `ca_cert`. With OpenSSL before 3.5, the client issues a `PostQuantumTLSWarning`. The CLI keeps API keys in the operating system keyring. | Hybrid with OpenSSL 3.5 or later, else classical.          |
+| TypeScript | The TLS of the runtime: Node.js, Bun, Deno, or the browser.                                                                                                                                                                 | Hybrid when the runtime offers X25519MLKEM768.             |
+| C++        | BoringSSL through gRPC, the same as the Driver.                                                                                                                                                                             | Hybrid with the Core. Post-quantum with a Core in `cnsa2`. |
 
 <Divider.Divider x />
 
