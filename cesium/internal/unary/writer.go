@@ -276,6 +276,14 @@ func (s *session) held() bool {
 	return s.asked.Load() > s.committed.Load()
 }
 
+// handedTo returns the end of the samples of the domain of s that closed holders handed
+// to it and that a commit asked to store.
+func (s *session) handedTo() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return min(s.closedTo, s.asked.Load())
+}
+
 // finish marks the domain of s as ended at end, after which no closing writer hands its
 // samples to s.
 func (s *session) finish(end telem.TimeStamp) {
@@ -1142,21 +1150,59 @@ func (w *Writer) capError(dw *sharedWriter, limit int64) error {
 	)
 }
 
-// Held returns true when a commit asked to store samples of the domain that the writer
-// shares with the other holders of its claim, and no commit stored them. A later commit
-// of the writer stores the ones that the index stamps by then, also when the writer
-// wrote nothing new. Held returns false when another holder ended the domain of the
-// writer's last write, as the writer then commits nothing into a later domain.
-func (w *Writer) Held() (bool, error) {
+// CommitHandedUnless stores the samples that closed holders handed to the domain that
+// the writer shares with the other holders of its claim, through the last one that the
+// index stamps, unless skip returns true for the channel. Those are the samples of
+// closed holders that a commit asked to store and that no commit stored. It stores them
+// also when the writer wrote nothing in that domain, or when another holder ended the
+// domain of its last write. It calls a non-nil skip only when the index stamps such a
+// sample. When g is not nil, readers see the commit only once g publishes. It returns
+// true for stored when it stored samples, and true for skipped when it skipped them for
+// skip.
+func (w *Writer) CommitHandedUnless(
+	ctx context.Context,
+	g *domain.Group,
+	skip func(channel.Key) bool,
+) (stored, skipped bool, err error) {
 	if w.closed {
-		return false, w.wrapError(ErrWriterClosed)
+		return false, false, w.wrapError(ErrWriterClosed)
 	}
-	held := false
-	err := w.claim.Use(func(dw *sharedWriter) error {
-		held = !w.ended(dw) && dw.session.held()
-		return nil
+	err = w.claim.Use(func(dw *sharedWriter) (err error) {
+		stored, skipped, err = w.commitHanded(ctx, dw, g, skip)
+		return err
 	})
-	return held, w.wrapError(err)
+	return stored, skipped, w.wrapError(err)
+}
+
+// commitHanded stores the handed samples of the session of dw that the index stamps, as
+// CommitHandedUnless does. The caller holds the claim's lock, or is the last holder of
+// the claim after its release.
+func (w *Writer) commitHanded(
+	ctx context.Context,
+	dw *sharedWriter,
+	g *domain.Group,
+	skip func(channel.Key) bool,
+) (stored, skipped bool, err error) {
+	to, committed := dw.session.handedTo(), dw.session.committed.Load()
+	if to <= committed {
+		return false, false, nil
+	}
+	limit, _, err := w.capAt(ctx, dw, to)
+	if err != nil {
+		return false, false, err
+	}
+	k, err := w.commitCount(ctx, dw, to, limit)
+	if err != nil || k <= committed {
+		return false, false, err
+	}
+	if skip != nil && skip(w.Channel.Key) {
+		return false, true, nil
+	}
+	end, err := w.prefixEnd(ctx, dw, 0, k)
+	if err != nil {
+		return false, false, err
+	}
+	return true, false, w.commitAt(ctx, dw, end, k, g)
 }
 
 // Undecided returns true when no commit stores samples of the writer's last write until
@@ -1763,11 +1809,13 @@ func (w *Writer) commitAt(
 }
 
 // Close releases the writer's claim, and closes the shared domain writer when the claim
-// was the last of its region. It does not commit. The samples of the writer's last
-// write that no commit stored go to the error handler of the DB as an error that wraps
-// index.ErrDiscontinuous, unless the writer already reported samples of that domain: at
-// once when another holder ended the domain, and else when the domain ends or its last
-// holder closes, if a commit asked for them.
+// was the last of its region. It does not commit the writer's own samples. The samples
+// of the writer's last write that no commit stored go to the error handler of the DB as
+// an error that wraps index.ErrDiscontinuous, unless the writer already reported
+// samples of that domain: at once when another holder ended the domain, and else when
+// the domain ends or its last holder closes, if a commit asked for them. The last
+// holder first stores the samples that closed holders handed to the domain and that the
+// index stamps, as CommitHandedUnless does, and reports only the rest.
 func (w *Writer) Close() error {
 	if w.closed {
 		return nil
@@ -1777,11 +1825,13 @@ func (w *Writer) Close() error {
 		w.reportHeld()
 	}
 	dw, last := w.claim.Release()
-	if last {
-		dw.reportClosed("before the domain closed")
-		return w.wrapError(dw.Close())
+	if !last {
+		return nil
 	}
-	return nil
+	// No holder is left, so no commit changes the session of dw.
+	_, _, err := w.commitHanded(context.Background(), dw, nil, nil)
+	dw.reportClosed("before the domain closed")
+	return w.wrapError(errors.Combine(err, dw.Close()))
 }
 
 // reportHeld reports an error that wraps index.ErrDiscontinuous for the samples of the

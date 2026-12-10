@@ -407,8 +407,8 @@ func (w *idxWriter) landed() {
 // group had samples to commit. The first commit after a write that skipped a channel
 // commits nothing and returns the end of the last commit. So does a commit that leaves
 // every channel of the samples that a skipped index held back. A commit with no new
-// samples stores the samples of a data domain of the group that a commit asked to store
-// and that the index stamps by then.
+// samples stores only the samples that closed holders handed to a shared data domain of
+// the group and that the index stamps by then, and returns the end of the last commit.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -417,17 +417,8 @@ func (w *idxWriter) Commit(
 		w.writeSkipped = false
 		return w.lastCommitEnd, false, nil
 	}
-	if w.sampleCount == 0 {
-		return w.lastCommitEnd, false, nil
-	}
-	if !w.hasUncommittedData && !w.dataPending {
-		held, err := w.held()
-		if err != nil {
-			return 0, false, err
-		}
-		if !held {
-			return w.lastCommitEnd, false, nil
-		}
+	if w.sampleCount == 0 || (!w.hasUncommittedData && !w.dataPending) {
+		return w.commitHanded(ctx, skip)
 	}
 	heldBack := !w.hasUncommittedData
 	end, partial, err := w.resolveCommitEnd(ctx)
@@ -491,18 +482,30 @@ func (w *idxWriter) Commit(
 	return end.Lower, false, nil
 }
 
-// held returns true when the domain of a data channel of the group holds samples that a
-// commit asked to store and that no commit stored.
-func (w *idxWriter) held() (bool, error) {
+// commitHanded stores, in each data channel of the group, the samples that closed
+// holders handed to its shared domain and that the index stamps, unless skip holds the
+// channel. It commits nothing else, and returns the end of the last commit of the
+// group, or true when skip held a channel with such samples.
+func (w *idxWriter) commitHanded(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
+	defer w.group.Publish()
+	skipped := false
 	for key, chW := range w.internal {
 		if key == w.idx.ch.Key {
 			continue
 		}
-		if held, err := chW.Held(); err != nil || held {
-			return held, err
+		_, keySkipped, err := chW.CommitHandedUnless(ctx, &w.group, skip)
+		if err != nil {
+			return 0, false, err
 		}
+		skipped = skipped || keySkipped
 	}
-	return false, nil
+	if skipped {
+		return 0, true, nil
+	}
+	return w.lastCommitEnd, false, nil
 }
 
 // commitUndecided publishes the group and commits its data channels again with end, as
