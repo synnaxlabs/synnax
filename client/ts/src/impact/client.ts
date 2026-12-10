@@ -187,11 +187,11 @@ export interface ImportFileOptions {
 }
 
 /**
- * Returns the change that imports the file with the text file, as `client.imex.import`
- * does. Its plan holds one entry for each channel key in the file: the entry of a live
- * channel keeps the link, or drops it when the file's type can drop a link, and shows
- * the path of the channel; the entry of a key of no channel drops the link, or detaches
- * it for a task.
+ * Returns the change that imports the file whose text is file, as `client.imex.import`
+ * does. Its plan holds one entry for each raw channel key in the file: the entry of a
+ * live channel keeps the link, or drops it when the file's type can drop a link, and
+ * shows the path of the channel; the entry of a key of no channel drops the link, or
+ * detaches it for a task.
  */
 export const importFile = (
   file: string,

@@ -115,9 +115,9 @@ def import_file(
     parent: resource.ID | None = None,
     group: group.Key | None = None,
 ) -> ImportChange:
-    """Returns the change that imports the file with the text file. Its plan holds one
-    entry for each channel key in the file: the entry of a live channel keeps the link,
-    or drops it when the file's type can drop a link, and shows the path of the
+    """Returns the change that imports the file whose text is file. Its plan holds one
+    entry for each raw channel key in the file: the entry of a live channel keeps the
+    link, or drops it when the file's type can drop a link, and shows the path of the
     channel; the entry of a key of no channel drops the link, or detaches it for a
     task.
     """
