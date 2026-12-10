@@ -312,6 +312,20 @@ describe("channel/search", () => {
     const plot = await client.lineplots.retrieve(tab.resource.key);
     expect(plot.channels.y1).toContain(ch.key);
   });
+
+  it("creates a log for a stored string channel", async () => {
+    const [, ch] = await newIndexedPair(client, DataType.STRING);
+    const proj = await client.projects.create({ name: uniqueName("proj") });
+    const store = await renderSearchItem(
+      createResource(channelClient.resourceID(ch.key), ch.name),
+    );
+    store.dispatch(Session.Project.select(proj.key));
+    fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
+    const tab = await resolveFocusedTab(store, client);
+    if (tab.variant !== "resource") throw new Error("expected a resource tab");
+    expect(tab.resource.type).toBe("log");
+    expect(await channelsOf(tab.resource.key)).toContain(ch.key);
+  });
 });
 
 describe("channel/search pane", () => {

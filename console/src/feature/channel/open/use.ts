@@ -9,7 +9,7 @@
 
 import { type channel, log, panel, type resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax } from "@synnaxlabs/pluto";
+import { LinePlot as PLinePlot, Synnax } from "@synnaxlabs/pluto";
 
 import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
@@ -18,15 +18,19 @@ import { Session } from "@/session";
 
 /**
  * Returns whether a channel opens in a log instead of a plot. A virtual channel that no
- * calculation writes has no stored data to plot, and an index plots as a diagonal line,
- * so a log shows their samples. A calculated channel plots like a stored one.
+ * calculation writes has no stored data to plot, an index plots as a diagonal line, and
+ * a plot cannot draw strings, JSON, bytes, or UUIDs, so a log shows their samples. A
+ * calculated channel plots like a stored one.
  */
 export const opensInLog = ({
   virtual,
   calculated,
   isIndex,
-}: Pick<channel.Payload, "virtual" | "calculated" | "isIndex">): boolean =>
-  isIndex || (virtual && !calculated);
+  dataType,
+}: Pick<channel.Payload, "virtual" | "calculated" | "isIndex" | "dataType">): boolean =>
+  isIndex ||
+  (virtual && !calculated) ||
+  PLinePlot.UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(dataType));
 
 export interface OpenOptions {
   /** Opens a new plot or log even when one that fits has focus. */
