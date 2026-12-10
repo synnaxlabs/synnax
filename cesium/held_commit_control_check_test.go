@@ -139,6 +139,91 @@ var _ = Describe(
 						db.Read(ctx, telem.TimeRangeMax, data),
 					).Get(data).Series).To(BeEmpty())
 				})
+				DescribeTable(
+					"Should store none of the samples of the channel that a commit "+
+						"skipped, and the samples of the other channel, when a later "+
+						"commit has control, whether the index commits the stamps before "+
+						"or after the skipped commit",
+					func(ctx SpecContext, lagging bool) {
+						idx := GenerateChannelKey()
+						lost, kept := GenerateChannelKey(), GenerateChannelKey()
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{
+								Key:      lost,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+							cesium.Channel{
+								Key:      kept,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						)).To(Succeed())
+						open := func(keys ...cesium.ChannelKey) *cesium.Writer {
+							GinkgoHelper()
+							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: keys,
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+						}
+						iw, dw := open(idx), open(lost, kept)
+						MustSucceed2(iw.Write(ctx, telem.MultiFrame(
+							[]cesium.ChannelKey{idx},
+							[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
+						), nil))
+						commitIndex := func() {
+							GinkgoHelper()
+							Expect(MustSucceed2(iw.Commit(ctx, nil))).To(
+								Equal(12*telem.SecondTS + 1),
+							)
+						}
+						if !lagging {
+							commitIndex()
+						}
+						MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+							[]cesium.ChannelKey{lost, kept},
+							[]telem.Series{
+								telem.NewSeriesV[int64](1, 2, 3),
+								telem.NewSeriesV[int64](1, 2, 3),
+							},
+						), nil))
+						By(
+							"Committing after another writer took control of one channel",
+						)
+						_, skipped := MustSucceed2(dw.Commit(
+							ctx,
+							func(k cesium.ChannelKey) bool { return k == lost },
+						))
+						Expect(skipped).To(BeTrue())
+						if lagging {
+							commitIndex()
+						}
+						By("Committing again with control of both channels")
+						MustSucceed2(dw.Commit(ctx, nil))
+						Expect(dw.Close()).To(Succeed())
+						Expect(iw.Close()).To(Succeed())
+						Expect(MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, lost),
+						).Get(lost).Series).To(BeEmpty())
+						series := MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, kept),
+						).Get(kept).Series
+						Expect(series).To(HaveLen(1))
+						Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{1, 2, 3}))
+						Expect(series[0].TimeRange).To(Equal(
+							(10 * telem.SecondTS).Range(12*telem.SecondTS + 1),
+						))
+					},
+					Entry("when the index commits the stamps first", false),
+					Entry("when the index commits the stamps after the commit", true),
+				)
 			})
 		}
 	},
