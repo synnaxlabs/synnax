@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -1565,6 +1566,50 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(reports).To(BeEmpty())
 						Expect(stored(ctx)).To(BeEmpty())
 					},
+				)
+				DescribeTable(
+					"Close of a writer whose last write skip held, which reports only "+
+						"the samples that the writer wrote",
+					func(ctx SpecContext, samples []int64, reported types.GomegaMatcher) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						w := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(w.WriteUnless(ctx, telem.NewSeries(samples), nil))
+						Expect(
+							MustSucceed(w.Commit(ctx)),
+						).To(Equal(11*telem.SecondTS + 1))
+						_, skipped := MustSucceed2(
+							w.WriteUnless(ctx, telem.NewSeries([]int64{9}), skipAll),
+						)
+						Expect(skipped).To(BeTrue())
+						Expect(w.Close()).To(Succeed())
+						Expect(stored(ctx)).To(Equal([]int64{1, 2}))
+						Expect(reports).To(reported)
+					},
+					Entry(
+						"after a write that a commit stored",
+						[]int64{1, 2},
+						BeEmpty(),
+					),
+					Entry(
+						"after a write that a commit held",
+						[]int64{1, 2, 3},
+						ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 2 to 2")),
+						)),
+					),
 				)
 				Specify(
 					"Commit of the samples that an earlier commit held, after the index "+
