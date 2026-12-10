@@ -64,7 +64,7 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 				[]telem.Series{telem.NewSeriesV(stamps[i])},
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close()).To(Succeed())
 		}

@@ -75,7 +75,7 @@ func (s *Service) newStorage(
 	// The gates open after the own Cesium writers, which can block, so that no other
 	// session's transfer or write waits on them.
 	if err = s.openOwn(ctx, cfg, ws); err != nil {
-		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ws))
+		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ctx, ws))
 		s.controls.releaseClocks(ws)
 		releaseStored()
 		return nil, err
@@ -97,7 +97,7 @@ func (s *Service) newStorage(
 	unlock()
 	s.controls.notify(transfers)
 	if err != nil {
-		err = errors.Combine(err, closeOwn(ws))
+		err = errors.Combine(err, closeOwn(ctx, ws))
 		s.controls.releaseClocks(ws)
 		releaseStored()
 		return nil, err
@@ -229,11 +229,11 @@ func leaveClocks(ws []*clockWriter) error {
 }
 
 // closeOwn closes the own writer of each handle of ws.
-func closeOwn(ws []*clockWriter) error {
+func closeOwn(ctx context.Context, ws []*clockWriter) error {
 	var err error
 	for _, c := range ws {
 		if c.own != nil {
-			err = errors.Join(err, c.own.Close())
+			err = errors.Join(err, c.own.Close(ctx))
 		}
 	}
 	return err

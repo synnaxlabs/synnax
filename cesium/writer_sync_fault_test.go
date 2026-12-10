@@ -106,7 +106,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Clock:    idx,
 			Start:    stamps[0],
 		}))
-		defer func() { err = xerrors.Join(err, w.Close()) }()
+		defer func() { err = xerrors.Join(err, w.Close(ctx)) }()
 		if _, _, err := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries(stamps),
 			telem.NewSeries(values),
@@ -168,7 +168,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			beMarked(cesium.ErrHandoffRefused),
 		))
 		faults.segmentSyncs.Store(false)
-		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close()).To(Succeed())
+		Expect(MustSucceed(db.OpenWriter(ctx, next)).Close(ctx)).To(Succeed())
 	})
 
 	It("Should keep running after a failed directory sync of a new segment, and sync "+

@@ -111,17 +111,21 @@ func (idx *index) unprotectedReveal(start telem.TimeStamp) historyChange {
 }
 
 // reveal is unprotectedReveal for a caller that does not hold mu. It reports the
-// history change.
-func (idx *index) reveal(start telem.TimeStamp) {
+// history change on ctx.
+func (idx *index) reveal(ctx context.Context, start telem.TimeStamp) {
 	idx.mu.Lock()
 	change := idx.unprotectedReveal(start)
 	idx.mu.Unlock()
-	idx.report(change)
+	idx.report(ctx, change)
 }
 
 // revealPublished is reveal for a domain that g published. It leaves a domain that
 // another Group staged since.
-func (idx *index) revealPublished(start telem.TimeStamp, g *Group) {
+func (idx *index) revealPublished(
+	ctx context.Context,
+	start telem.TimeStamp,
+	g *Group,
+) {
 	var change historyChange
 	idx.mu.Lock()
 	if i := idx.unprotectedStaged(start); i >= 0 && idx.mu.staged[i].group == g &&
@@ -129,12 +133,12 @@ func (idx *index) revealPublished(start telem.TimeStamp, g *Group) {
 		change = idx.unprotectedReveal(start)
 	}
 	idx.mu.Unlock()
-	idx.report(change)
+	idx.report(ctx, change)
 }
 
-func (idx *index) report(change historyChange) {
-	if change.ctx != nil {
-		idx.notifyHistoryChange(change.ctx, change.tr)
+func (idx *index) report(ctx context.Context, change historyChange) {
+	if !change.tr.IsZero() {
+		idx.notifyHistoryChange(ctx, change.tr)
 	}
 }
 
@@ -233,7 +237,7 @@ func (idx *index) insert(
 	var change historyChange
 	// The live stream carries domains added at the end.
 	if !appended {
-		change = historyChange{ctx: ctx, tr: p.TimeRange}
+		change = historyChange{tr: p.TimeRange}
 	}
 	change = idx.unprotectedStage(p, nil, g, change)
 	idx.totalSize.Add(int64(p.size))
@@ -243,7 +247,7 @@ func (idx *index) insert(
 		write = idx.indexPersist.prepare(idx.persistHead)
 	}
 	idx.mu.Unlock()
-	idx.report(change)
+	idx.report(ctx, change)
 	return write, nil
 }
 
@@ -370,7 +374,7 @@ func (idx *index) update(
 	var change historyChange
 	// The live stream carries commits to the last domain.
 	if updateAt != lastI {
-		change = historyChange{ctx: ctx, tr: oldP.End.Range(p.End)}
+		change = historyChange{tr: oldP.End.Range(p.End)}
 	}
 	change = idx.unprotectedStage(p, &oldP, g, change)
 
@@ -380,7 +384,7 @@ func (idx *index) update(
 		write = idx.indexPersist.prepare(idx.persistHead)
 	}
 	idx.mu.Unlock()
-	idx.report(change)
+	idx.report(ctx, change)
 	return write, nil
 }
 

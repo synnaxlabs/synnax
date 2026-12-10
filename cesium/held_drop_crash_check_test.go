@@ -48,7 +48,7 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	open := func(ctx context.Context, disk xfs.FS, opts ...cesium.Option) *cesium.DB {
 		GinkgoHelper()

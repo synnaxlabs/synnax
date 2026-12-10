@@ -415,7 +415,7 @@ var _ = Describe("Iterator Behavior", func() {
 						},
 					))
 					mustCommit(ctx, w)
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 
 				DescribeTable(
@@ -635,7 +635,7 @@ var _ = Describe("Iterator Behavior", func() {
 							[]telem.Series{ts, vals},
 						))
 						mustCommit(ctx, w)
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(
 						telem.SecondTS,
@@ -764,7 +764,7 @@ var _ = Describe("Iterator Behavior", func() {
 							[]telem.Series{ts, vals},
 						))
 						mustCommit(ctx, w)
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(
 						telem.SecondTS,

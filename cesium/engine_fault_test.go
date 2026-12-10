@@ -109,7 +109,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		if committed {
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		return xerrors.Join(w.Sync(), w.Close())
+		return xerrors.Join(w.Sync(), w.Close(ctx))
 	}
 	// commitUntil commits one stamp of idx at a time until the error handler gets an
 	// error that matches fault. A log switches only at a frame that passes three
@@ -134,7 +134,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			return errs()
 		}).WithTimeout(time.Minute).WithPolling(time.Millisecond).
 			Should(ContainElement(fault))
-		Expect(xerrors.Join(w.Sync(), w.Close())).To(Succeed())
+		Expect(xerrors.Join(w.Sync(), w.Close(ctx))).To(Succeed())
 	}
 
 	syncFails := func(ctx context.Context) {
@@ -196,7 +196,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		}), nil))
 		next += telem.SecondTS
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(xerrors.Join(w.Sync(), w.Close())).To(Succeed())
+		Expect(xerrors.Join(w.Sync(), w.Close(ctx))).To(Succeed())
 		image := xfs.NewMem()
 		Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
 		Expect(shut()).To(Succeed())
@@ -380,7 +380,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 		Expect(faulted.Sync()).To(MatchError(errSyncFault))
 		faults.dirs.Store(false)
 		write(clean, telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(3)))
-		Expect(clean.Close()).To(Succeed())
+		Expect(clean.Close(ctx)).To(Succeed())
 		unlinkFault := func(key cesium.ChannelKey) types.GomegaMatcher {
 			return SatisfyAll(
 				beMarked(cesium.ErrCleanFailed),
@@ -400,6 +400,6 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 			ContainElement(unlinkFault(data)),
 		))
 		faults.segmentRemoves.Store(false)
-		Expect(faulted.Close()).To(MatchError(errSyncFault))
+		Expect(faulted.Close(ctx)).To(MatchError(errSyncFault))
 	})
 })

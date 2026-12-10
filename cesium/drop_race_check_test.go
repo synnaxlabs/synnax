@@ -141,7 +141,7 @@ var _ = Describe("Drop races", func() {
 			[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
 		), nil))
 		MustSucceed2(o.w.Commit(ctx, nil))
-		Expect(o.w.Close()).To(Succeed())
+		Expect(o.w.Close(ctx)).To(Succeed())
 		Expect(stop()).To(Succeed())
 		Expect(db.Close()).To(Succeed())
 		Expect(dirsOf(fs, key)).To(BeEmpty())

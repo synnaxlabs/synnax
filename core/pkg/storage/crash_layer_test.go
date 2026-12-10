@@ -165,7 +165,7 @@ func (e *layerEngine) write(
 	if _, _, err = w.Write(ctx, fr, nil); err == nil {
 		_, _, err = w.Commit(ctx, nil)
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 func (e *layerEngine) Commit(

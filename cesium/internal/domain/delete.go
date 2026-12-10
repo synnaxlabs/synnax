@@ -229,7 +229,7 @@ func (idx *index) unprotectedSplice(
 		removedSize += int64(idx.mu.pointers[i].size)
 		// Readers see what the delete leaves at once, also of an unpublished commit.
 		change := idx.unprotectedReveal(idx.mu.pointers[i].Start)
-		if change.ctx != nil {
+		if !change.tr.IsZero() {
 			revealed = append(revealed, change.tr)
 		}
 	}

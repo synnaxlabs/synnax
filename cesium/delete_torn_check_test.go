@@ -204,7 +204,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			telem.NewSeriesV[int64](1, 2),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},

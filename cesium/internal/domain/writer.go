@@ -264,7 +264,7 @@ func (w *Writer) switchFile(ctx context.Context) error {
 	key, size, internal, err := w.fc.acquireWriter(context.WithoutCancel(ctx))
 	if err != nil {
 		// The writer has no file handle, so it can no longer write.
-		return errors.Combine(err, w.release())
+		return errors.Combine(err, w.release(ctx))
 	}
 	w.fileKey = key
 	w.internal = internal
@@ -391,7 +391,7 @@ func (w *Writer) index(
 		return err
 	}
 	if w.staged && w.stagedStart != ptr.Start {
-		w.idx.reveal(w.stagedStart)
+		w.idx.reveal(ctx, w.stagedStart)
 	}
 	w.staged, w.stagedStart = g != nil, ptr.Start
 	// The index holds the pointer even when persisting it fails, so a retry updates it.
@@ -432,19 +432,20 @@ func (w *Writer) resolveCommitEnd(end telem.TimeStamp) (telem.TimeStamp, bool) {
 // uncommitted data will be discarded. Any committed, but unpersisted data will be
 // persisted. Close is idempotent and is also not safe to call concurrently with any
 // other writer methods.
-func (w *Writer) Close() error {
+func (w *Writer) Close(ctx context.Context) error {
 	if w.closed {
 		return nil
 	}
-	return errors.Combine(w.internal.Close(), w.release())
+	return errors.Combine(w.internal.Close(), w.release(ctx))
 }
 
-// release closes a writer that no longer holds a file handle.
-func (w *Writer) release() error {
+// release closes a writer that no longer holds a file handle. It reports the history
+// change of a staged commit on ctx.
+func (w *Writer) release(ctx context.Context) error {
 	defer w.onClose()
 	w.closed = true
 	if w.staged {
-		w.idx.reveal(w.stagedStart)
+		w.idx.reveal(ctx, w.stagedStart)
 		w.staged = false
 	}
 	if *w.EnableAutoCommit && w.AutoIndexPersistInterval > 0 {

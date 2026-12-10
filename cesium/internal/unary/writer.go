@@ -280,7 +280,7 @@ func Write(
 	}
 	w.SetDomainStart(start)
 	defer func() {
-		err = db.wrapError(errors.Combine(err, w.Close()))
+		err = db.wrapError(errors.Combine(err, w.Close(ctx)))
 	}()
 	if _, _, err = w.write(series, 0, 0, true, nil); err != nil {
 		return err
@@ -636,15 +636,16 @@ func (w *Writer) commitTo(
 }
 
 // Close releases the writer's claim, and closes the shared domain writer when the claim
-// was the last of its region.
-func (w *Writer) Close() error {
+// was the last of its region. A staged commit that the close reveals reports its
+// history change on ctx.
+func (w *Writer) Close(ctx context.Context) error {
 	if w.closed {
 		return nil
 	}
 	w.closed = true
 	dw, last := w.claim.Release()
 	if last {
-		return w.wrapError(dw.Close())
+		return w.wrapError(dw.Close(ctx))
 	}
 	return nil
 }

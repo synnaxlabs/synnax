@@ -102,7 +102,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// open opens db on fs and returns the errors that db sends to its error handler.
 	open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, func() []error) {

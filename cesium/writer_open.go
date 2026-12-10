@@ -200,7 +200,7 @@ func openClockWriter(
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Combine(err, idx.Close())
+			err = errors.Combine(err, idx.Close(ctx))
 		}
 	}()
 	// The clock opens first, so that it holds its claim before its channels do.

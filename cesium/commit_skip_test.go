@@ -74,7 +74,7 @@ var _ = Describe("Writer Commit with a skip", func() {
 					fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, k))
 					Expect(fr.Count()).To(Equal(1), "round %d, channel %d", round, k)
 				}
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 		},
 	)
@@ -102,7 +102,7 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 	}
 	openIndex := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()
-		return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+		return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index},
 			Clock:    index,
 			Start:    start * telem.SecondTS,
@@ -112,7 +112,7 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		index, data = GenerateChannelKey(), GenerateChannelKey()
 		createWithIndex(ctx, db, index, data, telem.Int64T)
-		w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+		w = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index, data},
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
@@ -146,7 +146,7 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 			mustWrite(ctx, w, frameAt(11))
 			_, skipped := MustSucceed2(w.Write(ctx, frameAt(12), skipIndex))
 			Expect(skipped).To(BeTrue())
-			other := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			other := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index, data},
 				Clock:    index,
 				Start:    13 * telem.SecondTS,
@@ -229,7 +229,7 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 			"that skip held the index for",
 		func(ctx SpecContext) {
 			mustWrite(ctx, w, frameAt(11))
-			other := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+			other := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index, data},
 				Clock:    index,
 				Start:    12 * telem.SecondTS,
@@ -285,7 +285,7 @@ var _ = Describe("Writer Write with a skip", func() {
 			want = 1
 		}
 		Expect(allocs).To(Equal(want))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 	It(
 		"Should skip no channel of a write after a write that skipped every channel",
@@ -297,7 +297,7 @@ var _ = Describe("Writer Write with a skip", func() {
 			written, skipped := MustSucceed2(w.Write(ctx, fr, nil))
 			Expect(skipped).To(BeFalse())
 			Expect(written.KeysSlice()).To(ConsistOf(index, data))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		},
 	)
 })

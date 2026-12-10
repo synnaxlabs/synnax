@@ -1774,7 +1774,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 				telem.NewSeriesSecondsTSV(19, 20, 21),
 			), nil))
 			MustSucceed2(backfill.Commit(ctx, nil))
-			Expect(backfill.Close()).To(Succeed())
+			Expect(backfill.Close(ctx)).To(Succeed())
 			w1 := MustSucceed(db.OpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "w1", Name: "w1"},
 				Channels:       []cesium.ChannelKey{key},
@@ -1823,7 +1823,7 @@ var _ = Describe("Writer control on the pointer log", func() {
 				telem.NewSeriesSecondsTSV(19, 20, 21),
 			), nil))
 			MustSucceed2(backfill.Commit(ctx, nil))
-			Expect(backfill.Close()).To(Succeed())
+			Expect(backfill.Close(ctx)).To(Succeed())
 			open := func(
 				name string,
 				start telem.TimeStamp,

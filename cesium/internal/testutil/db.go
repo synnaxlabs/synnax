@@ -31,7 +31,7 @@ func WriteDomain(
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Combine(err, w.Close()) }()
+	defer func() { err = errors.Combine(err, w.Close(ctx)) }()
 	if err = w.SetStart(tr.Start); err != nil {
 		return err
 	}

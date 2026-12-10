@@ -135,7 +135,7 @@ var _ = Describe("A full log", func() {
 			err = write(w, i)
 		}
 		Expect(err).To(MatchError(ContainSubstring("log file is full")))
-		Expect(w.Close()).To(MatchError(ContainSubstring("log file is full")))
+		Expect(w.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))
 		full.Store(false)
 		Eventually(func() error {
 			i++
@@ -143,7 +143,7 @@ var _ = Describe("A full log", func() {
 			if err != nil {
 				return err
 			}
-			return errors.Join(write(w, i), w.Close())
+			return errors.Join(write(w, i), w.Close(ctx))
 		}).WithTimeout(10 * time.Second).Should(Succeed())
 	})
 
@@ -188,7 +188,7 @@ var _ = Describe("A full log", func() {
 		}
 		first := MustSucceed(open(idx, 1))
 		Expect(write(first, idx, 1)).To(Succeed())
-		Expect(first.Close()).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
 		w := MustSucceed(open(filler, 1))
 		i := 1
 		var err error
@@ -198,7 +198,7 @@ var _ = Describe("A full log", func() {
 		}
 		refused := MatchError(ContainSubstring("log file is full"))
 		Expect(err).To(refused)
-		Expect(w.Close()).To(refused)
+		Expect(w.Close(ctx)).To(refused)
 		var segments []string
 		for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
 			if strings.HasSuffix(info.Name(), ".seg") {
@@ -214,7 +214,7 @@ var _ = Describe("A full log", func() {
 			[]cesium.ChannelKey{idx},
 			telem.SecondTS.Range(2*telem.SecondTS),
 		)).To(Succeed())
-		Expect(next.Close()).To(refused)
+		Expect(next.Close(ctx)).To(refused)
 		Eventually(full.Load).WithTimeout(10 * time.Second).Should(BeFalse())
 		Eventually(func() error {
 			i++
@@ -222,7 +222,7 @@ var _ = Describe("A full log", func() {
 			if err != nil {
 				return err
 			}
-			return errors.Join(write(w, filler, i), w.Close())
+			return errors.Join(write(w, filler, i), w.Close(ctx))
 		}).WithTimeout(10 * time.Second).Should(Succeed())
 		Expect(mem.Exists(log.Name(2))).To(BeTrue())
 	})

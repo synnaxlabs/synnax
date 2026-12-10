@@ -140,7 +140,7 @@ var _ = Describe("Pointer log writer check", func() {
 		failing.Store(true)
 		Expect(w.Sync()).To(MatchError(syscall.EIO))
 		failing.Store(false)
-		Expect(w.Close()).To(MatchError(syscall.EIO))
+		Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 		Expect(values(ctx)).To(Equal([]int64{10, 11}))
 		reopen(ctx, cesium.WithPointerLog())
 		Expect(values(ctx)).To(Equal([]int64{10, 11}))
@@ -158,7 +158,7 @@ var _ = Describe("Pointer log writer check", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("frame has no series for the channel")),
 			))
-			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 		},
 		Entry("old layout", []cesium.Option(nil)),
 		Entry("pointer log", []cesium.Option{cesium.WithPointerLog()}),
@@ -171,7 +171,7 @@ var _ = Describe("Pointer log writer check", func() {
 		w := openWriter(ctx, 10)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Delete(keys)).To(Succeed())
 		reopen(ctx, cesium.WithPointerLog())
 		for _, k := range keys {
@@ -187,7 +187,7 @@ var _ = Describe("Pointer log writer check", func() {
 			w := openWriter(ctx, 10)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(db.Delete([]cesium.ChannelKey{idx})).To(Succeed())
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: idx, IsIndex: true, DataType: telem.TimestampT,

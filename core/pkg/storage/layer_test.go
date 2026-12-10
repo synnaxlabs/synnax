@@ -299,7 +299,7 @@ var _ = Describe("storage", func() {
 			telem.NewSeriesV[int64](1, 2, 3),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		dir := path.Join("data", "cesium", "2")
 		var segs []string
 		for _, e := range MustSucceed(tsFS.List(dir)) {

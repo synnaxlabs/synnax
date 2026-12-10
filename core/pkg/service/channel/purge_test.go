@@ -72,7 +72,7 @@ var _ = Describe("Purge", func() {
 			},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustSucceed(channel.OpenService(ctx, cfg))
 		ch := channel.Channel{

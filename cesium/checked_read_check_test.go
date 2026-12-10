@@ -116,7 +116,7 @@ var _ = Describe("Checked read check", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		flipping.Store(true)
 		read := func(tr telem.TimeRange) []int64 {
 			GinkgoHelper()

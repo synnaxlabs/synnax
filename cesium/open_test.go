@@ -75,7 +75,7 @@ var _ = Describe("Close", func() {
 			))
 			mustCommit(ctx, w)
 			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 			Expect(faulty.OpenFiles()).To(BeZero())
 			Expect(db.Close()).To(Succeed())
@@ -547,11 +547,13 @@ var _ = Describe("Open after a crash", func() {
 						newSeries(1, 2),
 					},
 				))).To(Succeed())
-				w := DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Start:    10 * telem.SecondTS,
-					Clock:    idx,
-				})))
+				w := DeferCloseContext(
+					MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: keys,
+						Start:    10 * telem.SecondTS,
+						Clock:    idx,
+					})),
+				)
 				mustWrite(ctx, w, telem.MultiFrame(
 					keys,
 					[]telem.Series{
@@ -893,7 +895,7 @@ var _ = Describe("Open that fails after a channel opens", func() {
 				[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
 			))
 			mustCommit(ctx, w)
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(db.Close()).To(Succeed())
 		Expect(faulty.OpenFiles()).To(BeZero())

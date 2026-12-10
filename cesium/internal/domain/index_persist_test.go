@@ -124,7 +124,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 									)
 									MustSucceed(w.Write([]byte{1}))
 									Expect(w.Commit(ctx, start+1, nil)).To(Succeed())
-									Expect(w.Close()).To(Succeed())
+									Expect(w.Close(ctx)).To(Succeed())
 								}
 							})
 						}
@@ -178,7 +178,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 							if err = w.Commit(ctx, start+1, nil); err != nil {
 								return err
 							}
-							return w.Close()
+							return w.Close(ctx)
 						}
 						Expect(write(20 * telem.SecondTS)).To(Succeed())
 
@@ -228,7 +228,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 					Expect(persisted()).To(BeEmpty())
 					Expect(db.Persist()).To(Succeed())
 					Expect(persisted()).To(Equal([]byte{10, 11}))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 			})
 
@@ -426,8 +426,8 @@ var _ = Describe("Index Persist", Ordered, func() {
 						Eventually(done).Should(Receive(BeNil()))
 						hooked.write = nil
 
-						Expect(w1.Close()).To(Succeed())
-						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
 						expectDomains(
 							ctx,
 							[]byte{1, 2, 5, 3, 4, 6},
@@ -451,7 +451,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						hooked.write = nil
 
 						Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						expectDomains(
 							ctx,
 							[]byte{1, 2, 3},
@@ -471,7 +471,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						hooked.write = nil
 
 						Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						expectDomains(
 							ctx,
 							[]byte{1, 2},
@@ -684,7 +684,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						go func() { failed <- writeSecond(ctx, 20) }()
 						Eventually(entered).Should(Receive())
 						closed := make(chan error, 1)
-						go func() { closed <- w.Close() }()
+						go func() { closed <- w.Close(ctx) }()
 						Consistently(closed, 50*time.Millisecond).ShouldNot(Receive())
 						release()
 						Eventually(failed).Should(Receive(MatchError(ErrFault)))
@@ -738,7 +738,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						// Failing the persist of the writer's close leaves the index
 						// that the delete wrote.
 						hooked.write = func([]byte) error { return ErrFault }
-						Expect(w.Close()).To(MatchError(ErrFault))
+						Expect(w.Close(ctx)).To(MatchError(ErrFault))
 						hooked.write = nil
 						reopen(fs)
 						Expect(
@@ -809,7 +809,7 @@ var _ = Describe("Writer Persist", func() {
 		Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
 		Expect(w.Persist()).To(Succeed())
 		Expect(stored()).To(Equal([]byte{1, 2}))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Close()).To(Succeed())
 	})
 })
@@ -877,7 +877,7 @@ var _ = Describe("Index replace", func() {
 		db := DeferClose(open())
 		write(ctx, db, 10*telem.SecondTS)
 		w := commit(ctx, db, 20*telem.SecondTS, 23*telem.SecondTS)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(hooked.replaces.Load()).To(BeZero())
 	})
 	It(
@@ -888,7 +888,7 @@ var _ = Describe("Index replace", func() {
 			write(ctx, db, 20*telem.SecondTS)
 			MustSucceed(w.Write([]byte{1}))
 			Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
 		},
 	)

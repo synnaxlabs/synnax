@@ -69,7 +69,7 @@ func BenchmarkCommit(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer func() {
-		if err := w.Close(); err != nil {
+		if err := w.Close(b.Context()); err != nil {
 			b.Error(err)
 		}
 	}()

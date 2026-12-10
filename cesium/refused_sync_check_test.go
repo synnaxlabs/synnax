@@ -209,7 +209,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			Expect(a.Sync()).To(full)
 			Expect(stored(ctx, db, keysA)).To(Equal([]int64{10, 11}))
 			Expect(stored(ctx, db, keysB)).To(Equal([]int64{10, 11, 12}))
-			Expect(a.Close()).To(full)
+			Expect(a.Close(ctx)).To(full)
 			prepare()
 			// A writer of the stamps that A lost commits once the log switches to the
 			// next log. Each writer before it fails and takes back its own samples.
@@ -226,10 +226,10 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 				if err == nil {
 					err = c.Sync()
 				}
-				return errors.Join(err, c.Close())
+				return errors.Join(err, c.Close(ctx))
 			}).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(b.Sync()).To(Succeed())
-			Expect(b.Close()).To(Succeed())
+			Expect(b.Close(ctx)).To(Succeed())
 			Expect(stored(ctx, db, keysA)).To(Equal([]int64{10, 11, 20, 21}))
 			Expect(stored(ctx, db, keysB)).To(Equal([]int64{10, 11, 12}))
 			Expect(errors.Join(stop(), db.Close())).To(Succeed())

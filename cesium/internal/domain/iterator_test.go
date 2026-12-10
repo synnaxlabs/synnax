@@ -131,7 +131,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Expect(w.Commit(ctx, start+2*telem.SecondTS, nil)).To(Succeed())
 					Expect(i.Next()).To(BeFalse())
 					Expect(i.Close()).To(Succeed())
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 
 				It("Should visit on Prev a domain that holds all of its domain", func(

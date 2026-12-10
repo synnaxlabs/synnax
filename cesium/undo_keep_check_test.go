@@ -151,7 +151,7 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close()).To(Succeed())
 		}

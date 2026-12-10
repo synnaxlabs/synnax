@@ -48,7 +48,7 @@ var _ = Describe("Group", func() {
 	// openWriter opens a writer on a domain that starts at start seconds.
 	openWriter := func(ctx context.Context, start int) *domain.Writer {
 		GinkgoHelper()
-		return DeferClose(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+		return DeferCloseContext(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 			Start: telem.TimeStamp(start) * telem.SecondTS,
 		})))
 	}
@@ -83,7 +83,7 @@ var _ = Describe("Group", func() {
 			commitIn(ctx, openWriter(ctx, 10), 20, &g)
 			Expect(visible(ctx)).To(BeEmpty())
 			Expect(MustSucceed(db.HasDataFor(ctx, seconds(10, 20)))).To(BeFalse())
-			g.Publish()
+			g.Publish(ctx)
 			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 		})
 
@@ -95,7 +95,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, w, 30, &g)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 				Expect(read(ctx)).To(Equal([]byte{1}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
 				Expect(read(ctx)).To(Equal([]byte{1, 1}))
 			})
@@ -108,7 +108,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, w, 30, &g)
 				commitIn(ctx, w, 40, &g)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 40)}))
 			})
 
@@ -119,7 +119,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, w, 20, &g)
 				commitIn(ctx, w, 30, &g)
 				Expect(visible(ctx)).To(BeEmpty())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
 			})
 
@@ -128,10 +128,10 @@ var _ = Describe("Group", func() {
 				var g domain.Group
 				w := openWriter(ctx, 10)
 				commitIn(ctx, w, 20, &g)
-				g.Publish()
+				g.Publish(ctx)
 				commitIn(ctx, w, 30, &g)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
 			})
 
@@ -139,9 +139,9 @@ var _ = Describe("Group", func() {
 			var g1, g2 domain.Group
 			commitIn(ctx, openWriter(ctx, 10), 20, &g1)
 			commitIn(ctx, openWriter(ctx, 30), 40, &g2)
-			g2.Publish()
+			g2.Publish(ctx)
 			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(30, 40)}))
-			g1.Publish()
+			g1.Publish(ctx)
 			Expect(visible(ctx)).To(Equal([]telem.TimeRange{
 				seconds(10, 20),
 				seconds(30, 40),
@@ -167,7 +167,7 @@ var _ = Describe("Group", func() {
 				var (
 					g  domain.Group
 					w1 = openWriter(ctx, 10)
-					w2 = DeferClose(MustSucceed(other.OpenWriter(
+					w2 = DeferCloseContext(MustSucceed(other.OpenWriter(
 						ctx,
 						domain.WriterConfig{Start: 10 * telem.SecondTS},
 					)))
@@ -194,7 +194,7 @@ var _ = Describe("Group", func() {
 					Expect(w1.Commit(ctx, ts, &g)).To(Succeed())
 					MustSucceed(w2.Write([]byte{1}))
 					Expect(w2.Commit(ctx, ts, &g)).To(Succeed())
-					g.Publish()
+					g.Publish(ctx)
 				}
 				close(done)
 				wg.Wait()
@@ -224,7 +224,7 @@ var _ = Describe("Group", func() {
 				var g domain.Group
 				w := openWriter(ctx, 10)
 				commitIn(ctx, w, 20, &g)
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 			})
 
@@ -250,7 +250,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, openWriter(ctx, 30), 40, &g)
 				i := DeferClose(db.OpenIterator(domain.IterRange(telem.TimeRangeMax)))
 				Expect(i.SeekFirst(ctx)).To(BeTrue())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(i.Next()).To(BeTrue())
 				Expect(i.TimeRange()).To(Equal(seconds(30, 40)))
 			})
@@ -263,7 +263,7 @@ var _ = Describe("Group", func() {
 			commitIn(ctx, openWriter(ctx, 50), 60, nil)
 			i := DeferClose(db.OpenIterator(domain.IterRange(telem.TimeRangeMax)))
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
-			g.Publish()
+			g.Publish(ctx)
 			Expect(i.TimeRange()).To(Equal(seconds(10, 20)))
 			Expect(i.Next()).To(BeTrue())
 			Expect(i.TimeRange()).To(Equal(seconds(50, 60)))
@@ -333,7 +333,7 @@ var _ = Describe("Group", func() {
 				fixedOffset(1),
 			))
 			Expect(visible(ctx)).To(BeEmpty())
-			g.Publish()
+			g.Publish(ctx)
 			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(30, 40)}))
 		})
 	})
@@ -345,9 +345,9 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, openWriter(ctx, 30), 40, nil)
 				commitIn(ctx, openWriter(ctx, 10), 20, &g)
 				Expect(changes).To(BeEmpty())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(HaveLen(1))
 			})
 
@@ -360,7 +360,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, openWriter(ctx, 30), 40, nil)
 				commitIn(ctx, w, 20, &g)
 				Expect(changes).To(BeEmpty())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(15, 20)}))
 			},
 		)
@@ -370,9 +370,9 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, openWriter(ctx, 30), 40, nil)
 				w := openWriter(ctx, 10)
 				commitIn(ctx, w, 20, &g)
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(HaveLen(1))
 			})
 
@@ -387,7 +387,7 @@ var _ = Describe("Group", func() {
 				Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
 				commitIn(ctx, w, 40, &g)
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(Equal([]telem.TimeRange{
 					seconds(10, 20),
 					seconds(30, 40),
@@ -405,7 +405,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, w, 20, &g)
 				commitIn(ctx, w, 25, nil)
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(15, 25)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(HaveLen(1))
 			},
 		)
@@ -417,7 +417,7 @@ var _ = Describe("Group", func() {
 				w := openWriter(ctx, 10)
 				commitIn(ctx, w, 15, &g)
 				commitIn(ctx, w, 20, &g)
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 			})
 
@@ -433,7 +433,7 @@ var _ = Describe("Group", func() {
 					fixedOffset(1),
 				)).To(Equal([]telem.TimeRange{seconds(10, 20), seconds(10, 20)}))
 				Expect(changes).To(BeEmpty())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(BeEmpty())
 			})
 	})

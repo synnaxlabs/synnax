@@ -72,7 +72,7 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// samples returns the numbers and the strings of a frame of num and str.
 	samples := func(fr cesium.Frame) ([]int64, []string) {

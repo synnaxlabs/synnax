@@ -95,7 +95,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 	})
 	// read reads key in bounds with an iterator of steps of seven samples, and returns

@@ -76,7 +76,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(a).To(BeZero())
 							Expect(w.WriteUnless(telem.NewSeriesSecondsTSV(12), nil)).
 								To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -96,7 +96,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							))
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(BeTrue())
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(
 								MustSucceed(hasDataFor(ctx, db, telem.TimeRangeMax)),
 							).
@@ -124,7 +124,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						),
 					).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 6)))
 					Expect(MustSucceed(w.Commit(ctx))).To(Equal(21*telem.SecondTS + 1))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 				Specify("WriteCursor", func(ctx SpecContext) {
 					By(
@@ -158,7 +158,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						db.WriteCursor(10 * telem.SecondTS),
 					).To(Equal(telem.NewAlignment(telem.LeadingDomain+3, 3)))
 
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				})
 				Specify(
 					"WriteCursor only tracks the region covering the timestamp",
@@ -182,7 +182,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(
 							db.WriteCursor(20 * telem.SecondTS),
 						).To(Equal(telem.NewAlignment(telem.LeadingDomain+2, 0)))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					},
 				)
 				Describe("Order", func() {
@@ -222,7 +222,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							Expect(MustSucceed(w.Commit(ctx))).
 								To(Equal(20*telem.SecondTS + 1))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							expectStored(ctx, telem.NewSeriesV(append(
 								prior.Unmarshal[telem.TimeStamp](),
 								20*telem.SecondTS,
@@ -249,7 +249,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						)
 						Expect(MustSucceed(w.Commit(ctx))).
 							To(Equal(11*telem.SecondTS + 1))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						expectStored(ctx, telem.NewSeriesSecondsTSV(10, 10, 10, 11))
 					})
 					It(
@@ -275,13 +275,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									nil,
 								),
 							)
-							Expect(unstored.Close()).To(Succeed())
+							Expect(unstored.Close(ctx)).To(Succeed())
 							MustSucceed2(
 								live.WriteUnless(telem.NewSeriesSecondsTSV(11), nil),
 							)
 							Expect(MustSucceed(live.Commit(ctx))).
 								To(Equal(11*telem.SecondTS + 1))
-							Expect(live.Close()).To(Succeed())
+							Expect(live.Close(ctx)).To(Succeed())
 							expectStored(ctx, telem.NewSeriesSecondsTSV(10, 11))
 						},
 					)
@@ -305,7 +305,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							).
 								Error().
 								To(outOfOrder)
-							Expect(high.Close()).To(Succeed())
+							Expect(high.Close(ctx)).To(Succeed())
 							MustSucceed2(
 								live.WriteUnless(
 									telem.NewSeriesSecondsTSV(102, 103),
@@ -314,7 +314,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							Expect(MustSucceed(live.Commit(ctx))).
 								To(Equal(103*telem.SecondTS + 1))
-							Expect(live.Close()).To(Succeed())
+							Expect(live.Close(ctx)).To(Succeed())
 							expectStored(
 								ctx,
 								telem.NewSeriesSecondsTSV(100, 101, 102, 103),
@@ -334,8 +334,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							high := open(ctx, config(10*telem.SecondTS))
 							Expect(MustSucceed(high.Commit(ctx))).
 								To(Equal(11*telem.SecondTS + 1))
-							Expect(high.Close()).To(Succeed())
-							Expect(live.Close()).To(Succeed())
+							Expect(high.Close(ctx)).To(Succeed())
+							Expect(live.Close(ctx)).To(Succeed())
 							expectStored(ctx, telem.NewSeriesSecondsTSV(10, 11))
 						},
 					)
@@ -375,7 +375,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								To(Equal(second.AddSamples(2)))
 							Expect(MustSucceed(w.Commit(ctx))).
 								To(Equal(21*telem.SecondTS + 1))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(MustSucceed(hasDataFor(
 								ctx,
 								db,
@@ -430,8 +430,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									),
 								),
 							))
-							Expect(backfill.Close()).To(Succeed())
-							Expect(w.Close()).To(Succeed())
+							Expect(backfill.Close(ctx)).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -445,7 +445,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -462,7 +462,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								w.WriteUnless(telem.NewSeriesSecondsTSV(12), nil),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
 							Expect(f.Count()).To(Equal(1))
 							Expect(f.SeriesAt(0)).To(
@@ -472,7 +472,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					)
 					It("Should fail on a closed writer", func(ctx SpecContext) {
 						w := open(ctx)
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						Expect(w.EndDomainUnless(ctx, nil)).Error().
 							To(MatchError(unary.ErrWriterClosed))
 					})
@@ -499,7 +499,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								db,
 								(20 * telem.SecondTS).Range(21*telem.SecondTS),
 							)).To(MatchError(claim.ErrHeld))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -527,8 +527,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								db,
 								(10 * telem.SecondTS).Range(11*telem.SecondTS),
 							)).To(MatchError(claim.ErrHeld))
-							Expect(high.Close()).To(Succeed())
-							Expect(low.Close()).To(Succeed())
+							Expect(high.Close(ctx)).To(Succeed())
+							Expect(low.Close(ctx)).To(Succeed())
 						},
 					)
 				})
@@ -576,8 +576,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						)
 						Expect(MustSucceed(live.Commit(ctx))).
 							To(Equal(12*telem.SecondTS + 1))
-						Expect(w.Close()).To(Succeed())
-						Expect(live.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
+						Expect(live.Close(ctx)).To(Succeed())
 						Expect(MustSucceed(hasDataFor(
 							ctx,
 							db,
@@ -595,8 +595,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w.WriteUnless(telem.NewSeriesSecondsTSV(1, 2), nil),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
-						Expect(live.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
+						Expect(live.Close(ctx)).To(Succeed())
 					})
 					It(
 						"Should run next to another bounded writer",
@@ -612,8 +612,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								w1.WriteUnless(telem.NewSeriesSecondsTSV(1, 2), nil),
 							)
 							MustSucceed(w1.Commit(ctx))
-							Expect(w1.Close()).To(Succeed())
-							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -631,7 +631,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								live.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
 							)
 							MustSucceed(live.Commit(ctx))
-							Expect(live.Close()).To(Succeed())
+							Expect(live.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -644,7 +644,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									": held by another writer",
 								)),
 							))
-							Expect(live.Close()).To(Succeed())
+							Expect(live.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -663,7 +663,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									),
 								),
 							))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							MustSucceed2(
 								live.WriteUnless(
 									telem.NewSeriesSecondsTSV(10, 11),
@@ -672,7 +672,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							Expect(MustSucceed(live.Commit(ctx))).
 								To(Equal(11*telem.SecondTS + 1))
-							Expect(live.Close()).To(Succeed())
+							Expect(live.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -688,8 +688,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(BeFalse())
-							Expect(w.Close()).To(Succeed())
-							Expect(live.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
+							Expect(live.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -709,9 +709,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								unary.IterRange(telem.TimeRangeMax),
 							)))
 							Expect(it.SeekFirst(ctx)).To(BeFalse())
-							g.Publish()
+							g.Publish(ctx)
 							Expect(it.SeekFirst(ctx)).To(BeTrue())
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -733,7 +733,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									ContainSubstring("overlaps with existing data"),
 								),
 							))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -758,8 +758,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									),
 								),
 							))
-							Expect(w.Close()).To(Succeed())
-							Expect(live.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
+							Expect(live.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -772,8 +772,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							MustSucceed(w.Commit(ctx))
 							live := openLive(ctx, 10*telem.SecondTS)
-							Expect(w.Close()).To(Succeed())
-							Expect(live.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
+							Expect(live.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -789,7 +789,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								db,
 								(2 * telem.SecondTS).Range(3*telem.SecondTS),
 							)).To(MatchError(claim.ErrHeld))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(deleteRange(
 								ctx,
 								db,
@@ -814,7 +814,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								db,
 								(1 * telem.SecondTS).Range(4*telem.SecondTS),
 							)).To(Succeed())
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -835,7 +835,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w.SetDomainStart(first)
 							MustSucceed2(w.WriteUnless(telem.NewSeriesV(first), nil))
 							Expect(MustSucceed(w.Commit(ctx))).To(Equal(first + 1))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -859,8 +859,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									),
 								),
 							))
-							Expect(w2.Close()).To(Succeed())
-							Expect(w1.Close()).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
 						},
 					)
 					It(
@@ -884,7 +884,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								db,
 								(1 * telem.SecondTS).Range(5*telem.SecondTS),
 							)).To(Succeed())
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(deleteRange(
 								ctx,
 								db,
@@ -905,7 +905,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(
 								MustSucceed(w.Commit(ctx)),
 							).To(Equal(7*telem.SecondTS + 1))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(MustSucceed(hasDataFor(
 								ctx,
 								db,
@@ -932,7 +932,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								MatchError(domain.ErrWriteConflict),
 								MatchError(ContainSubstring("cannot start writer")),
 							))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						},
 					)
 				})
@@ -1025,7 +1025,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						),
 					).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 					Expect(MustSucceed(w.Commit(ctx))).To(Equal(20*telem.SecondTS + 1))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					By("Releasing control of the DB")
 				})
 				Specify(
@@ -1055,7 +1055,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(skipped).To(BeFalse())
 						MustSucceed2(iw.WriteUnless(telem.NewSeriesSecondsTSV(11), nil))
 						MustSucceed(iw.Commit(ctx))
-						Expect(iw.Close()).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 						left, skipped = MustSucceed2(w2.CommitHeldUnless(
 							ctx,
 							11*telem.SecondTS+1,
@@ -1064,8 +1064,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))
 						Expect(left).To(BeFalse())
 						Expect(skipped).To(BeFalse())
-						Expect(w2.Close()).To(Succeed())
-						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
 						Expect(MustSucceed(hasDataFor(
 							ctx,
 							dataDB,
@@ -1090,7 +1090,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							nil,
 						))
 						MustSucceed(iw.Commit(ctx))
-						Expect(iw.Close()).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
 							Start: 10 * telem.SecondTS,
 						}))
@@ -1117,8 +1117,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))
 						Expect(left).To(BeFalse())
 						Expect(skipped).To(BeFalse())
-						Expect(w2.Close()).To(Succeed())
-						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
 						Expect(MustSucceed(hasDataFor(
 							ctx,
 							dataDB,
@@ -1173,8 +1173,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))
 						Expect(left).To(BeFalse())
 						Expect(skipped).To(BeFalse())
-						Expect(w2.Close()).To(Succeed())
-						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
 						Expect(MustSucceed(hasDataFor(
 							ctx,
 							dataDB,
@@ -1194,7 +1194,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							nil,
 						))
 						MustSucceed(iw.Commit(ctx))
-						Expect(iw.Close()).To(Succeed())
+						Expect(iw.Close(ctx)).To(Succeed())
 						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
 							Start: 10 * telem.SecondTS,
 						}))
@@ -1237,8 +1237,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))
 						Expect(left).To(BeFalse())
 						Expect(skipped).To(BeFalse())
-						Expect(w2.Close()).To(Succeed())
-						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
 						Expect(MustSucceed(hasDataFor(
 							ctx,
 							dataDB,
@@ -1273,8 +1273,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(
 							MustSucceed(w2.Commit(ctx)),
 						).To(Equal(13*telem.SecondTS + 1))
-						Expect(w2.Close()).To(Succeed())
-						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
 					},
 				)
 				Specify("Open Writer domain overlap", func(ctx SpecContext) {
@@ -1307,7 +1307,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						),
 					).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 					Expect(MustSucceed(w.Commit(ctx))).To(Equal(14*telem.SecondTS + 1))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 
 					Expect(dataDB.OpenWriter(ctx, unary.WriterConfig{
 						Start: 12 * telem.SecondTS,
@@ -1441,8 +1441,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 
 						Expect(w1.Commit(ctx)).To(Equal(53*telem.SecondTS + 1))
 
-						Expect(w1.Close()).To(Succeed())
-						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
 					}
 					Specify(
 						"File cutoff on commit with no preset end",
@@ -1596,8 +1596,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								[]int64{l[0].Size(), l[1].Size(), l[2].Size()},
 							).To(ConsistOf(int64(11*telem.Int64T.Density()), int64(5*telem.Int64T.Density()), int64(0)))
 
-							Expect(w1.Close()).To(Succeed())
-							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
 
 							By("Asserting that the data is correct", func() {
 								i := MustSucceed(dataDB.OpenIterator(
@@ -1701,8 +1701,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							[]int64{l[0].Size(), l[1].Size()},
 						).To(ConsistOf(int64(10*telem.Int64T.Density()), int64(0)))
 
-						Expect(w1.Close()).To(Succeed())
-						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close(ctx)).To(Succeed())
+						Expect(w2.Close(ctx)).To(Succeed())
 
 						By("Asserting that the data is correct", func() {
 							i := MustSucceed(dataDB.OpenIterator(
@@ -1765,8 +1765,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							))
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(BeFalse())
-							Expect(w2.Close()).To(Succeed())
-							Expect(w1.Close()).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
 							Expect(MustSucceed(hasDataFor(
 								ctx,
 								db,
@@ -1819,8 +1819,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(left).To(BeTrue())
 							Expect(skipped).To(BeFalse())
 							Expect(calls).To(Equal(1))
-							Expect(w2.Close()).To(Succeed())
-							Expect(w1.Close()).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
 						},
 					)
 					Specify(
@@ -1842,8 +1842,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(13*telem.SecondTS + 1))
-							Expect(w2.Close()).To(Succeed())
-							Expect(w1.Close()).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
 							Expect(MustSucceed(hasDataFor(
 								ctx,
 								db,
@@ -1874,8 +1874,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							))
 							Expect(left).To(BeTrue())
 							Expect(skipped).To(BeFalse())
-							Expect(w2.Close()).To(Succeed())
-							Expect(w1.Close()).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
 						},
 					)
 					Specify(
@@ -1911,8 +1911,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							))
 							Expect(left).To(BeTrue())
 							Expect(skipped).To(BeFalse())
-							Expect(w2.Close()).To(Succeed())
-							Expect(w1.Close()).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
 						},
 					)
 					DescribeTable(
@@ -1958,8 +1958,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(gotSkipped).To(Equal(skipped))
 							Expect(skipCalls).To(Equal(calls))
 							Expect(called).To(Equal(!skipped))
-							Expect(w2.Close()).To(Succeed())
-							Expect(w1.Close()).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
 						},
 						Entry(
 							"when the commit reaches the end",
@@ -2028,7 +2028,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(Equal(held))
 							Expect(called).To(Equal(!held))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(MustSucceed(hasDataFor(
 								ctx,
 								db,
@@ -2073,8 +2073,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Eventually(wrote).Should(BeClosed())
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(BeFalse())
-							Expect(w2.Close()).To(Succeed())
-							Expect(w1.Close()).To(Succeed())
+							Expect(w2.Close(ctx)).To(Succeed())
+							Expect(w1.Close(ctx)).To(Succeed())
 						},
 					)
 					Specify(
@@ -2094,7 +2094,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								nil,
 								func() error { return thenErr },
 							)).Error().To(MatchError(thenErr.Error()))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(MustSucceed(hasDataFor(
 								ctx,
 								db,
@@ -2126,7 +2126,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							))
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(BeFalse())
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							it := DeferClose(MustSucceed(db.OpenIterator(
 								unary.IterRange(telem.TimeRangeMax),
 							)))
@@ -2152,7 +2152,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))
 						Expect(left).To(BeFalse())
 						Expect(skipped).To(BeFalse())
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						Expect(MustSucceed(hasDataFor(
 							ctx,
 							db,
@@ -2176,7 +2176,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						))
 						Expect(left).To(BeFalse())
 						Expect(skipped).To(BeTrue())
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						Expect(MustSucceed(hasDataFor(
 							ctx,
 							db,
@@ -2203,13 +2203,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						buf = buf[:runtime.Stack(buf, true)]
 						return strings.Contains(string(buf), ").acquireWriter(")
 					}
-					closeWriters := func() {
+					closeWriters := func(ctx context.Context) {
 						GinkgoHelper()
 						var waiting *unary.Writer
 						Eventually(opened).Should(Receive(&waiting))
-						Expect(waiting.Close()).To(Succeed())
+						Expect(waiting.Close(ctx)).To(Succeed())
 						for _, w := range writers[1:] {
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						}
 					}
 					BeforeEach(func(ctx SpecContext) {
@@ -2224,29 +2224,35 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						}()
 						Eventually(acquiringWriter).Should(BeTrue())
 					})
-					It("Should close a writer", func() {
+					It("Should close a writer", func(ctx SpecContext) {
 						closed := make(chan struct{})
 						go func() {
 							defer GinkgoRecover()
 							defer close(closed)
-							Expect(writers[0].Close()).To(Succeed())
+							Expect(writers[0].Close(ctx)).To(Succeed())
 						}()
 						Eventually(closed).Should(BeClosed())
-						closeWriters()
+						closeWriters(ctx)
 					})
-					It("Should make WriteCursor wait for the opening writer", func() {
-						cursor := make(chan telem.Alignment, 1)
-						go func() {
-							defer GinkgoRecover()
-							cursor <- MustSucceed(db.WriteCursor(101 * telem.SecondTS))
-						}()
-						Consistently(cursor, 50*time.Millisecond).ShouldNot(Receive())
-						Expect(writers[0].Close()).To(Succeed())
-						Eventually(
-							cursor,
-						).Should(Receive(Equal(telem.NewAlignment(telem.LeadingDomain+101, 0))))
-						closeWriters()
-					})
+					It(
+						"Should make WriteCursor wait for the opening writer",
+						func(ctx SpecContext) {
+							cursor := make(chan telem.Alignment, 1)
+							go func() {
+								defer GinkgoRecover()
+								cursor <- MustSucceed(db.WriteCursor(101 * telem.SecondTS))
+							}()
+							Consistently(
+								cursor,
+								50*time.Millisecond,
+							).ShouldNot(Receive())
+							Expect(writers[0].Close(ctx)).To(Succeed())
+							Eventually(
+								cursor,
+							).Should(Receive(Equal(telem.NewAlignment(telem.LeadingDomain+101, 0))))
+							closeWriters(ctx)
+						},
+					)
 				})
 			})
 
@@ -2275,7 +2281,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Start: 10 * telem.SecondTS,
 						},
 						))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						Expect(w.Commit(ctx)).Error().To(SatisfyAll(
 							MatchError(unary.ErrWriterClosed),
 							MatchError(ContainSubstring("channel <%d>", key)),
@@ -2293,7 +2299,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								nil,
 							),
 						).Error().To(MatchError(unary.ErrWriterClosed))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					},
 				)
 				It(
@@ -2361,7 +2367,7 @@ var _ = Describe("Writer Persist", func() {
 				12 * telem.SecondTS,
 			},
 		))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Close()).To(Succeed())
 	})
 })
@@ -2405,7 +2411,7 @@ var _ = Describe("DB Persist", func() {
 			Expect(stored()).To(BeZero())
 			Expect(db.Persist()).To(Succeed())
 			Expect(stored()).To(Equal(int64(3)))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 		},
 	)

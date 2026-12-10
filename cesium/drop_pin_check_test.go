@@ -66,7 +66,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 
 	DescribeTable("Should finish a read whose bounds cut inside its pointers, and "+
@@ -148,7 +148,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			telem.NewSeriesV[int64](10, 11, 12),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},

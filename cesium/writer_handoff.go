@@ -34,7 +34,7 @@ func (db *DB) Handoff(
 		return nil, errors.Join(errors.Mark(errors.Wrap(
 			errors.ErrUnsupported,
 			"the old layout hands off no writer",
-		), ErrHandoffRefused), w.Close())
+		), ErrHandoffRefused), w.Close(ctx))
 	}
 	dropped, uncommitted := w.uncommitted()
 	defer func() {
@@ -47,7 +47,7 @@ func (db *DB) Handoff(
 			)
 		}
 		if err != nil {
-			err = errors.Join(err, w.Close())
+			err = errors.Join(err, w.Close(ctx))
 		}
 	}()
 	if db.closed.Load() {
@@ -101,7 +101,7 @@ func (db *DB) handoffLog(
 			"the pointer log layout does not move uncommitted samples",
 		), ErrHandoffRefused)
 	}
-	if err := w.Close(); err != nil {
+	if err := w.Close(ctx); err != nil {
 		return nil, errors.Mark(err, ErrHandoffRefused)
 	}
 	return db.OpenWriter(ctx, cfg)

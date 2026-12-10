@@ -111,7 +111,7 @@ func fillLog(
 			break
 		}
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 // endsPast reports whether a write to log 1 ended past n.

@@ -105,7 +105,12 @@ type persistScenario func(
 	ctx context.Context,
 	db *cesium.DB,
 	keys []cesium.ChannelKey,
-) (func() error, []*cesium.Writer)
+) (func(context.Context) error, []*cesium.Writer)
+
+// syncWith returns Sync of w with a ctx parameter, as Close has.
+func syncWith(w *cesium.Writer) func(context.Context) error {
+	return func(context.Context) error { return w.Sync() }
+}
 
 var _ = Describe("Check: a crash in the persist of a writer", func() {
 	var (
@@ -173,7 +178,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 				persist, writers := scenario(ctx, db, keys)
 				count.armed = true
-				persisted := persist() == nil
+				persisted := persist(ctx) == nil
 				count.armed = false
 				image := MustSucceed(disk.Crash(fault.CrashConfig{
 					DataSurvivalRate:  1,
@@ -204,7 +209,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 					}
 				}
 				for _, w := range writers {
-					Expect(w.Close()).To(Or(Succeed(), MatchError(errStopped)))
+					Expect(w.Close(ctx)).To(Or(Succeed(), MatchError(errStopped)))
 				}
 				Expect(db.Close()).To(Succeed())
 				if persisted {
@@ -218,9 +223,9 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				ctx context.Context,
 				db *cesium.DB,
 				keys []cesium.ChannelKey,
-			) (func() error, []*cesium.Writer) {
+			) (func(context.Context) error, []*cesium.Writer) {
 				w := write(ctx, db, keys)
-				return w.Sync, []*cesium.Writer{w}
+				return syncWith(w), []*cesium.Writer{w}
 			},
 		),
 		Entry("in the Close of a writer of the index and its data channels",
@@ -228,7 +233,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				ctx context.Context,
 				db *cesium.DB,
 				keys []cesium.ChannelKey,
-			) (func() error, []*cesium.Writer) {
+			) (func(context.Context) error, []*cesium.Writer) {
 				w := write(ctx, db, keys)
 				return w.Close, []*cesium.Writer{w}
 			},
@@ -239,9 +244,9 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				ctx context.Context,
 				db *cesium.DB,
 				keys []cesium.ChannelKey,
-			) (func() error, []*cesium.Writer) {
+			) (func(context.Context) error, []*cesium.Writer) {
 				index, data := write(ctx, db, keys[:1]), write(ctx, db, keys[1:])
-				return data.Sync, []*cesium.Writer{data, index}
+				return syncWith(data), []*cesium.Writer{data, index}
 			},
 		),
 		Entry("in the Close of a writer of data channels whose index another "+
@@ -250,7 +255,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				ctx context.Context,
 				db *cesium.DB,
 				keys []cesium.ChannelKey,
-			) (func() error, []*cesium.Writer) {
+			) (func(context.Context) error, []*cesium.Writer) {
 				index, data := write(ctx, db, keys[:1]), write(ctx, db, keys[1:])
 				return data.Close, []*cesium.Writer{data, index}
 			},

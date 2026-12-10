@@ -110,7 +110,7 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o.AttachClosables(s.Out)
 	sCtx.Go(func(ctx context.Context) (err error) {
 		// A panic in run that the caller recovers still closes the writer.
-		defer func() { err = s.close(err) }()
+		defer func() { err = s.close(ctx, err) }()
 		return s.run(ctx, s.exec)
 	}, o.Signal...)
 }
@@ -119,8 +119,8 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 // hold on the leased virtual channels, then closes its own Cesium writers, so that no
 // other session waits on the persist of the close for control, and then releases its
 // hold on the stored channels. It returns the first error of the session or of its
-// Cesium writers, and otherwise cause.
-func (s *session) close(cause error) error {
+// Cesium writers, and otherwise cause. The closes report history changes on ctx.
+func (s *session) close(ctx context.Context, cause error) error {
 	unlock := lockEntries(s.ws)
 	transfers := s.gates.release()
 	err := leaveClocks(s.ws)
@@ -131,7 +131,7 @@ func (s *session) close(cause error) error {
 	if s.release != nil {
 		s.release()
 	}
-	err = errors.Combine(s.err, errors.Join(err, closeOwn(s.ws)))
+	err = errors.Combine(s.err, errors.Join(err, closeOwn(ctx, s.ws)))
 	s.releaseStored()
 	if err != nil {
 		return err

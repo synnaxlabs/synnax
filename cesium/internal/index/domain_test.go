@@ -58,7 +58,7 @@ var _ = Describe("Domain", func() {
 				Expect(w.Commit(ctx, 22*telem.SecondTS+1, nil)).To(Succeed())
 				MustSucceed(w.Write(telem.NewSeriesSecondsTSV(25, 26).Data))
 				Expect(w.Commit(ctx, 26*telem.SecondTS+1, nil)).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				Expect(testutil.WriteDomain(
 					ctx,
 					db,

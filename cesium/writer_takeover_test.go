@@ -148,7 +148,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		GinkgoHelper()
 		w := openWriter(ctx, start)
 		write(ctx, w, size, start, start+telem.SecondTS, start+2*telem.SecondTS)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	segments := func(key cesium.ChannelKey) []string {
 		GinkgoHelper()
@@ -323,7 +323,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			telem.NewSeriesV[int64](10),
 			telem.NewSeriesV("a"),
 		}), nil)).Error().To(MatchError(opens.err))
-		Expect(w.Close()).To(MatchError(opens.err))
+		Expect(w.Close(ctx)).To(MatchError(opens.err))
 		opens.failCreate.Store(false)
 		reopen(ctx)
 		session(ctx, 20*telem.SecondTS, 100)
@@ -346,7 +346,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 				write(ctx, w, 100, at)
 				counts = append(counts, len(segments(fixed)))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(counts).To(Equal([]int{1, 1, 1, 2}))
 			expectWritten(ctx, 0)
 		})
@@ -363,7 +363,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 				counts = append(counts, len(segments(fixed)))
 			}
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(counts).To(Equal([]int{1, 1, 2}))
 		expectWritten(ctx, 4094)
 	})
@@ -387,7 +387,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			telem.NewSeriesV[int64](1),
 			telem.NewSeriesV("x"),
 		}), nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		names := segments(fixed)
 		Expect(names).To(HaveLen(1))
 		session(ctx, 20*telem.SecondTS, 100)
@@ -426,7 +426,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		go func() {
 			defer GinkgoRecover()
 			write(ctx, w, 32, start, start+telem.SecondTS, start+2*telem.SecondTS)
-			closed <- w.Close()
+			closed <- w.Close(ctx)
 		}()
 		Consistently(closed).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
 		release()

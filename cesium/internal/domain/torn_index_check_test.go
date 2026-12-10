@@ -458,7 +458,7 @@ var _ = Describe("Torn index", func() {
 				MustSucceed(w.Write(extended[len(extend1):]))
 				arm()
 				Expect(w.Commit(ctx, extendEnd2, nil)).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			},
 			may: []readDomain{
 				{tr: extendStart.Range(extendEnd1), data: string(extend1)},
