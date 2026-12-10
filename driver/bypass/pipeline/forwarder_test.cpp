@@ -4912,13 +4912,13 @@ TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) 
 /// refusal of a live frame when it stops in that backoff.
 TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsInARepeatedRefusalBackoff) {
     using ::driver::pipeline::testutil::OpType;
-    // The first writer refuses frame 1. The second takes the spooled frame 1, then
-    // refuses frame 2.
+    // The first writer refuses frame 1. The second takes the spooled frame 1 and
+    // frame 2, then refuses frame 3.
     const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector<x::errors::Error>{},
         std::vector<x::errors::Error>{},
-        std::vector<int>{1, 2}
+        std::vector<int>{1, 3}
     );
     Forwarder forwarder(
         server,
@@ -4935,13 +4935,15 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsInARepeatedRefusalBackoff) {
     ASSERT_NIL(forwarder.write(frame(1)));
     ASSERT_EVENTUALLY_EQ(server->writes->size(), 2);
     ASSERT_NIL(forwarder.write(frame(2)));
-    ASSERT_EVENTUALLY_EQ(writes(), 4);
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
     ASSERT_NIL(forwarder.write(frame(3)));
+    ASSERT_EVENTUALLY_EQ(writes(), 5);
     ASSERT_NIL(forwarder.write(frame(4)));
+    ASSERT_NIL(forwarder.write(frame(5)));
     ASSERT_NIL(forwarder.close());
     auto spooled = this->spooled();
     std::ranges::sort(spooled);
-    ASSERT_EQ(spooled, (std::vector<float>{2, 3, 4}));
+    ASSERT_EQ(spooled, (std::vector<float>{3, 4, 5}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
