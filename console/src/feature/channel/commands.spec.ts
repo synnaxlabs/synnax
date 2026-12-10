@@ -56,6 +56,6 @@ describe("Channel Commands", () => {
     await selectCommand("Open channel explorer");
     const tab = await resolveFocusedTab(store, client);
     if (tab.variant !== "view") throw new Error("expected a view tab");
-    expect(tab.type).toBe(Channel.EXPLORER_TAB_TYPE);
+    expect(tab.type).toBe(Channel.Explorer.TAB_TYPE);
   });
 });

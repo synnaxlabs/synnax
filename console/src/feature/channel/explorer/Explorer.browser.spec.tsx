@@ -27,7 +27,7 @@ import { renderLazy, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
 
-const { Content: Explorer } = Channel.EXPLORER_TAB;
+const { Content: Explorer } = Channel.Explorer.TAB;
 
 // The items of the tree that the Console mounts above every tab.
 const ITEMS: Tree.Items = {
@@ -44,7 +44,7 @@ const renderExplorer = async (shown?: view.View, width?: number): Promise<void> 
     client,
     tab:
       shown == null
-        ? { variant: "view", type: Channel.EXPLORER_TAB_TYPE }
+        ? { variant: "view", type: Channel.Explorer.TAB_TYPE }
         : { variant: "resource", resource: view.resourceID(shown.key) },
   });
   await renderLazy(

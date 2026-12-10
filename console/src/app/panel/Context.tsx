@@ -42,7 +42,7 @@ const TABS: Panel.Tabs = {
   [View.TAB_TYPE]: View.createTab({
     range: Range.Explorer.TAB,
     status: Status.Explorer.TAB,
-    channel: Channel.EXPLORER_TAB,
+    channel: Channel.Explorer.TAB,
   }),
 };
 

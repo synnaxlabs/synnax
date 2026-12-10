@@ -213,7 +213,7 @@ const KIND: View.Filter.Property<channel.Where, Kind> = {
 };
 
 /** The properties a channel view filters by. */
-export const FILTER_PROPERTIES: View.Filter.Properties<channel.Where> = {
+export const PROPERTIES: View.Filter.Properties<channel.Where> = {
   within: GROUP,
   dataType: DATA_TYPE,
   virtual: KIND,

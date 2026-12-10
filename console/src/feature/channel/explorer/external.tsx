@@ -12,11 +12,14 @@ import { Channel } from "@synnaxlabs/pluto";
 import { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
 
-export const EXPLORER_TAB_TYPE = "channel_explorer";
+export const TAB_TYPE = "channel_explorer";
 
-export const EXPLORER_TAB: Panel.Tab = {
+export const TAB: Panel.Tab = {
   title: "Channels",
-  Content: Panel.lazyComponent(() => import("@/feature/channel/Explorer"), "Explorer"),
+  Content: Panel.lazyComponent(
+    () => import("@/feature/channel/explorer/Explorer"),
+    "Explorer",
+  ),
   Icon: Channel.ExplorerIcon,
   Name: Panel.createStaticTabName({
     name: "Channel explorer",
@@ -24,7 +27,7 @@ export const EXPLORER_TAB: Panel.Tab = {
   }),
 };
 
-export const TABS: Panel.Tabs = { [EXPLORER_TAB_TYPE]: EXPLORER_TAB };
+export const TABS: Panel.Tabs = { [TAB_TYPE]: TAB };
 
-export const useOpenExplorer = (): (() => void) =>
-  View.useOpenExplorer({ resourceType: "channel", tabType: EXPLORER_TAB_TYPE });
+export const useOpenTab = (): (() => void) =>
+  View.useOpenExplorer({ resourceType: "channel", tabType: TAB_TYPE });

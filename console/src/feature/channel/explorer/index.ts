@@ -7,10 +7,4 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Channel } from "@/feature/channel";
-import { describeOpenExplorerTab } from "@/platform/panel/testutil";
-
-describeOpenExplorerTab("Channel.useOpenExplorer", {
-  tabType: Channel.EXPLORER_TAB_TYPE,
-  useOpenTab: Channel.useOpenExplorer,
-});
+export * as Explorer from "@/feature/channel/explorer/external";

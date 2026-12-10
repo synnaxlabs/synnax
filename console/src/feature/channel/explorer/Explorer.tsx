@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/channel/Explorer.css";
+import "@/feature/channel/explorer/Explorer.css";
 
 import { channel, type group, status, view } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
@@ -27,9 +27,9 @@ import { deep, location } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { ContextMenu } from "@/feature/channel/ContextMenu";
-import { FILTER_PROPERTIES, groupPath } from "@/feature/channel/filter";
+import { TAB_TYPE } from "@/feature/channel/explorer/external";
+import { Filter } from "@/feature/channel/explorer/filter";
 import { Open } from "@/feature/channel/open";
-import { EXPLORER_TAB_TYPE } from "@/feature/channel/tab";
 import { listTreeRoot } from "@/feature/channel/tree";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
@@ -147,7 +147,7 @@ const GroupPath = ({ group }: GroupPathProps): ReactElement | null => {
       overflow="fade"
       className={CSS.BE("channel-explorer", "group")}
     >
-      {groupPath(group, groups).join(" / ")}
+      {Filter.groupPath(group, groups).join(" / ")}
     </Text.Text>
   );
 };
@@ -407,7 +407,7 @@ const Internal = (): ReactElement => {
       onWhereChange={setWhere}
       itemHeight={ITEM_HEIGHT}
     >
-      <View.Toolbar properties={FILTER_PROPERTIES}>
+      <View.Toolbar properties={Filter.PROPERTIES}>
         <LayoutSelect value={layout} onChange={setLayout} preview={!editable} />
         {canCreate && (
           <CreateButton
@@ -426,7 +426,7 @@ const Internal = (): ReactElement => {
 };
 
 export const Explorer: Panel.Content = () => (
-  <View.Frame resourceType="channel" icon="Channel" tabType={EXPLORER_TAB_TYPE}>
+  <View.Frame resourceType="channel" icon="Channel" tabType={TAB_TYPE}>
     <Internal />
   </View.Frame>
 );

@@ -78,7 +78,7 @@ describe("channel/Toolbar", () => {
     );
     const tab = await resolveFocusedTab(store, client);
     if (tab.variant !== "view") throw new Error("focused tab is not a view");
-    expect(tab.type).toBe(Channel.EXPLORER_TAB_TYPE);
+    expect(tab.type).toBe(Channel.Explorer.TAB_TYPE);
   });
 
   it("opens the create calculated channel modal from the toolbar action", async () => {
