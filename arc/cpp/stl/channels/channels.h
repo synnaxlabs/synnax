@@ -69,9 +69,9 @@ inline ::x::telem::Series tail(const ::x::telem::Series &s, const size_t from) {
 /// @brief returns the index of the first stamp in time at or after stamp, or
 /// time.size() when every stamp is earlier.
 inline size_t
-first_at_or_after(const ::x::telem::Series &time, const ::x::telem::TimeStamp stamp) {
+first_at_or_after(const ::x::telem::Series &time, const ::x::telem::Timestamp stamp) {
     for (size_t j = 0; j < time.size(); j++)
-        if (time.at<::x::telem::TimeStamp>(j) >= stamp) return j;
+        if (time.at<::x::telem::Timestamp>(j) >= stamp) return j;
     return time.size();
 }
 
@@ -101,7 +101,7 @@ class On : public runtime::node::Node {
     ::x::telem::Alignment mark{0};
     /// @brief the cycle stamp of the last reset. Samples stamped earlier were taken
     /// before the stage was entered and are dropped.
-    ::x::telem::TimeStamp entry_stamp{0};
+    ::x::telem::Timestamp entry_stamp{0};
 
     /// @brief returns the alignment after the last sample of s.
     static ::x::telem::Alignment end_of(const ::x::telem::Series &s) {
@@ -198,7 +198,7 @@ public:
                 const auto stamps = ctx.reserve_stamps(ser.size());
                 for (size_t j = 0; j < ser.size(); j++)
                     time_series.write(
-                        ::x::telem::TimeStamp(
+                        ::x::telem::Timestamp(
                             stamps.nanoseconds() + static_cast<int64_t>(j)
                         )
                     );

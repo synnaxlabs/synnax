@@ -51,7 +51,7 @@ public:
     /// @brief Arrival is what one read gives.
     struct Arrival {
         std::vector<std::uint8_t> data;
-        x::telem::TimeStamp time;
+        x::telem::Timestamp time;
         std::size_t overruns = 0;
         /// @brief err is the error of the read, which then gives no bytes.
         x::errors::Error err;

@@ -183,11 +183,11 @@ TEST_F(TareTests, TareAllSkipsIndex) {
     Tare tare(channels);
     x::json::json::object_t tare_args;
     ASSERT_NIL(tare.tare(tare_args));
-    frame.emplace(3, x::telem::Series(x::telem::TimeStamp(100)));
+    frame.emplace(3, x::telem::Series(x::telem::Timestamp(100)));
     ASSERT_NIL(tare.transform(frame));
     ASSERT_EQ(frame.at<double>(1, 0), -5.0);
     ASSERT_EQ(frame.at<float>(2, 0), -5.0f);
-    ASSERT_EQ(frame.at<x::telem::TimeStamp>(3, 0), x::telem::TimeStamp(100));
+    ASSERT_EQ(frame.at<x::telem::Timestamp>(3, 0), x::telem::Timestamp(100));
 }
 
 /// @brief it should tare all channels without taring a non-numeric channel.
@@ -204,10 +204,10 @@ TEST_F(TareTests, TareAllSkipsNonNumeric) {
     x::json::json::object_t tare_args;
     ASSERT_NIL(tare.tare(tare_args));
     frame.emplace(4, x::telem::Series(std::vector<std::string>{"a", "b"}));
-    frame.emplace(5, x::telem::Series(x::telem::TimeStamp(100)));
+    frame.emplace(5, x::telem::Series(x::telem::Timestamp(100)));
     ASSERT_NIL(tare.transform(frame));
     ASSERT_EQ(frame.at<double>(1, 0), -5.0);
-    ASSERT_EQ(frame.at<x::telem::TimeStamp>(5, 0), x::telem::TimeStamp(100));
+    ASSERT_EQ(frame.at<x::telem::Timestamp>(5, 0), x::telem::Timestamp(100));
 }
 
 /// @brief it should reject a tare of a non-numeric channel.

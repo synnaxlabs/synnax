@@ -34,7 +34,7 @@ protected:
 
 /// @brief it should make a certificate with the URI, name, host, and validity.
 TEST_F(CertificateTest, CreateSetsIdentityFields) {
-    const auto before = x::telem::TimeStamp::now() - x::telem::MINUTE;
+    const auto before = x::telem::Timestamp::now() - x::telem::MINUTE;
     const auto id = ASSERT_NIL_P(
         create(URI, "Test Client", "test-host", x::telem::DAY)
     );

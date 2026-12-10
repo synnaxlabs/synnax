@@ -24,7 +24,7 @@ TEST(SynnaxWriter, CommitReportsALackOfControl) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto [index, data] = create_indexed_pair(*client);
     SynnaxWriterFactory factory(client);
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     synnax::framer::WriterConfig cfg;
     cfg.channels = {index.key, data.key};
     cfg.start = start;

@@ -177,7 +177,7 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
              .name = pb.subject().name(),
              .group = pb.subject().group()},
         .rack = pb.rack(),
-        .created = x::telem::TimeStamp(pb.created()),
+        .created = x::telem::Timestamp(pb.created()),
         .version = pb.version(),
     };
     for (const auto &dt: pb.data_types())
@@ -472,7 +472,7 @@ decode_frame(const std::string &payload, const Types &types) {
         x::telem::Series series(dt, count);
         series.write(reinterpret_cast<const std::uint8_t *>(s.data.data()), count);
         series.alignment = x::telem::Alignment(s.alignment);
-        series.time_range = {x::telem::TimeStamp(s.start), x::telem::TimeStamp(s.end)};
+        series.time_range = {x::telem::Timestamp(s.start), x::telem::Timestamp(s.end)};
         frame.emplace(key, std::move(series));
     }
     return {std::move(frame), x::errors::NIL};

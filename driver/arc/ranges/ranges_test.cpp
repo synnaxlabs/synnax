@@ -107,7 +107,7 @@ Reporter noopReporter() {
 
 std::string unique_name(const std::string &prefix) {
     return prefix + std::to_string(
-                        static_cast<unsigned>(x::telem::TimeStamp::now().nanoseconds())
+                        static_cast<unsigned>(x::telem::Timestamp::now().nanoseconds())
                     );
 }
 
@@ -248,7 +248,7 @@ TEST_F(RangesTest, CreatesOpenRange) {
     this->wait_sent();
     const auto r = this->retrieve(key);
     EXPECT_EQ(r.name, name);
-    EXPECT_EQ(r.time_range.end, x::telem::TIME_STAMP_MAX);
+    EXPECT_EQ(r.time_range.end, x::telem::TIMESTAMP_MAX);
 }
 
 /// @brief it should create the range with the color it parses.
@@ -270,8 +270,8 @@ TEST_F(RangesTest, CreatesRangeUnderParent) {
     synnax::ranger::Range parent;
     parent.name = unique_name("cpp_parent_");
     parent.time_range = x::telem::TimeRange{
-        x::telem::TimeStamp::now(),
-        x::telem::TIME_STAMP_MAX
+        x::telem::Timestamp::now(),
+        x::telem::TIMESTAMP_MAX
     };
     ASSERT_NIL(this->client->ranges.create(parent));
     const auto f = create_spec().config(
@@ -354,8 +354,8 @@ TEST_F(RangesTest, CountsAnExistingRangeAsCreated) {
     r.key = x::uuid::create();
     r.name = unique_name("cpp_exists_");
     r.time_range = x::telem::TimeRange{
-        x::telem::TimeStamp::now(),
-        x::telem::TIME_STAMP_MAX
+        x::telem::Timestamp::now(),
+        x::telem::TIMESTAMP_MAX
     };
     ASSERT_NIL(this->client->ranges.create(r));
     ASSERT_NIL(this->outbox->create_range(r, nullptr));
@@ -368,14 +368,14 @@ TEST_F(RangesTest, EndsRangeAtTimeOfRun) {
     synnax::ranger::Range r;
     r.name = unique_name("cpp_end_");
     r.time_range = x::telem::TimeRange{
-        x::telem::TimeStamp::now(),
-        x::telem::TIME_STAMP_MAX
+        x::telem::Timestamp::now(),
+        x::telem::TIMESTAMP_MAX
     };
     ASSERT_NIL(this->client->ranges.create(r));
     const auto f = end_spec().config({r.key.to_string()});
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     this->run(f);
-    const auto after = x::telem::TimeStamp::now();
+    const auto after = x::telem::Timestamp::now();
     EXPECT_EQ(output_of(f), r.key.to_string());
     this->wait_sent();
     const auto updated = this->retrieve(r.key.to_string());
@@ -507,17 +507,17 @@ TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
     const auto name = unique_name("cpp_outage_");
     const auto create = create_spec().config({name, "", ""});
     auto create_node = ASSERT_NIL_P(module.create(create.make_config()));
-    const auto created_from = x::telem::TimeStamp::now();
+    const auto created_from = x::telem::Timestamp::now();
     ASSERT_NIL(create_node->next(ctx));
-    const auto created_to = x::telem::TimeStamp::now();
+    const auto created_to = x::telem::Timestamp::now();
     const auto key = output_of(create);
     ASSERT_FALSE(key.empty());
 
     const auto end = end_spec().config({key});
     auto end_node = ASSERT_NIL_P(module.create(end.make_config()));
-    const auto ended_from = x::telem::TimeStamp::now();
+    const auto ended_from = x::telem::Timestamp::now();
     ASSERT_NIL(end_node->next(ctx));
-    const auto ended_to = x::telem::TimeStamp::now();
+    const auto ended_to = x::telem::Timestamp::now();
     EXPECT_EQ(output_of(end), key);
     EXPECT_LT(ended_to - created_from, x::telem::SECOND);
     EXPECT_EQ(this->outbox->size(), 2);

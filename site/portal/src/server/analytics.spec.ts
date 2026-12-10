@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   ACTIONS,

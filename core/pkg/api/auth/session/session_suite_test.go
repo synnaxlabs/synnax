@@ -93,9 +93,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	rbacSvc = fixture.RBAC
 	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
+		Authenticators: auth.Authenticators{
+			Password: passwordSvc,
+			APIKey:   apiKeySvc,
 		},
 	}))
 	apiSvc = newService(authSvc)

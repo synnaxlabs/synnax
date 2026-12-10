@@ -121,7 +121,7 @@ class Drainer {
         Reader &reader
     );
     [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
-    open(const Header &header, x::telem::TimeStamp start) const;
+    open(const Header &header, x::telem::Timestamp start) const;
     void count(std::uint64_t Losses::*cause, std::uint64_t n);
 
 public:

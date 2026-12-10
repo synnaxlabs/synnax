@@ -9,7 +9,7 @@
 
 import type { device, Synnax } from "@synnaxlabs/client";
 import { patch, type record } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Writes the properties of a device that differ from their values before the caller

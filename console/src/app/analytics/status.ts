@@ -9,7 +9,7 @@
 
 import { Status } from "@synnaxlabs/lyra/status";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { Session } from "@/session";
