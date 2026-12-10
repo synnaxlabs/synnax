@@ -736,6 +736,25 @@ sensor -> split() -> {
     1 -> valve_cmd
 }`,
 	}
+	// PartialStart is a line that names a member inside a stage.
+	PartialStart = diagnostics.Kind{
+		Code:     "E5019",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "partial start of a stage",
+		Problem: "A line names a member inside a stage. Sequence steps can be " +
+			"reached at any depth, but a stage must start as a whole.",
+		Example: `sequence main {
+    stage hold {
+        sensor -> sensor_avg
+        stage watch {
+            1 -> valve_cmd
+        }
+    }
+}
+
+m := main
+sensor > 10 => m.hold.watch`,
+	}
 	// DeclarationAfterStep is a variable declared after a step of its scope.
 	DeclarationAfterStep = diagnostics.Kind{
 		Code:     "W5000",
@@ -842,6 +861,7 @@ var All = []diagnostics.Kind{
 	UnsupportedChannel,
 	BodyDeclaration,
 	InlineRequired,
+	PartialStart,
 	DeclarationAfterStep,
 	PossibleFlowLoop,
 }

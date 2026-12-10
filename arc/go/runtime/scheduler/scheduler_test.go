@@ -2183,7 +2183,7 @@ var _ = Describe("Scheduler", func() {
 
 	Describe("Complex graph and sequence interactions", func() {
 		It(
-			"Should restart an active gated scope each time its handle fires",
+			"Should not re-activate an already-active gated scope on a subsequent cycle",
 			func(ctx SpecContext) {
 				trigger := mock("trigger", true)
 				trigger.OnNext = func(c node.Context) { c.MarkSelfChanged() }
@@ -2227,7 +2227,7 @@ var _ = Describe("Scheduler", func() {
 						Reason:  node.ReasonTimerTick,
 					},
 				)
-				Expect(stageNode.ResetCalled).To(Equal(3))
+				Expect(stageNode.ResetCalled).To(Equal(1))
 			},
 		)
 
@@ -4232,7 +4232,7 @@ var _ = Describe("Scheduler", func() {
 			)
 
 			It(
-				"Should restart the step when it is the active one",
+				"Should not start the step again when it is the active one",
 				func(ctx SpecContext) {
 					s := sequence(
 						[]string{"at"},
@@ -4240,9 +4240,10 @@ var _ = Describe("Scheduler", func() {
 						activate(fireOn("at", 1, 2), "second"),
 					)
 					tick(ctx, s)
+					resets := second.ResetCalled
 					tick(ctx, s)
-					Expect(second.NextCalled).To(Equal(2))
-					Expect(second.ResetCalled).To(Equal(2))
+					Expect(second.NextCalled).To(Equal(1))
+					Expect(second.ResetCalled).To(Equal(resets))
 				},
 			)
 
@@ -4303,7 +4304,7 @@ var _ = Describe("Scheduler", func() {
 			)
 
 			It(
-				"Should restart only the member of a running stage",
+				"Should not start a member of a running stage again",
 				func(ctx SpecContext) {
 					s := stage(
 						[]string{"start", "at"},
@@ -4313,7 +4314,7 @@ var _ = Describe("Scheduler", func() {
 					tick(ctx, s)
 					resets := v.ResetCalled
 					tick(ctx, s)
-					Expect(pressure.NextCalled).To(Equal(2))
+					Expect(pressure.NextCalled).To(Equal(1))
 					Expect(temp.NextCalled).To(Equal(1))
 					Expect(flows.NextCalled).To(Equal(1))
 					Expect(v.ResetCalled).To(Equal(resets))
@@ -4395,7 +4396,7 @@ var _ = Describe("Scheduler", func() {
 				tick(ctx, s)
 				tick(ctx, s)
 				Expect(idle.NextCalled).To(Equal(0))
-				Expect(pressure.NextCalled).To(Equal(2))
+				Expect(pressure.NextCalled).To(Equal(1))
 				Expect(temp.NextCalled).To(Equal(1))
 			})
 		})
@@ -4441,7 +4442,7 @@ var _ = Describe("Scheduler", func() {
 				Expect(second.NextCalled).To(Equal(1))
 				tick(ctx, s)
 				Expect(first.NextCalled).To(Equal(0))
-				Expect(second.NextCalled).To(Equal(2))
+				Expect(second.NextCalled).To(Equal(1))
 			})
 
 			It("Should start an always-live sequence at the step with its holder", func(

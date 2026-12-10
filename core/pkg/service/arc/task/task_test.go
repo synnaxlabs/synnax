@@ -2921,10 +2921,9 @@ var _ = Describe("Task", func() {
 				}
 				Eventually(oneRange).Should(Succeed())
 
-				// A false value runs a cycle and does not start main again.
 				for range 3 {
 					Expect(
-						w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](0))),
+						w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](1))),
 					).To(BeTrue())
 					time.Sleep(20 * time.Millisecond)
 				}

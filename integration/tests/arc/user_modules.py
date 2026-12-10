@@ -14,7 +14,7 @@ from framework.utils import create_virtual_channel
 from tests.arc.arc import ArcCase
 
 LIBRARY_SOURCE = """
-export func seven() {t u8} i64 { return 7 }
+export func seven() {t bool} i64 { return 7 }
 
 export sequence seq {
     stage a {
@@ -58,13 +58,13 @@ export scaled_copy := scaled(um_copy_scaled, 5)
 export quiet_copy := quiet
 export inline_copy := scaled(um_copy_inline, 7)
 
-export sequence restart {
+export sequence to_first {
     stage wait {
-        um_copy_restart == 1 => plain_copy
+        um_copy_first_cmd => plain_copy.first
     }
 }
 
-export restart_copy := restart
+export to_first_copy := to_first
 
 export stage skip(run sequence) {
     um_param_skip => run.second
@@ -75,13 +75,13 @@ export stage follow(target stage) {
 }
 """
 
-# A flow of the variable of this module starts a variable that the library exports.
+# A flow of the variable of this module names a stage of a variable of the library.
 WATCHER_SOURCE = Template("""
 import $library
 
 export sequence watch {
     stage wait {
-        um_copy_restart == 1 => $library.scaled_copy
+        um_copy_first_cmd => $library.scaled_copy.first
     }
 }
 
@@ -99,7 +99,7 @@ export func describe() str { return f"Data: {um_data}" }
 CHAIN_A_SOURCE = Template("""
 import $inner
 
-export func value() {t u8} i64 { return $inner_name.value() + 1 }
+export func value() {t bool} i64 { return $inner_name.value() + 1 }
 
 export stage relay {
     $inner_name.doubled + 1 -> um_var_out
@@ -124,27 +124,27 @@ import ($library $reactive $chain $watcher)
 
 authority 200
 
-um_start -> $library.seven() -> um_fn_out
-um_start == 1 => $library.seq
-um_start == 1 => $library.stg
+um_start_cmd -> $library.seven() -> um_fn_out
+um_start_cmd => $library.seq
+um_start_cmd => $library.stg
 $reactive.describe() -> um_text_out
-um_start -> $chain_name.value() -> um_chain_out
-um_start == 1 => $chain_name.relay
-um_start == 1 => $library.plain_copy
-um_start == 1 => $library.scaled_copy
-um_copy_skip == 1 => $library.plain_copy.second
-um_copy_skip == 1 => $library.scaled_copy.second
-um_start == 1 => $library.restart_copy
-um_start == 1 => $watcher.watch_copy
+um_start_cmd -> $chain_name.value() -> um_chain_out
+um_start_cmd => $chain_name.relay
+um_start_cmd => $library.plain_copy
+um_start_cmd => $library.scaled_copy
+um_copy_skip_cmd => $library.plain_copy.second
+um_copy_skip_cmd => $library.scaled_copy.second
+um_start_cmd => $library.to_first_copy
+um_start_cmd => $watcher.watch_copy
 
 stage um_copy_holder {
     inline $library.quiet_copy.second
     inline $library.inline_copy.second
 }
 
-um_copy_inline_go == 1 => um_copy_holder
+um_copy_inline_cmd => um_copy_holder
 
-um_start == 1 => $library.skip($library.scaled(um_param_scaled, 3))
+um_start_cmd => $library.skip($library.scaled(um_param_scaled, 3))
 
 sequence um_param_main {
     stage first {
@@ -156,7 +156,7 @@ sequence um_param_main {
     }
 }
 
-um_start == 1 => um_param_main
+um_start_cmd => um_param_main
 """)
 
 
@@ -190,8 +190,8 @@ class UserModules(ArcCase):
     9. An ``inline`` of an exported variable at ``second`` runs a new copy of the
        body from that stage, with the arguments of the variable.
     10. A variable of the library and a variable of a module that imports the
-        library each hold a flow that starts an exported variable. A third trigger
-        starts each copy again from its ``first`` stage.
+        library each hold a flow that names the ``first`` stage of an exported
+        variable. A third trigger moves each running copy back to that stage.
     11. The library exports a stage with a sequence parameter and a stage with a
         stage parameter. A call passes a call of an exported sequence to the first,
         and a trigger starts that copy of the sequence at its ``second`` stage. An
@@ -201,7 +201,7 @@ class UserModules(ArcCase):
 
     arc_source = AUTOMATION_SOURCE.template
     arc_name_prefix = "ArcUserModules"
-    start_cmd_channel = "um_start"
+    start_cmd_channel = "um_start_cmd"
     subscribe_channels = [
         "um_fn_out",
         "um_seq_state",
@@ -231,9 +231,14 @@ class UserModules(ArcCase):
             create_virtual_channel(self.client, name, data_type=sy.DataType.UINT8)
         for name in ("um_copy_scaled", "um_copy_inline"):
             create_virtual_channel(self.client, name, data_type=sy.DataType.INT64)
-        for name in ("um_copy_skip", "um_copy_inline_go", "um_copy_restart"):
-            create_virtual_channel(self.client, name, data_type=sy.DataType.UINT8)
-        for name in ("um_param_skip", "um_param_next"):
+        for name in (
+            self.start_cmd_channel,
+            "um_copy_skip_cmd",
+            "um_copy_inline_cmd",
+            "um_copy_first_cmd",
+            "um_param_skip",
+            "um_param_next",
+        ):
             create_virtual_channel(self.client, name, data_type=sy.DataType.BOOLEAN)
         create_virtual_channel(self.client, "um_param_at", data_type=sy.DataType.UINT8)
         create_virtual_channel(
@@ -329,7 +334,7 @@ class UserModules(ArcCase):
         self._assert_changes(change)
         self.log("Redeploying the automation")
         self.start_arc_task(self.client.tasks.retrieve(task_key))
-        self.writer.write("um_start", 1)
+        self.writer.write(self.start_cmd_channel, 1)
 
     def _assert_changes(self, *expected: sy.arc.Change) -> None:
         """The Core stores the changes with the config hash, so no wait is needed."""
@@ -360,15 +365,15 @@ class UserModules(ArcCase):
         self.wait_for_eq("um_copy_plain", 1, timeout=timeout)
         self.wait_for_eq("um_copy_scaled", 5, timeout=timeout)
         self.log("Moving each exported copy of a body to its second stage")
-        self.writer.write("um_copy_skip", 1)
+        self.writer.write("um_copy_skip_cmd", 1)
         self.wait_for_eq("um_copy_plain", 2, timeout=timeout)
         self.wait_for_eq("um_copy_scaled", 10, timeout=timeout)
         self.log("Running an inline copy of each body from its second stage")
-        self.writer.write("um_copy_inline_go", 1)
+        self.writer.write("um_copy_inline_cmd", 1)
         self.wait_for_eq("um_copy_quiet", 2, timeout=timeout)
         self.wait_for_eq("um_copy_inline", 14, timeout=timeout)
-        self.log("Starting each exported copy of a body again from a flow of a module")
-        self.writer.write("um_copy_restart", 1)
+        self.log("Moving each exported copy of a body to its first stage from a module")
+        self.writer.write("um_copy_first_cmd", 1)
         self.wait_for_eq("um_copy_plain", 1, timeout=timeout)
         self.wait_for_eq("um_copy_scaled", 5, timeout=timeout)
 

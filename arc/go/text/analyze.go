@@ -191,6 +191,8 @@ type varEntry struct {
 	scope *ir.Scope
 	// run reports that scope holds the copy and each body that the copy exits to.
 	run bool
+	// restarts holds the key of each node that starts the copy again after an exit.
+	restarts []string
 }
 
 // argument is what a call binds to a parameter.
@@ -788,6 +790,7 @@ func (s *shellBuilder) applyTransitionIntent(
 		})
 	case intent.activateKey != "":
 		s.registerActivation(intent.activateKey, on, kind)
+		s.restartOn(on, kind, intent.restarts)
 	case intent.variable != nil:
 		if intent.leaves {
 			*s.outer = append(*s.outer, ir.Transition{
@@ -874,6 +877,65 @@ func (s *shellBuilder) startCopy(e varEntry, a ir.Activation) {
 		a.Path = append([]string{e.scope.Steps[0].Scope.Key}, a.Path...)
 	}
 	s.activations[e.scope.Key] = append(s.activations[e.scope.Key], a)
+	if len(a.Path) == 0 {
+		s.restartOn(a.On, a.Kind, e.restarts)
+	}
+}
+
+// restartOn makes on run each node in keys, which starts the body of a line again.
+func (s *shellBuilder) restartOn(on ir.Handle, kind ir.EdgeKind, keys []string) {
+	for _, key := range keys {
+		s.edges = append(s.edges, ir.Edge{
+			Source: on,
+			Target: ir.Handle{Node: key, Param: ir.DefaultInputParam},
+			Kind:   kind,
+		})
+	}
+}
+
+// restarts gives run the nodes that start its first step again and returns their keys.
+func (s *shellBuilder) restarts(run *ir.Scope, kg *keyGenerator) []string {
+	if !s.runs.Contains(run.Key) {
+		return nil
+	}
+	var (
+		keys  []string
+		first = run.Steps[0].Scope
+	)
+	// This start changes when SY-7475 makes an exit to a body a go to that body.
+	for _, step := range run.Steps[1:] {
+		// A new trigger does nothing while a copy of the body of the line runs.
+		if step.Scope.Label != first.Label {
+			s.addRestarts(run, step.Scope, kg, &keys)
+		}
+	}
+	return keys
+}
+
+// addRestarts gives each stage in body a node that starts the first step of run again.
+func (s *shellBuilder) addRestarts(
+	run, body *ir.Scope,
+	kg *keyGenerator,
+	keys *[]string,
+) {
+	if body.Mode == ir.ScopeModeSequential {
+		for _, step := range body.Steps {
+			if step.Scope != nil {
+				s.addRestarts(run, step.Scope, kg, keys)
+			}
+		}
+		return
+	}
+	// The node runs only when the trigger of the line fires while body is active.
+	n := newConstNode(kg.generate("restart", ""), types.U8(), types.U8(), uint8(1))
+	s.bodyNodes = append(s.bodyNodes, n)
+	addBodyMembers(body, []ir.Member{{NodeKey: new(n.Key)}})
+	run.Transitions = append(run.Transitions, ir.Transition{
+		On:     ir.Handle{Node: n.Key, Param: ir.DefaultOutputParam},
+		Kind:   ir.EdgeKindContinuous,
+		Target: ir.Target{Variant: ir.StepTarget{Key: run.Steps[0].Scope.Key}},
+	})
+	*keys = append(*keys, n.Key)
 }
 
 // startPending registers each start of a copy of a body lowered after the line.
@@ -923,6 +985,8 @@ type transitionIntent struct {
 	exitKey string
 	// activateKey, when non-empty, names the scope the firing handle activates.
 	activateKey string
+	// restarts holds the key of each node that starts the body of the line again.
+	restarts []string
 	// variable, when non-nil, names the copy of a body that the firing handle starts.
 	variable *symbol.Symbol
 	// path holds the key of each member from that copy down to the one that starts.
@@ -1042,7 +1106,10 @@ func startBody[T antlr.ParserRuleContext](
 		return flowNodeResult{}, false
 	}
 	scope.Liveness = ir.LivenessGated
-	intent := transitionIntent{activateKey: scope.Key}
+	intent := transitionIntent{
+		activateKey: scope.Key,
+		restarts:    shell.restarts(&scope, kg),
+	}
 	return flowNodeResult{transition: &intent, bodyScope: &scope}, true
 }
 
@@ -2010,7 +2077,7 @@ func analyzeIdentifierByRole(
 		symbol.KindLoop, symbol.KindLoopVariable, symbol.KindModule,
 		symbol.KindModuleAlias, symbol.KindAmbient:
 		if sym.NamesBodyCopy() {
-			intent := shell.startVariable(sym)
+			intent := shell.startVariable(sym.CopyOrigin())
 			return flowNodeResult{transition: &intent}, true
 		}
 		if sym.IsBodyInput() {
@@ -2264,6 +2331,9 @@ func lowerVarDecl(
 	if err != nil || expr == nil {
 		return varEntry{}, true
 	}
+	if sym.Origin != nil {
+		return varEntry{}, true
+	}
 	if sym.NamesBodyCopy() {
 		return lowerBodyCopy(ctx, sym, kg, shell)
 	}
@@ -2303,7 +2373,7 @@ func lowerCopy[T antlr.ParserRuleContext](
 	shell *shellBuilder,
 	bind func() (map[*symbol.Symbol]argument, bool),
 ) (varEntry, bool) {
-	body, key := sym.Target, sym.QualifiedName()
+	body := sym.Target
 	// A copy of a body that reaches its own declaration holds itself with no end.
 	declared := shell.declarationAt(site)
 	if shell.declaring.Contains(declared) {
@@ -2324,10 +2394,8 @@ func lowerCopy[T antlr.ParserRuleContext](
 	}
 	shell.declaring.Add(declared)
 	defer shell.declaring.Remove(declared)
-	if shell.run != nil {
-		// A variable that a body declares has a key for each declaration.
-		key = kg.generate("$"+sym.Name, "")
-	}
+	// A declared name has no "$", so the key cannot match one.
+	key := kg.generate("$"+sym.Name, "")
 	line := site.GetStart().GetLine()
 	shell.names[key] = sym
 	shell.addressed.Add(key)
@@ -2350,7 +2418,11 @@ func lowerCopy[T antlr.ParserRuleContext](
 		return varEntry{}, false
 	}
 	scope.Liveness = ir.LivenessGated
-	e := varEntry{scope: &scope, run: shell.runs.Contains(scope.Key)}
+	e := varEntry{
+		scope:    &scope,
+		run:      shell.runs.Contains(scope.Key),
+		restarts: shell.restarts(&scope, kg),
+	}
 	shell.varNodes[sym] = e
 	if run != nil {
 		shell.bodyCopies = append(shell.bodyCopies, ir.Member{Scope: &scope})

@@ -439,14 +439,15 @@ TEST_F(ActivationPathTest, GoesToTheStepAndKeepsTheVariableNodes) {
     EXPECT_EQ(v.reset_called, resets);
 }
 
-/// @brief it should restart the step that the path names when it is the active step.
-TEST_F(ActivationPathTest, RestartsTheStepWhenItIsTheActiveOne) {
+/// @brief it should not start the step that the path names again when it is active.
+TEST_F(ActivationPathTest, DoesNotStartTheStepAgainWhenItIsTheActiveOne) {
     const auto &second = mock("second_node");
     const auto s = sequence({"at"}, {activate(fire_on("at", {1, 2}), {"second"})});
     tick(*s);
+    const int resets = second.reset_called;
     tick(*s);
-    EXPECT_EQ(second.next_called, 2);
-    EXPECT_EQ(second.reset_called, 2);
+    EXPECT_EQ(second.next_called, 1);
+    EXPECT_EQ(second.reset_called, resets);
 }
 
 /// @brief it should go ahead over a step and back to an earlier step.
@@ -506,8 +507,8 @@ TEST_F(ActivationPathTest, StartsOnlyTheMemberOfAStoppedStage) {
     EXPECT_EQ(v.reset_called, resets + 1);
 }
 
-/// @brief it should restart only the member that the path names in a running stage.
-TEST_F(ActivationPathTest, RestartsOnlyTheMemberOfARunningStage) {
+/// @brief it should not start a member of a running stage again.
+TEST_F(ActivationPathTest, DoesNotStartAMemberOfARunningStageAgain) {
     const auto &v = mock("V");
     const auto &flows = mock("flows_node");
     const auto &pressure = mock("pressure_node");
@@ -519,7 +520,7 @@ TEST_F(ActivationPathTest, RestartsOnlyTheMemberOfARunningStage) {
     tick(*s);
     const int resets = v.reset_called;
     tick(*s);
-    EXPECT_EQ(pressure.next_called, 2);
+    EXPECT_EQ(pressure.next_called, 1);
     EXPECT_EQ(temp.next_called, 1);
     EXPECT_EQ(flows.next_called, 1);
     EXPECT_EQ(v.reset_called, resets);
@@ -615,11 +616,11 @@ TEST_F(ActivationPathTest, KeepsAnActiveStepThatThePathGoesThrough) {
     tick(*s);
     tick(*s);
     EXPECT_EQ(idle.next_called, 0);
-    EXPECT_EQ(pressure.next_called, 2);
+    EXPECT_EQ(pressure.next_called, 1);
     EXPECT_EQ(temp.next_called, 1);
 }
 
-/// @brief it should start a sequence at its start each time its activation fires.
+/// @brief it should start a stopped sequence at its start when its activation fires.
 TEST_F(ActivationPathTest, StartsASequenceAtItsStartWhenItsActivationFires) {
     const auto &first = mock("first_node");
     const auto &second = mock("second_node");
@@ -632,7 +633,7 @@ TEST_F(ActivationPathTest, StartsASequenceAtItsStartWhenItsActivationFires) {
     EXPECT_EQ(second.next_called, 1);
     tick(*s);
     EXPECT_EQ(first.next_called, 0);
-    EXPECT_EQ(second.next_called, 2);
+    EXPECT_EQ(second.next_called, 1);
 }
 
 /// @brief it should start an always-live sequence at its start when its holder starts.

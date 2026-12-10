@@ -7792,7 +7792,7 @@ time.wait(duration=500ms) -> output`
 					run := findTopLevelScope(inter, "run")
 					Expect(run.Activations).To(HaveLen(1))
 					Expect(run.Activations[0].Kind).To(Equal(kind))
-					Expect(run.Transitions).To(HaveLen(1))
+					Expect(run.Transitions).To(HaveLen(2))
 					Expect(run.Transitions[0].Kind).To(Equal(kind))
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1))
@@ -11766,41 +11766,8 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				scope.Transitions[0].Target.Variant,
 			).To(Equal(ir.StepTarget{Key: step}))
 		},
-		Entry("at the top", "a", "run", "a"),
+		Entry("at the top", "a", "run", "$a_0"),
 		Entry("at a stage", "a.idle", "a", "idle"),
-	)
-
-	DescribeTable(
-		"Should start a member of a stage from a line in the stage with no exit",
-		func(ctx SpecContext, source string, path ...string) {
-			scope := findTopLevelScope(analyze(ctx, source), "a")
-			Expect(scope.Activations).To(ContainElement(HaveField("Path", path)))
-			Expect(scope.Transitions).To(BeEmpty())
-		},
-		Entry("of the copy of a stage", `
-			a := monitor
-			stage monitor {
-				stage watch {
-					1.0 -> valve
-				}
-				pressure > 80.0 => a.watch
-			}
-			start => a
-		`, "watch"),
-		Entry("of a stage of the copy of a sequence", `
-			a := outer
-			sequence outer {
-				stage hold {
-					sequence inner {
-						stage low {
-							0.0 -> valve
-						}
-					}
-					pressure > 80.0 => a.hold.inner
-				}
-			}
-			start => a
-		`, "hold", "inner"),
 	)
 
 	It(
@@ -11884,28 +11851,85 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			a := main(50.0, valve)
 			start => a.vent
 		`, "vent"),
-		Entry("a member of a stage", `
-			stage monitor {
-				stage watch {
-					1.0 -> valve
-				}
-			}
-			a := monitor
-			start => a.watch
-		`, "watch"),
-		Entry("a member of a member", `
+		Entry("a stage two sequences down", `
 			sequence outer {
-				stage hold {
-					sequence inner {
-						stage low {
-							0.0 -> valve
-						}
+				sequence phase {
+					stage hold {
+						1.0 -> valve
 					}
 				}
 			}
 			a := outer
-			start => a.hold.inner
-		`, "hold", "inner"),
+			start => a.phase.hold
+		`, "phase", "hold"),
+	)
+
+	DescribeTable(
+		"Should bind a flow only to the copy of a variable with the name of a body",
+		func(ctx SpecContext, source string, bound int) {
+			var count func(s ir.Scope) int
+			count = func(s ir.Scope) int {
+				n := min(len(s.Activations), 1)
+				for _, m := range slices.Concat(slices.Concat(s.Strata...), s.Steps) {
+					if m.Scope != nil {
+						n += count(*m.Scope)
+					}
+				}
+				return n
+			}
+			Expect(count(analyze(ctx, source).Root)).To(Equal(bound))
+		},
+		Entry("a stage of its own body", `
+			sequence pressurize {
+				stage press {
+					1.0 -> valve
+					pressure > 10.0 => next
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+			vent := pressurize
+			start => vent
+		`, 1),
+		Entry("a sequence in a stage", `
+			sequence purge_seq {
+				stage open {
+					1.0 -> valve
+				}
+			}
+			stage station {
+				sequence purge {
+					stage open {
+						0.0 -> valve
+						pressure > 10.0 => next
+					}
+				}
+			}
+			purge := purge_seq
+			start => station
+			pressure > 80.0 => purge
+		`, 2),
+		Entry("a sequence that is a step of a sequence", `
+			sequence purge_seq {
+				stage open {
+					1.0 -> valve
+				}
+			}
+			sequence run {
+				stage first {
+					pressure > 10.0 => next
+				}
+				sequence purge {
+					stage open {
+						0.0 -> valve
+					}
+				}
+			}
+			purge := purge_seq
+			start => run
+			pressure > 80.0 => purge
+		`, 2),
 	)
 
 	It("Should put the copy of a body first in the path when it has an exit", func(
@@ -11933,9 +11957,9 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				return m.Scope != nil && len(m.Scope.Activations) > 0
 			},
 		)).Scope
-		Expect(top.Steps[0].Scope.Key).To(Equal("a"))
+		Expect(top.Steps[0].Scope.Key).To(Equal("$a_0"))
 		Expect(top.Activations).To(HaveLen(1))
-		Expect(top.Activations[0].Path).To(Equal([]string{"a", "vent"}))
+		Expect(top.Activations[0].Path).To(Equal([]string{"$a_0", "vent"}))
 	})
 
 	It("Should leave the body of a flow that starts at a member", func(
@@ -12003,28 +12027,21 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Expect(flows).To(HaveLen(2))
 		})
 
-		DescribeTable(
-			"Should hold them in one scope only for an inline copy at a member",
-			func(ctx SpecContext, use string, start []string, flows int) {
-				inter := analyze(ctx, monitor+`
-					a := monitor
-					stage holder {
-						`+use+`
-					}
-					start => holder
-				`)
-				_, held := split(findTopLevelScope(inter, "holder"))
-				Expect(held).To(HaveLen(1))
-				Expect(held[0].Key).To(HavePrefix("$monitor"))
-				Expect(held[0].Start).To(Equal(start))
-				_, scopes := split(held[0])
-				Expect(lo.CountBy(scopes, func(s ir.Scope) bool {
-					return strings.HasPrefix(s.Key, "$flows")
-				})).To(Equal(flows))
-			},
-			Entry("that starts at a member", "inline a.watch", []string{"watch"}, 1),
-			Entry("that starts at no member", "inline a", nil, 0),
-		)
+		It("Should hold them in no scope for an inline copy", func(ctx SpecContext) {
+			inter := analyze(ctx, monitor+`
+				a := monitor
+				stage holder {
+					inline a
+				}
+				start => holder
+			`)
+			_, held := split(findTopLevelScope(inter, "holder"))
+			Expect(held).To(HaveLen(1))
+			Expect(held[0].Key).To(HavePrefix("$monitor"))
+			Expect(held[0].Start).To(BeNil())
+			_, scopes := split(held[0])
+			Expect(scopes).ToNot(ContainElement(HaveField("Key", HavePrefix("$flows"))))
+		})
 
 		DescribeTable("Should keep them in a stage that needs no scope for them",
 			func(ctx SpecContext, source, key string) {
@@ -12832,6 +12849,78 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Expect(scope.Activations).To(HaveLen(activations))
 		},
 		places(),
+	)
+
+	DescribeTable("Should start the body of a line again from each stage it exits to",
+		func(ctx SpecContext, source, start string, counts []int) {
+			inter := analyze(ctx, source+"\n"+start)
+			run := findTopLevelScope(inter, "run")
+			first := run.Steps[0].Scope
+			restarts := func(scope ir.Scope) []string {
+				return lo.Filter(keysOf(inter, scope), func(key string, _ int) bool {
+					return strings.HasPrefix(key, "restart")
+				})
+			}
+			Expect(restarts(*first)).To(BeEmpty())
+			var keys []string
+			for i, count := range counts {
+				in := restarts(*run.Steps[i+1].Scope)
+				Expect(in).To(HaveLen(count))
+				keys = append(keys, in...)
+			}
+			Expect(run.Activations).ToNot(BeEmpty())
+			for _, key := range keys {
+				Expect(inter.Edges.GetInputs(key)).To(ConsistOf(lo.Map(
+					run.Activations,
+					func(a ir.Activation, _ int) ir.Edge {
+						return ir.Edge{
+							Source: a.On,
+							Target: ir.Handle{Node: key, Param: ir.DefaultInputParam},
+							Kind:   a.Kind,
+						}
+					},
+				)))
+				Expect(run.Transitions).To(ContainElement(ir.Transition{
+					On:     ir.Handle{Node: key, Param: ir.DefaultOutputParam},
+					Kind:   ir.EdgeKindContinuous,
+					Target: ir.Target{Variant: ir.StepTarget{Key: first.Key}},
+				}))
+			}
+		},
+		Entry("a stage", `
+			stage first {
+				pressure > 10.0 => abort
+			}
+			stage abort {
+				0.0 -> valve
+			}`, "start => first", []int{1}),
+		Entry("each stage of a sequence", `
+			stage first {
+				pressure > 10.0 => abort
+			}
+			sequence abort {
+				stage vent {
+					0.0 -> valve
+					pressure < 1.0 => next
+				}
+				stage hold {
+					1.0 -> valve_b
+				}
+			}`, "start => first", []int{2}),
+		Entry("no copy of the body of the line", `
+			stage first {
+				pressure > 10.0 => abort
+			}
+			stage abort {
+				pressure < 1.0 => first
+			}`, "start => first", []int{0, 1}),
+		Entry("a variable that two lines start", `
+			stage first {
+				pressure > 10.0 => abort
+			}
+			stage abort {
+				0.0 -> valve
+			}`, "a := first\nstart => a\npressure > 100.0 => a", []int{1}),
 	)
 
 	It("Should key an anonymous body by its instance", func(ctx SpecContext) {

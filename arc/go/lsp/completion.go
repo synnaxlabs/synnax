@@ -684,6 +684,11 @@ func copyMemberCompletions(
 			return nil, false
 		}
 	}
+	// No line can name a member inside a stage.
+	if stage, _ := variable.Target.StageHolder(path); stage != nil ||
+		body.Kind == symbol.KindStage {
+		return nil, true
+	}
 	var items []protocol.CompletionItem
 	for _, member := range body.BodyMembers() {
 		if strings.HasPrefix(member.Name, prefix) {

@@ -147,6 +147,9 @@ hidden := fill(out8)
 			),
 			Entry("a flow that names it by the alias of the module",
 				"import m as mm\n\ntrig == 1 => mm.a.close"),
+			Entry("a variable that names it", "import m\n\nu := m.a\ntrig == 1 => u"),
+			Entry("a stage of a variable that names it",
+				"import m\n\nu := m.a\ntrig == 1 => u.close"),
 			Entry("an inline copy of its body",
 				"import m\n\nstage holder {\ninline m.a\n}\ntrig == 1 => holder"),
 			Entry("an inline copy that starts at a stage",
@@ -186,7 +189,49 @@ hidden := fill(out8)
 				"[E3000]: not callable: 'm.a' names a variable of a sequence and takes "+
 					"no arguments",
 			),
+			Entry("an arrow in front of the variable",
+				"import m\n\ntrig -> m.a",
+				"'->' cannot start a stage or sequence, use '=>'"),
+			Entry("an arrow in front of a stage of the variable",
+				"import m\n\ntrig -> m.a.close",
+				"'->' cannot start a stage or sequence, use '=>'"),
 		)
+
+		DescribeTable(
+			"Should report the variable alone on a line at that line",
+			func(ctx SpecContext, name string) {
+				diag := analyze(ctx, "import m\n\nstage holder {\n    "+name+"\n}")
+				Expect(diag.String()).To(ContainSubstring(
+					"4:4 error [E5018]: missing inline: '" + name +
+						"' needs a trigger or inline",
+				))
+				Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			},
+			Entry("the variable", "m.a"),
+			Entry("a stage of the variable", "m.a.close"),
+		)
+
+		It("Should report a member inside a stage of the variable", func(
+			ctx SpecContext,
+		) {
+			sources["m"] = `
+export sequence fill(valve chan u8) {
+    stage hold {
+        stage watch {
+            1 -> valve
+        }
+    }
+}
+
+export a := fill(out8)
+`
+			diag := analyze(ctx, "import m\n\ntrig == 1 => m.a.hold.watch")
+			Expect(diag.String()).To(And(
+				ContainSubstring("[E5019]: partial start of a stage: "+
+					"'m.a.hold.watch' is inside the stage 'hold'"),
+				ContainSubstring("Use m.a.hold"),
+			))
+		})
 
 		It("Should bind the flows of the program to the scope of the module", func(
 			ctx SpecContext,
@@ -199,11 +244,30 @@ hidden := fill(out8)
 			scopes := lo.Filter(
 				slices.Concat(i.Root.Strata...),
 				func(m ir.Member, _ int) bool {
-					return m.Scope != nil && m.Scope.Key == "m.a"
+					return m.Scope != nil && m.Scope.Key == "m.$a_0"
 				},
 			)
 			Expect(scopes).To(HaveLen(1))
 			Expect(scopes[0].Scope.Activations).To(ConsistOf(
+				HaveField("Path", BeEmpty()),
+				HaveField("Path", Equal([]string{"close"})),
+			))
+		})
+
+		It("Should bind the flows of a variable that names it to that scope", func(
+			ctx SpecContext,
+		) {
+			i, diag := analyzeIR(
+				ctx,
+				"import m\n\nu := m.a\ntrig == 1 => u\ntrig == 1 => u.close",
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			keys := lo.Map(
+				slices.Concat(i.Root.Strata...),
+				func(m ir.Member, _ int) string { return m.Key() },
+			)
+			Expect(keys).ToNot(ContainElement("u"))
+			Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
 				HaveField("Path", BeEmpty()),
 				HaveField("Path", Equal([]string{"close"})),
 			))
@@ -227,7 +291,7 @@ export waiter := starter
 				sources["m"] = module + waiter("a")
 				i, diag := analyzeIR(ctx, "import m\n\ntrig == 1 => m.a.close")
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				Expect(findMember(i.Root, "m.a").Scope.Activations).To(ConsistOf(
+				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
 					HaveField("Path", BeEmpty()),
 					HaveField("Path", Equal([]string{"close"})),
 				))
@@ -239,7 +303,7 @@ export waiter := starter
 				sources["outer"] = "import m\n" + waiter("m.a.close")
 				i, diag := analyzeIR(ctx, "import outer\n\ntrig == 1 => outer.waiter")
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				Expect(findMember(i.Root, "m.a").Scope.Activations).To(ConsistOf(
+				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
 					HaveField("Path", Equal([]string{"close"})),
 				))
 			})
@@ -440,6 +504,10 @@ trig > 0 => main
 						HaveField(
 							"Target.Variant",
 							Equal(ir.StepTarget{Key: "$m.s_0"}),
+						),
+						HaveField(
+							"Target.Variant",
+							Equal(ir.StepTarget{Key: "$main_0"}),
 						),
 					))
 				},

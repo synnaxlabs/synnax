@@ -3461,8 +3461,8 @@ TEST(NameTest, DoesNotActOnALosingTransitionAfterItsStageRestarts) {
     EXPECT_EQ(p.phase(), (Phase{.log = {"s", "s"}}));
 }
 
-/// @brief it should start a copy again while it runs.
-TEST(NameTest, StartsACopyAgainWhileItRuns) {
+/// @brief it should not start a copy again while it runs.
+TEST(NameTest, DoesNotStartACopyAgainWhileItRuns) {
     using namespace names;
     Program p(R"(
     sequence abort {
@@ -3474,7 +3474,7 @@ TEST(NameTest, StartsACopyAgainWhileItRuns) {
     %b% == 1 => abort)");
     p.write("b");
     p.write("b");
-    EXPECT_EQ(p.phase(), (Phase{.log = {"abort", "abort"}}));
+    EXPECT_EQ(p.phase(), (Phase{.log = {"abort"}}));
     p.write("probe");
     EXPECT_EQ(p.phase(), (Phase{.alive = {"alive_flight"}}));
 }
@@ -5498,8 +5498,8 @@ TEST(ParametersTest, GivesEachUseItsOwnCopy) {
     }
 }
 
-/// @brief it should start a body again while it runs.
-TEST(ParametersTest, StartsABodyAgainWhileItRuns) {
+/// @brief it should not start a body again while it runs.
+TEST(ParametersTest, DoesNotStartABodyAgainWhileItRuns) {
     using namespace parameters;
     for (const auto &form: uses(both("limit -> %out_a%"))) {
         SCOPED_TRACE(form.name);
@@ -5512,7 +5512,7 @@ TEST(ParametersTest, StartsABodyAgainWhileItRuns) {
         EXPECT_EQ(last<float>(h.flush(), h.key("out_a")), 10.0f);
 
         h.trigger("gate");
-        EXPECT_EQ(last<float>(h.flush(), h.key("out_a")), 10.0f);
+        EXPECT_TRUE(collect<float>(h.flush(), h.key("out_a")).empty());
     }
 }
 
@@ -5732,22 +5732,22 @@ TEST(ParametersTest, RunsTwoBodiesThatNameEachOther) {
     }
 }
 
-/// @brief it should start a line again while a copy of its body runs.
-TEST(ParametersTest, StartsALineAgainWhileACopyOfItsBodyRuns) {
+/// @brief it should not start a line again while a copy of its body runs.
+TEST(ParametersTest, DoesNotStartALineAgainWhileACopyOfItsBodyRuns) {
     using namespace parameters;
     auto h = new_h(LOOP);
     h.trigger("start_a");
     EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
 
     h.trigger("start_a");
-    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+    EXPECT_FALSE(written(h, h.flush(), "valve_a"));
 
     h.trigger("gate");
     h.trigger("start_b");
     EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
 
     h.trigger("start_a");
-    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+    EXPECT_FALSE(written(h, h.flush(), "valve_a"));
 }
 
 /// @brief it should start a line again from a body that it exited to.
@@ -5821,7 +5821,7 @@ TEST(NextCompletionTest, ExitsATopLevelSequenceAndStartsItAgain) {
     h.trigger("start_cmd");
     EXPECT_EQ(count_of(h.flush(), h.key("log"), "ran"), 1);
     h.trigger("start_cmd");
-    EXPECT_EQ(count_of(h.flush(), h.key("log"), "ran"), 1);
+    EXPECT_EQ(count_of(h.flush(), h.key("log"), "ran"), 0);
     h.trigger("done_cmd");
     h.trigger("start_cmd");
     EXPECT_EQ(count_of(h.flush(), h.key("log"), "ran"), 1);

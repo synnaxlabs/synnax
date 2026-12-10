@@ -561,60 +561,6 @@ pb_tour_one => tour_a.one
 pb_tour_two => tour_a.two
 pb_tour_three => tour_a.three
 
-// ──── start at a member of a stage ────
-stage monitor(
-    offset f32,
-    level chan f32,
-    echo chan f32,
-    pressure_starts chan bool,
-    temp_starts chan bool
-) {
-    level + offset -> echo
-    stage pressure {
-        true -> pressure_starts
-    }
-    stage temp {
-        true -> temp_starts
-    }
-}
-mon_run := monitor(
-    100,
-    pb_mon_level,
-    pb_mon_run_echo,
-    pb_mon_run_pressure,
-    pb_mon_run_temp
-)
-mon_stop := monitor(
-    200,
-    pb_mon_level,
-    pb_mon_stop_echo,
-    pb_mon_stop_pressure,
-    pb_mon_stop_temp
-)
-pb_start => mon_run
-pb_mon_go => mon_run.pressure
-pb_mon_go => mon_stop.pressure
-pb_mon_all => mon_stop
-
-// ──── restart of a member that ended ────
-stage station(level chan f32, echo chan f32, valve chan bool, seen chan f32) {
-    level -> echo
-    sequence purge {
-        stage open {
-            true -> valve
-            level > 5 => next
-        }
-        stage close {
-            false -> valve
-            level -> seen
-            level > 8 => next
-        }
-    }
-}
-station_a := station(pb_purge_level, pb_purge_echo, pb_purge_valve, pb_purge_seen)
-pb_start => station_a
-pb_purge_again => station_a.purge
-
 // ──── inline with a variable ────
 sequence dose(limit f32, level chan f32, opened chan bool, at chan f32) {
     stage open {
@@ -636,19 +582,6 @@ stage inl_end {
 }
 pb_inl_go => inl_top
 pb_inl_go => inl_end
-
-// ──── inline with a member of a stage ────
-mon_inl := monitor(
-    300,
-    pb_mon_level,
-    pb_mon_inl_echo,
-    pb_mon_inl_pressure,
-    pb_mon_inl_temp
-)
-stage inl_mon {
-    inline mon_inl.pressure
-}
-pb_inl_go => inl_mon
 
 // ──── a variable that a stage declares ────
 stage own_holder {
@@ -689,23 +622,6 @@ sequence redo(level chan f32, at chan f32) {
 }
 pb_start => redo_dose
 
-// ──── a line in self_mon that starts a member of self_mon again ────
-self_mon := self_watch
-stage self_watch {
-    pb_self_level -> pb_self_alive
-    sequence count {
-        stage low {
-            1 -> pb_self_at
-            pb_self_level > 10 => next
-        }
-        stage high {
-            2 -> pb_self_at
-        }
-    }
-    pb_self_go => self_mon.count
-}
-pb_start => self_mon
-
 // ──── two stages of twin_main that each declare a variable p ────
 sequence twin_main {
     stage one {
@@ -719,25 +635,7 @@ sequence twin_main {
 }
 pb_start => twin_main
 
-// ──── a line in a member of sib_mon that starts a second member ────
-sib_mon := sib_watch
-stage sib_watch {
-    sequence count {
-        stage low {
-            1 -> pb_sib_at
-            pb_sib_level > 10 => next
-        }
-        stage high {
-            2 -> pb_sib_at
-        }
-    }
-    stage other {
-        pb_sib_go => sib_mon.count
-    }
-}
-pb_start => sib_mon
-
-// ──── a line in a later stage of back_seq that starts a member of hold ────
+// ──── a line in a later stage of back_seq that goes back to hold ────
 back_seq := back_outer
 sequence back_outer {
     stage hold {
@@ -754,7 +652,7 @@ sequence back_outer {
     }
     stage finish {
         3 -> pb_back_at
-        pb_back_go => back_seq.hold.count
+        pb_back_go => back_seq.hold
     }
 }
 pb_start => back_seq
@@ -919,11 +817,6 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_tour_one": BOOL,
     "pb_tour_two": BOOL,
     "pb_tour_three": BOOL,
-    "pb_mon_go": BOOL,
-    "pb_mon_all": BOOL,
-    "pb_mon_level": F32,
-    "pb_purge_level": F32,
-    "pb_purge_again": BOOL,
     "pb_inl_go": BOOL,
     "pb_inl_level": F32,
     "pb_own_go": BOOL,
@@ -934,12 +827,8 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_chain_level": F32,
     "pb_redo_go": BOOL,
     "pb_redo_level": F32,
-    "pb_self_go": BOOL,
-    "pb_self_level": F32,
     "pb_twin_go": BOOL,
     "pb_twin_level": F32,
-    "pb_sib_go": BOOL,
-    "pb_sib_level": F32,
     "pb_back_go": BOOL,
     "pb_back_next": BOOL,
     "pb_back_level": F32,
@@ -1044,16 +933,10 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_route_run_out": F32,
     "pb_route_stop_out": F32,
     "pb_tour_at": F32,
-    "pb_mon_run_echo": F32,
-    "pb_mon_stop_echo": F32,
-    "pb_purge_echo": F32,
-    "pb_purge_valve": BOOL,
-    "pb_purge_seen": F32,
     "pb_inl_top_opened": BOOL,
     "pb_inl_top_at": F32,
     "pb_inl_end_opened": BOOL,
     "pb_inl_end_at": F32,
-    "pb_mon_inl_echo": F32,
     "pb_own_alive": F32,
     "pb_own_opened": BOOL,
     "pb_own_at": F32,
@@ -1062,13 +945,10 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_chain_opened": BOOL,
     "pb_chain_at": F32,
     "pb_redo_at": F32,
-    "pb_self_alive": F32,
-    "pb_self_at": F32,
     "pb_twin_opened_a": BOOL,
     "pb_twin_at_a": F32,
     "pb_twin_opened_b": BOOL,
     "pb_twin_at_b": F32,
-    "pb_sib_at": F32,
     "pb_back_at": F32,
     "pb_away_at": F32,
     "pb_ping_at": F32,
@@ -1115,12 +995,6 @@ COUNTED: list[str] = [
     "pb_again_seq",
     "pb_again_stage",
     "pb_tour_entries",
-    "pb_mon_run_pressure",
-    "pb_mon_run_temp",
-    "pb_mon_stop_pressure",
-    "pb_mon_stop_temp",
-    "pb_mon_inl_pressure",
-    "pb_mon_inl_temp",
 ]
 
 
@@ -1168,44 +1042,33 @@ class ParameterizedBodies(ArcCase):
     21. A sequence and a stage name each other. Control goes from one to the other
         and back.
     22. Two variables name two copies of one sequence. A line that names a variable
-        starts that copy of the sequence, and restarts it while it runs. Each copy
+        starts that copy of the sequence, and does nothing while it runs. Each copy
         of the sequence keeps its own arguments.
     23. A line names a stage of a sequence through a variable. A stopped copy of the
         sequence starts at that stage. One that runs goes to that stage and keeps
         its variable.
     24. Three lines name the three stages of one copy of a sequence. The copy of the
-        sequence goes ahead over a stage, goes back, and restarts its active stage.
-    25. A line names a member of a stage through a variable. A stopped copy of the
-        stage starts only that member, and a later start runs all of it. One that
-        runs restarts only that member.
-    26. A member of a copy of a stage ends, and the stage runs on. A line that names
-        the member restarts it.
-    27. An inline names a variable. It runs a new copy of the sequence with the
+        sequence goes ahead over a stage and goes back, and stays in its active stage.
+    25. An inline names a variable. It runs a new copy of the sequence with the
         arguments of the variable. With a stage after the variable, the new copy of
         the sequence starts at that stage.
-    28. An inline names a member of a stage through a variable. The new copy of the
-        stage runs only that member.
-    29. A stage declares a variable, and a line of the stage names it. The stage
+    26. A stage declares a variable, and a line of the stage names it. The stage
         ends, and the copy of the sequence runs on.
-    30. A line starts a stage before the declaration of a variable that the stage
+    27. A line starts a stage before the declaration of a variable that the stage
         names. The line of the stage starts the copy of the sequence.
-    31. A line in the copy of a sequence of one variable starts a second variable,
+    28. A line in the copy of a sequence of one variable starts a second variable,
         which the text declares after the first. The copy of the sequence of the
         second variable starts.
-    32. A line in the copy of a sequence of a variable starts that same variable.
+    29. A line in the copy of a sequence of a variable starts that same variable.
         The copy of the sequence starts again.
-    33. A line in the copy of a stage of a variable starts a member of that stage
-        through the variable. The member starts again, and the copy of the stage
-        runs on.
-    34. Two stages of one sequence each declare a variable of the same name. A line
+    30. Two stages of one sequence each declare a variable of the same name. A line
         of the first stage starts only the copy of the sequence of its own variable.
-    35. A line in one member of the copy of a stage of a variable starts a second
-        member through the variable. The second member starts again.
-    36. A line in a later stage of the copy of a sequence of a variable starts a
-        member of an earlier stage through the variable. The member starts.
-    37. The copy of a sequence of a variable exits to a second sequence. A line of
+    31. A line in a later stage of the copy of a sequence of a variable names an
+        earlier stage through the variable. The copy of the sequence goes back to
+        that stage, and the stage starts with its member.
+    32. The copy of a sequence of a variable exits to a second sequence. A line of
         the second sequence starts a stage of the first through the variable.
-    38. Two variables name two sequences, and a line in each sequence starts the
+    33. Two variables name two sequences, and a line in each sequence starts the
         other variable. Each line starts the copy of the other sequence.
     39. An inline call passes a stage of its sequence to a stage parameter. A line
         of the called stage names the parameter, and the sequence goes to that
@@ -1281,16 +1144,12 @@ class ParameterizedBodies(ArcCase):
         self._verify_start_by_variable()
         self._verify_start_at_a_stage()
         self._verify_go_to_any_stage()
-        self._verify_start_at_a_member()
-        self._verify_restart_of_an_ended_member()
         self._verify_inline_of_a_variable()
         self._verify_variable_in_a_stage()
         self._verify_line_before_the_declaration()
         self._verify_start_of_a_later_variable()
         self._verify_restart_from_its_own_line()
-        self._verify_member_start_from_its_own_stage()
         self._verify_two_variables_of_one_name()
-        self._verify_start_of_a_second_member()
         self._verify_start_in_an_earlier_stage()
         self._verify_start_from_an_exit()
         self._verify_two_variables_that_start_each_other()
@@ -1584,11 +1443,12 @@ class ParameterizedBodies(ArcCase):
         self.log("Driving the level above 20 to close the valve of tank_b")
         self.writer.write("pb_tank_level", 25.0)
         self.wait_for_eq("pb_tank_valve_b", 0)
-        self.log("Writing pb_tank_go_a=1 again to restart only tank_a")
+        self.log("Writing pb_tank_go_a=1 again must not start the running tank_a")
         self.writer.write("pb_tank_go_a", 1)
-        self.wait_for_eq("pb_tank_valve_a", 1)
-        if self.read_tlm("pb_tank_valve_b") != 0:
-            self.fail("tank_b restarted on the trigger of tank_a")
+        hold(0.5, reason="nothing may change")
+        for tank in ("a", "b"):
+            if self.read_tlm(f"pb_tank_valve_{tank}") != 0:
+                self.fail(f"tank_{tank} started again on the trigger of tank_a")
 
     def _verify_start_at_a_stage(self) -> None:
         self.log("route_run must be at its stage load, and route_stop must be stopped")
@@ -1619,71 +1479,22 @@ class ParameterizedBodies(ArcCase):
         self.log("tour_a must be at its stage one")
         self._wait_for_count("pb_tour_entries", 1, "pb_start")
         self.wait_for_eq("pb_tour_at", 1)
-        steps = (("three", 3), ("one", 1), ("two", 2), ("two", 2))
+        steps = (("three", 3), ("one", 1), ("two", 2))
         for count, (stage, at) in enumerate(steps, start=2):
             self.log(f"Writing pb_tour_{stage}=1 for tour_a to start its stage {stage}")
             self.writer.write(f"pb_tour_{stage}", 1)
             self._wait_for_count("pb_tour_entries", count, f"pb_tour_{stage}")
             self.wait_for_eq("pb_tour_at", at)
-
-    def _verify_start_at_a_member(self) -> None:
-        self.log("mon_run must run both of its members, and mon_stop must be stopped")
-        for member in ("pressure", "temp"):
-            self._wait_for_count(f"pb_mon_run_{member}", 1, "pb_start")
-            self._wait_for_count(f"pb_mon_stop_{member}", 0, "pb_start")
-        self.log("Writing pb_mon_level=1 for mon_run to add its offset")
-        self.writer.write("pb_mon_level", 1.0)
-        self.wait_for_eq("pb_mon_run_echo", 101)
-        self.log("Writing pb_mon_go=1 for each copy of monitor to start at pressure")
-        self.writer.write("pb_mon_go", 1)
-        self._wait_for_count("pb_mon_run_pressure", 2, "pb_mon_go")
-        self._wait_for_count("pb_mon_stop_pressure", 1, "pb_mon_go")
-        self.log("Only mon_run can run the flow of the stage")
-        self.writer.write("pb_mon_level", 2.0)
-        self.wait_for_eq("pb_mon_run_echo", 102)
-        if self.read_tlm("pb_mon_stop_echo") is not None:
-            self.fail("mon_stop ran the flow of the stage with only pressure started")
-        self.log("The member temp of each copy of monitor must stay as it was")
-        self._wait_for_count("pb_mon_run_temp", 1, "pb_mon_go")
-        self._wait_for_count("pb_mon_stop_temp", 0, "pb_mon_go")
-        self.log("Writing pb_mon_all=1 to start all of mon_stop")
-        self.writer.write("pb_mon_all", 1)
-        self._wait_for_count("pb_mon_stop_temp", 1, "pb_mon_all")
-        self._wait_for_count("pb_mon_stop_pressure", 2, "pb_mon_all")
-        self.log("Writing pb_mon_level=3 for each copy of monitor to add its offset")
-        self.writer.write("pb_mon_level", 3.0)
-        self.wait_for_eq("pb_mon_run_echo", 103)
-        self.wait_for_eq("pb_mon_stop_echo", 203)
-
-    def _verify_restart_of_an_ended_member(self) -> None:
-        self.log("The member purge of station_a must open its valve")
-        self.wait_for_eq("pb_purge_valve", 1)
-        self.log("Driving the level above 5 for purge to go to its last stage")
-        self.writer.write("pb_purge_level", 6.0)
-        self.wait_for_eq("pb_purge_valve", 0)
-        self.writer.write("pb_purge_level", 7.0)
-        self.wait_for_eq("pb_purge_seen", 7)
-        self.log("Driving the level above 8 for purge to end")
-        self.writer.write("pb_purge_level", 9.0)
-        self.wait_for_eq("pb_purge_echo", 9)
-        self.log("station_a must run its flow after purge ended")
-        self.writer.write("pb_purge_level", 4.0)
-        self.wait_for_eq("pb_purge_echo", 4)
-        if self.read_tlm("pb_purge_seen") == 4:
-            self.fail("purge ran its last stage after it ended")
-        self.log("Writing pb_purge_again=1 for station_a to restart purge")
-        self.writer.write("pb_purge_again", 1)
-        self.wait_for_eq("pb_purge_valve", 1)
-        self.log("Driving the level above 5 for purge to go to its last stage again")
-        self.writer.write("pb_purge_level", 6.0)
-        self.wait_for_eq("pb_purge_valve", 0)
+        self.log("Writing pb_tour_two=1 again must not start the active stage two")
+        self.writer.write("pb_tour_two", 1)
+        hold(0.5, reason="nothing may change")
+        self._wait_for_count("pb_tour_entries", 4, "the second pb_tour_two")
 
     def _verify_inline_of_a_variable(self) -> None:
         self.log("No inline copy can run before its holder starts")
         for name in ("pb_inl_top_at", "pb_inl_end_at"):
             if self.read_tlm(name) is not None:
                 self.fail(f"{name} has a value before pb_inl_go")
-        self._wait_for_count("pb_mon_inl_pressure", 0, "pb_start")
         self.log("Writing pb_inl_go=1 for each holder to start its inline copy")
         self.writer.write("pb_inl_go", 1)
         self.wait_for_eq("pb_inl_top_opened", 1)
@@ -1694,14 +1505,6 @@ class ParameterizedBodies(ArcCase):
         self.log("Writing pb_inl_level=15 for the copy of dose_top to go to close")
         self.writer.write("pb_inl_level", 15.0)
         self.wait_for_eq("pb_inl_top_at", 2)
-        self.log("The inline copy of mon_inl must run only its member pressure")
-        self._wait_for_count("pb_mon_inl_pressure", 1, "pb_inl_go")
-        self._wait_for_count("pb_mon_inl_temp", 0, "pb_inl_go")
-        self.log("Writing pb_mon_level=4 for mon_run to add its offset")
-        self.writer.write("pb_mon_level", 4.0)
-        self.wait_for_eq("pb_mon_run_echo", 104)
-        if self.read_tlm("pb_mon_inl_echo") is not None:
-            self.fail("The inline copy of mon_inl ran the flow of its stage")
 
     def _verify_variable_in_a_stage(self) -> None:
         self.log("Writing pb_own_level=5 while own_holder runs")
@@ -1754,20 +1557,6 @@ class ParameterizedBodies(ArcCase):
         self.writer.write("pb_redo_level", 15.0)
         self.wait_for_eq("pb_redo_at", 2)
 
-    def _verify_member_start_from_its_own_stage(self) -> None:
-        self.wait_for_eq("pb_self_at", 1)
-        self.log("Writing pb_self_level=15 for count to go to high")
-        self.writer.write("pb_self_level", 15.0)
-        self.wait_for_eq("pb_self_at", 2)
-        self.log("Writing pb_self_level=5, then pb_self_go=1 to start count again")
-        self.writer.write("pb_self_level", 5.0)
-        self.wait_for_eq("pb_self_alive", 5)
-        self.writer.write("pb_self_go", 1)
-        self.wait_for_eq("pb_self_at", 1)
-        self.log("Writing pb_self_level=6 for the copy of self_watch to run on")
-        self.writer.write("pb_self_level", 6.0)
-        self.wait_for_eq("pb_self_alive", 6)
-
     def _verify_two_variables_of_one_name(self) -> None:
         self.log("Writing pb_twin_go=1 for stage one to start its own p")
         self.writer.write("pb_twin_go", 1)
@@ -1776,22 +1565,12 @@ class ParameterizedBodies(ArcCase):
         if self.read_tlm("pb_twin_at_b") is not None:
             self.fail("The line of stage one started the p of stage two")
 
-    def _verify_start_of_a_second_member(self) -> None:
-        self.wait_for_eq("pb_sib_at", 1)
-        self.log("Writing pb_sib_level=15 for count to go to high")
-        self.writer.write("pb_sib_level", 15.0)
-        self.wait_for_eq("pb_sib_at", 2)
-        self.log("Writing pb_sib_level=5, then pb_sib_go=1 to start count again")
-        self.writer.write("pb_sib_level", 5.0)
-        self.writer.write("pb_sib_go", 1)
-        self.wait_for_eq("pb_sib_at", 1)
-
     def _verify_start_in_an_earlier_stage(self) -> None:
         self.wait_for_eq("pb_back_at", 1)
         self.log("Writing pb_back_next=1 for back_seq to go to finish")
         self.writer.write("pb_back_next", 1)
         self.wait_for_eq("pb_back_at", 3)
-        self.log("Writing pb_back_go=1 to start count in hold")
+        self.log("Writing pb_back_go=1 for back_seq to go back to hold")
         self.writer.write("pb_back_go", 1)
         self.wait_for_eq("pb_back_at", 1)
         self.log("Writing pb_back_level=15 for count to go to high")

@@ -115,7 +115,7 @@ sequence fill {
 start_cmd == 1 => fill
 ```
 
-While a sequence runs, a new true value of its start condition starts it again. Several
+A flow does not start a sequence again while the sequence that it started runs. Several
 top-level sequences and flows can run at the same time.
 
 <Divider.Divider x />
@@ -146,9 +146,9 @@ starts again.
 ## Conditions and transitions
 
 A `=>` passes a value only when the value is true and new in this cycle. A condition
-that stays true does not fire again until a new value arrives on its channel. Each new
-true value of a start condition starts its sequence again. A start condition on a
-channel that stays true starts the sequence again on each new value.
+that stays true does not fire again until a new value arrives on its channel. When a
+sequence stops, its start condition can start it again on the next true value. A start
+condition on a channel that stays true starts the sequence each time it stops.
 
 When more than one transition in a stage is true in the same cycle, the first one in the
 code wins. Put safety checks before the other transitions.
