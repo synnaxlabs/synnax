@@ -54,6 +54,13 @@ on:
         required: false
         type: boolean
         default: false
+      newest:
+        description:
+          Whether to resolve the newest runtime dependencies, pre-releases included, on
+          the oldest and newest supported Python, which catches a break in a next major
+        required: false
+        type: boolean
+        default: false
       test:
         description: Whether to run the tests
         required: false
@@ -129,8 +136,9 @@ jobs:
           ]
         # The versions follow SPEC 0. oldest is the lower bound of requires-python.
         python:
-          ${{ fromJSON(inputs.lowest && '["oldest"]' || inputs.free_threaded &&
-          '["oldest", "3.14", "3.15", "3.14t"]' || '["oldest", "3.14", "3.15"]') }}
+          ${{ fromJSON(inputs.lowest && '["oldest"]' || inputs.newest && '["oldest",
+          "3.15"]' || inputs.free_threaded && '["oldest", "3.14", "3.15", "3.14t"]' ||
+          '["oldest", "3.14", "3.15"]') }}
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
           - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
@@ -185,11 +193,14 @@ jobs:
 
       # A locked run fails on a stale uv.lock instead of rewriting it. A lowest-direct
       # resolution does not match uv.lock, so it relocks instead, and skips releases
-      # under a week old: one still uploading its wheels breaks the install.
+      # under a week old: one still uploading its wheels breaks the install. A newest
+      # run relocks each runtime dependency of the package, transitive ones too, to its
+      # newest release or pre-release older than a day. Dev tools keep their locks.
       - name: Configure uv
         shell: bash
         env:
           LOWEST: ${{ inputs.lowest }}
+          NEWEST: ${{ inputs.newest }}
           PYTHON: ${{ matrix.python }}
         run: |
           if [ "$PYTHON" = oldest ]; then
@@ -203,28 +214,44 @@ jobs:
           if [ "$LOWEST" = true ]; then
             echo "UV_RESOLUTION=lowest-direct" >> "$GITHUB_ENV"
             echo "UV_EXCLUDE_NEWER=7 days" >> "$GITHUB_ENV"
+          elif [ "$NEWEST" = true ]; then
+            upgrades=()
+            while read -r name; do
+              upgrades+=(--upgrade-package "$name" --prerelease-package "$name=allow")
+            done < <(uv export --frozen --no-dev --no-emit-workspace --no-hashes \
+              --no-header --no-annotate | sed 's/[=; ].*//')
+            uv lock --exclude-newer "1 day" "${upgrades[@]}"
+            echo "UV_FROZEN=1" >> "$GITHUB_ENV"
           else
             echo "UV_LOCKED=1" >> "$GITHUB_ENV"
           fi
 
       # Ruff output depends on the Ruff version, so only the locked one checks it.
       - name: Lint
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        if:
+          matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
+          !inputs.newest
         run: uv run ruff check .
 
       # Fails on an import that pyproject.toml does not list, a listed dependency that
       # nothing imports, and a dev dependency that shipped code imports. deptry is in
       # its own group, because it has no free-threaded wheel to install on 3.14t.
       - name: Check dependencies
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        if:
+          matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
+          !inputs.newest
         run: uv run --group deptry deptry .
 
       - name: Check docstrings
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        if:
+          matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
+          !inputs.newest
         run: uv run python "$GITHUB_WORKSPACE/scripts/check_docstrings_py.py"
 
       - name: Check formatting
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        if:
+          matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
+          !inputs.newest
         run: |
           uv run ruff format --check --diff . ||
             { echo "::error::Run scripts/fix.sh to format the changed files."; exit 1; }
