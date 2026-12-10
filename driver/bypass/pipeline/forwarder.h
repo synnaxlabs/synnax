@@ -85,8 +85,8 @@ struct Spill {
     bool ending = false;
     /// @brief guards before, and is held while the spill thread filters a frame.
     std::mutex filter_mu;
-    /// @brief the filter from before the authority change that ended the spill, or
-    /// null before that change. Every frame of the spill came before it.
+    /// @brief the filter from before the first authority change after the spill
+    /// started, or null before that change. Every frame of the spill came before it.
     Filter before;
     /// @brief the held spool writer of the frames. Only the spill thread uses it.
     std::unique_ptr<spool::Writer> writer;
@@ -419,6 +419,9 @@ class Forwarder {
     /// @brief the Spill at the end of the queue, which takes the writes while the
     /// queue is full. Null when writes go to the queue.
     std::shared_ptr<Spill> spill;
+    /// @brief the spills whose spill thread may still filter frames, until end_spill
+    /// joins it. An authority change pins its before filter on each of them.
+    std::vector<std::shared_ptr<Spill>> filtering;
     /// @brief the open Core writer, which close() cancels at the drain deadline.
     ::driver::pipeline::Writer *current = nullptr;
     /// @brief ends the Core open in progress, which close() cancels at the drain
@@ -1253,9 +1256,9 @@ class Forwarder {
                         std::lock_guard filter_lock(run.filter_mu);
                         kept = run.before ? run.before(fr) : this->filter(fr);
                     }
-                    if (kept.empty()) continue;
                     out = &kept;
                 }
+                if (out->empty()) continue;
                 x::errors::Error err;
                 if (run.writer == nullptr)
                     std::tie(run.writer, err) = this->open_segment(true, true);
@@ -1323,6 +1326,12 @@ class Forwarder {
         }
         run.cv.notify_all();
         if (run.thread.joinable()) run.thread.join();
+        {
+            std::lock_guard lock(this->mu);
+            std::erase_if(this->filtering, [&](const auto &s) {
+                return s.get() == &run;
+            });
+        }
         if (!run.close_err) return;
         this->spill_close_err = run.close_err;
         this->spill_failed_at = std::chrono::steady_clock::now();
@@ -1476,6 +1485,34 @@ class Forwarder {
         }
     }
 
+    /// @brief handles an overlap that the Core reported for the frames that reader sent
+    /// since the last commit. It holds some of them, such as after a lost commit
+    /// response or a Driver restart. The next writer commits each of them alone, and
+    /// opens at the open time, since the Core holds the time of the next frame too.
+    /// @param marked true when the frames are one frame that an earlier writer sent.
+    /// @returns SPILL_STORED, or SPILL_UNREAD when the read offset fails to store.
+    x::errors::Error overlapped(
+        spool::Reader &reader,
+        const bool marked,
+        const std::uint64_t key,
+        const x::errors::Error &err
+    ) {
+        this->start_held = true;
+        const auto message = "segment " + std::to_string(key) + ": " + err.message();
+        if (!marked) {
+            reader.mark_sent();
+            return x::errors::Error(SPILL_STORED, message);
+        }
+        if (const auto o_err = reader.commit())
+            // A backoff keeps a failing disk from a reopen loop.
+            return x::errors::Error(
+                SPILL_UNREAD,
+                "segment " + std::to_string(key) +
+                    ": failed to store the read offset: " + o_err.message()
+            );
+        return x::errors::Error(SPILL_STORED, message);
+    }
+
     /// @brief sends the frames of run to writer in order. Once commit_interval passes,
     /// and at the end of each segment, it commits on the Core,
     /// then stores the read offset, so a reader of the segment starts after the frames
@@ -1580,6 +1617,9 @@ class Forwarder {
                 }
                 if (fr) {
                     if (const auto w_err = writer.write(*fr)) {
+                        // With auto-commit, the Core reports an overlap at a write.
+                        if (w_err.matches(x::errors::OVERLAP))
+                            return this->overlapped(*reader, marked, key, w_err);
                         reader->mark_sent();
                         reader.reset();
                         if (refused(w_err)) return this->refuse(run, key, w_err);
@@ -1592,28 +1632,8 @@ class Forwarder {
                         continue;
                 }
                 if (const auto c_err = writer.commit()) {
-                    const auto message = "segment " + std::to_string(key) + ": " +
-                                         c_err.message();
-                    if (c_err.matches(x::errors::OVERLAP)) {
-                        // The Core holds some frames since the last commit, such as
-                        // after a lost commit response or a Driver restart. The next
-                        // writer commits each of them alone, and opens at the open
-                        // time, since the Core holds the time of the next frame too.
-                        this->start_held = true;
-                        if (!marked) {
-                            reader->mark_sent();
-                            return x::errors::Error(SPILL_STORED, message);
-                        }
-                        if (const auto o_err = reader->commit())
-                            // A backoff keeps a failing disk from a reopen loop.
-                            return x::errors::Error(
-                                SPILL_UNREAD,
-                                "segment " + std::to_string(key) +
-                                    ": failed to store the read offset: " +
-                                    o_err.message()
-                            );
-                        return x::errors::Error(SPILL_STORED, message);
-                    }
+                    if (c_err.matches(x::errors::OVERLAP))
+                        return this->overlapped(*reader, marked, key, c_err);
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
                         reader->mark_sent();
                         reader.reset();
@@ -1704,7 +1724,9 @@ class Forwarder {
             this->sent_since_refusal = false;
             this->settle();
             this->spool_queue();
-            return !repeated || this->back_off(err, true);
+            if (!repeated || this->back_off(err, true)) return true;
+            this->stop_queue(true);
+            return false;
         }
         const bool transient = err.matches(SPILL_UNREAD) || err.matches(SPILL_SHARED) ||
                                err.matches(SPILL_STORED) ||
@@ -2207,6 +2229,7 @@ public:
                 run->thread = std::thread([this, r = run.get()] {
                     this->store_spill(*r);
                 });
+                this->filtering.push_back(run);
                 this->budget->reserve(SPILL_OVERHEAD, true);
                 wake = this->push_locked({.op = this->spill, .bytes = SPILL_OVERHEAD});
             } else {
@@ -2278,20 +2301,22 @@ public:
             .changed_at = x::telem::TimeStamp::now(),
         };
         bool wake = false;
-        std::shared_ptr<Spill> ended;
+        std::vector<std::shared_ptr<Spill>> runs;
         Filter kept = entry.before ? *entry.before : nullptr;
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
             this->budget->reserve(entry.bytes, true);
-            ended = std::exchange(this->spill, nullptr);
+            this->spill = nullptr;
+            if (kept) runs = this->filtering;
             wake = this->push_locked(std::move(entry));
         }
         if (wake) this->cv.notify_one();
-        // The caller changes the authority after this returns.
-        if (ended != nullptr && kept) {
-            std::lock_guard lock(ended->filter_mu);
-            ended->before = std::move(kept);
+        // The caller changes the authority after this returns. Every frame of a spill
+        // that still filters came before the first change after it.
+        for (const auto &run: runs) {
+            std::lock_guard lock(run->filter_mu);
+            if (!run->before) run->before = kept;
         }
         return x::errors::NIL;
     }
