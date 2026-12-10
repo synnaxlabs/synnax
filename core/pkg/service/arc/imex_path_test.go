@@ -203,11 +203,11 @@ var _ = Describe("ImEx paths", func() {
 			other := createIn(ctx, place, name)
 			Expect(other.Key()).To(BeNumerically(">", top.Key()))
 			text := "func f() f32 { return " + name + " }"
-			b := importText(ctx, 4, "arc", "paths", text)
+			b := importText(ctx, 4, "arc", "paths_"+rand.Text(), text)
 			Expect(rawOf(b)).To(Equal(text))
 			Expect(b.Reads).To(BeEmpty())
 			Expect(b.Writes).To(BeEmpty())
-			Expect(svc.CompileProgram(ctx, b.Key)).To(Succeed())
+			MustSucceed(svc.CompileProgram(ctx, b.Key))
 			Expect(warnings(ctx, b.Name)).To(ConsistOf(SatisfyAll(
 				ContainSubstring(`reads "`+name+`", which more than one channel holds`),
 				ContainSubstring(`"`+name+`", "`+place+"."+name+`"`),
@@ -225,7 +225,7 @@ var _ = Describe("ImEx paths", func() {
 		createIn(ctx, first, name)
 		createIn(ctx, second, name)
 		text := "func f() f32 { return " + name + " }"
-		b := importText(ctx, 4, "arc", "paths", text)
+		b := importText(ctx, 4, "arc", "paths_"+rand.Text(), text)
 		Expect(rawOf(b)).To(Equal(text))
 		Expect(b.Reads).To(BeEmpty())
 		Expect(b.Writes).To(BeEmpty())
@@ -261,7 +261,13 @@ var _ = Describe("ImEx paths", func() {
 	It("Should not warn about a name that one channel holds", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
 		createIn(ctx, "plant_"+rand.Text(), name)
-		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
+		b := importText(
+			ctx,
+			4,
+			"arc",
+			"paths_"+rand.Text(),
+			"func f() f32 { return "+name+" }",
+		)
 		Expect(warnings(ctx, b.Name)).To(BeEmpty())
 	})
 
@@ -297,6 +303,7 @@ var _ = Describe("ImEx paths", func() {
 			"export func f() f32 { return "+name+" }",
 		)
 		Expect(m.Reads).To(Equal([]channel.Key{kept.Key()}))
+		createIn(ctx, "", name)
 		a := newAutomation(arc.Base{
 			Name: "uses_" + module,
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
