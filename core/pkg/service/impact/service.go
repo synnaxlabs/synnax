@@ -163,14 +163,18 @@ func (s *Service) Plan(
 }
 
 // token returns the token of p, the plan of the delete of records, with the name of
-// each of records as snap sees it.
+// each of records and of the record of each entry of p, as snap sees them.
 func (s *Service) token(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
 	p Plan,
 ) (string, error) {
-	names, err := s.cfg.Names(ctx, snap, SortedRecords(records))
+	shown := SortedRecords(records)
+	for _, e := range p.Entries {
+		shown = append(shown, e.Record)
+	}
+	names, err := s.cfg.Names(ctx, snap, shown)
 	if err != nil {
 		return "", err
 	}

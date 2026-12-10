@@ -517,6 +517,45 @@ var _ = Describe("Delete", Ordered, func() {
 			},
 		)
 
+		It("Should refuse a stale token when a picked entry takes a new name, and "+
+			"write nothing", func(ctx SpecContext) {
+			ch := createChannel(ctx, channel.Channel{})
+			tsk := createTask(ctx, ch.Key())
+			picks := picksOf(map[string]impact.Effect{
+				task.ResourceID(tsk.Key).String(): impact.EffectDelete,
+			})
+			picked := MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				deleteOf(ch.Key()),
+				impact.PlanOptions{Picks: picks},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Task.NewWriter(tx).Apply(
+					ctx,
+					tsk.Key,
+					task.NewSetAction(task.SetPayload{
+						Path:  []string{"name"},
+						Value: "renamed_read",
+					}),
+				)
+				return err
+			})).To(Succeed())
+			applied, err := apply(
+				ctx,
+				impact.ApplyOptions{Token: picked.Token, Picks: picks},
+				ch.Key(),
+			)
+			Expect(applied).To(BeZero())
+			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			Expect(changed.Plan.Entries).To(Equal(picked.Entries))
+			Expect(changed.Plan.Token).ToNot(Equal(picked.Token))
+			Expect(exists(ctx, ch.Key())).To(BeTrue())
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(tsk.Key)).
+				Exists(ctx, db)).To(BeTrue())
+		})
+
 		It("Should leave a pick that the plan does not reach out of the plan and its "+
 			"token", func(ctx SpecContext) {
 			ch := createChannel(ctx, channel.Channel{})
