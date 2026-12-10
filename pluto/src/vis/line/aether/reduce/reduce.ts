@@ -512,9 +512,9 @@ export class Reducer {
    * @param groupSize - The samples per group. It must be even for min_max. An average
    * of an integer series rounds down, as the Core does.
    * @returns the ops with each full-resolution op replaced by the op of its complete
-   * groups, then the op of its partial group, or left out when it draws no group. Ops
-   * of reduced series stay the same, and so does every op when groupSize is below 2.
-   * The pairs of ops not in the list are released.
+   * groups, then the op of its partial group marked as a tail, or left out when it
+   * draws no group. Ops of reduced series stay the same, and so does every op when
+   * groupSize is below 2. The pairs of ops not in the list are released.
    */
   reduce(
     ops: DrawOperation[],

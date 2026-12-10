@@ -30,8 +30,9 @@ const CONTAINER = box.construct(0, 0, 1000, 500);
 const KEY = `${lineplot.LinePlot.TYPE}-plot`;
 const LINE_COUNTS = [1, 10, 50];
 const PAN_LINES = 10;
-// A day of 1 kHz data draws as six strips per line, and one draw of the 6 segments
-// that join them and the 1 segment of the tail of its newest samples.
+// A day of 1 kHz data draws as six strips per line and a tail of its newest samples.
+// One more draw holds the 6 segments that join the strips and the tail, and the 1
+// segment of the tail.
 const DRAWS = 7;
 // Each frame uploads the 7 segments that the CPU places for a line.
 const SEGMENT_BYTES = 112;
