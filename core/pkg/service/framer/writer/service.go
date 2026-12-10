@@ -56,7 +56,8 @@ type ServiceConfig struct {
 	// [OPTIONAL] - no channel is reserved.
 	Reserved func(channel.Key) bool
 	// PointerLogEnabled is true when the time-series engine is on its pointer log
-	// layout. A writer there takes a series of the index of a channel it writes.
+	// layout. A writer there takes a series of the index of a channel it writes when
+	// the Clocks of its config hold the index.
 	//
 	// [OPTIONAL] - Defaults to false.
 	PointerLogEnabled *bool
@@ -144,7 +145,7 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 	pipe := plumber.New()
 	pipe.SetSegment[Request, Request](
 		validatorAddr,
-		newValidator(channelMap, *s.cfg.PointerLogEnabled),
+		newValidator(channelMap, cfg.Clocks, *s.cfg.PointerLogEnabled),
 	)
 	pipe.SetSegment[Request, Response](distributionAddr, dist)
 	pipe.MustConnect[Request](validatorAddr, distributionAddr, 30)

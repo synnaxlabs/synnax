@@ -18,12 +18,17 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -35,7 +40,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
@@ -1107,6 +1115,273 @@ var _ = Describe("Framer", func() {
 				},
 			),
 		)
+
+		Describe("The index of a written channel on the pointer log", func() {
+			for fsName, openFS := range FileSystems {
+				Context("FS:"+fsName, func() {
+					var (
+						st      storagetestutil.Layer
+						nodeDB  *gorp.DB
+						l       *service.Layer
+						api     *apiframer.Service
+						idx     channel.Channel
+						indexed channel.Channel
+					)
+					BeforeEach(func(ctx SpecContext) {
+						st = DeferClose(storagetestutil.OpenLayer(
+							GinkgoT().Context(),
+							storage.LayerConfig{
+								PointerLogEnabled: new(true),
+								TSFS:              openFS(),
+							},
+						))
+						node := testutil.NewNode(
+							ctx,
+							distribution.LayerConfig{Storage: st.Layer},
+						)
+						nodeDB = node.DB
+						l = MustOpenContext(layer.Open(ctx, node))
+						StartRun(l.Framer.Run)
+						api = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+							Namer: MustSucceed(apichannel.NewNamer(
+								apichannel.NamerConfig{
+									DB:      nodeDB,
+									Channel: l.Channel,
+									RBAC:    l.RBAC,
+								},
+							)),
+							DB:       nodeDB,
+							Framer:   l.Framer,
+							Channel:  l.Channel,
+							RBAC:     l.RBAC,
+							Errors:   errors.NewCodec(auth.ErrorProvider()),
+							User:     l.User,
+							APIKey:   l.APIKey,
+							Password: l.Password,
+							Rack:     l.Rack,
+						}))
+						idx = channel.Channel{
+							Name:     UniqueChannelName(),
+							DataType: telem.TimestampT,
+							IsIndex:  true,
+						}
+						Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
+							return l.Channel.NewWriter(tx).Create(ctx, &idx)
+						})).To(Succeed())
+						indexed = channel.Channel{
+							Name:       UniqueChannelName(),
+							DataType:   telem.Int64T,
+							LocalIndex: idx.LocalKey,
+						}
+						Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
+							return l.Channel.NewWriter(tx).Create(ctx, &indexed)
+						})).To(Succeed())
+					})
+					// open opens a writer of indexed at 10s through the API, for a user
+					// that may create the channels of creatable. It returns the client
+					// stream and the error that the writer returns.
+					open := func(
+						ctx SpecContext,
+						authority control.Authority,
+						creatable ...channel.Channel,
+					) (
+						freighter.ClientStream[
+							apiframer.WriterRequest,
+							apiframer.WriterResponse,
+						],
+						chan error,
+					) {
+						GinkgoHelper()
+						u := MustSucceed(rbactestutil.CreateUser(
+							ctx, nodeDB, l.RBAC, l.User,
+							user.User{Name: "api-framer-" + uuid.New().String()},
+						))
+						MustSucceed(rbactestutil.Grant(
+							ctx, nodeDB, l.RBAC, l.User, u.Key,
+							[]access.Action{access.ActionCreate},
+							svcframer.ResourceIDs(
+								channel.KeysFromChannels(creatable),
+							)...,
+						))
+						client, server := newStreams(ctx)
+						done := make(chan error, 1)
+						go func() {
+							done <- api.Write(subjectCtx(ctx, u.ResourceID()), server)
+						}()
+						Expect(client.Send(apiframer.WriterRequest{
+							Config: apiframer.WriterConfig{
+								ControlSubject: control.Subject{Name: "indexed"},
+								Keys:           channel.Keys{indexed.Key()},
+								Start:          10 * telem.SecondTS,
+								Authorities:    []uint32{uint32(authority)},
+							},
+						})).To(Succeed())
+						Expect(
+							client.Receive(),
+						).To(HaveField("Command", svcframer.WriterCommandOpen))
+						return client, done
+					}
+					// openHolder opens a writer of idx at 10s that writes stamps and
+					// commits them.
+					openHolder := func(
+						ctx SpecContext,
+						seconds ...telem.TimeStamp,
+					) *svcframer.Writer {
+						GinkgoHelper()
+						w := DeferClose(MustSucceed(l.Framer.OpenWriter(
+							ctx,
+							svcframer.WriterConfig{
+								ControlSubject:   control.Subject{Name: "holder"},
+								Keys:             channel.Keys{idx.Key()},
+								Start:            10 * telem.SecondTS,
+								Authorities:      []control.Authority{100},
+								EnableAutoCommit: new(false),
+								Sync:             new(true),
+							},
+						)))
+						Expect(w.Write(frame.NewUnary(
+							idx.Key(),
+							telem.NewSeriesSecondsTSV(seconds...),
+						))).To(BeTrue())
+						MustCommit(w)
+						return w
+					}
+					// stamped returns a frame of idx and indexed.
+					stamped := func(second telem.TimeStamp, value int64) frame.Frame {
+						return frame.NewMulti(
+							channel.Keys{idx.Key(), indexed.Key()},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(second),
+								telem.NewSeriesV(value),
+							},
+						)
+					}
+					commit := func(client freighter.ClientStream[
+						apiframer.WriterRequest,
+						apiframer.WriterResponse,
+					],
+					) {
+						GinkgoHelper()
+						Expect(client.Send(apiframer.WriterRequest{
+							Command: apiframer.WriterCommandCommit,
+						})).To(Succeed())
+						Expect(client.Receive()).To(And(
+							HaveField("Command", apiframer.WriterCommandCommit),
+							HaveField(
+								"Err",
+								Equal(errors.Payload{Type: errors.TypeNil}),
+							),
+						))
+					}
+					stored := func(ctx SpecContext, ch channel.Channel) []byte {
+						GinkgoHelper()
+						key := cesium.ChannelKey(ch.Key())
+						return MustSucceed(
+							st.TS.Read(ctx, telem.TimeRangeMax, key),
+						).Get(key).Data()
+					}
+
+					Context("For a subject that may create only the channel", func() {
+						It("Should stop the writer at a series of the index", func(
+							ctx SpecContext,
+						) {
+							client, done := open(ctx, 200, indexed)
+							Expect(client.Send(apiframer.WriterRequest{
+								Command: apiframer.WriterCommandWrite,
+								Frame:   stamped(10, 1),
+							})).To(Succeed())
+							Expect(client.CloseSend()).To(Succeed())
+							Eventually(done).WithTimeout(5 * time.Second).
+								Should(Receive(SatisfyAll(
+									MatchError(access.ErrDenied),
+									MatchError(fmt.Sprintf(
+										"channel <%d>: writer may not write the "+
+											"index: %s",
+										idx.Key(),
+										access.ErrDenied,
+									)),
+								)))
+							Expect(stored(ctx, idx)).To(BeEmpty())
+						}, SpecTimeout(15*time.Second))
+
+						It("Should leave the index to the writer that holds it", func(
+							ctx SpecContext,
+						) {
+							holder := openHolder(ctx, 10, 11)
+							client, done := open(ctx, 200, indexed)
+							Expect(client.Send(apiframer.WriterRequest{
+								Command: apiframer.WriterCommandWrite,
+								Frame:   stamped(12, 1),
+							})).To(Succeed())
+							Expect(client.CloseSend()).To(Succeed())
+							Eventually(done).WithTimeout(5 * time.Second).
+								Should(Receive(MatchError(access.ErrDenied)))
+							Expect(holder.Write(frame.NewUnary(
+								idx.Key(),
+								telem.NewSeriesSecondsTSV(12, 13),
+							))).To(BeTrue())
+							MustCommit(holder)
+							Expect(stored(ctx, idx)).To(Equal(
+								telem.NewSeriesSecondsTSV(10, 11, 12, 13).Data,
+							))
+							Expect(stored(ctx, indexed)).To(BeEmpty())
+						}, SpecTimeout(15*time.Second))
+
+						It("Should write the channel against the stored stamps of the "+
+							"index", func(ctx SpecContext) {
+							openHolder(ctx, 10, 11, 12)
+							client, done := open(ctx, 200, indexed)
+							Expect(client.Send(apiframer.WriterRequest{
+								Command: apiframer.WriterCommandWrite,
+								Frame: frame.NewUnary(
+									indexed.Key(),
+									telem.NewSeriesV[int64](1, 2, 3),
+								),
+							})).To(Succeed())
+							commit(client)
+							Expect(client.CloseSend()).To(Succeed())
+							Eventually(done).WithTimeout(5 * time.Second).
+								Should(Receive(BeNil()))
+							Expect(stored(ctx, indexed)).To(Equal(
+								telem.NewSeriesV[int64](1, 2, 3).Data,
+							))
+						}, SpecTimeout(15*time.Second))
+					})
+
+					It("Should take the index from its holder for a subject that may "+
+						"create both channels", func(ctx SpecContext) {
+						holder := openHolder(ctx, 10, 11, 12)
+						client, done := open(ctx, 200, indexed, idx)
+						Expect(client.Send(apiframer.WriterRequest{
+							Command: apiframer.WriterCommandWrite,
+							Frame: frame.NewUnary(
+								indexed.Key(),
+								telem.NewSeriesV[int64](1, 2, 3),
+							),
+						})).To(Succeed())
+						commit(client)
+						Expect(client.Send(apiframer.WriterRequest{
+							Command: apiframer.WriterCommandWrite,
+							Frame:   stamped(20, 4),
+						})).To(Succeed())
+						commit(client)
+						Expect(holder.Write(frame.NewUnary(
+							idx.Key(),
+							telem.NewSeriesSecondsTSV(21),
+						))).To(BeFalse())
+						Expect(client.CloseSend()).To(Succeed())
+						Eventually(done).WithTimeout(5 * time.Second).
+							Should(Receive(BeNil()))
+						Expect(stored(ctx, idx)).To(Equal(
+							telem.NewSeriesSecondsTSV(10, 11, 12, 20).Data,
+						))
+						Expect(stored(ctx, indexed)).To(Equal(
+							telem.NewSeriesV[int64](1, 2, 3, 4).Data,
+						))
+					}, SpecTimeout(15*time.Second))
+				})
+			}
+		})
 	})
 
 	Describe("Delete", func() {

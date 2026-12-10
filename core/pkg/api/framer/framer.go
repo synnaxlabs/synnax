@@ -483,6 +483,33 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
+// clocks returns the index of each stored channel in channels that channels does not
+// hold and that subject may create. A writer of channels writes only these indexes.
+func (s *Service) clocks(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+	channels []channel.Channel,
+) (channel.Keys, error) {
+	allowed, err := s.access.NewEnforcer(snap).
+		Allowed(ctx, subject, access.ActionCreate)
+	if err != nil {
+		return nil, err
+	}
+	keys := channel.KeysFromChannels(channels)
+	var clocks channel.Keys
+	for _, ch := range channels {
+		index := ch.Index()
+		if index == 0 || ch.Virtual || keys.Contains(index) || clocks.Contains(index) {
+			continue
+		}
+		if allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
+			clocks = append(clocks, index)
+		}
+	}
+	return clocks, nil
+}
+
 // untimedKeys returns untimed with the keys that untimed adds for the channels of keys.
 func (s *Service) untimedKeys(
 	ctx context.Context,
@@ -1020,12 +1047,24 @@ func (s *Service) openWriter(
 		return nil, err
 	}
 
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+	var clocks channel.Keys
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		if err = s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
 			Subject: subject,
 			Action:  access.ActionCreate,
 			Objects: framer.ResourceIDs(req.Config.Keys),
-		})
+		}); err != nil {
+			return err
+		}
+		var channels []channel.Channel
+		if err = s.channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(req.Config.Keys...)).
+			Exec(ctx, snap); err != nil {
+			return err
+		}
+		clocks, err = s.clocks(ctx, snap, subject, channels)
+		return err
 	}); err != nil {
 		return nil, err
 	}
@@ -1045,6 +1084,7 @@ func (s *Service) openWriter(
 		ControlSubject:           req.Config.ControlSubject,
 		Start:                    req.Config.Start,
 		Keys:                     req.Config.Keys,
+		Clocks:                   clocks,
 		Authorities:              authorities,
 		Mode:                     req.Config.Mode,
 		ErrOnUnauthorized:        new(req.Config.ErrOnUnauthorized),

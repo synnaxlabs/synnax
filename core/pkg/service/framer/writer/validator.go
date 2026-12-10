@@ -14,6 +14,7 @@ import (
 
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
@@ -28,31 +29,43 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 )
 
 // validator checks every request against the writer's key set and channel metadata
-// before forwarding it to the distribution-layer writer, failing the pipeline with a
-// validation error on the first invalid request. It sets the clock of each written
-// series to the index of its channel, or zero for a channel with no index. On the
-// pointer log, it also takes a series of the index of a stored data channel of the
-// writer.
+// before forwarding it to the distribution-layer writer, failing the pipeline on the
+// first invalid request. It sets the clock of each written series to the index of its
+// channel, or zero for a channel with no index. On the pointer log, it also takes a
+// series of the index of a stored data channel of the writer when the config's Clocks
+// hold that index.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
 	channels map[channel.Key]channel.Channel
 	// clocks holds the indexes outside channels that the writer takes a series of: the
-	// indexes of its stored channels.
+	// indexes of its stored channels that the config's Clocks hold.
 	clocks set.Set[channel.Key]
+	// denied holds the other indexes of its stored channels outside channels.
+	denied set.Set[channel.Key]
 }
 
 func newValidator(
 	channels map[channel.Key]channel.Channel,
+	clocks channel.Keys,
 	pointerLogEnabled bool,
 ) *validator {
-	v := &validator{channels: channels, clocks: set.New[channel.Key]()}
+	v := &validator{
+		channels: channels,
+		clocks:   set.New[channel.Key](),
+		denied:   set.New[channel.Key](),
+	}
 	if pointerLogEnabled {
 		for _, ch := range channels {
-			if idx := ch.Index(); idx != 0 && !ch.Virtual {
-				if _, ok := channels[idx]; !ok {
-					v.clocks.Add(idx)
-				}
+			idx := ch.Index()
+			_, opened := channels[idx]
+			if idx == 0 || ch.Virtual || opened {
+				continue
+			}
+			if clocks.Contains(idx) {
+				v.clocks.Add(idx)
+			} else {
+				v.denied.Add(idx)
 			}
 		}
 	}
@@ -93,7 +106,7 @@ func (v *validator) validate(req Request) error {
 		} else if v.clocks.Contains(k) {
 			dataType, clock = telem.TimestampT, k
 		} else {
-			return notOpenedError(k)
+			return v.unopenedError(k)
 		}
 		s := req.Frame.RawSeriesAt(rawI)
 		if err := s.Validate(); err != nil {
@@ -108,8 +121,15 @@ func (v *validator) validate(req Request) error {
 	return nil
 }
 
-// notOpenedError returns the error for a key that the writer was not opened with.
-func notOpenedError(k channel.Key) error {
+// unopenedError returns the error for a key outside channels and clocks. The writer may
+// not write a denied index, and was not opened with any other key.
+func (v *validator) unopenedError(k channel.Key) error {
+	if v.denied.Contains(k) {
+		return distchannel.Error{
+			Key: k,
+			Err: errors.Wrap(access.ErrDenied, "writer may not write the index"),
+		}
+	}
 	return distchannel.Error{
 		Key: k,
 		Err: errors.Wrap(validate.ErrValidation, "not opened by the writer"),
@@ -141,7 +161,7 @@ func (v *validator) validateIndexes(keys channel.Keys) error {
 		}
 		ch, ok := v.channels[k]
 		if !ok {
-			return notOpenedError(k)
+			return v.unopenedError(k)
 		}
 		if !ch.IsIndex {
 			return distchannel.Error{

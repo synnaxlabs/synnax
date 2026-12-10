@@ -75,6 +75,13 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Keys channel.Keys
+	// Clocks are the indexes outside Keys that the writer may write. On the pointer
+	// log, the service writer takes a series or an end of the domain of the index of a
+	// stored channel in Keys only when Clocks holds that index, and stops with an error
+	// that denies access otherwise. The distribution writer ignores Clocks.
+	//
+	// [OPTIONAL] - Defaults to no indexes.
+	Clocks channel.Keys
 	// Authorities sets the control authority the writer has on each channel for the
 	// write. This should either be a single authority for all channels or a slice of
 	// authorities with the same length as the number of channels where each authority
@@ -205,6 +212,7 @@ func (c Config) Override(other Config) Config {
 		other.ControlSubject.Group,
 	)
 	c.Keys = override.Slice(c.Keys, other.Keys.Unique())
+	c.Clocks = override.Slice(c.Clocks, other.Clocks)
 	c.Start = override.Zero(c.Start, other.Start)
 	c.Authorities = override.Slice(c.Authorities, other.Authorities)
 	c.ErrOnUnauthorized = override.Nil(c.ErrOnUnauthorized, other.ErrOnUnauthorized)
