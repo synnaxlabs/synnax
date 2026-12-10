@@ -615,7 +615,7 @@ func (i *Domain) approximateStamp(
 	if err != nil {
 		return TimeStampApproximation{}, err
 	}
-	// Nothing precedes the first domain, so no sample bounds the stamp from below.
+	// No whole domain precedes this one, so no sample bounds the stamp from below.
 	if !ok {
 		return Between(telem.TimeStampMin, upperTS), nil
 	}
@@ -624,7 +624,7 @@ func (i *Domain) approximateStamp(
 
 // previousDomainStamp reads the timestamp sitting offset bytes before the end of the
 // domain preceding iter's current position, moving iter onto that domain. ok is false
-// when prevWhole is false.
+// when no domain precedes it, or when iter reads only part of that domain.
 func (i *Domain) previousDomainStamp(
 	ctx context.Context,
 	iter *domain.Cursor,
