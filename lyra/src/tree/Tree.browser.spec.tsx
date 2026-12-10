@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { commands, userEvent } from "vitest/browser";
 
 import { Button } from "@/button";
 import { Icon } from "@/icon";
@@ -243,15 +243,38 @@ describe("Tree keys", () => {
     expect(selected("node-199")).toBe(true);
   });
 
-  it("should bring the selection into view in a tree that mounts every item", async () => {
-    await renderThemed(<ManyComponent virtual={false} />);
-    await userEvent.click(document.getElementById("node-0")!);
-    await userEvent.keyboard("{End}");
-    await expect.poll(() => selected("node-199")).toBe(true);
-    const last = document.getElementById("node-199")!;
-    expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      tree().getBoundingClientRect().bottom,
-    );
+  describe("tree that mounts every item", () => {
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await commands.emulateReducedMotion(false);
+    });
+
+    it("should scroll the selection into view at once under Reduce motion", async () => {
+      await commands.emulateReducedMotion(true);
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      await renderThemed(<ManyComponent virtual={false} />);
+      await userEvent.click(document.getElementById("node-0")!);
+      await userEvent.keyboard("{End}");
+      await expect.poll(() => selected("node-199")).toBe(true);
+      const last = document.getElementById("node-199")!;
+      expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        tree().getBoundingClientRect().bottom,
+      );
+      expect(scroll).toHaveBeenLastCalledWith(
+        expect.objectContaining({ behavior: "instant" }),
+      );
+    });
+
+    it("should scroll the selection into view smoothly", async () => {
+      const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+      await renderThemed(<ManyComponent virtual={false} />);
+      await userEvent.click(document.getElementById("node-0")!);
+      await userEvent.keyboard("{End}");
+      await expect.poll(() => selected("node-199")).toBe(true);
+      expect(scroll).toHaveBeenLastCalledWith(
+        expect.objectContaining({ behavior: "smooth" }),
+      );
+    });
   });
 
   it("should ring the tree when it takes keyboard focus with nothing selected", async () => {

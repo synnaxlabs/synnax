@@ -33,6 +33,7 @@ import { Component } from "@/component";
 import { context } from "@/context";
 import { useCombinedRefs, useInitializerRef, useSyncedRef } from "@/hooks";
 import { type Elements, ElementsContext, ItemsContext } from "@/list/scope";
+import { scrollBehavior } from "@/util";
 
 /** Function interface for getting items from a list by key(s). */
 export interface GetItem<K extends record.Key, E extends record.Keyed<K> | undefined>
@@ -569,7 +570,11 @@ const StaticFrame = <
       scrollTo = index + dirMultiplier;
     else scrollTo = index;
     const child = container.children[scrollTo] as HTMLElement | undefined;
-    child?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    child?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: scrollBehavior(),
+    });
   };
   const elementsRef = useInitializerRef(() => new Map<record.Key, HTMLElement>());
   const elements = useElements(elementsRef, NO_PIN);

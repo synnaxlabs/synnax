@@ -10,6 +10,7 @@
 import { context } from "@synnaxlabs/lyra/context";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { scrollBehavior } from "@synnaxlabs/lyra/util";
 import type { deep } from "@synnaxlabs/x";
 import {
   type PointerEvent,
@@ -213,7 +214,10 @@ export const RegisterMap = <C extends Channel>({
                     onSelect([channel.key]);
                     document
                       .getElementById(channel.key)
-                      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                      ?.scrollIntoView({
+                        block: "nearest",
+                        behavior: scrollBehavior(),
+                      });
                   }}
                 />
               ))}
