@@ -2024,7 +2024,7 @@ namespace {
 /// @returns frame_of(value) with a time range that starts at time.
 x::telem::Frame stamped_at(const float value, const std::int64_t time) {
     auto series = x::telem::Series(std::vector<float>{value});
-    series.time_range = {x::telem::TimeStamp(time), x::telem::TimeStamp(time + 1)};
+    series.time_range = {x::telem::Timestamp(time), x::telem::Timestamp(time + 1)};
     x::telem::Frame frame;
     frame.emplace(1, std::move(series));
     return frame;
@@ -2049,24 +2049,24 @@ TEST_F(SpoolTest, MarksTheChannelsOfItsSegments) {
         ASSERT_EQ(writer->segments().size(), 1);
         first = writer->segments().front();
     }
-    ASSERT_FALSE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
-    ASSERT_FALSE(order.blocked(b, {1}, x::telem::TimeStamp(10)));
-    ASSERT_TRUE(order.blocked(b, {1}, x::telem::TimeStamp(11)));
-    ASSERT_FALSE(order.blocked(b, {2}, x::telem::TimeStamp(11)));
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(11)));
+    ASSERT_FALSE(order.blocked(b, {1}, x::telem::Timestamp(10)));
+    ASSERT_TRUE(order.blocked(b, {1}, x::telem::Timestamp(11)));
+    ASSERT_FALSE(order.blocked(b, {2}, x::telem::Timestamp(11)));
     spool->share(first);
-    ASSERT_TRUE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
-    ASSERT_FALSE(order.blocked(a, {1}, x::telem::TimeStamp(11), false));
+    ASSERT_TRUE(order.blocked(a, {1}, x::telem::Timestamp(11)));
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(11), false));
     // The drainer writes channels 1 and 2 together, so a writer on 2 blocks it.
     order.set_open(b, {2});
-    ASSERT_FALSE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
+    ASSERT_FALSE(order.blocked(a, {1}, x::telem::Timestamp(11)));
     order.set_closed(b);
     const auto claimed = spool->claim(
         [&](const Header &h) { return h.task == header.task; },
         b
     );
     ASSERT_EQ(claimed, std::vector<std::uint64_t>{first});
-    ASSERT_FALSE(order.blocked(b, {1}, x::telem::TimeStamp(11)));
-    ASSERT_TRUE(order.blocked(a, {1}, x::telem::TimeStamp(11)));
+    ASSERT_FALSE(order.blocked(b, {1}, x::telem::Timestamp(11)));
+    ASSERT_TRUE(order.blocked(a, {1}, x::telem::Timestamp(11)));
     ASSERT_NIL(spool->remove(first));
     ASSERT_TRUE(order.empty());
     {

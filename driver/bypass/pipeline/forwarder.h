@@ -285,7 +285,7 @@ class Forwarder {
         /// @brief for an authority change of an outage, its mark in order, or 0.
         std::uint64_t mark = 0;
         /// @brief for an authority change, when the task made it.
-        x::telem::TimeStamp changed_at{0};
+        x::telem::Timestamp changed_at{0};
         /// @brief for a frame of which the task held some channels at the write,
         /// those channels.
         x::telem::Frame held;
@@ -871,7 +871,7 @@ class Forwarder {
                         this->owner,
                         this->changed_channels(auth),
                         entry.extra != nullptr ? entry.extra->changed_at
-                                               : x::telem::TimeStamp(0)
+                                               : x::telem::Timestamp(0)
                     );
                 this->outage.emplace_back(auth);
                 this->outage_changes.push_back(mark);
@@ -1124,7 +1124,7 @@ class Forwarder {
     /// @param time is the time of the op.
     /// @returns false when the close deadline or a lost Core writer ends the wait.
     bool
-    wait_turn(const std::function<bool()> &blocked, const x::telem::TimeStamp time) {
+    wait_turn(const std::function<bool()> &blocked, const x::telem::Timestamp time) {
         if (!blocked()) return true;
         VLOG(1) << "[bypass.forwarder] " << this->config.subject.name
                 << " waits for earlier frames of its channels";
@@ -1170,7 +1170,7 @@ class Forwarder {
         if (auth == nullptr) return true;
         const auto channels = this->changed_channels(*auth);
         auto time = entry.extra != nullptr ? entry.extra->changed_at
-                                           : x::telem::TimeStamp(0);
+                                           : x::telem::Timestamp(0);
         if (const auto mark = entry.mark(); mark != 0)
             time = this->order->change_time(mark);
         return this->wait_turn(
@@ -1181,7 +1181,7 @@ class Forwarder {
 
     /// @returns the time of the oldest frame in the queue, which has no mark yet, or
     /// now when it is earlier.
-    x::telem::TimeStamp queued_from(const x::telem::TimeStamp now) {
+    x::telem::Timestamp queued_from(const x::telem::Timestamp now) {
         const auto *header = this->channel_header();
         if (header == nullptr) return now;
         std::lock_guard lock(this->mu);
@@ -1204,7 +1204,7 @@ class Forwarder {
             return this->order->blocked_open(
                 this->owner,
                 this->config.channels,
-                this->queued_from(x::telem::TimeStamp::now())
+                this->queued_from(x::telem::Timestamp::now())
             );
         };
         if (!blocked()) return true;
@@ -1213,7 +1213,7 @@ class Forwarder {
         // The reopen chain must not wait on a writer that waits for a later gate.
         if (this->on_close) this->on_close();
         this->show_turn_wait();
-        this->order->set_waiting_open(this->owner, x::telem::TimeStamp::now());
+        this->order->set_waiting_open(this->owner, x::telem::Timestamp::now());
         x::defer::defer waited([this] { this->order->set_done(this->owner); });
         return this->order->wait(
             blocked,
@@ -2364,8 +2364,8 @@ public:
         if (before || this->order != nullptr)
             entry.extra = std::make_unique<Extra>(Extra{
                 .before = std::move(before),
-                .changed_at = this->order != nullptr ? x::telem::TimeStamp::now()
-                                                     : x::telem::TimeStamp(0),
+                .changed_at = this->order != nullptr ? x::telem::Timestamp::now()
+                                                     : x::telem::Timestamp(0),
             });
         bool wake = false;
         std::vector<std::shared_ptr<Spill>> runs;
