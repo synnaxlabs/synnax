@@ -60,13 +60,13 @@ a maintainer approves the head, and Sedosaur scores the head 5/5.
 
 A self-hosted runner keeps its disk between jobs, so a fork's pull request runs no job
 on one. It skips the C++ tests, the C++ lint, and the C++ benchmarks. The merge queue
-runs only the Ubuntu C++ tests and lint, so a fork's C++ change gets no benchmark and no
-Windows or macOS run before it merges. A release branch has no merge queue, so CI fails
-a fork's C++ or Core change into one: push the branch to this repository and open the
-pull request from there. The `fork_runners.py` spec in `.github/scripts` fails when a
-fork can start a job on a self-hosted runner. A fork's pull request runs its own
-workflow files, so a fork that edits `.github` can undo this: read those edits before
-you approve a run.
+runs only the Ubuntu C++ tests, so a fork's C++ change gets no clang-tidy, no benchmark,
+and no Windows or macOS run before it merges. Nightly runs them. A release branch has no
+merge queue, so CI fails a fork's C++ or Core change into one: push the branch to this
+repository and open the pull request from there. The `fork_runners.py` spec in
+`.github/scripts` fails when a fork can start a job on a self-hosted runner. A fork's
+pull request runs its own workflow files, so a fork that edits `.github` can undo this:
+read those edits before you approve a run.
 
 ## Review tiers
 
@@ -128,7 +128,11 @@ every entry ahead of it pass. GitHub refuses a queue on a wildcard branch patter
 request into a `release/**` branch must be up to date with that branch before it merges.
 Auto-merge does not update a branch, so a bot updates each behind release pull request
 that has auto-merge on. A person updates the others. The queue also runs the gate again
-on each entry. A release runs the integration suite itself. Nobody bypasses the rules on
+on each entry. The `hold` label keeps a pull request out: the gate stays pending, and a
+bot removes it from the queue and turns its auto-merge off. A merge group that passes
+before the bot acts can still merge. When a person removes an entry from the queue by
+hand, a bot adds the label, except for a pull request from a fork. Remove the label to
+let it merge. A release runs the integration suite itself. Nobody bypasses the rules on
 `main`: when Sedosaur is down, pull requests wait for it. The gate script is
 `.github/scripts/check_review.sh`, the rulesets `.github/rulesets/main.json` and
 `.github/rulesets/release.json`. An admin applies a changed ruleset file by hand; the

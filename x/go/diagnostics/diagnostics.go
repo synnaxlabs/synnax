@@ -114,8 +114,8 @@ func TokenStart(t antlr.Token) protocol.Position {
 	}
 }
 
-// TokenEnd returns the position just past t. Characters count code points to match
-// the ANTLR column of the start. The text of an unplaced token is a placeholder such as
+// TokenEnd returns the position just past t. Characters count code points to match the
+// ANTLR column of the start. The text of an unplaced token is a placeholder such as
 // "<EOF>", so its end is its start.
 func TokenEnd(t antlr.Token) protocol.Position {
 	end := TokenStart(t)

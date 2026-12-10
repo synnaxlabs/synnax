@@ -109,9 +109,9 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 		// stretches before stretches that the writers already wrote.
 		order := []int{5, 2, 7, 0, 9, 3, 6, 1, 8, 4}
 		// check fails a read whose samples are out of time order, outside every
-		// stretch, or with a string of another sample.
-		// A read loads each key at its own time, and a commit publishes its keys one at
-		// a time, so check reads each key apart.
+		// stretch, or with a string of another sample. A read loads each key at its own
+		// time, and a commit publishes its keys one at a time, so check reads each key
+		// apart.
 		check := func(nums []int64, strs []string) {
 			GinkgoHelper()
 			stretch := func(n, prev int64, i int) {

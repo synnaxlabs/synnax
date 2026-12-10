@@ -211,8 +211,7 @@ func checkSearch(
 	return textType.Name == "string", nil
 }
 
-// searchText returns the Go expression of the text of a @search field that expr
-// reads.
+// searchText returns the Go expression of the text of a @search field that expr reads.
 func searchText(expr string, isString bool) string {
 	if isString {
 		return expr

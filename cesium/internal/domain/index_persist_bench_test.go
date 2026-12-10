@@ -44,8 +44,8 @@ func BenchmarkBackfill(b *testing.B) {
 	}
 }
 
-// BenchmarkCommit commits a writer again and again after an index of 100,000 domains
-// on the OS file system, which writes the last pointer of the index each time.
+// BenchmarkCommit commits a writer again and again after an index of 100,000 domains on
+// the OS file system, which writes the last pointer of the index each time.
 func BenchmarkCommit(b *testing.B) {
 	const n = 100_000
 	fsys, err := xfs.Default.Sub(b.TempDir())

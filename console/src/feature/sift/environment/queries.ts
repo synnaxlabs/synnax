@@ -10,7 +10,7 @@
 import { actions, query as clientQuery, sift } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 const RESOURCE_NAME = "Sift environment";
 

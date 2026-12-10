@@ -105,8 +105,7 @@ type publishStall struct {
 	// blocks makes the stalled publish block until release, in place of returning a
 	// token that never completes.
 	blocks bool
-	// operationTimeout is the operation timeout of the factory. Zero keeps the
-	// default.
+	// operationTimeout is the operation timeout of the factory. Zero keeps the default.
 	operationTimeout time.Duration
 	release          func()
 	waiter           chan struct{}

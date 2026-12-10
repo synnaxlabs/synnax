@@ -125,10 +125,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Symbol: symbolSvc,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
-		DB:      db,
-		RBAC:    rbacSvc,
-		Held:    apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)

@@ -142,8 +142,8 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			)).To(Succeed())
 			breakWrite(ctx, db, 10, 11)
 			breakWrite(ctx, db, 20, 21, 22)
-			// Run logs the Drop of a deleted key before it removes the directory, so
-			// no frame or mark is left to write when the hold arms.
+			// Run logs the Drop of a deleted key before it removes the directory, so no
+			// frame or mark is left to write when the hold arms.
 			deleteKeys(db, coverSpare)
 			h.armed.Store(true)
 		})

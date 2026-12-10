@@ -29,11 +29,7 @@ cc_binary(
     srcs = ["bypass_bench.cpp"],
     deps = [
         "//driver/bypass",
-        "//driver/bypass/pipeline",
-        "//driver/control",
-        "//driver/pipeline/testutil",
         "//x/cpp/bench:latency",
-        "//x/cpp/sync",
         "@google_benchmark//:benchmark_main",
     ],
 )

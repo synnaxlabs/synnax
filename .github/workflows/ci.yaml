@@ -14,7 +14,9 @@
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
 # to the Console and client jobs. A merge group also skips the Windows C++ tests,
 # because the Windows bots cannot keep up with the queue. The pull request already ran
-# them, unless it came from a fork, which runs no C++ job.
+# them, unless it came from a fork, which runs no C++ job. It skips Go lint, go fix,
+# and clang-tidy too, which the pull request already ran, unless a lint input changed
+# on main after the pull request branched.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
 # pull request only when it targets a release branch, which has no merge queue.
 
@@ -152,9 +154,11 @@ jobs:
       freighter_integration: ${{ steps.filter.outputs.freighter_integration }}
       freighter_py: ${{ steps.filter.outputs.freighter_py }}
       freighter_ts: ${{ steps.filter.outputs.freighter_ts }}
+      go_bench: ${{ steps.filter.outputs.go_bench }}
       gorp: ${{ steps.filter.outputs.gorp }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
+      lint_inputs_moved: ${{ steps.lint.outputs.moved }}
       lint_integration: ${{ steps.filter.outputs.lint_integration }}
       lyra: ${{ steps.filter.outputs.lyra }}
       oracle: ${{ steps.filter.outputs.oracle }}
@@ -224,6 +228,22 @@ jobs:
           echo "$spec_only"
           echo "spec_only=$spec_only" >> "$GITHUB_OUTPUT"
 
+      # A pull request need not be up to date, so a merge group lints when a lint input
+      # changed on main after the pull request branched.
+      - name: Find whether a lint input moved
+        id: lint
+        if: github.event_name == 'merge_group'
+        env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          PARENT: ${{ steps.base.outputs.sha }}
+        run: |
+          moved=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
+          echo "$moved"
+          echo "moved=$moved" >> "$GITHUB_OUTPUT"
+
   actionlint:
     name: GitHub Actions
     needs: changes
@@ -238,10 +258,14 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.alamos_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'alamos-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: alamos-go
       directory: alamos/go
+      lint_inputs_moved: &lint ${{ needs.changes.outputs.lint_inputs_moved == 'true' }}
       macos: &full ${{ inputs.full == true }}
       windows: *full
     secrets:
@@ -312,6 +336,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: arc-cpp
       directories: arc/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //arc/cpp/...
       test_flags: --spawn_strategy=local --jobs=1
@@ -328,11 +353,15 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.arc_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'arc-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: arc-go
       directory: arc/go
       install_antlr4: true
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -370,11 +399,15 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.cesium == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'cesium')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: cesium
       directory: cesium
       full_sweep: *full
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -408,6 +441,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: client-cpp
       directories: client/cpp client/clib
+      lint_inputs_moved: *lint
       macos: *full
       targets: //client/cpp/... //client/clib/...
       test_flags: --nocache_test_results
@@ -523,11 +557,15 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.core == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'core')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: core
       directory: core
       full_sweep: *full
+      lint_inputs_moved: *lint
       macos: *full
       # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
       shards: 4
@@ -578,6 +616,22 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Pull requests only, as for the C++ benchmarks. The bench/accepted label turns a
+  # regression into a warning.
+  go-bench:
+    name: Go benchmarks
+    needs: changes
+    if:
+      github.event_name == 'pull_request' && (needs.changes.outputs.go_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'go-bench'))
+    # The job reads the labels of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.go.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
 
   # Fails on a Go function that no main package or test of any module reaches, unless
   # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
@@ -855,6 +909,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: driver
       directories: driver
+      lint_inputs_moved: *lint
       macos: *full
       targets: //driver/... //vendor/open62541:patch_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
@@ -880,6 +935,7 @@ jobs:
     uses: ./.github/workflows/test.cpp.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
+      lint_inputs_moved: *lint
       sanitizers: false
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
@@ -908,8 +964,8 @@ jobs:
   # Fails on the exported identifiers no other package uses that the change adds, and
   # on every one of a module and usage that .github/exports-go.json gates, for Linux. It
   # checks each changed module and each module that depends on one. It counts the module
-  # of each pending entry as changed, so the change that adds its caller fails on the
-  # entry. Check - Go exports reports every finding each night.
+  # of each entry in .github/exports-go/ as changed, so the change that adds its caller
+  # fails on the entry. Check - Go exports reports every finding each night.
   exports-go:
     name: Exports (Go)
     needs: changes
@@ -936,12 +992,16 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
-          pending=$(jq -r '(.pending // [])[].module + "/go.mod"' \
-            .github/exports-go.json)
+          shopt -s nullglob
+          pending_files=(.github/exports-go/*.json)
+          pending=""
+          if [ "${#pending_files[@]}" -gt 0 ]; then
+            pending=$(jq -r '.[].module + "/go.mod"' "${pending_files[@]}")
+          fi
           # shellcheck disable=SC2086
           affected=$(printf '%s\n%s\n' "$changed" "$pending" |
             python3 .github/scripts/go_affected.py $MODULES | xargs)
-          if grep -qx .github/exports-go.json <<< "$changed"; then
+          if grep -qE '^\.github/exports-go(\.json|/)' <<< "$changed"; then
             affected=$MODULES
           fi
           echo "affected=$affected" >> "$GITHUB_OUTPUT"
@@ -983,7 +1043,8 @@ jobs:
           set +e
           # shellcheck disable=SC2086
           "$RUNNER_TEMP/exports" -goos linux -base "$RUNNER_TEMP/base" \
-            -gates .github/exports-go.json -workspace "${MODULES// /,}" $AFFECTED \
+            -gates .github/exports-go.json -pending .github/exports-go \
+            -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
           status=$?
           set -e
@@ -1092,6 +1153,7 @@ jobs:
       clang_tidy: true
       coverage_flag: freighter-cpp
       directories: freighter/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //freighter/cpp/...
       windows: &windows ${{ github.event_name != 'merge_group' }}
@@ -1105,10 +1167,14 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-go
       directory: freighter/go
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1134,10 +1200,14 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-integration')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-integration
       directory: freighter/integration
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1205,10 +1275,14 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.gorp == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'gorp')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: gorp
       directory: gorp
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1319,12 +1393,16 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.oracle == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'oracle')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: oracle
       directory: oracle
       install_antlr4: true
       install_pnpm: true
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1482,6 +1560,7 @@ jobs:
     if: inputs.full
     uses: ./.github/workflows/test.cpp.yaml
     with:
+      lint_inputs_moved: *lint
       macos: true
       sanitizers: false
       targets: //vendor/soem:all
@@ -1618,6 +1697,7 @@ jobs:
       clang_tidy: true
       coverage_flag: x-cpp
       directories: x/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //x/cpp/...
       windows: *windows
@@ -1631,10 +1711,14 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.x_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'x-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: x-go
       directory: x/go
+      lint_inputs_moved: *lint
       macos: *full
       shards: 2
       windows: *full
@@ -1695,8 +1779,9 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A merge group cancels its run on the first failed job. The cancel frees the runners
-  # that the other jobs hold, and OK then fails at once, so the queue ejects the group.
-  # A job that no runner takes ends as cancelled, and counts as failed.
+  # that the other jobs hold, and OK then fails at once. On the first attempt, Merge -
+  # Rerun then reruns the failed jobs one time, so a flaky job keeps the groups behind. A
+  # job that no runner takes ends as cancelled, and counts as failed.
   fail-fast:
     name: Fail fast
     if: github.event_name == 'merge_group'
@@ -1712,6 +1797,7 @@ jobs:
       # budget that every job of the repository shares.
       - name: Cancel the run when a job fails
         env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -1748,6 +1834,12 @@ jobs:
             if [ -n "$failed" ]; then
               echo "$failed"
               echo "::error::A job failed, so the run is cancelled."
+              # Merge - Rerun reruns the failed jobs after the run completes.
+              if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+                gh workflow run merge.rerun.yaml -R "$GITHUB_REPOSITORY" \
+                  --ref "$DEFAULT_BRANCH" -f run="$GITHUB_RUN_ID" ||
+                  echo "::warning::Could not start Merge - Rerun."
+              fi
               gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
               exit 1
             fi
@@ -1808,6 +1900,7 @@ jobs:
       - freighter-py
       - freighter-py-lowest
       - freighter-ts
+      - go-bench
       - gorp
       - integration
       - knip

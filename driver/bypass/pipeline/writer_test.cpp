@@ -612,7 +612,7 @@ TEST(WriterTest, StampsTheClockOfEachChannel) {
     );
     auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1, 2, 3}}, nullptr));
     x::telem::Frame fr(3);
-    fr.emplace(1, x::telem::Series(x::telem::TimeStamp(1)));
+    fr.emplace(1, x::telem::Series(x::telem::Timestamp(1)));
     fr.emplace(2, x::telem::Series(1.0f));
     fr.emplace(3, x::telem::Series(2.0f));
     ASSERT_NIL(writer->write(fr));

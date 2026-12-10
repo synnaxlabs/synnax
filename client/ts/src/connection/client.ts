@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, type UnaryClient, Unreachable } from "@synnaxlabs/freighter";
+import {
+  type Middleware,
+  type UnaryClient,
+  Unreachable,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
 import {
   breaker,
   ClockSkewCalculator,
@@ -21,7 +26,7 @@ import {
   TimeStamp,
   url,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { auth } from "@/auth";
 import { lifecycle } from "@/connection/lifecycle";
@@ -85,6 +90,8 @@ export interface CheckParams {
   secure?: boolean;
   /** Human-readable cluster name for status messages. */
   name?: string;
+  /** The base URL of a TLS proxy to the Core. See the tlsProxy of the Synnax client. */
+  tlsProxy?: string;
 }
 
 /**
@@ -107,7 +114,9 @@ export const check = async (params: CheckParams): Promise<Status> => {
   try {
     const insecure = env.resolveInsecure(params, { warn: false }) ?? false;
     const endpoint = new url.URL({ host, port: Number(port) });
-    const transport = new Transport({ url: endpoint, insecure });
+    const connector =
+      params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy);
+    const transport = new Transport({ url: endpoint, insecure, connector });
     transport.use(
       createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
     );
@@ -461,7 +470,7 @@ export class Client implements Handle {
     this.dispatch({ type: "check.started" });
     try {
       const info = await sendCheck(this.unary);
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       this.attempts = 0;
       this.dispatch({ type: "check.success", info });
       this.warn(this.current.details);
@@ -483,9 +492,9 @@ export class Client implements Handle {
         });
       return this.current.variant === "loading";
     } catch (err) {
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       const info = await this.checkTokenless(err);
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       this.attempts += 1;
       this.dispatch({
         type: "check.failure",
@@ -498,6 +507,11 @@ export class Client implements Handle {
       if (variant === "error" && details.reason === "incompatible") this.attempts = 0;
       return false;
     }
+  }
+
+  private discardCheck(): false {
+    this.dispatch({ type: "check.discarded" });
+    return false;
   }
 
   // A Core that answered with neither a network nor an auth error may be one whose

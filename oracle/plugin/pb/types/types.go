@@ -653,12 +653,15 @@ func (p *Plugin) processField(
 		return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 	}
 
+	// Protobuf allows no label on a map field.
+	kind, _ := resolution.CollectionKind(field.Type, data.table)
+	isMap := kind == "Map" && !field.Type.IsTypeParam()
 	return fieldData{
 		Name:       casing.FieldSnake(field.Name),
 		Doc:        doc.Get(field.Domains),
 		Type:       protoType,
 		Number:     number,
-		IsOptional: field.Optional,
+		IsOptional: field.Optional && !isMap,
 		IsRepeated: isArray,
 	}, nil
 }

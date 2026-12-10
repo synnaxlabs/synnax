@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { breaker, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export type Product = "console" | "core" | "driver" | "desktop";
 const PRODUCTS: readonly Product[] = ["console", "core", "driver", "desktop"];
@@ -141,8 +141,8 @@ export interface Options {
   /** The train the docs describe, such as `0.61`. `documented` keeps to it. */
   train?: string;
   /**
-   * Paces the retries of a page that fails with a 5xx status. Defaults to three
-   * retries over seven seconds.
+   * Paces the retries of a page that fails with a 5xx status. Defaults to three retries
+   * over seven seconds.
    */
   retry?: breaker.Config;
   fetch?: typeof fetch;

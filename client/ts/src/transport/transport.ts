@@ -9,6 +9,7 @@
 
 import {
   type Connector,
+  defaultConnector,
   type FileTransport,
   HTTPClient,
   type KeepAlive,
@@ -18,6 +19,8 @@ import {
   WebSocketClient,
 } from "@synnaxlabs/freighter";
 import { binary, type breaker, type CrudeTimeSpan, type url } from "@synnaxlabs/x";
+
+import { registerErrors } from "@/errors";
 
 /** Configures a {@link Transport}. */
 export interface TransportConfig {
@@ -30,8 +33,9 @@ export interface TransportConfig {
   /** Receives each failed attempt that the unary client retries. */
   onRetry?: (error: Error) => void;
   /**
-   * Opens the connections. Defaults to the global fetch and WebSocket. In Node, when
-   * HTTP_PROXY or HTTPS_PROXY is set, defaults to a connector that uses that proxy.
+   * Opens the connections. Defaults to the global fetch and WebSocket. In Node,
+   * defaults to a connector that trusts the operating system certificate store and
+   * uses the proxy that HTTP_PROXY or HTTPS_PROXY names.
    */
   connector?: Connector;
   /**
@@ -59,10 +63,11 @@ export class Transport {
     retry = {},
     insecure,
     onRetry,
-    connector,
+    connector = defaultConnector(),
     streamOpenTimeout,
     streamKeepAlive,
   }: TransportConfig) {
+    registerErrors();
     const secure = !insecure;
     this.url = url.child("/api/v1/");
     const codec = new binary.JSONCodec();

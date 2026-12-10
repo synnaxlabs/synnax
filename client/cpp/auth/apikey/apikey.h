@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "google/protobuf/empty.pb.h"
@@ -47,12 +48,20 @@ inline std::pair<APIKey, x::errors::Error> from_pb(const grpc::auth::APIKey &pb)
             .key = key,
             .subject = subject_from_pb(pb.subject()),
             .name = pb.name(),
-            .created = x::telem::TimeStamp(pb.created()),
-            .expires = x::telem::TimeStamp(pb.expires()),
+            .created = x::telem::Timestamp(pb.created()),
+            .expires = x::telem::Timestamp(pb.expires()),
         },
         x::errors::NIL,
     };
 }
+
+/// @brief asks for the longest expiry the Core allows: its maximum key lifetime from
+/// now, or never when it sets no maximum.
+struct LongestExpiry {};
+
+/// @brief when a new key stops logging in: the longest the Core allows, a lifetime from
+/// when the Core creates it, or a fixed time.
+using Expiry = std::variant<LongestExpiry, x::telem::TimeSpan, x::telem::Timestamp>;
 
 /// @brief an API key just created, with the token that holds its secret.
 struct New {
@@ -79,18 +88,22 @@ public:
         delete_client(std::move(delete_client)) {}
 
     /// @brief creates an API key for the subject, or for the caller when the subject
-    /// is empty. The key never expires when expires is TIME_STAMP_MAX, the default.
-    /// Returns a validation error when the name is empty or expires is not in the
-    /// future.
+    /// is empty. Returns a validation error when the name is empty, a lifetime is not
+    /// positive, a time is not in the future, or either is past the Core's limit.
     [[nodiscard]] std::pair<New, x::errors::Error> create(
         const std::string &name,
         const resource::ID &subject = {},
-        const x::telem::TimeStamp &expires = x::telem::TIME_STAMP_MAX
+        const Expiry &expiry = LongestExpiry{}
     ) const {
         grpc::auth::APIKeyCreateRequest req;
         req.set_name(name);
         if (!subject.is_zero()) subject_to_pb(subject, req.mutable_subject());
-        req.set_expires(expires.nanoseconds());
+        if (const auto *lifetime = std::get_if<x::telem::TimeSpan>(&expiry))
+            req.set_lifetime(lifetime->nanoseconds());
+        else if (const auto *at = std::get_if<x::telem::Timestamp>(&expiry))
+            req.set_at(at->nanoseconds());
+        else
+            req.mutable_longest();
         auto [res, err] = this->create_client->send("/auth/api-key/create", req);
         if (err) return {{}, err};
         auto [key, key_err] = from_pb(res.key());

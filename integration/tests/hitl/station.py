@@ -255,12 +255,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=9090)
     parser.add_argument("--username", default="synnax")
     parser.add_argument("--password", default="seldon")
+    parser.add_argument("--secure", action="store_true", help="Use secure connection")
+    parser.add_argument("--ca-cert", help="CA certificate that signs the Core's cert")
     args = parser.parse_args(argv)
     client = sy.Synnax(
         host=args.server,
         port=args.port,
         username=args.username,
         password=args.password,
+        insecure=not args.secure,
+        ca_cert=args.ca_cert,
     )
     report(find_missing(hardware(client)))
 

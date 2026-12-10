@@ -135,7 +135,7 @@ Reporter noopReporter() {
 // Unique per test to avoid cross-run contamination on a shared cluster.
 std::string unique_name(const std::string &prefix) {
     return prefix + std::to_string(
-                        static_cast<unsigned>(x::telem::TimeStamp::now().nanoseconds())
+                        static_cast<unsigned>(x::telem::Timestamp::now().nanoseconds())
                     );
 }
 
@@ -216,6 +216,14 @@ protected:
 
     void wait_sent() const { ASSERT_EVENTUALLY_EQ(this->outbox->size(), 0); }
 };
+
+/// @brief it should send a set that an outbox behind on its writes refused to the
+/// disk of the Driver, not to the connection to the Core.
+TEST(RefusedDescription, NamesTheDiskWhenTheOutboxIsBehind) {
+    const auto description = refused_description(1, ::driver::outbox::BEHIND, true);
+    EXPECT_NE(description.find("disk of the Driver"), std::string::npos);
+    EXPECT_EQ(description.find("connection to the Core"), std::string::npos);
+}
 
 /// @brief it should handle only the set node.
 TEST_F(StatusTest, HandlesSet) {
@@ -378,7 +386,7 @@ TEST_F(StatusTest, NextStampsTimeWhenItRuns) {
                                              name,
                                              "initial",
                                              "info",
-                                             x::telem::TimeStamp(1)
+                                             x::telem::Timestamp(1)
                                          ))
                                 .key;
     const auto f = set_spec().config({preset_key, "the message", "info"});
@@ -386,9 +394,9 @@ TEST_F(StatusTest, NextStampsTimeWhenItRuns) {
     auto created = ASSERT_NIL_P(module.create(f.make_config()));
 
     auto ctx = make_context();
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     ASSERT_NIL(created->next(ctx));
-    const auto after = x::telem::TimeStamp::now();
+    const auto after = x::telem::Timestamp::now();
     this->wait_sent();
 
     const auto retrieved = ASSERT_NIL_P(this->client->statuses.retrieve(preset_key));
@@ -404,7 +412,7 @@ TEST_F(StatusTest, NextRepeatedCallsKeepWriting) {
                                              name,
                                              "initial",
                                              "info",
-                                             x::telem::TimeStamp()
+                                             x::telem::Timestamp()
                                          ))
                                 .key;
     const auto f = set_spec().config({preset_key, "msg", "info"});
@@ -450,10 +458,10 @@ TEST_F(StatusTest, NeverBlocksWithCoreUnreachable) {
     const auto node = f.make_node();
 
     auto ctx = make_context();
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(created->next(ctx));
-    EXPECT_LT(x::telem::TimeStamp::now() - start, x::telem::SECOND);
+    EXPECT_LT(x::telem::Timestamp::now() - start, x::telem::SECOND);
     EXPECT_EQ(std::get<std::string>((*node.output(0)).at(0)), "");
     // The outbox can drop a set that a later set of the same status replaces.
     EXPECT_GE(this->outbox->size(), 1);
@@ -669,7 +677,7 @@ TEST_F(StatusTest, ReportsDuplicateStatusNames) {
         s.name = name;
         s.variant = "info";
         s.message = "first";
-        s.time = x::telem::TimeStamp::now();
+        s.time = x::telem::Timestamp::now();
         ASSERT_NIL(this->client->statuses.set(s));
     }
     const auto reports = std::make_shared<Reports>();
@@ -691,7 +699,7 @@ TEST_F(StatusTest, SendsSetsQueuedDuringAnOutageAfterARestart) {
                                       unique_name("set_outage_"),
                                       "initial",
                                       "info",
-                                      x::telem::TimeStamp(1)
+                                      x::telem::Timestamp(1)
                                   ))
                          .key;
     this->outbox.reset();
@@ -733,7 +741,7 @@ TEST_F(StatusTest, ReportsARefusedSetDuringARetryWait) {
     const std::string message(200, 'm');
     set->set_message(message);
     set->set_variant("info");
-    set->set_time(x::telem::TimeStamp::now().nanoseconds());
+    set->set_time(x::telem::Timestamp::now().nanoseconds());
     const auto call_bytes = ::driver::journal::RECORD_PREFIX_SIZE + call.ByteSizeLong();
     // Room for one set, with or without the header of a new segment.
     this->outbox = this->open_outbox(

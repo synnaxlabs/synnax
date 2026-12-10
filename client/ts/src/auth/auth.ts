@@ -7,9 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Context, Middleware, Next, UnaryClient } from "@synnaxlabs/freighter";
-import { errors, url } from "@synnaxlabs/x";
-import { z } from "zod";
+import {
+  type Context,
+  type Middleware,
+  type Next,
+  type UnaryClient,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
+import { errors, TimeSpan, url } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { apiKey } from "@/auth/apikey";
 import { oidc } from "@/auth/oidc";
@@ -99,6 +105,7 @@ const methodsResZ = z.object({
       }),
     ),
   providers: oidcLoginZ.array().default([]),
+  apiKeyMaxLifetime: TimeSpan.z.optional(),
 });
 
 /** The address of a Core, for a request that needs no session. */
@@ -109,6 +116,8 @@ export interface TokenlessParams {
   insecure?: boolean;
   /** @deprecated Use insecure. Removed in 0.64. */
   secure?: boolean;
+  /** The base URL of a TLS proxy to the Core. See the tlsProxy of the Synnax client. */
+  tlsProxy?: string;
 }
 
 /**
@@ -122,6 +131,7 @@ export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
   const transport = new Transport({
     url: address,
     insecure: env.resolveInsecure(params) ?? false,
+    connector: params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy),
   });
   transport.use(
     createErrorsMiddleware(address, env.nodeSystem()?.caCertUnsupported === true),
@@ -360,6 +370,17 @@ export class Client {
 
   get authenticated(): boolean {
     return this.authState.authenticated;
+  }
+
+  /**
+   * Retrieves the Core's limit on the lifetime of a new API key.
+   * @returns The limit, or null when the Core sets none.
+   * @throws {Unreachable} if the Core cannot be reached.
+   */
+  async retrieveAPIKeyMaxLifetime(): Promise<TimeSpan | null> {
+    const { apiKeyMaxLifetime } = await sendMethods(this.client);
+    if (apiKeyMaxLifetime == null || apiKeyMaxLifetime.isZero) return null;
+    return apiKeyMaxLifetime;
   }
 
   /** Whether the next login can load an API key, so a failed login may work later. */

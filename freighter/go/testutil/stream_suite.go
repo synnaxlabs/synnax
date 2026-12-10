@@ -203,8 +203,8 @@ func streamErrorSpecs(deps streamDeps) {
 	)
 }
 
-// openFailedStream opens a stream to a handler that fails after its first receive,
-// and checks that the client receives the error. The returned channel closes when the
+// openFailedStream opens a stream to a handler that fails after its first receive, and
+// checks that the client receives the error. The returned channel closes when the
 // handler exits.
 func openFailedStream(
 	ctx context.Context,

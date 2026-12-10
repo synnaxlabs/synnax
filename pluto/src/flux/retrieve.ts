@@ -203,11 +203,11 @@ const useSettled = <Query extends query.Params, Data extends query.Data>(
   );
 };
 
-/// A Suspense-shaped retrieve hook that returns the data directly. The hook
-/// either returns the resolved value or suspends on the in-flight promise.
-/// Concurrent reads of the same query share one fetch through the in-flight map
-/// of Flux. Client-side listeners push new values into the cache, which
-/// notifies subscribed consumers without re-suspending.
+/// A Suspense-shaped retrieve hook that returns the data directly. The hook either
+/// returns the resolved value or suspends on the in-flight promise. Concurrent reads of
+/// the same query share one fetch through the in-flight map of Flux. Client-side
+/// listeners push new values into the cache, which notifies subscribed consumers
+/// without re-suspending.
 export interface Use<Query extends query.Params, Data extends state.State> {
   (query: Query): Data;
 }

@@ -24,14 +24,18 @@ import { describe, expect, it, vi } from "vitest";
 import {
   client,
   createSymbolPayload,
-  dragHandle,
   preloadTab,
   renderSchematic,
   TabToolbar,
 } from "@/feature/schematic/testutil";
 import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
-import { CaptureStatuses, getIconButton, getInputByItemLabel } from "@/testutil";
+import {
+  CaptureStatuses,
+  dragHandle,
+  getIconButton,
+  getInputByItemLabel,
+} from "@/testutil";
 
 const createValveConfig = (): Record<string, unknown> =>
   schematic.symbolNodeConfigZ.parse({
@@ -131,6 +135,11 @@ const fixed = (hex: string): clientColor.Ref => ({
   value: color.construct(hex),
 });
 
+const createTankConfig = (): Record<string, unknown> => ({
+  ...PSchematic.Node.createConfig({ variant: "tank" }),
+  strokeColor: fixed(RED),
+});
+
 const retrieveConfig = async (
   key: string,
   nodeKey: string,
@@ -151,8 +160,8 @@ const pollBothOrientations = async (key: string, rotated: string): Promise<void>
     .toEqual({ n1: rotated, n2: rotated });
 };
 
-// Opens a tab of the properties. A tab draws only its own fields.
-// The toolbar has its own Control tab, so the search stays in the Properties tabs.
+// Opens a tab of the properties. A tab draws only its own fields. The toolbar has its
+// own Control tab, so the search stays in the Properties tabs.
 const openTab = async (name: string): Promise<void> => {
   const rail = await waitFor(() => {
     const el = document.querySelector<HTMLElement>(".pluto-properties-tabs");
@@ -1216,10 +1225,6 @@ describe("Schematic toolbar Properties", () => {
 
   // A pause longer than the window that joins edits must not split one drag in two.
   describe("paused drags", () => {
-    const createTankConfig = (): Record<string, unknown> => ({
-      ...PSchematic.Node.createConfig({ variant: "tank" }),
-      strokeColor: fixed(RED),
-    });
     const pause = async (): Promise<void> =>
       await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
     // The form holds its last edit for 200 ms, and a person undoes after it sends.
@@ -1289,6 +1294,50 @@ describe("Schematic toolbar Properties", () => {
       await expect.poll(stroke).not.toBe(paused);
       await undo(key);
       await expect.poll(stroke).toBe(RED);
+    });
+  });
+
+  describe("whole-number drags", () => {
+    it("rounds a dimension drag to a whole number of pixels", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: createTankConfig,
+      });
+      await openTab("Style");
+      const input = getInputByItemLabel(result.container, "Width");
+      const start = Number(input.value);
+      // Past the 15 px threshold, a dimension changes by a quarter of each pixel.
+      const { release } = dragHandle(input, 15 + 43);
+      await waitFor(() => expect(input.value).toBe(String(start + 11)));
+      release();
+      await expect
+        .poll(
+          async () =>
+            schematic.tankNodeConfigZ.parse(await retrieveConfig(key, "n1")).dimensions
+              .width,
+        )
+        .toBe(start + 11);
+    });
+
+    it("rounds a corner radius drag to a whole percent", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: createTankConfig,
+      });
+      await openTab("Style");
+      const input = getInputByItemLabel(result.container, "Y border radius");
+      const start = Number(input.value);
+      // Past the 15 px threshold, the radius changes by a twentieth of each pixel.
+      const { release } = dragHandle(input, 15 + 30);
+      await waitFor(() => expect(input.value).toBe(String(start + 2)));
+      release();
+      await expect
+        .poll(
+          async () =>
+            schematic.tankNodeConfigZ.parse(await retrieveConfig(key, "n1"))
+              .borderRadius?.topLeft.y,
+        )
+        .toBe(start + 2);
     });
   });
 });

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { auth, InvalidTokenError, type Synnax } from "@synnaxlabs/client";
+import { auth, InvalidTokenError, type Synnax, TimeStamp } from "@synnaxlabs/client";
 import { errors } from "@synnaxlabs/x";
 
 import {
@@ -29,12 +29,12 @@ const recordKey = (token: string): auth.apiKey.Key | null => {
   }
 };
 
-const known = async (client: Synnax, token: string): Promise<boolean> => {
-  const key = recordKey(token);
-  if (key == null) return false;
-  const keys = await client.auth.apiKeys.retrieve();
-  return keys.some((k) => k.key === key);
-};
+/** An API key saved for the scripts on this computer. */
+export interface Saved {
+  token: string;
+  /** When to make the key again, well before it expires. */
+  renewAt: TimeStamp;
+}
 
 /**
  * @returns The saved API key, after it revokes the key that Synnax Desktop 1.1 saved in
@@ -55,7 +55,7 @@ const retrieve = async (client: Synnax): Promise<string | null> => {
 const create = async (
   client: Synnax,
   replaces: string | null,
-): Promise<string | null> => {
+): Promise<Saved | null> => {
   const { token, key } = await client.auth.apiKeys.create({ name: NAME });
   let saved: boolean;
   try {
@@ -64,24 +64,42 @@ const create = async (
     await client.auth.apiKeys.delete(key.key).catch(console.error);
     throw errors.fromUnknown(e);
   }
-  if (saved) return token;
+  if (saved) return { token, renewAt: auth.apiKey.renewAt(key) };
   await client.auth.apiKeys.delete(key.key);
   return null;
 };
 
 /**
  * Makes sure that the saved API key belongs to the caller and that the saved address is
- * that of the running Core. Creates and saves a new key when the saved one is missing
- * or the Core does not know it.
+ * that of the running Core. Creates and saves a new key when the saved one is missing,
+ * has used most of its lifetime, or the Core does not know it. A new key lives as long
+ * as the Core allows. Leaves a replaced key that still works to expire, so the scripts
+ * that use it keep their sessions, and deletes the caller's expired keys for scripts.
  * @returns The saved API key.
  */
-export const ensure = async (client: Synnax): Promise<string> => {
+export const ensure = async (client: Synnax): Promise<Saved> => {
   const saved = await retrieve(client);
-  if (saved != null && (await known(client, saved))) {
-    if (await saveAPIKey(saved, saved)) return saved;
+  const savedKey = saved == null ? null : recordKey(saved);
+  const keys = await client.auth.apiKeys.retrieve();
+  const record = keys.find((k) => k.key === savedKey) ?? null;
+  const now = TimeStamp.now();
+  // A renewal leaves the key it replaces to expire, so expired ones are deleted here.
+  const expired = keys.filter((k) => k.name === NAME && !k.expires.after(now));
+  const deleteExpired = async (): Promise<void> => {
+    if (expired.length > 0)
+      await client.auth.apiKeys.delete(...expired.map((k) => k.key));
+  };
+  if (saved != null && record != null && auth.apiKey.renewAt(record).after(now)) {
+    if (await saveAPIKey(saved, saved)) {
+      await deleteExpired();
+      return { token: saved, renewAt: auth.apiKey.renewAt(record) };
+    }
   } else {
-    const token = await create(client, saved);
-    if (token != null) return token;
+    const created = await create(client, saved);
+    if (created != null) {
+      await deleteExpired();
+      return created;
+    }
   }
   // Another window changed the saved key between the read and the save.
   return await ensure(client);
@@ -97,7 +115,7 @@ export const replace = async (client: Synnax): Promise<string> => {
   // The delete comes first, so a reset that fails never leaves the old key working.
   if (old != null) await client.auth.apiKeys.delete(old);
   // Another window reset the key first, so its new key is the one to use.
-  return (await create(client, saved)) ?? (await ensure(client));
+  return ((await create(client, saved)) ?? (await ensure(client))).token;
 };
 
 /** @returns The number of the given sessions that the given API key opened. */

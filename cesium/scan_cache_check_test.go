@@ -24,8 +24,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// segReadFS counts the reads of the segment files in the directory counted, a path
-// from the root. dir is the path of the FS from the root.
+// segReadFS counts the reads of the segment files in the directory counted, a path from
+// the root. dir is the path of the FS from the root.
 type segReadFS struct {
 	xfs.FS
 	dir, counted string

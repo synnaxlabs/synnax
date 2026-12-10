@@ -265,6 +265,24 @@ class TestAgents:
         assert "## agent-ci: failed" in text
         assert "## zizmor: 0 findings" in text
 
+    def test_should_keep_the_partial_report_of_a_failed_job(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        key: tuple[list[str], str],
+    ) -> None:
+        """Should list the findings of a job that timed out, and fail the scan."""
+        gpg, private = key
+        armor = encrypt(gpg, "### High: Token never expires\n")
+        jobs = {"authn": {"result": "failure", "outputs": {"report": armor}}}
+        set_agent_jobs(monkeypatch, private, jobs)
+        write_scan(tmp_path, "zizmor", 0)
+        assert main([str(tmp_path), "--agents"]) == 1
+        text = (tmp_path / "report.md").read_text()
+        assert text.startswith("Findings: 1.")
+        assert "## agent-authn: failed" in text
+        assert "### High: Token never expires" in text
+
     @pytest.mark.parametrize("report", ["", "### **High**: Token never expires\n"])
     def test_should_fail_a_report_it_cannot_read(
         self,

@@ -72,10 +72,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Stopper: svc.TaskStopper,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      node.DB,
-		RBAC:    svc.RBAC,
-		Held:    apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           svc.TaskHolders,
+		DB:                node.DB,
+		RBAC:              svc.RBAC,
+		Held:              apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)

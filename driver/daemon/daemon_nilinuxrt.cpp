@@ -10,13 +10,13 @@
 /// @brief NI Linux Real-Time does not support systemd, so we use a traditional init
 /// script instead.
 
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 
 #include "absl/log/log.h"
 #include <fcntl.h>
-#include <pwd.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -66,13 +66,28 @@ x::errors::Error setup_pid_file() {
         fd = open(pid_file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
         if (fd < 0) return x::errors::Error("failed to create PID file: " + pid_file);
     }
-    const passwd *user = getpwnam("synnax");
-    const bool failed = user == nullptr || fchmod(fd, 0644) != 0 ||
-                        fchown(fd, user->pw_uid, user->pw_gid) != 0;
+    // start-stop-daemon refuses to stop through a PID file that root does not own.
+    const bool failed = fchmod(fd, 0644) != 0 || fchown(fd, 0, 0) != 0;
     close(fd);
     if (failed) return x::errors::Error("failed to set PID file permissions");
     LOG(INFO) << "PID directory and file permissions set";
 
+    return x::errors::NIL;
+}
+
+/// @brief gives an existing PID file to root. An older install made synnax its owner,
+/// and start-stop-daemon refuses to stop through it.
+x::errors::Error own_pid_file() {
+    const int fd = open(DRIVER_PID_FILE.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) {
+        if (errno == ENOENT) return x::errors::NIL;
+        return x::errors::Error("failed to open PID file: " + DRIVER_PID_FILE);
+    }
+    struct stat st{};
+    const bool failed = fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+                        st.st_nlink != 1 || fchown(fd, 0, 0) != 0;
+    close(fd);
+    if (failed) return x::errors::Error("failed to give PID file to root");
     return x::errors::NIL;
 }
 
@@ -148,6 +163,7 @@ x::errors::Error install_service() {
 }
 
 x::errors::Error uninstall_service() {
+    if (auto err = own_pid_file()) return err;
     // A running supervisor would start the Driver again.
     if (fs::exists(INIT_SCRIPT_PATH) &&
         system((INIT_SCRIPT_PATH + " stop").c_str()) != 0)
@@ -291,6 +307,7 @@ x::errors::Error stop_service() {
         LOG(INFO) << "service is not currently running";
         return x::errors::NIL;
     }
+    if (auto err = own_pid_file()) return err;
 
     if (system("/etc/init.d/synnax-driver stop") != 0) {
         return x::errors::Error("failed to stop service");
@@ -302,6 +319,7 @@ x::errors::Error restart_service() {
     LOG(INFO) << "restarting service";
     // Check for stranded processes before restart
     if (auto err = check_stranded_processes()) return err;
+    if (auto err = own_pid_file()) return err;
     if (system("/etc/init.d/synnax-driver restart") != 0)
         return x::errors::Error("failed to restart service");
     return x::errors::NIL;

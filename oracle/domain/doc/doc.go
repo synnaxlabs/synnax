@@ -121,8 +121,8 @@ func renderComment(doc, firstPrefix, subsequentPrefix, blank string, width int) 
 //
 // Multi-line: "// Name line1\n// line2\n// line3"
 //
-// Text is wrapped to 88 columns including the comment prefix and the display width
-// of the indentation the comment is emitted at (gofmt indents every comment line).
+// Text is wrapped to 88 columns including the comment prefix and the display width of
+// the indentation the comment is emitted at (gofmt indents every comment line).
 func FormatGo(name, doc string, indent ...int) string {
 	if doc == "" {
 		return ""

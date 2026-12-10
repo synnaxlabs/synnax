@@ -122,10 +122,10 @@ inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
         .name = parser.field<std::optional<std::string>>("name"),
-        .time_range_start = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .time_range_start = parser.field<std::optional<::x::telem::Timestamp>>(
             "time_range_start"
         ),
-        .time_range_end = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .time_range_end = parser.field<std::optional<::x::telem::Timestamp>>(
             "time_range_end"
         ),
     };

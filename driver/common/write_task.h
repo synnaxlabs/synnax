@@ -243,6 +243,12 @@ public:
     /// task calls it while the sink runs, from the write thread and another thread.
     [[nodiscard]] virtual Warning held_warning() { return {}; }
 
+    /// @brief writes the commands that the sink still holds, and waits until the
+    /// hardware applies them. The task calls it after the last write() and before
+    /// stop().
+    /// @returns the error of the last write to the hardware, if no write() returned it.
+    virtual x::errors::Error flush() { return x::errors::NIL; }
+
     virtual x::errors::Error stop() { return x::errors::NIL; }
 
     [[nodiscard]] synnax::framer::StreamerConfig streamer_config() const {
@@ -289,7 +295,7 @@ public:
         fr.reserve(this->chan_state.size());
         for (const auto &[key, value]: this->chan_state)
             fr.emplace(key, x::telem::Series(value));
-        const auto now = x::telem::TimeStamp::now();
+        const auto now = x::telem::Timestamp::now();
         for (const auto idx: this->state_indexes)
             fr.emplace(idx, x::telem::Series(now));
         return x::errors::NIL;
@@ -508,17 +514,17 @@ class WriteTask final : public driver::task::Task {
     /// @brief records a failed request to the Core of one pipeline.
     void wait_failed(CoreWait &wait, Warning &slot, const x::errors::Error &err) {
         std::lock_guard lock(this->wait_mu);
-        slot = wait.failed(err, x::telem::TimeStamp::now());
+        slot = wait.failed(err, x::telem::Timestamp::now());
         this->show_wait_locked();
     }
 
     /// @brief records that the writer or streamer of one pipeline reached the Core,
     /// and has the notifier clear its warning once the wait ends.
     void wait_opened(CoreWait &wait, const Warning &slot) {
-        x::telem::TimeStamp ends;
+        x::telem::Timestamp ends;
         {
             std::lock_guard lock(this->wait_mu);
-            wait.opened(x::telem::TimeStamp::now());
+            wait.opened(x::telem::Timestamp::now());
             if (slot.empty()) return;
             ends = wait.ends_at();
         }
@@ -538,10 +544,10 @@ class WriteTask final : public driver::task::Task {
     /// @brief clears the warning of each wait that its pipeline has recovered from,
     /// and has the notifier check again when the next open wait ends.
     void clear_recovered() {
-        auto next = x::telem::TimeStamp(0);
+        auto next = x::telem::Timestamp(0);
         {
             std::lock_guard lock(this->wait_mu);
-            const auto now = x::telem::TimeStamp::now();
+            const auto now = x::telem::Timestamp::now();
             bool changed = false;
             for (auto [wait, slot]: {
                      std::pair{&this->cmd_wait, &this->cmd_wait_warning},
@@ -553,14 +559,14 @@ class WriteTask final : public driver::task::Task {
                     changed = true;
                 } else if (
                     const auto ends = wait->ends_at();
-                    ends != x::telem::TimeStamp(0) &&
-                    (next == x::telem::TimeStamp(0) || ends < next)
+                    ends != x::telem::Timestamp(0) &&
+                    (next == x::telem::Timestamp(0) || ends < next)
                 )
                     next = ends;
             }
             if (changed) this->show_wait_locked();
         }
-        if (next != x::telem::TimeStamp(0)) this->recheck_waits_at(next);
+        if (next != x::telem::Timestamp(0)) this->recheck_waits_at(next);
     }
     /// @brief true from a start until the command streamer opens or fails to open.
     bool opening = false;
@@ -579,7 +585,7 @@ class WriteTask final : public driver::task::Task {
     bool notice_pending = false;
     /// @brief when the notifier next clears the warning of each recovered wait. Zero
     /// if it has none to clear.
-    x::telem::TimeStamp recheck_at = x::telem::TimeStamp(0);
+    x::telem::Timestamp recheck_at = x::telem::Timestamp(0);
     /// @brief true once the task is destroyed.
     bool notice_closing = false;
     /// @brief shows the held warning of the sink after a change. The thread that
@@ -649,10 +655,10 @@ class WriteTask final : public driver::task::Task {
 
     /// @brief asks the notifier to clear the warning of each recovered wait at at, or
     /// at an earlier time already asked for. Thread-safe.
-    void recheck_waits_at(const x::telem::TimeStamp at) {
+    void recheck_waits_at(const x::telem::Timestamp at) {
         std::lock_guard lock(this->notice_mu);
         if (this->notice_closing) return;
-        if (this->recheck_at != x::telem::TimeStamp(0) && this->recheck_at <= at)
+        if (this->recheck_at != x::telem::Timestamp(0) && this->recheck_at <= at)
             return;
         this->recheck_at = at;
         this->wake_notifier();
@@ -673,18 +679,18 @@ class WriteTask final : public driver::task::Task {
                 return this->notice_pending || this->notice_closing ||
                        this->recheck_at != target;
             };
-            if (target == x::telem::TimeStamp(0))
+            if (target == x::telem::Timestamp(0))
                 this->notice_cv.wait(lock, woken);
             else if (
-                const auto left = target - x::telem::TimeStamp::now();
+                const auto left = target - x::telem::Timestamp::now();
                 left > x::telem::TimeSpan::ZERO()
             )
                 this->notice_cv.wait_for(lock, left.chrono(), woken);
             if (this->notice_closing) return;
             const bool show = std::exchange(this->notice_pending, false);
-            const bool recheck = this->recheck_at != x::telem::TimeStamp(0) &&
-                                 x::telem::TimeStamp::now() >= this->recheck_at;
-            if (recheck) this->recheck_at = x::telem::TimeStamp(0);
+            const bool recheck = this->recheck_at != x::telem::Timestamp(0) &&
+                                 x::telem::Timestamp::now() >= this->recheck_at;
+            if (recheck) this->recheck_at = x::telem::Timestamp(0);
             lock.unlock();
             if (recheck) this->clear_recovered();
             if (show) {
@@ -705,8 +711,16 @@ class WriteTask final : public driver::task::Task {
         this->failed = false;
         this->running_without_commands = false;
         const auto stopped = std::exchange(this->sink_started, false);
-        if (stopped)
-            this->state.error(this->sink->internal->stop(), "Failed to stop task");
+        if (stopped) {
+            const auto write_err = this->sink->internal->flush();
+            const auto stop_err = this->sink->internal->stop();
+            if (write_err && stop_err)
+                LOG(ERROR) << this->name() << ": failed to stop task: " << stop_err;
+            if (write_err)
+                this->state.error(write_err, "Failed to write commands");
+            else
+                this->state.error(stop_err, "Failed to stop task");
+        }
         // A start the streamer never answered still needs its reply.
         for (const auto &key: this->pending_starts)
             this->state.ack(key, false);

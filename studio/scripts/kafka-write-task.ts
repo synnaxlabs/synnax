@@ -7,30 +7,70 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type capture, fixtures } from "@/index";
+import { capture, fixtures } from "@/index";
 
+import { submitPicks } from "./common/picker";
 import { KAFKA, serverTaskScript } from "./common/server";
-import { addChannel, choose, setText } from "./common/task";
+import { choose, setText } from "./common/task";
 
 export const driver = true;
 export const integrations = ["modbus"];
 
 const record = serverTaskScript(KAFKA, {
   item: "Create write task",
-  properties: async (session, form) => {
-    await setText(session, form, "Topic", "synnax-samples");
-  },
   channels: async (session, form) => {
-    await addChannel(session, form);
-    await choose(session, form, "Channel", "oven_temperature", { search: true });
-    await choose(session, form, "JSON type", "Number");
+    const { page } = session;
+    await session.click(
+      form.getByRole("button", { name: "Add targets", exact: true }).first(),
+    );
+    const search = page.getByPlaceholder("Search topics", { exact: true });
+    const dialog = page.locator(capture.MODAL).filter({ has: search }).first();
+    await session.waitFor(dialog);
+    await session.zoom(dialog);
+    const check = dialog.getByRole("checkbox", {
+      name: "Pick synnax-samples",
+      exact: true,
+    });
+    await session.waitFor(check);
+    await session.hold(1200);
+    await session.click(check);
+    await session.hold(800);
+    await submitPicks(session, dialog, form, "Add 1 target");
+    await setText(session, form, "Record key", "pump-1");
+    const addField = form
+      .getByRole("button", { name: "Add field", exact: true })
+      .first();
+    await session.click(addField);
+    await session.hold(600);
+    await setText(session, form, "Name", "speed");
+    await setText(session, form, "Pointer", "/speed");
+    await choose(session, form, "Type", "Float");
+    await session.click(
+      form.getByRole("treeitem").getByText("pump-1", { exact: true }).first(),
+      { text: true },
+    );
+    await session.hold(600);
+    await session.click(addField);
+    await session.hold(600);
+    await setText(session, form, "Name", "unit");
+    await setText(session, form, "Pointer", "/unit");
+    await choose(session, form, "Type", "String");
+    await session.click(
+      form
+        .getByRole("group", { name: "Source" })
+        .getByRole("button", { name: "Value", exact: true })
+        .first(),
+    );
+    await session.hold(400);
+    await setText(session, form, "Value", "rpm");
+    await session.hold(600);
   },
 });
 
 /**
- * Docs `reference/hardware/kafka/write-task` (Create a Kafka write task): enter the
- * topic, add a channel, set its JSON type, and start the task, which publishes the live
- * channel to the fake broker.
+ * Docs `reference/hardware/kafka/write-task` (Create a Kafka write task): pick a topic
+ * as a target, set its record key, add a command field and a fixed-value field, and
+ * start the task.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const telemetry = await fixtures.sineTelemetry({ prefix: "oven" });

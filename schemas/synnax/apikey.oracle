@@ -66,3 +66,29 @@ API struct extends APIKey {
     @py name   "APIKey"
     @ts name   "APIKey"
 }
+
+Expiry union on type {
+    longest {
+        @doc value """
+            is the latest expiry the Core allows: its maximum key lifetime from now, or
+            never when it sets no maximum.
+        """
+    }
+    lifetime {
+        value telem.TimeSpan {
+            @doc value "is how long the key logs in for, from when the Core creates it."
+        }
+
+        @doc value "is a lifetime from when the Core creates the key."
+    }
+    at {
+        value telem.TimeStamp {
+            @doc value "is when the key stops logging in."
+        }
+
+        @doc value "is a fixed time."
+    }
+
+    @cpp omit
+    @doc value "is when a new API key stops logging in."
+}

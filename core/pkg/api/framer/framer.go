@@ -58,6 +58,7 @@ const (
 	frameIteratorAddr  address.Address = "iterator"
 	framerStreamerAddr address.Address = "streamer"
 	frameWriterAddr    address.Address = "writer"
+	recordFilterAddr   address.Address = "record_filter"
 )
 
 // ServiceConfig is the configuration for the framer API service.
@@ -741,7 +742,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	if err != nil {
 		return err
 	}
-	records, err := s.newRecordSender(sCtx, subject, req.MissedRequested, stream)
+	records, err := s.newRecordFilter(sCtx, subject, req.MissedRequested)
 	if err != nil {
 		return err
 	}
@@ -761,7 +762,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 		}
 		sender = &freightfluence.Sender[StreamerResponse]{
 			Sender: freighter.SenderNopCloser[StreamerResponse]{
-				StreamSender: records,
+				StreamSender: stream,
 			},
 			KeepAliveInterval: req.KeepAlive.Duration(),
 			NewKeepAlive: func() StreamerResponse {
@@ -772,6 +773,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	)
 
 	pipe.SetSegment(framerStreamerAddr, streamer)
+	pipe.SetSegment(recordFilterAddr, records)
 	pipe.SetSink(frameSenderAddr, sender)
 	pipe.SetSource(frameReceiverAddr, receiver)
 	pipe.MustConnect[StreamerRequest](
@@ -781,9 +783,11 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	)
 	pipe.MustConnect[StreamerResponse](
 		framerStreamerAddr,
-		frameSenderAddr,
+		recordFilterAddr,
 		streamingResponseBufferSize,
 	)
+	// The streamer link holds the buffer. The filter adds at most two responses.
+	pipe.MustConnect[StreamerResponse](recordFilterAddr, frameSenderAddr, 1)
 	pipe.Flow(sCtx, confluence.CloseOutputInletsOnExit(), confluence.CancelOnFail())
 	return sCtx.Wait()
 }
@@ -865,10 +869,9 @@ type WriterConfig struct {
 	// Mode sets the persistence and streaming mode for the writer. The default mode is
 	// writer.ModePersistStream.
 	Mode framer.WriterMode `json:"mode"`
-	// ErrOnUnauthorized controls whether the writer will return an error when
-	// attempting to write to a channel that it does not have authority over. In
-	// non-control scenarios, this value should be set to true. In scenarios that
-	// require control handoff, this value should be set to false.
+	// ErrOnUnauthorized sets whether the writer fails to open when another writer
+	// controls one of its channels. If false, the writer opens, and its writes to the
+	// channels that it does not control are dropped.
 	ErrOnUnauthorized bool `json:"err_on_unauthorized"`
 	// EnableAutoCommit determines whether the writer will automatically commit after
 	// each write. If EnableAutoCommit is true, then the writer will commit after each

@@ -30,7 +30,7 @@ import {
   TimeStamp,
   windowZ,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { status } from "@/status/aether";
 import type { CreateOptions } from "@/telem/aether/factory";

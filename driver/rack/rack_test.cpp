@@ -428,10 +428,44 @@ TEST(OpenOutboxTest, WarnsOfADamagedKeysFile) {
     req.set_key_or_name("open_outbox_" + x::uuid::create().to_string());
     req.set_message("msg");
     req.set_variant("info");
-    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    req.set_time(x::telem::Timestamp::now().nanoseconds());
     ASSERT_NIL(outbox->set_status(req, nullptr));
     ASSERT_EVENTUALLY_FALSE(cfg.keys_alert->get().has_value());
     EXPECT_TRUE(std::filesystem::exists(arc::status::damaged_path(path)));
+}
+
+/// @brief it should warn once the outbox fails to write a call to its disk.
+TEST(OpenOutboxTest, WarnsOfAFailedWrite) {
+    auto cfg = open_outbox_config();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
+    std::atomic<bool> failing = false;
+    std::atomic<int> failed_syncs = 0;
+    cfg.outbox.sync_interval = 10 * x::telem::MILLISECOND;
+    cfg.outbox.on_sync = [&](const x::errors::Error &err) {
+        if (!failing) return err;
+        ++failed_syncs;
+        return x::errors::Error(journal::BASE_ERROR, "disk failed");
+    };
+    const auto outbox = open_outbox(cfg, cfg.new_client());
+    ASSERT_NE(outbox, nullptr);
+    const auto set_of = [](const std::string &message) {
+        ::grpc::status::SetByKeyOrNameRequest req;
+        req.set_key_or_name("open_outbox_" + x::uuid::create().to_string());
+        req.set_message(message);
+        req.set_variant("info");
+        req.set_time(x::telem::Timestamp::now().nanoseconds());
+        return req;
+    };
+    failing = true;
+    ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
+    ASSERT_EVENTUALLY_GE(failed_syncs.load(), 1);
+    ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
+    ASSERT_EVENTUALLY_TRUE(cfg.outbox_write_alert->get().has_value());
+    const auto health = cfg.outbox_write_alert->get().value_or(status::Health{});
+    EXPECT_EQ(health.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(health.message, OUTBOX_WRITE_MSG);
+    EXPECT_TRUE(health.description.contains("disk failed")) << health.description;
+    failing = false;
 }
 
 /// @brief it should run without an outbox when the data directory cannot exist.
@@ -480,7 +514,7 @@ TEST(OpenOutboxTest, SavesTheKeyOfAResolvedSet) {
     req.set_key_or_name(name);
     req.set_message("msg");
     req.set_variant("info");
-    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    req.set_time(x::telem::Timestamp::now().nanoseconds());
     ASSERT_NIL(outbox->set_status(req, nullptr));
     ASSERT_EVENTUALLY_FALSE(keys->get(name).empty());
 }
@@ -489,7 +523,7 @@ TEST(OpenOutboxTest, SavesTheKeyOfAResolvedSet) {
 /// warning through a run that fails again soon, and clear it after a run that lasts.
 TEST(WaitWarningTest, WarnsAfterTheDelayAndClearsAfterALongRun) {
     WaitWarning w(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(w.failed(freighter::TRANSPORT, t0).empty());
     const auto shown = w.failed(freighter::TRANSPORT, t0 + x::telem::SECOND);
     ASSERT_EQ(shown.message, "Failed to reach the Core");
@@ -506,7 +540,7 @@ TEST(WaitWarningTest, WarnsAfterTheDelayAndClearsAfterALongRun) {
 TEST(WaitWarningTest, WarnsAtOnceForALicense) {
     WaitWarning w(x::telem::SECOND);
     ASSERT_EQ(
-        w.failed(synnax::errors::LICENSE_MISSING, x::telem::TimeStamp(x::telem::SECOND))
+        w.failed(synnax::errors::LICENSE_MISSING, x::telem::Timestamp(x::telem::SECOND))
             .message,
         "Waiting for a license"
     );
@@ -515,7 +549,7 @@ TEST(WaitWarningTest, WarnsAtOnceForALicense) {
 /// @brief it should clear a license warning as soon as a run reaches the Core.
 TEST(WaitWarningTest, ClearsALicenseWarningOnReach) {
     WaitWarning w(x::telem::SECOND * 30);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_FALSE(w.failed(synnax::errors::LICENSE_MISSING, t0).empty());
     const auto reached = t0 + x::telem::MILLISECOND;
     ASSERT_TRUE(w.reached(reached).at(reached).empty());

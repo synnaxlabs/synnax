@@ -302,8 +302,8 @@ type retrieveInfo struct {
 	NestedRefs []nestedRef
 	Search     []searchInfo
 	// SearchText is the body of the function that returns the text of an entry, and
-	// SecondaryText of the one that returns its secondary text, or empty when the
-	// type has no @search secondary field.
+	// SecondaryText of the one that returns its secondary text, or empty when the type
+	// has no @search secondary field.
 	SearchText, SecondaryText string
 	// Sibling is the sibling index of a record whose group field is @group namespaced,
 	// or nil.
@@ -706,7 +706,10 @@ func extractRetrieveInfo(
 	}
 	keyType, ok := retrieveKeyType(typ, allFields, r, ctx)
 	if !ok {
-		return nil, nil
+		return nil, errors.Newf(
+			"%s: @retrieve needs a @key field or a @retrieve key",
+			typ.QualifiedName,
+		)
 	}
 	name := naming.GetGoName(typ)
 	anyArgs, typeArgs, typeParams, err := retrieveTypeArgs(typ, indexesOnly)

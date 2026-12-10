@@ -16,6 +16,7 @@ from playwright.sync_api import Locator, expect
 from console.page import PageType
 from console.task.panes import PanesTask
 from console.task_page import TaskPage
+from framework.utils import escape_role_name
 
 BROKER_FIELD_LABEL = "MQTT broker"
 # The add dialog is the element with this class.
@@ -230,7 +231,7 @@ class MQTTEdge(TaskPage):
         return row.get_by_label("Tag name", exact=True)
 
     def _fill(self, label: str, value: str) -> None:
-        name = re.compile(rf"^{re.escape(label)}( \*)?$")
+        name = re.compile(rf"^{escape_role_name(label)}( \*)?$")
         self._pane().get_by_role("textbox", name=name).fill(value)
         self.page.keyboard.press("Tab")
 

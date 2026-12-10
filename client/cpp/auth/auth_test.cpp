@@ -72,8 +72,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::auth::SessionCreateResponse, x::errors::Error>
-    send(const std::string &, grpc::auth::SessionCreateRequest &) override {
+    std::pair<grpc::auth::SessionCreateResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::auth::SessionCreateRequest &,
+        const freighter::SendOptions &
+    ) override {
         if (this->logins++ == 0) {
             this->entered.set_value();
             this->release.wait();

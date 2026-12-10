@@ -148,12 +148,11 @@ common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &) {
+x::errors::Error Scanner::scan(const common::ScannerContext &) {
     auto [servers, err] = this->ctx->client->opcua.servers.retrieve(
         srv::Where{.rack = this->task.rack}
     );
-    if (err) return {{}, err};
+    if (err) return err;
     const auto renew_err = this->renew_certificate(servers);
     const auto records_err = this->records.sync(this->ctx->rack_name());
     std::vector<srv::Status> statuses;
@@ -176,23 +175,16 @@ Scanner::scan(const common::ScannerContext &) {
     if (const auto set_err = this->set_statuses(statuses))
         LOG(ERROR) << SCAN_LOG_PREFIX << "failed to propagate statuses: " << set_err;
     if (renew_err)
-        return {
-            {},
-            x::errors::Error(
-                common::PARTIAL_SCAN_ERROR,
-                "Failed to renew the Driver certificate: " + renew_err.data()
-            )
-        };
+        return x::errors::Error(
+            common::PARTIAL_SCAN_ERROR,
+            "Failed to renew the Driver certificate: " + renew_err.data()
+        );
     if (records_err)
-        return {
-            {},
-            x::errors::Error(
-                common::PARTIAL_SCAN_ERROR,
-                "Failed to save the Driver certificate in the Core: " +
-                    records_err.data()
-            )
-        };
-    return {{}, x::errors::NIL};
+        return x::errors::Error(
+            common::PARTIAL_SCAN_ERROR,
+            "Failed to save the Driver certificate in the Core: " + records_err.data()
+        );
+    return x::errors::NIL;
 }
 
 bool Scanner::exec(
@@ -282,7 +274,7 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
         this->conn_pool->last_reply(cfg) <= previous) {
         auto [conn, conn_err] = this->conn_pool->acquire(cfg, SCAN_LOG_PREFIX);
         // Marked after the acquire, so its own reply does not skip the next probe.
-        this->checked[key] = x::telem::TimeStamp::now();
+        this->checked[key] = x::telem::Timestamp::now();
         if (conn_err) {
             status.message = failure_message(conn_err, cfg, "Failed to reach server");
             status.variant = conn_err.matches(errors::SECURITY)
@@ -330,7 +322,7 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
             }
         parked = this->resolve(server, conn);
     } else
-        this->checked[key] = x::telem::TimeStamp::now();
+        this->checked[key] = x::telem::Timestamp::now();
 
     const auto accepted = this->renewal.accepted.find(key);
     if (cfg.secured() && cfg.certificate_validation_disabled) {
@@ -415,8 +407,8 @@ x::errors::Error Scanner::renew_certificate(const std::vector<srv::Server> &serv
     const auto thumbprint = next->certificate.thumbprint();
     if (this->renewal.thumbprint != thumbprint)
         this->renewal = {.thumbprint = thumbprint};
-    const auto now = x::telem::TimeStamp::now();
-    if (this->renewal.last_attempt != x::telem::TimeStamp() &&
+    const auto now = x::telem::Timestamp::now();
+    if (this->renewal.last_attempt != x::telem::Timestamp() &&
         now - this->renewal.last_attempt < RENEWAL_ATTEMPT_INTERVAL)
         return x::errors::NIL;
     this->renewal.last_attempt = now;

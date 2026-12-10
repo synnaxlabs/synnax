@@ -67,8 +67,8 @@ const squareAll = (from: xy.XY[]): xy.XY[] | null => {
  * The items that reshape the lines a schematic menu acts on. One line gets the items
  * for the place the person pressed: add or remove a label copy, and cut or square the
  * corner. Several lines get "Make corners 45°" and "Make corners square". Both get
- * "Route automatically" when a line has a drawn path. Renders nothing for other
- * targets or in view mode.
+ * "Route automatically" when a line has a drawn path. Renders nothing for other targets
+ * or in view mode.
  */
 export const LineItems = (): ReactElement | null => {
   const { editable, target: menuTarget, keys, pointed } = useContext();

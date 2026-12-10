@@ -9,6 +9,7 @@
 
 export {
   type Connector,
+  defaultConnector,
   type Dial,
   type Fetch,
   type FetchInit,
@@ -16,6 +17,7 @@ export {
   type Socket,
   subprotocols,
   trustCA,
+  viaTLSProxy,
 } from "@/connector";
 export {
   EOF,

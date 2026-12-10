@@ -233,7 +233,7 @@ TEST(Sync, TakesOverStaleHardwareFromAnotherRack) {
     auto stored = found("01A");
     stored.key = "key-01A";
     stored.rack = 2;
-    stored.status = Status{.time = x::telem::TimeStamp::now()};
+    stored.status = Status{.time = x::telem::Timestamp::now()};
     auto [sync, store] = new_sync({stored}, x::telem::TimeSpan(0));
     ASSERT_NIL(sync->sync({found("01A")}));
     ASSERT_TRUE(store->identity_updates.empty());
@@ -248,7 +248,7 @@ TEST(Sync, KeepsHardwareOnAnActiveRack) {
     stored.key = "key-01A";
     stored.rack = 2;
     stored.status = Status{
-        .time = x::telem::TimeStamp::now() - TAKEOVER_THRESHOLD * 2,
+        .time = x::telem::Timestamp::now() - TAKEOVER_THRESHOLD * 2,
     };
     auto [sync, store] = new_sync({stored}, x::telem::TimeSpan(0));
     ASSERT_NIL(sync->sync({found("01A")}));
@@ -300,7 +300,7 @@ TEST(Sync, ForgetsDeletedResource) {
 TEST(Sync, KeepsLastSeenTimeOfMissingHardware) {
     auto stored = found("01A");
     stored.key = "key-01A";
-    const auto last_seen = x::telem::TimeStamp::now() - x::telem::SECOND * 60;
+    const auto last_seen = x::telem::Timestamp::now() - x::telem::SECOND * 60;
     stored.status = Status{.time = last_seen};
     auto [sync, store] = new_sync({stored});
     ASSERT_NIL(sync->sync({}));
@@ -342,7 +342,7 @@ TEST(Sync, RetriesFailedTakeover) {
     auto stored = found("01A");
     stored.key = "key-01A";
     stored.rack = 2;
-    stored.status = Status{.time = x::telem::TimeStamp::now()};
+    stored.status = Status{.time = x::telem::Timestamp::now()};
     auto [sync, store] = new_sync({stored}, x::telem::TimeSpan(0));
     ASSERT_NIL(sync->sync({found("01A")}));
     store->update_err = x::errors::Error(x::errors::INTERNAL, "timeout");

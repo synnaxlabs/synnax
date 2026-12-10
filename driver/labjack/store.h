@@ -59,8 +59,8 @@ identity_actions(const Device &stored, const Device &next) {
 }
 
 /// @brief returns the time of the last status of the device, or zero when it has none.
-inline x::telem::TimeStamp reported_at(const Device &dev) {
-    return dev.status.has_value() ? dev.status->time : x::telem::TimeStamp(0);
+inline x::telem::Timestamp reported_at(const Device &dev) {
+    return dev.status.has_value() ? dev.status->time : x::telem::Timestamp(0);
 }
 
 /// @brief stores LabJack devices in a Core. It matches found hardware to a stored

@@ -94,14 +94,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
-			auth.MethodOIDC:     oidcSvc,
+		Authenticators: auth.Authenticators{
+			Password: passwordSvc,
+			APIKey:   apiKeySvc,
+			OIDC:     oidcSvc,
 		},
 	}))
 	apiSvc = MustSucceed(apiauth.NewService(apiauth.ServiceConfig{
-		Auth: authSvc,
-		OIDC: oidcSvc,
+		Auth:   authSvc,
+		OIDC:   oidcSvc,
+		APIKey: apiKeySvc,
 	}))
 })

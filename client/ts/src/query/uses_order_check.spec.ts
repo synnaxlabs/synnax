@@ -9,7 +9,7 @@
 
 import { Series } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { framer } from "@/framer";
 import { query } from "@/query";
@@ -24,7 +24,7 @@ type Request = { keys: string[]; includeUses?: boolean };
 
 describe("Uses", () => {
   it("should keep the uses of the last change when an earlier refetch replies late", async () => {
-    // The stream polls on a timer, so it reads frames only as fake time passes.
+    // The refetch throttle runs on fake time, so the spec sets each gap.
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();

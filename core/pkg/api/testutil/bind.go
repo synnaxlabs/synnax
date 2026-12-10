@@ -23,9 +23,10 @@ import (
 func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 	ginkgo.GinkgoHelper()
 	return testutil.MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      db,
-		RBAC:    svc.RBAC,
-		Held:    apiauth.HeldTables(),
+		IdempotencySecret: svc.IdempotencySecret,
+		Holders:           svc.TaskHolders,
+		DB:                db,
+		RBAC:              svc.RBAC,
+		Held:              apiauth.HeldTables(),
 	}))
 }

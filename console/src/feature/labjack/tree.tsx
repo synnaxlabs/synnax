@@ -20,6 +20,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = Tree.createUseDelete({
   type: "LabJack device",
+  icon: "Logo.LabJack",
   useUpdate: Device.useDelete,
   convertKey: String,
 });

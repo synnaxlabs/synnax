@@ -249,7 +249,6 @@ func (s *appliedMoves[K, E, A, W]) itMovesWithGroups() {
 	)
 }
 
-// createGroup creates g.
 func (m Moves[K, E, A, W]) createGroup(ctx context.Context, g *group.Group) {
 	ginkgo.GinkgoHelper()
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {

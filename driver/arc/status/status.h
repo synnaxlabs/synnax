@@ -66,6 +66,10 @@ inline std::string refused_description(
     const auto dropped = (held ? "Holding " : "Dropped ") + std::to_string(count) +
                          (count == 1 ? " set" : " sets") +
                          (held ? " to try again" : "");
+    if (err.matches(::driver::outbox::BEHIND))
+        return dropped +
+               ", because the Driver has not yet written the changes before them to "
+               "its disk. Check the disk of the Driver, or set statuses less often.";
     if (err.matches(::driver::outbox::FULL))
         return dropped +
                ", because the Driver holds the most changes it can until the Core "
@@ -167,7 +171,7 @@ inline std::pair<std::string, x::errors::Error> queue_set(
     req.set_key_or_name(key_or_name);
     req.set_message(message);
     req.set_variant(variant);
-    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    req.set_time(x::telem::Timestamp::now().nanoseconds());
     const auto err = outbox.set_status(
         req,
         [weak = std::weak_ptr(sets), key_or_name](

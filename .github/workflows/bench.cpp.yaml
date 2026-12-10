@@ -8,13 +8,13 @@
 # included in the file licenses/APL.txt.
 
 # Runs the C++ benchmark binaries, each a cc_binary named *_bench under driver/,
-# client/cpp/, x/cpp/, or arc/cpp/, built from the head and from the base on one
-# runner. It fails when a case regresses past the budget, or the P99 or P100 of a
-# latency case past the tail budget, and writes the comparison to the job summary. A
-# binary with the same content in both builds does not run and shows as unchanged. A
-# benchmark tagged requires-core runs only when core_image names a Core, and both builds
-# run against that Core, on CPUs that no benchmark runs on. A fork gets no license, so it
-# skips them.
+# client/cpp/, freighter/cpp/, x/cpp/, or arc/cpp/, built from the head and from the
+# base on one runner. It fails when a case regresses past the budget, or the P99 or
+# P100 of a latency case past the tail budget, and writes the comparison to the job
+# summary. A binary with the same content in both builds does not run and shows as
+# unchanged. A benchmark tagged requires-core runs only when core_image names a Core,
+# and both builds run against that Core, on CPUs that no benchmark runs on. A fork gets
+# no license, so it skips them.
 
 name: Bench - C++
 
@@ -156,7 +156,8 @@ jobs:
           skip=manual
           if [ "$CORE" != true ]; then skip='manual|requires-core'; fi
           query="let b = attr(name, '_bench\$', kind(cc_binary,
-            //driver/... + //client/cpp/... + //x/cpp/... + //arc/cpp/...))
+            //driver/... + //client/cpp/... + //freighter/cpp/... + //x/cpp/...
+            + //arc/cpp/...))
             in \$b except attr(tags, '$skip', \$b)"
           read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
@@ -177,9 +178,11 @@ jobs:
             popd > /dev/null
           done
 
-      # The Core runs on CPUs 0 and 1, on a free port of the host, under a name of
-      # its own, since one host runs several jobs. Health checks run every 2 s, not
-      # the image's 30 s, so the step does not wait long.
+      # The Core runs on CPUs 0 and 1 under a name of its own, since one host runs
+      # several jobs. The benches connect to the container's bridge IP, not to a
+      # published port, so no docker-proxy relays the traffic on the bench CPUs.
+      # Health checks run every 2 s, not the image's 30 s, so the step does not wait
+      # long.
       - name: Start the Core
         if: env.CORE == 'true'
         env:
@@ -198,15 +201,16 @@ jobs:
             sleep $((attempt * 15))
           done
           docker run --detach --name "$NAME" --cpuset-cpus 0-1 \
-            --publish 127.0.0.1::9090 --health-interval 2s --env SYNNAX_LICENSE_KEY \
+            --health-interval 2s --env SYNNAX_LICENSE_KEY \
             --env SYNNAX_INSECURE=true --env SYNNAX_MEM=true \
             --env SYNNAX_LISTEN=localhost:9090 "$IMAGE"
           for _ in $(seq 60); do
             status=$(docker inspect --format '{{.State.Health.Status}}' "$NAME")
             if [ "$status" = healthy ]; then
-              port=$(docker port "$NAME" 9090/tcp | head -n 1)
-              echo "SYNNAX_TEST_PORT=${port##*:}" >> "$GITHUB_ENV"
-              echo "SYNNAX_TEST_HOST=127.0.0.1" >> "$GITHUB_ENV"
+              host=$(docker inspect --format \
+                '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")
+              echo "SYNNAX_TEST_PORT=9090" >> "$GITHUB_ENV"
+              echo "SYNNAX_TEST_HOST=$host" >> "$GITHUB_ENV"
               exit 0
             fi
             sleep 2

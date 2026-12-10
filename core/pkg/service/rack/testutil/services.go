@@ -25,8 +25,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// Services is an in-memory database with the services that the records on a rack
-// need.
+// Services is an in-memory database with the services that the records on a rack need.
 type Services struct {
 	// DB is the in-memory database. It closes when the spec or the container ends.
 	DB *gorp.DB

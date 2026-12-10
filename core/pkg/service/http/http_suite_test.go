@@ -109,7 +109,6 @@ func createChannel(
 	return ch
 }
 
-// openRacks opens a rack service on db.
 func openRacks(ctx context.Context) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))

@@ -251,17 +251,18 @@ sy.http.WriteEndpoint(
 
 - Verify the Synnax driver is running
 - Check that the host is correct
-- For HTTPS: ensure `secure=True` and the certificate is valid (or set
-  `verify_ssl=False`)
+- For HTTPS: set `transport=sy.tls.TLSTransport()` and make sure the server certificate
+  is valid. To accept any certificate, set
+  `server_trust=sy.tls.ValidationDisabledServerTrust()` on the transport.
 
 ### "Task configuration failed"
 
-- Ensure the device was connected successfully first
+- Ensure the server was connected successfully first
 - Verify the endpoint paths are correct
 - Check that JSON Pointers match the response structure
 - Ensure channel data types are compatible
 
-### Health check shows device as unhealthy
+### Health check shows the server as unhealthy
 
 - Verify the health check path returns a 2xx status code
 - If using response validation, confirm the response matches the expected value

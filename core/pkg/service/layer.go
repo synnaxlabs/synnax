@@ -13,6 +13,8 @@ package service
 
 import (
 	"context"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	nethttp "net/http"
@@ -20,7 +22,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
@@ -103,6 +104,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -153,6 +155,10 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 7 days.
 	SessionIdleTimeout time.Duration
+	// APIKeyMaxLifetime is the longest lifetime of an API key that a client creates.
+	//
+	// [OPTIONAL] - Defaults to zero, which means no limit.
+	APIKeyMaxLifetime time.Duration
 	// AuthMethods are the login methods the Core accepts.
 	//
 	// [OPTIONAL] - Defaults to every method.
@@ -213,6 +219,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.SessionIdleTimeout,
 		other.SessionIdleTimeout,
 	)
+	c.APIKeyMaxLifetime = override.Numeric(c.APIKeyMaxLifetime, other.APIKeyMaxLifetime)
 	c.AuthMethods = override.Slice(c.AuthMethods, other.AuthMethods)
 	c.OIDCProviders = override.Slice(c.OIDCProviders, other.OIDCProviders)
 	c.License = c.License.Override(other.License)
@@ -250,6 +257,9 @@ func (c LayerConfig) Validate() error {
 // The service layer wraps the distribution layer to provide the core services of
 // synnax that do not require network awareness.
 type Layer struct {
+	// IdempotencySecret is the key that the API hashes each keyed create with. It is
+	// derived from LayerConfig.SecretsKey, so it stays the same across restarts.
+	IdempotencySecret []byte
 	// Group is for grouping related resources.
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
@@ -454,6 +464,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}
 	}
 	l = &Layer{}
+	if l.IdempotencySecret, err = hkdf.Key(
+		sha256.New,
+		cfg.SecretsKey[:],
+		nil,
+		"synnax idempotency",
+		sha256.Size,
+	); err != nil {
+		return nil, err
+	}
 	cleanup, ok := service.NewOpener(ctx, &l.closer)
 	defer func() { err = cleanup(err) }()
 	// The migrations of the tables below read the ontology of an upgraded store, and
@@ -805,6 +824,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.APIKey, err = apikey.OpenService(ctx, apikey.ServiceConfig{
 		Instrumentation: cfg.Child("apikey"),
 		DB:              cfg.Distribution.DB,
+		MaxLifetime:     telem.TimeSpan(cfg.APIKeyMaxLifetime),
 	}); !ok(err, l.APIKey) {
 		return nil, err
 	}
@@ -892,17 +912,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.OIDC) {
 		return nil, err
 	}
-	authenticators := map[auth.Method]auth.Authenticator{
-		auth.MethodPassword: l.Password,
-		auth.MethodAPIKey:   l.APIKey,
+	pick := func(m auth.Method, a auth.Authenticator) auth.Authenticator {
+		if len(cfg.AuthMethods) > 0 && !slices.Contains(cfg.AuthMethods, m) {
+			return nil
+		}
+		return a
+	}
+	authenticators := auth.Authenticators{
+		Password: pick(auth.MethodPassword, l.Password),
+		APIKey:   pick(auth.MethodAPIKey, l.APIKey),
 	}
 	if len(cfg.OIDCProviders) > 0 {
-		authenticators[auth.MethodOIDC] = l.OIDC
+		authenticators.OIDC = pick(auth.MethodOIDC, l.OIDC)
 	}
-	if len(cfg.AuthMethods) > 0 {
-		authenticators = lo.PickByKeys(authenticators, cfg.AuthMethods)
-	}
-	if len(authenticators) == 0 {
+	if len(authenticators.Methods()) == 0 {
 		return nil, errors.Wrap(
 			validate.ErrValidation,
 			"no login method is accepted: oidc needs at least one provider",
@@ -1047,7 +1070,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Properties: map[string]func(msgpack.EncodedJSON) error{
 			can.Make: device.CheckProperties[can.Properties](),
-			udp.Make: device.CheckProperties(udp.Properties.CheckLocal),
 		},
 	}); !ok(err, l.Device) {
 		return nil, err
@@ -1392,6 +1414,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newArcTextMigration(storedArcConfig),
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
+			l.Device.DropMigration(l.RBAC.Policy, can.Make),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1588,10 +1611,11 @@ var rackedDevices = []resource.Type{
 	resource.TypeCANBus,
 }
 
-// movedDevices are the resource types that legacy devices move into. A device moves
-// when its service opens, or in a Composition migration that runs before the policy
-// migration. The policy migration runs once per store, so the list must be complete
-// before a stable release ships it.
+// movedDevices are the resource types that a policy on every legacy device also
+// covers: the types that legacy devices move into, and UDP sockets, which replace UDP
+// devices. A device moves when its service opens, or in a Composition migration that
+// runs before the policy migration. The policy migration runs once per store, so the
+// list must be complete before a stable release ships it.
 var movedDevices = []resource.Type{
 	resource.TypeNIChassis,
 	resource.TypeNIDevice,
@@ -1606,6 +1630,7 @@ var movedDevices = []resource.Type{
 	resource.TypeSiftEnvironment,
 	resource.TypeSerialPort,
 	resource.TypeTCPServer,
+	resource.TypeUDPSocket,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own
@@ -1620,6 +1645,7 @@ var typedDevices = []resource.Type{
 	resource.TypeMqttBroker,
 	resource.TypeTCPServer,
 	resource.TypeSerialPort,
+	resource.TypeUDPSocket,
 	resource.TypeCANBus,
 }
 

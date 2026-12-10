@@ -50,7 +50,12 @@ class MockUnaryClient(Transport):
         self._mw.use(*middleware)
 
     def send[RQ: BaseModel, RS: BaseModel](
-        self, target: str, req: RQ, res_t: type[RS]
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
     ) -> RS:
         """
         Mock implementation of send that returns pre-configured responses or raises
@@ -59,6 +64,8 @@ class MockUnaryClient(Transport):
         :param target: the target address of the server
         :param req: the request to issue to the server
         :param res_t: the expected response type.
+        :param params: context params the request starts with, ahead of any
+            middleware.
         :returns: the next pre-configured response.
         :raises RuntimeError: when no more responses are available
         :raises TypeError: when the next response is not an instance of res_t.
@@ -69,6 +76,8 @@ class MockUnaryClient(Transport):
             raise RuntimeError("mock unary client has no responses left!")
 
         ctx = Context(protocol="mock", target=target, role="client")
+        if params is not None:
+            ctx.params.update(params)
 
         def finalizer(ctx: Context) -> Context:
             if self.response_errors:

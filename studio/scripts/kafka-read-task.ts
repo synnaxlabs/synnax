@@ -25,7 +25,9 @@ export default serverTaskScript(KAFKA, {
   item: "Create read task",
   channels: async (session, form) => {
     const { page } = session;
-    await session.click(form.getByRole("button", { name: "Add data", exact: true }));
+    await session.click(
+      form.getByRole("button", { name: "Add data", exact: true }).first(),
+    );
     const search = page.getByPlaceholder("Search topics", { exact: true });
     const dialog = page.locator(capture.MODAL).filter({ has: search }).first();
     await session.waitFor(dialog);

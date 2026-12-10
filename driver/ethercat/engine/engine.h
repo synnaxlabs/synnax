@@ -129,7 +129,7 @@ private:
     std::mutex restarts_mu;
     /// @brief the last restart of a slave, and its position at its last discovery.
     struct Restart {
-        x::telem::TimeStamp at;
+        x::telem::Timestamp at;
         uint16_t position = 0;
         /// @brief whether the serial number read of the slave failed at its last
         /// discovery.
@@ -185,7 +185,7 @@ private:
         size_t sample_size = 0;
         size_t capacity = 0;
         std::unique_ptr<uint8_t[]> samples;
-        std::unique_ptr<x::telem::TimeStamp[]> times;
+        std::unique_ptr<x::telem::Timestamp[]> times;
         alignas(64) std::atomic<uint64_t> head{0};
         alignas(64) std::atomic<uint64_t> tail{0};
         /// @brief samples dropped because their cycle failed.
@@ -210,7 +210,7 @@ private:
 
         /// @brief copies this reader's entries from the input image into the buffer.
         /// Called only by the cycle thread.
-        void push(const uint8_t *image, x::telem::TimeStamp time);
+        void push(const uint8_t *image, x::telem::Timestamp time);
 
         /// @brief marks each slave of the reader in positions as lost, and records
         /// whether it responds, by whether it is in silent.

@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, trustCA } from "@synnaxlabs/freighter";
+import {
+  defaultConnector,
+  type Middleware,
+  trustCA,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
 import {
   breaker,
   type CrudeTimeSpan,
@@ -21,7 +26,7 @@ import {
   uuid,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { access } from "@/access";
 import { arc } from "@/arc";
@@ -103,9 +108,10 @@ export const synnaxParamsZ = z.object({
   /** @deprecated Use insecure. Removed in 0.64. */
   secure: z.boolean().optional(),
   /**
-   * The PEM text of a CA certificate that signs the Core's certificate, trusted along
-   * with the runtime's default certificates. Insecure true with it is an error.
-   * Node.js and Bun only: in Deno, leave it out and start Deno with --cert.
+   * The PEM text of a CA certificate that signs the Core's certificate. In Node.js and
+   * Bun, the client trusts only this CA. Insecure true with it is an error. Node.js
+   * and Bun only: in Deno, leave it out and start Deno with --cert, which adds the CA
+   * to Deno's default certificates.
    */
   caCert: z
     .string()
@@ -113,6 +119,14 @@ export const synnaxParamsZ = z.object({
       message: "The CA certificate must be PEM text, not a file path",
     })
     .optional(),
+  /**
+   * The base URL of a TLS proxy that opens the TLS connection to the Core and checks
+   * its certificate, such as the CNSA 2.0 proxy of the Console. The client sends each
+   * request to <tlsProxy>/<host>/<port>/<path>. It requires TLS, and caCert does not
+   * apply. With it, the client reads no TLS setting from the environment or Synnax
+   * Desktop.
+   */
+  tlsProxy: z.url({ protocol: /^https?$/ }).optional(),
   name: z.string().optional(),
   retry: breaker.configZ.optional(),
   /**
@@ -187,6 +201,10 @@ const constructorParamsZ = synnaxParamsZ
   .refine((p) => p.caCert == null || !p.insecure, {
     message: "caCert requires TLS; leave insecure out or set it to false",
     path: ["insecure"],
+  })
+  .refine((p) => p.tlsProxy == null || p.caCert == null, {
+    message: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
+    path: ["caCert"],
   });
 
 export interface SynnaxParams extends z.input<typeof synnaxParamsZ> {}
@@ -360,6 +378,7 @@ export default class Synnax extends framer.Client {
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
   readonly serial: serial.Client;
+  readonly can: can.Client;
   readonly sift: sift.Client;
   readonly tcp: tcp.Client;
   readonly udp: udp.Client;
@@ -417,19 +436,27 @@ export default class Synnax extends framer.Client {
    * A Synnax client must be closed when it is no longer needed. This stops the
    * connection machine and closes the change stream.
    * @param props.caCert - The PEM text of a CA certificate that signs the Core's
-   * certificate. When props.insecure and props.caCert are both left out, defaults to
-   * the text of the file at SYNNAX_CLIENT_CA_CERT, except in Deno, where TLS trusts the
-   * store that --cert or DENO_CERT fills. The key helper of Synnax Desktop runs before
-   * the first login. If it is gone or fails, that login rejects with an
-   * APIKeyUnavailableError, and the connection status gives the reason "auth".
+   * certificate. In Node and Bun, the client trusts only this CA. When props.insecure
+   * and props.caCert are both left out, defaults to the text of the file at
+   * SYNNAX_CLIENT_CA_CERT, except in Deno, where TLS trusts the store that --cert or
+   * DENO_CERT fills. The key helper of Synnax Desktop runs before the first login. If
+   * it is gone or fails, that login rejects with an APIKeyUnavailableError, and the
+   * connection status gives the reason "auth".
+   * @param props.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
+   * to the Core and checks its certificate. The client sends each request to
+   * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
+   * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
+   * Desktop do not set insecure or the CA.
    * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
    * SYNNAX_CLIENT_PORT, SYNNAX_CLIENT_INSECURE, or a deprecated name it reads is not
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
-   * read, or if Synnax Desktop is too old.
-   * @throws {Error} if props.caCert is set with props.insecure true, in a browser, or
-   * in Deno.
+   * read, if Synnax Desktop is too old, or if props.tlsProxy is set with
+   * props.insecure true or props.secure false.
+   * @throws {Error} if props.caCert is set with props.insecure true or with
+   * props.tlsProxy, in a browser, or in Deno, or if props.tlsProxy is not an http or
+   * https URL.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */
@@ -456,7 +483,9 @@ export default class Synnax extends framer.Client {
       throw new Error(
         "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
       );
-    const connector = caCert == null ? undefined : trustCA(caCert);
+    const { tlsProxy } = parsedParams;
+    let connector = caCert == null ? defaultConnector() : trustCA(caCert);
+    if (tlsProxy != null) connector = viaTLSProxy(tlsProxy, connector);
     const transport = new Transport({
       url: address,
       retry,
@@ -640,6 +669,7 @@ export default class Synnax extends framer.Client {
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
+    this.can = new can.Client({ unary, cache, statuses: this.statuses });
     this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
     this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({

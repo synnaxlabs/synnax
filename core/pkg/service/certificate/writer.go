@@ -164,6 +164,7 @@ func (w Writer) prepareStored(
 	if len(privateKey) == 0 {
 		return c, nil
 	}
+	privateKey = trimBOM(privateKey)
 	if err = checkPrivateKey(leaf, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}

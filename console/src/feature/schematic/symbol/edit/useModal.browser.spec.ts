@@ -52,6 +52,7 @@ import {
   awaitTextEditingElement,
   CaptureStatuses,
   commitTextEdit,
+  dragHandle,
   fakePickedFile,
   getIconButton,
   interceptFilePicker,
@@ -77,6 +78,14 @@ const pressKey = (key: string, code: string, init: KeyboardEventInit = {}): void
 
 // pressGroup presses Control+G, which makes a part of the selected shapes.
 const pressGroup = (): void => pressKey("g", "KeyG", { ctrlKey: true });
+
+// keepNewName waits for the rename that a new part or state starts, then ends it with
+// the name unchanged. A test that closes the editor first leaves the rename retrying,
+// and it fails with a console error in a later test.
+const keepNewName = async (): Promise<void> => {
+  const name = await awaitTextEditingElement();
+  commitTextEdit(name, name.textContent);
+};
 
 const createParentGroup = async (): Promise<group.Group> =>
   await client.groups.create({
@@ -332,10 +341,30 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
     });
 
+    it("saves a scale drag at a whole percent", async () => {
+      const createKey = uuid.create();
+      const { picker } = await openCreateModal({ createKey });
+      await loadSVG(picker);
+      fireEvent.change(findNameInput(), {
+        target: { value: uniqueName("scaled_symbol") },
+      });
+      const scale = screen.getByLabelText<HTMLInputElement>("Scale");
+      // Past the 15 px threshold, the scale changes by half a percent per pixel.
+      const { release } = dragHandle(scale, 15 + 7);
+      await waitFor(() => expect(scale.value).toBe("104"));
+      release();
+      fireEvent.click(findButton("Create"));
+      await waitFor(async () => {
+        const created = await client.schematics.symbols.retrieve(createKey);
+        expect(created.data.scale).toBe(1.04);
+      });
+    });
+
     it("adds a part with no shapes and selects it", async () => {
       const { picker } = await openCreateModal();
       await loadSVG(picker);
       addItem("part");
+      await keepNewName();
       await expectPart("Part 1");
       expect(within(getInspector()).getByText("0 shapes")).toBeDefined();
       expect(getTreeItem("Part 1").getAttribute("aria-selected")).toBe("true");
@@ -349,6 +378,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         target: { value: uniqueName("colored_symbol") },
       });
       addItem("part");
+      await keepNewName();
       await expectPart("Part 1");
       fireEvent.click(
         (await openPaint("Stroke")).getByRole("menuitem", { name: "Color" }),
@@ -404,6 +434,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         target: { value: uniqueName("moving_symbol") },
       });
       addItem("part");
+      await keepNewName();
       await expectPart("Part 1");
       return createKey;
     };
@@ -672,6 +703,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       const handle = await renderEditor(symbol.key, grp.key);
       await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
       addItem("part");
+      await keepNewName();
       await expectPart("Part 1");
       return { symbol, handle };
     };
@@ -682,8 +714,9 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
 
     // openUsedSymbol opens the editor on a symbol that two schematics use. The nodes of
-    // used bind the Vent command, and the node of unbound binds nothing.
-    const openUsedSymbol = async () => {
+    // used bind the Vent command, and the node of unbound binds nothing. Each of others
+    // names one more schematic whose node binds nothing.
+    const openUsedSymbol = async (others: string[] = []) => {
       const grp = await createParentGroup();
       const payload = createSymbolPayload(uniqueName("vessel"));
       payload.data.commands = [
@@ -723,6 +756,12 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         name: uniqueName("spare"),
         nodes: [createNode("spare", "Spare vessel", false)],
       });
+      for (const name of others)
+        await client.schematics.create({
+          project: project.key,
+          name,
+          nodes: [createNode("spare", "Spare vessel", false)],
+        });
       await renderEditor(symbol.key, grp.key);
       await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
       return { symbol, used, unbound };
@@ -825,6 +864,21 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(async () =>
         expect(await retrieveStoredCommands(used.key)).toEqual([[], []]),
       );
+    });
+
+    it("lists the schematics that use the symbol with the numbers in names by value", async () => {
+      const base = uniqueName("rig");
+      await openUsedSymbol(["10", "2", "1"].map((n) => `${base}-${n}`));
+      removeVent();
+      fireEvent.click(findButton("Save"));
+      await screen.findByText(`${base}-10`);
+      const listed = screen.getAllByText((text) => text.startsWith(base));
+      expect(listed.map((el) => el.textContent)).toEqual([
+        `${base}-1`,
+        `${base}-2`,
+        `${base}-10`,
+      ]);
+      fireEvent.click(findLastButton("Cancel"));
     });
 
     it("keeps the symbol and its bindings when the save confirm is canceled", async () => {
@@ -1582,6 +1636,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     it("adds a state that the strip can pick", async () => {
       await openPainted({ states: [createState()] });
       addItem("state");
+      await keepNewName();
       await pickState("State 2");
       expect(
         await within(getStateStrip()).findByRole("button", { name: "State State 2" }),
@@ -2562,6 +2617,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(() => expect(findButton("Save").disabled).toBe(false));
       await expectWhole();
       addItem("command");
+      await awaitTextEditingElement();
       fireEvent.click(findButton("Save"));
       await expectPart("Body");
       expect(screen.getByText(SHAPES_ISSUE)).toBeDefined();
@@ -2791,6 +2847,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         return item;
       });
       fireEvent.click(make);
+      await keepNewName();
       await expectPart("B");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
@@ -2805,6 +2862,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("#c");
       await expectHeading("C");
       pressGroup();
+      await keepNewName();
       await expectPart("C");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
@@ -2823,6 +2881,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("circle");
       await expectHeading("Circle 1");
       pressGroup();
+      await keepNewName();
       await expectPart("Circle 1");
       fireEvent.click(findButton("Save"));
       await waitFor(async () => {

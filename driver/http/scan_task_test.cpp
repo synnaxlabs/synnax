@@ -378,9 +378,9 @@ TEST(HTTPScanTask, CheckExecutesHealthChecksInParallel) {
         mocks.push_back(std::move(mock));
     }
     Processor processor;
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     const auto statuses = check_health(processor, offline_reader(), servers);
-    const auto elapsed = x::telem::TimeStamp::now() - start;
+    const auto elapsed = x::telem::Timestamp::now() - start;
     ASSERT_EQ(statuses.size(), NUM_SERVERS);
     for (const auto &status: statuses)
         EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
@@ -401,7 +401,6 @@ TEST(HTTPScanTask, ScannerConfig) {
         std::make_shared<secret::Reader>(offline_reader())
     );
     const auto cfg = scanner.config();
-    EXPECT_FALSE(cfg.make.has_value());
     EXPECT_EQ(cfg.log_prefix, SCAN_LOG_PREFIX);
 }
 
@@ -440,8 +439,7 @@ TEST(HTTPScanTask, ScanSetsStatusesOfRackServers) {
         std::make_shared<Processor>(),
         std::make_shared<secret::Reader>(client, secret::Config{})
     );
-    const auto devices = ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
-    EXPECT_TRUE(devices.empty());
+    ASSERT_NIL(scanner.scan(common::ScannerContext{}));
     const auto healthy_status = status_of(healthy);
     ASSERT_TRUE(healthy_status.has_value());
     EXPECT_EQ(healthy_status.value().variant, synnax::status::VARIANT_SUCCESS);
@@ -493,8 +491,7 @@ TEST(HTTPScanTask, ScanReportsFailedStatusWrite) {
     while (mock->received_requests().empty())
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     pipe.pause();
-    const auto devices = ASSERT_OCCURRED_AS_P(scan.get(), common::PARTIAL_SCAN_ERROR);
-    EXPECT_TRUE(devices.empty());
+    ASSERT_OCCURRED_AS(scan.get(), common::PARTIAL_SCAN_ERROR);
     pipe.resume();
     mock->stop();
 }

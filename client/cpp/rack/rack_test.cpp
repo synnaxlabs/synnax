@@ -136,7 +136,7 @@ TEST(RackTests, testCreateRackWithStatusNotIncludedByDefault) {
             .key = "rack-status-default-key",
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Rack is healthy",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
         }
     };
     ASSERT_NIL(client.racks.create(r));
@@ -155,7 +155,7 @@ TEST(RackTests, testCreateRackWithStatusIncluded) {
             .key = "rack-status-key",
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Rack is healthy",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
         }
     };
     ASSERT_NIL(client.racks.create(r));

@@ -110,8 +110,8 @@ pub async fn updater_download<R: Runtime>(
     Ok(webview.resources_table().add(Verified { rid, bytes }))
 }
 
-/// Installs the file at bytes_rid, which [`updater_download`] verified for the
-/// update at rid. The file is released whether the install passes or fails.
+/// Installs the file at bytes_rid, which [`updater_download`] verified for the update
+/// at rid. The file is released whether the install passes or fails.
 #[tauri::command]
 pub async fn updater_install<R: Runtime>(
     webview: Webview<R>,

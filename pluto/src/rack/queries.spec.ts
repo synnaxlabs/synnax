@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack, status } from "@synnaxlabs/client";
+import { rack, status, TimeStamp } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -341,6 +341,7 @@ describe("queries", () => {
       const created = await client.racks.retrieve({ name });
       const keys = await client.auth.apiKeys.retrieve([rack.resourceID(created.key)]);
       expect(keys).toHaveLength(1);
+      expect(keys[0].expires.equals(TimeStamp.MAX)).toBe(true);
       expect(token?.startsWith("syk_")).toBe(true);
     });
 

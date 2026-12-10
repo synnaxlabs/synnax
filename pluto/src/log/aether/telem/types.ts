@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, TimeRange, TimeStamp } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { telem } from "@/telem/aether";
 

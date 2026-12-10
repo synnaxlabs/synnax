@@ -542,8 +542,8 @@ void Manager::stop_all_tasks() {
         }
     }
     this->cv.notify_all();
-    const auto deadline = x::telem::TimeStamp::now() + this->shutdown_timeout;
-    while (x::telem::TimeStamp::now() < deadline) {
+    const auto deadline = x::telem::Timestamp::now() + this->shutdown_timeout;
+    while (x::telem::Timestamp::now() < deadline) {
         {
             std::lock_guard<std::mutex> lock(this->mu);
             if (this->op_queue.empty()) {
@@ -590,10 +590,10 @@ void Manager::start_workers() {
 void Manager::stop_workers() {
     this->breaker.stop();
     this->cv.notify_all();
-    const auto deadline = x::telem::TimeStamp::now() + this->shutdown_timeout;
+    const auto deadline = x::telem::Timestamp::now() + this->shutdown_timeout;
     for (auto &w: this->workers) {
         if (!w.thread.joinable()) continue;
-        while (!w.done->load() && x::telem::TimeStamp::now() < deadline)
+        while (!w.done->load() && x::telem::Timestamp::now() < deadline)
             std::this_thread::sleep_for((50 * x::telem::MILLISECOND).chrono());
         if (w.done->load())
             w.thread.join();
@@ -716,7 +716,7 @@ void Manager::monitor_loop() {
                 if (entry->row.rack == this->rack.key) running.push_back(entry->op);
             }
         }
-        const auto now = x::telem::TimeStamp::now();
+        const auto now = x::telem::Timestamp::now();
         for (const auto &operation: running)
             operation->check(now);
     }
@@ -1000,7 +1000,7 @@ void Manager::replace_interrupted_status(
                          tsk.status->message == STOPPED_RESPONDING_MESSAGE;
     if (!loading && !running) return;
     auto status = *tsk.status;
-    status.time = x::telem::TimeStamp::now();
+    status.time = x::telem::Timestamp::now();
     status.details.running = false;
     status.details.config_hash = deployed_hash;
     const std::string cause = this->boot_run == 0 || this->runs == this->boot_run
@@ -1161,7 +1161,7 @@ void Manager::refuse_command(const synnax::task::Key &key, Operation &operation)
         status.description = "The task did not start on this Driver. Deploy the task "
                              "again, then retry.";
     }
-    status.time = x::telem::TimeStamp::now();
+    status.time = x::telem::Timestamp::now();
     status.details.running = false;
     operation.answer(status);
 }

@@ -95,7 +95,7 @@ type Service struct {
 }
 
 // danglingSlaves clears each config reference to a slave that did not move into the
-// typed slave table, such as a quarantined device.
+// typed slave table, such as a dropped device.
 const danglingSlaves = "v63_ethercat_config_dangling_slaves"
 
 // OpenService opens the EtherCAT service with the provided configuration.
@@ -271,8 +271,8 @@ func entry(e slave.PDOEntry) v2.Entry {
 	}
 }
 
-// legacySlavesOf reads the slaves of slaves by legacy device key, through the key
-// that the device cutover gives each slave.
+// legacySlavesOf reads the slaves of slaves by legacy device key, through the key that
+// the device cutover gives each slave.
 func legacySlavesOf(slaves v2.Slaves[slave.Key]) v2.Slaves[string] {
 	return func(
 		ctx context.Context,

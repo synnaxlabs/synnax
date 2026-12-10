@@ -93,14 +93,14 @@ protected:
     /// @brief drops every read series but the latest on each channel, as a flush does.
     void clear_reads() const {
         ::x::telem::Frame out;
-        this->s->flush_into(out, ::x::telem::TimeStamp(1000LL * 1000 * 1000 * 1000));
+        this->s->flush_into(out, ::x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
     }
 
     /// @brief resets the node as a stage entry at now does.
     void reset(const std::int64_t now) const {
         bool changed = false;
         auto ctx = context(&changed);
-        ctx.cycle.now = ::x::telem::TimeStamp(now);
+        ctx.cycle.now = ::x::telem::Timestamp(now);
         this->node->reset(ctx);
     }
 

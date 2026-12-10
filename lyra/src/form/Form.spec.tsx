@@ -12,7 +12,7 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import type { PropsWithChildren, ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Form } from "@/form";
 import { createLocalStore } from "@/form/testutil";
@@ -45,9 +45,18 @@ const initialFormValues: z.infer<typeof basicFormSchema> = {
 };
 
 /** Renders a form of a copy of initialFormValues under basicFormSchema. */
-const renderBasicForm = () =>
+const renderBasicForm = (
+  params: Pick<
+    Form.UseParams<typeof basicFormSchema>,
+    "onChange" | "onHasTouched"
+  > = {},
+) =>
   renderHook(() =>
-    Form.use({ values: deep.copy(initialFormValues), schema: basicFormSchema }),
+    Form.use({
+      values: deep.copy(initialFormValues),
+      schema: basicFormSchema,
+      ...params,
+    }),
   );
 
 const FormContainer = (props: PropsWithChildren): ReactElement => {
@@ -1435,13 +1444,7 @@ describe("Form", () => {
 
       it("should call onChange handler when resetting", () => {
         const onChange = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onChange,
-          }),
-        );
+        const { result } = renderBasicForm({ onChange });
 
         result.current.set(path.name, "Jane Doe");
         onChange.mockClear();
@@ -1453,13 +1456,7 @@ describe("Form", () => {
 
       it("should call onHasTouched with false when resetting from touched state", () => {
         const onHasTouched = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onHasTouched,
-          }),
-        );
+        const { result } = renderBasicForm({ onHasTouched });
         result.current.set(path.name, "Jane Doe");
         expect(onHasTouched).toHaveBeenLastCalledWith(true);
         result.current.reset();
@@ -1524,13 +1521,7 @@ describe("Form", () => {
 
       it("should call onHasTouched with false when setting current state as initial", () => {
         const onHasTouched = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onHasTouched,
-          }),
-        );
+        const { result } = renderBasicForm({ onHasTouched });
 
         result.current.set(path.name, "Jane Doe");
         expect(onHasTouched).toHaveBeenLastCalledWith(true);
@@ -1585,26 +1576,14 @@ describe("Form", () => {
 
       it("should not trigger onHasTouched when markTouched is false", () => {
         const onHasTouched = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onHasTouched,
-          }),
-        );
+        const { result } = renderBasicForm({ onHasTouched });
         result.current.set(path.name, "Jane Doe", { markTouched: false });
         expect(onHasTouched).not.toHaveBeenCalled();
       });
 
       it("should trigger onHasTouched when markTouched is true", () => {
         const onHasTouched = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onHasTouched,
-          }),
-        );
+        const { result } = renderBasicForm({ onHasTouched });
         result.current.set(path.name, "Jane Doe", { markTouched: true });
         expect(onHasTouched).toHaveBeenCalledWith(true);
       });
@@ -1700,13 +1679,7 @@ describe("Form", () => {
 
     it("should call onHasTouched when form touched state changes", () => {
       const onHasTouched = vi.fn();
-      const { result } = renderHook(() =>
-        Form.use({
-          values: deep.copy(initialFormValues),
-          schema: basicFormSchema,
-          onHasTouched,
-        }),
-      );
+      const { result } = renderBasicForm({ onHasTouched });
       result.current.set(path.name, "Jane Doe");
       expect(onHasTouched).toHaveBeenLastCalledWith(true);
       result.current.set(path.age, 25);

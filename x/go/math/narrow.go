@@ -27,8 +27,8 @@ func Narrow[D, S types.Integer](v S) (D, error) {
 	return d, nil
 }
 
-// MustNarrow converts v to the integer type D, for a v the caller knows fits. It
-// panics with an ErrOverflow error if D cannot hold v.
+// MustNarrow converts v to the integer type D, for a v the caller knows fits. It panics
+// with an ErrOverflow error if D cannot hold v.
 func MustNarrow[D, S types.Integer](v S) D {
 	d, err := Narrow[D](v)
 	if err != nil {

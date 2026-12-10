@@ -25,7 +25,9 @@ permissions: {}
 jobs:
   relay:
     name: Relay review
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+      fromJSON('["self-hosted", "control"]') || 'ubuntu-latest' }}
     permissions:
       actions: write
       contents: read
@@ -60,7 +62,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.review.state != 'approved' && (github.event.review.user.type != 'Bot'
       || github.event.review.user.login == 'sedosaur[bot]')
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read

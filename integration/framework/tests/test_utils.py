@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -64,3 +65,12 @@ class _Client(sy.Synnax):
 class TestReadLatestValue:
     def test_should_fall_back_to_a_recent_read(self) -> None:
         assert utils.read_latest_value(_Client(1.5), "ch") == 1.5
+
+
+class TestEscapeRoleName:
+    @pytest.mark.parametrize("text", ["Radians/s", "in/s", "Volts", "a.b (c)"])
+    def test_should_match_the_text_exactly(self, text: str) -> None:
+        assert re.fullmatch(utils.escape_role_name(text), text) is not None
+
+    def test_should_escape_every_slash(self) -> None:
+        assert re.search(r"(?<!\\)/", utils.escape_role_name("a/b/c")) is None

@@ -29,6 +29,7 @@ message StatusDetails {
 
 // Socket is a UDP socket that a rack's Driver opens.
 message Socket {
+  reserved 6, 7;
   // key uniquely identifies the socket.
   string key = 1;
   // rack is the key of the rack whose Driver opens the socket.
@@ -42,7 +43,7 @@ message Socket {
   // Absent when the socket only receives.
   optional .x.net.pb.Endpoint remote = 5;
   // status is the current status of the socket.
-  optional .service.status.pb.Status status = 6;
+  optional .service.status.pb.Status status = 8;
 }
 message WhereList {
   repeated Where values = 1;

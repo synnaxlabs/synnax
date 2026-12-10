@@ -63,7 +63,7 @@ transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device
         synnax::serial::port::Status status{
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Device connected",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details =
                 {
                     .rack = rack,

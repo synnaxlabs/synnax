@@ -21,7 +21,6 @@
 #include "nlohmann/json.hpp"
 #include "open62541/types.h"
 
-#include "client/cpp/device/device.h"
 #include "client/cpp/opcua/server/server.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/task/task.h"
@@ -112,9 +111,8 @@ public:
     [[nodiscard]] common::ScannerConfig config() const override;
 
     /// @brief checks the health of each OPC UA server on the rack and sets its
-    /// status. Returns no devices.
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const common::ScannerContext &scan_ctx) override;
+    /// status.
+    x::errors::Error scan(const common::ScannerContext &scan_ctx) override;
 
     /// @brief Handle OPC-specific commands (scan nodes, test connection).
     bool exec(
@@ -128,7 +126,7 @@ private:
     struct Renewal {
         /// @brief the thumbprint of the next certificate.
         std::string thumbprint;
-        x::telem::TimeStamp last_attempt;
+        x::telem::Timestamp last_attempt;
         /// @brief whether each secured server accepted the next certificate on the last
         /// attempt, by server key. A server that failed for another reason, such as an
         /// unreachable one, has no entry.
@@ -147,7 +145,7 @@ private:
     Renewal renewal;
     /// @brief the time of the last health check of each server, by server key. Only
     /// scan() reads or writes it.
-    std::unordered_map<std::string, x::telem::TimeStamp> checked;
+    std::unordered_map<std::string, x::telem::Timestamp> checked;
 
     /// @returns the connection that a browse command names, with its password: the
     /// stored connection of its server, or the connection in its arguments, whose

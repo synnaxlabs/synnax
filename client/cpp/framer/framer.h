@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/connection/versions.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/control/control.h"
 #include "x/cpp/telem/frame.h"
@@ -139,9 +140,14 @@ class Codec {
         std::vector<channel::Key> keys;
         /// @brief the position of each requested key in keys.
         std::unordered_map<channel::Key, std::size_t> index;
+        /// @brief true when the state has no encoder types, so it cannot encode.
+        bool decode_only = false;
         Agreement enc, dec;
 
         State() = default;
+        /// @brief builds the state of the given keys, in any order, with no encoder
+        /// types. The decoder reads its types from the first frame of the state.
+        explicit State(const std::vector<channel::Key> &keys);
         /// @brief builds the state of the given keys and their data types, in any
         /// order. The data types are the encoder's agreed types; the decoder reads its
         /// own from the first frame of the state.
@@ -208,6 +214,12 @@ public:
         const std::vector<channel::Key> &keys,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
     );
+
+    /// @brief updates the codec to decode frames of the given channels without
+    /// retrieving them, since a decoder reads their data types from the frames. An
+    /// empty list leaves the codec unchanged. encode() throws while the new state is
+    /// the codec's newest.
+    void update_decode_only(const std::vector<channel::Key> &keys);
 
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
@@ -276,7 +288,8 @@ public:
 
     /// @brief sets the channels to stream from the Synnax cluster, replacing any
     /// channels set during construction or a previous call to set_channels().
-    /// @returns an error. If error.ok() is false, then the streamer has failed and
+    /// @returns x::errors::NOT_FOUND if a channel does not exist, and the streamer
+    /// keeps its previous channels. For any other error, the streamer has failed and
     /// must be closed.
     /// @param channels - the channels to stream.
     /// @note set_channels is not safe to call concurrently with itself or with close(),
@@ -311,11 +324,18 @@ private:
     /// @brief throws if methods have been called on the streamer before it is open.
     void assert_open() const;
 
+    /// @returns err with the versions of the Core and this client.
+    [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
+
     /// @brief constructs the streamer from a configured stream and moves ownership.
     explicit Streamer(std::unique_ptr<StreamerStream> stream, StreamerConfig config);
 
     /// @brief the stream transport for the streamer.
     std::unique_ptr<StreamerStream> stream;
+
+    /// @brief adds the versions of the Core and this client to a frame that does not
+    /// decode. Null adds nothing.
+    std::shared_ptr<const connection::Versions> versions;
 
     /// @brief the only class that can construct a streamer.
     friend class Client;
@@ -343,7 +363,7 @@ struct WriterConfig {
     /// writer opens on the Core. A writer fails to open when stored data on any of its
     /// channels holds start. A writer that writes data channels without their index
     /// needs a start, and it must be a sample of that index.
-    x::telem::TimeStamp start;
+    x::telem::Timestamp start;
 
     /// @brief The control authority to set for each channel. If this vector is of
     /// length 1, then the same authority is set for all channels. Otherwise, the
@@ -367,9 +387,9 @@ struct WriterConfig {
     /// available for reads only after a call to Writer::commit().
     bool enable_auto_commit = true;
 
-    /// @brief sets whether the writer returns error if the writer attempts to write
-    /// to a channel that it does not have authority to write to. If false, the
-    /// writer will silently ignore
+    /// @brief sets whether the writer fails to open when another writer controls one of
+    /// its channels. If false, the writer opens, and the Core drops its writes to the
+    /// channels that it does not control.
     bool err_on_unauthorized = false;
 
     /// @brief sets the interval at which commits will be flushed to disk and
@@ -401,7 +421,7 @@ struct CommitResult {
     /// @brief the end of the committed time range, the latest across the writer's index
     /// groups. A commit right after a refused write commits nothing in a group that the
     /// refusal reached, and that group counts the end of its last commit.
-    x::telem::TimeStamp end;
+    x::telem::Timestamp end;
     /// @brief false if this commit lacked control of a channel, or if a write since the
     /// last reported commit was refused. Each refusal is reported once.
     bool authorized = false;
@@ -475,9 +495,9 @@ public:
     /// @brief commits all pending writes to the Synnax cluster. Commit can be
     /// called multiple times, committing any new writes made since the last commit.
     ///
-    /// @returns false if the commit failed. After a commit fails, the caller must
-    /// acknowledge the error by calling error() or close() on the writer.
-    std::pair<x::telem::TimeStamp, x::errors::Error> commit();
+    /// @returns the end of the committed time range and an error. After a commit fails,
+    /// every later call returns the error, and the caller must close the writer.
+    std::pair<x::telem::Timestamp, x::errors::Error> commit();
 
     /// @brief commits like commit(), and also reports whether the writer had control.
     /// @returns the result of the commit. When authorized is false because this commit
@@ -527,14 +547,18 @@ private:
 
 class Client {
 public:
+    /// @param versions adds the versions of the Core and this client to the errors of
+    /// frames that do not decode. Null adds nothing.
     Client(
         std::unique_ptr<StreamerClient> streamer_client,
         std::unique_ptr<WriterClient> writer_client,
-        channel::Client channel_client
+        channel::Client channel_client,
+        std::shared_ptr<const connection::Versions> versions = nullptr
     ):
         streamer_client(std::move(streamer_client)),
         writer_client(std::move(writer_client)),
-        channel_client(std::move(channel_client)) {}
+        channel_client(std::move(channel_client)),
+        versions(std::move(versions)) {}
 
     /// @brief opens a new frame writer using the given configuration. For
     /// information on configuration parameters, see WriterConfig.
@@ -575,6 +599,8 @@ private:
     /// @brief a utility function used to retrieve information about channels from the
     /// cluster.
     channel::Client channel_client;
+    /// @brief the versions that the streamers add to frames that do not decode.
+    std::shared_ptr<const connection::Versions> versions;
 };
 
 }

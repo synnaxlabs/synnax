@@ -13,6 +13,7 @@ import pytest
 import synnax as sy
 from synnax import udp
 from tests.bus import new_socket
+from x.strings import random_name
 
 
 @pytest.mark.udp
@@ -28,3 +29,33 @@ class TestSocketClient:
         )
         stored = client.udp.sockets.retrieve(created.key)
         assert stored == created.model_copy(update={"name": "R"})
+
+    def test_channels(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the channels that deploys made."""
+        suffix = random_name()
+        index = client.channels.create(
+            name=f"udp_time_{suffix}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+        )
+        lat = client.channels.create(
+            name=f"udp_lat_{suffix}",
+            data_type=sy.DataType.FLOAT64,
+            index=index.key,
+        )
+        cmd = client.channels.create(
+            name=f"udp_cmd_{suffix}",
+            data_type=sy.DataType.FLOAT64,
+            virtual=True,
+        )
+        socket = new_socket(rack)
+        socket.reads = {
+            "entry#message": udp.socket.ReadChannels(
+                index=index.key, channels={"/lat": lat.key}
+            )
+        }
+        socket.writes = {"target#cmd": udp.socket.WriteChannel(channel=cmd.key)}
+        created = client.udp.sockets.create(socket)
+        stored = client.udp.sockets.retrieve(created.key)
+        assert stored.reads == socket.reads
+        assert stored.writes == socket.writes
