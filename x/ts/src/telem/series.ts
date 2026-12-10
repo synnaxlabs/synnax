@@ -189,7 +189,7 @@ export class Series<T extends TelemValue = TelemValue> {
   private cachedLength?: number;
   /** Caches the indexes of the array for variable length data types. */
   private _cachedIndexes?: number[];
-  /** Caches the full typed-array view for ArrayBuffer-backed series. */
+  /** Caches the full typed-array view of the backing store. */
   private cachedUnderlyingView?: TypedArray;
   /** Caches the partial view returned by data while the series is filling. */
   private cachedDataView?: TypedArray;
@@ -511,15 +511,15 @@ export class Series<T extends TelemValue = TelemValue> {
 
   /** @returns the underlying buffer backing this array. */
   get buffer(): ArrayBuffer {
-    if (isArrayBuffer(this._data)) return this._data;
-    return this._data.buffer;
+    return this.underlyingData.buffer;
   }
 
   // The backing store and data type never change after construction, so the view is
-  // cached.
+  // cached. The check of the store's tag allocates a string, so it runs only here.
   private get underlyingData(): TypedArray {
-    if (!isArrayBuffer(this._data)) return this._data;
-    return (this.cachedUnderlyingView ??= new this.dataType.Array(this._data));
+    return (this.cachedUnderlyingView ??= isArrayBuffer(this._data)
+      ? new this.dataType.Array(this._data)
+      : this._data);
   }
 
   /**
@@ -529,12 +529,10 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   get data(): TypedArray {
     if (this.writePos === FULL_BUFFER) return this.underlyingData;
-    if (!isArrayBuffer(this._data))
-      throw new Error("a partially written series must be backed by an ArrayBuffer");
     let view = this.cachedDataView;
     if (view == null || this.cachedDataViewWritePos !== this.writePos) {
       const length = this.writePos * elementsPerSample(this.dataType);
-      view = new this.dataType.Array(this._data, 0, length);
+      view = this.underlyingData.subarray(0, length);
       this.cachedDataView = view;
       this.cachedDataViewWritePos = this.writePos;
     }
