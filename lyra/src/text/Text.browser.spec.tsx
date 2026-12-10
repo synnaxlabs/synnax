@@ -135,4 +135,45 @@ describe("Text", () => {
       expect(el.scrollHeight).toBeGreaterThan(el.clientHeight);
     });
   });
+
+  describe("flow", () => {
+    const SENTENCE = (
+      <div style={{ width: "40rem" }}>
+        <Text.Text level="small" flow data-testid="sentence">
+          The Core must start with the flag <Text.Code>--key-exchange=cnsa2</Text.Code>{" "}
+          and then wrap.
+        </Text.Text>
+      </div>
+    );
+
+    it("should lay out a sentence as running text", async () => {
+      const { getByTestId } = await renderThemed(SENTENCE);
+      expect(computed(getByTestId("sentence").element(), "display")).toBe("block");
+    });
+
+    it("should keep a flex row without flow", async () => {
+      const { getByText } = await renderThemed(<Text.Text>Label</Text.Text>);
+      expect(computed(getByText("Label").element(), "display")).toBe("flex");
+    });
+
+    it("should give inline code the type of the text around it", async () => {
+      const { getByTestId, getByText } = await renderThemed(SENTENCE);
+      const sentence = getByTestId("sentence").element();
+      const code = getByText("--key-exchange=cnsa2").element();
+      for (const property of ["font-size", "font-weight", "line-height"])
+        expect(computed(code, property), property).toBe(computed(sentence, property));
+      expect(computed(code, "font-family")).toBe(
+        resolve("var(--pluto-code-font-family)", "font-family"),
+      );
+    });
+
+    it("should wrap the words around inline code but never break the code", async () => {
+      const { getByTestId, getByText } = await renderThemed(SENTENCE);
+      const sentence = getByTestId("sentence").element();
+      const code = getByText("--key-exchange=cnsa2").element();
+      const lineHeight = parseFloat(computed(sentence, "line-height"));
+      expect(sentence.getBoundingClientRect().height).toBeGreaterThan(lineHeight);
+      expect(code.getClientRects()).toHaveLength(1);
+    });
+  });
 });
