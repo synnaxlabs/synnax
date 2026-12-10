@@ -514,7 +514,9 @@ func (s *Service) compile(ctx context.Context, a *Arc) error {
 
 // program compiles the program of automation by the one rule that every caller takes. A
 // rack's fetch is its Driver taking the program to run, which records the program's
-// channels for the task that the rack holds. Diagnostics return as a CompileError.
+// channels for the task that the rack holds. A failure that holds diagnostics returns
+// as a CompileError with its whole text: the diagnostics of each module that fails,
+// named by its path, then those of the automation.
 func (s *Service) program(
 	ctx context.Context,
 	automation arc.AutomationArc,
@@ -532,8 +534,8 @@ func (s *Service) program(
 	} else {
 		compiled, err = s.internal.CompileProgram(ctx, automation.Key)
 	}
-	if diag, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
-		return arclang.Program{}, CompileError{Diagnostics: diag.Error()}
+	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
+		return arclang.Program{}, CompileError{Diagnostics: err.Error()}
 	}
 	if err != nil {
 		return arclang.Program{}, err
