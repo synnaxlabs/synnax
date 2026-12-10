@@ -4318,6 +4318,45 @@ TEST_F(ForwarderSpoolTest, SendsInterleavedOutagesInTimeOrder) {
     ASSERT_TRUE(this->spool->order().empty());
 }
 
+/// @brief it should open a forwarder whose queued frame comes before the marks of
+/// another forwarder, even with no mark of its own, so it spools the frame.
+TEST_F(ForwarderSpoolTest, OpensWithAQueuedFrameBeforeTheMarksOfAnother) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder b(
+        core,
+        {.channels = {1}, .subject = {.key = "b", .name = "b"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(b.write(at(2, base + x::telem::MILLISECOND * 2)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    // The claim of A waits for its frame, so the frame is in its queue at the open.
+    auto written = std::make_shared<std::atomic<bool>>(false);
+    Forwarder a(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "a", .name = "a"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [written, header = header_of({1, 2})] {
+             written->wait(false);
+             return header();
+         }}
+    );
+    ASSERT_NIL(a.write(at(1, base + x::telem::MILLISECOND, 2)));
+    written->store(true);
+    written->notify_all();
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 2));
+    core->down = false;
+    a.retry();
+    b.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 2);
+    ASSERT_EQ(core->taken(), (std::vector<float>{1, 2}));
+    ASSERT_NIL(a.close());
+    ASSERT_NIL(b.close());
+}
+
 /// @brief it should open a forwarder whose earliest frame comes before the marks of
 /// another forwarder on a channel that it has not written, so neither waits for good.
 TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
