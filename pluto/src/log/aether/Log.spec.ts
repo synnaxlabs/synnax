@@ -1088,6 +1088,16 @@ describe("log/aether/Log", () => {
       expect(leaf.scrollState).toMatchObject({ offset: 121, tail: 0 });
     });
 
+    it("should move the source to the position of a log that mounts paused", () => {
+      const { source } = setup([], REGION_500, {
+        scrolling: true,
+        position: positionOf(entries[100]),
+      });
+      expect(source.seeks.map((t) => t.valueOf().toString())).toEqual([
+        positionOf(entries[100]),
+      ]);
+    });
+
     it("should stay at the last entry of a time that entries share", () => {
       const shared = [...entries.slice(0, 121), makeEntry(120), ...entries.slice(121)];
       const { leaf, source } = setup(shared, REGION_500, {
@@ -1160,6 +1170,50 @@ describe("log/aether/Log", () => {
       h.setState((s) => ({ ...s, scrolling: false }));
       leaf.render();
       expect(leaf.state.position).toBe("");
+    });
+  });
+
+  describe("seek", () => {
+    const entries = Array.from({ length: 200 }, (_, i) => makeEntry(i));
+    const timeOf = (i: number): string => TimeStamp.seconds(i).valueOf().toString();
+    const paused = (held: LogEntry[] = entries) => {
+      const handle = setup(held);
+      handle.h.setState((s) => ({ ...s, scrolling: true }));
+      return handle;
+    };
+
+    it("should move the source and the view to the time", () => {
+      const { leaf: log, source } = paused();
+      log.seek(timeOf(120));
+      expect(source.seeks.map((t) => t.valueOf().toString())).toEqual([timeOf(120)]);
+      expect(log.scrollState).toMatchObject({ offset: 121, tail: 0 });
+      log.render();
+      expect(log.state.position).toBe(timeOf(120));
+    });
+
+    it("should wait for older entries that reach the time", () => {
+      const { leaf: log, source } = paused(entries.slice(150));
+      log.seek(timeOf(100));
+      expect(source.loadOlderCalls).toBeGreaterThan(0);
+      source.setEntries([...entries]);
+      source.notify();
+      expect(log.scrollState.offset).toBe(101);
+    });
+
+    it("should go to the oldest entry for a time before the first sample", () => {
+      const { leaf: log, source } = paused();
+      source.exhausted = true;
+      log.seek(timeOf(-50));
+      log.render();
+      expect(log.state.rowEntries[0]).toBe(0);
+    });
+
+    it("should go to the newest entry for a time after the last sample", () => {
+      const { leaf: log } = paused();
+      log.seek(timeOf(500));
+      log.render();
+      expect(log.state.rowEntries.at(-1)).toBe(199);
+      expect(log.state.scrolling).toBe(true);
     });
   });
 

@@ -201,10 +201,14 @@ export class StreamMultiChannelLog
     this._channels = this.props.channels;
   }
 
-  /** @returns the entries, with the worst status of the channels. */
+  /**
+   * @returns the entries, with the worst status of the channels. A log that is not live
+   * and holds no entries is loading, since a seek dropped them.
+   */
   value(): telem.Result<LogEntry[]> {
     if (this._channels.length > 0 && !this.valid) void this.resolve();
-    const status = this.reading
+    const loading = this.reading || (!this.live && this.entries.length === 0);
+    const status = loading
       ? cstatus.worst(this.status, telem.LOADING_STATUS)!
       : this.status;
     return { data: this.entries, status };
@@ -258,6 +262,16 @@ export class StreamMultiChannelLog
     return this._streamedLines;
   }
 
+  // Whether a channel has no metadata yet and a retrieve can still find it.
+  private isMissing(key: channel.Key): boolean {
+    return !this.metas.has(key) && this.unresolved.get(key)?.definitive !== true;
+  }
+
+  // A newer read would leave out a channel that has not resolved.
+  private get resolving(): boolean {
+    return this._channels.some((k) => this.isMissing(k));
+  }
+
   /** Whether the entries end at the newest samples, so that new samples join them. */
   get live(): boolean {
     return this.unread.length === 0;
@@ -289,13 +303,63 @@ export class StreamMultiChannelLog
   }
 
   /**
+   * Drops the entries so that older pages read the stored samples at or before time,
+   * and newer reads the samples after it. Does nothing when the entries reach the time,
+   * and returns to the newest samples when the time is past them. Entries of channels
+   * that store nothing do not come back.
+   */
+  seek(time: TimeStamp): void {
+    const { entries } = this;
+    const t = time.valueOf();
+    if (entries.length === 0) {
+      if (this.live) return this.drop(t, [{ start: t, end: t, counts: new Map() }]);
+      const unread = this.unread.filter(({ end }) => end > t);
+      if (unread.length === 0) return this.resume();
+      unread[0].start = t;
+      return this.drop(t, unread);
+    }
+    const last = entries[entries.length - 1].timestamp.valueOf();
+    if (
+      (t >= entries[0].timestamp.valueOf() || this.exhausted) &&
+      (t <= last || this.live)
+    )
+      return;
+    const unread = this.unread.filter(({ end }) => end > t);
+    if (t > last && unread.length === 0) return this.resume();
+    if (this.live) unread.push({ start: last, end: last, counts: new Map() });
+    if (t < last) {
+      const counts = new Map<channel.Key, number>();
+      for (const { channelKey, continuation } of entries)
+        if (continuation !== true && this.metas.get(channelKey)?.stored === true)
+          counts.set(channelKey, (counts.get(channelKey) ?? 0) + 1);
+      unread.unshift({ start: t, end: last, counts });
+    } else if (unread[0].start < t) unread[0].start = t;
+    this.drop(t, unread);
+  }
+
+  private drop(time: bigint, unread: Unread[]): void {
+    this.cancelPage();
+    this.unread = unread;
+    this.entries = [];
+    this.metas.forEach((meta) => {
+      if (!meta.stored) return;
+      Object.assign(meta, {
+        oldest: { time: time + 1n, alignment: null },
+        exhausted: false,
+        pageSize: OLDER_PAGE_SIZE,
+      });
+    });
+    this.observer.notify();
+  }
+
+  /**
    * Reads the next span of newer samples that the entries do not hold. Does nothing
-   * while a page read runs or the log is live.
+   * while a page read runs, a channel has not resolved, or the log is live.
    */
   loadNewer(): void {
     const { client } = this;
     const [span] = this.unread;
-    if (this.paging || client == null || span == null) return;
+    if (this.paging || client == null || span == null || this.resolving) return;
     if (this.unread.length === 1)
       this.unread.push({ start: span.end, end: span.end, counts: new Map() });
     void this.readNewer(client, span);
@@ -566,12 +630,9 @@ export class StreamMultiChannelLog
       this.onStatusChange?.(telem.DISCONNECTED_STATUS);
       return;
     }
-    const isMissing = (k: channel.Key): boolean =>
-      !this.metas.has(k) && this.unresolved.get(k)?.definitive !== true;
-    if (this.subscription == null || this._channels.some(isMissing))
-      this.status = telem.LOADING_STATUS;
+    if (this.subscription == null || this.resolving) this.status = telem.LOADING_STATUS;
     while (generation === this.generation) {
-      const missing = this._channels.filter(isMissing);
+      const missing = this._channels.filter((k) => this.isMissing(k));
       const results = await Promise.allSettled(
         missing.map(async (k) => await client.channels.retrieve(k)),
       );
@@ -580,7 +641,11 @@ export class StreamMultiChannelLog
       results.forEach((r, i) => {
         const key = missing[i];
         if (r.status === "fulfilled") {
-          this.metas.set(key, toMeta(r.value));
+          const meta = toMeta(r.value);
+          // A channel that resolves after a seek pages back from the seek's time.
+          if (!this.live && meta.stored)
+            meta.oldest = { time: this.unread[0].start + 1n, alignment: null };
+          this.metas.set(key, meta);
           this.unresolved.delete(key);
           return;
         }

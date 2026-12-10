@@ -12,15 +12,39 @@ import "@/feature/log/Controls.css";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
+import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { Log as Base } from "@synnaxlabs/pluto";
-import { location } from "@synnaxlabs/x";
+import { location, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
+
+const GoToTime = (): ReactElement => {
+  const timeZone = Base.useTimeZone();
+  const seek = Base.useSeek();
+  return (
+    <Input.DateTime
+      value={undefined}
+      onChange={(time) => seek(new TimeStamp(time))}
+      timeZone={timeZone}
+      size="small"
+      aria-label="Go to a time"
+      tooltipLocation={location.BOTTOM_LEFT}
+      tooltip={
+        <Text.Text level="small" color={11}>
+          Go to a time
+        </Text.Text>
+      }
+    >
+      <Icon.Time />
+    </Input.DateTime>
+  );
+};
 
 export const Controls = (): ReactElement => {
   const key = Base.useKey();
@@ -31,7 +55,16 @@ export const Controls = (): ReactElement => {
     dispatch(Session.Log.setHold({ key, hold }));
   };
   return (
-    <Vis.Controls>
+    // React sends events from the portaled editor up to the log, which would select,
+    // copy, scroll, or open its menu on them.
+    <Vis.Controls
+      x
+      onMouseDown={stopPropagation}
+      onCopy={stopPropagation}
+      onWheel={stopPropagation}
+      onContextMenu={stopPropagation}
+    >
+      <GoToTime />
       <Button.Toggle
         value={hold}
         onChange={handleHoldChange}
