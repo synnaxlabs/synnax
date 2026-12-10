@@ -154,6 +154,8 @@ export interface CreateWrapperParams {
   installMiddleware?: Version.InstallMiddleware;
   /** True when the Console connects to the selected Core over TLS. */
   secure?: boolean;
+  /** True when the Console reaches the selected Core through the CNSA 2.0 proxy. */
+  cnsa2?: boolean;
 }
 
 /**
@@ -165,8 +167,9 @@ export const createWrapper = async ({
   client = null,
   installMiddleware,
   secure = false,
+  cnsa2 = false,
 }: CreateWrapperParams = {}): Promise<FC<PropsWithChildren>> => {
-  const core = createCore("Local", { insecure: !secure });
+  const core = createCore("Local", { insecure: !secure, cnsa2 });
   const { wrapper: Console } = await createStatusConsoleWrapper({
     client,
     status: coreVersion == null ? undefined : createStatus(coreVersion),
