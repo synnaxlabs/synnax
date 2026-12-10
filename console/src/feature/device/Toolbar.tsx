@@ -7,19 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack } from "@synnaxlabs/client";
+import { device, rack, type Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/feature/device/Connect";
 import { useSearch } from "@/feature/device/search";
-import { listTreeRoot } from "@/feature/device/tree";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
 import { Rack } from "@/platform/rack";
 import { Toolbar } from "@/platform/toolbar";
 import { Tree } from "@/platform/tree";
+
+/** Lists the top level of the device tree: its groups and the racks in no group. */
+const listTreeRoot = (client: Synnax): Tree.Source[] => [
+  Tree.createSource(
+    client.groups,
+    { scope: "device", nested: false },
+    Tree.toResource("group"),
+  ),
+  Tree.createSource(client.racks, { where: { grouped: false } }, (r: rack.Rack) =>
+    Tree.toResource("rack")(r.payload),
+  ),
+];
 
 const Content = (): ReactElement => {
   const openConnect = useConnectModal();

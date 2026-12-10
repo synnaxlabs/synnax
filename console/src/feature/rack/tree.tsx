@@ -193,7 +193,7 @@ export const GROUP_MEMBER: Group.Member = {
     Tree.createSource(client.racks, { where: { groups: [key] } }, toResource),
 };
 
-const DROPPABLE_TYPES = new Set<resource.Type>(["group", "device"]);
+const DROPPABLE_TYPES = new Set<resource.Type>(["group"]);
 
 const TreeItem = Tree.createItem({
   useRename,
@@ -201,11 +201,6 @@ const TreeItem = Tree.createItem({
   typeName: "Driver",
   children: ({ client, id }) => [
     Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
-    Tree.createSource(
-      client.devices,
-      { where: { rack: { eq: Number(id.key) }, grouped: false, nested: false } },
-      Tree.toResource("device"),
-    ),
     Tree.createSource(
       client.ni.chassis,
       { where: { rack: { eq: Number(id.key) } } },

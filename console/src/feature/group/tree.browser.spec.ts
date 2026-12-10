@@ -17,7 +17,6 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
 import { Group as PlatformGroup } from "@/platform/group";
@@ -80,10 +79,7 @@ describe("group tree item", () => {
 
   it("should refuse a rack into a group under a rack", () => {
     const root = device.TYPE_RESOURCE_ID;
-    const DeviceItem = Group.createTreeItems([
-      Device.GROUP_MEMBER,
-      Rack.GROUP_MEMBER,
-    ]).group;
+    const DeviceItem = Group.createTreeItems([Rack.GROUP_MEMBER]).group;
     const canDrop = (ancestors: resource.ID[]): boolean =>
       DeviceItem.canDrop({
         source: { key: "tree", type: PTree.HAUL_TYPE },

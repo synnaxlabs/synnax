@@ -12,7 +12,6 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { Arc } from "@/feature/arc";
 import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { Group } from "@/feature/group";
 import { HTTP } from "@/feature/http";
@@ -42,7 +41,6 @@ import { Tree } from "@/platform/tree";
 const GROUP_MEMBERS: Group.Member[] = [
   Channel.GROUP_MEMBER,
   Rack.GROUP_MEMBER,
-  Device.GROUP_MEMBER,
   Project.GROUP_MEMBER,
   Schematic.GROUP_MEMBER,
   LinePlot.GROUP_MEMBER,
@@ -54,7 +52,6 @@ const GROUP_MEMBERS: Group.Member[] = [
 const TREE_ITEMS: Tree.Items = {
   ...Arc.TREE_ITEMS,
   ...Channel.TREE_ITEMS,
-  ...Device.TREE_ITEMS,
   ...NI.Chassis.TREE_ITEMS,
   ...NI.TREE_ITEMS,
   ...OPCUA.TREE_ITEMS,
