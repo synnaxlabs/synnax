@@ -18,9 +18,10 @@ variable "repository" {
   default     = "synnaxlabs/synnax"
 }
 
-# A seat is one machine. A Claude seat runs on a shared login that the fleet controller
-# gives it when it starts, and a Codex seat holds its own ChatGPT login. A review seat's
-# runners carry only the `review` label, so agent jobs never land on them.
+# A seat is one machine, named host-<pool>-<n>. Its runners are host-<pool>-<n>-r<k>. A
+# Claude seat runs on a shared login that the fleet controller gives it when it starts,
+# and a Codex seat holds its own ChatGPT login. A review seat's runners carry only the
+# `review` label, so agent jobs never land on them.
 variable "seats" {
   description = "Seats by name, one instance each"
   type = map(object({
@@ -28,17 +29,17 @@ variable "seats" {
     pool  = optional(string, "agent")
   }))
   default = {
-    claude-1 = { agent = "claude" }
-    review-1 = { agent = "claude", pool = "review" }
+    host-agent-1  = { agent = "claude" }
+    host-review-1 = { agent = "claude", pool = "review" }
   }
   validation {
     condition = alltrue([
       for name, s in var.seats :
-      can(regex("^[a-z0-9-]+$", name)) && contains(["claude", "codex"], s.agent) &&
-      contains(keys(var.pools), s.pool)
+      can(regex("^host-${s.pool}-[1-9][0-9]*$", name)) &&
+      contains(["claude", "codex"], s.agent) && contains(keys(var.pools), s.pool)
     ])
     error_message = join(" ", [
-      "Seat names use a-z, 0-9, and dashes. Agents are claude or codex.",
+      "Seat names are host-<pool>-<n>. Agents are claude or codex.",
       "Pools are keys of var.pools.",
     ])
   }

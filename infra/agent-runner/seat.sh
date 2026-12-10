@@ -16,12 +16,14 @@
 # Usage:
 #   seat.sh register <seat>  Registers the seat's runners in the agent-runners group,
 #                            as many as its `runners` tag, and starts each as a service.
-#                            It adds runners, never removes them, and is safe to run
-#                            again.
+#                            A runner registered under another name is registered again
+#                            as <seat>-r<k>. It adds runners, never removes them, and is
+#                            safe to run again.
 #   seat.sh login <seat>     Signs the seat's agent CLI in, interactively.
 #   seat.sh token <login>    Stores a token from `claude setup-token`, read from stdin,
-#                            as the login. It clears the login's usage limit and broken
-#                            mark, and records when the token expires.
+#                            as the login, named login-<account>. It clears the login's
+#                            usage limit and broken mark, and records when the token
+#                            expires.
 
 set -euo pipefail
 
@@ -32,8 +34,8 @@ export AWS_REGION=${AWS_REGION:-us-east-1}
 # Each Claude subscription is one login: a secret that holds its one-year token. The
 # fleet controller reads the tags of the secret, never its value.
 if [ "$action" = token ]; then
-    if [[ ! $seat =~ ^[a-z0-9-]+$ ]]; then
-        echo "Login names use a-z, 0-9, and dashes" >&2
+    if [[ ! $seat =~ ^login-[a-z0-9-]+$ ]]; then
+        echo "Login names are login-<account>, with a-z, 0-9, and dashes" >&2
         exit 1
     fi
     name=synnax-agents/logins/$seat
@@ -124,6 +126,8 @@ case $action in
         # The token registers runners for an hour, then expires.
         token=$(gh api -X POST orgs/synnaxlabs/actions/runners/registration-token \
             --jq .token)
+        remove=$(gh api -X POST orgs/synnaxlabs/actions/runners/remove-token \
+            --jq .token)
         if [[ ! $runners =~ ^[1-9][0-9]*$ ]]; then
             echo "Seat $seat has no runners tag: run terraform apply" >&2
             exit 1
@@ -138,14 +142,23 @@ case $action in
         run "set -eu
 for i in \$(seq $runners); do
     dir=/home/runner/runners/\$i
-    if [ ! -e \$dir/.runner ]; then
+    name=$seat-r\$i
+    # A runner registered under another name is removed, then registered again.
+    if [ -e \$dir/.runner ] && ! grep -qF \"\\\"\$name\\\"\" \$dir/.runner; then
+        cd \$dir
+        if [ -e .service ]; then ./svc.sh stop; ./svc.sh uninstall; fi
+        sudo -u runner ./config.sh remove --token $remove
+    fi
+    if [ ! -e \$dir/config.sh ]; then
         mkdir -p \$dir
         cp -R /opt/actions-runner/. \$dir
         chown -R runner:runner \$dir
+    fi
+    if [ ! -e \$dir/.runner ]; then
         cd \$dir
         sudo -u runner ./config.sh --unattended --replace \\
             --url https://github.com/synnaxlabs --runnergroup agent-runners \\
-            --token $token --name agent-$seat-\$i --labels $labels
+            --token $token --name \$name --labels $labels
     fi
     cd \$dir
     if [ ! -e .service ]; then ./svc.sh install runner; fi

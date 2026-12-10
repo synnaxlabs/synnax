@@ -161,7 +161,7 @@ class TestJobs:
         after = 5 * sy.TimeSpan.MINUTE
         late = jobs(github, client=client)
         late.resync(WAITING.since + after)
-        late.apply([queued(1, labels=["self-hosted", "seat-claude-1"])])
+        late.apply([queued(1, labels=["self-hosted", "seat-host-agent-1"])])
         assert late.stuck(after=after) == [set(LABELS)]
         early = jobs(github, client=client)
         early.resync(WAITING.since + sy.TimeSpan.MINUTE)
