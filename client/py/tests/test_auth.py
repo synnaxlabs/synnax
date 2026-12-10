@@ -478,6 +478,23 @@ class TestAPIKeys:
         keyed.close()
         admin.close()
 
+    def test_rotate_ends_old_session(
+        self, login_info: tuple[str, int, str, str], fresh_client: sy.Synnax
+    ) -> None:
+        """Should end the session that the old token opened."""
+        host, port, _, _ = login_info
+        token, _ = fresh_client.auth.api_keys.create("ended")
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
+        assert keyed.auth.session is not None
+        replaced = keyed.auth.session.key
+        _, key = keyed.auth.rotate_api_key()
+        assert keyed.auth.session is not None
+        open_keys = [s.key for s in keyed.auth.sessions.retrieve()]
+        assert keyed.auth.session.key in open_keys
+        assert replaced not in open_keys
+        fresh_client.auth.api_keys.delete(key.key)
+        keyed.close()
+
     def test_rotate_keeps_old_token_when_login_fails(
         self, login_info: tuple[str, int, str, str], fresh_client: sy.Synnax
     ) -> None:

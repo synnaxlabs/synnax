@@ -430,9 +430,10 @@ export class Client {
 
   /**
    * Gives the API key that the client logged in with a new secret, then logs in with
-   * the new token, so the old token stops working. The key lasts as long as it did
-   * before, at most the Core's lifetime limit. When that login fails, the client keeps
-   * the old token, which still works, and rotateAPIKey throws.
+   * the new token, so the old token stops working, and ends the old session. The key
+   * lasts as long as it did before, at most the Core's lifetime limit. When that login
+   * fails, the client keeps the old token and session, which still work, and
+   * rotateAPIKey throws.
    * @throws {ValidationError} when the client did not log in with an API key, or when
    * it loads its key, since the loader keeps giving the old token.
    * @throws {AuthError} when the key has expired.
@@ -449,16 +450,33 @@ export class Client {
       rotateAPIKeyResZ,
     );
     const old = this.apiKey;
+    const replaced = this.authState;
     this.apiKey = rotated.token;
     // the old token logs in until the new token does, so log in with it now
     this.authState = { authenticated: false };
     this.authenticating = this.login();
     const err = await this.authenticating;
-    if (err == null) return rotated;
-    // the old token still logs in, so a later rotation can try again with it
-    this.apiKey = old;
-    this.authenticating = undefined;
-    throw err;
+    if (err != null) {
+      // the old token and session still work, so a later rotation can try again
+      this.apiKey = old;
+      this.authState = replaced;
+      this.authenticating = undefined;
+      throw err;
+    }
+    if (!replaced.authenticated) return rotated;
+    try {
+      await this.sendAs(
+        replaced.token,
+        session.DELETE_ENDPOINT,
+        { keys: [replaced.session.key] },
+        session.deleteReqZ,
+        session.deleteResZ,
+      );
+    } catch {
+      // the caller must get the new token, its only copy; an old session left open
+      // idles out
+    }
+    return rotated;
   }
 
   /**

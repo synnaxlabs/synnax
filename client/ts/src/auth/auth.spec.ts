@@ -1097,6 +1097,19 @@ describe("auth", () => {
       await owner.apiKeys.delete(rotated.key.key);
     });
 
+    it("should end the session that the old token opened", async () => {
+      const owner = createTestClient().auth;
+      const { token } = await owner.apiKeys.create({ name: "ended" });
+      const keyed = createTestAuthClient({ apiKey: token });
+      await keyed.sessions.retrieve();
+      const replaced = keyed.session?.key;
+      const { key } = await keyed.rotateAPIKey();
+      const open = (await keyed.sessions.retrieve()).map((s) => s.key);
+      expect(open).toContain(keyed.session?.key);
+      expect(open).not.toContain(replaced);
+      await owner.apiKeys.delete(key.key);
+    });
+
     it("should keep the lifetime of the old key", async () => {
       const owner = createTestClient().auth;
       const lifetime = TimeSpan.days(30);
