@@ -525,9 +525,9 @@ var _ = Describe(
 			),
 		)
 
-		It("Should store a later write of a writer of the data channel alone, in a "+
-			"session that a writer of both channels starts at 15 s, at the stamp of "+
-			"its position", func(ctx SpecContext) {
+		It("Should commit a writer of both channels that writes at the next position "+
+			"after a writer of the data channel alone, and store the later sample of "+
+			"that writer at its own stamp", func(ctx SpecContext) {
 			create(ctx)
 			c := open(ctx, 11*telem.SecondTS, idx)
 			write(ctx, c, []cesium.ChannelKey{idx}, telem.NewSeriesSecondsTSV(11, 12))
@@ -559,5 +559,71 @@ var _ = Describe(
 			reopen(ctx)
 			expectData(ctx, samples, seconds)
 		})
+
+		DescribeTable(
+			"Should judge a later write of a writer of the data channel alone, behind "+
+				"the sample of a writer that starts at 15 s, from the stamp after its "+
+				"last sample",
+			func(ctx SpecContext, later []int, misplaced bool) {
+				errs := make(chan error, 64)
+				create(ctx, cesium.WithErrorHandler(func(err error) { errs <- err }))
+				stampOnce := func(seconds ...int) {
+					GinkgoHelper()
+					ts := make([]telem.TimeStamp, len(seconds))
+					for i, s := range seconds {
+						ts[i] = telem.TimeStamp(s) * telem.SecondTS
+					}
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{idx},
+						Clock:    idx,
+						Start:    ts[0],
+					}))
+					MustSucceed2(
+						w.Write(ctx, telem.UnaryFrame(idx, telem.NewSeries(ts)), nil),
+					)
+					MustSucceed2(w.Commit(ctx, nil))
+					Expect(w.Close()).To(Succeed())
+				}
+				stampOnce(11, 12)
+				keys := []cesium.ChannelKey{data}
+				a := open(ctx, 11*telem.SecondTS, data)
+				write(ctx, a, keys, telem.NewSeriesV[int64](111, 112))
+				b := open(ctx, 15*telem.SecondTS, data)
+				write(ctx, b, keys, telem.NewSeriesV[int64](115))
+				Expect(errs).ToNot(Receive())
+				write(ctx, a, keys, telem.NewSeriesV[int64](113))
+				Expect(errs).To(Receive(MatchError(index.ErrDiscontinuous)))
+				stampOnce(later...)
+				MustSucceed2(b.Commit(ctx, nil))
+				samples := []int64{111, 112, 115}
+				seconds := map[int]int64{11: 111, 12: 112, 15: 115}
+				if misplaced {
+					Expect(a.Commit(ctx, nil)).
+						Error().
+						To(MatchError(index.ErrDiscontinuous))
+				} else {
+					MustSucceed2(a.Commit(ctx, nil))
+					samples = append(samples, 113)
+					seconds[16] = 113
+				}
+				expectData(ctx, samples, seconds)
+				if misplaced {
+					closeRefused(a)
+				}
+				closeWriters()
+				expectData(ctx, samples, seconds)
+				reopen(ctx)
+				expectData(ctx, samples, seconds)
+				if !misplaced {
+					Expect(errs).ToNot(Receive())
+				}
+			},
+			Entry(
+				"when the index stamps 15 s straight after 12 s",
+				[]int{15, 16},
+				false,
+			),
+			Entry("when the index stamps 13 s first", []int{13, 14, 15, 16}, true),
+		)
 	},
 )
