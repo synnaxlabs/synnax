@@ -479,7 +479,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			conflict := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(fmt.Sprintf(
-					"writer of key %d starts at %d, inside its stored data from %d to %d",
+					"writer of key %d starts at %d, inside its stored data from "+
+						"%d to %d",
 					idx,
 					11*telem.SecondTS,
 					10*telem.SecondTS,
@@ -490,6 +491,55 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				Error().To(conflict)
 			Expect(w.Close()).To(conflict)
 			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1)))
+		})
+
+		It("Should skip the stamped write when skip holds the data written before it, "+
+			"and switch at a later write", func(ctx SpecContext) {
+			writeClock(ctx, 10, 11)
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2), nil))
+			skipData := func(k cesium.ChannelKey) bool { return k == data }
+			_, skipped := MustSucceed2(
+				w.Write(ctx, stamped([]telem.TimeStamp{20}, 3), skipData),
+			)
+			Expect(skipped).To(BeTrue())
+			Expect(read(ctx, data)).To(BeEmpty())
+			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 3), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(20*telem.SecondTS + 1))
+			Expect(w.Close()).To(Succeed())
+			Expect(read(ctx, data)).To(ConsistOf(
+				MatchSeriesDataV[int64](1, 2),
+				MatchSeriesDataV[int64](3),
+			))
+			Expect(read(ctx, idx)).To(ConsistOf(
+				MatchSeriesDataV(10*telem.SecondTS, 11*telem.SecondTS),
+				MatchSeriesDataV(20*telem.SecondTS),
+			))
+		})
+
+		It("Should skip every series of a write whose clock skip holds, and stay a "+
+			"writer of data", func(ctx SpecContext) {
+			writeClock(ctx, 10, 11, 12)
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2), nil))
+			skipClock := func(k cesium.ChannelKey) bool { return k == idx }
+			written, skipped := MustSucceed2(
+				w.Write(ctx, stamped([]telem.TimeStamp{20}, 3), skipClock),
+			)
+			Expect(skipped).To(BeTrue())
+			Expect(written.Get(idx).Series).To(BeEmpty())
+			Expect(written.Get(data).Series).To(BeEmpty())
+			MustSucceed2(w.Write(ctx, values(3), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
+			Expect(w.Close()).To(Succeed())
+			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
+			Expect(read(ctx, idx)).To(ConsistOf(
+				MatchSeriesDataV(
+					10*telem.SecondTS,
+					11*telem.SecondTS,
+					12*telem.SecondTS,
+				),
+			))
 		})
 
 		It("Should take the free claim of the clock, which refuses a writer of the "+

@@ -1477,6 +1477,15 @@ var _ = Describe("Writer", func() {
 				Expect(d.Release()).To(Succeed())
 			})
 
+		It("Should take over the open segment of the clock as an open does",
+			func(ctx SpecContext) {
+				data := against(false)
+				durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
+				Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
+				Expect(MustBeOk(MustSucceed2(data.Held(5))).ID).To(Equal(clockID))
+				Expect(data.Close()).To(Succeed())
+			})
+
 		DescribeTable("Should refuse a take as an open of the clock at the first "+
 			"stamp does", func(
 			ctx SpecContext,
