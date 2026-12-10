@@ -10,7 +10,7 @@
 import { type channel, modbus, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { DataType, errors } from "@synnaxlabs/x";
 
-import type { ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
+import type { Channel, ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
 
 const TABLES: Record<ReadChannel["type"], modbus.server.LocationType> = {
   coil: "coil",
@@ -95,6 +95,19 @@ export const commandChannel = (
 ): channel.Key => {
   const key = locationKey(writeLocation(ch));
   return writes.find((b) => locationKey(b.location) === key)?.channel ?? 0;
+};
+
+/**
+ * @returns whether a disabled channel of the task holds a channel key and the entry
+ * does not. Such a key belongs to the disabled channel, not to the entry.
+ */
+export const heldByDisabled = (
+  channels: Channel[],
+): ((entry: Channel, key: channel.Key) => boolean) => {
+  const held = new Set(
+    channels.filter((c) => c.disabled && c.channel !== 0).map((c) => c.channel),
+  );
+  return (entry, key) => key !== entry.channel && held.has(key);
 };
 
 /** @returns whether the channel exists on the Core. */

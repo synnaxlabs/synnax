@@ -22,6 +22,7 @@ import { AddressField } from "@/feature/modbus/task/AddressField";
 import {
   bind,
   channelExists,
+  heldByDisabled,
   readChannel,
   readLocation,
 } from "@/feature/modbus/task/bindings";
@@ -138,8 +139,13 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<ReadChannel>) => (
 
 const Form: FC = () => {
   const dev = Server.useFromConfig();
-  const resolve = (c: ReadChannel) =>
-    dev == null || c.disabled ? null : { channel: readChannel(dev, c) };
+  const channels = PForm.useFieldValue(path.config.channels);
+  const held = heldByDisabled(channels);
+  const resolve = (c: ReadChannel) => {
+    if (dev == null || c.disabled) return null;
+    const bound = readChannel(dev, c);
+    return held(c, bound) ? null : { channel: bound };
+  };
   return (
     <RegisterMapProvider>
       <Task.Views.List
@@ -170,6 +176,18 @@ const retrieveIndex = async (
   return index;
 };
 
+// A read takes back its own channel when it has the index and data type of the read.
+const retrieveOwn = async (
+  client: Synnax,
+  c: ReadChannel,
+  index: channel.Key,
+): Promise<channel.Key> => {
+  if (!(await channelExists(client, c.channel))) return 0;
+  const own = await client.channels.retrieve(c.channel);
+  const dataType = readDataType(c) ?? DataType.UINT8.toString();
+  return own.index === index && own.dataType.toString() === dataType ? own.key : 0;
+};
+
 // The Driver skips a disabled channel, so it keeps its channel and binds no read. Its
 // binding would replace the one of an enabled channel that reads the same value.
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
@@ -191,8 +209,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   }
   const bound = new Map<string, channel.Key>();
   const toCreate: ReadChannel[] = [];
+  const held = heldByDisabled(config.channels);
   for (const c of enabled) {
-    const existing = readChannel(server, c, index);
+    let existing = readChannel(server, c, index);
+    if (held(c, existing)) existing = await retrieveOwn(client, c, index);
     if (await channelExists(client, existing)) bound.set(c.key, existing);
     else toCreate.push(c);
   }

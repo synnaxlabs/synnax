@@ -22,6 +22,7 @@ import {
   bind,
   channelExists,
   commandChannel,
+  heldByDisabled,
   writeLocation,
 } from "@/feature/modbus/task/bindings";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
@@ -136,8 +137,13 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<WriteChannel>) => (
 
 const Form: FC = () => {
   const dev = Server.useFromConfig();
-  const resolve = (c: WriteChannel) =>
-    dev == null || c.disabled ? null : { channel: commandChannel(dev, c) };
+  const channels = PForm.useFieldValue(path.config.channels);
+  const held = heldByDisabled(channels);
+  const resolve = (c: WriteChannel) => {
+    if (dev == null || c.disabled) return null;
+    const bound = commandChannel(dev, c);
+    return held(c, bound) ? null : { channel: bound };
+  };
   return (
     <RegisterMapProvider>
       <Task.Views.List
@@ -209,10 +215,12 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   const bound = new Map<string, channel.Key>();
   const safeName = channel.escapeInvalidName(server.name);
   const missing: Command[] = [];
+  const held = heldByDisabled(config.channels);
   for (const entry of config.channels) {
     if (entry.disabled) continue;
     const existing = commandChannel(server, entry);
-    if (await channelExists(client, existing)) bound.set(entry.key, existing);
+    if (!held(entry, existing) && (await channelExists(client, existing)))
+      bound.set(entry.key, existing);
     else
       missing.push({
         entry,
