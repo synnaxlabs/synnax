@@ -560,13 +560,13 @@ func (w *idxWriter) validateIndexSeries(s telem.Series) error {
 	return nil
 }
 
-// unstampedUnstored reports whether err is the failure of an unstored group that does
-// not write its index to find the stamp of its last sample in the index. The group
-// stores no sample, so a sample with no stamp only streams, and the commit ends where
+// unstampedUnstored reports whether err means that the index holds no stamp for the
+// last sample of an unstored group: index.ErrDiscontinuous, or domain.ErrRangeNotFound
+// when that sample is the first. Such a sample only streams, so the commit ends where
 // the last one ended.
 func (w *idxWriter) unstampedUnstored(err error) bool {
 	return w.unstored &&
-		(errors.Is(err, index.ErrDiscontinuous) || errors.Is(err, domain.ErrRangeNotFound))
+		errors.IsAny(err, index.ErrDiscontinuous, domain.ErrRangeNotFound)
 }
 
 // resolveCommitEnd returns the end timestamp for a commit. For an index channel, this
