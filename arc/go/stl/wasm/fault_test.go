@@ -11,6 +11,7 @@ package wasm_test
 
 import (
 	"context"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,6 +20,8 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
 )
 
 var _ = Describe("Node fault guard", func() {
@@ -77,5 +80,72 @@ var _ = Describe("Node fault guard", func() {
 			MatchError(ContainSubstring("integer divide by zero")),
 		))
 		Expect(exits.Codes()).To(BeEmpty())
+	})
+
+	Describe("Guest call", func() {
+		// pow runs lhs ^ rhs through the math host while every function call in the
+		// guest panics with value. wazero recovers a panic in a listener as it recovers
+		// one in a host function, and returns it as the error of the guest call.
+		pow := func(ctx context.Context, os string, lhs telem.Series, value any) []error {
+			GinkgoHelper()
+			var armed atomic.Bool
+			ctx = experimental.WithFunctionListenerFactory(
+				ctx,
+				experimental.FunctionListenerFactoryFunc(
+					func(api.FunctionDefinition) experimental.FunctionListener {
+						return experimental.FunctionListenerFunc(func(
+							context.Context,
+							api.Module,
+							api.FunctionDefinition,
+							[]uint64,
+							experimental.StackIterator,
+						) {
+							if armed.Load() {
+								panic(value)
+							}
+						})
+					},
+				),
+			)
+			g := binaryOpGraph("pow", "lhs", "rhs", types.F64(), types.F64(),
+				`{ return lhs ^ rhs }`)
+			h := newHarness(ctx, g, nil)
+			DeferCleanup(h.Close)
+			h.module.FaultGuard = exits.Guard(os)
+			h.SetInput("lhs", 0, lhs, stamps(lhs.Len()))
+			h.SetInput("rhs", 0, telem.NewSeriesV(2.0), stamps(1))
+			n := h.CreateNode(ctx, "pow")
+			armed.Store(true)
+			h.NextChanged(ctx, n, "pow")
+			return h.Errors()
+		}
+
+		DescribeTable("Should exit on a hardware fault on Windows",
+			func(ctx SpecContext, lhs telem.Series) {
+				Expect(pow(ctx, "windows", lhs, HardwareFault)).To(ConsistOf(
+					MatchError(ContainSubstring("node pow")),
+				))
+				Expect(exits.Codes()).To(Equal([]int{2}))
+			},
+			Entry("per sample", telem.NewSeriesV(3.0)),
+			Entry("batched", telem.NewSeriesV(1.0, 2.0, 3.0, 4.0)),
+		)
+
+		DescribeTable("Should still report a hardware fault on other OSes",
+			func(ctx SpecContext, lhs telem.Series) {
+				Expect(pow(ctx, "linux", lhs, HardwareFault)).To(ConsistOf(
+					MatchError(ContainSubstring("node pow")),
+				))
+				Expect(exits.Codes()).To(BeEmpty())
+			},
+			Entry("per sample", telem.NewSeriesV(3.0)),
+			Entry("batched", telem.NewSeriesV(1.0, 2.0, 3.0, 4.0)),
+		)
+
+		It("Should still report a software panic on Windows", func(ctx SpecContext) {
+			Expect(pow(ctx, "windows", telem.NewSeriesV(1.0, 2.0), "boom")).
+				To(ConsistOf(MatchError(ContainSubstring("node pow"))))
+			Expect(exits.Codes()).To(BeEmpty())
+		})
 	})
 })
