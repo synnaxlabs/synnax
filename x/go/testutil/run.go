@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
@@ -79,14 +80,43 @@ func StartRun(
 		matcher = gomega.SatisfyAll(matchers...)
 	}
 	stop = sync.OnceFunc(func() {
-		errs := make(chan error, 1)
-		go func() { errs <- stopRun() }()
-		var err error
-		gomega.Eventually(errs).WithTimeout(stopTimeout).Should(gomega.Receive(&err))
+		returned, err := awaitStop(stopRun, stopTimeout, ginkgo.GinkgoWriter)
+		gomega.Expect(returned).To(
+			gomega.BeTrue(),
+			"the run did not return within %s of its stop, and the spec output holds "+
+				"the stack of every goroutine",
+			stopTimeout,
+		)
 		gomega.Expect(err).To(matcher)
 	})
 	ginkgo.DeferCleanup(stop)
 	return stop
+}
+
+// awaitStop calls stopRun and waits up to timeout for it to return, and then returns
+// its error. When timeout passes first, it writes the stack of every goroutine to w and
+// reports false.
+func awaitStop(
+	stopRun func() error,
+	timeout time.Duration,
+	w io.Writer,
+) (returned bool, err error) {
+	errs := make(chan error, 1)
+	go func() { errs <- stopRun() }()
+	select {
+	case err = <-errs:
+		return true, err
+	case <-time.After(timeout):
+		var d stackDumper
+		_, err = fmt.Fprintf(
+			w,
+			"the run did not return within %s of its stop. The stack of every "+
+				"goroutine:\n\n%s\n",
+			timeout,
+			d.dump(),
+		)
+		return false, err
+	}
 }
 
 const (
