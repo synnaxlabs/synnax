@@ -694,7 +694,7 @@ describe("queries", () => {
         name: output.name,
         calculation: calc.key,
         expression: `return ${source.name} + 1`,
-        operations: [{ type: "none", resetChannel: 0, duration: TimeSpan.ZERO }],
+        operations: [{ type: "none", duration: TimeSpan.ZERO }],
       });
       act(() => result.current.form.set(cpath.expression, `return ${source.name} * 3`));
       await act(async () => {
@@ -727,7 +727,7 @@ describe("queries", () => {
         result.current.form.set(cpath.operations, [
           {
             type: "avg",
-            resetChannel: resetChannel.key,
+            reset: resetChannel.key,
             duration: TimeSpan.seconds(5),
           },
         ]);
@@ -742,6 +742,35 @@ describe("queries", () => {
       expect(stored.operations).toEqual([
         { type: "avg", reset: resetChannel.key, duration: TimeSpan.seconds(5) },
       ]);
+    });
+
+    it("should save a cleared reset channel as a window with no reset", async () => {
+      const source = await createSource();
+      const reset = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.BOOLEAN,
+        virtual: true,
+      });
+      const window = { type: "avg", duration: TimeSpan.seconds(5) } as const;
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [{ ...window, reset: reset.key }],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      expect(result.current.form.value().operations).toEqual([
+        { ...window, reset: reset.key },
+      ]);
+      act(() => result.current.form.set(cpath.operations[0].reset, undefined));
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await storedOf(calc.key)).operations).toStrictEqual([window]);
     });
 
     it("should refuse a save over a changed expression and show the stored one", async () => {
