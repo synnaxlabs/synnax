@@ -215,7 +215,7 @@ jobs:
             echo "UV_RESOLUTION=lowest-direct" >> "$GITHUB_ENV"
             echo "UV_EXCLUDE_NEWER=7 days" >> "$GITHUB_ENV"
           elif [ "$NEWEST" = true ]; then
-            "$GITHUB_WORKSPACE/.github/scripts/relock_newest_py.sh"
+            uv run --no-project python "$GITHUB_WORKSPACE/.github/scripts/relock_newest_py.py"
             echo "UV_FROZEN=1" >> "$GITHUB_ENV"
           else
             echo "UV_LOCKED=1" >> "$GITHUB_ENV"
