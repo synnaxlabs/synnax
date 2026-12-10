@@ -490,6 +490,7 @@ jobs:
       directory: client/py
       free_threaded: true
       macos: *full
+      macos_intel: *full
       type_check_dir: ./synnax ./examples ./tests
       ubuntu_arm: *full
       windows: *full
@@ -1528,6 +1529,8 @@ jobs:
       inputs.full || needs.changes.outputs.py_packages == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'py-packages')
     uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      full: *full
 
   scripts:
     name: Scripts
