@@ -599,6 +599,37 @@ Shape = v0.Shape
 
 Channel = v0.Channel
 `),
+		Entry("through the struct base of a union", `
+import "schemas/x/versions/telem/v0"
+
+Base struct {
+	span telem.Span
+}
+
+Shape union on kind extends Base {
+	circle {
+		radius int32
+	}
+
+	@go marshal
+}
+
+Channel struct {
+	key uuid @key
+	created telem.TimeStamp
+	shape Shape
+
+	@go marshal
+}
+`, `
+Base struct {
+	name string
+}
+
+Shape = v0.Shape
+
+Channel = v0.Channel
+`),
 	)
 
 	It(
