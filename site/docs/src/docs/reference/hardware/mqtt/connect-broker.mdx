@@ -132,16 +132,16 @@ mqtt.broker.UsernameAuth(username="synnax", password=password.key)
 
 ## Connection settings
 
-| Setting                                        | Default   | Notes                                                                              |
-| ---------------------------------------------- | --------- | ---------------------------------------------------------------------------------- |
-| Host and Port <small>`address`</small>         |           | Port 1 to 65535. Empty uses 1883, or 8883 with TLS.                                |
-| Connect from <small>`rack`</small>             | Node 1    | The rack of the Core.                                                              |
-| Transport <small>`transport`</small>           | Plaintext | See [TLS](#tls).                                                                   |
-| Authentication <small>`auth`</small>           | None      | See [authentication](#authentication).                                             |
-| Sparkplug mode <small>`sparkplug.mode`</small> | Passive   | See [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id). |
-| <small>`client_id`</small>                     | Empty     | Code only. Empty uses an ID made from the key of the broker.                       |
-| <small>`keep_alive`</small>                    | 30 s      | Code only. 1 to 65535 seconds.                                                     |
-| <small>`sparkplug.groups`</small>              | All       | Code only. The Sparkplug B groups that the **Add data** dialog searches.           |
+| Setting                                        | Default   | Notes                                                                                    |
+| ---------------------------------------------- | --------- | ---------------------------------------------------------------------------------------- |
+| Host and Port <small>`address`</small>         |           | Port 1 to 65535. Empty uses 1883, or 8883 with TLS.                                      |
+| Connect from <small>`rack`</small>             | Node 1    | The rack of the Core.                                                                    |
+| Transport <small>`transport`</small>           | Plaintext | See [TLS](#tls).                                                                         |
+| Authentication <small>`auth`</small>           | None      | See [authentication](#authentication).                                                   |
+| Sparkplug mode <small>`sparkplug.mode`</small> | Passive   | See [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id).       |
+| Client ID <small>`client_id`</small>           | Empty     | In the **Advanced** section. Empty uses an ID made from the key of the broker.           |
+| Keep alive <small>`keep_alive`</small>         | 30 s      | In the **Advanced** section. 1 to 65535 seconds.                                         |
+| Groups <small>`sparkplug.groups`</small>       | All       | The Sparkplug B groups that the **Add data** dialog searches. Separate them with commas. |
 
 A broker allows one connection for each client ID. If you set `client_id`, make sure
 that no other client uses the same value, or the two clients disconnect each other.

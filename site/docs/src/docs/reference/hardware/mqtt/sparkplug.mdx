@@ -50,8 +50,8 @@ The **Sparkplug B** settings of the broker control the host application:
   nothing. **Primary host** with a **Host ID** makes Synnax publish the retained message
   `spBv1.0/STATE/<host_id>`. It says that Synnax is online while the Core has a
   connection to the broker.
-- `sparkplug.groups` -> in code only, the group IDs that the **Add data** dialog
-  searches. Empty searches all groups.
+- **Groups** -> the group IDs that the **Add data** dialog searches. Separate them with
+  commas. Empty searches all groups.
 
 In code, `sparkplug.mode` is `mqtt.broker.PrimarySparkplugMode(host_id="synnax")` or
 `mqtt.broker.PassiveSparkplugMode()`.
