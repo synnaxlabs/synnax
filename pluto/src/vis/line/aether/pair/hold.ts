@@ -117,6 +117,10 @@ const lastStamp = (times: Series[]): bigint | null => {
 // Returns the stamp of x's first sample. x has a sample.
 const firstOf = (times: BigInt64Array[]): bigint => times.find((t) => t.length > 0)![0];
 
+// Returns true when x's first series with a sample is at full resolution.
+const firstAtFullResolution = (xs: Series[], times: BigInt64Array[]): boolean =>
+  xs[times.findIndex((t) => t.length > 0)].alignmentMultiple === 1n;
+
 // Returns a reader of the samples of x as numbers relative to offset.
 const reader = (x: Series, offset: number): ((i: number) => number) => {
   if (x.dataType.usesBigInt) {
@@ -642,9 +646,11 @@ const compute = (
 ): Float64Array<ArrayBuffer> => {
   const data = new Float64Array(end - start);
   const cur = lastAtOrBefore(xTimes, stamps[start])!;
-  // As the join does, the limit counts the intervals of the look-back, then of x.
+  // As the join does, the limit counts the intervals of the look-back, then of x. The
+  // look-back is at full resolution, so a reduced x counts only its own.
   const intervals = new Intervals();
-  if (back != null) for (const span of back.spans) intervals.add(span);
+  if (back != null && firstAtFullResolution(xs, xTimes))
+    for (const span of back.spans) intervals.add(span);
   let curStamp = 0n;
   if (cur.valid) {
     const p = Cursor.copy(cur);
