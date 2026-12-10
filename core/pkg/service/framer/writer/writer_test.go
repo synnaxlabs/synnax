@@ -15,11 +15,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
@@ -353,6 +355,76 @@ var _ = Describe("Writer", func() {
 			Eventually(outlet.Outlet()).Should(BeClosed())
 			Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
 		})
+	})
+
+	Describe("The clock of a written channel", func() {
+		// open opens a node, on the pointer log when pointerLog is true, an index and a
+		// data channel on it, and a writer of the data channel alone.
+		open := func(
+			ctx SpecContext,
+			pointerLog bool,
+		) (testutil.Node, channel.Channel, channel.Channel, *writer.Writer) {
+			GinkgoHelper()
+			n, channels, writers := openServices(ctx, pointerLog)
+			idx := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &idx)
+			})).To(Succeed())
+			data := channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				LocalIndex: idx.LocalKey,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &data)
+			})).To(Succeed())
+			w := MustSucceed(writers.Open(ctx, writer.Config{
+				ControlSubject:   testSubject,
+				Keys:             channel.Keys{data.Key()},
+				Start:            10 * telem.SecondTS,
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			}))
+			return n, idx, data, w
+		}
+		stamped := func(idx, data channel.Channel) frame.Frame {
+			return frame.NewMulti(
+				[]channel.Key{idx.Key(), data.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			)
+		}
+		It("Should write the clock of a written channel on the pointer log",
+			func(ctx SpecContext) {
+				n, idx, data, w := open(ctx, true)
+				Expect(w.Write(stamped(idx, data))).To(BeTrue())
+				MustCommit(w)
+				Expect(w.Close()).To(Succeed())
+				stored := MustSucceed(n.Storage.TS.Read(
+					ctx,
+					telem.TimeRangeMax,
+					cesium.ChannelKey(idx.Key()),
+				))
+				Expect(stored.Get(cesium.ChannelKey(idx.Key())).Data()).
+					To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
+			},
+		)
+		It("Should refuse the clock of a written channel on the old layout",
+			func(ctx SpecContext) {
+				_, idx, data, w := open(ctx, false)
+				Expect(w.Write(stamped(idx, data))).Error().To(MatchError(fmt.Sprintf(
+					"channel <%d>: not opened by the writer: validation error",
+					idx.Key(),
+				)))
+				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			},
+		)
 	})
 
 	Describe("End Domain", func() {

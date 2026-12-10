@@ -611,12 +611,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Framer, err = framer.OpenService(
 		ctx,
 		framer.ServiceConfig{
-			Instrumentation: cfg.Child("framer"),
-			DB:              cfg.Distribution.DB,
-			Framer:          cfg.Distribution.Framer,
-			Channel:         l.Channel,
-			ChannelGraph:    channelGraph,
-			Reserved:        l.Signals.Publishes,
+			Instrumentation:   cfg.Child("framer"),
+			DB:                cfg.Distribution.DB,
+			Framer:            cfg.Distribution.Framer,
+			Channel:           l.Channel,
+			ChannelGraph:      channelGraph,
+			Reserved:          l.Signals.Publishes,
+			PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
 		},
 	); !ok(err, l.Framer) {
 		return nil, err

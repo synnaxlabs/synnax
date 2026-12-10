@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -29,15 +30,30 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 // validator checks every request against the writer's key set and channel metadata
 // before forwarding it to the distribution-layer writer, failing the pipeline with a
 // validation error on the first invalid request. It sets the clock of each written
-// series to the index of its channel, or zero for a channel with no index.
+// series to the index of its channel, or zero for a channel with no index. On the
+// pointer log, it also takes a series of the index of a data channel of the writer.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
 	channels map[channel.Key]channel.Channel
+	// clocks holds the indexes outside channels that the writer takes a series of.
+	clocks set.Set[channel.Key]
 }
 
-func newValidator(channels map[channel.Key]channel.Channel) *validator {
-	v := &validator{channels: channels}
+func newValidator(
+	channels map[channel.Key]channel.Channel,
+	pointerLog bool,
+) *validator {
+	v := &validator{channels: channels, clocks: set.New[channel.Key]()}
+	if pointerLog {
+		for _, ch := range channels {
+			if idx := ch.Index(); idx != 0 {
+				if _, ok := channels[idx]; !ok {
+					v.clocks.Add(idx)
+				}
+			}
+		}
+	}
 	v.Transform = v.transform
 	return v
 }
@@ -66,18 +82,25 @@ func (v *validator) validate(req Request) error {
 		if req.Frame.ShouldExcludeRaw(rawI) {
 			continue
 		}
-		ch, ok := v.channels[k]
-		if !ok {
+		var (
+			dataType telem.DataType
+			clock    channel.Key
+		)
+		if ch, ok := v.channels[k]; ok {
+			dataType, clock = ch.DataType, ch.Index()
+		} else if v.clocks.Contains(k) {
+			dataType, clock = telem.TimestampT, k
+		} else {
 			return notOpenedError(k)
 		}
 		s := req.Frame.RawSeriesAt(rawI)
 		if err := s.Validate(); err != nil {
 			return distchannel.Error{Key: k, Err: err}
 		}
-		if err := validateSeriesDataType(ch, s); err != nil {
+		if err := validateSeriesDataType(k, dataType, s); err != nil {
 			return err
 		}
-		s.Clock = uint32(ch.Index())
+		s.Clock = uint32(clock)
 		req.Frame.SetRawSeriesAt(rawI, s)
 	}
 	return nil
@@ -91,13 +114,12 @@ func notOpenedError(k channel.Key) error {
 	}
 }
 
-func validateSeriesDataType(ch channel.Channel, s telem.Series) error {
+func validateSeriesDataType(k channel.Key, cDt telem.DataType, s telem.Series) error {
 	sDt := s.DataType
-	cDt := ch.DataType
 	isEquivalent := (sDt == telem.Int64T || sDt == telem.TimestampT) &&
 		(cDt == telem.Int64T || cDt == telem.TimestampT)
 	if cDt != sDt && !isEquivalent {
-		return distchannel.Error{Key: ch.Key(), Err: errors.Wrapf(
+		return distchannel.Error{Key: k, Err: errors.Wrapf(
 			validate.ErrValidation,
 			"expected data type %s, got %s",
 			cDt,

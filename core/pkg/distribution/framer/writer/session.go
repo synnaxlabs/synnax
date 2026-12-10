@@ -207,7 +207,11 @@ func (s *session) write(
 	// commit session, an own writer commits in its write, and a shared one here.
 	for _, w := range s.ws {
 		var clockRefused bool
-		st, clockRefused, err = w.Write(ctx, st, s.gates.skipWrite, s.gates.drain)
+		if w.deferred != nil && holds(st, []cesium.ChannelKey{w.clock}) {
+			st, clockRefused, err = s.switchClock(ctx, w, st)
+		} else {
+			st, clockRefused, err = w.Write(ctx, st, s.gates.skipWrite, s.gates.drain)
+		}
 		if err != nil {
 			return false, s.fail(err)
 		}
@@ -233,6 +237,44 @@ func (s *session) write(
 	refused = refused || leasedRefused || len(s.gates.dropped) > 0
 	s.writeRefused = s.writeRefused || refused
 	return !refused, s.relay(ctx, st, leased)
+}
+
+// switchClock writes fr, which holds a series of the clock of c, through the own writer
+// of the session, which writes data against the clock's stamps and then takes the clock
+// too. At the first such write, the session enters the control of the clock at the
+// highest authority of its data channels on it. While the session does not lead the
+// clock, the write is refused. When it leads, the writer of the clock commits the
+// samples of its owner and closes, and the own writer takes the clock, as one event
+// under the lock of the clock's entry, so no other session writes or opens the clock
+// between them. A session that only persists syncs the writers of the clock instead,
+// and does not close them. A switch that fails fails the session, whose close gives the
+// clock to its next leader.
+func (s *session) switchClock(
+	ctx context.Context,
+	c *clockWriter,
+	fr cesium.Frame,
+) (cesium.Frame, bool, error) {
+	e := c.entry
+	if !s.gates.group(channel.Key(c.clock)).written {
+		e.mu.Lock()
+		transfers, err := s.gates.join(*c.deferred, nil)
+		if err == nil {
+			c.member.keys = append(c.member.keys, c.clock)
+			e.follow(ctx, s.ts)
+		}
+		e.mu.Unlock()
+		s.controls.notify(transfers)
+		if err != nil {
+			return fr, false, err
+		}
+	}
+	skip, err := c.readWrite(ctx, s.gates.skipWrite, s.gates.drain)
+	if err != nil {
+		return fr, false, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return c.takeClock(ctx, s.mode, fr, skip)
 }
 
 // split returns the series of fr that Cesium stores and those of the leased virtual

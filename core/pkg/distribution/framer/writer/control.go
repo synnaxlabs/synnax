@@ -171,8 +171,10 @@ func (cs *controls) notify(transfers []transfer) {
 // session holds no gates: it commands nothing.
 type gates struct {
 	controls *controls
-	byKey    map[channel.Key]*gate
-	groups   map[channel.Key]*group
+	// cfg is the config of the session, which a later open of a gate reads.
+	cfg    Config
+	byKey  map[channel.Key]*gate
+	groups map[channel.Key]*group
 	// written holds the channels that the session writes.
 	written set.Set[channel.Key]
 	// flight is the running write, which marks each gate whose control it reads.
@@ -202,6 +204,7 @@ func (cs *controls) openGates(
 ) (g *gates, transfers []transfer, err error) {
 	g = &gates{
 		controls: cs,
+		cfg:      cfg,
 		byKey:    make(map[channel.Key]*gate, len(channels)),
 		groups:   make(map[channel.Key]*group),
 		written:  set.New[channel.Key](),
@@ -229,7 +232,7 @@ func (cs *controls) openGates(
 		if (!ch.Virtual && !ch.IsIndex) || (ch.Virtual && persistOnly) {
 			continue
 		}
-		if transfers, err = g.open(cfg, i, ch, transfers); err != nil {
+		if transfers, err = g.open(cfg.Authorities[i], ch, transfers); err != nil {
 			return g, transfers, err
 		}
 		if ch.IsIndex {
@@ -241,24 +244,22 @@ func (cs *controls) openGates(
 		if ch.Virtual || ch.IsIndex || ch.Index == 0 {
 			continue
 		}
-		if transfers, err = g.open(cfg, i, ch, transfers); err != nil {
+		if transfers, err = g.open(cfg.Authorities[i], ch, transfers); err != nil {
 			return g, transfers, err
 		}
-		if grp := g.group(channel.Key(ch.Index)); grp.written {
-			grp.dataAuth[key] = cfg.Authorities[i]
-		}
+		g.group(channel.Key(ch.Index)).dataAuth[key] = cfg.Authorities[i]
 	}
 	return g, transfers, nil
 }
 
-// open opens the gate of the session on ch, the channel at position i of cfg, and
-// appends its transfer to transfers. A persist only session opens no gate.
+// open opens the gate of the session on ch at auth, and appends its transfer to
+// transfers. A persist only session opens no gate.
 func (g *gates) open(
-	cfg Config,
-	i int,
+	auth control.Authority,
 	ch cesium.Channel,
 	transfers []transfer,
 ) ([]transfer, error) {
+	cfg := g.cfg
 	g.written.Add(channel.Key(ch.Key))
 	if cfg.Mode == ModePersistOnly {
 		return transfers, nil
@@ -271,7 +272,7 @@ func (g *gates) open(
 	gt, t, err := ctl.c.OpenGate(controller.GateConfig{
 		TimeRange:             cfg.Start.Range(telem.TimeStampMax),
 		Subject:               cfg.ControlSubject,
-		Authority:             cfg.Authorities[i],
+		Authority:             auth,
 		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
 		Flight:                g.flight,
 	})
@@ -290,6 +291,22 @@ func (g *gates) group(index channel.Key) *group {
 		g.groups[index] = grp
 	}
 	return grp
+}
+
+// join opens the gate of the session on index at the highest authority of the data
+// channels of index that the session writes, and makes the session a writer of index.
+// It appends the transfer of the open to transfers.
+func (g *gates) join(index cesium.Channel, transfers []transfer) ([]transfer, error) {
+	grp := g.group(channel.Key(index.Key))
+	var auth control.Authority
+	for _, a := range grp.dataAuth {
+		auth = max(auth, a)
+	}
+	transfers, err := g.open(auth, index, transfers)
+	if err == nil {
+		grp.written = true
+	}
+	return transfers, err
 }
 
 // lacks reports whether the session lacks control of key. It takes only the read lock

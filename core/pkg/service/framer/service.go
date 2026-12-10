@@ -102,6 +102,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - no channel is reserved.
 	Reserved func(channel.Key) bool
+	// PointerLogEnabled is true when the time-series engine is on its pointer log
+	// layout.
+	//
+	// [OPTIONAL] - Defaults to false.
+	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -128,6 +133,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.ChannelGraph = override.Nil(c.ChannelGraph, other.ChannelGraph)
 	c.Reserved = override.Nil(c.Reserved, other.Reserved)
+	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
 	return c
 }
 
@@ -154,11 +160,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation: cfg.Child("writer"),
-		Framer:          cfg.Framer,
-		Channel:         cfg.Channel,
-		DB:              cfg.DB,
-		Reserved:        cfg.Reserved,
+		Instrumentation:   cfg.Child("writer"),
+		Framer:            cfg.Framer,
+		Channel:           cfg.Channel,
+		DB:                cfg.DB,
+		Reserved:          cfg.Reserved,
+		PointerLogEnabled: cfg.PointerLogEnabled,
 	}); !ok(err, nil) {
 		return nil, err
 	}

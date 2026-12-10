@@ -194,6 +194,10 @@ func (s *Service) clockWriters(
 			}
 			c.entry = entry
 		}
+		if *s.cfg.PointerLogEnabled && !slices.Contains(keys[clock], clock) {
+			index := byKey[clock]
+			c.deferred = &index
+		}
 		if !gated {
 			c.synced = syncs && slices.Contains(keys[clock], clock)
 		} else {

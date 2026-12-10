@@ -55,6 +55,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - no channel is reserved.
 	Reserved func(channel.Key) bool
+	// PointerLogEnabled is true when the time-series engine is on its pointer log
+	// layout. A writer there takes a series of the index of a channel it writes.
+	//
+	// [OPTIONAL] - Defaults to false.
+	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - defaults to noop instrumentation.
@@ -70,6 +75,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.Channel = override.Nil(cfg.Channel, other.Channel)
 	cfg.DB = override.Nil(cfg.DB, other.DB)
 	cfg.Reserved = override.Nil(cfg.Reserved, other.Reserved)
+	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	return cfg
 }
 
@@ -90,7 +96,7 @@ type Service struct{ cfg ServiceConfig }
 // configuration overrides the one in the previous configuration. If the configuration
 // is invalid, NewService returns a nil service and a non-nil error.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(ServiceConfig{PointerLogEnabled: new(false)}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +142,10 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 		return nil, err
 	}
 	pipe := plumber.New()
-	pipe.SetSegment[Request, Request](validatorAddr, newValidator(channelMap))
+	pipe.SetSegment[Request, Request](
+		validatorAddr,
+		newValidator(channelMap, *s.cfg.PointerLogEnabled),
+	)
 	pipe.SetSegment[Request, Response](distributionAddr, dist)
 	pipe.MustConnect[Request](validatorAddr, distributionAddr, 30)
 	seg := &plumber.Segment[Request, Response]{Pipeline: pipe}

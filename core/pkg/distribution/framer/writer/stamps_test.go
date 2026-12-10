@@ -446,11 +446,15 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(d.Write(values(1, 2))).To(BeTrue())
 			committed(d)
 			Expect(d.Write(stamped([]telem.TimeStamp{20}, 3))).To(BeFalse())
+			_, authorized := MustSucceed2(d.Commit())
+			Expect(authorized).To(BeFalse())
+			Expect(clock.Write(clockAt(13))).To(BeTrue())
+			committed(clock)
 			Expect(clock.Close()).To(Succeed())
 			Expect(d.Write(stamped([]telem.TimeStamp{21}, 4))).To(BeTrue())
 			committed(d)
 			Expect(d.Close()).To(Succeed())
-			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 21)))
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 13, 21)))
 			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2, 4).Data))
 		})
 
@@ -501,14 +505,13 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		})
 
-		It("Should keep the earlier data of a switched session from a delete of the "+
-			"clock until its first sync", func(ctx SpecContext) {
+		It("Should keep the data that a switch commits from a delete of the clock "+
+			"until the first sync of the switched session", func(ctx SpecContext) {
 			clock := openClock(ctx, 100)
 			Expect(clock.Write(clockAt(10, 11, 12, 13, 14, 15))).To(BeTrue())
 			committed(clock)
 			d := openData(ctx, 200)
 			Expect(d.Write(values(1, 2, 3))).To(BeTrue())
-			committed(d)
 			Expect(d.Write(stamped([]telem.TimeStamp{20}, 4))).To(BeTrue())
 			free := (14 * telem.SecondTS).Range(15 * telem.SecondTS)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
@@ -522,30 +525,58 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		})
 
 		It("Should take the clock at the data authority that a SetAuthority set "+
-			"before the switch, and give it up at a SetAuthority of the whole session "+
-			"after it", func(ctx SpecContext) {
+			"before the switch, and move the clock with its data after it",
+			func(ctx SpecContext) {
+				clock := openClock(ctx, 100)
+				Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
+				committed(clock)
+				d := openData(ctx, 50)
+				Expect(d.Write(values(1))).To(BeTrue())
+				committed(d)
+				Expect(d.SetAuthority(writer.Config{
+					Keys:        channel.Keys{channel.Key(data)},
+					Authorities: []control.Authority{200},
+				})).To(Succeed())
+				Expect(d.Write(stamped([]telem.TimeStamp{20}, 2))).To(BeTrue())
+				committed(d)
+				Expect(d.SetAuthority(writer.Config{
+					Keys:        channel.Keys{channel.Key(data)},
+					Authorities: []control.Authority{10},
+				})).To(Succeed())
+				Expect(clock.Write(clockAt(21))).To(BeTrue())
+				committed(clock)
+				Expect(d.Write(stamped([]telem.TimeStamp{22}, 3))).To(BeFalse())
+				Expect(d.Close()).To(Succeed())
+				Expect(clock.Close()).To(Succeed())
+				Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 20, 21)))
+				Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+			})
+
+		It("Should take the control of the clock for a session that only streams, and "+
+			"leave the stored clock to its holder", func(ctx SpecContext) {
 			clock := openClock(ctx, 100)
-			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
+			Expect(clock.Write(clockAt(10, 11))).To(BeTrue())
 			committed(clock)
-			d := openData(ctx, 50)
-			Expect(d.Write(values(1))).To(BeTrue())
-			committed(d)
-			Expect(d.SetAuthority(writer.Config{
-				Keys:        channel.Keys{channel.Key(data)},
-				Authorities: []control.Authority{200},
-			})).To(Succeed())
-			Expect(d.Write(stamped([]telem.TimeStamp{20}, 2))).To(BeTrue())
-			committed(d)
-			Expect(d.SetAuthority(writer.Config{
-				Authorities: []control.Authority{10},
-			})).To(Succeed())
-			Expect(clock.Write(clockAt(21))).To(BeTrue())
-			committed(clock)
-			Expect(d.Write(stamped([]telem.TimeStamp{22}, 3))).To(BeFalse())
+			d := openAt(
+				ctx,
+				"data",
+				writer.ModeStreamOnly,
+				[]cesium.ChannelKey{data},
+				10*telem.SecondTS,
+				200,
+				false,
+			)
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 1))).To(BeTrue())
+			Expect(clock.Write(clockAt(12))).To(BeFalse())
+			_, authorized := MustSucceed2(clock.Commit())
+			Expect(authorized).To(BeFalse())
 			Expect(d.Close()).To(Succeed())
+			Expect(clock.Write(clockAt(13))).To(BeTrue())
+			committed(clock)
 			Expect(clock.Close()).To(Succeed())
-			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 20, 21)))
-			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 13)))
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
+				To(BeZero())
 		})
 
 		It("Should sync a switched session that only persists for a writer of data "+
