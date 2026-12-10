@@ -64,8 +64,8 @@ os(const x::errors::Error &type, const std::string &context, const int code = er
 }
 
 /// @returns ts as the time that it holds.
-x::telem::TimeStamp time_of(const timespec &ts) {
-    return x::telem::TimeStamp(
+x::telem::Timestamp time_of(const timespec &ts) {
+    return x::telem::Timestamp(
         static_cast<std::int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec
     );
 }
@@ -195,7 +195,7 @@ public:
             return {{}, bus_off(this->props)};
         transport::Chunk chunk{
             .data = std::span(this->buf.data(), static_cast<std::size_t>(size)),
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
         };
         for (auto *c = CMSG_FIRSTHDR(&msg); c != nullptr; c = CMSG_NXTHDR(&msg, c)) {
             if (c->cmsg_level != SOL_SOCKET) continue;

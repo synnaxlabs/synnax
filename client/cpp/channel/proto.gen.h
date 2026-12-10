@@ -62,7 +62,13 @@ operation_type_from_pb(::service::channel::pb::OperationType pb) {
         case ::service::channel::pb::OPERATION_TYPE_DERIVATIVE:
             return {OPERATION_TYPE_DERIVATIVE, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OperationType protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OperationType protobuf value"
+                )
+            };
     }
 }
 
@@ -84,7 +90,13 @@ order_field_from_pb(::api::channel::pb::OrderField pb) {
         case ::api::channel::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 

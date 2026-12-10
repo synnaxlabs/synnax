@@ -169,9 +169,9 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     common::ReadResult res;
     this->sample_clock.wait(breaker);
 
-    const auto tick_start = x::telem::TimeStamp::now();
+    const auto tick_start = x::telem::Timestamp::now();
     auto results = this->processor->execute(this->requests);
-    const auto tick = x::telem::TimeStamp::now() - tick_start;
+    const auto tick = x::telem::Timestamp::now() - tick_start;
 
     fr.reserve(this->keys.size());
 
@@ -216,7 +216,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                 reinterpret_cast<const std::uint8_t *>(resp.body.data()),
                 resp.body.size()
             ),
-            x::telem::TimeStamp::midpoint(resp.time_range.start, resp.time_range.end),
+            x::telem::Timestamp::midpoint(resp.time_range.start, resp.time_range.end),
             fr,
             1,
             this->cfg.nan_fill_enabled

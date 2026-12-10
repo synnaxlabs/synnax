@@ -10,7 +10,7 @@
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, scale } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { rule } from "@/lineplot/rule/aether";

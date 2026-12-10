@@ -91,9 +91,10 @@ struct Spill {
     std::thread thread;
 };
 
-/// @brief a spill segment that the forwarder cannot read yet. The forwarder backs
-/// off and gives the segment to the drainer, as with an outage, so later frames can
-/// reach the Core before the frames of that segment.
+/// @brief a held spool segment that the forwarder cannot read yet. The forwarder
+/// keeps the segment held, backs off, and reads it again before its next open. After
+/// ForwarderConfig::read_attempts failed reads, it gives the segment to the drainer
+/// with SPILL_SHARED.
 inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
 
 /// @brief a replayed frame that the Core refused as an overlap, so the Core holds it.
@@ -1118,7 +1119,7 @@ class Forwarder {
     /// from keys each segment that unreadable() sets aside or gives to the drainer.
     /// @returns the first timestamp of the frame, or zero when it has none. Nullopt
     /// when keys hold no frame. SPILL_UNREAD when a segment cannot be read yet.
-    std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error>
+    std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
     peek(std::deque<std::uint64_t> &keys) {
         for (auto it = keys.begin(); it != keys.end();) {
             const auto key = *it;
@@ -1128,7 +1129,7 @@ class Forwarder {
             if (fr)
                 return {
                     spool::first_timestamp(reader->header, *fr)
-                        .value_or(x::telem::TimeStamp(0)),
+                        .value_or(x::telem::Timestamp(0)),
                     x::errors::NIL,
                 };
             reader.reset();
@@ -1149,7 +1150,7 @@ class Forwarder {
     /// drainer, and returns zero if not. Zero also when the frame has no timestamp.
     /// @returns nullopt once close() begins. SPILL_UNREAD when a segment before the
     /// frame cannot be read yet. The error of segment_header.
-    std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error>
+    std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
     writer_start(bool wait) {
         this->end_segment();
         for (auto &op: this->outage) {
@@ -1177,7 +1178,7 @@ class Forwarder {
                 if (auto [start, err] = this->peek(run->keys); start || err)
                     return {start, err};
             }
-            if (!this->skipped) return {x::telem::TimeStamp(0), x::errors::NIL};
+            if (!this->skipped) return {x::telem::Timestamp(0), x::errors::NIL};
         }
         size_t next = 0;
         while (true) {
@@ -1205,7 +1206,7 @@ class Forwarder {
                 if (err) return {std::nullopt, err};
                 return {
                     spool::first_timestamp(header, *fr)
-                        .value_or(x::telem::TimeStamp(0)),
+                        .value_or(x::telem::Timestamp(0)),
                     x::errors::NIL,
                 };
             }
@@ -1245,15 +1246,16 @@ class Forwarder {
     }
 
     /// @brief sends the frames of run to writer in order. Once commit_interval passes,
-    /// and at the end of each segment, it commits on the Core,
-    /// then stores the read offset, so a reader of the segment starts after the frames
-    /// that the Core confirmed. It removes each segment once the Core confirms all of
+    /// and at the end of each segment, it commits on the Core, then stores the read
+    /// offset, so a reader of the segment starts after the frames that the Core
+    /// confirmed. It removes each segment once the Core confirms all of
     /// it, and gives what is left to the drainer once the drain timeout passes. When a
     /// commit lacks control, it counts the frames of the commit as Drops::uncontrolled
     /// and goes on.
-    /// @returns the Core error, SPILL_UNREAD, or SPILL_SHARED that stopped it. run
-    /// keeps the unsent segments then, and the spool marks the unconfirmed frames as
-    /// sent.
+    /// @returns the Core error, SPILL_UNREAD, SPILL_SHARED, or SPILL_STORED that
+    /// stopped it. run keeps the unsent segments then. The spool marks the unconfirmed
+    /// frames as sent, or, after an overlap at a marked frame, stores the read offset
+    /// past it.
     x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
         // A commit reports each write that the Core refused since the last commit, so
@@ -1591,7 +1593,7 @@ class Forwarder {
                     this->stop_queue(true);
                     return;
                 }
-                if (*start != x::telem::TimeStamp(0) && !this->start_held)
+                if (*start != x::telem::Timestamp(0) && !this->start_held)
                     config.start = *start;
             }
             auto canceler = std::exchange(this->open_canceler, nullptr);

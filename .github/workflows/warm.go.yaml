@@ -37,8 +37,13 @@ permissions:
   contents: read
 
 jobs:
+  # Each job deletes the older cache of its kind before it saves, so the store never
+  # holds two of a kind. No pull request runs this workflow, so only it grants that.
   core:
     name: Core
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: core
@@ -59,11 +64,17 @@ jobs:
       module: core
       repository: ghcr.io/synnaxlabs/synnax
       prebuilt: true
+      warm: true
 
   # The TLS tests reuse the build cache of the Core for each OS.
   core-cross:
     name: Core cross
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/build.core.cross.yaml
+    with:
+      warm: true
 
   # A failed test job does not stop the lint jobs, which save caches too.
   prune:

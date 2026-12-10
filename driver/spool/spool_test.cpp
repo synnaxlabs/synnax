@@ -171,7 +171,7 @@ Header header_of(const std::uint32_t channel) {
         .subject = {.key = "writer", .name = "Writer", .group = 3},
         .task = x::uuid::create(),
         .rack = 5,
-        .created = x::telem::TimeStamp(42),
+        .created = x::telem::Timestamp(42),
         .version = "0.62.0",
     };
 }
@@ -186,7 +186,7 @@ Header v1_header() {
         .subject = {.key = "writer", .name = "Writer", .group = 3},
         .task = uuid_of(0x11),
         .rack = 65537,
-        .created = x::telem::TimeStamp(1700000000000000000),
+        .created = x::telem::Timestamp(1700000000000000000),
         .version = "0.62.0",
     };
 }
@@ -229,8 +229,8 @@ void expect_v1_frame(const x::telem::Frame &frame) {
     EXPECT_EQ(values.data_type(), x::telem::FLOAT32_T);
     EXPECT_EQ(values.values<float>(), (std::vector<float>{1.5, 2.5}));
     EXPECT_EQ(values.alignment, x::telem::Alignment(2, 5));
-    EXPECT_EQ(values.time_range.start, x::telem::TimeStamp(10));
-    EXPECT_EQ(values.time_range.end, x::telem::TimeStamp(21));
+    EXPECT_EQ(values.time_range.start, x::telem::Timestamp(10));
+    EXPECT_EQ(values.time_range.end, x::telem::Timestamp(21));
     const auto &strings = frame.series->at(2);
     EXPECT_EQ(strings.data_type(), x::telem::STRING_T);
     EXPECT_EQ(strings.strings(), (std::vector<std::string>{"a", "bc"}));
@@ -2007,14 +2007,14 @@ TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
         .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
     };
     x::telem::Frame indexed;
-    indexed.emplace(1, x::telem::Series(x::telem::TimeStamp(30)));
+    indexed.emplace(1, x::telem::Series(x::telem::Timestamp(30)));
     indexed.emplace(2, x::telem::Series(1.5f));
-    ASSERT_EQ(first_timestamp(header, indexed), x::telem::TimeStamp(30));
+    ASSERT_EQ(first_timestamp(header, indexed), x::telem::Timestamp(30));
     x::telem::Frame unindexed;
     auto series = x::telem::Series(1.5f);
-    series.time_range.start = x::telem::TimeStamp(20);
+    series.time_range.start = x::telem::Timestamp(20);
     unindexed.emplace(2, std::move(series));
-    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::TimeStamp(20));
+    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::Timestamp(20));
     x::telem::Frame bare;
     bare.emplace(2, x::telem::Series(1.5f));
     ASSERT_FALSE(first_timestamp(header, bare).has_value());

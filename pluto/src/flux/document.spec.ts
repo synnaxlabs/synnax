@@ -28,7 +28,7 @@ import {
   type Mock,
   vi,
 } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";

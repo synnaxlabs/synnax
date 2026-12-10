@@ -10,7 +10,7 @@
 import { alamos } from "@synnaxlabs/alamos";
 import { NotFoundError, UnexpectedError, ValidationError } from "@synnaxlabs/client";
 import { deep, errors, map, type record, shallow, state, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { delta } from "@/aether/aether/delta";
 import {

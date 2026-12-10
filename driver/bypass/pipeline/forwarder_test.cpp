@@ -39,8 +39,8 @@ x::telem::Frame frame(const float value) {
 }
 
 /// @returns the start of the time range of stamped(value).
-x::telem::TimeStamp stamp(const float value) {
-    return x::telem::TimeStamp(static_cast<std::int64_t>(value) + 1);
+x::telem::Timestamp stamp(const float value) {
+    return x::telem::Timestamp(static_cast<std::int64_t>(value) + 1);
 }
 
 /// @brief moves the segment at path aside and puts a directory in its place, so each
@@ -172,15 +172,15 @@ public:
     }
 
     /// @returns the start of the config of each writer that opened, in order.
-    std::vector<x::telem::TimeStamp> starts() {
+    std::vector<x::telem::Timestamp> starts() {
         std::lock_guard lock(this->mu);
         return this->opened_starts;
     }
 
 private:
     std::vector<float> values;
-    std::vector<x::telem::TimeStamp> opened_starts;
-    x::telem::TimeStamp held_end = x::telem::TimeStamp(0);
+    std::vector<x::telem::Timestamp> opened_starts;
+    x::telem::Timestamp held_end = x::telem::Timestamp(0);
 
 public:
     void allow(const size_t frames) {
@@ -214,7 +214,7 @@ public:
 
     /// @brief makes the Core hold the frames of values, which end at end. An open
     /// that starts at or before end then fails as an overlap.
-    void hold(const std::vector<float> &held, const x::telem::TimeStamp end) {
+    void hold(const std::vector<float> &held, const x::telem::Timestamp end) {
         std::lock_guard lock(this->mu);
         this->values.insert(this->values.end(), held.begin(), held.end());
         this->held_end = end;
@@ -230,7 +230,7 @@ public:
     ) override {
         std::lock_guard lock(this->mu);
         if (this->unreachable) return {nullptr, freighter::UNREACHABLE};
-        if (config.start != x::telem::TimeStamp(0) && config.start <= this->held_end) {
+        if (config.start != x::telem::Timestamp(0) && config.start <= this->held_end) {
             this->overlapped_opens++;
             return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
         }
@@ -3211,7 +3211,7 @@ TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
     // The later reads fail before an open, as the outage holds the segment.
     ASSERT_EQ(
         server->starts(),
-        (std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(0), stamp(6)})
+        (std::vector<x::telem::Timestamp>{x::telem::Timestamp(0), stamp(6)})
     );
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
@@ -3312,7 +3312,7 @@ TEST_F(ForwarderSpoolTest, StartsAfterTheLastOutageSegmentItGivesToTheDrainer) {
     ASSERT_NIL(forwarder.write(stamped(5)));
     ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->starts(), std::vector<x::telem::TimeStamp>{stamp(5)});
+    ASSERT_EQ(server->starts(), std::vector<x::telem::Timestamp>{stamp(5)});
     ASSERT_EQ(server->written_values(), std::vector<float>{5});
 }
 
@@ -3591,7 +3591,7 @@ TEST_F(ForwarderSpoolTest, ClaimsTheSegmentsOfItsTaskOnceTheFirstOpenGetsChannel
     ASSERT_EVENTUALLY_EQ(server->written.load(), 2);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{100, 0}));
-    ASSERT_EQ(server->starts(), (std::vector{x::telem::TimeStamp(0), stamp(100)}));
+    ASSERT_EQ(server->starts(), (std::vector{x::telem::Timestamp(0), stamp(100)}));
     ASSERT_TRUE(this->spool->segments().empty());
 }
 

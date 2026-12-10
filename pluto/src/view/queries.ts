@@ -10,7 +10,7 @@
 import { actions, query, view } from "@synnaxlabs/client";
 import { deep, type optional, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { Synnax } from "@/synnax";

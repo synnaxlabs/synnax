@@ -653,6 +653,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 		// and arity are checked here.
 		bindArguments(
 			ctx,
+			"func",
 			funcName,
 			fnType,
 			args,
@@ -670,6 +671,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	default:
 		AnalyzeCall(
 			ctx,
+			"func",
 			funcName,
 			fnType,
 			args,

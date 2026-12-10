@@ -57,7 +57,7 @@ void drain(benchmark::State &state) {
         .cluster = cluster,
         .poll_interval = x::telem::MILLISECOND,
     });
-    auto t = x::telem::TimeStamp::now() - x::telem::HOUR * 24;
+    auto t = x::telem::Timestamp::now() - x::telem::HOUR * 24;
     std::uint64_t bytes = 0;
     for (auto _: state) {
         state.PauseTiming();
@@ -68,7 +68,7 @@ void drain(benchmark::State &state) {
                 break;
             }
             for (std::size_t f = 0; f < frames; f++) {
-                std::vector<x::telem::TimeStamp> times(samples);
+                std::vector<x::telem::Timestamp> times(samples);
                 for (auto &ts: times) {
                     ts = t;
                     t = t + x::telem::MICROSECOND;
