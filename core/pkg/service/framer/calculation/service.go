@@ -758,9 +758,8 @@ func (s *Service) updateRequests(
 	return err
 }
 
-// applyRequests adds a request for each of the virtual channels with the added keys,
-// and removes a request for each of the removed keys. It runs on the goroutine of Run,
-// as
+// applyRequests adds a request for each virtual channel with an added key, and removes
+// a request for each of the removed keys. It runs on the goroutine of Run, as
 // applyChanges does, so no calculation change lands between its read and its requests.
 func (s *Service) applyRequests(
 	ctx context.Context,
