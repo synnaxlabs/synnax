@@ -106,8 +106,9 @@ jobs:
   # touches only unit tests.
   changes:
     name: Changes
-    # paths-filter lists the changed files of a pull request through the API.
+    # The API lists the changed files of a pull request and its green run records.
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     runs-on:
@@ -156,6 +157,7 @@ jobs:
       freighter_ts: ${{ steps.filter.outputs.freighter_ts }}
       go_bench: ${{ steps.filter.outputs.go_bench }}
       gorp: ${{ steps.filter.outputs.gorp }}
+      green: ${{ steps.filter.outputs.green }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
       lint_inputs_moved: ${{ steps.lint.outputs.moved }}
@@ -199,7 +201,7 @@ jobs:
 
       # A pull request lists its changes through the API and ignores base.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
-        id: filter
+        id: paths
         with:
           base:
             ${{ github.event_name == 'merge_group' && steps.base.outputs.sha || '' }}
@@ -207,6 +209,22 @@ jobs:
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
+
+      # After a green run, a push of only integration/ files starts only their checks.
+      - name: Leave out the filters that the last green run passed
+        id: filter
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          FILTERS: ${{ toJSON(steps.paths.outputs) }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          filters=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/since_green.py "$PR" "$BASE_REF" "$HEAD_REPO" \
+            <<< "$FILTERS")
+          echo "$filters"
+          echo "$filters" >> "$GITHUB_OUTPUT"
 
       - name: Find the jobs a CI edit selects
         id: ci
@@ -1912,6 +1930,23 @@ jobs:
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
           jq -e '[.[].result] | all(. == "success" or . == "skipped")' \
             <<< "$RESULTS" > /dev/null
+
+      # The changes job of the next push to the pull request reads this record.
+      - name: Write the green run record
+        if: needs.changes.outputs.green != ''
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: echo "$HEAD" > "$RUNNER_TEMP/green"
+
+      # A lost record costs one full run, so a failed upload does not fail the gate.
+      - name: Upload the green run record
+        if: needs.changes.outputs.green != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ needs.changes.outputs.green }}
+          path: ${{ runner.temp }}/green
+          retention-days: 30
 
   # GitHub sends no event to the default branch for a failed run of a pull request.
   shepherd:

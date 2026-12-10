@@ -134,6 +134,9 @@ on each entry. A release runs the integration suite itself. Nobody bypasses the 
 `.github/rulesets/release.json`. An admin applies a changed ruleset file by hand; the
 `Check - Rulesets` workflow fails each day until GitHub matches the files.
 
+After a green CI run of a pull request, a push that changes only `integration/` files
+runs only the checks that those files select.
+
 A pull request into `main` also cannot merge while CodeQL finds a new alert in its
 changes with a security severity of medium or higher, or a severity of error. Alerts
 already on `main` do not block. The rule waits for a CodeQL analysis of each language. A
