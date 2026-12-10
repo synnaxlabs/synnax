@@ -422,6 +422,10 @@ func (w *idxWriter) Commit(
 	}
 	heldBack := !w.hasUncommittedData
 	end, partial, err := w.resolveCommitEnd(ctx)
+	if w.unstampedUnstored(err) {
+		w.hasUncommittedData = false
+		return w.lastCommitEnd, false, nil
+	}
 	if err != nil {
 		return 0, false, err
 	}
@@ -759,6 +763,15 @@ func (w *idxWriter) validateIndexSeries(s telem.Series) error {
 		return invalidDataTypeError(w.idx.ch, s.DataType)
 	}
 	return nil
+}
+
+// unstampedUnstored reports whether err means that the index holds no stamp for the
+// last sample of an unstored group: index.ErrDiscontinuous, or domain.ErrRangeNotFound
+// when that sample is the first. Such a sample only streams, so the commit ends where
+// the last one ended.
+func (w *idxWriter) unstampedUnstored(err error) bool {
+	return w.unstored &&
+		errors.IsAny(err, index.ErrDiscontinuous, domain.ErrRangeNotFound)
 }
 
 // resolveCommitEnd returns the end timestamp for a commit. For an index channel, this

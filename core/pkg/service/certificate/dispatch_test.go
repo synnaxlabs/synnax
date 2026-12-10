@@ -160,26 +160,32 @@ var _ = Describe("Dispatch", func() {
 		})
 	})
 
-	DescribeTable("Should refuse an edit", func(
-		ctx SpecContext,
-		act certificate.Action,
-		matcher string,
-	) {
-		err := apply(ctx, act)
-		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(err).To(MatchError(ContainSubstring(matcher)))
-		Expect(e.retrieve(ctx, c.Base().Key)).To(Equal(c))
-	},
-		Entry("of the chain", set("pem", "x"), `unknown object member name "pem"`),
+	DescribeTable(
+		"Should refuse an edit",
+		func(
+			ctx SpecContext,
+			act certificate.Action,
+			matcher string,
+		) {
+			err := apply(ctx, act)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring(matcher)))
+			Expect(e.retrieve(ctx, c.Base().Key)).To(Equal(c))
+		},
+		Entry(
+			"of the chain",
+			set("pem", "x"),
+			`[pem]: the path names no editable field`,
+		),
 		Entry(
 			"of the private key",
 			set("private_key", nil),
-			`unknown object member name "private_key"`,
+			`[private_key]: the path names no editable field`,
 		),
 		Entry(
 			"of the source",
 			set("source", "file"),
-			`unknown object member name "source"`,
+			`[source]: the path names no editable field`,
 		),
 		Entry(
 			"that creates the certificate",

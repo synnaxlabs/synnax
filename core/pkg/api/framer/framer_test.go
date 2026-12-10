@@ -778,6 +778,22 @@ var _ = Describe("Framer", func() {
 			)))
 		})
 
+		It(
+			"Should refuse a writer on a key that has no channel",
+			func(ctx SpecContext) {
+				client, server := newStreams(ctx)
+				Expect(client.Send(apiframer.WriterRequest{
+					Config: apiframer.WriterConfig{
+						Keys:           channel.Keys{distchannel.NewKey(1, 999999)},
+						ControlSubject: testSubject,
+					},
+				})).To(Succeed())
+				Expect(
+					apiSvc.Write(rootCtx(ctx), server),
+				).To(MatchError(query.ErrNotFound))
+			},
+		)
+
 		It("Should open a writer on a channel that holds no changes", func(
 			ctx SpecContext,
 		) {
