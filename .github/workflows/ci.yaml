@@ -154,6 +154,7 @@ jobs:
       freighter_integration: ${{ steps.filter.outputs.freighter_integration }}
       freighter_py: ${{ steps.filter.outputs.freighter_py }}
       freighter_ts: ${{ steps.filter.outputs.freighter_ts }}
+      go_bench: ${{ steps.filter.outputs.go_bench }}
       gorp: ${{ steps.filter.outputs.gorp }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
@@ -603,6 +604,22 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Pull requests only, as for the C++ benchmarks. The bench/accepted label turns a
+  # regression into a warning.
+  go-bench:
+    name: Go benchmarks
+    needs: changes
+    if:
+      github.event_name == 'pull_request' && (needs.changes.outputs.go_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'go-bench'))
+    # The job reads the labels of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.go.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
 
   # Fails on a Go function that no main package or test of any module reaches, unless
   # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
@@ -1843,6 +1860,7 @@ jobs:
       - freighter-py
       - freighter-py-lowest
       - freighter-ts
+      - go-bench
       - gorp
       - integration
       - knip

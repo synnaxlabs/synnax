@@ -270,8 +270,8 @@ const createForwarder = ({
       open(stat, owner);
       return;
     }
-    // A problem that turns from a warning into an error is news, even where the
-    // warning showed in place.
+    // A problem that turns from a warning into an error is news, even where the warning
+    // showed in place.
     const worse = problem.status.variant === "warning" && stat.variant === "error";
     problem.status = stat;
     if (problem.inUse === true && (problem.notifies === true || worse))
@@ -297,9 +297,9 @@ const createForwarder = ({
  * is a success, loading, or disabled status, or the place that sent its command shows
  * it. An alarm notifies at once. A state notifies only when it is a warning or an
  * error, its thing is in use, and no place on screen shows it at the time it would
- * notify. A problem that a place showed then stays silent until it turns from a
- * warning into an error. A delayed warning would notify only if its status is still bad
- * 5 s after the problem starts. Mount it once, in the main window.
+ * notify. A problem that a place showed then stays silent until it turns from a warning
+ * into an error. A delayed warning would notify only if its status is still bad 5 s
+ * after the problem starts. Mount it once, in the main window.
  * @param rules - The rules of the features whose things own statuses.
  * @param keyRules - The rules of the features whose statuses no thing owns.
  * @param isShown - Passed to {@link Rule.statesInPlace} and
