@@ -12,6 +12,7 @@ import {
   createChannelGroup,
   createTestClient,
   failRequests,
+  holdResponses,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -34,8 +35,11 @@ const ITEMS: Tree.Items = {
   ...Group.createTreeItems([Channel.GROUP_MEMBER]),
 };
 
-/** Renders the explorer in a tab that shows the saved view, or all channels. */
-const renderExplorer = async (shown?: view.View): Promise<void> => {
+/**
+ * Renders the explorer in a tab that shows the saved view, or all channels, in a pane
+ * of the given width.
+ */
+const renderExplorer = async (shown?: view.View, width?: number): Promise<void> => {
   const { wrapper } = await createTabWrapper({
     client,
     tab:
@@ -45,7 +49,9 @@ const renderExplorer = async (shown?: view.View): Promise<void> => {
   });
   await renderLazy(
     <Tree.Provider items={ITEMS}>
-      <Explorer />
+      <div style={{ width, height: 600 }}>
+        <Explorer />
+      </div>
       <Modals.Stack />
     </Tree.Provider>,
     { wrapper },
@@ -139,6 +145,23 @@ describe("channel explorer", () => {
       expect(within(lateItem).getByText("float32")).toBeVisible();
     });
 
+    it("should show a spinner in the search field while a search reads slowly", async () => {
+      const { inner, zulu, alpha } = await createGrouped();
+      await renderExplorer(await createView("tree", { groups: [inner.key] }));
+      await screen.findByRole("treeitem", { name: new RegExp(alpha.name) });
+      expect(screen.queryByLabelText("Loading")).toBeNull();
+      const { release } = holdResponses(client, "/channel/retrieve");
+      fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
+        target: { value: zulu.name },
+      });
+      await screen.findByLabelText("Loading");
+      release();
+      await waitFor(() => expect(screen.queryByLabelText("Loading")).toBeNull());
+      expect(
+        screen.queryByRole("treeitem", { name: new RegExp(alpha.name) }),
+      ).toBeNull();
+    });
+
     it("should show the first 100 channels of a filter and say how to see them all", async () => {
       const holder = await createChannelGroup(client);
       const tok = uniqueToken();
@@ -155,8 +178,8 @@ describe("channel explorer", () => {
       );
       await renderExplorer(await createView("tree", { groups: [holder.key] }));
       await screen.findByText(
-        "Showing the first 100 matches. Add a filter to narrow them, or use the list " +
-          "to see them all.",
+        "Showing the first 100 matches. Search or add a filter to narrow them, or use " +
+          "the list to see them all.",
       );
     });
 
@@ -188,6 +211,43 @@ describe("channel explorer", () => {
       expect(within(second).getByText("float32")).toBeVisible();
     });
 
+    it("should hold its lines in a list named for the channels", async () => {
+      const { inner, alpha } = await createGrouped();
+      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      const list = await screen.findByRole("list", { name: "Channels" });
+      expect(
+        await within(list).findByRole("listitem", { name: alpha.name }),
+      ).toBeVisible();
+    });
+
+    it("should space the lines so that no line covers the next", async () => {
+      const { inner, zulu, alpha } = await createGrouped();
+      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      const first = await screen.findByRole("listitem", { name: alpha.name });
+      const second = screen.getByRole("listitem", { name: zulu.name });
+      expect(second.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        first.getBoundingClientRect().bottom,
+      );
+    });
+
+    it("should fold the group path first in a narrow pane, so the name keeps its room", async () => {
+      const { outer, inner, alpha } = await createGrouped();
+      await renderExplorer(await createView("list", { groups: [inner.key] }), 400);
+      const item = await screen.findByRole("listitem", { name: alpha.name });
+      const path = await within(item).findByText(`${outer.name} / ${inner.name}`);
+      expect(path).not.toBeVisible();
+      expect(within(item).getByText(alpha.name)).toBeVisible();
+      expect(within(item).getByText("uint8")).toBeVisible();
+    });
+
+    it("should fold the data type in a pane as narrow as the sidebar", async () => {
+      const { inner, alpha } = await createGrouped();
+      await renderExplorer(await createView("list", { groups: [inner.key] }), 250);
+      const item = await screen.findByRole("listitem", { name: alpha.name });
+      expect(within(item).getByText(alpha.name)).toBeVisible();
+      expect(within(item).getByText("uint8")).not.toBeVisible();
+    });
+
     it("should narrow the filtered channels to a search", async () => {
       const { inner, zulu, alpha } = await createGrouped();
       await renderExplorer(await createView("list", { groups: [inner.key] }));
@@ -199,6 +259,21 @@ describe("channel explorer", () => {
         expect(screen.queryByRole("listitem", { name: alpha.name })).toBeNull(),
       );
       expect(screen.getByRole("listitem", { name: zulu.name })).toBeTruthy();
+    });
+
+    it("should show a spinner in the search field while a search reads slowly", async () => {
+      const { inner, zulu, alpha } = await createGrouped();
+      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      await screen.findByRole("listitem", { name: alpha.name });
+      expect(screen.queryByLabelText("Loading")).toBeNull();
+      const { release } = holdResponses(client, "/channel/retrieve");
+      fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
+        target: { value: zulu.name },
+      });
+      await screen.findByLabelText("Loading");
+      release();
+      await waitFor(() => expect(screen.queryByLabelText("Loading")).toBeNull());
+      expect(screen.queryByRole("listitem", { name: alpha.name })).toBeNull();
     });
 
     it("should show why a read failed, not the channels of the last read", async () => {

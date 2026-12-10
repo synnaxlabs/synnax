@@ -39,9 +39,8 @@ import type { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 import { View } from "@/platform/view";
 
-// The list keeps the height of a tree line, so both layouts show the same number of
-// channels.
-const ITEM_HEIGHT = 27;
+// A checkable line holds its checkbox 12 px from its top and bottom edges.
+const ITEM_HEIGHT = 40;
 
 const BY_NAME: channel.Order = { field: "name", descending: false };
 
@@ -119,6 +118,7 @@ const TreeLayout = ({ where, term, empty }: TreeLayoutProps): ReactElement => {
     filter: where,
     layout: "groups",
   });
+  View.useReportLoading(search.loading);
   return (
     <Flex.Box y grow empty className={CSS.BE("channel-explorer", "tree")}>
       <Tree.Tree
@@ -156,7 +156,7 @@ const GroupPath = ({ group }: GroupPathProps): ReactElement | null => {
   return (
     <Text.Text
       level="small"
-      color={8}
+      color={9}
       overflow="fade"
       className={CSS.BE("channel-explorer", "group")}
     >
@@ -274,6 +274,7 @@ interface ListLayoutProps {
 }
 
 const ListLayout = ({ list, empty }: ListLayoutProps): ReactElement => {
+  View.useReportLoading(list.variant === "loading");
   if (list.variant === "error")
     return (
       <Status.Summary
@@ -288,6 +289,8 @@ const ListLayout = ({ list, empty }: ListLayoutProps): ReactElement => {
       contextMenu={listMenu}
       emptyContent={empty}
       className={CSS.BE("channel-explorer", "list")}
+      role="list"
+      aria-label="Channels"
     >
       {listItem}
     </View.Items>

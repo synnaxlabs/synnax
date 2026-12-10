@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Icon } from "@synnaxlabs/lyra/icon";
+import { Channel } from "@synnaxlabs/pluto";
 
 import { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
@@ -17,10 +17,10 @@ export const EXPLORER_TAB_TYPE = "channel_explorer";
 export const EXPLORER_TAB: Panel.Tab = {
   title: "Channels",
   Content: Panel.lazyComponent(() => import("@/feature/channel/Explorer"), "Explorer"),
-  Icon: Icon.Channel,
+  Icon: Channel.ExplorerIcon,
   Name: Panel.createStaticTabName({
     name: "Channel explorer",
-    icon: <Icon.Channel />,
+    icon: <Channel.ExplorerIcon />,
   }),
 };
 

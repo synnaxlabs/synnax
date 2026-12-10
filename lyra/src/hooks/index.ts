@@ -18,6 +18,7 @@ export * from "@/hooks/useHold";
 export * from "@/hooks/useNow";
 export * from "@/hooks/usePopover";
 export * from "@/hooks/useResize";
+export * from "@/hooks/useSpinner";
 export * from "@/hooks/useSyncExternalStoreWithSelector";
 export * from "@/hooks/useUniqueKey";
 export * from "@/hooks/useWheelScrollX";

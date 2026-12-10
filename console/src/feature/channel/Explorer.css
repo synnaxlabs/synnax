@@ -65,4 +65,21 @@
     .console-channel-explorer__layout-name {
         display: none;
     }
+
+    /* The group path goes first, so the name keeps its room. */
+    .console-channel-explorer__group {
+        display: none;
+    }
+
+    .console-channel-explorer__name {
+        max-width: none;
+    }
+}
+
+/* Narrower still, the data type goes too, as in the sidebar. */
+@container view-frame (width < 48rem) {
+    .console-channel-explorer__tree .console-channel-tree-item__data-type,
+    .console-channel-explorer__data-type {
+        display: none;
+    }
 }

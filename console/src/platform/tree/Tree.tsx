@@ -476,7 +476,7 @@ const Answer = ({
         <Text.Text level="small" color={9} className={CSS.BE("tree-search", "more")}>
           Showing the first {LIMIT} matches.{" "}
           {answer.match.term === ""
-            ? "Add a filter to narrow them, or use the list to see them all."
+            ? "Search or add a filter to narrow them, or use the list to see them all."
             : "Type more to narrow the search."}
         </Text.Text>
       )}

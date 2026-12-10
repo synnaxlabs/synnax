@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { channel } from "@synnaxlabs/client";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
 
 import { useOpenExplorer } from "@/feature/channel/tab";
@@ -36,7 +35,7 @@ const CreateCalculatedCommand = Command.create({
 const OpenExplorerCommand = Command.create({
   key: "channel_explorer_open",
   name: "Open channel explorer",
-  icon: <Icon.Channel />,
+  icon: <PChannel.ExplorerIcon />,
   useOnSelect: useOpenExplorer,
   useVisible: () => Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID),
 });

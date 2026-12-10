@@ -99,6 +99,7 @@ const Body = ({
   const openTab = Panel.useOpenTab();
   const canChange = Panel.useCanOpenTab();
   const [searchTerm, setSearchTerm] = useState("");
+  const [loading, setLoading] = useState(false);
   const [staticViewKey] = useState(() => uuid.create());
   const staticViews: StaticView[] = [
     {
@@ -151,7 +152,12 @@ const Body = ({
     openInNewTab: canChange === true ? openInNewTab : null,
     getInitialView,
   };
-  const searchValue: SearchContextValue = { term: searchTerm, setTerm: setSearchTerm };
+  const searchValue: SearchContextValue = {
+    term: searchTerm,
+    setTerm: setSearchTerm,
+    loading,
+    setLoading,
+  };
 
   return (
     <Flex.Box full="y" empty className={CSS.BE("view", "frame")}>
