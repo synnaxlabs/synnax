@@ -1141,7 +1141,7 @@ var _ = Describe("Writer", func() {
 			Expect(computed).To(ContainElement(calculation.NewSetAction(
 				calculation.SetPayload{
 					Path:  []string{"primary"},
-					Value: new(slow.Key()),
+					Value: slow.Key(),
 				},
 			)))
 			Expect(repicks).To(Equal([]calculation.Repick{{
@@ -1164,7 +1164,7 @@ var _ = Describe("Writer", func() {
 			Expect(computed).To(ContainElement(calculation.NewSetAction(
 				calculation.SetPayload{
 					Path:  []string{"primary"},
-					Value: new(fast.Key()),
+					Value: fast.Key(),
 				},
 			)))
 			Expect(repicks).To(Equal([]calculation.Repick{{
@@ -1225,7 +1225,7 @@ var _ = Describe("Writer", func() {
 			Expect(computed).To(ContainElement(calculation.NewSetAction(
 				calculation.SetPayload{
 					Path:  []string{"primary"},
-					Value: new(live.Key()),
+					Value: live.Key(),
 				},
 			)))
 			Expect(repicks).To(BeEmpty())

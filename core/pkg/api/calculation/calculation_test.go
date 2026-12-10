@@ -590,7 +590,7 @@ var _ = Describe("Calculation", func() {
 			}),
 			calculation.NewSetAction(calculation.SetPayload{
 				Path:  []string{"primary"},
-				Value: new(input.Key()),
+				Value: input.Key(),
 			}),
 		}))
 	})

@@ -228,8 +228,9 @@ func outputError(format string, ch channel.Channel) error {
 	)
 }
 
-// Apply applies the actions to the calculation with the given key, and the commit
-// broadcasts them. When the expression or the operations change, the commit also sends
+// Apply applies the actions to the calculation with the given key. The commit
+// broadcasts an action for each field that they changed, with its new value, in place
+// of the actions. When the expression or the operations change, the commit also sends
 // all the calculation fields of the output on the channel stream to each subject who
 // reads the calculation. It returns an error wrapping validate.ErrValidation when an
 // action is a create or the result is not valid, and an error wrapping
@@ -288,11 +289,10 @@ func (w Writer) ApplyTo(
 			Value: next.Reads,
 		}))
 	}
+	// changes holds the primary, so the broadcast takes computed before its primary.
+	w.attach(next, slices.Concat(changes(c, next), computed)...)
 	if !samePrimary(next.Primary, reduced) {
-		computed = append(computed, NewSetAction(SetPayload{
-			Path:  []string{"primary"},
-			Value: next.Primary,
-		}))
+		computed = append(computed, primaryAction(next.Primary))
 		if reduced != nil {
 			w.svc.repicks.Add(w.tx, Repick{
 				Output: next.Output,
@@ -301,14 +301,49 @@ func (w Writer) ApplyTo(
 			})
 		}
 	}
-	w.attach(next, slices.Concat(acts, computed)...)
-	if next.Expression != c.Expression || !slices.Equal(
-		ToChannelOperations(next.Operations),
-		ToChannelOperations(c.Operations),
-	) {
+	if next.Expression != c.Expression || !sameOperations(next, c) {
 		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
 	}
 	return computed, nil
+}
+
+// changes returns an action for each editable field that differs between c and next,
+// with its value in next. The broadcast carries no value of a state before next, which
+// a reader of next may not read.
+func changes(c, next Calculation) []Action {
+	var acts []Action
+	if next.Expression != c.Expression {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"expression"},
+			Value: next.Expression,
+		}))
+	}
+	if !sameOperations(next, c) {
+		acts = append(acts, NewSetAction(SetPayload{
+			Path:  []string{"operations"},
+			Value: next.Operations,
+		}))
+	}
+	if !samePrimary(next.Primary, c.Primary) {
+		acts = append(acts, primaryAction(next.Primary))
+	}
+	return acts
+}
+
+// primaryAction returns the action that sets the primary input of a calculation to
+// primary, or that removes it when primary is nil.
+func primaryAction(primary *channel.Key) Action {
+	if primary == nil {
+		return NewRemoveAction(RemovePayload{Key: "primary"})
+	}
+	return NewSetAction(SetPayload{Path: []string{"primary"}, Value: *primary})
+}
+
+func sameOperations(a, b Calculation) bool {
+	return slices.Equal(
+		ToChannelOperations(a.Operations),
+		ToChannelOperations(b.Operations),
+	)
 }
 
 // compile analyzes c as the calculation that writes output. It returns the analysis

@@ -16,6 +16,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Notifications } from "@/app/notifications";
+import { createCalculation } from "@/feature/channel/testutil";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -158,6 +159,18 @@ describe("Notifications.useForward", () => {
     const scannerMessage = await reply(scanner);
     await screen.findByText(await reply(other));
     expect(screen.queryByText(scannerMessage)).toBeNull();
+  });
+
+  // The Core writes "Calculation running" when a calculation recovers.
+  it("should notify a calculation status only when it is a problem", async () => {
+    const owner = await createCalculation(client);
+    await renderForward();
+    const running = await writeStatus(client, owner, "success");
+    await settleWrites(client);
+    expect(screen.queryByText(running)).toBeNull();
+    expect(
+      await screen.findByText(await writeStatus(client, owner, "error")),
+    ).toBeTruthy();
   });
 
   it("should notify a device warning only after 5 s", async () => {
