@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { alamos } from "@synnaxlabs/alamos";
 import {
   DataType,
   MultiSeries,
@@ -16,7 +17,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { dynamic } from "@/framer/cache/dynamic";
 
@@ -108,6 +109,20 @@ describe("DynamicCache", () => {
         const next = cache.write(new MultiSeries([f32([10]).reAlign(6n)]));
         expect(next.flushed).toHaveLength(0);
         expect(cache.length).toEqual(2);
+      });
+      it("should start a new buffer with no warning for a lower stretch", () => {
+        const instrumentation = new alamos.Instrumentation({ key: "test" });
+        const warn = vi.spyOn(instrumentation.L, "warn").mockImplementation(() => {});
+        const cache = new dynamic.Dynamic({ dynamicBufferSize: 100, instrumentation });
+        // A writer that stores after a stream-only writer streams in a lower stretch.
+        cache.write(new MultiSeries([f32([1, 2, 3]).reAlign(2n << 32n)]));
+        const { flushed } = cache.write(
+          new MultiSeries([f32([4, 5]).reAlign(1n << 32n)]),
+        );
+        expect(flushed).toHaveLength(3);
+        expect(cache.leadingBuffer?.alignment).toEqual(1n << 32n);
+        expect(Array.from(cache.leadingBuffer ?? [])).toEqual([4, 5]);
+        expect(warn).not.toHaveBeenCalled();
       });
       it("should reset the buffer when the incoming data type changes", () => {
         const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
