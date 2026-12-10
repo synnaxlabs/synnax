@@ -34,7 +34,7 @@ export const namedZ = z.object({
   /** key is the key of the named color. */
   key: keyZ.default(uuid.create),
   /** name is the name of the color. */
-  name: z.string().check(zod.minLength(1, { label: "Name" })),
+  name: z.string().min(1, "Name is required"),
   /** light is the color in the light theme. */
   light: color.colorZ,
   /** dark is the color in the dark theme. When absent, the theme derives it. */

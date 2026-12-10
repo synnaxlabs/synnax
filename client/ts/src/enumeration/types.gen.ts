@@ -22,7 +22,7 @@ export type OrderField = z.infer<typeof orderFieldZ>;
 /** Entry is one state of an enumeration: a value with a name and a color. */
 export const entryZ = z.object({
   /** key is the key of the entry, unique in its enumeration. */
-  key: z.string().check(zod.minLength(1, { label: "Key" })),
+  key: z.string().min(1, "Key is required"),
   /**
    * value is the value that selects the entry, unique in its enumeration. Selects and
    * buttons write it.
@@ -52,7 +52,7 @@ export const enumerationZ = z.object({
   /** key is the key of the enumeration. */
   key: keyZ.default(uuid.create),
   /** name is the name of the enumeration. */
-  name: z.string().check(zod.minLength(1, { label: "Name" })),
+  name: z.string().min(1, "Name is required"),
   /** entries are the states of the enumeration. */
   entries: entryZ.array().default(() => []),
   /**

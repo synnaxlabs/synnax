@@ -20,7 +20,7 @@ import { task } from "@/task";
 /** Remote is the address that a UDP device sends datagrams to. */
 export const remoteZ = z.object({
   /** host is the host name or IP address of the remote. */
-  host: z.string().check(zod.minLength(1, { label: "Host" })),
+  host: z.string().min(1, "Host is required"),
   /** port is the UDP port of the remote. */
   port: zod.uint16.min(1),
 });

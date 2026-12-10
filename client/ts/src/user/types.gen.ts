@@ -34,7 +34,7 @@ export const userZ = z.object({
   /** key is the unique identifier for this user. */
   key: keyZ.default(uuid.create),
   /** name is the user's display name. */
-  name: z.string().check(zod.minLength(1, { label: "Name" })),
+  name: z.string().min(1, "Name is required"),
   /**
    * rootUser is true if this is a root/admin user with full system access. Root users
    * cannot be deleted.

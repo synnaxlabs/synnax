@@ -406,10 +406,7 @@ export const JSON_MATCH_SCHEMAS: {
 export const delimitedFramingZ = z.object({
   type: z.literal("delimited"),
   /** delimiter is the text whose UTF-8 bytes end each frame. */
-  delimiter: z
-    .string()
-    .check(zod.minLength(1, { label: "Delimiter" }))
-    .default("\n"),
+  delimiter: z.string().min(1, "Delimiter is required").default("\n"),
 });
 export interface DelimitedFraming extends z.infer<typeof delimitedFramingZ> {}
 
@@ -549,7 +546,7 @@ export const baseFieldZ = z.object({
   /** key is the unique identifier for the field within its message. */
   key: fieldKeyZ.default(uuid.create),
   /** name is the name of the field, unique within its message. */
-  name: z.string().check(zod.minLength(1, { label: "Name" })),
+  name: z.string().min(1, "Name is required"),
   /** scale multiplies the raw value on decode. */
   scale: z.number().default(1),
   /** offset is added to the scaled value on decode. */
@@ -997,10 +994,7 @@ export interface BinaryPayload extends z.infer<typeof binaryPayloadZ> {}
 export const textPayloadZ = z.object({
   format: z.literal("text"),
   /** delimiter splits the items of the line. */
-  delimiter: z
-    .string()
-    .check(zod.minLength(1, { label: "Delimiter" }))
-    .default(","),
+  delimiter: z.string().min(1, "Delimiter is required").default(","),
   /**
    * prefix is the text a line must start with to belong to the message. An empty prefix
    * matches every line.
@@ -1045,7 +1039,7 @@ export const messageZ = z.object({
   /** key is the unique identifier for the message within its ICD. */
   key: messageKeyZ.default(uuid.create),
   /** name is the name of the message, unique within its ICD. */
-  name: z.string().check(zod.minLength(1, { label: "Name" })),
+  name: z.string().min(1, "Name is required"),
   /** payload is the layout of the message's payload. */
   payload: payloadZ,
   /**
@@ -1064,7 +1058,7 @@ export const icdZ = z.object({
   /** key is the unique identifier for the ICD. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the ICD. */
-  name: z.string().check(zod.minLength(1, { label: "Name" })),
+  name: z.string().min(1, "Name is required"),
   /** messages are the messages the ICD holds. */
   messages: messageZ.array().default(() => []),
   /**

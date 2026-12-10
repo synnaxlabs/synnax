@@ -84,7 +84,7 @@ export type Key = z.infer<typeof keyZ>;
 export const svgDrawingZ = z.object({
   type: z.literal("svg"),
   /** markup is the SVG markup of the drawing. */
-  markup: z.string().check(zod.minLength(1, { label: "Markup" })),
+  markup: z.string().min(1, "Markup is required"),
 });
 export interface SVGDrawing extends z.infer<typeof svgDrawingZ> {}
 
@@ -579,7 +579,7 @@ export const symbolZ = z.object({
   /** key is the unique identifier for this symbol. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the symbol. */
-  name: z.string().check(zod.minLength(1, { label: "Name" })),
+  name: z.string().min(1, "Name is required"),
   /** data is the complete symbol specification. */
   data: specZ,
   /** group is the group the symbol sits in, if any. */

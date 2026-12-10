@@ -345,10 +345,7 @@ export const identityZ = z.object({
   /** rack is the key of the rack the device is connected to. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** serial is the serial number of the device. Absent on simulated hardware. */
-  serial: z
-    .string()
-    .check(zod.minLength(1, { label: "Serial" }))
-    .optional(),
+  serial: z.string().min(1, "Serial is required").optional(),
   /**
    * resourceName is the NI-MAX resource name of the device, a GUID that survives
    * renames.
@@ -390,10 +387,7 @@ export const deviceZ = z.object({
   /** name is a human-readable name for the device. */
   name: z.string().min(1, "Name is required"),
   /** serial is the serial number of the device. Absent on simulated hardware. */
-  serial: z
-    .string()
-    .check(zod.minLength(1, { label: "Serial" }))
-    .optional(),
+  serial: z.string().min(1, "Serial is required").optional(),
   /**
    * resourceName is the NI-MAX resource name of the device, a GUID that survives
    * renames.
