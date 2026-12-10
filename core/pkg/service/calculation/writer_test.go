@@ -1234,6 +1234,49 @@ var _ = Describe("Writer", func() {
 			Expect(repicks).To(BeEmpty())
 		})
 
+		DescribeTable("Should refuse a save that sets the stored primary",
+			func(ctx SpecContext, expression, primary, next, message string) {
+				inputs := map[string]channel.Channel{
+					"live": createVirtual(ctx, "live"),
+					"fast": stored(ctx, "fast", every(start, 100*telem.Millisecond, 17)),
+					"slow": stored(ctx, "slow", every(start, telem.Second, 17)),
+				}
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: expression,
+					Primary:    new(inputs[primary].Key()),
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				err := node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).Apply(
+						ctx,
+						c.Key,
+						setExpression(next),
+						calculation.NewSetAction(calculation.SetPayload{
+							Path:  []string{"primary"},
+							Value: new(inputs[primary].Key()),
+						}),
+					)
+					return err
+				})
+				Expect(err).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+				Expect(MustBeOk(errors.AsType[validate.PathError](err)).Path).
+					To(Equal([]string{"primary"}))
+				Expect(retrieve(ctx, out.Key())[0].Expression).To(Equal(expression))
+			},
+			Entry("when the new expression no longer reads it",
+				"return fast + slow", "slow", "return fast * 2",
+				"not a channel that the expression reads"),
+			Entry("when it has no index beside an input with one",
+				"return live", "live", "return live + fast",
+				"channel live has no index, so it cannot time the calculation "+
+					"while channel fast has one"),
+		)
+
 		It("Should mark no re-pick for the first primary of a calculation", func(
 			ctx SpecContext,
 		) {
