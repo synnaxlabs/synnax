@@ -82,6 +82,9 @@ export const useActions = ({ form, select }: UseActionsArgs): Actions => {
       }),
     );
     select({ parts: [part.key], shapes: [] });
+    console.log(
+      `[PROBE] ${Math.round(performance.now())} make ${part.key} ${new Error().stack}`,
+    );
     Text.edit(List.itemNameID(part.key));
   };
   const selectParent = ({ parts, shapes }: Spec.Members) => {

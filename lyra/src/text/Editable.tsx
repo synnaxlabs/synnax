@@ -84,6 +84,9 @@ export const asyncEdit = (
     const tryEdit = (): void => {
       currRetry++;
       const el = findNearest(id, within);
+      console.log(
+        `[PROBE] ${Math.round(performance.now())} tryEdit ${id} retry=${currRetry} found=${el != null} copies=${findCopies(id, document).length} editable=${el != null && isEditable(el)} ce=${el?.getAttribute("contenteditable")} active=${(document.activeElement as HTMLElement | null)?.id ?? document.activeElement?.tagName}`,
+      );
       if (el == null) {
         if (currRetry < MAX_EDIT_RETRIES) setTimeout(tryEdit, 100);
         else reject(new Error(`Could not find element with id ${id}`));
@@ -243,6 +246,9 @@ export const Editable = ({
     e.stopPropagation();
     e.preventDefault();
     const el = ref.current;
+    console.log(
+      `[PROBE] ${Math.round(performance.now())} keyDown ${e.key} ${el.id} return=${returnFocusRef.current?.id ?? returnFocusRef.current?.tagName}`,
+    );
     setEditable(false);
     handleUpdate(el, e.key === "Escape");
     returnFocusRef.current?.focus({ preventScroll: true });
@@ -252,6 +258,9 @@ export const Editable = ({
   const handleKeyUp = (e: KeyboardEvent<HTMLDivElement>): void => e.preventDefault();
 
   useLayoutEffect(() => {
+    console.log(
+      `[PROBE] ${Math.round(performance.now())} editable=${editable} ${ref.current?.id} ce=${ref.current?.getAttribute("contenteditable")}`,
+    );
     if (ref.current == null || !editable) return;
     triggerReflow(ref.current);
     const { current: el } = ref;
@@ -282,7 +291,12 @@ export const Editable = ({
   // A ref callback, so each element Text renders listens before asyncEdit can find it.
   const listenForEdits = (el: HTMLElement | null) => {
     if (el == null) return;
-    const handleStartEditing = (): void => setEditable(true);
+    const handleStartEditing = (): void => {
+      console.log(
+        `[PROBE] ${Math.round(performance.now())} START ${el.id} connected=${el.isConnected}`,
+      );
+      setEditable(true);
+    };
     el.addEventListener(START_EDITING_EVENT_NAME, handleStartEditing);
     return () => el.removeEventListener(START_EDITING_EVENT_NAME, handleStartEditing);
   };
@@ -297,7 +311,10 @@ export const Editable = ({
         PCSS.BM("text", "editable"),
         outline && PCSS.M("outline"),
       )}
-      onBlur={() => {
+      onBlur={(e) => {
+        console.log(
+          `[PROBE] ${Math.round(performance.now())} blur ${e.currentTarget.id} editable=${editable} related=${(e.relatedTarget as HTMLElement | null)?.className}`,
+        );
         setEditable(false);
         const el = ref.current;
         if (el == null) return;

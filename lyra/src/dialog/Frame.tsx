@@ -265,12 +265,20 @@ export const Frame = ({
   const heldLeft = useRef<number | null>(null);
   const openedAtBox = useRef<box.Box>(box.ZERO);
   const prevLocationPreference = useRef<position.Preference | undefined>(undefined);
-  const close = () => setVisibleRef.current(false);
+  const close = () => {
+    console.log(
+      `[PROBE] ${Math.round(performance.now())} close ${new Error().stack?.split("\n").slice(1, 6).join(" | ")}`,
+    );
+    setVisibleRef.current(false);
+  };
   const open = () => {
     setOpenedAt(null);
     setVisibleRef.current(true);
   };
   const toggle = () => {
+    console.log(
+      `[PROBE] ${Math.round(performance.now())} toggle ${new Error().stack?.split("\n").slice(1, 6).join(" | ")}`,
+    );
     setOpenedAt(null);
     setVisibleRef.current((prev) => !prev);
   };
@@ -458,7 +466,16 @@ export const Frame = ({
     return e.target !== dialogRef.current.parentElement;
   };
 
-  useClickOutside({ ref: dialogRef, exclude, onClickOutside: close });
+  useClickOutside({
+    ref: dialogRef,
+    exclude,
+    onClickOutside: () => {
+      console.log(
+        `[PROBE] ${Math.round(performance.now())} clickOutside close ${new Error().stack}`,
+      );
+      close();
+    },
+  });
 
   useEffect(() => {
     if (!visible || variant === "modal") return;
@@ -481,6 +498,9 @@ export const Frame = ({
         inContextMenu(frame)
       )
         return;
+      console.log(
+        `[PROBE] ${Math.round(performance.now())} focusin close target=${target.id || target.className} ${new Error().stack}`,
+      );
       close();
     };
     document.addEventListener("focusin", handleFocusIn);
