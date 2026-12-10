@@ -50,7 +50,7 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 		lw := openBenchWriter(b, db, keys)
 		stop = retryWrites(b, lw, keys)
 		defer func() {
-			if err := lw.Close(); err != nil {
+			if err := lw.Close(ctx); err != nil {
 				b.Error(err)
 			}
 		}()
@@ -71,7 +71,7 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 	}
 	b.StopTimer()
 	stop()
-	if err := w.Close(); err != nil {
+	if err := w.Close(ctx); err != nil {
 		b.Error(err)
 	}
 }
@@ -233,7 +233,7 @@ func BenchmarkCommitDataOnly(b *testing.B) {
 		start += benchFrameSamples
 	}
 	b.StopTimer()
-	if err := errors.Join(data.Close(), idx.Close()); err != nil {
+	if err := errors.Join(data.Close(ctx), idx.Close(ctx)); err != nil {
 		b.Error(err)
 	}
 }

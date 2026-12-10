@@ -272,7 +272,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 					MustSucceed2(w.Commit(ctx, nil))
 					Expect(w.Sync()).To(Succeed())
 				}
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			})
 			_, end, _, _ := brkLogEnd(brkReadFile(fs, log.Name(1)), 1)
 			Expect(end).To(BeNumerically(">", 4<<20))

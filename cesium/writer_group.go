@@ -301,7 +301,7 @@ func (w *idxWriter) Commit(
 	end.Lower++
 	// No reader sees a channel of the commit before every channel has committed, so no
 	// read finds an index sample without its data.
-	defer w.group.Publish()
+	defer w.group.Publish(ctx)
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of
 	// this writer, so the group waits.
@@ -391,10 +391,10 @@ func (w *idxWriter) endDomain(
 	return w.internal[w.idx.ch.Key].EndDomainUnless(ctx, skip)
 }
 
-func (w *idxWriter) Close() error {
+func (w *idxWriter) Close(ctx context.Context) error {
 	var err error
 	for _, uWriter := range w.internal {
-		err = errors.Join(err, uWriter.Close())
+		err = errors.Join(err, uWriter.Close(ctx))
 	}
 	return err
 }

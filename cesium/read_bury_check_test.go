@@ -75,7 +75,7 @@ var _ = Describe("Check: a read that seeks while a delete buries its segments", 
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(segments()).To(BeNumerically(">=", commits))
 		iters := make([]*cesium.Iterator, 4)
 		defer func() {

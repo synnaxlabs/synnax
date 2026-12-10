@@ -194,7 +194,7 @@ var _ = Describe("Alignment", func() {
 							mustWrite(ctx, w, telem.MultiFrame(keys, s))
 							mustCommit(ctx, w)
 						}
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					BeforeAll(func(ctx SpecContext) {
 						ShouldNotLeakGoroutines()

@@ -124,7 +124,7 @@ var _ = Describe("Migration Test", func() {
 					telem.NewSeriesV[int64](1, 2, 3),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				Expect(db.Close()).To(Succeed())
 				old := fmt.Sprintf(
 					`{"name":"Faraday","data_type":"int64","key":%d,"index":%d,`+

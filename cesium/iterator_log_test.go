@@ -281,7 +281,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				telem.NewSeriesV[int64](1, 2),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		r.iter = MustSucceed(r.db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -370,7 +370,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			telem.NewSeries([]int64{10, 11, 12}),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		dir := strconv.FormatUint(uint64(data), 10) + "/"
 		fs.arm(dir)
 		first := make(chan error, 1)
@@ -414,7 +414,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		rec.Reset()
 		for i := range commits {
 			s := telem.TimeStamp(i+1) * telem.SecondTS
@@ -465,7 +465,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		fs.resetPeak()
 		for _, k := range keys[1:] {
 			fr := MustSucceed(db.Read(ctx, telem.SecondTS.Range(telem.SecondTS+1), k))
@@ -497,7 +497,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			telem.NewSeries([]int64{1}),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		fr := MustSucceed(db.Read(ctx, telem.SecondTS.Range(telem.SecondTS+1), data))
 		Expect(fr.Get(data).Series).To(HaveLen(1))
 		dir := strconv.FormatUint(uint64(data), 10)
@@ -534,7 +534,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			telem.NewSeries([]int64{10, 11}),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
@@ -572,7 +572,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				telem.NewSeries([]int64{int64(s), int64(s) + 1}),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -619,7 +619,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				telem.NewSeries(values),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		write(10, 11)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
@@ -671,7 +671,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				telem.NewSeriesV(values...),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		read := func() telem.Series {
 			GinkgoHelper()
@@ -754,7 +754,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		close(done)
 		readers.Wait()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
@@ -787,7 +787,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				telem.NewSeriesV[int64](1, 2, 3),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			cfg := cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{data},
 				Bounds:   (11 * telem.SecondTS).SpanRange(telem.Second),
@@ -833,7 +833,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				nil,
 			))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		cfg := cesium.IteratorConfig{Channels: keys, Bounds: telem.TimeRangeMax}
 		var (
@@ -879,7 +879,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				telem.NewSeriesV(values...),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		write(idx, a, 1, 2)
 		write(other, b, 3, 4)
@@ -931,7 +931,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				telem.NewSeriesV(int64(i), int64(100+i)),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		// The stamps of the clocks after the first five lie past the end of the bounds.
 		fr := MustSucceed(db.Read(
@@ -971,7 +971,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			telem.NewSeriesV[int64](1, 2),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.OpenIterator(cesium.IteratorConfig{
 			Channels: []cesium.ChannelKey{data, GenerateChannelKey()},
 			Bounds:   telem.TimeRangeMax,
@@ -1008,7 +1008,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				telem.NewSeriesV[int64](1, 2, 3),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Channels: []cesium.ChannelKey{data},

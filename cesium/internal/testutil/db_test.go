@@ -103,7 +103,7 @@ var _ = Describe("ReadUnary", func() {
 		}))
 		MustSucceed2(w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11, 12), nil))
 		MustSucceed(w.Commit(ctx))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		frame := MustSucceed(testutil.ReadUnary(
 			ctx,
 			db,

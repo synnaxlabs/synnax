@@ -79,7 +79,7 @@ var _ = Describe("DB Metadata Operations", func() {
 							),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						expectedSize := telem.Size(5 * telem.TimestampT.Density())
 						Expect(indexDB.Size()).To(Equal(expectedSize))
@@ -100,7 +100,7 @@ var _ = Describe("DB Metadata Operations", func() {
 							w.WriteUnless(telem.NewSeriesSecondsTSV(13, 14), nil),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						expectedSize := telem.Size(5 * telem.TimestampT.Density())
 						Expect(indexDB.Size()).To(Equal(expectedSize))
@@ -175,7 +175,7 @@ var _ = Describe("DB Metadata Operations", func() {
 				Expect(db.Close()).To(MatchError(resource.ErrOpen))
 				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
 				Expect(i.Close()).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				Expect(db.Close()).To(Succeed())
 			},
 		)
@@ -240,7 +240,7 @@ var _ = Describe("DB Metadata Operations", func() {
 			w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{}))
 			i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
 			Expect(db.Holds()).To(BeEquivalentTo(2))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(i.Close()).To(Succeed())
 			release()
 			Expect(db.Holds()).To(BeZero())

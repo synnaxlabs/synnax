@@ -120,7 +120,7 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 			b.Fatal(err)
 		}
 	}
-	if err = errors.Join(file.Close(), w.Close(), stop(), db.Close()); err != nil {
+	if err = errors.Join(file.Close(ctx), w.Close(ctx), stop(), db.Close()); err != nil {
 		b.Fatal(err)
 	}
 	switched, err := fsys.Exists(checkpoint.Name(2))
@@ -205,7 +205,7 @@ func benchmarkCommit(b *testing.B, db *cesium.DB, indexes, channels, samples int
 	}
 	b.StopTimer()
 	for _, w := range writers {
-		if err := w.Close(); err != nil {
+		if err := w.Close(ctx); err != nil {
 			b.Error(err)
 		}
 	}
@@ -335,7 +335,7 @@ func commitInLoop(
 		for stamp := from; ; stamp++ {
 			select {
 			case <-done:
-				written <- w.Close()
+				written <- w.Close(ctx)
 				return
 			default:
 			}
@@ -347,7 +347,7 @@ func commitInLoop(
 				_, _, err = w.Commit(b.Context(), nil)
 			}
 			if err != nil {
-				written <- errors.Join(err, w.Close())
+				written <- errors.Join(err, w.Close(ctx))
 				return
 			}
 		}
@@ -394,7 +394,7 @@ func BenchmarkCutPointerLog(b *testing.B) {
 	if _, _, err = w.Commit(b.Context(), nil); err != nil {
 		b.Fatal(err)
 	}
-	if err = w.Close(); err != nil {
+	if err = w.Close(ctx); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
@@ -452,7 +452,7 @@ func BenchmarkCutVariablePointerLog(b *testing.B) {
 	if _, _, err = w.Commit(b.Context(), nil); err != nil {
 		b.Fatal(err)
 	}
-	if err = w.Close(); err != nil {
+	if err = w.Close(ctx); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()

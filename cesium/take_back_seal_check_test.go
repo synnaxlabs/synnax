@@ -111,7 +111,7 @@ func fillToCommitLimit(ctx context.Context, db *cesium.DB) cesium.ChannelKey {
 		err = commitSeconds(ctx, filler, keys, s)
 	}
 	Expect(err).To(isLogFull)
-	Expect(filler.Close()).To(isLogFull)
+	Expect(filler.Close(ctx)).To(isLogFull)
 	return keys[1]
 }
 
@@ -160,7 +160,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 		for i, ch := range clocks {
 			Expect(commitSeconds(ctx, writers[i], []cesium.ChannelKey{ch.Key}, 2)).
 				To(isLogFull, "writer %d", i)
-			Expect(writers[i].Close()).To(Or(Succeed(), isLogFull), "writer %d", i)
+			Expect(writers[i].Close(ctx)).To(Or(Succeed(), isLogFull), "writer %d", i)
 		}
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRangeMax)).
 			To(Succeed())
@@ -189,7 +189,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 			fillToCommitLimit(ctx, db)
 			// The segment syncs pass, so the files hold the refused samples.
 			Expect(commitSeconds(ctx, w, keys, 4, 5, 6, 7, 8)).To(isLogFull)
-			Expect(w.Close()).To(Or(Succeed(), isLogFull))
+			Expect(w.Close(ctx)).To(Or(Succeed(), isLogFull))
 			for _, key := range keys {
 				Expect(segmentSizes(mem, key)).To(Equal([]int64{64}))
 			}
@@ -235,7 +235,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 				Start:    10 * telem.SecondTS,
 			}))
 			Expect(commitSeconds(ctx, later, keys, 10)).To(Succeed())
-			Expect(later.Close()).To(Succeed())
+			Expect(later.Close(ctx)).To(Succeed())
 			for _, key := range keys {
 				Expect(segmentSizes(image, key)).To(HaveLen(2), "key %d", key)
 			}

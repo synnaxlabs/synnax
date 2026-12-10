@@ -105,7 +105,7 @@ var _ = Describe("History handlers that call the DB", func() {
 			), nil); err == nil {
 				_, _, err = w.Commit(ctx, nil)
 			}
-			return xerrors.Join(err, w.Close())
+			return xerrors.Join(err, w.Close(ctx))
 		},
 		"a delete": func(ctx context.Context) error {
 			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, written)

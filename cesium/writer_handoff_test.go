@@ -109,7 +109,7 @@ var _ = Describe("Handoff", func() {
 				telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(14)),
 			)
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			series := MustSucceed(
 				db.Read(ctx, telem.TimeRangeMax, clock),
 			).Get(clock).
@@ -134,7 +134,7 @@ var _ = Describe("Handoff", func() {
 				telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(30, 31)),
 			)
 			MustSucceed2(other.Commit(ctx, nil))
-			Expect(other.Close()).To(Succeed())
+			Expect(other.Close(ctx)).To(Succeed())
 			cfg := config(clock)
 			cfg.Start = 30 * telem.SecondTS
 			Expect(db.Handoff(ctx, committedFirst(ctx, clock), cfg)).
@@ -160,10 +160,10 @@ var _ = Describe("Handoff", func() {
 				telem.NewSeriesSecondsTSV(30, 31),
 			))
 			MustSucceed2(other.Commit(ctx, nil))
-			Expect(other.Close()).To(Succeed())
+			Expect(other.Close(ctx)).To(Succeed())
 			first := committedFirst(ctx, clock)
 			w := MustSucceed(db.Handoff(ctx, first, next(clock)))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 
 	It("Should refuse a handoff that changes whether the writer stores samples",
@@ -231,7 +231,7 @@ var _ = Describe("Handoff", func() {
 		Expect(db.Handoff(ctx, first, config(clock))).Error().
 			To(SatisfyAll(outOfOrder, beMarked(cesium.ErrHandoffRefused)))
 		w := MustSucceed(db.OpenWriter(ctx, config(clock)))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 
 	It("Should open the next writer when there is nothing to move", func(
@@ -244,7 +244,7 @@ var _ = Describe("Handoff", func() {
 		w := MustSucceed(db.Handoff(ctx, first, cfg))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(14)))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(14*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(stored(ctx, clock)).To(Equal(int64(5)))
 		Expect(stored(ctx, data)).To(Equal(int64(4)))
 	})

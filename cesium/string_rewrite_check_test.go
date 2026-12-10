@@ -75,7 +75,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		// samples returns the numbers and the strings of a frame of num and str.
 		samples := func(fr cesium.Frame) ([]int64, []string) {

@@ -72,7 +72,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	values := func(ctx context.Context, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()

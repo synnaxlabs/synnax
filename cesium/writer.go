@@ -107,8 +107,9 @@ func (w *idxWriter) persist() error {
 
 // Close releases the writer and makes its commits durable, as Sync does. It does not
 // commit. It returns the error that broke the writer, if any, joined with any error
-// from the release. A second Close returns the same error.
-func (w *Writer) Close() error {
+// from the release. A second Close returns the same error. A staged commit that Close
+// reveals reports its history change on ctx.
+func (w *Writer) Close(ctx context.Context) error {
 	w.guard.check()
 	if w.closed {
 		return w.err
@@ -118,7 +119,7 @@ func (w *Writer) Close() error {
 		w.err = errors.Join(w.err, w.log.close())
 		return w.err
 	}
-	err := errors.Join(w.idx.persist(), w.idx.Close())
+	err := errors.Join(w.idx.persist(), w.idx.Close(ctx))
 	w.err = errors.Combine(w.err, err)
 	return w.err
 }

@@ -75,7 +75,7 @@ var _ = Describe("Close", func() {
 			))
 			mustCommit(ctx, w)
 			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 			Expect(faulty.OpenFiles()).To(BeZero())
 			Expect(db.Close()).To(Succeed())
@@ -893,7 +893,7 @@ var _ = Describe("Open that fails after a channel opens", func() {
 				[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
 			))
 			mustCommit(ctx, w)
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(db.Close()).To(Succeed())
 		Expect(faulty.OpenFiles()).To(BeZero())

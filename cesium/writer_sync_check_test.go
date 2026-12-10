@@ -204,7 +204,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 					}
 				}
 				for _, w := range writers {
-					Expect(w.Close()).To(Or(Succeed(), MatchError(errStopped)))
+					Expect(w.Close(ctx)).To(Or(Succeed(), MatchError(errStopped)))
 				}
 				Expect(db.Close()).To(Succeed())
 				if persisted {

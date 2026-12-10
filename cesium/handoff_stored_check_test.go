@@ -58,7 +58,7 @@ var _ = It(
 		}
 		other := MustSucceed(db.OpenWriter(ctx, open(30)))
 		write(other, 30, 31)
-		Expect(other.Close()).To(Succeed())
+		Expect(other.Close(ctx)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, open(10)))
 		write(w, 10, 11, 12)
 		// The new writer would start inside the data of the other writer, as an open of

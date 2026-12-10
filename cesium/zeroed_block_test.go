@@ -170,7 +170,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			if arm {
 				c.arm()
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		if oneSession {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -190,7 +190,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			c.arm()
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		} else {
 			session(false, 1, 2, 3)
 			session(true, 10)

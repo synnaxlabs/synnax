@@ -66,7 +66,7 @@ func benchmarkReadDomains(b *testing.B, count int, open bool) {
 			b.Fatal(err)
 		}
 		defer func() {
-			if err := w.Close(); err != nil {
+			if err := w.Close(ctx); err != nil {
 				b.Error(err)
 			}
 		}()
@@ -173,7 +173,7 @@ func writeBenchData(
 	if _, _, err = w.Commit(b.Context(), nil); err != nil {
 		b.Fatal(err)
 	}
-	if err = w.Close(); err != nil {
+	if err = w.Close(ctx); err != nil {
 		b.Fatal(err)
 	}
 	return stamps

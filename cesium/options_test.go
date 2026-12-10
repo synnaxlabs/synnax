@@ -149,7 +149,7 @@ var _ = Describe("Log delete reserve", func() {
 		Expect(largest.Load()).To(
 			BeNumerically("<", log.EntryLimitAt(log.DeleteReserve)),
 		)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		stop()
 		Expect(db.Close()).To(Succeed())
 	})

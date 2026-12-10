@@ -282,7 +282,7 @@ var _ = Describe("Check: a writer commit leaves only the samples that a later co
 						}
 					}
 					for _, w := range ws {
-						Expect(w.Close()).To(Succeed(), fmt.Sprint(steps))
+						Expect(w.Close(ctx)).To(Succeed(), fmt.Sprint(steps))
 					}
 					held := readLeave(ctx, db, idx, data)
 					Expect(
@@ -428,7 +428,7 @@ var _ = Describe("Check: a writer commit leaves only the samples that a later co
 					}
 				}
 				for _, w := range ws {
-					Expect(w.Close()).To(Succeed(), fmt.Sprint(steps))
+					Expect(w.Close(ctx)).To(Succeed(), fmt.Sprint(steps))
 				}
 				check(fmt.Sprint(steps))
 			}

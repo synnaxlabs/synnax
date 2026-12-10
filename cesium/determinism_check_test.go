@@ -123,7 +123,7 @@ var _ = Describe("Pointer log determinism check", func() {
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(w.Sync()).To(Succeed())
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(db.Delete([]cesium.ChannelKey{11, 13})).To(Succeed())
 		Expect(closeDB()).To(Succeed())

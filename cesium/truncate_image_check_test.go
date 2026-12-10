@@ -85,7 +85,7 @@ func crashBeforeIndexSave(
 	)).To(Succeed())
 	disk.Writeback()
 	image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 	stop()
 	Expect(db.Close()).To(Succeed())
 	return image

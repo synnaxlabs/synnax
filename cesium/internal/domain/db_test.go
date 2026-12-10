@@ -82,7 +82,7 @@ var _ = Describe("DB", func() {
 						}))
 						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
 						Expect(db.Close()).To(MatchError(resource.ErrOpen))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						Expect(db.Close()).To(Succeed())
 					},
 				)
@@ -110,9 +110,9 @@ var _ = Describe("DB", func() {
 					func(ctx SpecContext) {
 						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
 						Expect(db.MarkClosed()).To(MatchError(resource.ErrOpen))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						w = MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					},
 				)
 
@@ -162,7 +162,7 @@ var _ = Describe("DB", func() {
 					unpin := db.Pin()
 					w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
 					Expect(db.Holds()).To(BeEquivalentTo(2))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					unpin()
 					release()
 					Expect(db.Holds()).To(BeZero())
@@ -196,7 +196,7 @@ var _ = Describe("DB", func() {
 						Expect(freed).To(BeFalse())
 						Expect(db.OpenWriter(ctx, domain.WriterConfig{})).Error().
 							To(MatchError(domain.ErrDBClosed))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 						Expect(freed).To(BeTrue())
 					},
 				)
