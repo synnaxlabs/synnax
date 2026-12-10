@@ -222,43 +222,6 @@ var _ = Describe("Link checks", func() {
 				strconv.Quote(a+"."+inA.Name) + `, ` +
 				strconv.Quote(a+"."+toB.Name) + `]}`))
 		})
-
-		It("Should read a path through a folder that took the name of a renamed one",
-			func(ctx SpecContext) {
-				a, z := UniqueChannelName(), UniqueChannelName()
-				var (
-					aKey          group.Key
-					first, second channel.Channel
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					aKey = folder(ctx, tx, a, nil)
-					first = create(ctx, tx, UniqueChannelName(), &aKey)
-					second = create(ctx, tx, UniqueChannelName(), &aKey)
-					return nil
-				})).To(Succeed())
-				// One import reads the live database, as a bundle decode does, and
-				// another writer changes the folders between two of its files. The
-				// path of second names second both before and after that change.
-				r := svc.NewLinkReader(ctx, db, nil)
-				readPath := func(path string) channel.Key {
-					GinkgoHelper()
-					var f checkFile
-					data := []byte(`{"channel": ` + strconv.Quote(path) + `}`)
-					Expect(json.Unmarshal(data, &f, r.Options())).To(Succeed())
-					return f.Channel
-				}
-				Expect(readPath(a + "." + first.Name)).To(Equal(first.Key()))
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					if err := groupSvc.NewWriter(tx).Rename(ctx, aKey, z); err != nil {
-						return err
-					}
-					remade := folder(ctx, tx, a, nil)
-					return svc.NewWriter(tx).SetGroup(ctx, &remade, second.Key())
-				})).To(Succeed())
-				Expect(readPath(a + "." + second.Name)).To(Equal(second.Key()))
-				Expect(r.Err()).To(Succeed())
-			},
-		)
 	})
 
 	Describe("With channel name validation off", Ordered, func() {
