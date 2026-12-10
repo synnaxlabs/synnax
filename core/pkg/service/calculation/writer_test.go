@@ -895,7 +895,6 @@ var _ = Describe("Writer", func() {
 				LocalIndex: index.LocalKey,
 			})
 		}
-		// every returns n stamps, span apart, from start.
 		// clearPrimary stores the calculation of key with no primary, as before the
 		// upgrade.
 		clearPrimary := func(ctx SpecContext, key calculation.Key) {
@@ -911,6 +910,7 @@ var _ = Describe("Writer", func() {
 				}).
 				Exec(ctx, node.DB)).To(Succeed())
 		}
+		// every returns n stamps, span apart, from start.
 		every := func(
 			start telem.TimeStamp,
 			span telem.TimeSpan,
@@ -1289,11 +1289,7 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, out.Key())).To(BeEmpty())
 			Expect(handled).To(BeEmpty())
 		},
-			Entry("when it was cancelled", func(
-				ctx context.Context,
-			) (context.Context, context.CancelFunc) {
-				return context.WithCancel(ctx)
-			}, context.Canceled),
+			Entry("when it was cancelled", context.WithCancel, context.Canceled),
 			Entry("when its deadline passed", func(
 				ctx context.Context,
 			) (context.Context, context.CancelFunc) {
