@@ -841,7 +841,7 @@ func (w *idxWriter) validateIndexSeries(s telem.Series) error {
 // resolveCommitEnd returns the end timestamp for a commit. For an index channel, this
 // returns the high watermark. For a non-index channel, this returns the stamp of sample
 // count-1 of the group. It returns false when the clock has not committed that stamp
-// yet, and a later commit of the clock can still stamp it.
+// yet, and a later commit of a writer of the clock can still stamp it.
 func (w *idxWriter) resolveCommitEnd(
 	ctx context.Context,
 	count int64,

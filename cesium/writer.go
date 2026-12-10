@@ -200,7 +200,9 @@ func (w *Writer) Write(
 // not skip, and that no write held, through the end of this commit, until a write lands
 // in that channel. A later commit calls skip again for each channel that this commit
 // skipped. The commit fails when the start of the writer lies inside a committed domain
-// of the clock and is not a stamp.
+// of the clock and is not a stamp. Only a writer of the clock that stamps the start
+// ends the wait, so a start before the start of each writer of the clock holds until
+// Close.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
