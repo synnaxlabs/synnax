@@ -101,9 +101,8 @@ var _ = Describe("Session", func() {
 				ctx SpecContext,
 			) {
 				exp := session.NewExport(ctx, l.ImEx, l.Channel, db, readAll)
-				env := MustSucceed(
-					MustSucceed(exp.Export(log.ResourceID(lg.Key))).Freeze(),
-				)
+				exported := MustSucceed(exp.Export(log.ResourceID(lg.Key)))
+				env := MustSucceed(exported.Freeze())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return l.Channel.NewWriter(tx).
 						Rename(ctx, ch.Key(), "renamed", false)

@@ -154,15 +154,16 @@ func (e Envelope) MarshalJSONTo(enc *jsontext.Encoder) error {
 // WithEncodeOptions returns e with opts added to each marshal of its body. An export
 // passes the options that write its channel links, which read the Core: marshal e
 // while that read is valid, or Freeze it first.
-func (e Envelope) WithEncodeOptions(opts ...json.Options) Envelope {
-	e.encodeOptions = append(slices.Clip(e.encodeOptions), opts...)
-	return e
+func (e *Envelope) WithEncodeOptions(opts ...json.Options) Envelope {
+	c := *e
+	c.encodeOptions = append(slices.Clip(c.encodeOptions), opts...)
+	return c
 }
 
 // Freeze returns e with its body written now with its encode options, in a
 // deterministic order, so that a later marshal reads nothing that those options read.
 // It returns an error when e has no body or the options fail to write it.
-func (e Envelope) Freeze() (Envelope, error) {
+func (e *Envelope) Freeze() (Envelope, error) {
 	if e.body == nil {
 		return Envelope{}, errors.New(
 			"envelope has no body; build one with Encode before freezing",
@@ -175,22 +176,24 @@ func (e Envelope) Freeze() (Envelope, error) {
 	if err != nil {
 		return Envelope{}, errors.Wrap(err, "encode envelope body")
 	}
-	e.encoded = encoded
-	return e, nil
+	c := *e
+	c.encoded = encoded
+	return c, nil
 }
 
 // WithDecodeOptions returns e with opts added to each decode of its body. An import
 // passes the options that read its channel links. e must have been unmarshaled.
-func (e Envelope) WithDecodeOptions(opts ...json.Options) Envelope {
-	e.decodeOptions = append(slices.Clip(e.decodeOptions), opts...)
-	e.codec = xjson.NewCodec(
-		append([]json.Options{decodeOptions}, e.decodeOptions...)...)
-	return e
+func (e *Envelope) WithDecodeOptions(opts ...json.Options) Envelope {
+	c := *e
+	c.decodeOptions = append(slices.Clip(c.decodeOptions), opts...)
+	codecOptions := append([]json.Options{decodeOptions}, c.decodeOptions...)
+	c.codec = xjson.NewCodec(codecOptions...)
+	return c
 }
 
 // DecodeOptions returns the options that WithDecodeOptions added, for an importer that
 // decodes part of the body in a later step of its own.
-func (e Envelope) DecodeOptions() []json.Options { return e.decodeOptions }
+func (e *Envelope) DecodeOptions() []json.Options { return e.decodeOptions }
 
 // decodeOptions are the JSON options every import decode uses.
 var decodeOptions = jsontext.AllowInvalidUTF8(true)

@@ -326,7 +326,8 @@ var _ = Describe("ImEx", func() {
 						return enc.WriteToken(jsontext.String(fmt.Sprintf("tag-%d", t)))
 					},
 				))
-				env = MustSucceed(env.WithEncodeOptions(counting).Freeze())
+				env = env.WithEncodeOptions(counting)
+				env = MustSucceed(env.Freeze())
 				Expect(json.Marshal(env)).To(MatchJSON(
 					`{"version":1,"type":"log","name":"n","tag":"tag-7"}`,
 				))
@@ -338,7 +339,8 @@ var _ = Describe("ImEx", func() {
 
 			It("Should error on an envelope with no body", func() {
 				env := imex.Envelope{Version: 1, Type: "log", Name: "n"}
-				Expect(env.WithEncodeOptions(tagWriter).Freeze()).Error().
+				env = env.WithEncodeOptions(tagWriter)
+				Expect(env.Freeze()).Error().
 					To(MatchError(ContainSubstring("envelope has no body")))
 			})
 		})
