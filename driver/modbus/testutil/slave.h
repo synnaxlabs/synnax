@@ -93,7 +93,8 @@ class Slave {
     std::vector<int> request_log;
     /// @brief the one-time delay before the next reply to each unit. Guarded by mu.
     std::map<int, std::chrono::milliseconds> stalls;
-    /// @brief whether a request that stall_next delays has arrived. Guarded by mu.
+    /// @brief whether a request that stall_next or hold_next delays has arrived.
+    /// Guarded by mu.
     bool stalled = false;
     std::condition_variable stalled_cv;
     /// @brief the units whose next reply waits for release. Guarded by mu.
@@ -593,8 +594,8 @@ public:
         stalls[unit] = delay;
     }
 
-    /// @brief waits until a request that stall_next delays arrives, or until the
-    /// timeout.
+    /// @brief waits until a request that stall_next or hold_next delays arrives, or
+    /// until the timeout.
     /// @returns true if one arrived.
     bool wait_for_stall(const std::chrono::milliseconds timeout) {
         std::unique_lock lock(mu);
