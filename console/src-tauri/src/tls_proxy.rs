@@ -163,6 +163,9 @@ struct Shared {
     secret: String,
     origins: Vec<String>,
     tls: TlsConnector,
+    /// Counts the connections to a Core that ended, so a spec can wait for one.
+    #[cfg(test)]
+    closed: Arc<tokio::sync::watch::Sender<usize>>,
 }
 
 impl Proxy {
@@ -179,6 +182,8 @@ impl Proxy {
                 secret: URL_SAFE_NO_PAD.encode(secret),
                 origins,
                 tls: TlsConnector::from(Arc::new(tls)),
+                #[cfg(test)]
+                closed: Arc::new(tokio::sync::watch::Sender::new(0)),
             }),
         })
     }
@@ -399,10 +404,14 @@ async fn open(shared: &Shared, target: &Target) -> io::Result<SendRequest<Incomi
     let (sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
         .await
         .map_err(io::Error::other)?;
+    #[cfg(test)]
+    let closed = shared.closed.clone();
     tokio::spawn(async move {
         if let Err(e) = conn.with_upgrades().await {
             eprintln!("tls proxy: connection failed: {e}");
         }
+        #[cfg(test)]
+        closed.send_modify(|n| *n += 1);
     });
     Ok(sender)
 }
@@ -600,17 +609,19 @@ mod tests {
 
     /// Starts a proxy that trusts the certificates of roots and returns its base URL.
     fn start_proxy(roots: &[u8]) -> String {
-        start_proxy_with(roots, None)
+        start_proxy_with(roots, None).0
     }
 
-    /// Starts a proxy as start_proxy does, that also serves the dev server at dev.
-    fn start_proxy_with(roots: &[u8], dev: Option<&str>) -> String {
+    /// Starts a proxy as start_proxy does, that also serves the dev server at dev, and
+    /// returns its base URL and state.
+    fn start_proxy_with(roots: &[u8], dev: Option<&str>) -> (String, Arc<Shared>) {
         let provider = Arc::new(provider());
         let config = config_with(provider.clone(), verifier(roots, &provider)).unwrap();
         let proxy = Proxy::bind(origins(dev.map(str::to_string)), config).unwrap();
         let url = proxy.url().unwrap();
+        let shared = proxy.shared.clone();
         tokio::spawn(proxy.serve());
-        url
+        (url, shared)
     }
 
     /// Opens a connection to the proxy at base.
@@ -681,19 +692,22 @@ mod tests {
     #[tokio::test]
     async fn reopens_the_connection_after_the_core_closes_it() {
         let core = start_core(provider()).await;
-        let base = start_proxy(CA);
+        let (base, shared) = start_proxy_with(CA, None);
+        let mut closed = shared.closed.subscribe();
         let mut sender = connect(&base).await;
         let path = format!("/localhost/{}/a", core.port);
-        for body in ["one", "two"] {
+        for (n, body) in ["one", "two"].into_iter().enumerate() {
             let res = sender
                 .send_request(request(&base, &path, Some(CONSOLE), body))
                 .await
                 .unwrap();
             assert_eq!(text(res).await, body);
             core.close_connections();
-            // Nothing tells the test when the proxy reads the close, as with an idle
-            // connection that a Core closes long before the next request.
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            let ended = closed.wait_for(|&count| count > n);
+            tokio::time::timeout(Duration::from_secs(5), ended)
+                .await
+                .unwrap()
+                .unwrap();
         }
         assert_eq!(core.connections.load(Ordering::SeqCst), 2);
     }
@@ -720,7 +734,7 @@ mod tests {
     async fn serves_the_dev_server_in_a_dev_build() {
         let core = start_core(provider()).await;
         let dev = "http://localhost:1420";
-        let base = start_proxy_with(CA, Some(dev));
+        let (base, _) = start_proxy_with(CA, Some(dev));
         let path = format!("/localhost/{}/a", core.port);
         for origin in [dev, CONSOLE] {
             let mut sender = connect(&base).await;
