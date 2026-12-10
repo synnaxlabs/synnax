@@ -407,6 +407,31 @@ jobs:
         run:
           pnpm turbo examples --filter "$PACKAGE" --log-order=stream --log-prefix=none
 
+      # On Linux, WebKit draws through Mesa's llvmpipe, which compiles each new shader
+      # on the compositor thread. With no compiled shaders, a page draws no frame for up
+      # to seconds, and Playwright's checks for a stable element time out. Mesa keeps
+      # the shaders on disk, so a run restores those of the newest run on main.
+      - name: Key the shader cache
+        id: shaders
+        if: inputs.test && inputs.webkit && !matrix.node && runner.os == 'Linux'
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+          SHARD: ${{ strategy.job-index }}
+        run: |
+          prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$(date -u +%F)-$SHARD" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the shader cache
+        id: shader-cache
+        if: steps.shaders.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/mesa-shaders
+          key: ${{ steps.shaders.outputs.key }}
+          restore-keys: ${{ steps.shaders.outputs.prefix }}
+
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
       # more shards than files, so neither project takes more shards than it has spec
       # files. Playwright's WebKit never frees the heap of a finished spec file
@@ -433,6 +458,7 @@ jobs:
           # WebKit names no URL when a module import fails, so the dev server logs the
           # requests that fail.
           SYNNAX_TEST_REQUEST_LOG: ${{ runner.temp }}/diagnostics/webkit-requests.log
+          MESA_SHADER_CACHE_DIR: ${{ runner.temp }}/mesa-shaders
         # A page crash leaves no memory data in the log, so a loop samples it.
         run: |
           mkdir -p "$RUNNER_TEMP/diagnostics"
@@ -523,6 +549,16 @@ jobs:
               || status=1
           fi
           exit "$status"
+
+      # Only main saves, as other branches cannot restore a cache of a branch.
+      - name: Save the shader cache
+        if:
+          steps.shaders.outcome == 'success' && !cancelled() && github.ref ==
+          'refs/heads/main' && steps.shader-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/mesa-shaders
+          key: ${{ steps.shaders.outputs.key }}
 
       - name: Set up Deno
         if: inputs.runtimes && matrix.lint
