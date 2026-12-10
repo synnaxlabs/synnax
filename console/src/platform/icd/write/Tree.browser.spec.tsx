@@ -16,7 +16,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type FC, useState } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
