@@ -2841,6 +2841,31 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(tsFrame.Count()).To(Equal(0))
 					Expect(w.Close()).To(Succeed())
 				})
+
+				It("Should commit at its start when the clock holds no stamps", func(
+					ctx SpecContext,
+				) {
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
+					createWithIndex(ctx, db, idx, data, telem.Int64T)
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Clock:    idx,
+						Channels: []cesium.ChannelKey{data},
+						Start:    10 * telem.SecondTS,
+						Unstored: true,
+					}))
+					for range 2 {
+						written := mustWrite(
+							ctx,
+							w,
+							telem.UnaryFrame(data, telem.NewSeriesV[int64](1, 2, 3)),
+						)
+						Expect(written.Get(data).Series).To(HaveLen(1))
+						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+					}
+					Expect(w.Close()).To(Succeed())
+					Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
+						To(BeZero())
+				})
 			})
 
 			Describe("Domain start", func() {
