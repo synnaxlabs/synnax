@@ -10,7 +10,9 @@
 package calculation_test
 
 import (
+	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -42,6 +45,8 @@ var _ = Describe("Requests on a dependency across one commit", Ordered, func() {
 		channelSvc *channel.Service
 		calcSvc    *calcsvc.Service
 		c          *calculation.Service
+		// compiles counts the compiles of c.
+		compiles atomic.Int64
 	)
 
 	BeforeAll(func(ctx SpecContext) {
@@ -87,6 +92,14 @@ var _ = Describe("Requests on a dependency across one commit", Ordered, func() {
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
+			Compile: func(
+				ctx context.Context,
+				db *gorp.DB,
+				cfgs ...compiler.Config,
+			) (compiler.Module, error) {
+				compiles.Add(1)
+				return compiler.Compile(ctx, db, cfgs...)
+			},
 		}))
 		StartRun(c.Run)
 	})
@@ -312,4 +325,168 @@ var _ = Describe("Requests on a dependency across one commit", Ordered, func() {
 		})).To(Succeed())
 		streams(s, base, x.Key(), 3, 9)
 	})
+
+	// broken creates base and x, whose stored calculation names base, then renames
+	// base so that each compile of x fails. It returns base with its new name.
+	broken := func(ctx SpecContext) (channel.Channel, channel.Channel) {
+		GinkgoHelper()
+		base, x := virtual(), virtual()
+		createAll(ctx, &base, &x)
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return calcSvc.NewWriter(tx).Create(ctx, &calcsvc.Calculation{
+				Output:     x.Key(),
+				Expression: fmt.Sprintf("return %s * 2", base.Name),
+			})
+		})).To(Succeed())
+		base.Name = UniqueChannelName()
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Rename(ctx, base.Key(), base.Name, false)
+		})).To(Succeed())
+		return base, x
+	}
+	setExpression := func(ctx SpecContext, tx gorp.Tx, out channel.Key, expr string) {
+		GinkgoHelper()
+		record := MustSucceed(calcSvc.Outputs(ctx, tx, out))[out]
+		MustSucceed(calcSvc.NewWriter(tx).Apply(ctx, record.Key, calcsvc.NewSetAction(
+			calcsvc.SetPayload{Path: []string{"expression"}, Value: expr},
+		)))
+	}
+	request := func(ctx SpecContext, keys ...channel.Key) *calculation.RequestManager {
+		GinkgoHelper()
+		rm := c.OpenRequestManager()
+		Expect(rm.Set(ctx, keys)).To(Succeed())
+		return rm
+	}
+	// silent waits until a write to base gives a frame with nothing for key.
+	silent := func(s stream, base channel.Channel, key channel.Key) {
+		GinkgoHelper()
+		Eventually(func(g Gomega) {
+			g.Expect(s.w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1)))).
+				To(BeTrue())
+			g.Consistently(s.out.Outlet(), 200*time.Millisecond).ShouldNot(Receive(
+				Satisfy(func(res framer.StreamerResponse) bool {
+					return len(res.Frame.Get(key).Series) > 0
+				}),
+			))
+		}, 5*time.Second).Should(Succeed())
+	}
+
+	It("Should stop x once the rejected request left after an earlier close closes",
+		func(ctx SpecContext) {
+			base, x := broken(ctx)
+			first, second := request(ctx, x.Key()), request(ctx, x.Key())
+			s := open(ctx, base, x.Key())
+			Expect(first.Close()).To(Succeed())
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				setExpression(ctx, tx, x.Key(), fmt.Sprintf("return %s * 3", base.Name))
+				return nil
+			})).To(Succeed())
+			streams(s, base, x.Key(), 3, 9)
+			Expect(second.Close()).To(Succeed())
+			silent(s, base, x.Key())
+		},
+	)
+
+	It("Should count a request that a rename of x rejects again only once",
+		func(ctx SpecContext) {
+			base, x := broken(ctx)
+			z := virtual()
+			createAll(ctx, &z)
+			rm := request(ctx, x.Key())
+			zRequest := request(ctx, z.Key())
+			DeferCleanup(func() { Expect(zRequest.Close()).To(Succeed()) })
+			s := open(ctx, base, x.Key(), z.Key())
+			before := compiles.Load()
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					Rename(ctx, x.Key(), UniqueChannelName(), false)
+			})).To(Succeed())
+			// The close runs after the request that the rename compiles again.
+			Eventually(compiles.Load).Should(BeNumerically(">", before))
+			Expect(rm.Close()).To(Succeed())
+			// z starts in the commit that fixes x, so once z streams, x would too.
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				setExpression(ctx, tx, x.Key(), fmt.Sprintf("return %s * 3", base.Name))
+				return calcSvc.NewWriter(tx).Create(ctx, &calcsvc.Calculation{
+					Output:     z.Key(),
+					Expression: fmt.Sprintf("return %s * 5", base.Name),
+				})
+			})).To(Succeed())
+			streams(s, base, z.Key(), 3, 15)
+			silent(s, base, x.Key())
+		},
+	)
+
+	It("Should start a rejected request on x after a rename of x once a fix lands",
+		func(ctx SpecContext) {
+			base, x := broken(ctx)
+			rm := request(ctx, x.Key())
+			s := open(ctx, base, x.Key())
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					Rename(ctx, x.Key(), UniqueChannelName(), false)
+			})).To(Succeed())
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				setExpression(ctx, tx, x.Key(), fmt.Sprintf("return %s * 3", base.Name))
+				return nil
+			})).To(Succeed())
+			streams(s, base, x.Key(), 3, 9)
+			Expect(rm.Close()).To(Succeed())
+			silent(s, base, x.Key())
+		},
+	)
+
+	It("Should start a rejected request on a reader of x once a fix of x lands",
+		func(ctx SpecContext) {
+			base, x := broken(ctx)
+			y := virtual()
+			createAll(ctx, &y)
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return calcSvc.NewWriter(tx).Create(ctx, &calcsvc.Calculation{
+					Output:     y.Key(),
+					Expression: fmt.Sprintf("return %s + 1", x.Name),
+				})
+			})).To(Succeed())
+			rm := request(ctx, y.Key())
+			s := open(ctx, base, y.Key())
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				setExpression(ctx, tx, x.Key(), fmt.Sprintf("return %s * 3", base.Name))
+				return nil
+			})).To(Succeed())
+			streams(s, base, y.Key(), 3, 10)
+			Expect(rm.Close()).To(Succeed())
+			silent(s, base, y.Key())
+		},
+	)
+
+	It("Should start a rejected request on x when a later commit gives x a new "+
+		"calculation", func(ctx SpecContext) {
+		base, x := broken(ctx)
+		rm := request(ctx, x.Key())
+		DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+		s := open(ctx, base, x.Key())
+		record := MustSucceed(calcSvc.Outputs(ctx, dist.DB, x.Key()))[x.Key()]
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return calcSvc.NewWriter(tx).Delete(ctx, record.Key)
+		})).To(Succeed())
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return calcSvc.NewWriter(tx).Create(ctx, &calcsvc.Calculation{
+				Output:     x.Key(),
+				Expression: fmt.Sprintf("return %s * 3", base.Name),
+			})
+		})).To(Succeed())
+		streams(s, base, x.Key(), 3, 9)
+	})
+
+	It(
+		"Should close a rejected request on x after x is deleted",
+		func(ctx SpecContext) {
+			_, x := broken(ctx)
+			rm := request(ctx, x.Key())
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Delete(ctx, x.Key(), false)
+			})).To(Succeed())
+			Expect(rm.Close()).To(Succeed())
+		},
+	)
 })
