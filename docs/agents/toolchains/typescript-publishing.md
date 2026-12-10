@@ -3,11 +3,14 @@
 ## Package layout
 
 `src/index.ts` entry, tests co-located, `dist/` output (ESM `index.js`, types at
-`dist/src/index.d.ts`). X builds with `lib({ transpiled: true })` instead: one file per
-source file, so `dist/` mirrors `src/` (`dist/index.js`, `dist/index.d.ts`). Lyra builds
-with `lib({ modules: true })`, which implies `transpiled`: it has no root entry, and
-each `src/<name>/index.ts` is a subpath export, such as `@synnaxlabs/lyra/button`.
-Standard scripts: `build` = `vite build`, plus `check-types`, `test`, `lint`, `fix`.
+`dist/src/index.d.ts`). X, Freighter, and the Client build with
+`lib({ transpiled: true })` instead: one file per source file, so `dist/` mirrors `src/`
+(`dist/index.js`, `dist/index.d.ts`). Freighter and the Client set
+`"sideEffects": false`. X lists the modules that still run code at load, such as
+`dist/zod/parse.js`, so that a bundler keeps them. Lyra builds with
+`lib({ modules: true })`, which implies `transpiled`: it has no root entry, and each
+`src/<name>/index.ts` is a subpath export, such as `@synnaxlabs/lyra/button`. Standard
+scripts: `build` = `vite build`, plus `check-types`, `test`, `lint`, `fix`.
 
 ## Bundling and publishing
 
@@ -16,6 +19,11 @@ consumer's installer supplies the code) or **bundled** (the code is copied into
 `dist/`). The choice belongs in the package's `vite.config.ts`
 `rolldownOptions.external` array. A transpiled package bundles nothing: every runtime
 import stays in `dist/`, so each one is a `dependencies` or `peerDependencies` entry.
+The Client is the one exception. Its `vendor-immer` step copies Immer's production build
+to `dist/immer.js` and points the `from "immer"` imports at that copy, because Immer's
+other builds read `process.env.NODE_ENV` at load, which Deno refuses without
+`--allow-env` and a page with no bundler does not have. Immer stays in `dependencies`
+only for the `import type { Draft }` lines in the emitted `.d.ts` files.
 
 > **Externalize what appears in your public API surface, or what must exist exactly
 > once. Bundle everything else.**

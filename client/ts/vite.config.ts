@@ -9,10 +9,11 @@
 
 /// <reference types="vitest/config" />
 
-import { isProd, lib, testCore } from "@synnaxlabs/vite-plugin";
+import { lib, testCore } from "@synnaxlabs/vite-plugin";
 import { playwright } from "@vitest/browser-playwright";
-import { globSync } from "node:fs";
-import path from "path";
+import { globSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import type { TestProjectInlineConfiguration } from "vitest/config";
 
@@ -83,49 +84,51 @@ const browserProject = (
   },
 });
 
-// Browsers with no bundler have no `process`, so the browser entry must not read it.
-const noProcess = (): Plugin => ({
-  name: "no-process",
-  generateBundle(_, bundle) {
-    for (const chunk of Object.values(bundle))
-      if (
-        chunk.type === "chunk" &&
-        chunk.name !== "testutil" &&
-        /(?<![.\w$])process(\??\.[\w$]|\[)/.test(chunk.code)
-      )
-        this.error(`${chunk.fileName} reads process`);
+// Immer's own builds read `process.env.NODE_ENV` at load, which Deno refuses without
+// --allow-env and a browser with no bundler does not have. The client ships Immer's
+// production build instead, and its modules import that copy.
+const vendorImmer = (): Plugin => ({
+  name: "vendor-immer",
+  apply: "build",
+  closeBundle: {
+    order: "post",
+    sequential: true,
+    handler: () => {
+      const outDir = path.resolve(import.meta.dirname, "dist");
+      const immer = path.dirname(
+        createRequire(import.meta.url).resolve("immer/package.json"),
+      );
+      const vendored = path.join(outDir, "immer.js");
+      const license = readFileSync(path.join(immer, "LICENSE"), "utf8").trim();
+      const code = readFileSync(path.join(immer, "dist/immer.production.mjs"), "utf8");
+      writeFileSync(
+        vendored,
+        `/*\n${license}\n*/\n${code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, "\n")}`,
+      );
+      for (const file of globSync("**/*.js", { cwd: outDir })) {
+        const full = path.join(outDir, file);
+        if (full === vendored) continue;
+        let src = readFileSync(full, "utf8");
+        if (src.includes('from "immer"')) {
+          let rel = path
+            .relative(path.dirname(full), vendored)
+            .replaceAll(path.sep, "/");
+          if (!rel.startsWith(".")) rel = `./${rel}`;
+          src = src.replaceAll('from "immer"', `from "${rel}"`);
+          writeFileSync(full, src);
+        }
+        if (/["']immer(\/[^"']*)?["']/.test(src))
+          throw new Error(
+            `dist/${file} still imports immer in a form vendor-immer does not rewrite`,
+          );
+      }
+    },
   },
 });
 
 export default defineConfig({
-  define: {
-    __VERSION__: JSON.stringify(packageJSON.version),
-    // The bundled Immer reads this at load, and browsers with no bundler have no
-    // `process`.
-    "process.env.NODE_ENV": JSON.stringify(isProd() ? "production" : "development"),
-  },
-  plugins: [lib({ name: "client" }), noProcess()],
-  build: {
-    lib: {
-      entry: {
-        index: path.resolve(".", "src/index.ts"),
-        testutil: path.resolve(".", "src/testutil/index.ts"),
-        // The synthetic Core alone loads outside Vitest, as in a bench page.
-        "testutil/core": path.resolve(".", "src/testutil/core.ts"),
-      },
-    },
-    rolldownOptions: {
-      external: [
-        /^zod(\/|$)/,
-        "vitest",
-        /^@vitest\//,
-        /^node:/,
-        "@synnaxlabs/alamos",
-        "@synnaxlabs/freighter",
-        "@synnaxlabs/x",
-      ],
-    },
-  },
+  define: { __VERSION__: JSON.stringify(packageJSON.version) },
+  plugins: [lib({ name: "client", transpiled: true }), vendorImmer()],
   test: {
     globals: true,
     provide: testCore(),

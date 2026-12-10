@@ -23,7 +23,7 @@ import {
   type FetchInit,
   type FetchResponse,
 } from "@/connector";
-import { asTLSFailure, Timeout, Unreachable } from "@/errors";
+import { asTLSFailure, registerErrors, Timeout, Unreachable } from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
 import type { UnaryClient } from "@/unary";
@@ -217,6 +217,7 @@ export class HTTPClient
     connector = defaultConnector(),
   }: HTTPClientConfig) {
     super();
+    registerErrors();
     this.endpoint = endpoint.replace({ protocol: secure ? "https" : "http" });
     this.encoder = codec;
     this.timeout = limitOf(timeout);

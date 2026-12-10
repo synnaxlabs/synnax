@@ -149,6 +149,29 @@ describe("lib", () => {
       expect(read(root, "index.d.ts")).toContain('export * from "./a.js";');
     });
 
+    it("should replace each define key in the emitted JavaScript", async () => {
+      const root = createPackage(
+        {
+          "src/index.ts":
+            "declare const __VERSION__: string;\n" +
+            "export const v = __VERSION__;\n" +
+            "const o: Record<string, number> = {};\n" +
+            "export const w = o.__VERSION__;\n",
+        },
+        { transpiled: true },
+      );
+      await build({
+        root,
+        configFile: false,
+        logLevel: "silent",
+        define: { __VERSION__: JSON.stringify("1.2.3") },
+        plugins: lib({ name: "pkg", transpiled: true }),
+      });
+      const code = read(root, "index.js");
+      expect(code).toContain('export const v = "1.2.3";');
+      expect(code).toContain("export const w = o.__VERSION__;");
+    });
+
     it("should copy stylesheets beside their modules", async () => {
       const root = createPackage(
         {

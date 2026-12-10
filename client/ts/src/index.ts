@@ -9,11 +9,10 @@
 
 import type { access } from "@/access";
 import type { arc } from "@/arc";
-import { channel } from "@/channel";
-import { framer } from "@/framer";
 
 export { access } from "@/access";
 export { actions } from "@/actions";
+export { Channel, Frame, isCalculated } from "@/aliases";
 export { arc } from "@/arc";
 export { auth } from "@/auth";
 export { batch } from "@/batch";
@@ -128,8 +127,3 @@ export {
 export type Policy = access.policy.Policy;
 export type Role = access.role.Role;
 export type Param = arc.types.Param;
-export const Channel = channel.Channel;
-export type Channel = channel.Channel;
-export const isCalculated = channel.isCalculated;
-export const Frame = framer.Frame;
-export type Frame = framer.Frame;
