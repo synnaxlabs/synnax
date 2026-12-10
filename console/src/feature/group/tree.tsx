@@ -137,8 +137,8 @@ export const createTreeItems = (
           </Menu.Item>
         )}
         {creators.map(
-          ({ type, CreateItem }) =>
-            CreateItem != null && <CreateItem key={type} group={firstID.key} />,
+          ({ type, CreateItems }) =>
+            CreateItems != null && <CreateItems key={type} group={firstID.key} />,
         )}
         {hasUpdatePermission && <PlatformGroup.CreateFromSelectionItem {...props} />}
         <Menu.Divider />

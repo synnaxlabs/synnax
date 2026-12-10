@@ -115,7 +115,7 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
   );
 };
 
-const CreateItem = ({ group }: Group.CreateItemProps): ReactElement | null => {
+const CreateItems = ({ group }: Group.CreateItemsProps): ReactElement | null => {
   const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const create = Channel.useCreateModal();
   const createCalculated = Channel.useCalculatedModal();
@@ -142,7 +142,7 @@ export const GROUP_MEMBER: Group.Member = {
   type: "channel",
   children: (client, key) =>
     Tree.createSource(client.channels, { where: { groups: [key] } }, toResource),
-  CreateItem,
+  CreateItems,
 };
 
 /** Lists the top level of the channel tree: its groups and the channels in no group. */
