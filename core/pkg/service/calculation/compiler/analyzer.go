@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -64,6 +65,9 @@ type Analyzer struct {
 	// stl holds the Arc standard library symbols, built on the first analysis.
 	// symbol.NewRoot copies them into each analysis, so later analyses reuse them.
 	stl []*symbol.Symbol
+	// allowed returns whether the reader of the diagnostics may retrieve a record. With
+	// none, the diagnostics name no channel that the expression does not.
+	allowed func(resource.ID) bool
 }
 
 // NewAnalyzer returns an Analyzer that resolves channels through symbols. snap reads
@@ -96,6 +100,14 @@ func (a *Analyzer) WithChannels(
 	return a
 }
 
+// WithAllowed makes the diagnostics of a name the channels that the reader may see:
+// those that allowed accepts, with each of their folders. Use it only when a search of
+// the symbols of a finds only such channels. It returns a.
+func (a *Analyzer) WithAllowed(allowed func(resource.ID) bool) *Analyzer {
+	a.allowed = allowed
+	return a
+}
+
 func (r *cachingResolver) Resolve(
 	ctx context.Context,
 	name string,
@@ -122,9 +134,16 @@ func (r *cachingResolver) Resolve(
 
 // newRoot returns the root that the expression of a calculation resolves in: the
 // channels that symbols gives and the standard library with no module that a program
-// can import, since a calculation imports none. cfg is how the expression is lexed.
+// can import, since a calculation imports none. cfg is how the expression is lexed. Its
+// diagnostics name no channel that the expression does not, since no reader filters
+// symbols.
 func newRoot(symbols arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
-	return symbol.NewRoot(symbols, calculationSymbols(), symbol.WithParserConfig(cfg))
+	return symbol.NewRoot(
+		symbols,
+		calculationSymbols(),
+		symbol.WithParserConfig(cfg),
+		symbol.WithChannelNamesHidden(true),
+	)
 }
 
 func calculationSymbols() []*symbol.Symbol {
@@ -178,7 +197,12 @@ func (a *Analyzer) AnalyzeExpression(
 	if a.stl == nil {
 		a.stl = calculationSymbols()
 	}
-	root := symbol.NewRoot(a.resolver, a.stl, symbol.WithParserConfig(a.cfg))
+	root := symbol.NewRoot(
+		a.resolver,
+		a.stl,
+		symbol.WithParserConfig(a.cfg),
+		symbol.WithChannelNamesHidden(a.allowed == nil),
+	)
 	guard.Bind(root)
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
@@ -242,6 +266,7 @@ func (a *Analyzer) guard(
 		lookups,
 		resolver.NewConsistent(a.symbols),
 		kept,
+		a.allowed,
 	)
 }
 

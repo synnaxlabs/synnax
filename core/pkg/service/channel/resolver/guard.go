@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -48,11 +49,18 @@ type heldChannel struct {
 	key  channel.Key
 	name string
 	path string
+	// visible is true when the reader of the diagnostics of the guard may retrieve the
+	// channel and each of its folders.
+	visible bool
 }
 
 // NewBareGuard returns a BareGuard over r for the kept channels of channels with keys,
 // as snap holds them. It records their paths in lookups. A key that no channel holds is
-// left out. Call Bind before the compile.
+// left out. allowed returns whether the reader of the diagnostics of the guard may
+// retrieve a record, or is nil when any reader may retrieve each. A diagnostic names
+// the path of a kept channel only when the root of the guard shows channel names
+// (symbol.WithChannelNamesHidden) and allowed accepts the channel and its folders. Call
+// Bind before the compile.
 func NewBareGuard(
 	ctx context.Context,
 	channels *channel.Service,
@@ -60,14 +68,15 @@ func NewBareGuard(
 	lookups *Lookups,
 	r arc.SymbolResolver,
 	keys []channel.Key,
+	allowed func(resource.ID) bool,
 ) (*BareGuard, error) {
-	held, err := heldChannels(ctx, channels, snap, keys)
+	held, err := heldChannels(ctx, channels, snap, keys, allowed)
 	if err != nil {
 		return nil, err
 	}
 	if len(keys) > 0 {
 		lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-			again, err := heldChannels(ctx, channels, snap, keys)
+			again, err := heldChannels(ctx, channels, snap, keys, allowed)
 			return slices.Equal(held, again), err
 		})
 	}
@@ -75,12 +84,13 @@ func NewBareGuard(
 }
 
 // heldChannels returns each channel of channels in a folder of keys, as snap holds it,
-// by descending key.
+// by descending key, and whether allowed accepts it and its folders.
 func heldChannels(
 	ctx context.Context,
 	channels *channel.Service,
 	snap gorp.Snapshot,
 	keys []channel.Key,
+	allowed func(resource.ID) bool,
 ) ([]heldChannel, error) {
 	if len(keys) == 0 {
 		return nil, nil
@@ -112,6 +122,8 @@ func heldChannels(
 			key:  found[i].Key(),
 			name: found[i].Name,
 			path: path,
+			visible: allowed == nil ||
+				(allowed(found[i].ResourceID()) && paths[i].Visible(allowed)),
 		}
 	}
 	slices.SortFunc(
@@ -146,11 +158,14 @@ func (g *BareGuard) Resolve(ctx context.Context, name string) (*symbol.Symbol, e
 // Check returns diagnostics for channels, those of each node and function of the
 // compiled text. They name each kept channel in a folder that channels read or write by
 // a bare name where the root cannot read its path, and each that channels no longer
-// read or write while they read the channel of its bare name, which is not kept. It
-// returns nil when there is none.
+// read or write while they read the channel of its bare name, which is not kept. Each
+// names the path of its channel only as NewBareGuard describes. It returns nil when
+// there is none.
 func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error {
 	var diag diagnostics.Diagnostics
+	hidden := g.root.ChannelNamesHidden()
 	for _, h := range g.held {
+		shown := !hidden && h.visible
 		if !uses(
 			channels,
 			func(key channel.Key, _ string) bool { return key == h.key },
@@ -160,7 +175,7 @@ func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error 
 				return err
 			}
 			if moved {
-				diag.Add(diagnostics.Error(&movedReadError{held: h}, nil))
+				diag.Add(diagnostics.Error(&movedReadError{held: h, shown: shown}, nil))
 			}
 			continue
 		}
@@ -173,17 +188,31 @@ func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error 
 		if err != nil {
 			return err
 		}
-		if !readable {
-			diag.Add(diagnostics.Error(
-				&bareReadError{held: h, hint: g.root.PathHint(h.path)},
-				nil,
-			))
+		if readable {
+			continue
 		}
+		e := &bareReadError{held: h, shown: shown}
+		if shown {
+			e.hint = g.root.PathHint(h.path)
+		} else if e.topLevel, err = g.topLevel(ctx, h.name); err != nil {
+			return err
+		}
+		diag.Add(diagnostics.Error(e, nil))
 	}
 	if diag.Empty() {
 		return nil
 	}
 	return &diag
+}
+
+// topLevel reports whether a channel that is not in a folder has name, as the resolver
+// of g gave the compile.
+func (g *BareGuard) topLevel(ctx context.Context, name string) (bool, error) {
+	_, err := g.SymbolResolver.Resolve(ctx, name)
+	if errors.Is(err, query.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // moved reports whether channels read or write the channel that the bare name of h
@@ -227,34 +256,66 @@ func uses(
 	return false
 }
 
+// editorHint is the hint of a guard diagnostic that names no path.
+const editorHint = "open it in the editor to see the channel and how to fix it"
+
 // bareReadError is a read of a kept channel in a folder by its bare name, where the
-// text cannot read its path.
+// text cannot read its path. When shown is false, it names only the bare name.
 type bareReadError struct {
-	held heldChannel
+	held  heldChannel
+	shown bool
+	// hint is how to make the path readable, when shown.
 	hint string
+	// topLevel is true when a channel that is not in a folder has the name.
+	topLevel bool
 }
 
 // Error implements the error interface.
 func (e *bareReadError) Error() string {
-	return fmt.Sprintf(
-		"%q reads channel %q, but a bare name now reads only a channel that is not "+
-			"in a folder",
+	if e.shown {
+		return fmt.Sprintf(
+			"%q reads channel %q, but a bare name now reads only a channel that is "+
+				"not in a folder",
+			e.held.name,
+			e.held.path,
+		)
+	}
+	msg := fmt.Sprintf(
+		"%q read a channel in a folder whose name Arc cannot read, but a bare name "+
+			"now reads only a channel that is not in a folder",
 		e.held.name,
-		e.held.path,
 	)
+	if !e.topLevel {
+		msg += ", and no such channel has the name"
+	}
+	return msg
 }
 
 // GetHint implements the hint interface of diagnostics.
 func (e *bareReadError) GetHint() string {
+	if !e.shown {
+		return editorHint
+	}
 	return e.hint + ", then write the path of the channel"
 }
 
 // movedReadError is a read of the channel of a bare name, which is not kept, in place
-// of the kept channel of the name in a folder, which the text no longer reads.
-type movedReadError struct{ held heldChannel }
+// of the kept channel of the name in a folder, which the text no longer reads. When
+// shown is false, it names only the bare name.
+type movedReadError struct {
+	held  heldChannel
+	shown bool
+}
 
 // Error implements the error interface.
 func (e *movedReadError) Error() string {
+	if !e.shown {
+		return fmt.Sprintf(
+			"%q now reads a channel that is not in a folder, but it read a channel in "+
+				"a folder before",
+			e.held.name,
+		)
+	}
 	return fmt.Sprintf(
 		"%q now reads a channel that is not in a folder, but it read channel %q before",
 		e.held.name,
@@ -264,6 +325,9 @@ func (e *movedReadError) Error() string {
 
 // GetHint implements the hint interface of diagnostics.
 func (e *movedReadError) GetHint() string {
+	if !e.shown {
+		return editorHint
+	}
 	return fmt.Sprintf(
 		"write the path %q to read that channel. to read the channel that is not in a "+
 			"folder, remove %q and save a text that builds with no errors. then add "+

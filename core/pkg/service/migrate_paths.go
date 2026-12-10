@@ -270,15 +270,15 @@ func (p *pathPass) reportKept(
 			Description: fmt.Sprintf(
 				"The text of %s %q reads channel %q by a bare name at line %d, "+
 					"column %d. A bare name now reads only a channel that is not in a "+
-					"folder. The upgrade did not write the path %q of the channel "+
-					"that the text read before, because %s. %s %q does not compile "+
-					"until its text reads that path. %s",
+					"folder. The upgrade did not write the path of the channel in a "+
+					"folder that the text read before, because %s. %s %q does not "+
+					"compile until its text reads that path. %s Open the text in the "+
+					"editor to see the path.",
 				text,
 				holder,
 				r.Name,
 				r.Line,
 				r.Column+1,
-				r.NewName,
 				why,
 				strings.ToUpper(noun[:1])+noun[1:],
 				holder,

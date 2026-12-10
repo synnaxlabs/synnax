@@ -146,8 +146,50 @@ var _ = Describe("Kept channels", func() {
 			}
 			a := newAnalyzer().WithChannels(channelSvc, nil)
 			res, err := keep(ctx, a, "return "+name+" * 2", kept)
-			Expect(err).To(MatchError(ContainSubstring(expected(name))))
+			Expect(err).To(MatchError(SatisfyAll(
+				ContainSubstring(expected(name)),
+				ContainSubstring("open it in the editor to see the channel and how "+
+					"to fix it"),
+				Not(ContainSubstring(place)),
+			)))
 			Expect(res.Deps).To(ConsistOf(read))
+		},
+		Entry(
+			"whose path Arc cannot read",
+			"Stand A",
+			true,
+			func(name string) string {
+				return `"` + name + `" read a channel in a folder whose name Arc ` +
+					`cannot read, but a bare name now reads only a channel that is ` +
+					`not in a folder`
+			},
+		),
+		Entry(
+			"that the name read before it moved",
+			"plant",
+			false,
+			func(name string) string {
+				return `"` + name + `" now reads a channel that is not in a folder, ` +
+					`but it read a channel in a folder before`
+			},
+		),
+	)
+
+	DescribeTable("Should name the path of a kept channel that the reader may see",
+		func(
+			ctx SpecContext,
+			place string,
+			readsKept bool,
+			expected func(name string) string,
+		) {
+			name := channeltestutil.UniqueChannelName()
+			create(ctx, "", name)
+			kept := create(ctx, place, name)
+			a := newAnalyzer().
+				WithChannels(channelSvc, nil).
+				WithAllowed(func(resource.ID) bool { return true })
+			Expect(keep(ctx, a, "return "+name+" * 2", kept)).Error().
+				To(MatchError(ContainSubstring(expected(name))))
 		},
 		Entry(
 			"whose path Arc cannot read",
@@ -167,6 +209,26 @@ var _ = Describe("Kept channels", func() {
 			},
 		),
 	)
+
+	It("Should name no path of a kept channel in a folder that the reader may not "+
+		"see", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		create(ctx, "", name)
+		kept := create(ctx, "Stand A", name)
+		a := newAnalyzer().
+			WithChannels(channelSvc, nil).
+			WithAllowed(func(id resource.ID) bool { return id.Type != resource.TypeGroup })
+		Expect(
+			keep(ctx, a, "return "+name+" * 2", kept),
+		).Error().
+			To(MatchError(SatisfyAll(
+				ContainSubstring(
+					`"`+name+`" read a channel in a folder whose name Arc `+
+						`cannot read`,
+				),
+				Not(ContainSubstring("Stand A")),
+			)))
+	})
 
 	It("Should read a kept channel by its path", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
