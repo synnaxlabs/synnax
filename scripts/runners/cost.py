@@ -106,7 +106,7 @@ class MetricData(TypedDict):
 
 
 class Lister(Protocol):
-    def retrieve(self, channels: list[str], /) -> list[sy.Channel]: ...
+    def retrieve(self, *, name: sy.filter.StringDict) -> list[sy.Channel]: ...
 
 
 class Core(ReadsLatest, Protocol):
@@ -402,7 +402,7 @@ class Cost:
         fetch cadence and the live writes hold across a restart."""
         self.known = sorted(r for r in known if instance_prefix(r) is not None)
         try:
-            for ch in client.channels.retrieve(["^cost_.*_365d$"]):
+            for ch in client.channels.retrieve(name={"regex": "^cost_.*_365d$"}):
                 if m := TYPE_CHANNEL.match(ch.name):
                     self.types.add(m.group(1))
             found = latest(client, names=list(self.channels()))

@@ -33,20 +33,26 @@ def parse(*argv: str) -> argparse.Namespace:
 class TestChannels:
     """Tests for the channels the scripts create on the Core."""
 
-    def test_should_rewrite_the_expression_of_a_calculated_channel(self) -> None:
+    def test_should_create_a_calculation_for_a_new_channel(self) -> None:
+        client = Client()
+        Channels(client=client, enabled=True).calculated("cost", expression="return a")
+        assert client.calculations.of("cost").expression == "return a"
+
+    def test_should_rewrite_the_expression_of_a_calculation(self) -> None:
         client = Client()
         channels = Channels(client=client, enabled=True)
         channels.calculated("cost", expression="return a")
         channels.calculated("cost", expression="return a + b")
-        assert client.channels.stored["cost"].expression == "return a + b"
+        assert len(client.calculations.stored) == 1
+        assert client.calculations.of("cost").expression == "return a + b"
 
-    def test_should_keep_an_unchanged_calculated_channel(self) -> None:
+    def test_should_keep_an_unchanged_calculation(self) -> None:
         client = Client()
         channels = Channels(client=client, enabled=True)
         channels.calculated("cost", expression="return a")
         channels.calculated("cost", expression="return a")
-        assert len(client.channels.created) == 2
-        assert client.channels.stored["cost"].expression == "return a"
+        assert len(client.calculations.stored) == 1
+        assert client.calculations.set == []
 
     def test_should_raise_when_the_core_refuses_the_expression(
         self, monkeypatch: pytest.MonkeyPatch
@@ -55,12 +61,26 @@ class TestChannels:
         channels = Channels(client=client, enabled=True)
         channels.calculated("cost", expression="return a")
 
-        def refuse(key: int, expression: str) -> None:
+        def refuse(key: sy.calculation.Key, expression: str) -> None:
             raise sy.ValidationError("bad expression")
 
-        monkeypatch.setattr(client.channels, "set_expression", refuse)
+        monkeypatch.setattr(client.calculations, "set_expression", refuse)
         with pytest.raises(ChannelCreateError, match="calculated cost"):
             channels.calculated("cost", expression="return a + b")
+
+    def test_should_raise_when_no_calculation_writes_the_channel(self) -> None:
+        client = Client()
+        cost = sy.Channel(name="cost", data_type=sy.DataType.FLOAT64, virtual=True)
+        client.channels.create([cost], retrieve_if_name_exists=False)
+        with pytest.raises(ChannelCreateError, match="calculated cost"):
+            Channels(client=client, enabled=True).calculated(
+                "cost", expression="return a"
+            )
+
+    def test_should_do_nothing_while_disabled(self) -> None:
+        client = Client()
+        Channels(client=client, enabled=False).calculated("cost", expression="return a")
+        assert client.calculations.stored == {}
 
 
 class TestConnectionArgs:

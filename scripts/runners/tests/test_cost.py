@@ -216,6 +216,19 @@ class TestLiveFrame:
         assert cost.step(now + LIVE_INTERVAL, known={RUNNER}, found=found(running=True))
 
 
+class TestState:
+    """Tests for the cost state read back from the Core after a restart."""
+
+    def test_should_restore_the_instance_types_from_their_channels(
+        self, cost: Cost, client: Client
+    ) -> None:
+        for name in ("cost_c7i_xlarge_365d", "cost_total_365d", "nat_c6i_large_365d"):
+            channel = sy.Channel(name=name, data_type=sy.DataType.FLOAT64, virtual=True)
+            client.channels.create([channel], retrieve_if_name_exists=False)
+        cost.create_state(client, known=set())
+        assert cost.types == {"c7i_xlarge"}
+
+
 class TestPriceTable:
     """Tests for the prices a restart looks up before the next fetch."""
 
