@@ -10,16 +10,23 @@
 package server_test
 
 import (
+	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json/v2"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path"
 	"time"
 
+	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	fgrpc "github.com/synnaxlabs/freighter/grpc"
+	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/auto"
@@ -27,8 +34,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/address"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
 var _ = Describe("MultiListener", func() {
@@ -195,8 +207,133 @@ var _ = Describe("MultiListener", func() {
 			Entry("every interface by default", false),
 			Entry("only the loopback interface when Loopback is set", true),
 		)
+		serveLoopback := func(addr address.Address) *server.Server {
+			GinkgoHelper()
+			return MustOpen(server.Serve(server.Config{
+				Debug:    new(false),
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{
+					{Address: addr, Loopback: true},
+				},
+				Branches: []server.Branch{&server.SecureHTTPBranch{
+					MaxIdleWorkerDuration: 100 * time.Millisecond,
+				}},
+			}))
+		}
+		It("Should serve HTTP and gRPC over TLS on both loopback interfaces for the "+
+			"host localhost", func(ctx SpecContext) {
+			skipWithoutIPv6()
+			fs := xfs.NewMem()
+			testutil.GenerateCerts(fs)
+			prov := MustSucceed(security.NewProvider(security.ProviderConfig{
+				FS:       fs,
+				Insecure: new(false),
+			}))
+			ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:      fs,
+				KeySize: testutil.SmallKeySize,
+			}))
+			src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+			r := MustSucceed(fhttp.NewRouter(
+				ctx,
+				fhttp.RouterConfig{Errors: errors.NewCodec()},
+			))
+			r.NewUnaryServer[int, int]("/basic").
+				BindHandler(func(_ context.Context, req int) (int, error) {
+					return req + 1, nil
+				})
+			s := MustOpen(server.Serve(server.Config{
+				Debug:    new(false),
+				Security: server.SecurityConfig{Insecure: new(false)},
+				Listeners: []server.Listener{{
+					Address:  "localhost:0",
+					Loopback: true,
+					TLS:      prov.TLSConfigFor(src),
+				}},
+				Branches: []server.Branch{
+					&server.SecureHTTPBranch{
+						Transports:            []fhttp.BindableTransport{r},
+						MaxIdleWorkerDuration: 100 * time.Millisecond,
+					},
+					&server.GRPCBranch{Transports: []fgrpc.BindableTransport{
+						healthTransport{Server: health.NewServer()},
+					}},
+				},
+			}))
+			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
+			tlsCfg := &tls.Config{
+				RootCAs:    certPool(MustSucceed(l.TrustAnchorsPEM())),
+				ServerName: "localhost",
+			}
+			port := s.Addresses()[0].PortString()[1:]
+			for _, host := range []string{"127.0.0.1", "::1"} {
+				By("Serving HTTP on " + host)
+				target := net.JoinHostPort(host, port)
+				client := &http.Client{Transport: &http.Transport{
+					TLSClientConfig:   tlsCfg,
+					DisableKeepAlives: true,
+				}}
+				req := MustSucceed(http.NewRequestWithContext(
+					ctx,
+					http.MethodPost,
+					"https://"+target+"/basic",
+					bytes.NewReader(MustSucceed(json.Marshal(1))),
+				))
+				req.Header.Set(fiber.HeaderContentType, "application/json")
+				res := MustSucceed(client.Do(req))
+				body := MustSucceed(io.ReadAll(res.Body))
+				Expect(res.Body.Close()).To(Succeed())
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				var got int
+				Expect(json.Unmarshal(body, &got)).To(Succeed())
+				Expect(got).To(Equal(2))
+
+				By("Serving gRPC on " + host)
+				conn := MustSucceed(grpc.NewClient(
+					target,
+					grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)),
+				))
+				check := MustSucceed(healthpb.NewHealthClient(conn).
+					Check(ctx, &healthpb.HealthCheckRequest{}))
+				Expect(check.Status).To(Equal(healthpb.HealthCheckResponse_SERVING))
+				Expect(conn.Close()).To(Succeed())
+			}
+		})
+		It("Should bind only IPv4 for the host 127.0.0.1", func() {
+			skipWithoutIPv6()
+			addr := serveLoopback("127.0.0.1:0").Addresses()[0]
+			Expect(addr.Host()).To(Equal("127.0.0.1"))
+			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
+			Expect(reachable("::1", addr)).To(BeFalse())
+		})
+		It("Should serve IPv4 when the IPv6 loopback bind fails", func() {
+			skipWithoutIPv6()
+			occupier := MustSucceed(
+				net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv6loopback}),
+			)
+			DeferCleanup(occupier.Close)
+			port := address.Address(occupier.Addr().String()).Port()
+			s := serveLoopback(address.Newf("localhost:%d", port))
+			Expect(s.Addresses()[0].Port()).To(Equal(port))
+			Expect(reachable("127.0.0.1", s.Addresses()[0])).To(BeTrue())
+			// The occupier, not the Core, accepts a dial to the IPv6 loopback port.
+			Expect(reachable("::1", s.Addresses()[0])).To(BeTrue())
+			Expect(occupier.SetDeadline(time.Now().Add(time.Second))).To(Succeed())
+			conn := MustSucceed(occupier.Accept())
+			Expect(conn.Close()).To(Succeed())
+		})
 	})
 })
+
+// skipWithoutIPv6 skips the spec when this machine cannot bind the IPv6 loopback
+// interface.
+func skipWithoutIPv6() {
+	l, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		Skip("no IPv6 loopback interface")
+	}
+	Expect(l.Close()).To(Succeed())
+}
 
 // externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
 // an empty string when it has none.
