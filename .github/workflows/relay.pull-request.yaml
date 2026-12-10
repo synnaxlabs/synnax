@@ -128,6 +128,29 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: python3 .github/scripts/pr_rules.py "$PR" 180
 
+  gate-proof:
+    name: Prove the gate reads (temporary)
+    if: github.event.action == 'synchronize'
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Run the gate with the workflow token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for pr in 10976 10977 10978 10981 10982 10792 9472; do
+            .github/scripts/check_review.sh "$pr"
+          done
+          gh api rate_limit --jq '.resources | {core, graphql}'
+
   sedosaur:
     name: Relay review request
     # Asks Sedosaur for a review when a pull request opens, reopens, leaves draft, gets a
