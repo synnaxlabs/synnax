@@ -19,6 +19,7 @@ import (
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -46,7 +47,12 @@ type Module struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	InputsJoined bool
-	arena        *arena
+	// FaultGuard checks each panic that a node recovers, and each error of a guest call
+	// that wraps a panic that wazero recovered from a host function.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
+	arena      *arena
 }
 
 // Create returns a node that calls the function cfg names. It returns a validation
@@ -115,6 +121,7 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		strings:       w.Strings,
 		channels:      w.Channels,
 		inputsJoined:  w.InputsJoined,
+		faultGuard:    w.FaultGuard,
 	}
 	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
 		return nil, err

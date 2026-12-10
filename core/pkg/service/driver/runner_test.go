@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
@@ -55,13 +56,17 @@ var _ = Describe("Runner", func() {
 		opened, runErr = 0, nil
 	})
 
-	open := func(run func(context.Context) error) *driver.Runner {
+	openGuarded := func(
+		guard fault.Guard,
+		run func(context.Context) error,
+	) *driver.Runner {
 		GinkgoHelper()
 		r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-			Channel: channelSvc,
-			DB:      db,
-			Status:  statusSvc,
-			Task:    t,
+			Channel:    channelSvc,
+			DB:         db,
+			Status:     statusSvc,
+			Task:       t,
+			FaultGuard: guard,
 			Open: func(context.Context) (func(context.Context) error, error) {
 				opened++
 				return run, nil
@@ -71,11 +76,57 @@ var _ = Describe("Runner", func() {
 		StartRun(r.Run)
 		return r
 	}
+	open := func(run func(context.Context) error) *driver.Runner {
+		GinkgoHelper()
+		return openGuarded(fault.Guard{}, run)
+	}
 
 	retrieve := func(ctx context.Context) task.Status {
 		GinkgoHelper()
 		return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 	}
+
+	Describe("Fault guard", func() {
+		var exits *ExitRecorder
+		BeforeEach(func() { exits = &ExitRecorder{} })
+
+		// panicRun starts a run that panics with value and waits for the status that
+		// reports it.
+		panicRun := func(ctx context.Context, os string, value any) {
+			GinkgoHelper()
+			r := openGuarded(exits.Guard(os), func(context.Context) error {
+				panic(value)
+			})
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			Eventually(func(g Gomega) {
+				stat := retrieve(ctx)
+				g.Expect(stat.Variant).To(Equal(status.VariantError))
+				g.Expect(stat.Description).To(HavePrefix("task panicked"))
+			}).Should(Succeed())
+		}
+
+		It("Should exit on a hardware fault on Windows", func(ctx SpecContext) {
+			panicRun(ctx, "windows", HardwareFault)
+			Expect(exits.Codes()).To(Equal([]int{2}))
+		})
+
+		It(
+			"Should still recover a hardware fault on other OSes",
+			func(ctx SpecContext) {
+				panicRun(ctx, "linux", HardwareFault)
+				Expect(exits.Codes()).To(BeEmpty())
+			},
+		)
+
+		DescribeTable("Should still recover a software panic",
+			func(ctx SpecContext, os string) {
+				panicRun(ctx, os, "decoder broke")
+				Expect(exits.Codes()).To(BeEmpty())
+			},
+			Entry("on Windows", "windows"),
+			Entry("on Linux", "linux"),
+		)
+	})
 
 	Describe("Run", func() {
 		// openIdle returns a Runner whose Run the spec starts itself.

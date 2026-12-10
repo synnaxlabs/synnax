@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
@@ -127,7 +128,10 @@ var _ = Describe("NewErrorCodec", func() {
 		Expect(codec.Encode(arc.CompileError{}, false).Type).To(Equal("arc"))
 	})
 	It("Should encode a panic outside the API middleware as an internal error", func() {
-		interceptor := fgrpc.RecoveryUnaryServerInterceptor(alamos.Instrumentation{})
+		interceptor := fgrpc.RecoveryUnaryServerInterceptor(
+			alamos.Instrumentation{},
+			fault.Guard{},
+		)
 		Expect(interceptor(
 			context.Background(),
 			nil,
