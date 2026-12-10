@@ -7,23 +7,35 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Fails when no shared login can start a seat now: each login of the seat's agent is
-at a usage limit, has expired, or is broken, or none is stored. The controller then
-leaves every seat of that agent stopped.
+"""Fails when each login of a shared seat's agent is at a usage limit, so the
+controller leaves every seat of that agent stopped until a limit resets. When no login
+will reset, because each is expired or broken or none is stored, it prints the state
+but passes: the daily login check reports that case.
 
     uv run login_check.py
+    uv run login_check.py --failed-before
 
 Run by the Check - Runners workflow. Reads the tags of the logins and of the seat
-instances, never a token. Prints one line for each shared agent that has a seat, with no
-login name.
+instances, never a login token. Prints one line for each shared agent that has a seat,
+with no login name. With --failed-before, it prints whether the last finished usage
+check of a scheduled run failed, so the workflow posts an outage only once.
 """
 
+import argparse
+import os
+import urllib.request
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 
 from aws import AWS
+from github import API, REPO, send
 from logins import Login, Logins
 from seats import SHARED, seat_labels
+
+# The name of the workflow job that runs this check.
+JOB = "Check the Claude login usage"
+WORKFLOW = "check.runners.yaml"
 
 
 def recovers(logins: dict[str, Login], *, agent: str, now: int) -> int | None:
@@ -41,7 +53,7 @@ def recovers(logins: dict[str, Login], *, agent: str, now: int) -> int | None:
 def check(
     logins: dict[str, Login], *, seats: dict[str, dict], now: int
 ) -> tuple[bool, list[str]]:
-    """Whether a login can start a seat of each shared agent now, and one line for
+    """Whether no shared agent with a seat waits on a usage limit, and one line for
     each shared agent with a seat in seats, which maps instance id to its info."""
     ok = True
     lines = []
@@ -59,19 +71,47 @@ def check(
         if at == now:
             lines.append(f"{agent} logins: usable")
             continue
-        ok = False
         stopped = " and ".join(pools)
         line = f"{agent} logins: none usable, so {stopped} seats stay stopped."
         if at is None:
             line += " Each is expired or broken, or none is stored: store a new token"
         else:
+            ok = False
             reset = datetime.fromtimestamp(at, UTC)
             line += f" The first usage limit resets {reset:%Y-%m-%d %H:%M} UTC"
         lines.append(line)
     return ok, lines
 
 
+def failed_before(get: Callable[[str], dict]) -> bool:
+    """Whether the last finished usage check of a scheduled run failed. get returns
+    the JSON body of a GitHub API path. The daily run skips the check, so it looks
+    past runs with no finished check."""
+    runs = get(
+        f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs"
+        "?event=schedule&status=completed&per_page=5"
+    )
+    for run in runs["workflow_runs"]:
+        for job in get(f"/repos/{REPO}/actions/runs/{run['id']}/jobs")["jobs"]:
+            if job["name"] == JOB and job["conclusion"] in ("success", "failure"):
+                return job["conclusion"] == "failure"
+    return False
+
+
+def get(path: str) -> dict:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
+    }
+    return send(urllib.request.Request(f"{API}{path}", headers=headers))
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--failed-before", action="store_true")
+    if parser.parse_args().failed_before:
+        print(str(failed_before(get)).lower(), flush=True)
+        return 0
     aws = AWS()
     # The role names the holders of a login, which this check never writes.
     logins = Logins(secrets=aws.secrets, role="").read()

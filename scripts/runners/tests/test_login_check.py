@@ -9,7 +9,7 @@
 
 from typing import Any
 
-from login_check import check, recovers
+from login_check import JOB, check, failed_before, recovers
 from logins import MAX_HOLDERS, Login
 
 # 2027-01-15 08:00 UTC.
@@ -104,9 +104,9 @@ class TestCheck:
         assert not passed
         assert lines[0].endswith("resets 2027-01-15 09:00 UTC")
 
-    def test_should_ask_for_a_token_when_no_login_is_stored(self) -> None:
+    def test_should_pass_and_ask_for_a_token_when_no_login_is_stored(self) -> None:
         assert check({}, seats=SEATS, now=NOW) == (
-            False,
+            True,
             [
                 "claude logins: none usable, so agent and review seats stay stopped."
                 " Each is expired or broken, or none is stored: store a new token"
@@ -117,9 +117,63 @@ class TestCheck:
         seats = {"i-1": seat("review-1", pool="review")} | {
             "i-3": seat("codex-1", pool="agent", agent="codex")
         }
-        passed, lines = check({}, seats=seats, now=NOW)
-        assert not passed
+        _, lines = check({}, seats=seats, now=NOW)
         assert lines[0].startswith("claude logins: none usable, so review seats ")
 
     def test_should_pass_with_no_seat_of_a_shared_agent(self) -> None:
         assert check({}, seats={}, now=NOW) == (True, [])
+
+    def test_should_pass_when_every_login_is_expired_or_broken(self) -> None:
+        found = logins(
+            login("claude-1", expires=NOW),
+            login("claude-2", expires=NOW + YEAR, broken=True),
+        )
+        passed, _ = check(found, seats=SEATS, now=NOW)
+        assert passed
+
+
+def api(*runs: list[dict]) -> dict[str, dict]:
+    """The API bodies of scheduled runs, newest first, each with the given jobs."""
+    ids = list(range(len(runs), 0, -1))
+    bodies = {
+        "/repos/synnaxlabs/synnax/actions/workflows/check.runners.yaml/runs"
+        "?event=schedule&status=completed&per_page=5": {
+            "workflow_runs": [{"id": i} for i in ids]
+        }
+    }
+    for i, jobs in zip(ids, runs, strict=True):
+        bodies[f"/repos/synnaxlabs/synnax/actions/runs/{i}/jobs"] = {"jobs": jobs}
+    return bodies
+
+
+def usage(conclusion: str) -> dict:
+    return {"name": JOB, "conclusion": conclusion}
+
+
+class TestFailedBefore:
+    """Tests for whether the last usage check failed, so an outage posts once."""
+
+    def test_should_be_true_when_the_last_check_failed(self) -> None:
+        bodies = api([usage("failure")], [usage("success")])
+        assert failed_before(bodies.__getitem__)
+
+    def test_should_be_false_when_the_last_check_passed(self) -> None:
+        bodies = api([usage("success")], [usage("failure")])
+        assert not failed_before(bodies.__getitem__)
+
+    def test_should_look_past_a_run_that_skipped_the_check(self) -> None:
+        bodies = api(
+            [
+                usage("skipped"),
+                {"name": "Check the Claude logins", "conclusion": "failure"},
+            ],
+            [usage("failure")],
+        )
+        assert failed_before(bodies.__getitem__)
+
+    def test_should_look_past_a_cancelled_check(self) -> None:
+        bodies = api([usage("cancelled")], [usage("failure")])
+        assert failed_before(bodies.__getitem__)
+
+    def test_should_be_false_with_no_finished_check(self) -> None:
+        assert not failed_before(api().__getitem__)

@@ -10,7 +10,7 @@
 # Fails when the runner scaler's workflow_job webhook stops getting through. Without it,
 # the scaler misses queued jobs and they get cancelled. Also fails when an agent seat's
 # CLI is signed out, so its jobs fail, when a shared Claude login needs a new token,
-# when no shared Claude login can start a seat now, when most control runners are
+# when every shared Claude login is at a usage limit, when most control runners are
 # offline, and when the scaler stays switched off.
 
 name: Check - Runners
@@ -264,6 +264,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
@@ -286,8 +287,20 @@ jobs:
         with:
           cache-dependency-glob: scripts/runners/uv.lock
 
-      # When every login is at a usage limit, expired, or broken, the controller leaves
-      # each seat stopped, and reviews and agent jobs wait with no other alert.
+      # An outage posts once: a run posts only when the last check passed.
+      - name: Find the last check
+        id: last
+        if: github.event_name == 'schedule'
+        shell: bash
+        working-directory: scripts/runners
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          failed=$(uv run --locked --no-dev login_check.py --failed-before)
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+
+      # When every login is at a usage limit, the controller leaves each seat stopped,
+      # and reviews and agent jobs wait with no other alert.
       - name: Check the login usage
         shell: bash
         working-directory: scripts/runners
@@ -295,7 +308,9 @@ jobs:
           uv run --locked --no-dev login_check.py | tee "$RUNNER_TEMP/usage.txt"
 
       - name: Post the failure to Slack
-        if: failure() && github.event_name == 'schedule'
+        if: >-
+          failure() && github.event_name == 'schedule' && steps.last.outputs.failed !=
+          'true'
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           RUN_URL:
