@@ -242,22 +242,14 @@ var _ = Describe("Links", Ordered, func() {
 			Expect(r.Err()).To(Succeed())
 		})
 
-		It("Should read a string of digits only as a raw key", func(ctx SpecContext) {
-			r := reader(ctx)
-			Expect(read(r, `{"channel": "4000000"}`).Channel).
-				To(Equal(channel.Key(4_000_000)))
-			Expect(r.Err()).To(Succeed())
-		})
-
-		It("Should refuse a channel name of digits only, so no path reads as a key",
+		It("Should read a string of digits only as a path, not as a key",
 			func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &channel.Channel{
-						Name:     "2024",
-						DataType: telem.Float32T,
-						Virtual:  true,
-					})
-				})).To(MatchError(ContainSubstring("cannot start with a digit")))
+				r := reader(ctx)
+				Expect(read(r, `{"channel": "123"}`).Channel).To(BeZero())
+				Expect(r.Err()).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(`no channel is at "123"`)),
+				))
 			})
 
 		It("Should read null as no channel", func(ctx SpecContext) {
@@ -342,7 +334,7 @@ var _ = Describe("Links", Ordered, func() {
 	})
 })
 
-var _ = Describe("Links of names that read as keys", Ordered, func() {
+var _ = Describe("Links of names of digits only", Ordered, func() {
 	var (
 		db       *gorp.DB
 		svc      *channel.Service
@@ -384,38 +376,40 @@ var _ = Describe("Links of names that read as keys", Ordered, func() {
 			}
 			return nil
 		})).To(Succeed())
+		// Other channels hold the keys that "2024" and "007" would read as, so a reader
+		// that took them as keys would bind the wrong channel.
+		for _, local := range []channel.LocalKey{2024, 7} {
+			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(
+				ctx,
+				channel.Channel{
+					LocalKey: local,
+					Name:     "key_" + channel.Key(local).String(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				},
+			)).To(Succeed())
+		}
 	})
 
-	DescribeTable(
-		"Should write a link that reads back as its channel",
-		func(
-			ctx SpecContext,
-			path string,
-			asKey bool,
-		) {
-			ch := channels[path]
-			data := MustSucceed(json.Marshal(
-				linkHolder{Channel: ch.Key()},
-				svc.LinkWriter(ctx, db, nil),
-			))
-			if asKey {
-				Expect(data).To(MatchJSON(`{"channel": ` + ch.Key().String() + `}`))
-			} else {
-				Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
-			}
-			r := svc.NewLinkReader(ctx, db, nil)
-			var v linkHolder
-			Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
-			Expect(v.Channel).To(Equal(ch.Key()))
-			Expect(r.Err()).To(Succeed())
-		},
-		Entry("a name of digits only at the top level, as its key", "2024", true),
-		Entry("a name with a leading zero at the top level, as its key", "007", true),
-		Entry(
-			"a name of digits past the largest key, as its path",
-			"99999999999",
-			false,
-		),
-		Entry("a name of digits only in a folder, as its path", "Years.2025", false),
+	DescribeTable("Should write the path, and read it back as the same channel", func(
+		ctx SpecContext,
+		path string,
+	) {
+		ch := channels[path]
+		data := MustSucceed(json.Marshal(
+			linkHolder{Channel: ch.Key()},
+			svc.LinkWriter(ctx, db, nil),
+		))
+		Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
+		r := svc.NewLinkReader(ctx, db, nil)
+		var v linkHolder
+		Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
+		Expect(v.Channel).To(Equal(ch.Key()))
+		Expect(r.Err()).To(Succeed())
+	},
+		Entry("a name of digits only at the top level", "2024"),
+		Entry("a name with a leading zero at the top level", "007"),
+		Entry("a name of digits past the largest key", "99999999999"),
+		Entry("a name of digits only in a folder", "Years.2025"),
 	)
 })

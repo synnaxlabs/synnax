@@ -42,13 +42,31 @@ func MatchPaths(paths ...string) Filter {
 			named = append(named, p)
 		}
 	}
+	byPath := matchNamedPaths(named...)
 	return func(r Retrieve) gorp.Filter[Key, Channel] {
-		byPath := r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
+		if len(keys) == 0 {
+			return byPath(r)
+		}
+		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
+			return keys, nil
+		})
+		if len(named) == 0 {
+			return byKey
+		}
+		return gorp.Or(byKey, byPath(r))
+	}
+}
+
+// matchNamedPaths returns a filter for the channels at paths, as MatchPaths matches a
+// path that is not a key. It reads every path as names, also one of digits only.
+func matchNamedPaths(paths ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Channel] {
+		return r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
 			error,
 		) {
-			siblings := make([]group.Sibling, 0, len(named))
-			for _, p := range named {
+			siblings := make([]group.Sibling, 0, len(paths))
+			for _, p := range paths {
 				s, found, err := r.siblingAt(
 					ctx,
 					ctx.Snapshot,
@@ -63,16 +81,6 @@ func MatchPaths(paths ...string) Filter {
 			}
 			return siblings, nil
 		})
-		if len(keys) == 0 {
-			return byPath
-		}
-		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
-			return keys, nil
-		})
-		if len(named) == 0 {
-			return byKey
-		}
-		return gorp.Or(byKey, byPath)
 	}
 }
 

@@ -29,10 +29,9 @@ import (
 // LinkWriter returns the JSON options that write each channel key as the exact path of
 // its channel, as snap holds it, and a key of no channel as 0. A channel that readable
 // refuses, or one in a folder that readable refuses, writes its raw key, so the file
-// names no record that the exporting subject cannot retrieve. A channel whose path
-// holds only digits writes its raw key too, since MatchPaths reads that path as a key.
-// A nil readable allows every record. The options cache each link that they write, so
-// pass one value to every file of one export. They are not safe for concurrent use.
+// names no record that the exporting subject cannot retrieve. A nil readable allows
+// every record. The options cache each link that they write, so pass one value to every
+// file of one export. They are not safe for concurrent use.
 func (s *Service) LinkWriter(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -49,12 +48,11 @@ func (s *Service) LinkWriter(
 	return json.WithMarshalers(json.MarshalToFunc(w.write))
 }
 
-// link is how a channel or a folder appears in an exported file: its path text, or its
-// raw key when the exporting subject cannot retrieve it or a folder above it, or when
-// its path reads as a key.
+// link is how a channel or a folder appears in an exported file: its path text, or
+// hidden when the exporting subject cannot retrieve it or a folder above it.
 type link struct {
-	text string
-	raw  bool
+	text   string
+	hidden bool
 }
 
 type linkWriter struct {
@@ -76,7 +74,7 @@ func (w *linkWriter) write(enc *jsontext.Encoder, k Key) error {
 		return err
 	}
 	switch {
-	case l.raw:
+	case l.hidden:
 		return enc.WriteToken(jsontext.Uint(uint64(k)))
 	case l.text == "":
 		return enc.WriteToken(jsontext.Uint(0))
@@ -101,16 +99,13 @@ func (w *linkWriter) link(k Key) (link, error) {
 	if err != nil {
 		return link{}, err
 	}
-	l := link{text: ch.Name, raw: !w.readable(ch.ResourceID())}
-	if !l.raw && ch.Group != nil {
+	l := link{text: ch.Name, hidden: !w.readable(ch.ResourceID())}
+	if !l.hidden && ch.Group != nil {
 		prefix, err := w.prefix(*ch.Group)
 		if err != nil {
 			return link{}, err
 		}
-		l = link{text: prefix.text + l.text, raw: prefix.raw}
-	}
-	if _, isKey := pathKey(l.text); isKey {
-		l.raw = true
+		l = link{text: prefix.text + l.text, hidden: prefix.hidden}
 	}
 	w.links[k] = l
 	return l, nil
@@ -134,8 +129,8 @@ func (w *linkWriter) prefix(folder group.Key) (link, error) {
 		b.WriteString(g.Name)
 		b.WriteByte(pathSeparator)
 		prefix = link{
-			text: b.String(),
-			raw:  prefix.raw || !w.readable(g.ResourceID()),
+			text:   b.String(),
+			hidden: prefix.hidden || !w.readable(g.ResourceID()),
 		}
 		w.folders[g.Key] = prefix
 	}
@@ -143,12 +138,12 @@ func (w *linkWriter) prefix(folder group.Key) (link, error) {
 }
 
 // LinkReader decodes the channel links of imported files. A JSON number is a raw key,
-// as every file of core/v0.62.0 and older holds. A JSON string is the exact path of a
-// channel, which it resolves once against the snapshot that it was made with. A string
-// of digits only is a raw key, as MatchPaths reads it. A path that matches no channel,
-// or that passes a folder or names a channel that the importer cannot retrieve, decodes
-// as 0, and Err then fails, so an import never shows that a hidden path exists. A
-// LinkReader is not safe for concurrent use.
+// as every file of core/v0.62.0 and older holds. A JSON string is always the exact path
+// of a channel, also one of digits only, which it resolves once against the snapshot
+// that it was made with. A path that matches no channel, or that passes a folder or
+// names a channel that the importer cannot retrieve, decodes as 0, and Err then fails,
+// so an import never shows that a hidden path exists. A LinkReader is not safe for
+// concurrent use.
 type LinkReader struct {
 	ctx      context.Context
 	snap     gorp.Snapshot
@@ -216,14 +211,10 @@ func (r *LinkReader) resolve(path string) (Key, error) {
 	if k, ok := r.keys[path]; ok {
 		return k, nil
 	}
-	if k, ok := pathKey(path); ok {
-		r.keys[path] = k
-		return k, nil
-	}
 	var found []Channel
 	if err := r.svc.NewRetrieve().
 		AllowFolders(r.readable).
-		Where(MatchPaths(path)).
+		Where(matchNamedPaths(path)).
 		Entries(&found).
 		Exec(r.ctx, r.snap); err != nil {
 		return 0, err
