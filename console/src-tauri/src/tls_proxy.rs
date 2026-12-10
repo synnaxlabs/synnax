@@ -760,7 +760,7 @@ mod tests {
     #[test]
     fn starts_a_proxy_with_an_empty_ca_variable() {
         let (_, url) = start(None, Some(OsStr::new("  "))).unwrap();
-        assert!(url.starts_with("http://127.0.0.1:"), "{url}");
+        assert!(url.starts_with("http://127.0.0.1:"));
     }
 
     #[test]
