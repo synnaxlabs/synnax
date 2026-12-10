@@ -77,13 +77,14 @@ func MatchPaths(paths ...string) Filter {
 }
 
 // MatchWithin returns a filter for the channels in any of the groups with keys or in
-// any group under them. A key with no group matches nothing. The filter reads the
-// groups when the query runs, through the snapshot it reads, and then matches as
-// MatchGroups does.
+// any group under them. A key with no group matches nothing. A group that
+// Retrieve.AllowFolders refuses matches nothing, and neither does any group under it.
+// The filter reads the groups when the query runs, through the snapshot it reads, and
+// then matches as MatchGroups does.
 func MatchWithin(keys ...group.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Channel] {
 		return r.indexes.group.FilterFunc(func(ctx gorp.Context) ([]group.Key, error) {
-			return r.groups.Within(ctx, ctx.Snapshot, keys...)
+			return r.groups.Within(ctx, ctx.Snapshot, r.folders.allowed, keys...)
 		})
 	}
 }

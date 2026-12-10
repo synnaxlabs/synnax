@@ -38,7 +38,8 @@ type folderAccess struct {
 }
 
 // AllowFolders makes a path that MatchPaths matches pass only folders that allowed
-// accepts, whether it comes before or after Where.
+// accepts, and MatchWithin walk only those folders, whether it comes before or after
+// Where.
 func (r Retrieve) AllowFolders(allowed func(resource.ID) bool) Retrieve {
 	r.folders.allowed = allowed
 	return r

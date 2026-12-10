@@ -380,6 +380,27 @@ var _ = Describe("Group", Ordered, func() {
 			Expect(keysOf(ctx, channel.MatchWithin(uuid.New()))).To(BeEmpty())
 		})
 
+		It("Should not walk a group that AllowFolders refuses", func(ctx SpecContext) {
+			inTop, inMid, inLow := create(ctx, &top.Key), create(ctx, &mid.Key),
+				create(ctx, &low.Key)
+			hidden := func(id resource.ID) bool { return id != mid.ResourceID() }
+			within := func(key group.Key) []channel.Key {
+				GinkgoHelper()
+				var res []channel.Channel
+				Expect(svc.NewRetrieve().
+					Where(channel.MatchWithin(key)).
+					AllowFolders(hidden).
+					Entries(&res).
+					Exec(ctx, db)).To(Succeed())
+				return channel.KeysFromChannels(res)
+			}
+			Expect(within(top.Key)).To(ConsistOf(inTop.Key()))
+			Expect(within(mid.Key)).To(BeEmpty())
+			Expect(within(low.Key)).To(ConsistOf(inLow.Key()))
+			Expect(keysOf(ctx, channel.MatchWithin(top.Key))).
+				To(ConsistOf(inTop.Key(), inMid.Key(), inLow.Key()))
+		})
+
 		It("Should match as a branch of an or", func(ctx SpecContext) {
 			inLow, inBeside := create(ctx, &low.Key), create(ctx, &beside.Key)
 			create(ctx, &top.Key)

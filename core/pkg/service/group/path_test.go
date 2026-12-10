@@ -157,51 +157,61 @@ var _ = Describe("Within", Ordered, func() {
 	})
 
 	It("Should return a group and every group under it", func(ctx SpecContext) {
-		Expect(svc.Within(ctx, db, rig.Key)).
+		Expect(svc.Within(ctx, db, nil, rig.Key)).
 			To(ConsistOf(rig.Key, sensors.Key, pressure.Key))
 	})
 
 	It("Should return a group with nothing under it", func(ctx SpecContext) {
-		Expect(svc.Within(ctx, db, pressure.Key)).
+		Expect(svc.Within(ctx, db, nil, pressure.Key)).
 			To(Equal([]group.Key{pressure.Key}))
 	})
 
 	It("Should leave out the groups beside and above a group", func(
 		ctx SpecContext,
 	) {
-		Expect(svc.Within(ctx, db, sensors.Key)).
+		Expect(svc.Within(ctx, db, nil, sensors.Key)).
 			NotTo(ContainElements(rig.Key, plant.Key, other.Key))
 	})
 
 	It("Should walk from each of several groups", func(ctx SpecContext) {
-		Expect(svc.Within(ctx, db, sensors.Key, other.Key)).
+		Expect(svc.Within(ctx, db, nil, sensors.Key, other.Key)).
 			To(ConsistOf(sensors.Key, pressure.Key, other.Key))
 	})
 
 	It("Should return a group once when a group above it is also given", func(
 		ctx SpecContext,
 	) {
-		Expect(svc.Within(ctx, db, rig.Key, pressure.Key, rig.Key)).
+		Expect(svc.Within(ctx, db, nil, rig.Key, pressure.Key, rig.Key)).
 			To(ConsistOf(rig.Key, sensors.Key, pressure.Key))
 	})
 
 	It("Should leave out a key with no group", func(ctx SpecContext) {
-		Expect(svc.Within(ctx, db, uuid.New(), sensors.Key)).
+		Expect(svc.Within(ctx, db, nil, uuid.New(), sensors.Key)).
 			To(ConsistOf(sensors.Key, pressure.Key))
-		Expect(svc.Within(ctx, db, uuid.New())).To(BeEmpty())
+		Expect(svc.Within(ctx, db, nil, uuid.New())).To(BeEmpty())
+	})
+
+	It("Should leave out a refused group and every group under it", func(
+		ctx SpecContext,
+	) {
+		hidden := func(id resource.ID) bool { return id != rig.ResourceID() }
+		Expect(svc.Within(ctx, db, hidden, plant.Key)).To(Equal([]group.Key{plant.Key}))
+		Expect(svc.Within(ctx, db, hidden, rig.Key)).To(BeEmpty())
+		Expect(svc.Within(ctx, db, hidden, sensors.Key)).
+			To(ConsistOf(sensors.Key, pressure.Key))
 	})
 
 	It("Should return nothing for no keys", func(ctx SpecContext) {
-		Expect(svc.Within(ctx, db)).To(BeEmpty())
+		Expect(svc.Within(ctx, db, nil)).To(BeEmpty())
 	})
 
 	It("Should see the groups that a transaction staged", func(ctx SpecContext) {
 		tx := DeferClose(db.OpenTx())
 		staged := in("staged", &pressure)
 		Expect(svc.NewWriter(tx).Create(ctx, &staged)).To(Succeed())
-		Expect(svc.Within(ctx, tx, sensors.Key)).
+		Expect(svc.Within(ctx, tx, nil, sensors.Key)).
 			To(ConsistOf(sensors.Key, pressure.Key, staged.Key))
-		Expect(svc.Within(ctx, db, sensors.Key)).
+		Expect(svc.Within(ctx, db, nil, sensors.Key)).
 			To(ConsistOf(sensors.Key, pressure.Key))
 	})
 })
@@ -243,7 +253,7 @@ var _ = Describe("Within over a stored folder cycle", func() {
 		done := make(chan []group.Key, 1)
 		go func() {
 			defer GinkgoRecover()
-			done <- MustSucceed(svc.Within(ctx, db, first))
+			done <- MustSucceed(svc.Within(ctx, db, nil, first))
 		}()
 		Eventually(done).WithTimeout(time.Second).
 			Should(Receive(ConsistOf(first, second, below)))
