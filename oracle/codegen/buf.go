@@ -114,29 +114,8 @@ func bufOutputStamp(ctx context.Context, repoRoot string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sort.Strings(files)
-	hashes := make([]string, len(files))
-	eg, gctx := errgroup.WithContext(ctx)
-	eg.SetLimit(8)
-	for i, p := range files {
-		eg.Go(func() error {
-			if err := gctx.Err(); err != nil {
-				return err
-			}
-			b, err := paths.ReadFile(p, repoRoot)
-			if err != nil {
-				return errors.Wrapf(err, "read %s", p)
-			}
-			h := sha256.Sum256(b)
-			rel, err := filepath.Rel(repoRoot, p)
-			if err != nil {
-				return err
-			}
-			hashes[i] = rel + ":" + hex.EncodeToString(h[:])
-			return nil
-		})
-	}
-	if err := eg.Wait(); err != nil {
+	hashes, err := hashFiles(ctx, repoRoot, files)
+	if err != nil {
 		return "", err
 	}
 	rollup := sha256.New()
@@ -160,30 +139,8 @@ func bufInputStamp(ctx context.Context, repoRoot string) (string, error) {
 	if err != nil {
 		return "", errors.Wrap(err, "scan proto files")
 	}
-	sort.Strings(protos)
-
-	hashes := make([]string, len(protos))
-	eg, gctx := errgroup.WithContext(ctx)
-	eg.SetLimit(8)
-	for i, p := range protos {
-		eg.Go(func() error {
-			if err := gctx.Err(); err != nil {
-				return err
-			}
-			b, err := paths.ReadFile(p, repoRoot)
-			if err != nil {
-				return errors.Wrapf(err, "read %s", p)
-			}
-			h := sha256.Sum256(b)
-			rel, err := filepath.Rel(repoRoot, p)
-			if err != nil {
-				return err
-			}
-			hashes[i] = rel + ":" + hex.EncodeToString(h[:])
-			return nil
-		})
-	}
-	if err := eg.Wait(); err != nil {
+	hashes, err := hashFiles(ctx, repoRoot, protos)
+	if err != nil {
 		return "", err
 	}
 
@@ -327,4 +284,35 @@ func FormatBufOutputs(
 		written++
 	}
 	return written, nil
+}
+
+// hashFiles sorts files and returns one "path:sha256" entry for each, with the path
+// relative to repoRoot.
+func hashFiles(ctx context.Context, repoRoot string, files []string) ([]string, error) {
+	sort.Strings(files)
+	hashes := make([]string, len(files))
+	eg, gctx := errgroup.WithContext(ctx)
+	eg.SetLimit(8)
+	for i, p := range files {
+		eg.Go(func() error {
+			if err := gctx.Err(); err != nil {
+				return err
+			}
+			b, err := paths.ReadFile(p, repoRoot)
+			if err != nil {
+				return errors.Wrapf(err, "read %s", p)
+			}
+			h := sha256.Sum256(b)
+			rel, err := filepath.Rel(repoRoot, p)
+			if err != nil {
+				return err
+			}
+			hashes[i] = rel + ":" + hex.EncodeToString(h[:])
+			return nil
+		})
+	}
+	if err := eg.Wait(); err != nil {
+		return nil, err
+	}
+	return hashes, nil
 }
