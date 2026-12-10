@@ -25,7 +25,7 @@ import { userEvent } from "vitest/browser";
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { Channel } from "@/platform/channel";
-import { createTestIndexChannel, resizePage } from "@/platform/channel/testutil";
+import { createTestIndexChannel } from "@/platform/channel/testutil";
 import {
   findButton,
   findLastButton,
@@ -33,7 +33,12 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { CaptureStatuses, createTestClientWithGrants, pickOption } from "@/testutil";
+import {
+  CaptureStatuses,
+  createTestClientWithGrants,
+  pickOption,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 

@@ -14,13 +14,13 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/platform/channel";
-import { resizePage } from "@/platform/channel/testutil";
 import {
   findButton,
   pressEscape,
   pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -114,6 +114,23 @@ describe("useDescriptionModal", () => {
     await waitFor(() => expect(input.value).toHaveLength(1000));
     expect(input.getBoundingClientRect().width).toBe(width);
     expect(input.scrollWidth).toBe(input.clientWidth);
+  });
+
+  it("should grow with its text, then scroll past the cap", async () => {
+    await resizePage(1440, 900);
+    const input = await openModal(await createChannel());
+    const height = (): number => input.getBoundingClientRect().height;
+    const lines = (count: number): string =>
+      Array.from({ length: count }, (_, i) => `Line ${i}`).join("\n");
+    const empty = height();
+    type(input, lines(12));
+    await waitFor(() => expect(height()).toBeGreaterThan(empty));
+    type(input, lines(100));
+    await waitFor(() => expect(input.scrollHeight).toBeGreaterThan(input.clientHeight));
+    const capped = height();
+    type(input, lines(200));
+    await waitFor(() => expect(input.value).toBe(lines(200)));
+    expect(height()).toBe(capped);
   });
 
   it("should refuse a description past the cap at its field and save nothing", async () => {
