@@ -1534,6 +1534,31 @@ var _ = Describe("Writer", func() {
 				retrieve(ctx, first.Output)[0].Expression,
 			).To(Equal("return base * 2"))
 		})
+
+		It("Should fail on an edit after which a calculation reads a stored one "+
+			"with no value that reads it", func(ctx SpecContext) {
+			createVirtual(ctx, "base")
+			first := calculation.Calculation{
+				Output:     createVirtual(ctx, "first").Key(),
+				Expression: "return base * 2",
+			}
+			Expect(create(ctx, &first)).To(Succeed())
+			// A shipped Core could store an expression that returns no value.
+			stale := calculation.Calculation{
+				Key:        uuid.New(),
+				Output:     createVirtual(ctx, "stale").Key(),
+				Expression: "x := first * 2",
+			}
+			Expect(gorp.NewCreate[calculation.Key, calculation.Calculation]().
+				Entry(&stale).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(
+				apply(ctx, first.Key, "expression", "return stale * 2"),
+			).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("first -> stale -> first")),
+			))
+		})
 	})
 
 	Describe("WithAllowed", func() {

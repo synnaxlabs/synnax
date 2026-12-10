@@ -204,8 +204,7 @@ var _ = Describe("Analyze", func() {
 		Expect(err).To(MatchError(
 			ContainSubstring(`calculated channel "calc" returns no value`),
 		))
-		Expect(res.ChanDataType).To(BeZero())
-		Expect(res.Deps).To(BeEmpty())
+		Expect(res).To(Equal(compiler.AnalysisResult{Deps: channel.Keys{}}))
 	})
 
 	It("Should reject a derivative of an expression that returns no value", func(
@@ -220,8 +219,7 @@ var _ = Describe("Analyze", func() {
 			},
 		})
 		Expect(err).To(MatchError(ContainSubstring("returns no value")))
-		Expect(res.ChanDataType).To(BeZero())
-		Expect(res.Deps).To(BeEmpty())
+		Expect(res).To(Equal(compiler.AnalysisResult{Deps: channel.Keys{}}))
 	})
 
 	Describe("Type Inference", func() {
@@ -637,7 +635,7 @@ var _ = Describe("Analyze", func() {
 				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
 				MatchError(ContainSubstring(`"calc" returns no value`)),
 			))
-			Expect(res.Deps).To(BeEmpty())
+			Expect(res).To(Equal(compiler.AnalysisResult{Deps: channel.Keys{}}))
 		})
 
 		It("Should return the channels that an expression with no value reads",

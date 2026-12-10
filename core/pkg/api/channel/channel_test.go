@@ -164,12 +164,15 @@ var _ = Describe("Service", func() {
 				)...,
 			)
 		})
-		It(
+		DescribeTable(
 			"Should refuse a calculation that reads a channel the subject cannot read",
-			func(ctx SpecContext) {
-				Expect(create(ctx, calculate(secret.Name))).
-					Error().To(hidden(u.ResourceID()))
+			func(ctx SpecContext, expression string) {
+				calc := calculate(secret.Name)
+				calc.Expression = fmt.Sprintf(expression, secret.Name)
+				Expect(create(ctx, calc)).Error().To(hidden(u.ResourceID()))
 			},
+			Entry("when it returns a value", "return %s * 2"),
+			Entry("when it returns no value", "x := %s * 2"),
 		)
 		It(
 			"Should refuse a calculation reading an unreadable channel listed with it",
