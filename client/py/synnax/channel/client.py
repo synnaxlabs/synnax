@@ -276,9 +276,7 @@ class Client:
         index: Key = 0,
         is_index: bool = False,
         leaseholder: node.Key = 0,
-        virtual: bool | None = None,
-        expression: str = "",
-        operations: list[Operation] | None = None,
+        virtual: bool = False,
         group: group_.Key | None = None,
         description: str = "",
         retrieve_if_name_exists: bool = False,
@@ -303,9 +301,7 @@ class Client:
         is_index: bool = False,
         index: Key = 0,
         leaseholder: node.Key = 0,
-        virtual: bool | None = None,
-        expression: str = "",
-        operations: list[Operation] | None = None,
+        virtual: bool = False,
         group: group_.Key | None = None,
         description: str = "",
         retrieve_if_name_exists: bool = False,
@@ -314,9 +310,7 @@ class Client:
 
         Overload 1:
         :param data_type: The data type of the samples in the channel. For example,
-            `"float32"`. An index channel defaults to sy.DataType.TIMESTAMP. A
-            calculated channel leaves it out, and the Core derives it from the
-            expression.
+            `"float32"`. An index channel defaults to sy.DataType.TIMESTAMP.
         :param name: A name for the channel.
         :param is_index: Boolean indicating whether the channel is an index. Index
         channels should have a data type of sy.DataType.TIMESTAMP.
@@ -324,10 +318,8 @@ class Client:
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
-        channels do not store any data, and are used for streaming purposes only.
-        :param expression: An optional expression that defines the channel as a
-        calculation of another channel. If this is set, the channel will be
-        automatically configured as virtual.
+        channels do not store any data, and are used for streaming purposes only. To
+        compute a channel from others, use ``client.calculations.create``.
         :param group: The group to create the channel in, if any.
         :param description: Free text that says what the channel holds.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels
@@ -353,8 +345,6 @@ class Client:
         if channels is None:
             if is_index and data_type is None:
                 data_type = DataType.TIMESTAMP
-            if operations is None:
-                operations = []
             _channels = [
                 New(
                     name=name,
@@ -362,9 +352,7 @@ class Client:
                     data_type=None if data_type is None else DataType(data_type),
                     index=index,
                     is_index=is_index,
-                    virtual=virtual if virtual is not None else len(expression) > 0,
-                    expression=expression,
-                    operations=operations,
+                    virtual=virtual,
                     group=group,
                     description=description,
                 )

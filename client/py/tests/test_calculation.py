@@ -140,15 +140,12 @@ class TestCalculationClient:
 
     def test_set_expression_infers_data_type(self, client: sy.Synnax) -> None:
         """Should infer the data type of the output from the new expression."""
-        ch = client.channels.create(
-            name=f"calc_{uuid4().hex[:8]}",
-            data_type=sy.DataType.INT64,
-            expression="return 1 + 1",
+        calc = client.calculations.create(
+            name=f"calc_{uuid4().hex[:8]}", expression="return 1 + 1"
         )
-        calc = client.calculations.retrieve(output=ch.key, one=True)
+        assert client.channels.retrieve(calc.output).data_type == sy.DataType.INT64
         client.calculations.set_expression(calc.key, "return 1.5 * 2.0")
-        res = client.channels.retrieve(ch.key)
-        assert res.expression == "return 1.5 * 2.0"
+        res = client.channels.retrieve(calc.output)
         assert res.data_type == sy.DataType.FLOAT64
 
     def test_set_expression_from_base(self, client: sy.Synnax) -> None:

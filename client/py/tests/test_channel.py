@@ -237,33 +237,13 @@ class TestChannel:
         res = client.channels.retrieve(channel.key)
         assert res.expression == "return 1 + 1"
 
-    def test_create_calculation_from_kwargs(self, client: sy.Synnax) -> None:
-        """Should create a calculated channel from kwargs and auto-set virtual to
-        True
-        """
-        idx_ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx_ch.key,
-        )
-        channel = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression="return 1 + 1",
-        )
-        res = client.channels.retrieve(channel.key)
-        assert res.expression == "return 1 + 1"
-
     def test_retrieve_calculated(self, client: sy.Synnax) -> None:
         """Should read a channel that a calculation writes as calculated, and a plain
         virtual channel as not calculated."""
-        calculated = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression="return 1 + 1",
+        calculated = client.channels.retrieve(
+            client.calculations.create(
+                name=channel_name(), expression="return 1 + 1"
+            ).output
         )
         plain = client.channels.create(
             name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
@@ -277,23 +257,12 @@ class TestChannel:
     ) -> None:
         """Should retrieve a calculated channel whose response holds the key of its
         calculation, and keep the key off the channel."""
-        created = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.FLOAT32,
-            expression="return 1 + 1",
+        created = client.calculations.create(
+            name=channel_name(), expression="return 1 + 1"
         )
-        channel = client.channels.retrieve(created.key)
+        channel = client.channels.retrieve(created.output)
         assert channel.calculated is True
         assert not hasattr(channel, "calculation")
-
-    def test_create_calculation_without_data_type(self, client: sy.Synnax) -> None:
-        """Should derive the data type of a calculated channel created without one."""
-        channel = client.channels.create(
-            name=channel_name(), expression="return 1.5 * 2.0"
-        )
-        assert channel.data_type == sy.DataType.FLOAT64
-        res = client.channels.retrieve(channel.key)
-        assert res.data_type == sy.DataType.FLOAT64
 
     def test_create_index_without_data_type(self, client: sy.Synnax) -> None:
         """Should default an index channel created without a data type to a
