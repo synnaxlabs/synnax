@@ -79,8 +79,9 @@ func (s *Server) PrepareRename(
 }
 
 // Rename renames the symbol at the position of params to its new name, and returns the
-// edits of the document. For a channel in a document that a stored query marks, it
-// returns no edits, since the host edits the stored text on the rename.
+// edits of the document. A channel renames through OnRename even when no name in the
+// document can take the new name. For a channel in a document that a stored query
+// marks, it returns no edits, since the host edits the stored text on the rename.
 func (s *Server) Rename(
 	ctx context.Context,
 	params *protocol.RenameParams,
@@ -111,7 +112,7 @@ func (s *Server) Rename(
 	} else {
 		edits = s.renameTextEdits(ctx, doc, targetSym, params.NewName)
 	}
-	if len(edits) == 0 {
+	if len(edits) == 0 && !channel {
 		return nil, nil
 	}
 	if s.cfg.OnRename != nil {
@@ -124,7 +125,7 @@ func (s *Server) Rename(
 			return nil, err
 		}
 	}
-	if channel && doc.stored() {
+	if channel && (doc.stored() || len(edits) == 0) {
 		return &protocol.WorkspaceEdit{}, nil
 	}
 	return &protocol.WorkspaceEdit{
