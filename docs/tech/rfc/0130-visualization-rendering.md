@@ -614,41 +614,50 @@ and the Table's GL erase go away (§4.14).
 
 ### 4.8 Lines
 
-Each segment between two samples becomes one instance of a 4-vertex quad, a capsule. The
-vertex shader moves each corner out from the segment by half the width plus a smoothing
-margin, in device pixels. Each instance reads only its two samples: the x and y buffers
-bind twice, the second time one sample later, so the series buffers stay as they upload
-today. A join that reads neighbor samples would read past the ends of the buffer, so
-deck.gl (`path-layer-vertex.glsl.ts:143-162`) and regl-line2d copy each path into a
-padded buffer first. The fragment shader rounds each capsule by its distance from the
-segment, so round caps and round joins come from the overlap, with no neighbor read. The
-edge smooths over one device pixel, with premultiplied alpha blending, which the line
-draw sets and restores each time it draws. Width becomes `strokeWidth` times the device
-pixel ratio. Today it is in clip units, `1 / (5000 × aspect)` (`line.ts:804-808`), so it
-changes with the canvas size and ignores the ratio. The bridges between series draw as
-instanced `gl.LINES` today (`line.ts:219-226`, `line.ts:691-700`), so they become quads
-too and keep the line width. Each stretch of finite samples still draws as its own call
-(`line.ts:214-215`), so no capsule reaches across a non-finite sample, a gap, or the end
-of an operation.
+Each segment between two samples becomes one instance of a 4-corner quad, drawn as a
+triangle strip. The vertex shader builds the quad in device pixels: it runs along the
+segment and reaches past each sample by half the width, so the quads of neighbor
+segments overlap at each join and turn. Each instance reads only its two samples: the x
+and y buffers bind twice, the second time one sample later, so the series buffers stay
+as they upload today. No instance reads a neighbor sample, so no read goes past the end
+of a buffer, and no path needs the padded copy that deck.gl
+(`path-layer-vertex.glsl.ts:143-162`) and regl-line2d make for their joins. The shader
+takes the direction of a segment from the difference of its two samples, so a segment
+between two equal samples has zero length and draws nothing.
+
+The fragment shader writes one opaque color (`frag.glsl`), and the line draw sets no
+blending (`line.ts:231`). A faded or translucent line draws as its color over the
+background of the plot, as it does today. With no blending, the GPU keeps its
+hidden-surface removal. The canvas multisamples, as it does today, so the shader does no
+edge smoothing.
+
+The width is `max((3w × dpr + 5) / 8, 1)` device pixels for a `strokeWidth` of `w`
+(`line.ts:306-307`): three eighths of the stroke width plus five eighths of a device
+pixel, and never less than one. Today the width is in clip units, `1 / (5000 × aspect)`
+(`line.ts:804-808`), so it changes with the canvas height and ignores the device pixel
+ratio. The new rule gives today's width on a canvas 900 px tall, and keeps that width on
+every canvas size. The bridges between series and the segments of each live tail (§4.9)
+draw as the same quads, from one buffer that the line fills each frame (`draw.ts:151`,
+`line.ts:185`), so they keep the line width. Each stretch of finite samples still draws
+as its own call (`line.ts:214-215`), so no quad reaches across a non-finite sample, a
+gap, or the end of an operation.
 
 Each program gets one vertex array object. It holds the corner attribute and the enabled
 instanced attributes, and each draw points x and y at its stretch, because the offset
 changes per stretch and WebGL2 has no base instance. Fixed `layout(location = N)` in the
 shaders replaces the attribute lookups. Vertex work falls from `5 × ceil(w)` copies of
 each sample to one quad per segment. The 1-instance numbers in §1.2 (0.84 to 0.90 ms)
-are the floor to expect; the measured result goes in the phase's PR. Lines will look
-different: smooth edges, round joins, and a width that no longer changes with the
-canvas. The dev Console shows the result in light and dark, beside `main` at the same
-size, before the PR opens.
+are the floor to expect; the measured result goes in the phase's PR. Lines keep their
+opaque color, their edges, and joins that the overlap fills. Only the width changes, and
+it no longer changes with the canvas. The dev Console shows the result in light and
+dark, beside `main` at the same size, before the PR opens.
 
-As built in phase 4 (2026-12-09, decided in the build, not by the author): the overlap
-of plain capsules blends each soft edge pixel twice at every sample, so a dense straight
-line showed a beaded edge. Each line pixel now takes its coverage from the nearest of
-its segment and the segment's two neighbors, so each edge pixel blends once. The CPU
-places the first and last samples of each stretch and passes them as uniforms, so no
-read goes past a buffer end and no padded copy is needed. Cost: up to 3 distances per
-line pixel. An offscreen max-blend pass was rejected: about 240 Mpx of fill per frame
-for 50 lines on a 2x plot.
+As built in phase 4 (PR #10585, 2026-12-09, decided in the build, not by the author): an
+earlier draft of this section drew round capsules with an edge that smoothed over one
+device pixel, through premultiplied alpha blending. The overlap of the capsules blended
+each edge pixel twice at every sample. Every blended design measured slower than `main`,
+because blending turns off the GPU's hidden-surface removal. The build draws the opaque
+quads above, and its width rule matches `main` on a window 900 px tall.
 
 ### 4.9 The live path
 
@@ -899,8 +908,8 @@ own RFC plans them, so no issue for them exists before their first caller.
    program, and the shaders), so a later move stays small. The trade is real: no compute
    shaders, which would help GPU reduction and very large point sets.
 3. **Screen-space quads over instanced strips**: measured in §1.2, and the shape that
-   deck.gl, MapLibre, and Perfetto use. The trade: new shader code, and lines look
-   different.
+   deck.gl, MapLibre, and Perfetto use. The trade: new shader code, and a line width
+   that no longer follows the canvas height (§4.8).
 4. **Damage in the loop over erase in each view**: fixing each erase alone leaves every
    view to know its canvases and overscan, and gives no element damage. The trade is
    real: the loop now holds each view's region and render, so a loop bug reaches every
@@ -963,7 +972,7 @@ own RFC plans them, so no issue for them exists before their first caller.
 - New kinds of views: a 3D trajectory, an orbit view with a globe, an attitude view, a
   heatmap, a spectrogram, a scatter, and a map. Each gets its own RFC on this engine,
   and the first 3D one carries the view targets and the three.js host (§4.12).
-- The look and flow of plots and schematics, except the line edges and joins of §4.8.
+- The look and flow of plots and schematics, except the line width of §4.8.
 - Earth imagery and map tiles: their sources and licenses go with the view that needs
   them.
 
