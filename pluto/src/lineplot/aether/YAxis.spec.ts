@@ -81,7 +81,11 @@ const PASSES = [lineplot.AXES, line.LINES, line.RAISED_LINES, lineplot.BREAKS];
 
 // frame draws one frame of the x axis of m and its children on canvases, as the plot
 // does.
-const frame = (m: Mount, canvases: render.CanvasVariant[]): lineplot.XAxisLayout => {
+const frame = (
+  m: Mount,
+  canvases: render.CanvasVariant[],
+  hold: boolean = false,
+): lineplot.XAxisLayout => {
   const x = m.xAxis;
   const region = box.construct(0, 0, 800, 600);
   const layout = x.layout({
@@ -89,7 +93,7 @@ const frame = (m: Mount, canvases: render.CanvasVariant[]): lineplot.XAxisLayout
     plot: region,
     viewport: box.DECIMAL,
     container: region,
-    hold: false,
+    hold,
     breaksHidden: false,
     openBreaks: [],
     region,
@@ -449,8 +453,42 @@ describe("YAxis", () => {
 
     it("should keep the held bounds when a line is hidden during a hold", () => {
       const m = mount();
-      m.axis.bounds(false, across(bounds.INFINITE));
+      frame(m, ["lower2d"]);
       m.setVisible("railed", false);
+      expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
+        lower: 1,
+        upper: 100,
+      });
+    });
+
+    it("should keep the bounds of the frame that it drew, not of a query", () => {
+      const m = mount();
+      frame(m, ["lower2d"]);
+      m.setVisible("railed", false);
+      m.axis.bounds(false, across(bounds.INFINITE));
+      expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
+        lower: 1,
+        upper: 100,
+      });
+    });
+
+    it("should keep no bounds from a layout that the frame does not draw", () => {
+      const m = mount();
+      frame(m, ["lower2d"]);
+      m.setVisible("railed", false);
+      const region = box.construct(0, 0, 800, 600);
+      m.xAxis.layout({
+        tracks: {},
+        plot: region,
+        viewport: box.DECIMAL,
+        container: region,
+        hold: false,
+        breaksHidden: false,
+        openBreaks: [],
+        region,
+        canvases: ["lower2d"],
+        pointer: null,
+      });
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
         lower: 1,
         upper: 100,
@@ -459,7 +497,7 @@ describe("YAxis", () => {
 
     it("should drop the held x bounds when the x axis changes tick type", () => {
       const m = mount({ xAxis: { type: "time" } });
-      m.xAxis.bounds(false);
+      frame(m, ["lower2d"]);
       m.setVisible("railed", false);
       m.setXAxis({ type: "relative" });
       expect(m.xAxis.bounds(true)).toEqual({ lower: 0, upper: 10 });
@@ -467,7 +505,7 @@ describe("YAxis", () => {
 
     it("should exclude a hidden line when the hold ends", () => {
       const m = mount();
-      m.axis.bounds(false, across(bounds.INFINITE));
+      frame(m, ["lower2d"]);
       m.setVisible("railed", false);
       m.axis.bounds(true, across(bounds.INFINITE));
       expect(m.axis.bounds(false, across(bounds.INFINITE))).toEqual({
@@ -482,12 +520,14 @@ describe("YAxis", () => {
       const m = mount({
         lines: { loading: { x: sourceSpec([0, 5, 10]), y: specOf(y) } },
       });
+      frame(m, ["lower2d"], true);
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
         lower: 1,
         upper: 3,
       });
       y.status = telem.SUCCESS_STATUS;
       y.setValue(seriesValue([1, 200]));
+      frame(m, ["lower2d"], true);
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
         lower: 1,
         upper: 200,
@@ -682,6 +722,16 @@ describe("XAxis", () => {
     });
     const segmentBounds = (x: lineplot.XAxis) =>
       x.coordinates(props()).segments.map((s) => s.bounds);
+    const plot = box.construct(0, 0, 800, 600);
+    const ctx = {
+      ...props(),
+      tracks: {},
+      plot,
+      container: plot,
+      region: plot,
+      canvases: ["upper2d" as const],
+      pointer: null,
+    };
 
     it("should give each window far from the others its own segment", () => {
       const x = mount(WINDOWS, { type: "time" });
@@ -776,6 +826,7 @@ describe("XAxis", () => {
         { y1: [WINDOWS.y1[0], { ...WINDOWS.y1[1], source: moved }] },
         { type: "time" },
       );
+      canvasTest.frame(x, ctx);
       const before = segmentBounds(x);
       expect(before).toHaveLength(2);
       moved.setValue([{ lower: 2 * DAY, upper: 2 * DAY + 60 * S }, new MultiSeries()]);
@@ -786,8 +837,25 @@ describe("XAxis", () => {
       expect(segmentBounds(x)).not.toEqual(before);
     });
 
+    it("should keep no segments from a layout that the frame does not draw", () => {
+      const moved: XSource = telemTest.source([WINDOWS.y1[1].x, new MultiSeries()]);
+      const x = mount(
+        { y1: [WINDOWS.y1[0], { ...WINDOWS.y1[1], source: moved }] },
+        { type: "time" },
+      );
+      canvasTest.frame(x, ctx);
+      const before = segmentBounds(x);
+      moved.setValue([{ lower: 2 * DAY, upper: 2 * DAY + 60 * S }, new MultiSeries()]);
+      x.layout(ctx);
+      const held = x
+        .coordinates({ ...props(), hold: true })
+        .segments.map((s) => s.bounds);
+      expect(held).toEqual(before);
+    });
+
     it("should hide and show its breaks while it holds", () => {
       const x = mount(WINDOWS, { type: "time" });
+      canvasTest.frame(x, ctx);
       expect(segmentBounds(x)).toHaveLength(2);
       const held = (breaksHidden: boolean) =>
         x.coordinates({ ...props(), hold: true, breaksHidden }).segments;
@@ -798,16 +866,7 @@ describe("XAxis", () => {
     it("should draw a band over each seam in view", () => {
       const recorder = canvasTest.record();
       const x = mount(WINDOWS, { type: "time" }, recorder);
-      const plot = box.construct(0, 0, 800, 600);
-      canvasTest.frame(x, {
-        ...props(),
-        tracks: {},
-        plot,
-        container: plot,
-        region: plot,
-        canvases: ["upper2d"],
-        pointer: null,
-      });
+      canvasTest.frame(x, ctx);
       // The two segments hold 63 and 63 seconds, so the seam is at the middle.
       const lines = recorder.upper2d.calls
         .filter((c) => c.op === "moveTo")

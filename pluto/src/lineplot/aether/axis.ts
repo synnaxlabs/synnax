@@ -123,13 +123,20 @@ const autoBounds = (
   return { lower: lower - _padding, upper: upper + _padding };
 };
 
+/** The segments of an axis that a hold keeps. */
+export interface SegmentSnapshot {
+  segments: bounds.Bounds[];
+  /** True when the segments were cut with the gaps between them collapsed. */
+  collapsed: boolean;
+}
+
 interface InternalState {
   render: render.Context;
   theme: baseTheme.Theme;
   base: axis.Axis;
-  // A hold keeps a snapshot of the segments, so the plot draws in the same place while
-  // the data changes.
-  segmentSnapshot?: { segments: bounds.Bounds[]; collapsed: boolean };
+  // A hold keeps the segments of the last frame, so the plot draws in the same place
+  // while the data changes.
+  segmentSnapshot?: SegmentSnapshot;
   // The size of the label across the axis, kept with the label, theme, font, and
   // direction that it was measured for. A font load sets a new theme with the same font
   // string, so the theme keys the size too.
@@ -237,32 +244,36 @@ export abstract class BaseAxis<
     if (layout != null) this.internal.base.draw(layout);
   }
 
+  /** Keeps the segments that the frame of layout drew, for a later hold. */
+  afterDraw({ segmentSnapshot }: { segmentSnapshot: SegmentSnapshot | null }): void {
+    if (segmentSnapshot != null) this.internal.segmentSnapshot = segmentSnapshot;
+  }
+
   protected iBounds(
     hold: boolean,
     fetchDataBounds: () => line.DataBounds[],
-  ): [bounds.Bounds, Error | null] {
-    const [segments, err] = this.iSegments(hold, fetchDataBounds, false);
-    return [segments[0], err];
+  ): [bounds.Bounds, Error | null, SegmentSnapshot | null] {
+    const [segments, err, snapshot] = this.iSegments(hold, fetchDataBounds, false);
+    return [segments[0], err, snapshot];
   }
 
-  // iSegments returns the segments of the axis with the error that its data bounds met.
-  // With collapsed false it returns one segment. Manual bounds clip the outer segments.
+  // iSegments returns the segments of the axis with the error that its data bounds met,
+  // and the snapshot that a frame which draws them keeps for a hold, or null. With
+  // collapsed false it returns one segment. Manual bounds clip the outer segments.
   protected iSegments(
     hold: boolean,
     fetchDataBounds: () => line.DataBounds[],
     collapsed: boolean,
-  ): [bounds.Bounds[], Error | null] {
-    const { internal: i } = this;
+  ): [bounds.Bounds[], Error | null, SegmentSnapshot | null] {
     // A snapshot cut with its gaps collapsed means nothing with them shown.
-    const snapshot = i.segmentSnapshot;
-    if (hold && snapshot?.collapsed === collapsed) return [snapshot.segments, null];
+    const snapshot = this.internal.segmentSnapshot;
+    if (hold && snapshot?.collapsed === collapsed)
+      return [snapshot.segments, null, null];
     const { manualBounds, bounds: manual, type } = this.state;
     const autoLower = !manualBounds.lower || manual == null;
     const autoUpper = !manualBounds.upper || manual == null;
-    if (!collapsed && !autoLower && !autoUpper) {
-      i.segmentSnapshot = { segments: [manual], collapsed };
-      return [[manual], null];
-    }
+    if (!collapsed && !autoLower && !autoUpper)
+      return [[manual], null, { segments: [manual], collapsed }];
     let clipped: bounds.Bounds[];
     let err: Error | null = null;
     let loading = false;
@@ -275,8 +286,7 @@ export abstract class BaseAxis<
       err = err_ as Error;
     }
     // A hold keeps segments of loaded data, never of data still loading.
-    if (!loading) i.segmentSnapshot = { segments: clipped, collapsed };
-    return [clipped, err];
+    return [clipped, err, loading ? null : { segments: clipped, collapsed }];
   }
 
   /**
