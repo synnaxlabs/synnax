@@ -38,6 +38,12 @@ type stackDumper struct{ buf []byte }
 // goroutines returns every goroutine of the process, from one dump that stops the
 // world, so the states are consistent with each other.
 func (d *stackDumper) goroutines() []goroutineInfo {
+	return parseStacks(string(d.dump()))
+}
+
+// dump returns the stacks of every goroutine of the process, from one dump that stops
+// the world. The result is valid until the next dump.
+func (d *stackDumper) dump() []byte {
 	if len(d.buf) == 0 {
 		d.buf = make(
 			[]byte,
@@ -46,7 +52,7 @@ func (d *stackDumper) goroutines() []goroutineInfo {
 	}
 	for {
 		if n := runtime.Stack(d.buf, true); n < len(d.buf) {
-			return parseStacks(string(d.buf[:n]))
+			return d.buf[:n]
 		}
 		d.buf = make([]byte, 2*len(d.buf))
 	}
