@@ -54,11 +54,13 @@ func CompareEntries(a, b Entry) int {
 }
 
 // planDelete plans the delete of records, as seen by snap, through the Deleter of each
-// type.
+// type. With listed false, it skips the Entries of each Deleter, whose entries offer no
+// choice and so change no write.
 func (s *Service) planDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
+	listed bool,
 ) (planned, error) {
 	var p planned
 	for t, ids := range byType(records) {
@@ -95,7 +97,7 @@ func (s *Service) planDelete(
 	s.addEntries(&p, removed)
 	added := false
 	for _, b := range p.batches {
-		if b.deleter.Entries == nil {
+		if !listed || b.deleter.Entries == nil {
 			continue
 		}
 		more, err := b.deleter.Entries(ctx, snap, b.removed, b.effects)

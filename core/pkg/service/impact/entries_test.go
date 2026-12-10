@@ -105,6 +105,46 @@ var _ = Describe("Entries", func() {
 		)).Error().To(MatchError(entriesErr))
 	})
 
+	It("Should apply with no token and no picks without calling Entries", func(
+		ctx SpecContext,
+	) {
+		entriesErr = errors.New("entries failed")
+		records := []resource.ID{labelOf("1")}
+		var applied impact.Plan
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			applied, err = svc.Apply(ctx, tx, records, impact.ApplyOptions{})
+			return err
+		})).To(Succeed())
+		Expect(applied).To(Equal(impact.Plan{Records: records}))
+	})
+
+	It("Should list the records to stop with no token without calling Entries",
+		func(ctx SpecContext) {
+			entriesErr = errors.New("entries failed")
+			Expect(svc.Stopping(
+				ctx,
+				db,
+				[]resource.ID{labelOf("1")},
+				impact.ApplyOptions{},
+			)).To(BeEmpty())
+		},
+	)
+
+	DescribeTable("Should fail an apply that returns or checks its entries with the "+
+		"error of Entries",
+		func(ctx SpecContext, opts impact.ApplyOptions) {
+			entriesErr = errors.New("entries failed")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Apply(ctx, tx, []resource.ID{labelOf("1")}, opts)
+				return err
+			})).To(MatchError(entriesErr))
+		},
+		Entry("with a token", impact.ApplyOptions{Token: "stale"}),
+		Entry("with picks", impact.ApplyOptions{
+			Picks: map[resource.ID]impact.Effect{labelOf("2"): impact.EffectDelete},
+		}),
+	)
+
 	Describe("A noted record that the delete holds", func() {
 		var (
 			noteSvc *impact.Service
