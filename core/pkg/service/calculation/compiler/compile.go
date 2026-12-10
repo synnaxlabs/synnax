@@ -97,7 +97,7 @@ func preProcess(
 	fn := ir.Function{
 		Key:     calculationKey,
 		Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: dt}},
-		Body:    ir.Body{Raw: fmt.Sprintf("{%s}", cfg.Channel.Expression)},
+		Body:    ir.Body{Raw: parser.WrapBlock(cfg.Channel.Expression)},
 	}
 	g := arc.Graph{Functions: ir.Functions{fn}}
 	return arc.CompileGraph(ctx, g, channel.NewCalculationRoot(resolver, parserCfg),

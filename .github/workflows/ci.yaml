@@ -952,8 +952,8 @@ jobs:
   # Fails on the exported identifiers no other package uses that the change adds, and
   # on every one of a module and usage that .github/exports-go.json gates, for Linux. It
   # checks each changed module and each module that depends on one. It counts the module
-  # of each pending entry as changed, so the change that adds its caller fails on the
-  # entry. Check - Go exports reports every finding each night.
+  # of each entry in .github/exports-go/ as changed, so the change that adds its caller
+  # fails on the entry. Check - Go exports reports every finding each night.
   exports-go:
     name: Exports (Go)
     needs: changes
@@ -980,12 +980,16 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
-          pending=$(jq -r '(.pending // [])[].module + "/go.mod"' \
-            .github/exports-go.json)
+          shopt -s nullglob
+          pending_files=(.github/exports-go/*.json)
+          pending=""
+          if [ "${#pending_files[@]}" -gt 0 ]; then
+            pending=$(jq -r '.[].module + "/go.mod"' "${pending_files[@]}")
+          fi
           # shellcheck disable=SC2086
           affected=$(printf '%s\n%s\n' "$changed" "$pending" |
             python3 .github/scripts/go_affected.py $MODULES | xargs)
-          if grep -qx .github/exports-go.json <<< "$changed"; then
+          if grep -qE '^\.github/exports-go(\.json|/)' <<< "$changed"; then
             affected=$MODULES
           fi
           echo "affected=$affected" >> "$GITHUB_OUTPUT"
@@ -1027,7 +1031,8 @@ jobs:
           set +e
           # shellcheck disable=SC2086
           "$RUNNER_TEMP/exports" -goos linux -base "$RUNNER_TEMP/base" \
-            -gates .github/exports-go.json -workspace "${MODULES// /,}" $AFFECTED \
+            -gates .github/exports-go.json -pending .github/exports-go \
+            -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
           status=$?
           set -e
