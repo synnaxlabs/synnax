@@ -10,7 +10,7 @@
 """Writes <name>.expected.json for each XTCE fixture: packets and their values, decoded
 by space_packet_parser.
 
-Run from this directory with `uv run --with space_packet_parser python generate.py`.
+Run from this directory with `uv run --with space_packet_parser==6.2.0 python generate.py`.
 """
 
 import json
