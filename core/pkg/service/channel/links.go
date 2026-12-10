@@ -29,10 +29,10 @@ import (
 // LinkWriter returns the JSON options that write each channel key as the exact path of
 // its channel, as snap holds it, and a key of no channel as 0. A channel that readable
 // refuses, or one in a folder that readable refuses, writes its raw key, so the file
-// names no record that the exporting subject cannot retrieve. A channel whose path holds
-// only digits writes its raw key too, since MatchPaths reads that path as a key. A nil
-// readable allows every record. The options cache each link that they write, so pass one value to every
-// file of one export. They are not safe for concurrent use.
+// names no record that the exporting subject cannot retrieve. A channel whose path
+// holds only digits writes its raw key too, since MatchPaths reads that path as a key.
+// A nil readable allows every record. The options cache each link that they write, so
+// pass one value to every file of one export. They are not safe for concurrent use.
 func (s *Service) LinkWriter(
 	ctx context.Context,
 	snap gorp.Snapshot,

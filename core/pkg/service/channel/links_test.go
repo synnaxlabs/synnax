@@ -369,7 +369,7 @@ var _ = Describe("Links of names that read as keys", Ordered, func() {
 				{path: "2024", name: "2024"},
 				{path: "007", name: "007"},
 				{path: "99999999999", name: "99999999999"},
-				{path: "Years.2024", name: "2024", group: &g.Key},
+				{path: "Years.2025", name: "2025", group: &g.Key},
 			} {
 				ch := channel.Channel{
 					Name:     c.name,
@@ -386,30 +386,36 @@ var _ = Describe("Links of names that read as keys", Ordered, func() {
 		})).To(Succeed())
 	})
 
-	DescribeTable("Should write a link that reads back as its channel", func(
-		ctx SpecContext,
-		path string,
-		asKey bool,
-	) {
-		ch := channels[path]
-		data := MustSucceed(json.Marshal(
-			linkHolder{Channel: ch.Key()},
-			svc.LinkWriter(ctx, db, nil),
-		))
-		if asKey {
-			Expect(data).To(MatchJSON(`{"channel": ` + ch.Key().String() + `}`))
-		} else {
-			Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
-		}
-		r := svc.NewLinkReader(ctx, db, nil)
-		var v linkHolder
-		Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
-		Expect(v.Channel).To(Equal(ch.Key()))
-		Expect(r.Err()).To(Succeed())
-	},
+	DescribeTable(
+		"Should write a link that reads back as its channel",
+		func(
+			ctx SpecContext,
+			path string,
+			asKey bool,
+		) {
+			ch := channels[path]
+			data := MustSucceed(json.Marshal(
+				linkHolder{Channel: ch.Key()},
+				svc.LinkWriter(ctx, db, nil),
+			))
+			if asKey {
+				Expect(data).To(MatchJSON(`{"channel": ` + ch.Key().String() + `}`))
+			} else {
+				Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
+			}
+			r := svc.NewLinkReader(ctx, db, nil)
+			var v linkHolder
+			Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
+			Expect(v.Channel).To(Equal(ch.Key()))
+			Expect(r.Err()).To(Succeed())
+		},
 		Entry("a name of digits only at the top level, as its key", "2024", true),
 		Entry("a name with a leading zero at the top level, as its key", "007", true),
-		Entry("a name of digits past the largest key, as its path", "99999999999", false),
-		Entry("a name of digits only in a folder, as its path", "Years.2024", false),
+		Entry(
+			"a name of digits past the largest key, as its path",
+			"99999999999",
+			false,
+		),
+		Entry("a name of digits only in a folder, as its path", "Years.2025", false),
 	)
 })
