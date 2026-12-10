@@ -11,6 +11,7 @@ package tree
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
@@ -18,7 +19,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"golang.org/x/text/unicode/norm"
 )
 
 // PlanMove returns the plan of the move of the channels keys to the channel folder to,
@@ -113,16 +117,26 @@ func (s *Service) PrepareMove(
 
 // Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
 // with dispatchKey on their broadcast. When the actions change the path of the channel,
-// or of the index that it takes along, it heals the tombstone at each new path with the
-// defaults, as a move with no picks does.
+// or of the index that it takes along, it edits the text that names the old path, and
+// heals the tombstone at each new path with the defaults, as an apply of the rename or
+// move with no picks does. pass is what PrepareDispatch prepared, or nil.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	dispatchKey string,
 	key channel.Key,
+	pass *TextPass,
 	acts ...channel.Action,
 ) ([]channel.Action, error) {
-	before, err := s.reach(ctx, tx, key)
+	c, err := s.dispatchChannelPaths(ctx, tx, key, acts)
+	if err != nil {
+		return nil, err
+	}
+	holders, err := s.checkTexts(ctx, tx, c, pass)
+	if err != nil {
+		return nil, err
+	}
+	_, t, err := mergeTexts(nil, holders, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -131,70 +145,77 @@ func (s *Service) Dispatch(
 	if err != nil {
 		return nil, err
 	}
-	after, err := s.retrieve(ctx, tx, channel.KeysFromChannels(before))
-	if err != nil {
-		return nil, err
-	}
-	var moved []channel.Key
-	for _, b := range before {
-		if a := after[b.Key()]; a.Name != b.Name || !sameGroup(a.Group, b.Group) {
-			moved = append(moved, b.Key())
-		}
-	}
-	if len(moved) == 0 {
+	if len(c.channels) == 0 {
 		return computed, nil
 	}
-	if err = w.Heal(ctx, nil, moved...); err != nil {
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
+		return nil, err
+	}
+	if err = w.Heal(ctx, nil, slices.Sorted(maps.Keys(c.channels))...); err != nil {
 		return nil, err
 	}
 	return computed, nil
 }
 
-// reach returns the channel with key and, when it is calculated and has an index of its
-// own, that index, as snap sees them.
-func (s *Service) reach(
+// PrepareDispatch prepares the text part of Dispatch's apply of acts to the channel
+// key,
+// outside the write lock. It returns nil when no channel has the key, which Dispatch
+// then refuses.
+func (s *Service) PrepareDispatch(
+	ctx context.Context,
+	key channel.Key,
+	acts ...channel.Action,
+) (*TextPass, error) {
+	p, err := s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+		return s.dispatchChannelPaths(ctx, snap, key, acts)
+	})
+	if errors.Is(err, query.ErrNotFound) {
+		return nil, nil
+	}
+	return p, err
+}
+
+// dispatchChannelPaths returns the change of the apply of acts to the channel key, with
+// the index that a move takes along, as snap sees it.
+func (s *Service) dispatchChannelPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key channel.Key,
-) ([]channel.Channel, error) {
-	var ch channel.Channel
+	acts []channel.Action,
+) (change, error) {
+	var prev channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(key)).
-		Entry(&ch).
+		Entry(&prev).
 		Exec(ctx, snap); err != nil {
-		return nil, err
+		return change{}, err
 	}
-	if !ch.IsCalculated() || ch.LocalIndex == 0 {
-		return []channel.Channel{ch}, nil
+	next, err := channel.Reduce(prev, acts...)
+	if err != nil {
+		return change{}, err
 	}
-	var idx channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(ch.Index())).
-		Entry(&idx).
-		Exec(ctx, snap); err != nil {
-		return nil, err
+	name := norm.NFC.String(next.Name)
+	if sameGroup(prev.Group, next.Group) {
+		return s.renamePaths(ctx, snap, key, name)
 	}
-	return []channel.Channel{ch, idx}, nil
-}
-
-// retrieve returns the channels with keys by key, as snap sees them.
-func (s *Service) retrieve(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []channel.Key,
-) (map[channel.Key]channel.Channel, error) {
-	var channels []channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		Entries(&channels).
-		Exec(ctx, snap); err != nil {
-		return nil, err
+	c, err := s.movePaths(ctx, snap, []channel.Key{key}, next.Group)
+	if err != nil || name == prev.Name {
+		return c, err
 	}
-	byKey := make(map[channel.Key]channel.Channel, len(channels))
-	for _, c := range channels {
-		byKey[c.Key()] = c
+	from, err := folderPath(ctx, snap, prev.Group)
+	if err != nil {
+		return change{}, err
 	}
-	return byKey, nil
+	to, err := folderPath(ctx, snap, next.Group)
+	if err != nil {
+		return change{}, err
+	}
+	m := pathMove{from: join(from, prev.Name), to: join(to, name), bare: name}
+	c.channels[key] = m
+	if !s.readable(m.from) || !s.readable(m.to) {
+		c.rebind = addRebind(c.rebind, prev.Name, key)
+	}
+	return c, nil
 }
 
 // sameGroup reports whether a and b name the same folder, or both name none.

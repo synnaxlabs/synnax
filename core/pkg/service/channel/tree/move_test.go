@@ -868,7 +868,7 @@ var _ = Describe("Move", func() {
 		dispatch := func(ctx SpecContext, key channel.Key, acts ...channel.Action) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.Dispatch(ctx, tx, "", key, acts...)
+				_, err := svc.Dispatch(ctx, tx, "", key, nil, acts...)
 				return err
 			})).To(Succeed())
 		}

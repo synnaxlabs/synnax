@@ -831,15 +831,44 @@ type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
 // of the data type that an expression edit infers.
 type DispatchResponse = actions.DispatchResponse[channel.Action]
 
-// Dispatch applies the action sequence to the target channel atomically, and heals the
-// tombstone at each new path that it gives with the defaults. Subscribers to the
-// channel action channel receive the sequence after the transaction commits.
+// PrepareDispatch prepares the text part of a dispatch, outside the write lock, for
+// DispatchPrepared.
+func (s *Service) PrepareDispatch(
+	ctx context.Context,
+	req DispatchRequest,
+) (*tree.TextPass, error) {
+	return s.tree.PrepareDispatch(ctx, req.Key, req.Actions...)
+}
+
+// Dispatch applies the action sequence to the target channel atomically. When it
+// changes
+// a channel's path, it edits the Arc and calculation text that names the old path, and
+// heals the tombstone at each new path with the defaults. Subscribers to the channel
+// action channel receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	computed, err := s.tree.Dispatch(ctx, tx, req.DispatchKey, req.Key, req.Actions...)
+	return s.DispatchPrepared(ctx, tx, req, nil)
+}
+
+// DispatchPrepared applies the action sequence as Dispatch does, with the text part
+// that PrepareDispatch prepared, or nil.
+func (s *Service) DispatchPrepared(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+	pass *tree.TextPass,
+) (DispatchResponse, error) {
+	computed, err := s.tree.Dispatch(
+		ctx,
+		tx,
+		req.DispatchKey,
+		req.Key,
+		pass,
+		req.Actions...,
+	)
 	if err != nil {
 		return DispatchResponse{}, err
 	}
