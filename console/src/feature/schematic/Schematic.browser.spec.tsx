@@ -43,7 +43,6 @@ import {
   client,
   createSymbolPayload,
   createValveNode,
-  dragHandle,
   getCanvas,
   getElement,
   getPane,
@@ -65,6 +64,7 @@ import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
   createTestClientWithGrants,
+  dragHandle,
   getIconButton,
   type Grants,
   HaulProvider,

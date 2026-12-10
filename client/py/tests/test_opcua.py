@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
+from tests.channel import create_indexed
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 
@@ -358,12 +359,7 @@ class TestOPCReadTask:
         opc_server: sy.opcua.server.Key,
     ) -> None:
         """Should rebind a channel whose field changes on the same node."""
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        ch = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
-        )
+        _, ch = create_indexed(client, sy.DataType.FLOAT32)
         task = sy.opcua.ReadTask(
             name="test-task",
             device=opc_server,

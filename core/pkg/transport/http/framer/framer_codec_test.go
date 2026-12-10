@@ -13,6 +13,7 @@ import (
 	"context"
 	"net"
 	nethttp "net/http"
+	"sync/atomic"
 	"time"
 
 	ws "github.com/fasthttp/websocket"
@@ -33,6 +34,20 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// countingResolver counts the calls that resolve the data types of channels.
+type countingResolver struct {
+	codec.ChannelResolver
+	calls atomic.Int32
+}
+
+func (r *countingResolver) RetrieveDataTypes(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]telem.DataType, error) {
+	r.calls.Add(1)
+	return r.ChannelResolver.RetrieveDataTypes(ctx, keys)
+}
 
 var _ = Describe("FramerCodec", func() {
 	Describe("Frame Write Request", func() {
@@ -95,9 +110,12 @@ var _ = Describe("FramerCodec", func() {
 			).To(MatchSeriesData(telem.NewSeriesV[uint64](100, 200)))
 		})
 
-		It("Should encode and decode open command", func(ctx SpecContext) {
+		It("Should decode an open command without resolving its keys", func(
+			ctx SpecContext,
+		) {
 			keys := createVirtualChannels(ctx, 2)
-			cdec := codec.NewDynamic(apiChannelSvc)
+			resolver := &countingResolver{ChannelResolver: apiChannelSvc}
+			cdec := codec.NewDynamic(resolver)
 			v := framer.NewCodec(ctx, cdec)
 			req := framer.WriterRequest{
 				Command: apiframer.WriterCommandOpen,
@@ -111,6 +129,7 @@ var _ = Describe("FramerCodec", func() {
 			var resMsg http.WSMessage[framer.WriterRequest]
 			Expect(v.Decode(encoded, &resMsg)).To(Succeed())
 			Expect(cdec.Initialized()).To(BeTrue())
+			Expect(resolver.calls.Load()).To(BeZero())
 			Expect(resMsg.Payload.Command).To(Equal(apiframer.WriterCommandOpen))
 			Expect(resMsg.Payload.Config.Keys).To(Equal(keys))
 		})
