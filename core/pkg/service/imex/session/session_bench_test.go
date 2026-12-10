@@ -10,8 +10,10 @@
 package session_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
@@ -36,10 +39,15 @@ import (
 // benchGroups is the number of channel groups that the channels of a bench log sit in.
 const benchGroups = 10
 
+// sharedKeys is the number of channels that the value nodes of a bench schematic show.
+const sharedKeys = 10
+
 // BenchmarkLinks measures the export and the import of one log whose entries link n
 // channels in ten groups, through the plain registry that writes raw keys and through
-// a session that writes paths, and the impact plan of the file with raw keys. It
-// reports the time per link, which stays flat as n grows when each path resolves once.
+// a session that writes paths, and the impact plan of the file with raw keys. It also
+// plans a raw-key schematic of n value nodes that show only sharedKeys channels, whose
+// plan has sharedKeys entries. It reports the time per link, which stays flat as n
+// grows when each path resolves once.
 func BenchmarkLinks(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
@@ -63,45 +71,96 @@ func BenchmarkLinks(b *testing.B) {
 		b.Fatalf("failed to create the project: %v", err)
 	}
 	for _, n := range []int{10, 100, 1000} {
-		id := createBenchLog(b, node.DB, l, proj.Key, n)
-		perLink := func(b *testing.B, f func()) {
-			b.Helper()
-			b.ReportAllocs()
-			start := time.Now()
-			for b.Loop() {
-				f()
-			}
-			b.ReportMetric(
-				float64(time.Since(start).Nanoseconds())/float64(b.N*n),
-				"ns/link",
-			)
-		}
-		for _, paths := range []bool{false, true} {
-			name := "keys"
-			if paths {
-				name = "paths"
-			}
-			file := exportBenchLog(b, node.DB, l, id, paths)
-			b.Run(fmt.Sprintf("export/%s/%d", name, n), func(b *testing.B) {
-				perLink(b, func() { exportBenchLog(b, node.DB, l, id, paths) })
-			})
-			b.Run(fmt.Sprintf("import/%s/%d", name, n), func(b *testing.B) {
-				perLink(
-					b,
-					func() { importBenchLog(b, node.DB, l, proj.Key, file, paths) },
-				)
-			})
-			if !paths {
-				b.Run(fmt.Sprintf("plan/keys/%d", n), func(b *testing.B) {
-					perLink(b, func() { planBenchLog(b, node.DB, l, proj.Key, file) })
-				})
-			}
-		}
+		benchLinks(b, node.DB, l, proj.Key, n)
 	}
 }
 
-// createBenchLog creates n channels spread over benchGroups groups, and a log in proj
-// with one entry per channel. It returns the resource ID of the log.
+// benchLinks runs the sub-benchmarks of BenchmarkLinks for n links.
+func benchLinks(
+	b *testing.B,
+	db *gorp.DB,
+	l *service.Layer,
+	proj project.Key,
+	n int,
+) {
+	b.Helper()
+	perLink := func(b *testing.B, f func()) {
+		b.Helper()
+		b.ReportAllocs()
+		start := time.Now()
+		for b.Loop() {
+			f()
+		}
+		b.ReportMetric(
+			float64(time.Since(start).Nanoseconds())/float64(b.N*n),
+			"ns/link",
+		)
+	}
+	id := createBenchLog(b, db, l, proj, n)
+	for _, paths := range []bool{false, true} {
+		name := "keys"
+		if paths {
+			name = "paths"
+		}
+		file := exportBenchFile(b, db, l, id, paths)
+		b.Run(fmt.Sprintf("export/%s/%d", name, n), func(b *testing.B) {
+			perLink(b, func() { exportBenchFile(b, db, l, id, paths) })
+		})
+		b.Run(fmt.Sprintf("import/%s/%d", name, n), func(b *testing.B) {
+			perLink(b, func() { importBenchFile(b, db, l, proj, file, paths) })
+		})
+		if !paths {
+			b.Run(fmt.Sprintf("plan/keys/%d", n), func(b *testing.B) {
+				perLink(b, func() { planBenchFile(b, db, l, proj, file) })
+			})
+		}
+	}
+	shared := exportBenchFile(b, db, l, createBenchSchematic(b, db, l, proj, n), false)
+	b.Run(fmt.Sprintf("import/shared/%d", n), func(b *testing.B) {
+		perLink(b, func() { importBenchFile(b, db, l, proj, shared, false) })
+	})
+	b.Run(fmt.Sprintf("plan/shared/%d", n), func(b *testing.B) {
+		perLink(b, func() { planBenchFile(b, db, l, proj, shared) })
+	})
+}
+
+// createBenchChannels creates n channels named after name in tx, spread over
+// benchGroups groups.
+func createBenchChannels(
+	ctx context.Context,
+	tx gorp.Tx,
+	l *service.Layer,
+	name string,
+	n int,
+) ([]channel.Key, error) {
+	groups := make([]group.Group, benchGroups)
+	for i := range groups {
+		groups[i] = group.Group{
+			Name:  fmt.Sprintf("bench_%s_%d", name, i),
+			Scope: resource.TypeChannel,
+		}
+		if err := l.Group.NewWriter(tx).Create(ctx, &groups[i]); err != nil {
+			return nil, err
+		}
+	}
+	keys := make([]channel.Key, n)
+	for i := range keys {
+		ch := channel.Channel{
+			Name:     fmt.Sprintf("pt_%s_%d", name, i),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    new(groups[i%benchGroups].Key),
+		}
+		if err := l.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+			return nil, err
+		}
+		keys[i] = ch.Key()
+	}
+	return keys, nil
+}
+
+// createBenchLog creates n channels and a log in proj with one entry per channel. It
+// returns the resource ID of the log.
 func createBenchLog(
 	b *testing.B,
 	db *gorp.DB,
@@ -113,28 +172,13 @@ func createBenchLog(
 	ctx := b.Context()
 	lg := defaults.Fill(log.Log{Name: fmt.Sprintf("Bench %d", n), Project: &proj})
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-		groups := make([]group.Group, benchGroups)
-		for i := range groups {
-			groups[i] = group.Group{
-				Name:  fmt.Sprintf("bench_%d_%d", n, i),
-				Scope: resource.TypeChannel,
-			}
-			if err := l.Group.NewWriter(tx).Create(ctx, &groups[i]); err != nil {
-				return err
-			}
+		keys, err := createBenchChannels(ctx, tx, l, strconv.Itoa(n), n)
+		if err != nil {
+			return err
 		}
-		for i := range n {
-			ch := channel.Channel{
-				Name:     fmt.Sprintf("pt_%d_%d", n, i),
-				DataType: telem.Float32T,
-				Virtual:  true,
-				Group:    new(groups[i%benchGroups].Key),
-			}
-			if err := l.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
-				return err
-			}
+		for _, k := range keys {
 			lg.Channels = append(lg.Channels, defaults.Fill(log.ChannelEntry{
-				Channel:  ch.Key(),
+				Channel:  k,
 				Notation: notation.NotationStandard,
 			}))
 		}
@@ -145,9 +189,44 @@ func createBenchLog(
 	return log.ResourceID(lg.Key)
 }
 
-// exportBenchLog exports the log id to file bytes, with paths when paths is true and
-// with raw keys otherwise.
-func exportBenchLog(
+// createBenchSchematic creates sharedKeys channels and a schematic in proj with n value
+// nodes that show them in turn. It returns the resource ID of the schematic.
+func createBenchSchematic(
+	b *testing.B,
+	db *gorp.DB,
+	l *service.Layer,
+	proj project.Key,
+	n int,
+) resource.ID {
+	b.Helper()
+	ctx := b.Context()
+	sch := schematic.Schematic{Name: fmt.Sprintf("Bench %d", n), Project: &proj}
+	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		keys, err := createBenchChannels(
+			ctx, tx, l, fmt.Sprintf("shared_%d", n), sharedKeys,
+		)
+		if err != nil {
+			return err
+		}
+		for i := range n {
+			var value schematic.ValueNodeConfig
+			value.SetDefaults()
+			value.Channel = keys[i%sharedKeys]
+			sch.Nodes = append(sch.Nodes, schematic.Node{
+				Key:    fmt.Sprintf("value_%d", i),
+				Config: schematic.NodeConfig{Variant: value},
+			})
+		}
+		return l.Schematic.NewWriter(tx).Create(ctx, &sch)
+	}); err != nil {
+		b.Fatalf("failed to create the schematic: %v", err)
+	}
+	return schematic.ResourceID(sch.Key)
+}
+
+// exportBenchFile exports the record id to file bytes, with paths when paths is true
+// and with raw keys otherwise.
+func exportBenchFile(
 	b *testing.B,
 	db *gorp.DB,
 	l *service.Layer,
@@ -174,9 +253,9 @@ func exportBenchLog(
 	return file
 }
 
-// importBenchLog decodes file and writes it into proj in a transaction that it never
+// importBenchFile decodes file and writes it into proj in a transaction that it never
 // commits, resolving paths through a session when paths is true.
-func importBenchLog(
+func importBenchFile(
 	b *testing.B,
 	db *gorp.DB,
 	l *service.Layer,
@@ -218,8 +297,8 @@ func importBenchLog(
 	}
 }
 
-// planBenchLog plans the import of file into proj through impact, with no picks.
-func planBenchLog(
+// planBenchFile plans the import of file into proj through impact, with no picks.
+func planBenchFile(
 	b *testing.B,
 	db *gorp.DB,
 	l *service.Layer,
