@@ -2183,6 +2183,33 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							(10 * telem.SecondTS).Range(11*telem.SecondTS+1),
 						))).To(BeFalse())
 					})
+					Specify("Held commit of a stored series that skip holds", func(
+						ctx SpecContext,
+					) {
+						w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(
+							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+						)
+						Expect(
+							MustSucceed(w.Commit(ctx)),
+						).To(Equal(11*telem.SecondTS + 1))
+						asked := 0
+						left, skipped := MustSucceed2(w.CommitHeldUnless(
+							ctx,
+							11*telem.SecondTS+1,
+							nil,
+							func(channel.Key) bool {
+								asked++
+								return true
+							},
+						))
+						Expect(left).To(BeTrue())
+						Expect(skipped).To(BeFalse())
+						Expect(asked).To(BeZero())
+						Expect(w.Close()).To(Succeed())
+					})
 				})
 				Describe("Waiting for a file descriptor", func() {
 					var (

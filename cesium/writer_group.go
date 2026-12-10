@@ -66,8 +66,8 @@ type idxWriter struct {
 	hasUncommittedData bool
 	// dataPending is true when a skipped channel, or a write that landed in no channel,
 	// held back data that the writer wrote. A skipped index holds back its data
-	// channels too. A later Commit commits the data, and leaves each channel that
-	// another holder's commit stored.
+	// channels too. A later Commit commits the data, and leaves each channel that a
+	// commit stored.
 	dataPending bool
 	// writeSkipped is true when a write skipped a channel of the group, landed in none,
 	// and no later write landed in the group. The next Commit then commits nothing.
@@ -306,14 +306,14 @@ func (w *idxWriter) landed(key ChannelKey) {
 }
 
 // Commit commits every channel of the group except the channels for which skip returns
-// true. It leaves a channel when another holder's commit stored its samples with an end
-// at or past the end of the commit. It returns true when it skipped a channel and the
-// group had samples to commit. A later commit stores the samples of a skipped channel.
-// The first commit after a write that skipped a channel and landed in none commits
-// nothing and returns the end of the last commit. So does a commit that leaves every
-// channel of the samples that a skipped channel held back. A data channel that a write
-// skipped commits through the stamp of its own last sample until a later write lands in
-// it.
+// true. It leaves a channel, and does not call skip for it, when a commit after the
+// last write to the channel stored its samples through the end of the commit. It
+// returns true when it skipped a channel and the group had samples to commit. A later
+// commit stores the samples of a skipped channel. The first commit after a write that
+// skipped a channel and landed in none commits nothing and returns the end of the last
+// commit. So does a commit that leaves every channel of the samples that a skipped
+// channel held back. A data channel that a write skipped commits through the stamp of
+// its own last sample until a later write lands in it.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
