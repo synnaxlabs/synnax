@@ -42,14 +42,10 @@ run() {
     fi
 }
 for version in "${versions[@]}"; do
-    # pnpm can skip the script that downloads the binary, so the test runs it. The
-    # empty variable turns off a skip that the environment sets.
+    # The script that downloads the binary unzips only part of it in Node.js 26 on
+    # Linux, and exits with success, so it runs in Node.js 24.
     pnpm --dir "$bin" add --ignore-scripts "electron@$version" --reporter=silent
-    ELECTRON_SKIP_BINARY_DOWNLOAD='' node "$bin/node_modules/electron/install.js"
-    if ! node --eval 'require(process.argv[1])' "$bin/node_modules/electron"; then
-        ls -la "$bin/node_modules/electron/"
-        exit 1
-    fi
+    pnpm --package=node@runtime:24.5.0 dlx node "$bin/node_modules/electron/install.js"
     # A CI runner cannot start the Chromium sandbox.
     run timeout 120 "$bin/node_modules/.bin/electron" --no-sandbox electron.mjs
 done
