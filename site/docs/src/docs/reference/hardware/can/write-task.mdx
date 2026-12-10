@@ -1,0 +1,212 @@
+---
+title: "CAN write task"
+description: "Send frames on a CAN bus from the commands of channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A CAN write task sends frames on a CAN bus from the values that you write to command
+channels. For example, it can send a torque request to a motor controller each 10 ms.
+Before you start, [connect a CAN bus](/reference/hardware/can/connect-bus). The bus
+cannot be listen-only.
+
+The task has no state channels. To confirm a command, read the value back from the
+device with a [read task](/reference/hardware/can/read-task).
+
+<Divider.Divider x />
+
+## Messages and identifiers
+
+A target sends one [binary message](/reference/hardware/icds/reference#binary-messages)
+of an [interface control document (ICD)](/reference/hardware/icds). The message needs a
+**CAN** identifier, which sets the CAN ID of the frame. A message that is a CAN FD frame
+needs a bus with CAN FD.
+
+Each field of the message sends a command from a command channel, a fixed value, or its
+[default](/reference/hardware/icds/reference#defaults).
+
+- **On command** -> a target with no period sends one frame for each command. Commands
+  written at the same time go out in one frame. A field with no new command sends the
+  last command of its channel.
+- **On a period** -> a target with a period sends the frame once each period, with the
+  last command of each field. After a stall, it sends one frame, not one for each period
+  that it missed.
+- **First commands** -> the target sends nothing until each field has a command or a
+  default.
+- **Dropped commands** -> the task drops a command that its field cannot hold, such as a
+  value outside the min and max of the field, and shows the warning "Skipped invalid
+  command". The field keeps its last good command.
+
+<Divider.Divider x />
+
+## Create a CAN write task
+
+<Client.Tabs exclude={["typescript"]}>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the bus and select **Create write task**. You can
+   also run the "Create CAN write task" command.
+2. Click **Add target**. The target sends a new message with no fields.
+3. Select the target. In **Message format**, select the message to send, or select **New
+   binary message**.
+4. For a new message, click **Open in editor** next to **Message format**. Set the
+   **Identifier** to **CAN**, and enter the **ID**.
+5. Back in the task, click **Add field** for each value of the message.
+6. Select a field. Under **Source**, select **Channel** to send the commands of a
+   channel, **Value** to send a fixed value, or **Default** to send the default of the
+   field, when it has one.
+7. To send the frame on a cycle, enter a **Period** in milliseconds, such as `10`. Leave
+   it empty to send on each command.
+8. Click <Icon.Play /> (**Deploy and start**).
+
+The Console creates a command channel for each field on a channel. A message needs at
+least one field on a channel. When you select a message that has a cycle time, such as
+one from a DBC file, the Console sets **Period** to the cycle time.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Python does not create channels. Create the command channel, its index, and the ICD
+first.
+
+```python
+import synnax as sy
+from synnax import can
+
+bus = client.can.buses.retrieve(name="Engine")
+time = client.channels.create(
+    name="torque_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
+)
+torque_cmd = client.channels.create(
+    name="torque_cmd", index=time.key, data_type=sy.DataType.FLOAT64
+)
+
+torque = sy.icd.IntegerBinaryField(
+    name="torque", start_bit=0, bit_length=16, scale=0.1, units="Nm"
+)
+request = sy.icd.Message(
+    name="TorqueRequest",
+    payload=sy.icd.BinaryPayload(
+        identifier=sy.icd.CANIdentifier(id=0x200), fields=[torque]
+    ),
+)
+ic = client.icds.create(sy.ICD(name="Motor", messages=[request]))
+
+task = can.WriteTask(
+    name="Motor",
+    device=bus.key,
+    targets=[
+        sy.bus.WriteTarget(
+            icd=ic.key,
+            message=sy.icd.WriteMessage(
+                message=request.key,
+                bindings=[
+                    sy.icd.ChannelWriteBinding(field=torque.key, channel=torque_cmd.key)
+                ],
+            ),
+            period=10 * sy.TimeSpan.MILLISECOND,
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+Leave out `period` to send on each command. To send a fixed value, bind the field with
+`sy.icd.ValueWriteBinding`.
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Task options
+
+| Console label | Python field | Default | Notes                                        |
+| ------------- | ------------ | ------- | -------------------------------------------- |
+| CAN bus       | `device`     |         | The key of the CAN bus.                      |
+| Auto start    | `auto_start` | Off     | Starts the task each time the Driver starts. |
+
+A target has these settings:
+
+| Setting                            | Default    | Notes                                                    |
+| ---------------------------------- | ---------- | -------------------------------------------------------- |
+| ICD <small>`icd`</small>           |            | The ICD that holds the message.                          |
+| Message <small>`message`</small>   |            | The message to send, and the bindings of its fields.     |
+| Period <small>`period`</small>     | On command | How often the target sends. Empty sends on each command. |
+| Disabled <small>`disabled`</small> | Off        | A disabled target sends nothing.                         |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item
+  message={"CAN bus <name> is listen-only, so a write task cannot send on it"}
+>
+<Problem.Cause>
+
+The bus has **Listen only** on.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Turn off **Listen only** on the bus, and take the interface out of listen-only mode.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"message <name> of ICD <icd> has no CAN identifier"}>
+<Problem.Cause>
+
+The message of a target has no CAN ID, so the task cannot send its frame.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open the message in the ICD editor, set its **Identifier** to **CAN**, and enter the ID.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "message <name> of ICD <icd> is a CAN FD frame, but CAN bus <bus> has no CAN FD"
+  }
+>
+<Problem.Cause>
+
+The message is a CAN FD frame, and the bus has CAN FD off.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Turn on **CAN FD** for the bus, and set up the interface for CAN FD. Or turn off **CAN
+FD** in the identifier of the message.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to write commands"}>
+<Problem.Cause>
+
+The Driver could not send the frame, such as when the interface went down or the bus is
+bus-off. The task drops the command. It does not send the command later.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read the description of the warning. See
+[connect a CAN bus](/reference/hardware/can/connect-bus#troubleshooting).
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>

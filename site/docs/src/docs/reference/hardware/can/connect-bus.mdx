@@ -1,0 +1,226 @@
+---
+title: "Connect a CAN bus"
+description: "Connect a CAN or CAN FD bus on a Linux network interface to Synnax."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import Platforms from "@/components/hardware/Platforms.astro";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+The CAN integration reads and writes the frames on a CAN or CAN FD bus, such as the bus
+of an engine controller or a battery management system. An
+[interface control document (ICD)](/reference/hardware/icds) says what the frames hold.
+You can [import a DBC file](/reference/hardware/icds/import) into an ICD. In Synnax, a
+CAN bus is one network interface on the computer that runs the Synnax Driver, such as
+`can0`. The [read task](/reference/hardware/can/read-task) and the
+[write task](/reference/hardware/can/write-task) add the frames.
+
+<Divider.Divider x />
+
+## Prerequisites
+
+<Platforms integration="can" />
+
+- A running Driver on the Linux computer that has the CAN adapter. The Driver uses
+  SocketCAN, so the adapter needs a Linux kernel driver.
+- An interface that is up, with the bitrate of the bus. The Driver does not set the
+  bitrate. For example:
+
+```bash
+sudo ip link set can0 up type can bitrate 500000
+```
+
+<Divider.Divider x />
+
+## Connect a bus
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
+   <Icon.Add /> (**Connect device**), then select **CAN bus**. You can also run the
+   "Connect CAN bus" command.
+2. Enter a name for the bus.
+3. In **Interface**, enter the network interface, such as `can0`.
+4. In **Connect from**, select the Driver on the computer that has the interface. If
+   only one running Driver has CAN enabled, the Console selects it for you.
+5. Set the **Bitrate** of the bus. The default is `500000`.
+6. For a CAN FD bus, select **CAN FD**, then set the **Data bitrate**.
+7. Select **Listen only** if the Driver must never send or acknowledge a frame.
+8. Click **Connect**.
+
+The Console saves the bus, but it does not open the interface. The Driver opens it when
+a task on the bus starts, and closes it when the last task stops.
+
+  </Fragment>
+  <Fragment slot="python">
+
+```python
+from synnax import can
+
+rack = client.racks.retrieve_embedded_rack("can")
+bus = client.can.buses.create(
+    can.bus.Bus(name="Engine", rack=rack.key, interface="can0", bitrate=500000)
+)
+```
+
+The client does not open the interface. The Driver opens it when a task starts.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const bus = await client.can.buses.create({
+  name: "Engine",
+  rack: rack.key,
+  interface: "can0",
+  bitrate: 500000,
+});
+```
+
+The client does not open the interface. The Driver opens it when a task starts.
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Bus settings
+
+| Console label | Client field      | Default     | Notes                                                    |
+| ------------- | ----------------- | ----------- | -------------------------------------------------------- |
+| Interface     | `interface`       |             | The network interface, such as `can0`.                   |
+| Backend       | `backend`         | `socketcan` | The library that the Driver uses. Only SocketCAN.        |
+| Connect from  | `rack`            |             | The Driver that opens the interface.                     |
+| Bitrate       | `bitrate`         | `500000`    | The nominal bitrate, in bits per second.                 |
+| CAN FD        | `fd`              | Off         | Set for a CAN FD bus.                                    |
+| Data bitrate  | `fd.data_bitrate` | `2000000`   | The bitrate of the data phase of a CAN FD frame.         |
+| Listen only   | `listen_only`     | Off         | The Driver never sends a frame. Only read tasks can run. |
+
+In TypeScript, the fields are in camel case, such as `listenOnly` and `fd.dataBitrate`.
+
+The bus settings must match the interface. When a task starts, the Driver compares them
+with the interface, and the task fails with a message that holds the `ip link` command
+that fixes the interface. The Driver checks only CAN FD on a virtual `vcan` interface,
+which has no bitrate.
+
+All tasks on one bus share one interface.
+
+<Divider.Divider x />
+
+## Find and delete buses
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+bus = client.can.buses.retrieve(name="Engine")
+buses = client.can.buses.retrieve(rack=rack.key)
+client.can.buses.delete(bus.key)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const bus = await client.can.buses.retrieve({ name: "Engine" });
+const buses = await client.can.buses.retrieve({ rack: rack.key });
+await client.can.buses.delete(bus.key);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+To get the status of a bus, pass `include_status=True` in Python or
+`includeStatus: true` in TypeScript.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"there is no network interface named <interface>. Check that the CAN adapter is plugged in and its kernel driver is loaded."}>
+<Problem.Cause>
+
+The interface does not exist on the computer that runs the Driver.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the name with `ip link show`. Check that the adapter is plugged in, and that its
+kernel driver is loaded.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> is down. Bring it up with: <command>"}>
+<Problem.Cause>
+
+The interface exists, but it is not up.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Run the command in the message, which sets the bitrate of the bus.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> runs at <rate> bit/s, but the device sets <rate> bit/s. Change the bitrate of the device, or run: <command>"}>
+<Problem.Cause>
+
+The bitrate of the bus in Synnax is not the bitrate of the interface. The message for
+CAN FD, listen-only mode, and the data bitrate is of the same kind.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the setting of the bus in Synnax, or run the command in the message to change the
+interface.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "<interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, then restart it with: ip link set <interface> type can restart"
+  }
+>
+<Problem.Cause>
+
+The CAN controller stopped after too many errors on the bus.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the wiring, the termination resistors, and the bitrate. Then run the command in
+the message.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the kernel of this host has no CAN support. Load it with: modprobe can_raw"}>
+<Problem.Cause>
+
+The Linux kernel does not have the CAN modules loaded.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Run `sudo modprobe can_raw`, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For task errors, see the troubleshooting sections of the
+[read task](/reference/hardware/can/read-task#troubleshooting) and the
+[write task](/reference/hardware/can/write-task#troubleshooting).
