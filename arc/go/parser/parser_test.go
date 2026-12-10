@@ -17,7 +17,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Dashed identifier lexing", func() {
@@ -1452,6 +1454,105 @@ func broken() {
 				Expect(parser.ParseBlock("x := 42")).
 					Error().To(MatchError(ContainSubstring("missing '{'")))
 			})
+		})
+
+		Context("WrapBlock", func() {
+			DescribeTable(
+				"Should wrap a body that ParseBlock parses",
+				func(body string, statements int) {
+					block := MustSucceed(parser.ParseBlock(parser.WrapBlock(body)))
+					Expect(block.AllStatement()).To(HaveLen(statements))
+				},
+				Entry("with a comment on its last line", "return 4 // four", 1),
+				Entry(
+					"with a block comment on its last line",
+					"return 4 /* four */",
+					1,
+				),
+				Entry(
+					"with a comment on each line",
+					"x := 4 // x\nreturn x // four",
+					2,
+				),
+				Entry("with no comment", "x := 4\nreturn x", 2),
+				Entry("that is empty", "", 0),
+			)
+		})
+
+		Context("UnwrapPosition", func() {
+			DescribeTable(
+				"Should move a position in WrapBlock(body) to its place in body",
+				func(body string, wrapped, unwrapped protocol.Position) {
+					Expect(parser.UnwrapPosition(wrapped, body)).To(Equal(unwrapped))
+				},
+				Entry(
+					"back one character on the first line",
+					"return x",
+					protocol.Position{Line: 0, Character: 8},
+					protocol.Position{Line: 0, Character: 7},
+				),
+				Entry(
+					"nowhere at the opening brace",
+					"return x",
+					protocol.Position{Line: 0, Character: 0},
+					protocol.Position{Line: 0, Character: 0},
+				),
+				Entry(
+					"nowhere on a later line",
+					"x := 1\nreturn x",
+					protocol.Position{Line: 1, Character: 3},
+					protocol.Position{Line: 1, Character: 3},
+				),
+				Entry(
+					"to the end of body from the closing brace",
+					"x := 1\nreturn x",
+					protocol.Position{Line: 2, Character: 0},
+					protocol.Position{Line: 1, Character: 8},
+				),
+				Entry(
+					"to the end of a body whose last line has a multibyte character",
+					"y := 1 // é",
+					protocol.Position{Line: 1, Character: 0},
+					protocol.Position{Line: 0, Character: 11},
+				),
+				Entry(
+					"to the start of an empty body",
+					"",
+					protocol.Position{Line: 1, Character: 0},
+					protocol.Position{Line: 0, Character: 0},
+				),
+			)
+		})
+
+		Context("UnwrapDiagnostics", func() {
+			It(
+				"Should move each range, note, and fix edit in place",
+				func() {
+					wrapped := protocol.Range{
+						Start: protocol.Position{Line: 0, Character: 5},
+						End:   protocol.Position{Line: 1, Character: 0},
+					}
+					unwrapped := protocol.Range{
+						Start: protocol.Position{Line: 0, Character: 4},
+						End:   protocol.Position{Line: 0, Character: 10},
+					}
+					diags := &diagnostics.Diagnostics{{
+						Range: wrapped,
+						Notes: []protocol.DiagnosticRelatedInformation{
+							{Location: protocol.Location{Range: wrapped}},
+						},
+						Fixes: []diagnostics.Fix{
+							{Edits: []protocol.TextEdit{{Range: wrapped}}},
+						},
+					}}
+					Expect(parser.UnwrapDiagnostics(diags, "return x +")).
+						To(BeIdenticalTo(diags))
+					d := (*diags)[0]
+					Expect(d.Range).To(Equal(unwrapped))
+					Expect(d.Notes[0].Location.Range).To(Equal(unwrapped))
+					Expect(d.Fixes[0].Edits[0].Range).To(Equal(unwrapped))
+				},
+			)
 		})
 
 		Context("Parse (full program)", func() {

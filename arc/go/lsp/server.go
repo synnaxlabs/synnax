@@ -13,7 +13,6 @@ package lsp
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"runtime/debug"
 	"strings"
@@ -605,14 +604,14 @@ func (s *Server) analyzeFunctionBlock(
 	content string,
 	cfg parser.Config,
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
-	t, err := parser.ParseBlock(fmt.Sprintf("{%s}", content), cfg)
+	t, err := parser.ParseBlock(parser.WrapBlock(content), cfg)
 	if err != nil {
-		docDiag := unwrapDiagnostics(*err)
+		docDiag := *parser.UnwrapDiagnostics(err, content)
 		return translateDiagnostics(docDiag), ir.IR{}, nil
 	}
 	aCtx := acontext.NewRoot(ctx, t, s.cfg.NewRoot()).WithConfig(cfg)
 	statement.AnalyzeFunctionBody(aCtx)
-	docDiag := unwrapDiagnostics(*aCtx.Diagnostics)
+	docDiag := *parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
 	pDiagnostics := translateDiagnostics(docDiag)
 	return pDiagnostics, ir.IR{Symbols: aCtx.Scope}, docDiag
 }
