@@ -64,11 +64,11 @@ type idxWriter struct {
 	// successful commit. This prevents stale commits when another writer of the claim
 	// advances the domain writer's prevCommit beyond this writer's highWaterMark.
 	hasUncommittedData bool
-	// pending holds each channel whose samples a skip held back. A write that lands in
-	// no channel, the index included, holds back every channel while the group has
-	// uncommitted samples. A write that lands while a skip holds samples back holds
-	// back each channel that it did not skip. A later Commit with no new samples
-	// commits only these channels, and leaves each one that a commit stored.
+	// pending holds each channel whose samples a skip held back. A write that skips a
+	// channel holds back every channel when it lands in none and the group has
+	// uncommitted samples. When it lands in another channel while a skip holds samples
+	// back, it holds back each channel that it did not skip. A later Commit with no new
+	// samples commits only these channels, and leaves each one that a commit stored.
 	pending set.Set[ChannelKey]
 	// writeSkipped is true when a write skipped a channel of the group and no later
 	// write landed in it. The next Commit then commits nothing.
