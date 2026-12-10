@@ -545,19 +545,19 @@ export class Log
     if (lineTextChanged && this.state.selectionStartChar >= 0)
       this.setState((s) => ({ ...s, selectionStartChar: -1, selectionEndChar: -1 }));
     this.setAnchors(this.state.selectionStart, this.state.selectionEnd);
-    this.syncStatus(i.telem.value().status);
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => {
-      const { data, status } = this.internal.telem.value();
-      this.entries = data;
+      this.entries = this.internal.telem.value().data;
       this.reanchor();
       this.jump();
-      this.syncStatus(status);
-      this.syncNewLines();
       // A page that kept no lines under the filter waits for a scroll to read on,
       // unless the view still seeks its time.
-      if (this.seeking != null || this.internal.telem.wrapped.stalled !== true)
-        this.loadNearEdges();
+      this.loadNearEdges(
+        this.seeking == null && this.internal.telem.wrapped.stalled === true,
+      );
+      // After the reads start, so a log between two pages does not show as empty.
+      this.syncStatus(this.internal.telem.value().status);
+      this.syncNewLines();
       if (this.state.visible) this.requestRender();
     });
     if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();
@@ -573,6 +573,7 @@ export class Log
       this.jump();
     }
     this.loadNearEdges();
+    this.syncStatus(i.telem.value().status);
     if (!this.state.visible && !wasVisible) return;
     this.requestRender();
   }
@@ -658,13 +659,32 @@ export class Log
       this.setState((s) => ({ ...s, jumpStatus: status }));
   }
 
-  // A log out of view reads no pages.
-  private loadNearEdges(): void {
-    if (!this.state.scrolling || !this.state.visible) return;
+  // A log out of view reads no pages. A filtered view its lines do not fill reads older
+  // pages until they fill it or reach the first stored sample, even when stalled.
+  private loadNearEdges(stalled = false): void {
+    if (!this.state.visible) return;
     const { wrapped } = this.internal.telem;
     const { offset } = this.scrollState;
-    if (offset - this.visibleLineCount <= LOAD_MARGIN) wrapped.loadOlder?.();
-    if (this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
+    const near = this.state.scrolling && !stalled;
+    if (
+      (this.filtered && this.unfilled()) ||
+      (near && offset - this.visibleLineCount <= LOAD_MARGIN)
+    )
+      wrapped.loadOlder?.();
+    if (near && this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
+  }
+
+  private get filtered(): boolean {
+    return this.state.search.filtered && this.internal.pattern != null;
+  }
+
+  // Returns whether the rows of every entry fit in the view with rows to spare.
+  private unfilled(): boolean {
+    const capacity = this.calcRowCapacity(this.internal.lineHeight);
+    let rows = 0;
+    for (let i = 0; i < this.entries.length && rows < capacity; i++)
+      rows += this.layoutEntry(i).rows + (this.startsDay(i) ? 1 : 0);
+    return rows < capacity;
   }
 
   private syncNewLines(): void {
@@ -677,10 +697,12 @@ export class Log
     if (newLines !== this.state.newLines) this.setState((s) => ({ ...s, newLines }));
   }
 
-  // A loading log is not empty, since its stored entries have not arrived yet.
+  // A loading log is not empty, since its stored entries have not arrived yet. Nor is a
+  // filtered log with older samples left to search.
   private syncStatus(s: status.Status): void {
     const loading = s.variant === "loading";
-    const empty = this.entries.length === 0 && !loading;
+    const searching = this.filtered && this.internal.telem.wrapped.exhausted === false;
+    const empty = this.entries.length === 0 && !loading && !searching;
     const blank = this.entries.length === 0 && loading;
     const searchedTo = this.searchedTo();
     if (
@@ -694,9 +716,8 @@ export class Log
   }
 
   private searchedTo(): string {
-    const { text, mode, filtered } = this.state.search;
     const { reached, exhausted } = this.internal.telem.wrapped;
-    if (!filtered || compile({ text, mode }) == null || exhausted !== false) return "";
+    if (!this.filtered || exhausted !== false) return "";
     return reached?.valueOf().toString() ?? "";
   }
 
