@@ -214,6 +214,22 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
                     channel::WRITE_TASK_FIELDS
                 ))
                 return err;
+        if (this->clocked())
+            if (const char *probe_warmup = std::getenv("SY_PROBE_WARMUP")) {
+                const auto err = dmx->SetRealTimeAttributeUInt32(
+                    task_handle,
+                    DAQmx_RealTime_NumOfWarmupIters,
+                    static_cast<uInt32>(std::atoi(probe_warmup))
+                );
+                uInt32 got = 12345;
+                const auto get_err = dmx->GetRealTimeAttributeUInt32(
+                    task_handle,
+                    DAQmx_RealTime_NumOfWarmupIters,
+                    &got
+                );
+                LOG(INFO) << "[probe] set warmup " << probe_warmup << ": " << err
+                          << " read back " << got << ": " << get_err;
+            }
         return channel::verify(dmx, task_handle, applied, channel::WRITE_TASK_FIELDS);
     }
 };

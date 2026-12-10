@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 #include <sstream>
 #include <string>
@@ -63,7 +64,7 @@ void probe_record(
                 if (r.kind != nullptr) probe_collected.push_back(r);
             }
         }
-        probe_remaining = 8;
+        probe_remaining = std::max(probe_remaining, 8);
     }
     if (probe_remaining > 0) {
         probe_collected.push_back(e);
@@ -92,6 +93,9 @@ Base::~Base() {
 
 x::errors::Error Base::start() {
     if (this->running.exchange(true)) return x::errors::NIL;
+    probe_collected.clear();
+    probe_remaining = 24;
+    probe_last_return = probe_clock::now();
     return this->dmx->StartTask(this->task_handle);
 }
 
