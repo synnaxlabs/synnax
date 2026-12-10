@@ -38,7 +38,9 @@ func (s *Service) PlanRename(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p.Token = impact.Token(renameChange, p.Records, p, name)
+	if p.Token, err = s.token(ctx, snap, renameChange, p, name); err != nil {
+		return impact.Plan{}, err
+	}
 	return p, nil
 }
 
@@ -64,12 +66,8 @@ func (s *Service) ApplyRename(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	if opts.Token != "" {
-		if t := impact.Token(renameChange, p.Records, p, name); t != opts.Token {
-			p.Token = t
-			return impact.Plan{}, impact.PlanChangedError{Plan: p}
-		}
-		p.Token = opts.Token
+	if p, err = s.check(ctx, tx, renameChange, p, opts.Token, name); err != nil {
+		return impact.Plan{}, err
 	}
 	w := s.cfg.Channel.NewWriter(tx)
 	if err = w.Rename(ctx, key, name, false); err != nil {

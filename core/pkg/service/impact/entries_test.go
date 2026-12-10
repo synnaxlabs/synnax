@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -144,6 +145,53 @@ var _ = Describe("Entries", func() {
 			Entry("two names", []string{"a"}, []string{"b"}),
 			Entry("one text split two ways", []string{"ab", ""}, []string{"a", "b"}),
 			Entry("two values in two orders", []string{"a", "b"}, []string{"b", "a"}),
+		)
+
+		It("Should give records in any order and with repeats one token", func() {
+			Expect(
+				impact.Token(
+					"delete",
+					[]resource.ID{labelOf("2"), labelOf("1")},
+					impact.Plan{},
+				),
+			).
+				To(Equal(impact.Token(
+					"delete",
+					[]resource.ID{labelOf("1"), labelOf("2"), labelOf("1")},
+					impact.Plan{},
+				)))
+		})
+	})
+
+	Describe("SortedRecords", func() {
+		DescribeTable(
+			"Should sort records by type, then key, with no repeats",
+			func(records, sorted []resource.ID) {
+				given := slices.Clone(records)
+				Expect(impact.SortedRecords(records)).To(Equal(sorted))
+				Expect(records).To(Equal(given))
+			},
+			Entry("no records", []resource.ID{}, []resource.ID{}),
+			Entry(
+				"sorted records",
+				[]resource.ID{labelOf("1"), labelOf("2")},
+				[]resource.ID{labelOf("1"), labelOf("2")},
+			),
+			Entry(
+				"keys out of order",
+				[]resource.ID{labelOf("2"), labelOf("1")},
+				[]resource.ID{labelOf("1"), labelOf("2")},
+			),
+			Entry(
+				"types out of order",
+				[]resource.ID{rangeOf("1"), labelOf("2")},
+				[]resource.ID{labelOf("2"), rangeOf("1")},
+			),
+			Entry(
+				"a repeat",
+				[]resource.ID{labelOf("1"), labelOf("2"), labelOf("1")},
+				[]resource.ID{labelOf("1"), labelOf("2")},
+			),
 		)
 	})
 })

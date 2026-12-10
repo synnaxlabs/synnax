@@ -179,7 +179,9 @@ func (s *Service) planEdit(
 		records = append(records, parent...)
 	}
 	p := impact.Plan{Records: records}
-	p.Token = impact.Token(e.kind, p.Records, p, e.values...)
+	if p.Token, err = s.token(ctx, snap, e.kind, p, e.values...); err != nil {
+		return impact.Plan{}, err
+	}
 	return p, nil
 }
 

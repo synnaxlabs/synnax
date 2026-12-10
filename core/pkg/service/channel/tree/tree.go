@@ -93,11 +93,13 @@ func (s *Service) PlanDelete(
 	snap gorp.Snapshot,
 	groups []group.Key,
 ) (impact.Plan, error) {
-	p, folders, err := s.planDelete(ctx, snap, groups)
+	p, _, err := s.planDelete(ctx, snap, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p.Token = impact.Token(deleteChange, folders, p)
+	if p.Token, err = s.token(ctx, snap, deleteChange, p); err != nil {
+		return impact.Plan{}, err
+	}
 	return p, nil
 }
 
@@ -116,12 +118,8 @@ func (s *Service) ApplyDelete(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	if token != "" {
-		if t := impact.Token(deleteChange, folders, p); t != token {
-			p.Token = t
-			return impact.Plan{}, impact.PlanChangedError{Plan: p}
-		}
-		p.Token = token
+	if p, err = s.check(ctx, tx, deleteChange, p, token); err != nil {
+		return impact.Plan{}, err
 	}
 	if err = s.cfg.Group.NewWriter(tx).Delete(ctx, groups...); err != nil {
 		return impact.Plan{}, err
@@ -257,4 +255,100 @@ func (s *Service) paths(
 		held[i].Folders = folders[*t.Group]
 	}
 	return channel.PathTexts(held), nil
+}
+
+// token returns impact.Token of p, the plan of a change of kind, with values and the
+// current path of each record of p, as snap sees them.
+func (s *Service) token(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	kind string,
+	p impact.Plan,
+	values ...string,
+) (string, error) {
+	paths, err := s.recordPaths(ctx, snap, p.Records)
+	if err != nil {
+		return "", err
+	}
+	return impact.Token(kind, p.Records, p, slices.Concat(values, paths)...), nil
+}
+
+// check returns p when token is empty. Otherwise it sets the token of p to its token as
+// tx sees it, as token does, and fails with an impact.PlanChangedError that holds p
+// when token names another plan.
+func (s *Service) check(
+	ctx context.Context,
+	tx gorp.Tx,
+	kind string,
+	p impact.Plan,
+	token string,
+	values ...string,
+) (impact.Plan, error) {
+	if token == "" {
+		return p, nil
+	}
+	var err error
+	if p.Token, err = s.token(ctx, tx, kind, p, values...); err != nil {
+		return impact.Plan{}, err
+	}
+	if p.Token != token {
+		return impact.Plan{}, impact.PlanChangedError{Plan: p}
+	}
+	return p, nil
+}
+
+// recordPaths returns the current path of each of records, each a channel or a channel
+// folder, as snap sees them, in the order of impact.SortedRecords.
+func (s *Service) recordPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	records []resource.ID,
+) ([]string, error) {
+	var (
+		sorted              = impact.SortedRecords(records)
+		paths               = make([]channel.Path, len(sorted))
+		keys                []channel.Key
+		folders             []group.Key
+		channelAt, folderAt []int
+	)
+	for i, r := range sorted {
+		if r.Type == resource.TypeChannel {
+			k, err := channel.ParseKey(r.Key)
+			if err != nil {
+				return nil, err
+			}
+			keys, channelAt = append(keys, k), append(channelAt, i)
+			continue
+		}
+		k, err := group.KeyFromResourceID(r)
+		if err != nil {
+			return nil, err
+		}
+		folders, folderAt = append(folders, k), append(folderAt, i)
+	}
+	byKey, err := s.retrieve(ctx, snap, keys)
+	if err != nil {
+		return nil, err
+	}
+	channels := make([]channel.Channel, len(keys))
+	for i, k := range keys {
+		channels[i] = byKey[k]
+	}
+	held, err := channel.Paths(ctx, snap, channels)
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range held {
+		paths[channelAt[i]] = p
+	}
+	above, err := group.Paths(ctx, snap, folders...)
+	if err != nil {
+		return nil, err
+	}
+	for i, k := range folders {
+		p := above[k]
+		last := len(p) - 1
+		paths[folderAt[i]] = channel.Path{Folders: p[:last], Name: p[last].Name}
+	}
+	return channel.PathTexts(paths), nil
 }
