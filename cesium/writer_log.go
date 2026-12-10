@@ -734,9 +734,12 @@ func (w *logWriter) commit(
 		lk.ranges = lk.ranges[:0]
 	}
 	if w.samples > 0 {
-		// The end of an unstored writer stays at its last commit when the clock no
-		// longer holds the stamps of its samples.
-		end := max(w.end+1, w.lastCommit)
+		end := w.end + 1
+		// The end of an unstored writer of data stays at its last commit when the clock
+		// no longer holds the stamps of its samples.
+		if w.stamps != nil {
+			end = max(end, w.lastCommit)
+		}
 		w.samples, w.lastCommit, w.since = 0, end, end
 	}
 	err = w.sealFull(ctx)
