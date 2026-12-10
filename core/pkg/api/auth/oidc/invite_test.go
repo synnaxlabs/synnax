@@ -70,10 +70,8 @@ var _ = Describe("Disabled OIDC method for invites", func() {
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
 		disabled = newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodPassword: passwordSvc,
-			},
+			DB:             other,
+			Authenticators: auth.Authenticators{Password: passwordSvc},
 		})))
 	})
 	It("Should create an invite for a password to redeem", func(ctx SpecContext) {

@@ -93,9 +93,43 @@ Writer<T>::Writer(
 template<typename T>
 x::errors::Error Writer<T>::write(const std::vector<T> &data) {
     written_data->push_back(data);
-    auto err = write_responses[std::min(write_call_count, write_responses.size() - 1)];
-    write_call_count++;
-    return err;
+    const auto n = this->write_call_count++;
+    return write_responses[std::min(n, write_responses.size() - 1)];
+}
+
+template<typename T>
+std::pair<bool, x::errors::Error> Writer<T>::wait(x::telem::TimeSpan) {
+    const auto &resp = this->wait_responses[std::min(
+        this->wait_call_count.load(),
+        this->wait_responses.size() - 1
+    )];
+    if (resp.blocks) {
+        std::unique_lock lock(this->tick_mu);
+        this->waiting = true;
+        this->tick_cv.notify_all();
+        this->tick_cv.wait_for(lock, std::chrono::seconds(5), [this] {
+            return this->ticks > 0;
+        });
+        if (this->ticks > 0) this->ticks--;
+        this->waiting = false;
+    }
+    this->wait_call_count++;
+    return {resp.late, resp.error};
+}
+
+template<typename T>
+void Writer<T>::tick() {
+    {
+        std::lock_guard lock(this->tick_mu);
+        this->ticks++;
+    }
+    this->tick_cv.notify_all();
+}
+
+template<typename T>
+bool Writer<T>::wait_until_waiting(const std::chrono::nanoseconds timeout) {
+    std::unique_lock lock(this->tick_mu);
+    return this->tick_cv.wait_for(lock, timeout, [this] { return this->waiting; });
 }
 
 template class Reader<uint8_t>;

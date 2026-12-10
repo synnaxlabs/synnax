@@ -275,12 +275,13 @@ func (db *DB) Close() error {
 		cancel()
 		return db.engine.run(done, db.removeDeleted)
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. The releases below then find no removal running, so each keeps
-	// the files of its index for the next Open.
+	// the files of its index for the next Open. The wait holds no lock, so a call that
+	// passed the closed check before Close does not wait for the removals.
 	db.removals.Wait()
+	db.mu.Lock()
+	defer db.mu.Unlock()
 	// A data channel releases its retain on its index once it closes, so the data
 	// channels close before the indexes.
 	for key, u := range db.mu.dbs.unary {

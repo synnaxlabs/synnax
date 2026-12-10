@@ -243,7 +243,7 @@ std::unique_ptr<task::Factory> Config::new_factory(
     );
     configure_state(*this, factories);
     configure_opcua(*this, factories, reader);
-    configure_ni(*this, factories);
+    configure_ni(*this, factories, rt_manager);
     configure_labjack(*this, factories);
     configure_arc(*this, factories, rt_manager);
     configure_ethercat(*this, factories, client, rt_manager);

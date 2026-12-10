@@ -120,7 +120,7 @@ TEST(CodecTests, RejectsFrameOlderThanLastDecoded) {
     ASSERT_NIL(encoder.encode(frame, encoded));
     ASSERT_NIL_P(decoder.decode(encoded));
     const auto [_, err] = decoder.decode(stale);
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(err, x::errors::DECODE);
     ASSERT_EQ(err.data(), "remote sent invalid sequence number 1");
 }
 
