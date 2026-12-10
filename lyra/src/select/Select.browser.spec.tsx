@@ -128,6 +128,7 @@ const CHECKABLE_COLUMNS: List.Column[] = [
 
 const renderCheckable = async (
   favorite?: ReactElement,
+  value: string[] = ["1"],
 ): Promise<(text: string) => Element> => {
   const { getByText } = await renderThemed(
     <Shortcut.Provider>
@@ -136,7 +137,7 @@ const renderCheckable = async (
         <Select.Frame<string, undefined>
           multiple
           data={["1"]}
-          value={["1"]}
+          value={value}
           onChange={() => {}}
         >
           <List.Scroll>
@@ -1632,6 +1633,17 @@ describe("Select", () => {
       const item = (await renderCheckable())("type-1").closest(".lyra-list__item")!;
       const box = rect(item.querySelector(".lyra-input__checkbox-indicator")!);
       expect(box.left - rect(item).left).toBeCloseTo(box.top - rect(item).top, 0);
+    });
+
+    it("should show the hidden checkbox of an unselected item while it has keyboard focus", async () => {
+      const item = (await renderCheckable(undefined, []))("type-1").closest(
+        ".lyra-list__item",
+      )!;
+      const box = item.querySelector(".lyra-input__checkbox")!;
+      expect(computed(box, "opacity")).toBe("0");
+      // WebKit leaves checkboxes out of the tab order.
+      box.querySelector("input")!.focus({ focusVisible: true });
+      await expect.poll(() => computed(box, "opacity")).toBe("1");
     });
 
     it("should keep a checkbox in the content in its place", async () => {
