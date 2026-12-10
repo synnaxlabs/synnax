@@ -7,9 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it } from "vitest";
+import { readdirSync, statSync } from "node:fs";
+import path from "node:path";
 
-import { deal, type File } from "./shard.ts";
+import { describe, expect, it } from "vitest";
+import { type TestSpecification, type Vitest } from "vitest/node";
+
+import { deal, type File, Sequencer } from "./shard.ts";
 
 const files = (project: string, sizes: number[]): File[] =>
   sizes.map((size, i) => ({ project, path: `/${project}/${i}.spec.ts`, size }));
@@ -96,5 +100,54 @@ describe("deal", () => {
     const shards = deal(fs, 3);
     const reversed = deal([...fs].reverse(), 3).reverse();
     expect(reversed).toEqual(shards);
+  });
+
+  it("should give the extra files of two projects to different shards", () => {
+    const fs = [...files("a", [5, 1, 1]), ...files("b", [5, 1, 1])];
+    const shards = deal(fs, 2);
+    expect([0, 1].map((s) => shards.filter((x) => x === s).length)).toEqual([3, 3]);
+  });
+});
+
+const sequencer = (shard?: { index: number; count: number }): Sequencer =>
+  new Sequencer({ config: { shard } } as unknown as Vitest);
+
+const specs: TestSpecification[] = readdirSync(import.meta.dirname)
+  .filter((name) => name.endsWith(".ts"))
+  .flatMap((name) =>
+    ["chromium", "console"].map(
+      (project) =>
+        ({
+          project: { name: project },
+          moduleId: path.join(import.meta.dirname, name),
+        }) as unknown as TestSpecification,
+    ),
+  );
+
+describe("Sequencer", () => {
+  it("should return every spec when Vitest runs no shards", async () => {
+    expect(await sequencer().shard(specs)).toEqual(specs);
+  });
+
+  it("should give each spec to one shard", async () => {
+    const shards = await Promise.all(
+      [1, 2, 3].map((index) => sequencer({ index, count: 3 }).shard(specs)),
+    );
+    const all = shards.flat();
+    expect(all).toHaveLength(specs.length);
+    expect(new Set(all).size).toBe(specs.length);
+  });
+
+  it("should return the specs that deal gives to the 1-based shard index", async () => {
+    const shards = deal(
+      specs.map(({ project, moduleId }) => ({
+        project: project.name,
+        path: moduleId,
+        size: statSync(moduleId).size,
+      })),
+      3,
+    );
+    const second = await sequencer({ index: 2, count: 3 }).shard(specs);
+    expect(second).toEqual(specs.filter((_, i) => shards[i] === 1));
   });
 });
