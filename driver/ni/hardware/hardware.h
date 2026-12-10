@@ -16,7 +16,10 @@
 #include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
+
+#include "x/cpp/telem/time_span.h"
 
 #include "driver/common/read_task.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -61,6 +64,14 @@ struct Writer : virtual Hardware {
     /// @param data vector of values to write to the hardware
     /// @return error if the write operation failed
     [[nodiscard]] virtual x::errors::Error write(const std::vector<T> &data) = 0;
+
+    /// @brief waits for the next tick of the task's sample clock, which applies the
+    /// values of the last write to the outputs.
+    /// @param timeout the longest time to wait.
+    /// @returns whether the task missed a tick before this one, and the error of the
+    /// wait.
+    [[nodiscard]] virtual std::pair<bool, x::errors::Error>
+    wait(x::telem::TimeSpan timeout) = 0;
 };
 
 /// @brief one DAQmx task of a Synnax task that runs as several DAQmx tasks.
@@ -140,6 +151,18 @@ public:
         }
         return x::errors::NIL;
     }
+
+    /// @brief fails at once. A clocked task runs as one DAQmx task, so it never
+    /// splits.
+    std::pair<bool, x::errors::Error> wait(x::telem::TimeSpan) override {
+        return {
+            false,
+            x::errors::Error(
+                x::errors::INTERNAL,
+                "a task that runs as several DAQmx tasks has no sample clock"
+            )
+        };
+    }
 };
 
 namespace daqmx {
@@ -154,6 +177,9 @@ protected:
     std::atomic<bool> running = false;
 
     Base(TaskHandle task_handle, std::shared_ptr<ni::daqmx::SugaredAPI> dmx);
+
+    /// @brief implements Writer::wait for the writers.
+    std::pair<bool, x::errors::Error> wait_for_clock(x::telem::TimeSpan timeout);
 
 public:
     ~Base() override;
@@ -178,6 +204,9 @@ struct DigitalWriter final : Base, Writer<uint8_t> {
         TaskHandle task_handle
     );
     x::errors::Error write(const std::vector<uint8_t> &data) override;
+    std::pair<bool, x::errors::Error> wait(x::telem::TimeSpan timeout) override {
+        return this->wait_for_clock(timeout);
+    }
 };
 
 /// @brief Implementation of analog output writing using NI-DAQmx
@@ -190,6 +219,9 @@ struct AnalogWriter final : Base, Writer<double> {
         TaskHandle task_handle
     );
     x::errors::Error write(const std::vector<double> &data) override;
+    std::pair<bool, x::errors::Error> wait(x::telem::TimeSpan timeout) override {
+        return this->wait_for_clock(timeout);
+    }
 };
 
 /// @brief a hardware interface for digital tasks.
@@ -351,6 +383,9 @@ public:
     x::errors::Error write(const std::vector<T> &data) override {
         return this->wrapped->write(data);
     }
+    std::pair<bool, x::errors::Error> wait(x::telem::TimeSpan timeout) override {
+        return this->wrapped->wait(timeout);
+    }
 };
 
 /// @brief Mock implementation of Writer interface for testing
@@ -358,12 +393,26 @@ public:
 template<typename T>
 class Writer final : public Base, public hardware::Writer<T> {
 public:
+    /// @brief a scripted response of a wait() call.
+    struct WaitResponse {
+        /// @brief whether the wait reports a missed tick.
+        bool late = false;
+        x::errors::Error error = x::errors::NIL;
+        /// @brief whether the wait blocks up to five seconds for tick(), as a wait for
+        /// a tick of the sample clock.
+        bool blocks = false;
+    };
+
     /// @brief Errors to return from write() calls in sequence
     std::vector<x::errors::Error> write_responses;
     /// @brief Number of times write() was called
-    size_t write_call_count;
+    std::atomic<size_t> write_call_count;
     /// @brief Storage for data written through this mock
     std::shared_ptr<std::vector<std::vector<T>>> written_data;
+    /// @brief the responses of wait() calls in sequence. The last one repeats.
+    std::vector<WaitResponse> wait_responses = {{}};
+    /// @brief the number of wait() calls that returned.
+    std::atomic<size_t> wait_call_count = 0;
 
     /// @brief Constructs a new mock writer
     /// @param written_data Shared pointer to store written data
@@ -380,9 +429,24 @@ public:
 
     x::errors::Error write(const std::vector<T> &data) override;
 
+    std::pair<bool, x::errors::Error> wait(x::telem::TimeSpan timeout) override;
+
+    /// @brief ends the wait() that blocks, as a tick of the sample clock does.
+    void tick();
+
+    /// @brief waits until a wait() blocks, or until the timeout.
+    /// @returns true if a wait() blocks.
+    bool wait_until_waiting(std::chrono::nanoseconds timeout);
+
     std::shared_ptr<std::vector<std::vector<T>>> get_written_data() const {
         return written_data;
     }
+
+private:
+    std::mutex tick_mu;
+    std::condition_variable tick_cv;
+    std::size_t ticks = 0;
+    bool waiting = false;
 };
 }
 }

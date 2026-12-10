@@ -65,7 +65,10 @@ kind_from_pb(::x::payload::pb::Kind pb) {
         case ::x::payload::pb::KIND_BYTES:
             return {KIND_BYTES, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Kind protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Kind protobuf value")
+            };
     }
 }
 
@@ -98,7 +101,13 @@ time_format_from_pb(::x::payload::pb::TimeFormat pb) {
         case ::x::payload::pb::TIME_FORMAT_UNIX_NS:
             return {TIME_FORMAT_UNIX_NS, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized TimeFormat protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized TimeFormat protobuf value"
+                )
+            };
     }
 }
 
@@ -125,7 +134,13 @@ json_type_from_pb(::x::payload::pb::JSONType pb) {
         case ::x::payload::pb::JSON_TYPE_BOOLEAN:
             return {JSON_TYPE_BOOLEAN, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized JSONType protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized JSONType protobuf value"
+                )
+            };
     }
 }
 
@@ -152,7 +167,13 @@ format_from_pb(::x::payload::pb::Format pb) {
         case ::x::payload::pb::FORMAT_BINARY:
             return {FORMAT_BINARY, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Format protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Format protobuf value"
+                )
+            };
     }
 }
 
