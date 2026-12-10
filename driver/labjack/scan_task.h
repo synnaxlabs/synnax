@@ -19,7 +19,6 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/device/device.h"
 #include "client/cpp/labjack/device/device.h"
 #include "client/cpp/labjack/json.gen.h"
 #include "client/cpp/labjack/types.gen.h"
@@ -171,25 +170,24 @@ class Scanner final : public common::Scanner {
         return x::errors::NIL;
     }
 
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const common::ScannerContext &ctx) override {
+    x::errors::Error scan(const common::ScannerContext &ctx) override {
         auto [manager, err] = this->device_manager->get();
-        if (err) return {{}, err};
+        if (err) return err;
         std::vector<Device> found;
-        if (err = this->scan_for(*manager, LJM_ctUSB, found); err) return {{}, err};
+        if (err = this->scan_for(*manager, LJM_ctUSB, found); err) return err;
         if (ctx.count % this->cfg.tcp_scan_multiplier == 0) {
             std::vector<Device> tcp;
             if (err = this->scan_for(*manager, LJM_ctTCP, tcp).skip(SCAN_SKIP_ERRORS);
                 err)
-                return {{}, err};
+                return err;
             this->tcp_devices = std::move(tcp);
         }
         for (const auto &dev: this->tcp_devices)
             if (!contains(found, dev.serial)) found.push_back(dev);
         // LJM finished the scan, so a failed write keeps the scan count moving.
         if (const auto sync_err = this->devices.sync(std::move(found)))
-            return {{}, x::errors::Error(common::PARTIAL_SCAN_ERROR, sync_err.data())};
-        return {{}, x::errors::NIL};
+            return x::errors::Error(common::PARTIAL_SCAN_ERROR, sync_err.data());
+        return x::errors::NIL;
     }
 
     void on_signal(
