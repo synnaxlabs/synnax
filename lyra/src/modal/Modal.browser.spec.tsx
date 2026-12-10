@@ -136,6 +136,31 @@ describe("Modal", () => {
       header.getBoundingClientRect().right,
     );
   });
+
+  it("should fade a long name before the close button and keep the last segment whole", async () => {
+    await page.viewport(400, 600);
+    const modal = await renderModal(
+      "Body",
+      <Modal.Header>
+        {[
+          "skid_a_inlet_line_pressure_transducer_behind_the_strainer",
+          "Edit description",
+        ]}
+      </Modal.Header>,
+    );
+    const breadcrumb = modal.querySelector(`.${CSS.B("breadcrumb")}`);
+    assert(breadcrumb != null);
+    const [name, last] = breadcrumb.querySelectorAll(
+      `.${CSS.BE("breadcrumb", "segment")}`,
+    );
+    assert(name != null && last != null);
+    const close = page.getByRole("button", { name: "Close" }).element();
+    expect(breadcrumb.getBoundingClientRect().right).toBeLessThanOrEqual(
+      close.getBoundingClientRect().left,
+    );
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(last.scrollWidth).toBe(last.clientWidth);
+  });
 });
 
 describe("Modal", () => {

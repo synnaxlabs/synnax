@@ -23,6 +23,17 @@
         }
     }
 
+    /* A long name shrinks the breadcrumb, so it fades at the end of its segment and
+       never runs under the close button. The segments before the last give up their
+       width first, and the last, the dialog's own step, stays whole. */
+    .lyra-breadcrumb {
+        overflow: hidden;
+
+        & > .lyra-breadcrumb__segment:not(:last-child) {
+            flex-shrink: 1000;
+        }
+    }
+
     /* The icon sits 1rem inside its tile's border on every side. */
     .lyra-icon-tile > .lyra-icon {
         width: calc(100% - 2rem);
