@@ -112,7 +112,7 @@ func preProcess(
 		Outputs: types.Params{
 			{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
 		},
-		Body: ir.Body{Raw: fmt.Sprintf("{%s}", cfg.Calculation.Expression)},
+		Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
 	}
 	g := arc.Graph{Functions: ir.Functions{fn}}
 	return arc.CompileGraph(ctx, g, newRoot(symbols, parserCfg),
@@ -329,7 +329,7 @@ func compileAnalyzed(
 				Outputs: types.Params{
 					{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
 				},
-				Body: ir.Body{Raw: fmt.Sprintf("{%s}", cfg.Calculation.Expression)},
+				Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
 			},
 		},
 		Inputs: map[string]xmsgpack.EncodedJSON{},

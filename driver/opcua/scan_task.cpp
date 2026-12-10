@@ -148,12 +148,11 @@ common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &) {
+x::errors::Error Scanner::scan(const common::ScannerContext &) {
     auto [servers, err] = this->ctx->client->opcua.servers.retrieve(
         srv::Where{.rack = this->task.rack}
     );
-    if (err) return {{}, err};
+    if (err) return err;
     const auto renew_err = this->renew_certificate(servers);
     const auto records_err = this->records.sync(this->ctx->rack_name());
     std::vector<srv::Status> statuses;
@@ -176,23 +175,16 @@ Scanner::scan(const common::ScannerContext &) {
     if (const auto set_err = this->set_statuses(statuses))
         LOG(ERROR) << SCAN_LOG_PREFIX << "failed to propagate statuses: " << set_err;
     if (renew_err)
-        return {
-            {},
-            x::errors::Error(
-                common::PARTIAL_SCAN_ERROR,
-                "Failed to renew the Driver certificate: " + renew_err.data()
-            )
-        };
+        return x::errors::Error(
+            common::PARTIAL_SCAN_ERROR,
+            "Failed to renew the Driver certificate: " + renew_err.data()
+        );
     if (records_err)
-        return {
-            {},
-            x::errors::Error(
-                common::PARTIAL_SCAN_ERROR,
-                "Failed to save the Driver certificate in the Core: " +
-                    records_err.data()
-            )
-        };
-    return {{}, x::errors::NIL};
+        return x::errors::Error(
+            common::PARTIAL_SCAN_ERROR,
+            "Failed to save the Driver certificate in the Core: " + records_err.data()
+        );
+    return x::errors::NIL;
 }
 
 bool Scanner::exec(
