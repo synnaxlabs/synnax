@@ -105,9 +105,9 @@ func (w *idxWriter) resolveAlignment() (telem.Alignment, error) {
 type indexWrite struct {
 	alignment telem.Alignment
 	timeRange telem.TimeRange
-	// last is the last stamp of the index series, or zero when the group did not write
-	// it.
-	last    telem.TimeStamp
+	// stamps locates the index series in the index, or is zero when the group did not
+	// write it.
+	stamps  unary.Stamps
 	written bool
 	skipped bool
 }
@@ -161,7 +161,7 @@ func (w *idxWriter) write(
 			ctx,
 			series,
 			alignment,
-			idx.last,
+			idx.stamps,
 			skip,
 		)
 		if errors.Is(err, unary.ErrMisaligned) {
@@ -170,7 +170,7 @@ func (w *idxWriter) write(
 				uWriter,
 				series,
 				alignment,
-				idx.last,
+				idx.stamps,
 				skip,
 			)
 		}
@@ -213,13 +213,13 @@ func (w *idxWriter) writeAfterGap(
 	uWriter *unaryWriterState,
 	series telem.Series,
 	a telem.Alignment,
-	last telem.TimeStamp,
+	stamps unary.Stamps,
 	skip func(ChannelKey) bool,
 ) (telem.Alignment, bool, error) {
-	written, skipped, err := w.restartAt(ctx, uWriter, series, a, last, skip)
+	written, skipped, err := w.restartAt(ctx, uWriter, series, a, stamps, skip)
 	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
 		errors.Is(unstamped, domain.ErrRangeNotFound) {
-		written, skipped, err = uWriter.AppendAtUnless(ctx, series, a, last, skip)
+		written, skipped, err = uWriter.AppendAtUnless(ctx, series, a, stamps, skip)
 		if err != nil || skipped {
 			return 0, skipped, err
 		}
@@ -253,7 +253,7 @@ func (w *idxWriter) restartAt(
 	uWriter *unaryWriterState,
 	series telem.Series,
 	a telem.Alignment,
-	last telem.TimeStamp,
+	stamps unary.Stamps,
 	skip func(ChannelKey) bool,
 ) (written telem.Alignment, skipped bool, err error) {
 	// A group that writes its index set the start of the new domain with the write.
@@ -272,7 +272,7 @@ func (w *idxWriter) restartAt(
 			start,
 			series,
 			a,
-			last,
+			stamps,
 			skip,
 		)
 		return err
@@ -288,7 +288,7 @@ func (w *idxWriter) restartAt(
 	// stamps of its own.
 	var indexSkipped bool
 	idxW := w.internal[w.idx.ch.Key]
-	if last.IsZero() {
+	if stamps.Last.IsZero() {
 		_, indexSkipped, err = idxW.CommitIndexHeldUnless(ctx, 0, nil, skip, restart)
 	} else {
 		indexSkipped, err = idxW.CommitBeforeLastWriteUnless(ctx, skip, restart)
@@ -364,7 +364,12 @@ func (w *idxWriter) writeIndex(
 		}
 		idx.written = true
 		w.idx.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
-		idx.last = w.idx.highWaterMark
+		ref, n := uWriter.WrittenTo()
+		idx.stamps = unary.Stamps{
+			Last: w.idx.highWaterMark,
+			Ref:  ref,
+			At:   n - series.Len(),
+		}
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
 		w.landed()
 		series.Alignment = idx.alignment

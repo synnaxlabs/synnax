@@ -1770,7 +1770,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									ctx,
 									telem.NewSeriesV[int64](0, 1, 2, 3, 4),
 									align,
-									0,
+									unary.Stamps{},
 									nil,
 								))
 								left, skipped := MustSucceed2(dw.CommitHeldUnless(

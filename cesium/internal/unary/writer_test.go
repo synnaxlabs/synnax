@@ -1234,7 +1234,10 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{0}),
 							align,
-							10*telem.SecondTS,
+							unary.Stamps{
+								Last: 10 * telem.SecondTS,
+								Ref:  10 * telem.SecondTS,
+							},
 							nil,
 						))
 						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
@@ -1244,7 +1247,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{1, 2}),
 							align.AddSamples(1),
-							last,
+							unary.Stamps{Last: last, Ref: 10 * telem.SecondTS, At: 1},
 							nil,
 						))
 						left, skipped := MustSucceed2(w1.CommitHeldUnless(
@@ -1353,7 +1356,10 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{0, 1, 2}),
 							align,
-							12*telem.SecondTS,
+							unary.Stamps{
+								Last: 12 * telem.SecondTS,
+								Ref:  10 * telem.SecondTS,
+							},
 							nil,
 						))
 						left, skipped := MustSucceed2(w1.CommitHeldUnless(
@@ -1370,14 +1376,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{3}),
 							align.AddSamples(3),
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						MustSucceed2(w2.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{4}),
 							align.AddSamples(4),
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						left, skipped = MustSucceed2(w1.CommitHeldUnless(
@@ -1421,14 +1427,17 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{0}),
 							a,
-							20*telem.SecondTS,
+							unary.Stamps{
+								Last: 20 * telem.SecondTS,
+								Ref:  20 * telem.SecondTS,
+							},
 							nil,
 						))
 						MustSucceed2(w2.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{1}),
 							a.AddSamples(1),
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						left, skipped := MustSucceed2(w1.CommitHeldUnless(
@@ -1474,14 +1483,17 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{0, 1}),
 							a,
-							11*telem.SecondTS,
+							unary.Stamps{
+								Last: 11 * telem.SecondTS,
+								Ref:  10 * telem.SecondTS,
+							},
 							nil,
 						))
 						MustSucceed2(w2.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{2}),
 							a.AddSamples(2),
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						read := func() []int64 {
@@ -1545,14 +1557,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{0, 1}),
 							a,
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						MustSucceed2(w1.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{2}),
 							a.AddSamples(2),
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						commit := func() (bool, bool, error) {
@@ -1600,7 +1612,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{0, 1, 2, 3, 4, 5}),
 							a,
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						Expect(
@@ -1610,7 +1622,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{6}),
 							a.AddSamples(6),
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						Expect(w2.RestartAtUnless(
@@ -1618,7 +1630,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							12*telem.SecondTS,
 							telem.NewSeries([]int64{100}),
 							telem.NewAlignment(6, 0),
-							0,
+							unary.Stamps{},
 							nil,
 						)).Error().To(MatchError(domain.ErrWriteConflict))
 						Expect(
@@ -1655,7 +1667,10 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{0}),
 							a,
-							10*telem.SecondTS,
+							unary.Stamps{
+								Last: 10 * telem.SecondTS,
+								Ref:  10 * telem.SecondTS,
+							},
 							nil,
 						))
 						Expect(
@@ -1665,7 +1680,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{1}),
 							a.AddSamples(1),
-							11*telem.SecondTS,
+							unary.Stamps{
+								Last: 11 * telem.SecondTS,
+								Ref:  10 * telem.SecondTS,
+								At:   1,
+							},
 							nil,
 						))
 						Expect(MustSucceed(w2.EndDomainUnless(ctx, nil))).To(BeFalse())
@@ -1708,21 +1727,21 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{100}),
 							a,
-							0,
+							unary.Stamps{},
 							nil,
 						))).To(Equal(a))
 						Expect(MustSucceed2(w2.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{110}),
 							a,
-							0,
+							unary.Stamps{},
 							nil,
 						))).To(Equal(a.AddSamples(1)))
 						Expect(MustSucceed2(w1.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{120}),
 							a.AddSamples(1),
-							0,
+							unary.Stamps{},
 							nil,
 						))).To(Equal(a.AddSamples(2)))
 						Expect(
@@ -1759,7 +1778,10 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{0}),
 							a,
-							10*telem.SecondTS,
+							unary.Stamps{
+								Last: 10 * telem.SecondTS,
+								Ref:  10 * telem.SecondTS,
+							},
 							nil,
 						))
 						Expect(
@@ -1769,7 +1791,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{1, 2}),
 							a.AddSamples(1),
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						Expect(MustSucceed(w2.EndDomainUnless(ctx, nil))).To(BeFalse())
@@ -1808,7 +1830,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{0, 1, 2}),
 							a,
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						Expect(w.EndDomainUnless(ctx, nil)).Error().
@@ -1843,14 +1865,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{100}),
 							a,
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						MustSucceed2(w1.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{110}),
 							a.AddSamples(1),
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						Expect(MustSucceed2(w2.RestartAtUnless(
@@ -1858,7 +1880,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							11*telem.SecondTS,
 							telem.NewSeries([]int64{120}),
 							telem.NewAlignment(6, 1),
-							0,
+							unary.Stamps{},
 							nil,
 						))).To(Equal(a.AddSamples(2)))
 						Expect(
@@ -1896,7 +1918,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{0}),
 								a,
-								0,
+								unary.Stamps{},
 								nil,
 							),
 						)
@@ -1905,14 +1927,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							10*telem.SecondTS,
 							telem.NewSeries([]int64{1}),
 							b,
-							0,
+							unary.Stamps{},
 							nil,
 						)).Error().To(MatchError(domain.ErrRangeNotFound))
 						Expect(w2.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{1}),
 							b,
-							0,
+							unary.Stamps{},
 							nil,
 						)).Error().To(MatchError(unary.ErrMisaligned))
 						Expect(MustSucceed(
@@ -1981,7 +2003,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{20}),
 								a,
-								0,
+								unary.Stamps{},
 								nil,
 							),
 						)
@@ -1990,7 +2012,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							12*telem.SecondTS,
 							telem.NewSeries([]int64{12, 13, 14}),
 							b,
-							0,
+							unary.Stamps{},
 							nil,
 						))).To(Equal(b))
 						f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
@@ -2082,7 +2104,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							telem.NewSeries([]int64{1, 2, 3}),
 							a,
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						Expect(
@@ -2093,14 +2115,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							15*telem.SecondTS,
 							telem.NewSeries([]int64{7}),
 							b,
-							0,
+							unary.Stamps{},
 							nil,
 						))).To(Equal(b))
 						MustSucceed2(w1.AppendAtUnless(
 							ctx,
 							telem.NewSeries([]int64{4}),
 							a.AddSamples(3),
-							0,
+							unary.Stamps{},
 							nil,
 						))
 						Expect(
@@ -2135,7 +2157,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{3, 4}),
 								a,
-								0,
+								unary.Stamps{},
 								nil,
 							),
 						)
@@ -2146,7 +2168,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{5}),
 								a.AddSamples(2),
-								0,
+								unary.Stamps{},
 								nil,
 							))).To(Equal(a.AddSamples(2)))
 							Expect(
@@ -2161,7 +2183,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{0}),
 								at,
-								0,
+								unary.Stamps{},
 								nil,
 							)).Error().To(MatchError(unary.ErrMisaligned))
 							Expect(
@@ -2182,7 +2204,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{5}),
 								a,
-								0,
+								unary.Stamps{},
 								nil,
 							))).To(Equal(a.AddSamples(2)))
 							Expect(
@@ -2207,7 +2229,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{5}),
 								a,
-								0,
+								unary.Stamps{},
 								nil,
 							)).Error().To(refused)
 							Expect(
@@ -2223,7 +2245,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{5}),
 								telem.NewAlignment(6, 0),
-								0,
+								unary.Stamps{},
 								nil,
 							)).Error().To(refused)
 							Expect(
@@ -2248,7 +2270,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{6}),
 								a.AddSamples(2),
-								0,
+								unary.Stamps{},
 								nil,
 							))).To(Equal(a.AddSamples(2)))
 						},
@@ -2274,7 +2296,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									start,
 									telem.NewSeries([]int64{0}),
 									b,
-									0,
+									unary.Stamps{},
 									nil,
 								))).To(Equal(b))
 								Expect(
@@ -2309,7 +2331,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									start,
 									series,
 									b,
-									last,
+									unary.Stamps{Last: last},
 									nil,
 								)).Error().To(MatchError(domain.ErrWriteConflict))
 								Expect(values(ctx, telem.TimeRangeMax)).To(BeEmpty())
@@ -2357,7 +2379,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									20*telem.SecondTS,
 									telem.NewSeries([]int64{0}),
 									b,
-									0,
+									unary.Stamps{},
 									nil,
 								))).To(Equal(b))
 								Expect(values(ctx, telem.TimeRangeMax)).
@@ -2371,7 +2393,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									10*telem.SecondTS,
 									telem.NewSeries([]int64{5}),
 									a.AddSamples(2),
-									0,
+									unary.Stamps{},
 									nil,
 								))).To(Equal(a.AddSamples(2)))
 								Expect(
@@ -2388,7 +2410,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									ctx,
 									telem.NewSeries([]int64{5, 6}),
 									a.AddSamples(2),
-									0,
+									unary.Stamps{},
 									nil,
 								))
 								Expect(w2.RestartAtUnless(
@@ -2396,14 +2418,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									10*telem.SecondTS,
 									telem.NewSeries([]int64{0}),
 									b,
-									0,
+									unary.Stamps{},
 									nil,
 								)).Error().To(MatchError(index.ErrDiscontinuous))
 								Expect(w2.WriteAtUnless(
 									ctx,
 									telem.NewSeries([]int64{0}),
 									b,
-									0,
+									unary.Stamps{},
 									nil,
 								)).Error().To(MatchError(unary.ErrMisaligned))
 								Expect(values(ctx, telem.TimeRangeMax)).To(BeEmpty())
@@ -2422,7 +2444,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									10*telem.SecondTS,
 									telem.NewSeries([]int64{0}),
 									b,
-									0,
+									unary.Stamps{},
 									skip,
 								))
 								Expect(at).To(BeZero())
@@ -2465,7 +2487,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{5}),
 								a.AddSamples(2),
-								0,
+								unary.Stamps{},
 								nil,
 							))
 							left, skipped := MustSucceed2(
@@ -2490,7 +2512,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{0}),
 								b,
-								0,
+								unary.Stamps{},
 								nil,
 							)).Error().To(MatchError(unary.ErrMisaligned))
 							left, skipped := MustSucceed2(
@@ -2505,7 +2527,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								ctx,
 								telem.NewSeries([]int64{0}),
 								b,
-								0,
+								unary.Stamps{},
 								nil,
 							))
 							Expect(
