@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import {
   connectionConfigZ as baseConnectionConfigZ,
-  type makeZ,
   ZERO_CONNECTION_CONFIG as BASE_ZERO_CONNECTION_CONFIG,
 } from "@/feature/opcua/device/types/versions/v0";
 import {
@@ -123,5 +122,3 @@ export const propertiesMigration = ({
     ...TIMEOUTS,
   },
 });
-
-export interface Device extends device.Device<typeof propertiesZ, typeof makeZ> {}

@@ -32,10 +32,7 @@ const propertiesZ: z.ZodType<v2.Properties> = v2.propertiesZ
   .or(
     v0.propertiesZ.transform(v1.propertiesMigration).transform(v2.propertiesMigration),
   );
-export interface Properties extends v2.Properties {}
 export const ZERO_PROPERTIES = v2.ZERO_PROPERTIES;
-
-export interface Device extends v2.Device {}
 
 export const SCHEMAS = {
   properties: propertiesZ,
