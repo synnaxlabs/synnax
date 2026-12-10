@@ -6075,6 +6075,35 @@ Mode enum {
 		)
 
 		DescribeTable(
+			"Should check the fields a union's bases add to the variant",
+			func(union, want string) {
+				source := "Base struct {\n\tname string\n}\n\n" + union +
+					"\n\nItem struct {\n\tshape Shape = line\n}\n"
+				_, diag := Analyze(source, "test", loader)
+				if want == "" {
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+				} else {
+					Expect(diag.Error()).To(ContainSubstring(want))
+				}
+			},
+			Entry(
+				"rejecting a required base field",
+				"Shape union on kind extends Base {\n\tline {}\n}",
+				`defaults to union variant "line", whose field "name" is required`,
+			),
+			Entry(
+				"accepting a base field the variant restates with a default",
+				"Shape union on kind extends Base {\n\tline {\n\t\tname string = \"a\"\n\t}\n}",
+				"",
+			),
+			Entry(
+				"accepting a base field the variant drops",
+				"Shape union on kind extends Base {\n\tline {\n\t\t-name\n\t}\n}",
+				"",
+			),
+		)
+
+		DescribeTable(
 			"Should accept a union default whose variant fields are all defaulted",
 			func(fieldDecl string) {
 				Expect(analyze(fieldDecl).Ok()).To(BeTrue())
