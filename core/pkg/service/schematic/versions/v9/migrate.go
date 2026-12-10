@@ -13,6 +13,7 @@ package v9
 
 import (
 	"context"
+	jsonv2 "encoding/json/v2"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -27,9 +28,13 @@ import (
 // config's schema defaults. It keeps no partial result: it wraps validate.ErrValidation
 // naming every node whose config the union rejects. It restates old's v0.57 scales in
 // place.
-func MigrateSchematic(ctx context.Context, old v8.Schematic) (Schematic, error) {
+func MigrateSchematic(
+	ctx context.Context,
+	old v8.Schematic,
+	opts ...jsonv2.Options,
+) (Schematic, error) {
 	v8.NormalizeScales(old)
-	out, losses, err := lift(ctx, old)
+	out, losses, err := lift(ctx, old, opts...)
 	if err != nil {
 		return Schematic{}, err
 	}
@@ -74,13 +79,14 @@ func migrateStored(
 func lift(
 	ctx context.Context,
 	old v8.Schematic,
+	opts ...jsonv2.Options,
 ) (Schematic, map[string]configLoss, error) {
 	out, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
 		return Schematic{}, nil, err
 	}
 	var losses map[string]configLoss
-	out.Configs, losses = typeConfigs(old.Configs)
+	out.Configs, losses = typeConfigs(old.Configs, opts...)
 	return out, losses, nil
 }
 
@@ -100,9 +106,10 @@ type configLoss struct {
 // zero colors rewritten into the typed shape first. Each entry fills the schema
 // defaults of the fields it does not carry. An entry the union rejects is replaced by
 // its variant's defaults when the variant is known and left out otherwise; both are
-// reported in the returned losses.
+// reported in the returned losses. opts decode the channel links of an import.
 func typeConfigs(
 	raw map[string]msgpack.EncodedJSON,
+	opts ...jsonv2.Options,
 ) (map[string]ElementConfig, map[string]configLoss) {
 	var (
 		out    = make(map[string]ElementConfig, len(raw))
@@ -124,7 +131,7 @@ func typeConfigs(
 			dropNonPositiveScale(normalized)
 		}
 		if err == nil {
-			cfg, err = DecodeWithDefaults(normalized)
+			cfg, err = DecodeWithDefaults(normalized, opts...)
 		}
 		if err == nil {
 			out[k] = cfg

@@ -107,7 +107,7 @@ Arc union on type Type extends Base {
     }
 
     @go entry
-    @go imex
+    @go imex hand
     @go marshal
     @go migrate
     @resource type "arc"

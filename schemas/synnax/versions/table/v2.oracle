@@ -171,6 +171,6 @@ Table struct {
     @go entry
     @go imex
     @go marshal
-    @go migrate
+    @go migrate decodes
     @resource type "table"
 }

@@ -23,6 +23,7 @@ import (
 	"encoding/json/v2"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -88,13 +89,14 @@ type Ladder[T any] struct {
 	First Version
 	// Latest is the version stamped on exports and the newest version Decode accepts.
 	Latest Version
-	// Decode decodes data as the type's shape at version and migrates it to the current
-	// shape. It returns a path-scoped validation error for a version the type never
-	// exported.
+	// Decode decodes data with opts as the type's shape at version and migrates it to
+	// the current shape. It returns a path-scoped validation error for a version the
+	// type never exported.
 	Decode func(
 		ctx context.Context,
 		version Version,
 		data msgpack.EncodedJSON,
+		opts ...json.Options,
 	) (T, error)
 }
 
@@ -125,6 +127,12 @@ type Envelope struct {
 	codec encoding.Codec
 	raw   []byte
 	body  map[string]any
+	// encodeOptions are the options that WithEncodeOptions added.
+	encodeOptions []json.Options
+	// encoded is the body as Freeze wrote it, or nil.
+	encoded jsontext.Value
+	// decodeOptions are the options that WithDecodeOptions added.
+	decodeOptions []json.Options
 }
 
 // MarshalJSONTo writes the body built by Encode. It returns an error when the envelope
@@ -132,13 +140,56 @@ type Envelope struct {
 // instead of sending null. Indentation, member ordering and escaping come from the
 // encoder: the codec an export writes through owns them, not this method.
 func (e Envelope) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if e.encoded != nil {
+		return enc.WriteValue(e.encoded)
+	}
 	if e.body == nil {
 		return errors.New(
 			"envelope has no body; build one with Encode before marshaling",
 		)
 	}
-	return json.MarshalEncode(enc, e.body)
+	return json.MarshalEncode(enc, e.body, e.encodeOptions...)
 }
+
+// WithEncodeOptions returns e with opts added to each marshal of its body. An export
+// passes the options that write its channel links, which read the Core: marshal e
+// while that read is valid, or Freeze it first.
+func (e Envelope) WithEncodeOptions(opts ...json.Options) Envelope {
+	e.encodeOptions = append(slices.Clip(e.encodeOptions), opts...)
+	return e
+}
+
+// Freeze returns e with its body written now with its encode options, in a
+// deterministic order, so that a later marshal reads nothing that those options read.
+// It returns an error when e has no body or the options fail to write it.
+func (e Envelope) Freeze() (Envelope, error) {
+	if e.body == nil {
+		return Envelope{}, errors.New(
+			"envelope has no body; build one with Encode before freezing",
+		)
+	}
+	encoded, err := json.Marshal(
+		e.body,
+		append([]json.Options{json.Deterministic(true)}, e.encodeOptions...)...,
+	)
+	if err != nil {
+		return Envelope{}, errors.Wrap(err, "encode envelope body")
+	}
+	e.encoded = encoded
+	return e, nil
+}
+
+// WithDecodeOptions returns e with opts added to each decode of its body. An import
+// passes the options that read its channel links. e must have been unmarshaled.
+func (e Envelope) WithDecodeOptions(opts ...json.Options) Envelope {
+	e.decodeOptions = append(slices.Clip(e.decodeOptions), opts...)
+	e.codec = xjson.NewCodec(append([]json.Options{decodeOptions}, e.decodeOptions...)...)
+	return e
+}
+
+// DecodeOptions returns the options that WithDecodeOptions added, for an importer that
+// decodes part of the body in a later step of its own.
+func (e Envelope) DecodeOptions() []json.Options { return e.decodeOptions }
 
 // decodeOptions are the JSON options every import decode uses.
 var decodeOptions = jsontext.AllowInvalidUTF8(true)

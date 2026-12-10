@@ -81,11 +81,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	create = bind.Write(binder, apiSvc.Create)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
-	imexSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{ImEx: svc.ImEx}))
+	imexSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
+		ImEx:    svc.ImEx,
+		Channel: svc.Channel,
+	}))
 	importFile = bind.WriteRetrievable(binder, imexSvc.Import)
 	projectSvc := MustSucceed(apiproject.NewService(apiproject.ServiceConfig{
 		Project: svc.Project,
 		Bundle:  svc.Bundle,
+		DB:      node.DB,
+		RBAC:    svc.RBAC,
 	}))
 	importBundle = bind.WritePrepared(
 		binder,

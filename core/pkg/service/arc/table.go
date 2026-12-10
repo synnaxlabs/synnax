@@ -80,6 +80,9 @@ type Table struct {
 	drifts      *gorp.Table[drift.Key, drift.Record]
 	state       *actions.State[Key, Action]
 	resyncs     *gorp.Attachment[Key]
+	// params returns the channel params of each standard flow function, built at its
+	// first call, since only a graph Arc reads them.
+	params func() channelParams
 }
 
 // OpenTable opens the Arc table and migrates the stored Arcs. Close the table after the
@@ -93,6 +96,9 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 		resyncs: gorp.NewAttachment[Key](),
+		params: sync.OnceValue(func() channelParams {
+			return newChannelParams(standardSymbols())
+		}),
 	}
 	if t.directories, err = directory.OpenTable(ctx, directory.TableConfig{
 		DB:              cfg.DB,
@@ -109,10 +115,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		Indexes: t.indexes.all(),
 		References: append(
 			[]gorp.Reference[Key, Arc]{newDirectoryReference()},
-			// Only a graph Arc reads the params, so text Arcs never build them.
-			newChannelReferences(sync.OnceValue(func() channelParams {
-				return newChannelParams(standardSymbols())
-			}))...,
+			newChannelReferences(t.params)...,
 		),
 		Migrations:      versions.NewMigrations(t.root, cfg.Parser),
 		Instrumentation: cfg.Instrumentation,

@@ -18,8 +18,11 @@ import (
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/bundle"
@@ -41,6 +44,16 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Bundle *bundle.Service
+	// DB is the store that an import's access check reads to find the records that its
+	// subject can retrieve.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// RBAC decides which records the subject of an import can retrieve, so a path
+	// through a record it cannot retrieve resolves to nothing.
+	//
+	// [REQUIRED]
+	RBAC *rbac.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -49,6 +62,8 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Project = override.Nil(c.Project, other.Project)
 	c.Bundle = override.Nil(c.Bundle, other.Bundle)
+	c.DB = override.Nil(c.DB, other.DB)
+	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	return c
 }
 
@@ -57,12 +72,16 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("api.project")
 	v.NotNil("project", c.Project)
 	v.NotNil("bundle", c.Bundle)
+	v.NotNil("db", c.DB)
+	v.NotNil("rbac", c.RBAC)
 	return v.Error()
 }
 
 type Service struct {
 	internal *project.Service
 	bundle   *bundle.Service
+	db       *gorp.DB
+	rbac     *rbac.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -73,6 +92,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{
 		internal: cfg.Project,
 		bundle:   cfg.Bundle,
+		db:       cfg.DB,
+		rbac:     cfg.RBAC,
 	}, nil
 }
 
@@ -186,7 +207,7 @@ func (s *Service) Export(
 	if err != nil {
 		return nil, err
 	}
-	files, members, err := s.bundle.Export(ctx, snap, req.Key, encoder)
+	files, members, err := s.bundle.Export(ctx, snap, req.Key, encoder, snap.Allowed)
 	if err != nil {
 		return nil, err
 	}
@@ -207,8 +228,9 @@ type (
 	}
 )
 
-// PrepareImport decodes the bundle in req. It returns a validation error for missing
-// params or an invalid bundle.
+// PrepareImport decodes the bundle in req, resolving each channel path through the
+// groups and channels that the subject can retrieve. It returns a validation error for
+// missing params, an invalid bundle, or paths that match no such channel.
 func (s *Service) PrepareImport(
 	ctx context.Context,
 	req ImportRequest,
@@ -217,7 +239,12 @@ func (s *Service) PrepareImport(
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
-	return s.bundle.Decode(ctx, req, filename)
+	readable, err := s.rbac.NewEnforcer(s.db).
+		Allowed(ctx, auth.GetSubject(ctx), access.ActionRetrieve)
+	if err != nil {
+		return bundle.Bundle{}, err
+	}
+	return s.bundle.Decode(ctx, req, filename, readable)
 }
 
 // Import imports the bundle that PrepareImport decoded into a new project.

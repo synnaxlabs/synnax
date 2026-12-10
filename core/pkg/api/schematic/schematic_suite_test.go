@@ -148,7 +148,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Symbol: schematicSvc.Symbol,
 	}))
 	dispatchSymbol = bind.Write(binder, symbolSvc.Dispatch)
-	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{ImEx: imexSvc}))
+	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
+		ImEx:    imexSvc,
+		Channel: channelSvc,
+	}))
 	importFile = bind.WriteRetrievable(binder, imexAPI.Import)
 	author = MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
 		Name: "test",

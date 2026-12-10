@@ -131,8 +131,9 @@ same file two times makes two copies. Files from older versions of the Console a
 import.
 
 <Note.Note variant="warning">
-  A file refers to channels by their keys, not their names. On a different Core, a key
-  can belong to a different channel, so an imported visualization can show the wrong
-  data. After you import a file on a different Core, check each channel of each
-  visualization.
+  A file names each channel by its path, such as `Plant.pt_01`. An import binds each
+  path to the channel at that path on this Core, and fails with a list of each path that
+  names no channel. A file from Synnax 0.62 or older names channels by their keys. On a
+  different Core, a key can belong to a different channel, so check each channel after
+  you import such a file.
 </Note.Note>

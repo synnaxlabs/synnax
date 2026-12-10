@@ -11,6 +11,8 @@ package config_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"uuid"
 
@@ -663,6 +665,37 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Export", func() {
+		It("Should return the stored record with its Go types", func(ctx SpecContext) {
+			arcKey := uuid.New()
+			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+				"arc_key": arcKey.String(),
+			}))
+			body := MustSucceed(svc.Export(ctx, db, key))
+			Expect(body).To(BeAssignableToTypeOf(arctask.Config{}))
+			Expect(body.(arctask.Config).ArcKey).To(Equal(arcKey))
+		})
+
+		It("Should let an export's encoder options reach the record's fields", func(
+			ctx SpecContext,
+		) {
+			key := createTask(ctx)
+			body := MustSucceed(svc.Export(ctx, db, key))
+			rename := json.WithMarshalers(json.MarshalToFunc(
+				func(enc *jsontext.Encoder, _ uuid.UUID) error {
+					return enc.WriteToken(jsontext.String("renamed"))
+				},
+			))
+			Expect(string(MustSucceed(json.Marshal(body, rename)))).
+				To(ContainSubstring(`"arc_key":"renamed"`))
+		})
+
+		It("Should return not found for a missing record", func(ctx SpecContext) {
+			Expect(svc.Export(ctx, db, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("Read", func() {
 		It("Should return not found for a missing record", func(ctx SpecContext) {
 			Expect(svc.Read(ctx, db, uuid.New())).Error().
@@ -1029,6 +1062,30 @@ var _ = Describe("Service", func() {
 			out := MustSucceed(decoded.Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 			Expect(out).To(HaveKeyWithValue("performance", "high"))
+		})
+
+		It("Should decode the record's fields with the given options", func(
+			ctx SpecContext,
+		) {
+			arcKey := uuid.New()
+			swap := json.WithUnmarshalers(json.UnmarshalFromFunc(
+				func(dec *jsontext.Decoder, key *uuid.UUID) error {
+					if _, err := dec.ReadToken(); err != nil {
+						return err
+					}
+					*key = arcKey
+					return nil
+				},
+			))
+			decoded := MustSucceed(decoding.Decode(
+				ctx,
+				arcversions.Latest,
+				msgpack.EncodedJSON{"arc_key": uuid.New().String()},
+				swap,
+			))
+			reconcile = infallible(func(*arctask.Config) {})
+			Expect(MustSucceed(decoded.Normalize(ctx, db))).
+				To(HaveKeyWithValue("arc_key", arcKey.String()))
 		})
 
 		It("Should reject a version above the ladder's latest", func(ctx SpecContext) {

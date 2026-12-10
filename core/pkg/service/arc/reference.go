@@ -93,11 +93,26 @@ func (c channelParams) written(g graph.Graph) []channel.Key {
 }
 
 // eachNodeKey calls f with the inputs, param, and channel of each channel param that a
-// node of g sets. A function of g shadows a flow function of the same name, and a value
-// that is no channel key counts for nothing.
+// node of g sets, as eachNodeParam finds them. A value that is no channel key counts for
+// nothing.
 func (c channelParams) eachNodeKey(
 	g graph.Graph,
 	f func(inputs msgpack.EncodedJSON, p types.Param, k channel.Key),
+) {
+	c.eachNodeParam(g, func(_ string, inputs msgpack.EncodedJSON, p types.Param) {
+		// The zero key names no channel.
+		if k, ok := graph.ChannelKey(inputs[p.Name]); ok && k != 0 {
+			f(inputs, p, channel.Key(k))
+		}
+	})
+}
+
+// eachNodeParam calls f with the key and inputs of a node of g and each channel param
+// that the node sets, whatever its value. A function of g shadows a flow function of the
+// same name.
+func (c channelParams) eachNodeParam(
+	g graph.Graph,
+	f func(node string, inputs msgpack.EncodedJSON, p types.Param),
 ) {
 	for _, n := range g.Nodes {
 		inputs := g.Inputs[n.Key]
@@ -112,13 +127,8 @@ func (c channelParams) eachNodeKey(
 			continue
 		}
 		for _, p := range params {
-			v, set := inputs[p.Name]
-			if !set || p.Type.Kind != types.KindChan {
-				continue
-			}
-			// The zero key names no channel.
-			if k, ok := graph.ChannelKey(v); ok && k != 0 {
-				f(inputs, p, channel.Key(k))
+			if _, set := inputs[p.Name]; set && p.Type.Kind == types.KindChan {
+				f(n.Key, inputs, p)
 			}
 		}
 	}
