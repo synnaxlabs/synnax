@@ -280,12 +280,15 @@ var _ = Describe("Pointer log open check", func() {
 
 	It("Should create a channel on a disk with room for it but not for the next log",
 		func(ctx SpecContext) {
-			disk := MustSucceed(fault.New(fault.Config{Capacity: log.FileSize + 1<<20}))
+			disk := MustSucceed(
+				fault.New(fault.Config{Capacity: minLogFileSize + 1<<20}),
+			)
 			db, closeDB := MustSucceed2(openLog(ctx, disk))
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: 1, IsIndex: true, DataType: telem.TimestampT,
 			})).To(Succeed())
 			Expect(closeDB()).To(Succeed())
+			Expect(disk.Stat(log.Name(2))).Error().To(MatchError(os.ErrNotExist))
 		},
 	)
 })
