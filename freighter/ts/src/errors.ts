@@ -134,12 +134,14 @@ export const asTLSFailure = (
   target: url.URL,
 ): UntrustedCertificate | NoTLS | RequiresTLS | null => {
   if (causedBy(err, isUntrusted)) {
-    const secure = target.replace({ protocol: "https" }).toString();
+    // A WebSocket does not follow redirects, so only an http target was redirected.
+    const redirected = target.protocol === "http";
+    const secure = redirected ? target.replace({ protocol: "https" }) : target;
     const untrusted = new UntrustedCertificate(
-      `The certificate of ${secure} is not trusted`,
+      `The certificate of ${secure.toString()} is not trusted`,
       { cause: err },
     );
-    if (target.protocol === "https") return untrusted;
+    if (!redirected) return untrusted;
     return new RequiresTLS(`${target.toString()} uses TLS`, { cause: untrusted });
   }
   if (causedBy(err, isNoTLS))
