@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box } from "@synnaxlabs/x";
+import { box, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
+import { aether } from "@/aether/aether";
+import { renderAether } from "@/testutil/internal";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -267,5 +270,117 @@ describe("render.Damage", () => {
         "draw b",
       ]);
     });
+  });
+});
+
+const viewStateZ = z.object({
+  visible: z.boolean().default(true),
+  region: box.box,
+  clearOverScan: xy.crudeZ.default(2),
+});
+
+// View draws its stubs by damage, as the Diagram and the Table draw their elements.
+class View extends aether.Composite<
+  typeof viewStateZ,
+  { view: render.DamageView<render.LayoutContext, Layout> }
+> {
+  static readonly TYPE = "render.test.DamageView";
+  static readonly stateZ = viewStateZ;
+  override schema = View.stateZ;
+  stubs: Stub[] = [];
+
+  override afterUpdate(ctx: aether.Context): void {
+    this.internal.view ??= new render.DamageView(ctx, {
+      key: View.TYPE,
+      passes: PASSES,
+      canvases: ["upper2d"],
+      elements: () => this.stubs,
+      layoutContext: () => CTX,
+      render: (damage) => {
+        this.internal.view.draw(damage);
+      },
+    });
+    this.internal.view.update(ctx, this.state);
+  }
+
+  override afterDelete(): void {
+    this.internal.view.delete();
+  }
+}
+
+describe("render.DamageView", () => {
+  // mount mounts a view of the stubs a and b, with a requester a below it that asks to
+  // draw with the key of the stub a.
+  const mount = () => {
+    const recorder = canvasTest.record();
+    const h = renderAether(View, {
+      state: { region: REGION },
+      render: recorder,
+      registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+      children: { a: { type: canvasTest.Requester.TYPE, state: {} } },
+    });
+    const log: string[] = [];
+    const [a, b] = [new Stub("a", A, log), new Stub("b", B, log)];
+    h.component.stubs = [a, b];
+    const ask = (reason: render.RenderReason) =>
+      h.setChildState("a", canvasTest.Requester.TYPE, { reason, keyed: true });
+    const last = () => recorder.loopCalls.at(-1)?.args[0];
+    return { h, recorder, a, log, ask, last };
+  };
+
+  it("should ask for a layout frame of every element in its region on an update", () => {
+    const { last } = mount();
+    expect(last()).toMatchObject({
+      key: View.TYPE,
+      canvases: ["upper2d"],
+      region: REGION,
+      overscan: { x: 2, y: 2 },
+      priority: "high",
+      reason: "layout",
+    });
+    expect(last()?.damage?.()).toEqual([REGION]);
+  });
+
+  it("should damage only the element that asks to draw, at its priority", () => {
+    const { recorder, a, log, ask, last } = mount();
+    recorder.renderLast(View.TYPE);
+    log.length = 0;
+    const moved = box.construct(30, 10, 10, 10);
+    a.box = moved;
+    ask("data");
+    expect(last()).toMatchObject({ priority: "low", reason: "data" });
+    expect(last()?.damage?.()).toEqual([grown(A), grown(moved)]);
+    expect(log).toEqual(["layout a"]);
+  });
+
+  it("should ask for one layout frame of every element when the 2D canvases restore", () => {
+    const { h, recorder, last } = mount();
+    recorder.renderLast(View.TYPE);
+    h.setState((p) => ({ ...p, clearOverScan: 3 }));
+    recorder.renderLast(View.TYPE);
+    recorder.clear();
+    recorder.restore2D();
+    expect(recorder.loopCalls).toHaveLength(1);
+    expect(last()).toMatchObject({ reason: "layout", overscan: { x: 3, y: 3 } });
+    expect(last()?.damage?.()).toEqual([REGION]);
+  });
+
+  it("should drop its request and ask for no frame while hidden", () => {
+    const { h, recorder, ask } = mount();
+    recorder.clear();
+    h.setState((p) => ({ ...p, visible: false }));
+    ask("data");
+    recorder.restore2D();
+    expect(recorder.removeCalls).toEqual([View.TYPE]);
+    expect(recorder.loopCalls).toEqual([]);
+  });
+
+  it("should drop its request and ask for no frame after a delete", () => {
+    const { h, recorder } = mount();
+    recorder.clear();
+    h.unmount();
+    recorder.restore2D();
+    expect(recorder.removeCalls).toEqual([View.TYPE]);
+    expect(recorder.loopCalls).toEqual([]);
   });
 });

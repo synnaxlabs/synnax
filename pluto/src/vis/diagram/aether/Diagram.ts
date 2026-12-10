@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type destructor, scale, xy } from "@synnaxlabs/x";
+import { box, scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -31,11 +31,9 @@ interface LayoutContext extends render.LayoutContext {
 type Element = render.KeyedElement<LayoutContext, render.BoxedLayout | null>;
 
 interface InternalState {
-  renderCtx: render.Context;
   viewportScale: scale.XY;
   handleError: status.ErrorHandler;
-  stopListeningRestore?: destructor.Destructor;
-  damage: render.Damage<LayoutContext, render.BoxedLayout | null>;
+  view: render.DamageView<LayoutContext, render.BoxedLayout | null>;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -48,39 +46,25 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
   override schema = Diagram.stateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    const { internal: i } = this;
-    i.renderCtx = render.Context.use(ctx);
+    const { internal: i, state } = this;
     i.handleError = status.useErrorHandler(ctx);
-    // The zoom, the position, or the region can change, which moves every element.
-    i.damage ??= new render.Damage();
-    i.damage.mark();
-    i.stopListeningRestore?.();
-    i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
-      i.damage.mark();
-      if (this.state.visible) this.requestRender("layout");
+    if (state.visible)
+      i.viewportScale = scale.XY.magnify(xy.construct(state.zoom))
+        .translate(box.topLeft(state.region))
+        .translate(state.position);
+    i.view ??= new render.DamageView(ctx, {
+      key: `${Diagram.TYPE}-${this.key}`,
+      passes: PASSES,
+      canvases: CANVASES,
+      elements: () => this.elements,
+      layoutContext: () => this.layoutContext,
+      render: (d) => this.render(d),
     });
-    render.control(ctx, (reason, priority, key) => {
-      i.damage.mark(key);
-      if (!this.state.visible) return;
-      this.requestRender(reason, priority);
-    });
-    if (!this.state.visible) {
-      i.renderCtx.loop.remove(this.renderKey);
-      return;
-    }
-    i.viewportScale = scale.XY.magnify(xy.construct(this.state.zoom))
-      .translate(box.topLeft(this.state.region))
-      .translate(this.state.position);
-    this.requestRender("layout");
+    i.view.update(ctx, state);
   }
 
   override afterDelete(): void {
-    this.internal.stopListeningRestore?.();
-    this.internal.renderCtx.loop.remove(this.renderKey);
-  }
-
-  private get renderKey(): string {
-    return `${Diagram.TYPE}-${this.key}`;
+    this.internal.view.delete();
   }
 
   private get layoutContext(): LayoutContext {
@@ -101,32 +85,9 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
   /** Draws each element that meets damage, by default the region of the diagram. */
   render(damage: readonly box.Box[] = [box.construct(this.state.region)]): void {
     if (this.deleted || !this.state.visible) return;
-    const { renderCtx, handleError } = this.internal;
-    const errors = this.internal.damage.draw(
-      PASSES,
-      this.elements,
-      this.layoutContext,
-      damage,
-      renderCtx,
-    );
-    if (errors.length > 0) handleError(errors[0], "Failed to render diagram");
-  }
-
-  private requestRender(
-    reason: render.RenderReason,
-    priority: render.Priority = render.priorityOf(reason),
-  ): void {
-    const { renderCtx, damage } = this.internal;
-    renderCtx.loop.set({
-      key: this.renderKey,
-      render: (d) => this.render(d),
-      priority,
-      canvases: CANVASES,
-      region: box.construct(this.state.region),
-      overscan: xy.construct(this.state.clearOverScan),
-      damage: () => damage.collect(this.elements, this.layoutContext, renderCtx.dpr),
-      reason,
-    });
+    const errors = this.internal.view.draw(damage);
+    if (errors.length > 0)
+      this.internal.handleError(errors[0], "Failed to render diagram");
   }
 }
 
