@@ -12,7 +12,6 @@ package testutil
 import (
 	"context"
 	"io"
-	"sync/atomic"
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
@@ -350,24 +349,7 @@ func streamMiddlewareSpecs(deps streamDeps) {
 func passClientParamToStreamServer(deps streamDeps) streamSpec {
 	return func(ctx ginkgo.SpecContext) {
 		server, client, addr := deps()
-		var (
-			clientCtx freighter.Context
-			// the client outlives this spec, so the middleware must stop setting
-			setting atomic.Bool
-		)
-		setting.Store(true)
-		ginkgo.DeferCleanup(func() { setting.Store(false) })
-		client.Use(freighter.MiddlewareFunc(func(
-			ctx freighter.Context,
-			next freighter.Next,
-		) (freighter.Context, error) {
-			if !setting.Load() {
-				return next(ctx)
-			}
-			clientCtx = ctx
-			ctx.Set(clientParam, "abc")
-			return next(ctx)
-		}))
+		clientCtx := useClientParam(client)
 		server.BindHandler(func(
 			ctx context.Context,
 			stream freighter.ServerStream[Request, Response],
@@ -381,8 +363,8 @@ func passClientParamToStreamServer(deps streamDeps) streamSpec {
 		stream := xtestutil.MustSucceed(client.Stream(cancelCtx, addr))
 		gomega.Expect(stream.Receive()).To(gomega.Equal(Response{Message: "abc"}))
 		gomega.Expect(stream.CloseSend()).To(gomega.Succeed())
-		gomega.Expect(clientCtx.Role).To(gomega.Equal(freighter.RoleClient))
-		gomega.Expect(clientCtx.Variant).To(gomega.Equal(freighter.VariantStream))
+		gomega.Expect(clientCtx().Role).To(gomega.Equal(freighter.RoleClient))
+		gomega.Expect(clientCtx().Variant).To(gomega.Equal(freighter.VariantStream))
 	}
 }
 
@@ -438,19 +420,7 @@ func rejectWithZeroContext(deps streamDeps) streamSpec {
 				return nil
 			},
 		)
-		// the server outlives this spec, so the middleware must stop rejecting
-		var rejecting atomic.Bool
-		rejecting.Store(true)
-		ginkgo.DeferCleanup(func() { rejecting.Store(false) })
-		server.Use(freighter.MiddlewareFunc(func(
-			ctx freighter.Context,
-			next freighter.Next,
-		) (freighter.Context, error) {
-			if !rejecting.Load() {
-				return next(ctx)
-			}
-			return freighter.Context{}, errors.New("middleware error")
-		}))
+		rejectWithZeroContextUntilCleanup(server, errors.New("middleware error"))
 		cancelCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		gomega.Expect(client.Stream(cancelCtx, addr)).

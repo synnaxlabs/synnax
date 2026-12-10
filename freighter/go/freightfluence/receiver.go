@@ -34,26 +34,9 @@ func (r *Receiver[M]) Flow(ctx signal.Context, opts ...confluence.Option) {
 }
 
 func (r *Receiver[M]) receive(ctx context.Context) error {
-	results := receiveUnderContext(ctx, r.Receiver)
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case res := <-results:
-			if errors.Is(res.err, io.EOF) {
-				return nil
-			}
-			if errors.Is(res.err, freighter.ErrStreamClosed) {
-				return context.Canceled
-			}
-			if res.err != nil {
-				return res.err
-			}
-			if err := signal.SendUnderContext(ctx, r.Out.Inlet(), res.msg); err != nil {
-				return err
-			}
-		}
-	}
+	return receiveEach(ctx, r.Receiver, func(msg M) error {
+		return signal.SendUnderContext(ctx, r.Out.Inlet(), msg)
+	})
 }
 
 type TransformReceiver[I confluence.Value, M freighter.Payload] struct {
@@ -70,8 +53,23 @@ func (r *TransformReceiver[I, M]) Flow(ctx signal.Context, opts ...confluence.Op
 }
 
 func (r *TransformReceiver[I, M]) receive(ctx context.Context) error {
-	results := receiveUnderContext(ctx, r.Receiver)
-o:
+	return receiveEach(ctx, r.Receiver, func(msg M) error {
+		tRes, ok, err := r.Transform(ctx, msg)
+		if err != nil || !ok {
+			return err
+		}
+		return signal.SendUnderContext(ctx, r.Out.Inlet(), tRes)
+	})
+}
+
+// receiveEach calls f with each message that r receives until r returns io.EOF, r or f
+// returns an error, or ctx is done. A closed stream returns context.Canceled.
+func receiveEach[M freighter.Payload](
+	ctx context.Context,
+	r freighter.StreamReceiver[M],
+	f func(M) error,
+) error {
+	results := receiveUnderContext(ctx, r)
 	for {
 		select {
 		case <-ctx.Done():
@@ -86,14 +84,7 @@ o:
 			if res.err != nil {
 				return res.err
 			}
-			tRes, ok, err := r.Transform(ctx, res.msg)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				continue o
-			}
-			if err := signal.SendUnderContext(ctx, r.Out.Inlet(), tRes); err != nil {
+			if err := f(res.msg); err != nil {
 				return err
 			}
 		}
