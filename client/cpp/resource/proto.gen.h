@@ -172,7 +172,10 @@ type_from_pb(::service::resource::pb::Type pb) {
         case ::service::resource::pb::TYPE_CALCULATION:
             return {TYPE_CALCULATION, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Type protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Type protobuf value")
+            };
     }
 }
 

@@ -197,7 +197,9 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             ))
             return err;
         if (const auto err = this->apply_timing(dmx, handle)) return err;
-        if (const auto err = channel::verify(dmx, handle, applied)) return err;
+        if (const auto
+                err = channel::verify(dmx, handle, applied, channel::READ_TASK_FIELDS))
+            return err;
         return this->check_rate(dmx, handle);
     }
 
@@ -234,14 +236,17 @@ private:
         TaskHandle handle
     ) const {
         if (this->software_timed) return x::errors::NIL;
-        return channel::at_task(dmx->CfgSampClkTiming(
-            handle,
-            this->timing_source.empty() ? nullptr : this->timing_source.c_str(),
-            this->sample_rate.hz(),
-            DAQmx_Val_Rising,
-            DAQmx_Val_ContSamps,
-            this->samples_per_chan
-        ));
+        return channel::at_task(
+            dmx->CfgSampClkTiming(
+                handle,
+                this->timing_source.empty() ? nullptr : this->timing_source.c_str(),
+                this->sample_rate.hz(),
+                DAQmx_Val_Rising,
+                DAQmx_Val_ContSamps,
+                this->samples_per_chan
+            ),
+            channel::READ_TASK_FIELDS
+        );
     }
 
     /// @brief fails when DAQmx moved the sample rate by more than one step of the

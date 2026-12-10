@@ -451,9 +451,11 @@ export class Lists<
   ): Promise<void> {
     this.clearRefetch(entry);
     const { ranked } = entry;
-    // A refetch keeps the records that more added.
+    // A refetch keeps the records that more added. A page that fills its size shows no
+    // end, so a window that holds every match asks for one more to stay whole.
+    const whole = !ranked && entry.fetched && entry.end == null;
     const size = finite(
-      ranked ? entry.limit : Math.max(entry.limit, entry.keys.length),
+      ranked ? entry.limit : Math.max(entry.limit, entry.keys.length + (whole ? 1 : 0)),
     );
     // A change during the fetch marks the window stale again, so the next read re-asks.
     entry.stale = false;

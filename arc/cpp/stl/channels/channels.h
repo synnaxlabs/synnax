@@ -18,6 +18,7 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/local_shared.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
@@ -68,18 +69,26 @@ inline ::x::telem::Series tail(const ::x::telem::Series &s, const size_t from) {
 /// @brief returns the index of the first stamp in time at or after stamp, or
 /// time.size() when every stamp is earlier.
 inline size_t
-first_at_or_after(const ::x::telem::Series &time, const ::x::telem::TimeStamp stamp) {
+first_at_or_after(const ::x::telem::Series &time, const ::x::telem::Timestamp stamp) {
     for (size_t j = 0; j < time.size(); j++)
-        if (time.at<::x::telem::TimeStamp>(j) >= stamp) return j;
+        if (time.at<::x::telem::Timestamp>(j) >= stamp) return j;
     return time.size();
 }
 
-/// @brief Source node that reads from a channel and outputs the data. It fires on each
-/// series of the channel once, in the order the program ingested them.
+/// @brief returns the trap of a read of the channel of key that failed with err.
+inline wasmtime::Trap
+read_trap(const State &ch, const types::ChannelKey key, const x::errors::Error &err) {
+    return wasmtime::Trap(err.wrap(ch.channel_text(key)).data());
+}
+
+/// @brief Source node that reads from a channel and outputs the data in the data type
+/// of its output. It fires on each series of the channel once, in the order the
+/// program ingested them.
 class On : public runtime::node::Node {
     runtime::state::Node state;
     types::ChannelKey key;
     types::ChannelKey curr_key;
+    ::x::telem::DataType data_type;
     /// @brief channel_idx is the channel ref input's index; NO_CHANNEL when not
     /// alias-bound.
     size_t channel_idx;
@@ -92,7 +101,7 @@ class On : public runtime::node::Node {
     ::x::telem::Alignment mark{0};
     /// @brief the cycle stamp of the last reset. Samples stamped earlier were taken
     /// before the stage was entered and are dropped.
-    ::x::telem::TimeStamp entry_stamp{0};
+    ::x::telem::Timestamp entry_stamp{0};
 
     /// @brief returns the alignment after the last sample of s.
     static ::x::telem::Alignment end_of(const ::x::telem::Series &s) {
@@ -132,8 +141,13 @@ class On : public runtime::node::Node {
 public:
     On(runtime::state::Node &&state,
        const types::ChannelKey key,
+       ::x::telem::DataType data_type,
        const size_t channel_idx):
-        state(std::move(state)), key(key), curr_key(key), channel_idx(channel_idx) {}
+        state(std::move(state)),
+        key(key),
+        curr_key(key),
+        data_type(std::move(data_type)),
+        channel_idx(channel_idx) {}
 
     x::errors::Error next(runtime::node::Context &ctx) override {
         if (const auto k = bound_key(this->state, this->channel_idx, this->key);
@@ -184,7 +198,7 @@ public:
                 const auto stamps = ctx.reserve_stamps(ser.size());
                 for (size_t j = 0; j < ser.size(); j++)
                     time_series.write(
-                        ::x::telem::TimeStamp(
+                        ::x::telem::Timestamp(
                             stamps.nanoseconds() + static_cast<int64_t>(j)
                         )
                     );
@@ -198,7 +212,19 @@ public:
                 this->take(number, end);
                 continue;
             }
-            auto out_data = from == 0 ? ser.deep_copy() : tail(ser, from);
+            auto [out_data, convert_err] = from == 0
+                                             ? ::x::telem::convert(ser, this->data_type)
+                                             : ::x::telem::convert(
+                                                   tail(ser, from),
+                                                   this->data_type
+                                               );
+            if (convert_err) {
+                ctx.report_error(
+                    convert_err.wrap(this->state.channel_text(this->curr_key))
+                );
+                this->take(number, end);
+                continue;
+            }
             auto out_time = from == 0 ? std::move(time_series)
                                       : tail(time_series, from);
             out_data.alignment = ::x::telem::Alignment(lower.uint64() + from);
@@ -276,7 +302,10 @@ public:
             );
             return x::errors::NIL;
         }
-        this->state.write_series(k, data, time);
+        if (const auto err = this->state.write_series(k, data, time)) {
+            ctx.report_error(err);
+            return x::errors::NIL;
+        }
         auto &out = this->state.output(0);
         out->resize(1);
         out->set(0, static_cast<uint8_t>(1));
@@ -336,11 +365,26 @@ public:
         const auto channel_key = ch_sv.has_value()
                                    ? x::telem::cast<types::ChannelKey>(*ch_sv)
                                    : types::ChannelKey(0);
-        if (cfg.node.type == "on")
+        if (cfg.node.type == "on") {
+            const auto data_type = cfg.node.outputs[0].type.telem();
+            if (!data_type.has_value())
+                return {
+                    nullptr,
+                    x::errors::Error(
+                        x::errors::VALIDATION,
+                        "The on node's output type has no data type."
+                    )
+                };
             return {
-                std::make_unique<On>(std::move(cfg.state), channel_key, channel_idx),
+                std::make_unique<On>(
+                    std::move(cfg.state),
+                    channel_key,
+                    *data_type,
+                    channel_idx
+                ),
                 x::errors::NIL
             };
+        }
         auto [input_idx, in_err] = cfg.node.resolve_input(ir::default_input_param);
         if (in_err) return {nullptr, in_err};
         return {
@@ -382,14 +426,16 @@ private:
             .func_wrap(
                 MODULE_NAME,
                 "read_" + suffix,
-                [ch](uint32_t channel_id) -> W {
+                [ch](uint32_t channel_id) -> wasmtime::Result<W, wasmtime::Trap> {
                     auto [multi_series, ok] = ch->read_value(
                         static_cast<types::ChannelKey>(channel_id)
                     );
                     if (!ok || multi_series.series.empty()) return W{};
                     const auto &last = multi_series.series.back();
                     if (last.empty()) return W{};
-                    return static_cast<W>(last.at<T>(-1));
+                    const auto [value, err] = x::telem::value_as<T>(last, -1);
+                    if (err) return read_trap(*ch, channel_id, err);
+                    return static_cast<W>(value);
                 }
             )
             .unwrap();
@@ -414,14 +460,17 @@ private:
             .func_wrap(
                 MODULE_NAME,
                 "read_bool",
-                [ch](uint32_t channel_id) -> uint32_t {
+                [ch](uint32_t channel_id)
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {
                     auto [multi_series, ok] = ch->read_value(
                         static_cast<types::ChannelKey>(channel_id)
                     );
-                    if (!ok || multi_series.series.empty()) return 0;
+                    if (!ok || multi_series.series.empty()) return 0U;
                     const auto &last = multi_series.series.back();
-                    if (last.empty()) return 0;
-                    return last.at<uint8_t>(-1) != 0 ? 1 : 0;
+                    if (last.empty()) return 0U;
+                    const auto [value, err] = x::telem::value_as<bool>(last, -1);
+                    if (err) return read_trap(*ch, channel_id, err);
+                    return value ? 1U : 0U;
                 }
             )
             .unwrap();
@@ -447,12 +496,18 @@ private:
             .func_wrap(
                 MODULE_NAME,
                 "read_str",
-                [ch, ss](uint32_t channel_id) -> uint32_t {
+                [ch, ss](uint32_t channel_id)
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {
                     auto [multi_series, ok] = ch->read_value(channel_id);
-                    if (!ok || multi_series.series.empty()) return 0;
+                    if (!ok || multi_series.series.empty()) return 0U;
                     const auto &last = multi_series.series.back();
-                    if (last.empty()) return 0;
-                    return ss->create(last.at<std::string>(-1));
+                    if (last.empty()) return 0U;
+                    const auto [text, err] = x::telem::convert(
+                        last.sample(-1),
+                        x::telem::STRING_T
+                    );
+                    if (err) return read_trap(*ch, channel_id, err);
+                    return ss->create(text.at<std::string>(-1));
                 }
             )
             .unwrap();

@@ -32,19 +32,7 @@ var _ = Describe("Check: the errors of a writer", func() {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		indexKey, dataKey = 1, 2
 		keys = []cesium.ChannelKey{indexKey, dataKey}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      indexKey,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      dataKey,
-				Index:    indexKey,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, indexKey, dataKey, telem.Int64T)
 	})
 	open := func(ctx context.Context) *cesium.Writer {
 		GinkgoHelper()

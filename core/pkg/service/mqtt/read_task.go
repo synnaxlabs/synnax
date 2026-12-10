@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -201,8 +201,8 @@ type readSource struct {
 	// subject identifies the task to the writers of its historical values.
 	subject control.Subject
 	ins     alamos.Instrumentation
-	// broker is the key of the broker device.
-	broker    device.Key
+	// broker is the key of the broker.
+	broker    broker.Key
 	queueSize int
 	// birthGrace is how long an edge node has to publish a birth before it is offline.
 	birthGrace time.Duration
@@ -597,6 +597,8 @@ func (r *reader) convertEvent(now time.Time, msg message, b *batch) {
 		sparkplug.NCmd,
 		sparkplug.DCmd,
 		sparkplug.State:
+	default:
+		panic("unexpected " + string(ev.Type) + " event")
 	}
 	for _, m := range ev.Metrics {
 		r.appendMetric(now, msg.received, scope, m, birth, b)

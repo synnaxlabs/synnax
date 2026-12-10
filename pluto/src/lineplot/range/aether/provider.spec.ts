@@ -19,7 +19,7 @@ import {
   type xy,
 } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { lineplot } from "@/lineplot/aether";
@@ -756,14 +756,19 @@ describe("Provider", () => {
       ]);
       await pollRendered(provider, props).toEqual(1);
       point({ x: 400, y: -14 });
-      recorder.upper2d.calls.length = 0;
+      const { calls } = recorder.upper2d;
+      const before = calls.length;
       provider.render(props);
       expect(provider.state.hovered?.key).toEqual(ranges[0].key);
-      const alphas = recorder.upper2d.calls
-        .filter((c) => c.op === "set:globalAlpha")
-        .map((c) => c.args[0]);
-      expect(alphas.length).toBeGreaterThan(1);
-      alphas.forEach((alpha) => expect(alpha).toEqual(1));
+      // The canvas skips a write of the alpha it already holds, so read the alpha in
+      // force at each fill.
+      const alphaAt = (i: number): unknown =>
+        calls.slice(0, i).findLast((c) => c.op === "set:globalAlpha")?.args[0] ?? 1;
+      const fills = calls
+        .map((c, i) => (i >= before && c.op === "fill" ? i : -1))
+        .filter((i) => i >= 0);
+      expect(fills.length).toBeGreaterThan(1);
+      fills.forEach((i) => expect(alphaAt(i)).toEqual(1));
     });
 
     it("should not pulse a running bar whose head a seam cuts off", async () => {

@@ -653,9 +653,11 @@ var _ = Describe("Writer on the pointer log", func() {
 					HaveField("Deleted", true),
 				)))
 				Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-				Eventually(db.Keys).WithTimeout(10 * time.Second).Should(BeEmpty())
-				Expect(fs.Exists(dirOf(idx))).To(BeFalse())
-				Expect(fs.Exists(dirOf(data))).To(BeFalse())
+				Eventually(db.Keys).Should(BeEmpty())
+				// A key leaves Keys before the unlinks of its segments end, and the
+				// last unlink removes the directory.
+				Eventually(fs.Exists).WithArguments(dirOf(idx)).Should(BeFalse())
+				Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
 			},
 		)
 		It("Should finish a delete at the next Open after a stop at once", func(
@@ -1223,7 +1225,13 @@ var _ = Describe("Close on the pointer log", func() {
 	) {
 		fs := newRemoveCountFS(xfs.NewMem())
 		DeferCleanup(fs.freeRemoves)
-		db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+		// A cap of two samples gives each session its own segment.
+		db := openDBOnFS(
+			ctx,
+			fs,
+			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(16*telem.Byte),
+		)
 		runCtx, cancel := context.WithCancel(context.Background())
 		DeferCleanup(cancel)
 		ran := make(chan error, 1)
@@ -1498,7 +1506,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 		})).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(failed).Should(Receive(SatisfyAll(
-			MatchError(errRootSyncRefused),
+			MatchError(errSyncRefused),
 			beMarked(cesium.ErrRemoveFailed),
 		)))
 		Expect(mem.Exists(dir)).To(BeFalse())

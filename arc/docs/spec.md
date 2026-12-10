@@ -604,15 +604,17 @@ RoutingEntry ::= RoutingKey ':' FlowNode (('->' | '=>') FlowNode)*
 RoutingKey ::= Identifier | 'true' | 'false'
 
 FlowNode ::= Identifier           // channel, variable, stage, or sequence name
-           | FunctionInvocation   // func(...)
+           | FunctionInvocation   // func(...), sequence(...), or stage(...)
            | Expression           // inline computation
-           | StageDeclaration     // inline stage body
-           | SequenceDeclaration  // inline sequence body
-           | 'next'               // next stage (sequences only)
+           | InlineBody           // a stage or sequence that runs in place
+           | 'next'               // ends its stage
+
+InlineBody ::= 'inline' (StageDeclaration | SequenceDeclaration
+                         | FunctionInvocation | Identifier)
 ```
 
 An output routing entry's case body must be a full flow statement (at least two nodes)
-or an inline stage/sequence body. The routed output only decides that the entry runs; it
+or an inline stage or sequence. The routed output only decides that the entry runs; it
 feeds no value into it.
 
 ### Simple pipelines
@@ -664,6 +666,48 @@ Flow graphs must be acyclic within each scope:
 - **Flows within a stage** (`->`): Must be acyclic
 - **Stage transitions** (`=>`): Can be cyclic (valid state machines)
 
+### Sequence and stage parameters
+
+A named top-level sequence or stage can declare parameters, with the syntax of function
+[inputs](#inputs). A nested sequence or stage declares none. It reads the parameters of
+the top-level scope that holds it.
+
+```arc
+sequence fill(limit f32, valve chan bool) {
+    stage open {
+        true -> valve
+        tank > limit => next
+    }
+    stage close {
+        false -> valve
+    }
+}
+
+stage vent(valve chan bool) {
+    true -> valve
+}
+
+start_a => fill(10, valve_a)
+start_b => fill(limit=20, valve=valve_b)
+abort => vent(vent_valve)
+```
+
+Each call is its own instance with its own state, and instances run at the same time. A
+sequence or stage is called with parentheses if and only if its declaration has a
+parameter list, and the list cannot be empty.
+
+- Arguments are all positional or all named. Trailing parameters with defaults may be
+  omitted.
+- A `chan` parameter takes a channel, a top-level variable that holds a channel, or a
+  `chan` parameter of the caller.
+- Any other parameter takes a literal, or a variable or an expression that reads no
+  channel. The parameter takes the value of its argument when its sequence or stage
+  starts.
+- A value parameter cannot be reassigned. A `chan` parameter can be read and written,
+  but a variable cannot alias it.
+- A sequence or stage cannot hold an inline copy of itself, directly or through other
+  sequences or stages.
+
 ## Sequences
 
 Sequences extend Arc's reactive model to support sequential automation workflows like
@@ -686,15 +730,17 @@ inactive, they don't.
 ### Sequence syntax
 
 ```
-SequenceDeclaration ::= 'sequence' Identifier? '{' SequenceItem* '}'
+SequenceDeclaration ::= 'sequence' Identifier? Parameters? Body
 
-SequenceItem ::= FlowStatement | Assignment | SingleInvocation
-              | VariableDeclaration | StageDeclaration | SequenceDeclaration
+StageDeclaration ::= 'stage' Identifier? Parameters? Body
 
-StageDeclaration ::= 'stage' Identifier? '{' StageItem* '}'
+Parameters ::= '(' InputList ')'
 
-StageItem ::= FlowStatement | Assignment | SingleInvocation
-            | VariableDeclaration | SequenceDeclaration
+Body ::= '{' BodyItem* '}'
+
+BodyItem ::= FlowStatement | Assignment | SingleInvocation
+           | VariableDeclaration | StageDeclaration | SequenceDeclaration
+           | InlineBody
 ```
 
 ### Example
@@ -718,10 +764,8 @@ sequence main {
         igniter_cmd = false
         true => next // completes main
     }
-}
 
-sequence abort {
-    stage safed {
+    stage abort {
         all_valves_cmd = false
     }
 }
@@ -748,16 +792,19 @@ sequence main {
 
 **Rules**:
 
-- `next` is only valid within a sequence (not in top-level flow statements)
-- Because `next` follows definition order, moving a stage to the end of its sequence
-  changes its `next` from "go to the next stage" to "complete the sequence"
+- `next` is only valid within a stage or a sequence (not in top-level flow statements)
+- `next` ends the stage that holds it. If the stage is a step, its sequence advances. In
+  the last step, it completes the sequence
 
 ### Transition targets
 
-- `=> next` — Go to the next stage in definition order, or complete the sequence from
-  its last stage or step
+- `=> next` — End this stage and go to the next stage in definition order
 - `=> stage_name` — Jump to any stage in the same sequence
-- `=> sequence_name` — Jump to a different sequence (starts at its first stage)
+- `=> sequence_name` — Leave the top-level sequence or stage that holds this stage, and
+  start a copy of the named one
+- `=> inline name` — Run a copy of a top-level sequence or stage inside this stage
+- `=> name(args)` — Start an instance of a sequence or stage with
+  [parameters](#sequence-and-stage-parameters)
 
 ### Step completion
 
@@ -771,20 +818,18 @@ completes. The stage leaves only through its own transition.
 
 A flow step completes when it writes any value to a channel or variable, when its final
 node emits a truthy output, or when that node runs without error and has no outputs. A
-stage completes only through `next` in the last stage of its sequence. Otherwise it
-leaves only through an explicit `=>` or `->` transition. Writes that the stage makes in
-the cycle it completes reach their channels.
+stage completes only on `next`. It also leaves through an explicit `=>` transition to a
+stage. Writes that the stage makes in the cycle it completes reach their channels.
 
 ### Reactive vs one-shot semantics
 
 **Reactive flows (`->`)**: Execute every time the source produces a value while the
-stage is active. A `->` into a stage, a sequence, or `next` enters the target on every
-value, truthy or not.
+stage is active. A `->` in front of a stage, a sequence, or `next` is an error.
 
 **Conditional transitions (`=>`)**: Propagate only when the condition is truthy (a
 `bool` `true`, a non-zero numeric, or a non-empty string). A transition to a running
-stage or sequence does not restart it. A transition to the stage or sequence that holds
-it leaves and re-enters it.
+stage or sequence restarts it. A transition to the stage or sequence that holds it
+leaves and re-enters it.
 
 **Entry nodes**: Fire once per scope activation, and again on re-entry. A node is an
 entry node when nothing flows into it and it reads no channels: a literal, or a call
@@ -807,24 +852,21 @@ When a scope stops, every stage and sequence inside it stops too. A body that a 
 starts inside a stage runs again after the stage re-enters only when that trigger fires
 again.
 
-### Transitions to a top-level scope
+### Named top-level stages and sequences
 
-When transitioning to a top-level sequence or stage (e.g., `=> abort`):
+A flow can name a top-level sequence or stage (e.g., `=> abort`):
 
-1. The whole top-level sequence or stage that holds the transition stops, with every
-   stage and sequence nested in it. None of them resume.
-2. The target starts at its first defined stage, in the same cycle.
-3. A target that is already running does not restart. A target that is the top-level
-   scope holding the transition restarts.
-4. There is no built-in "return" mechanism.
+1. The line starts a copy of the sequence or stage. Each line has its own copy, with its
+   own state.
+2. The line leaves the top-level sequence or stage that holds it, and the copy starts in
+   its place. A line at the top level leaves nothing.
+3. `inline` in front of the name runs the copy inside the stage or sequence that holds
+   the line. The holder keeps running, and the copy stops when the holder stops.
+4. An anonymous stage or sequence runs in place, and must have `inline`.
 
-Within one sequence, only the first true transition in source order acts. Among the
-jumps to top-level scopes that one top-level scope holds, only the first true jump in
-source order acts, at any depth of nesting. A transition inside a nested sequence, such
-as `=> next`, does not compete with those jumps: it acts first, then the jump acts in
-the same cycle, so the stage the nested sequence entered stops at once.
-
-Activations are independent: several top-level scopes can run at the same time.
+A line that fires while its copy runs starts the copy again. If the copy left for a
+different stage or sequence, a line at the top level stops that one and starts the copy
+again. Within one sequence, only the first true transition in source order acts.
 
 ### Top-level entry points
 
@@ -832,11 +874,11 @@ Entry points connect external events to sequences:
 
 ```arc
 start_cmd => main // channel triggers sequence
-emergency_stop => abort // multiple entries allowed
+emergency_stop => abort // multiple entries allowed, each starts its own copy
 ```
 
-With `=>`, the sequence starts when the source produces a truthy value. With `->`, it
-starts on every value.
+With `=>`, the sequence starts when the source produces a truthy value. A `->` in front
+of a stage or sequence is an error.
 
 ## Naming and scoping
 

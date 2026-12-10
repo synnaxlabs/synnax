@@ -19,7 +19,7 @@ import {
   url,
 } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { batch } from "@/batch";
 import { channel } from "@/channel";
