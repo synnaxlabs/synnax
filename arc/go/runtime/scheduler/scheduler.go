@@ -97,6 +97,8 @@ type scope struct {
 	ir *ir.Scope
 	// active gates whether walk descends into this scope.
 	active bool
+	// partial is true while a parallel scope runs only the member that a start named.
+	partial bool
 	// walked is the pass in which the walk last reached this scope.
 	walked int
 	// activeStep is the running sequential step's index, or -1 when
@@ -545,12 +547,13 @@ func (s *Scheduler) deactivateScope(ss *scope) {
 		s.deactivateMember(&ss.members[i])
 	}
 	ss.active = false
+	ss.partial = false
 	s.scopesChanged = true
 }
 
 // markChanged propagates the current node's output to downstream nodes, records a fresh
-// transition mark, and starts each gated scope that this output activates, again if it
-// is active. Conditional edges and activations act only when the source is truthy.
+// transition mark, and starts each gated scope that this output activates, unless it
+// runs. Conditional edges and activations act only when the source is truthy.
 func (s *Scheduler) markChanged(outputIdx int) {
 	if outputIdx < 0 || outputIdx >= len(s.currNode.outputs) {
 		return
@@ -575,22 +578,34 @@ func (s *Scheduler) markChanged(outputIdx int) {
 			continue
 		}
 		// A start of a scope that the walk already reached costs a settle pass.
-		if a.scope.walked == s.pass {
+		if s.start(a) && a.scope.walked == s.pass {
 			s.settled = false
 		}
-		if len(a.path) > 0 {
-			s.startAt(a.scope, a.path)
-			continue
-		}
-		if a.scope.active {
-			s.deactivateScope(a.scope)
-		}
-		s.activateScope(a.scope)
 	}
 }
 
-// startAt starts only the member of ss that path names, again if it is active.
-func (s *Scheduler) startAt(ss *scope, path []int) {
+// start starts the scope of a, or the member that its path names, and reports a start.
+func (s *Scheduler) start(a activation) bool {
+	ss := a.scope
+	if len(a.path) > 0 {
+		partial := !ss.active && ss.ir.Mode != ir.ScopeModeSequential
+		started := s.startAt(ss, a.path)
+		ss.partial = ss.partial || partial
+		return started
+	}
+	// A scope that runs in full does not start again.
+	if ss.active && !ss.partial {
+		return false
+	}
+	if ss.active {
+		s.deactivateScope(ss)
+	}
+	s.activateScope(ss)
+	return true
+}
+
+// startAt starts the member of ss that path names and reports false if it already runs.
+func (s *Scheduler) startAt(ss *scope, path []int) bool {
 	for i, idx := range path {
 		var (
 			m          = &ss.members[idx]
@@ -610,25 +625,29 @@ func (s *Scheduler) startAt(ss *scope, path []int) {
 		}
 		switch {
 		case sequential && (last || ss.activeStep != idx):
+			if last && ss.activeStep == idx {
+				return false
+			}
 			if ss.activeStep >= 0 {
 				s.deactivateMember(&ss.members[ss.activeStep])
 				s.clearTransitionMarks(ss)
 			}
 			if last {
 				s.activateSequentialStep(ss, idx)
-				return
+				return true
 			}
 			ss.activeStep = idx
 			s.scopesChanged = true
 		case !sequential && last:
 			if m.scope.active {
-				s.deactivateScope(m.scope)
+				return false
 			}
 			s.activateScope(m.scope)
-			return
+			return true
 		}
 		ss = m.scope
 	}
+	return false
 }
 
 // markSelfChanged schedules the current node to replay on the next cycle

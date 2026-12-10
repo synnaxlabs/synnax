@@ -160,6 +160,8 @@ class Scheduler {
         ir::Scope ir;
         /// @brief gates whether walk descends into this scope.
         bool active = false;
+        /// @brief true while a parallel scope runs only the member that a start named.
+        bool partial = false;
         /// @brief the pass in which the walk last reached this scope.
         size_t walked = 0;
         /// @brief running sequential step's index, or NO_INDEX when
@@ -591,11 +593,29 @@ private:
         for (auto &m: state.members)
             this->deactivate_member(m);
         state.active = false;
+        state.partial = false;
         this->scopes_changed = true;
     }
 
-    /// @brief starts only the member of the scope at idx that path names.
-    void start_at(size_t idx, const std::vector<size_t> &path) {
+    /// @brief starts the scope or the member that a names and returns true for a start.
+    bool start(const Activation &a) {
+        auto &state = this->scopes[a.scope];
+        if (!a.path.empty()) {
+            const bool partial = !state.active &&
+                                 state.ir.mode != ir::ScopeMode::Sequential;
+            const bool started = this->start_at(a.scope, a.path);
+            state.partial = state.partial || partial;
+            return started;
+        }
+        // A scope that runs in full does not start again.
+        if (state.active && !state.partial) return false;
+        if (state.active) this->deactivate_scope(state);
+        this->activate_scope(state);
+        return true;
+    }
+
+    /// @brief starts the member that path names and returns false if it already runs.
+    bool start_at(size_t idx, const std::vector<size_t> &path) {
         for (size_t i = 0; i < path.size(); ++i) {
             auto &state = this->scopes[idx];
             const size_t member = path[i];
@@ -610,23 +630,25 @@ private:
             }
             idx = state.members[member].scope;
             if (sequential && (last || state.active_step != member)) {
+                if (last && state.active_step == member) return false;
                 if (state.active_step != NO_INDEX) {
                     this->deactivate_member(state.members[state.active_step]);
                     this->clear_transition_marks(state);
                 }
                 if (last) {
                     this->activate_sequential_step(state, member);
-                    return;
+                    return true;
                 }
                 state.active_step = member;
                 this->scopes_changed = true;
             } else if (!sequential && last) {
                 auto &child = this->scopes[idx];
-                if (child.active) this->deactivate_scope(child);
+                if (child.active) return false;
                 this->activate_scope(child);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     x::telem::Timestamp reserve_stamps(const size_t n) {
@@ -674,8 +696,8 @@ private:
     }
 
     /// @brief propagates the current node's output to downstream nodes, records a fresh
-    /// transition mark, and starts each gated scope that this output activates, again
-    /// if it is active. Conditional edges and activations act only when the source is
+    /// transition mark, and starts each gated scope that this output activates, unless
+    /// it runs. Conditional edges and activations act only when the source is
     /// truthy. Only callable from inside a node's next() — curr_node is set by
     /// execute_member immediately before the call.
     void mark_changed(const size_t output_idx) {
@@ -696,15 +718,9 @@ private:
             }
         for (const auto &a: out.activates) {
             if (!truthy && !a.continuous) continue;
-            auto &scope = this->scopes[a.scope];
             // A start of a scope that the walk already reached costs a settle pass.
-            if (scope.walked == this->pass) this->settled = false;
-            if (!a.path.empty()) {
-                this->start_at(a.scope, a.path);
-                continue;
-            }
-            if (scope.active) this->deactivate_scope(scope);
-            this->activate_scope(scope);
+            if (this->start(a) && this->scopes[a.scope].walked == this->pass)
+                this->settled = false;
         }
     }
 

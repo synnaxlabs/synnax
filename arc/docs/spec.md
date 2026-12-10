@@ -833,8 +833,8 @@ stage is active. A `->` in front of a stage, a sequence, or `next` is an error.
 
 **Conditional transitions (`=>`)**: Propagate only when the condition is truthy (a
 `bool` `true`, a non-zero numeric, or a non-empty string). A transition to a running
-stage or sequence restarts it. A transition to the stage or sequence that holds it
-leaves and re-enters it.
+stage or sequence does not restart it. A transition to the stage or sequence that holds
+it leaves and re-enters it.
 
 **Entry nodes**: Fire once per scope activation, and again on re-entry. A node is an
 entry node when nothing flows into it and it reads no channels: a literal, or a call
@@ -869,7 +869,7 @@ A flow can name a top-level sequence or stage (e.g., `=> abort`):
    the line. The holder keeps running, and the copy stops when the holder stops.
 4. An anonymous stage or sequence runs in place, and must have `inline`.
 
-A line that fires while its copy runs starts the copy again. If the copy left for a
+A copy that is running does not start again from its line. If the copy left for a
 different stage or sequence, a line at the top level stops that one and starts the copy
 again. Within one sequence, only the first true transition in source order acts.
 

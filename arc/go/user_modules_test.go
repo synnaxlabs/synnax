@@ -1039,11 +1039,11 @@ export scaled := fill(fn_out2, gain * 2)
 import m
 
 trig == 1 => `+starter+`
-trig == 1 => m.a.close
+trig == 1 => m.a
 `, map[string]string{"m": modules["m"] + `
 export sequence starter {
     stage wait {
-        trig2 == 1 => a
+        trig2 == 1 => a.close
     }
 }
 
@@ -1051,12 +1051,45 @@ export waiter := starter
 `}, resolver, digests...)
 					defer h.Close(ctx)
 					out := send(ctx, h, trig, 1)
-					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
-					out = send(ctx, h, trig2, 1)
 					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+					out = send(ctx, h, trig2, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
 				},
 				Entry("in a sequence that the program starts", "m.starter"),
 				Entry("in a variable that the module declares", "m.waiter"),
+			)
+
+			It(
+				"Should start the copy of the body again from a body that it exited to",
+				func(
+					ctx SpecContext,
+				) {
+					h := newModuleRuntimeHarness(ctx, `
+import m
+
+trig == 1 => m.b
+`, map[string]string{"m": modules["m"] + `
+sequence run {
+    stage go {
+        1 -> fn_out
+        trig2 == 1 => stop
+    }
+}
+
+stage stop {
+    2 -> fn_out
+}
+
+export b := run
+`}, resolver, digests...)
+					defer h.Close(ctx)
+					out := send(ctx, h, trig, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{1}))
+					out = send(ctx, h, trig2, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{2}))
+					out = send(ctx, h, trig, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{1}))
+				},
 			)
 
 			DescribeTable("Should start the copy of the body from a stage",

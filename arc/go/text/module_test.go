@@ -441,6 +441,10 @@ trig > 0 => main
 							"Target.Variant",
 							Equal(ir.StepTarget{Key: "$m.s_0"}),
 						),
+						HaveField(
+							"Target.Variant",
+							Equal(ir.StepTarget{Key: "$main_0"}),
+						),
 					))
 				},
 			)
