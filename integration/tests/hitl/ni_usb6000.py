@@ -21,7 +21,8 @@ from tests.driver.ni_task import (
     NIDigitalWriteTaskCase,
     retrieve_present_device,
 )
-from tests.driver.task import create_channel, create_index, delete_channels
+from tests.driver.task import create_channel, create_index
+from tests.hitl.loopback import open_loopback
 from x import spatial
 
 LOCATION = "Dev1"
@@ -188,26 +189,13 @@ def _loop_back(
         state_rate=10 * sy.Rate.HZ,
         channels=[output],
     )
-    client.tasks.configure(write)
-    cmd_index = client.channels.retrieve(output.cmd_channel).index
-    try:
-        with (
-            read.run(timeout=timeout),
-            write.run(timeout=timeout),
-            client.open_streamer([input_key]) as streamer,
-            client.open_writer(
-                sy.Timestamp.now(),
-                [output.cmd_channel, cmd_index],
-                enable_auto_commit=True,
-            ) as writer,
-        ):
-            for level in _LEVELS:
-                writer.write({output.cmd_channel: level, cmd_index: sy.Timestamp.now()})
-                _wait_for_level(streamer, input_key, level, level_of)
-    finally:
-        # The Core refuses to delete a channel that a task uses.
-        client.tasks.delete(write.key)
-        delete_channels(client, [output.cmd_channel, output.state_channel])
+    with open_loopback(client, read, write, [output], [input_key], timeout) as (
+        streamer,
+        command,
+    ):
+        for level in _LEVELS:
+            command([level])
+            _wait_for_level(streamer, input_key, level, level_of)
 
 
 def _wait_for_level(

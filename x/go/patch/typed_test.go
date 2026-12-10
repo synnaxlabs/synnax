@@ -181,7 +181,7 @@ func apply[D any, P patcher[D]](doc P, a patch.Action) error {
 // the JSON form of doc, and to fail where patch.Edit fails.
 func expectLikeEdit[D any, P patcher[D]](doc D, a patch.Action) {
 	GinkgoHelper()
-	want, wantErr := patch.Edit(doc, a.Apply)
+	want, wantErr := patch.Edit(doc, a)
 	got := doc
 	err := apply(P(&got), a)
 	if wantErr != nil {
@@ -272,6 +272,7 @@ var _ = Describe("Patch", func() {
 			Entry("a set of an empty path", false, set("x")),
 			Entry("a set of a prototype", false, set("x", "__proto__")),
 			Entry("a set of an undeclared field", false, set("x", "tags")),
+			Entry("a removal of an undeclared field", false, patch.Remove{Key: "tags"}),
 			Entry("a removal of an optional struct", true, patch.Remove{Key: "window"}),
 			Entry("a removal of an optional field", false, patch.Remove{Key: "note"}),
 			Entry("a removal of a field", false, patch.Remove{Key: "name"}),
@@ -298,6 +299,9 @@ var _ = Describe("Patch", func() {
 			}),
 			Entry("a move in an absent struct", false, patch.Move{
 				Path: []string{"window", "list"}, Key: "a",
+			}),
+			Entry("a move in an undeclared list", false, patch.Move{
+				Path: []string{"tags"}, Key: "a",
 			}),
 		)
 
@@ -381,16 +385,6 @@ var _ = Describe("Patch", func() {
 				Expect(doc).To(Equal(base))
 			},
 			Entry(
-				"a removal of an undeclared field",
-				patch.Remove{Key: "tags"},
-				"[tags]: the path names no editable field",
-			),
-			Entry(
-				"a move in an undeclared list",
-				patch.Move{Path: []string{"tags"}, Key: "a"},
-				"[tags]: the path names no editable field",
-			),
-			Entry(
 				"an action with a guard",
 				patch.Set{
 					Path:   []string{"name"},
@@ -440,6 +434,11 @@ var _ = Describe("Patch", func() {
 				"an insert into a field",
 				patch.Insert{Path: []string{"name"}, Value: map[string]any{"key": "a"}},
 				"[name]: the value is not a list",
+			),
+			Entry(
+				"a move in an undeclared list",
+				patch.Move{Path: []string{"tags"}, Key: "a"},
+				"[tags]: the path names no editable field",
 			),
 		)
 
