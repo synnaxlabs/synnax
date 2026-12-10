@@ -530,8 +530,9 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   the key that `core/v0.62.0` bound into the Arc's lists or the calculation's `reads`,
   so the guard of §4.2 holds from the first start. A bare name that matches channels in
   several folders takes the path of the channel that `core/v0.62.0` resolved, the last
-  match in Gorp's key order, and a warning status names the others, so a stored program
-  keeps its channel. The same PR makes a bare name the root channel and rewrites to
+  match in Gorp's key order, so a stored program keeps its channel. A warning status
+  gives the count of channels that hold the name and names no path, since the text
+  holds the path it took. The same PR makes a bare name the root channel and rewrites to
   paths the text that the Core itself writes, such as its metrics
   (`core/pkg/service/metrics/metrics.go:80-93`).
 - **Text pass**: A plan that changes a path (§4.11) lexes the text of every Arc and
@@ -676,7 +677,8 @@ change:
   The keys of the file are another Core's, so they cannot pick between channels of one
   name. A token that one channel holds binds it, and a live one takes its path. A token
   that several channels hold keeps its text, so it reads the top-level channel of the
-  name or none, and the import writes a warning status that names each path.
+  name or none, and the import writes a warning status that gives the count of channels
+  that hold the name and names no path.
 - **Phase 3: Calculations.** The channel chain copies each v1 record that holds an
   expression under a staging prefix, then writes v2. The calculation chain builds one
   record per copy, with a UUIDv5 of the channel key, empty `reads`, and each
