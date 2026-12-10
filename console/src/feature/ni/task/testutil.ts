@@ -78,9 +78,10 @@ export const createNIDevice = async (
 };
 
 /**
- * Creates an unconfigured legacy NI row and a typed NI device with the same UUID key,
- * as the NI cut left them. The generic device tree lists the legacy row, and the NI
- * configure form reads the typed device.
+ * Creates an unconfigured legacy NI row and a typed NI device with the same UUID key.
+ * No deployment holds both, since the NI cut deletes each legacy row. The specs need
+ * the pair only while the generic device tree lists legacy rows and the NI configure
+ * form reads the typed table.
  */
 export const createFoundNIDevice = async (
   client: Synnax,
