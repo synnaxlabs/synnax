@@ -258,6 +258,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.alamos_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'alamos-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: alamos-go
@@ -350,6 +353,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.arc_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'arc-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: arc-go
@@ -393,6 +399,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.cesium == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'cesium')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: cesium
@@ -548,6 +557,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.core == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'core')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: core
@@ -952,8 +964,8 @@ jobs:
   # Fails on the exported identifiers no other package uses that the change adds, and
   # on every one of a module and usage that .github/exports-go.json gates, for Linux. It
   # checks each changed module and each module that depends on one. It counts the module
-  # of each pending entry as changed, so the change that adds its caller fails on the
-  # entry. Check - Go exports reports every finding each night.
+  # of each entry in .github/exports-go/ as changed, so the change that adds its caller
+  # fails on the entry. Check - Go exports reports every finding each night.
   exports-go:
     name: Exports (Go)
     needs: changes
@@ -980,12 +992,16 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
-          pending=$(jq -r '(.pending // [])[].module + "/go.mod"' \
-            .github/exports-go.json)
+          shopt -s nullglob
+          pending_files=(.github/exports-go/*.json)
+          pending=""
+          if [ "${#pending_files[@]}" -gt 0 ]; then
+            pending=$(jq -r '.[].module + "/go.mod"' "${pending_files[@]}")
+          fi
           # shellcheck disable=SC2086
           affected=$(printf '%s\n%s\n' "$changed" "$pending" |
             python3 .github/scripts/go_affected.py $MODULES | xargs)
-          if grep -qx .github/exports-go.json <<< "$changed"; then
+          if grep -qE '^\.github/exports-go(\.json|/)' <<< "$changed"; then
             affected=$MODULES
           fi
           echo "affected=$affected" >> "$GITHUB_OUTPUT"
@@ -1027,7 +1043,8 @@ jobs:
           set +e
           # shellcheck disable=SC2086
           "$RUNNER_TEMP/exports" -goos linux -base "$RUNNER_TEMP/base" \
-            -gates .github/exports-go.json -workspace "${MODULES// /,}" $AFFECTED \
+            -gates .github/exports-go.json -pending .github/exports-go \
+            -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
           status=$?
           set -e
@@ -1150,6 +1167,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-go
@@ -1180,6 +1200,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-integration')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-integration
@@ -1252,6 +1275,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.gorp == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'gorp')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: gorp
@@ -1367,6 +1393,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.oracle == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'oracle')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: oracle
@@ -1682,6 +1711,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.x_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'x-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: x-go

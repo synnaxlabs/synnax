@@ -51,7 +51,7 @@ type legacyProperties struct {
 // cluster table, under device.TypedKey of its key. Its SASL password becomes a secret,
 // its CA becomes a stored certificate, the reads of its tasks become reads of the
 // cluster, and it keeps its status. A device whose properties do not decode, whose
-// broker does not parse, or whose cluster is invalid is quarantined. A device that
+// broker does not parse, or whose cluster is invalid is dropped. A device that
 // already has a cluster is skipped. Every Kafka device leaves legacy, and a task config
 // whose cluster did not move loses its cluster.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
@@ -121,12 +121,14 @@ func (m *move) run(ctx context.Context) error {
 	}
 	var p legacyProperties
 	if err = m.d.Properties.Unmarshal(&p); err != nil {
-		return m.quarantine(ctx, errors.Wrap(err, "properties do not decode"))
+		m.dropDevice(errors.Wrap(err, "properties do not decode"))
+		return nil
 	}
 	next := cluster.Cluster{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
 	if next.Brokers, err = parseBrokers(p.Brokers); err != nil {
-		return m.quarantine(ctx, err)
+		m.dropDevice(err)
+		return nil
 	}
 	if next.Reads, err = m.readsOf(ctx, key); err != nil {
 		return err
@@ -153,16 +155,15 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); dErr != nil {
 			return dErr
 		}
-		return m.quarantine(ctx, err)
+		m.dropDevice(err)
+		return nil
 	}
 	return device.CarryStatus[cluster.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	)
 }
 
-func (m *move) quarantine(ctx context.Context, reason error) error {
-	return device.Quarantine(ctx, m.tx, m.ins, m.d, reason.Error())
-}
+func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
 
 // parseBrokers splits each host:port at its last colon and drops repeats. An IPv6
 // address with no brackets is a host with no port.
@@ -262,7 +263,7 @@ func (m *move) auth(ctx context.Context, s legacySASL) (cluster.Auth, error) {
 }
 
 // clearMissingClusters clears the cluster of each stored config whose cluster does not
-// exist, such as the cluster of a quarantined device, with a warning.
+// exist, such as the cluster of a dropped device, with a warning.
 func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	ctx context.Context,
 	tx gorp.Tx,

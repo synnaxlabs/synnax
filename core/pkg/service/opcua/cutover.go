@@ -99,7 +99,7 @@ func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 // table, under device.TypedKey of its key. Its password becomes a secret, its
 // certificates become certificates, and its channels become bindings. Each moved
 // device keeps its status. A device whose properties do not decode or whose server is
-// invalid is quarantined. Every OPC UA device leaves the legacy table.
+// invalid is dropped. Every OPC UA device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_opcua_typed_servers",
@@ -152,7 +152,8 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	}
 	if err != nil {
 		reason := errors.Wrap(err, "properties do not decode").Error()
-		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
+		device.Drop(m.ins, d, reason)
+		return nil
 	}
 	next := m.server(d, p.Connection)
 	if next.Group, err = device.KeepGroup(
@@ -170,7 +171,8 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		if discardErr := m.discard(ctx, next); discardErr != nil {
 			return discardErr
 		}
-		return device.Quarantine(ctx, m.tx, m.ins, d, err.Error())
+		device.Drop(m.ins, d, err.Error())
+		return nil
 	}
 	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),

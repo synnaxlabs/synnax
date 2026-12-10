@@ -60,6 +60,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
+	grpccanbus "github.com/synnaxlabs/synnax/pkg/transport/grpc/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/certificate"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/channel"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity"
@@ -119,6 +120,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		grpcmodbusserver.New(&t, errs),
 		grpctcpserver.New(&t, errs),
 		grpcserialport.New(&t, errs),
+		grpccanbus.New(&t, errs),
 		grpcudpsocket.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
@@ -271,11 +273,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.SerialPortDelete = noop.UnaryServer[apiserialport.DeleteRequest, struct{}]{}
 
 	// CAN BUS
-	t.CANBusCreate = noop.UnaryServer[apicanbus.CreateRequest, apicanbus.CreateResponse]{}
-	t.CANBusRetrieve = noop.UnaryServer[
-		apicanbus.RetrieveRequest,
-		apicanbus.RetrieveResponse,
-	]{}
 	t.CANBusDispatch = noop.UnaryServer[apicanbus.DispatchRequest, struct{}]{}
 	t.CANBusDelete = noop.UnaryServer[apicanbus.DeleteRequest, struct{}]{}
 

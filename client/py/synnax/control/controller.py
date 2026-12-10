@@ -362,7 +362,7 @@ class Controller:
         self._receiver.add_processor(processor)
         try:
             timeout_seconds = (
-                TimeSpan.from_seconds(timeout).seconds if timeout else None
+                None if timeout is None else TimeSpan.from_seconds(timeout).seconds
             )
             ok = processor.event.wait(timeout=timeout_seconds)
         finally:

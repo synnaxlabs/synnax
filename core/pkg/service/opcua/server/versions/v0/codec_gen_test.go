@@ -240,6 +240,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Server]()).To(Equal("opcua_server"))
+			Expect(types.Name[*v0.Server]()).To(Equal("opcua_server"))
 		})
 	})
 	Describe("Trust", func() {
