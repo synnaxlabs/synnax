@@ -191,7 +191,7 @@ var _ = Describe("Streamed series", func() {
 				GinkgoHelper()
 				opened++
 				name := "handoff_writer_" + string(rune('a'+opened))
-				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+				return MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           keys,
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
@@ -199,8 +199,6 @@ var _ = Describe("Streamed series", func() {
 					Authorities:    []control.Authority{authority},
 					ControlSubject: control.Subject{Key: name, Name: name},
 				}))
-				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-				return w
 			}
 			next := telem.TimeStamp(10)
 			write := func(w *writer.Writer) {

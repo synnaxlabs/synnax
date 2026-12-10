@@ -50,11 +50,11 @@ type idxWriter struct {
 	// count of M.
 	sampleCount int64
 	start       telem.TimeStamp
-	// anchor is the alignment of the group's first sample. A group that does not write
-	// the index anchors on the index write cursor at its first write. A group that does
-	// not store anchors on a new alignment domain of the index, so that no stored
-	// sample takes its alignments. Each later write is at anchor plus the samples
-	// written since.
+	// anchor is the alignment of the group's first sample, set only for a group that
+	// does not store or does not write the index. A group that does not store anchors
+	// on a new alignment domain of the index, so that no stored sample takes its
+	// alignments. Any other group anchors on the index write cursor at its first write.
+	// Each later write is at anchor plus the samples written since.
 	anchor telem.Alignment
 	// anchorSet reports whether anchor has been resolved.
 	anchorSet bool

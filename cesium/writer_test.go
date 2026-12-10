@@ -5064,14 +5064,12 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		keys ...cesium.ChannelKey,
 	) *cesium.Writer {
 		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
 			Unstored: unstored,
 		}))
-		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-		return w
 	}
 	// write writes the stamps and their values through w, expects the data series at
 	// the alignments of the clock series, and records them.
@@ -5217,7 +5215,7 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 			write(ctx, s, 16, 17, 18)
 			Expect(mustCommit(ctx, s)).To(Equal(18*telem.SecondTS + 1))
 			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
-			var values []int64
+			values := make([]int64, 0, stored.Len())
 			for _, series := range stored.Series {
 				values = append(values, series.Unmarshal[int64]()...)
 			}
