@@ -418,8 +418,9 @@ func (w *idxWriter) Commit(
 // holdUnstamped holds the samples of the group until the clock stamps them. It keeps
 // the promise of each channel that an earlier held commit made and that no write
 // changed since. It asks skip once for each other channel, with no lock, and promises
-// each channel that skip does not hold and that no write held. It returns as with
-// nothing to commit, or true when skip holds a channel.
+// each channel that skip does not hold. A channel that a write held is promised through
+// its own last sample, and left with no skip call when it holds no samples of its own.
+// It returns as with nothing to commit, or true when skip holds a channel.
 func (w *idxWriter) holdUnstamped(
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
@@ -428,17 +429,21 @@ func (w *idxWriter) holdUnstamped(
 		if p, ok := w.promised[key]; ok && !p.changed {
 			continue
 		}
+		count := w.sampleCount
+		if samples, held := w.held[key]; held {
+			if samples.count == 0 {
+				continue
+			}
+			count = samples.count
+		}
 		if skip != nil && skip(key) {
 			refused = true
-			continue
-		}
-		if _, held := w.held[key]; held {
 			continue
 		}
 		if w.promised == nil {
 			w.promised = make(map[ChannelKey]promise, len(w.internal))
 		}
-		w.promised[key] = promise{start: w.lastCommitEnd, count: w.sampleCount}
+		w.promised[key] = promise{start: w.lastCommitEnd, count: count}
 	}
 	if refused {
 		return 0, true, nil

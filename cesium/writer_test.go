@@ -1814,7 +1814,8 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					DescribeTable(
-						"Should leave the channel that a write skipped",
+						"Should store the earlier samples of the channel that a write "+
+							"skipped through their own end",
 						func(ctx SpecContext, held, commitLater bool) {
 							a, b, iw, dw := openPairBehindClock(ctx)
 							_, skipped := MustSucceed2(dw.Write(ctx, telem.MultiFrame(
@@ -1843,7 +1844,10 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(f.SeriesAt(0).Data).To(
 								Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data),
 							)
-							expectNoData(ctx, b)
+							expectData(ctx, b)
+							bEnd := MustSucceed(db.Read(ctx, telem.TimeRangeMax, b)).
+								SeriesAt(0).TimeRange.End
+							Expect(bEnd).To(Equal(12*telem.SecondTS + 1))
 						},
 						Entry("at a prompt commit", false, true),
 						Entry("at a later commit after a held commit", true, true),
