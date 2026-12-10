@@ -22,7 +22,6 @@ import (
 	"path"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
@@ -215,9 +214,7 @@ var _ = Describe("MultiListener", func() {
 				Listeners: []server.Listener{
 					{Address: addr, Loopback: true},
 				},
-				Branches: []server.Branch{&server.SecureHTTPBranch{
-					MaxIdleWorkerDuration: 100 * time.Millisecond,
-				}},
+				Branches: []server.Branch{&server.SecureHTTPBranch{}},
 			}))
 		}
 		It("Should serve HTTP and gRPC over TLS on both loopback interfaces for the "+
@@ -251,10 +248,7 @@ var _ = Describe("MultiListener", func() {
 					TLS:      prov.TLSConfigFor(src),
 				}},
 				Branches: []server.Branch{
-					&server.SecureHTTPBranch{
-						Transports:            []fhttp.BindableTransport{r},
-						MaxIdleWorkerDuration: 100 * time.Millisecond,
-					},
+					&server.SecureHTTPBranch{Router: r},
 					&server.GRPCBranch{Transports: []fgrpc.BindableTransport{
 						healthTransport{Server: health.NewServer()},
 					}},
@@ -279,7 +273,7 @@ var _ = Describe("MultiListener", func() {
 					"https://"+target+"/basic",
 					bytes.NewReader(MustSucceed(json.Marshal(1))),
 				))
-				req.Header.Set(fiber.HeaderContentType, "application/json")
+				req.Header.Set("Content-Type", "application/json")
 				res := MustSucceed(client.Do(req))
 				body := MustSucceed(io.ReadAll(res.Body))
 				Expect(res.Body.Close()).To(Succeed())
