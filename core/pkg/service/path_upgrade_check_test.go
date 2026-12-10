@@ -52,11 +52,34 @@ func keptGuard(name string, top bool, absent ...string) OmegaMatcher {
 	return SatisfyAll(matchers...)
 }
 
+// expectKept expects the upgrade on n to report count bare names that it kept in text,
+// with no path and none of absent.
+func expectKept(ctx SpecContext, n testutil.Node, count int, absent string) {
+	GinkgoHelper()
+	var statuses []status.Status[any]
+	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
+		Entries(&statuses).
+		Exec(ctx, n.DB)).To(Succeed())
+	var kept []string
+	for _, st := range statuses {
+		if st.Message == "Kept a channel name in text" {
+			kept = append(kept, st.Description)
+		}
+	}
+	Expect(kept).To(HaveLen(count))
+	for _, description := range kept {
+		Expect(description).To(SatisfyAll(
+			ContainSubstring("Open the text in the editor to see the path."),
+			Not(ContainSubstring(absent)),
+		))
+	}
+}
+
 var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 	DescribeTable(
 		"Should refuse to build the Arc when the bare name reads a top-level "+
-			"channel, with no path named",
-		func(ctx SpecContext, place, name, text, absent string) {
+			"channel, with no path named in its error or its statuses",
+		func(ctx SpecContext, place, name, text, absent string, kept int) {
 			n := testutil.NewNode(ctx)
 			f := folder(place)
 			stored := storeV062(
@@ -74,6 +97,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			Expect(listsOf(ctx, n, arcs[0])[0]).To(Equal([]channel.Key{held}))
 			Expect(l.Arc.CompileProgram(ctx, arcs[0])).Error().
 				To(MatchError(keptGuard(name, true, absent)))
+			expectKept(ctx, n, kept, absent)
 		},
 		Entry(
 			"a folder that Arc cannot read",
@@ -81,6 +105,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			"pt",
 			"func f() f32 { return pt }",
 			"Stand A",
+			0,
 		),
 		Entry(
 			"a path that an imported module names as a member",
@@ -88,12 +113,14 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			"inf",
 			"import math\nfunc f() f32 { return inf }",
 			"math.inf",
+			1,
 		),
 	)
 
 	DescribeTable(
 		"Should give an upgraded calculation of a bare name that a channel in a "+
-			"folder that Arc cannot read holds a status with no folder named",
+			"folder that Arc cannot read holds a status, and report the kept name, "+
+			"with no folder named",
 		func(ctx SpecContext, top bool) {
 			n := testutil.NewNode(ctx)
 			f := folder("Stand A")
@@ -131,6 +158,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 				return ""
 			}
 			Eventually(statusText).Should(keptGuard("pt", top, "Stand A"))
+			expectKept(ctx, n, 1, "Stand A")
 		},
 		Entry("a top-level channel with the name", true),
 		Entry("no top-level channel with the name", false),
