@@ -111,13 +111,15 @@ on:
 # asks for actions write. A called workflow gets no more than its caller grants, so each
 # caller grants it too.
 
-# A warm dispatch queues with warm.go.yaml, or its delete and save race a warm run of
-# main. A called run takes the caller's workflow name, so only a dispatch of this
-# workflow joins that queue, and each other run takes a group of its own.
+# A warm dispatch that saves, on main and without actiongraph, queues with warm.go.yaml,
+# or its delete and save race a warm run of main. A group holds one pending run, so a
+# run that saves nothing stays out of it. A called run takes the caller's workflow name,
+# so only a dispatch of this workflow joins that queue.
 concurrency:
   group:
-    ${{ github.workflow == 'Test - Go' && inputs.warm && 'warm-go' ||
-    format('test-go-{0}-{1}', github.run_id, inputs.coverage_flag) }}
+    ${{ github.workflow == 'Test - Go' && github.ref == 'refs/heads/main' && inputs.warm
+    && !inputs.actiongraph && 'warm-go' || format('test-go-{0}-{1}', github.run_id,
+    inputs.coverage_flag) }}
   cancel-in-progress: false
 
 # The proxy drops streams at times, so a failed fetch falls back to the source.
