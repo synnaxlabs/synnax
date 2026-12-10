@@ -171,7 +171,10 @@ describe("Notifications.useForward", () => {
     ],
     ["MQTT", MQTT.Broker.SCAN_TYPE, async () => {}],
   ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
-    const r = await client.racks.create({ name: uniqueName("rack") });
+    const r = await client.racks.create({
+      name: uniqueName("rack"),
+      integrations: ["kafka"],
+    });
     await connect(r.key);
     const create = async (type: string, internal: boolean): Promise<task.Task> =>
       await r.createTask({ name: uniqueName("task"), type, config: {}, internal });

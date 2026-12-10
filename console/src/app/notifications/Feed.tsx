@@ -14,6 +14,7 @@ import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
@@ -64,6 +65,8 @@ const RULES: Notifications.Rules = {
       HTTP.Device.SCANNER,
       Kafka.Cluster.SCANNER,
       LabJack.Device.SCANNER,
+      Modbus.Device.SCANNER,
+      MQTT.Broker.SCANNER,
       NI.Device.SCANNER,
       OPCUA.Device.SCANNER,
       Sift.Environment.SCANNER,
