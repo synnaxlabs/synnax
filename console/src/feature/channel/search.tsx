@@ -10,7 +10,7 @@
 import { channel, type resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Arc, Channel as PChannel } from "@synnaxlabs/pluto";
+import { Access, Arc, Calculation, Channel as PChannel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import {
@@ -98,6 +98,10 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   const index = PChannel.useResult(
     ch == null || ch.index === 0 || ch.isIndex ? null : { key: ch.index },
   ).data;
+  const calculationKey = ch?.payload.calculation;
+  const calculation = Calculation.useResult(
+    calculationKey == null ? null : { key: calculationKey },
+  ).data;
   const actions = useActions(item);
   return (
     <>
@@ -113,9 +117,10 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
             fields={[
               { value: index == null ? null : `Indexed by ${index.name}` },
               {
-                value: channel.isCalculationReadable(ch.payload) ? (
-                  <Code.Preview code={ch.expression} language={Arc.NAME} />
-                ) : null,
+                value:
+                  calculation == null ? null : (
+                    <Code.Preview code={calculation.expression} language={Arc.NAME} />
+                  ),
               },
             ]}
           />

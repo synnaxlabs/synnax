@@ -100,11 +100,9 @@ const ZERO_OPERATION: FormOperation = {
   duration: TimeSpan.ZERO,
 };
 
-// The form edits operations[0], so a channel without operations loads as "none".
 const channelToFormValues = (ch: channel.Channel) => ({
   ...ch.payload,
   dataType: ch.dataType.toString(),
-  operations: ch.operations.length > 0 ? ch.operations : [ZERO_OPERATION],
 });
 
 export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/queries";

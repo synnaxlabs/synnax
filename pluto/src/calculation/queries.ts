@@ -18,7 +18,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = calculation.RetrieveSingleParams;
 
 /** The calculation with the key, with its status. */
-export const { useResult: useRetrieve, createResultSelector } = Flux.createRetrieve<
+export const { useResult, createResultSelector } = Flux.createRetrieve<
   RetrieveQuery,
   calculation.Calculation
 >({
