@@ -5251,8 +5251,8 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			if !stampedFirst {
 				stamp()
 			}
-			mustCommit(ctx, e)
-			mustCommit(ctx, d)
+			Expect(mustCommit(ctx, e)).To(Equal(11*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, d)).To(Equal(10*telem.SecondTS + 1))
 			Expect(e.Close()).To(Succeed())
 			Expect(d.Close()).To(Succeed())
 			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 2}))
@@ -5289,12 +5289,10 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 				To(matchDiscontinuous("no commit stores samples 2 to 2"))
 			Expect(d.Close()).
 				To(matchDiscontinuous("no commit stores samples 2 to 2"))
-			unstamped := matchDiscontinuous(
-				"the timestamp " + (15 * telem.SecondTS).String() +
-					" does not exist in the index",
-			)
-			Expect(e.Commit(ctx, nil)).Error().To(unstamped)
-			Expect(e.Close()).To(unstamped)
+			Expect(e.Commit(ctx, nil)).Error().
+				To(matchDiscontinuous("no commit stores samples 1 to 1"))
+			Expect(e.Close()).
+				To(matchDiscontinuous("no commit stores samples 1 to 1"))
 			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1}))
 		})
 

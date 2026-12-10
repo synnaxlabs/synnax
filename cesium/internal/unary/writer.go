@@ -183,8 +183,10 @@ type session struct {
 type join struct {
 	// from is the sample count of the session before the write.
 	from int64
-	// start is the own stamp of the first sample of the write.
-	start   telem.TimeStamp
+	// The own stamp of the first sample of the write is the stamp of sample offset
+	// counted from ref. An offset of zero means that the stamp is ref.
+	ref     telem.TimeStamp
+	offset  int64
 	verdict verdict
 }
 
@@ -381,11 +383,11 @@ func (w *Writer) WriteUnless(
 // write of the writer in the domain that it stores at the next position in place of its
 // alignment joins the domain there. The own stamp of its first sample is then the stamp
 // after the last sample that the writer stored, or the start of the writer when it
-// stored none or the index does not stamp that sample yet. The write stores nothing and
-// returns an error that wraps index.ErrDiscontinuous when the committed index shows
-// that the own stamps of series are not the stamps of those positions. While the index
-// cannot tell yet, no commit stores those samples or the samples after them. The
-// lookups can read the index from disk.
+// stored none. The write stores nothing and returns an error that wraps
+// index.ErrDiscontinuous when the committed index shows that the own stamps of series
+// are not the stamps of those positions. While the index cannot tell yet, or does not
+// stamp the sample after the last sample of the writer yet, no commit stores those
+// samples or the samples after them. The lookups can read the index from disk.
 func (w *Writer) WriteAtUnless(
 	ctx context.Context,
 	series telem.Series,
@@ -702,12 +704,11 @@ func (w *Writer) noteWrite(
 // first sample of the write. While the index cannot tell yet, it adds the write to the
 // joins of the session. The caller holds the claim's lock.
 func (w *Writer) join(ctx context.Context, dw *sharedWriter, from int64) error {
-	start, err := w.nextStamp(ctx)
-	if err != nil {
-		return err
+	j := join{from: from, ref: w.domainStart}
+	if w.wrote != nil {
+		j.ref, j.offset = w.wroteStart, w.wroteTo
 	}
-	j := join{from: from, start: start}
-	if j.verdict, err = w.judge(ctx, dw, j); err != nil {
+	if err := w.judge(ctx, dw, &j); err != nil {
 		return err
 	}
 	switch j.verdict {
@@ -716,7 +717,7 @@ func (w *Writer) join(ctx context.Context, dw *sharedWriter, from int64) error {
 			index.ErrDiscontinuous,
 			"cannot write samples whose stamps start at %s at sample %d of the domain "+
 				"that starts at %s, as the index does not stamp them there",
-			start,
+			j.ref,
 			from,
 			dw.sessionStart,
 		)
@@ -726,43 +727,50 @@ func (w *Writer) join(ctx context.Context, dw *sharedWriter, from int64) error {
 	return nil
 }
 
-// nextStamp returns the own stamp of the first sample of the writer's next write: the
-// stamp after the last sample that the writer stored, or the start of the writer when
-// it stored none or the index does not stamp that sample yet.
-func (w *Writer) nextStamp(ctx context.Context) (telem.TimeStamp, error) {
-	if w.wrote == nil || w.wroteTo == 0 {
-		return w.domainStart, nil
+// judge sets the verdict of j: whether the index stamps the samples of j as their own,
+// at the next position of the session of dw. It does when the own stamp of the first
+// sample of j is a stamp at or after the start of the session, and not after the stamp
+// of position j.from. The verdict stays pending while the index does not stamp the own
+// stamp of j yet, while no committed domain of the index holds it, and while neither it
+// nor that position has a stamp in the run of the domains that hold the session start.
+// The caller holds the claim's lock.
+func (w *Writer) judge(ctx context.Context, dw *sharedWriter, j *join) error {
+	if j.offset > 0 {
+		own, err := w.idx.Stamp(ctx, j.ref, j.offset, index.AllowDiscontinuous)
+		switch {
+		case unstamped(err), err == nil && !own.Exact():
+			return nil
+		case err != nil:
+			return err
+		}
+		j.ref, j.offset = own.Lower, 0
 	}
-	approx, err := w.idx.Stamp(ctx, w.wroteStart, w.wroteTo, index.AllowDiscontinuous)
-	switch {
-	case unstamped(err), err == nil && !approx.Exact():
-		return w.domainStart, nil
-	case err != nil:
-		return 0, err
-	}
-	return approx.Lower, nil
+	v, err := w.verdict(ctx, dw, j.ref, j.from)
+	j.verdict = v
+	return err
 }
 
-// judge returns whether the index stamps the samples of j as their own, at the next
-// position of the session of dw. It does when j.start is a stamp at or after the start
-// of the session, and not after the stamp of position j.from. The verdict is pending
-// while no committed domain of the index holds j.start, and while neither j.start nor
-// that position has a stamp in the run of the domains that hold the session start. The
-// caller holds the claim's lock.
-func (w *Writer) judge(ctx context.Context, dw *sharedWriter, j join) (verdict, error) {
-	if j.start < dw.sessionStart {
+// verdict returns whether the index stamps samples whose own stamps start at start as
+// their own, at position from of the session of dw. The caller holds the claim's lock.
+func (w *Writer) verdict(
+	ctx context.Context,
+	dw *sharedWriter,
+	start telem.TimeStamp,
+	from int64,
+) (verdict, error) {
+	if start < dw.sessionStart {
 		return misplaced, nil
 	}
-	at, err := w.idx.Stamp(ctx, dw.sessionStart, j.from, index.MustBeContinuous)
+	at, err := w.idx.Stamp(ctx, dw.sessionStart, from, index.MustBeContinuous)
 	if err != nil && !unstamped(err) {
 		return pending, err
 	}
-	if err == nil && at.Exact() && at.Lower < j.start {
+	if err == nil && at.Exact() && at.Lower < start {
 		return misplaced, nil
 	}
-	tr := dw.sessionStart.Range(j.start)
-	if j.start == dw.sessionStart {
-		tr = j.start.Range(j.start + 1)
+	tr := dw.sessionStart.Range(start)
+	if start == dw.sessionStart {
+		tr = start.Range(start + 1)
 	}
 	d, err := w.idx.Distance(ctx, tr, index.MustBeContinuous)
 	switch {
@@ -770,13 +778,13 @@ func (w *Writer) judge(ctx context.Context, dw *sharedWriter, j join) (verdict, 
 		return pending, nil
 	case err != nil:
 		return pending, err
-	case j.start == dw.sessionStart && d.StartExact:
+	case start == dw.sessionStart && d.StartExact:
 		return stamped, nil
-	case j.start == dw.sessionStart, d.StartExact && !d.EndExact:
+	case start == dw.sessionStart, d.StartExact && !d.EndExact:
 		return misplaced, nil
 	case !d.StartExact:
 		return pending, nil
-	case d.Lower > j.from:
+	case d.Lower > from:
 		return misplaced, nil
 	}
 	return stamped, nil
@@ -801,11 +809,10 @@ func (w *Writer) capAt(
 	for len(s.joins) > 0 {
 		j := &s.joins[0]
 		if j.verdict == pending {
-			v, err := w.judge(ctx, dw, *j)
-			if err != nil {
+			if err := w.judge(ctx, dw, j); err != nil {
 				return 0, false, err
 			}
-			if j.verdict = v; v == stamped {
+			if j.verdict == stamped {
 				s.joins = s.joins[1:]
 				continue
 			}
@@ -833,6 +840,16 @@ func (w *Writer) capError(dw *sharedWriter, limit int64) error {
 		w.wroteTo-1,
 		dw.sessionStart,
 	)
+}
+
+// WrittenTo returns where the last sample that the writer stored sits: it is sample n-1
+// counted from the stamp ref, in the index of the writer's channel. It returns a zero n
+// when the writer stored no sample.
+func (w *Writer) WrittenTo() (ref telem.TimeStamp, n int64) {
+	if w.wrote == nil || *w.cfg.Unstored {
+		return 0, 0
+	}
+	return w.wroteStart, w.wroteTo
 }
 
 // SetDomainStart sets where the writer's domain starts, in place of Start. It applies

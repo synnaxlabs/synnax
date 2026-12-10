@@ -693,16 +693,36 @@ func (w *idxWriter) validateIndexSeries(s telem.Series) error {
 }
 
 // resolveCommitEnd returns the end timestamp for a commit. For an index channel, this
-// returns the high watermark. For a non-index channel, this returns a stamp to the
-// approximation of the end.
+// returns the high watermark. For a group that does not write its index, it returns the
+// latest stamp of the last sample that each data channel stored, at the position where
+// the channel stored it.
 func (w *idxWriter) resolveCommitEnd(
 	ctx context.Context,
 ) (index.TimeStampApproximation, error) {
 	if w.writingToIdx {
 		return index.Exactly(w.idx.highWaterMark), nil
 	}
-	end, err := w.stamp(ctx, w.sampleCount-1)
-	return index.Exactly(end), err
+	var (
+		end, ref telem.TimeStamp
+		n        int64
+	)
+	for _, chW := range w.internal {
+		chRef, chN := chW.WrittenTo()
+		if chN == 0 || chRef == ref && chN <= n {
+			continue
+		}
+		approx, err := w.idx.Stamp(ctx, chRef, chN-1, index.MustBeContinuous)
+		if err != nil {
+			return index.TimeStampApproximation{}, err
+		}
+		if !approx.Exact() {
+			return index.TimeStampApproximation{}, index.NewDiscontinuousStampError(
+				chRef,
+			)
+		}
+		end, ref, n = max(end, approx.Lower), chRef, chN
+	}
+	return index.Exactly(end), nil
 }
 
 // stamp returns the stamp of the sample at position i from the start of a group that
