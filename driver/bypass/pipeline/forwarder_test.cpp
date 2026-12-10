@@ -5035,9 +5035,9 @@ TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) 
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should spool the frames written during the backoff after a repeated
-/// refusal of a live frame when it stops in that backoff.
-TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsInARepeatedRefusalBackoff) {
+/// @brief it should spool its queue and stop with the error when the Core refuses a
+/// live frame again within the refusal window.
+TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsAtARepeatedRefusal) {
     using ::driver::pipeline::testutil::OpType;
     // The first writer refuses frame 1. The second takes the spooled frame 1 and
     // frame 2, then refuses frame 3.
@@ -5065,12 +5065,14 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsInARepeatedRefusalBackoff) {
     ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
     ASSERT_NIL(forwarder.write(frame(3)));
     ASSERT_EVENTUALLY_EQ(writes(), 5);
-    ASSERT_NIL(forwarder.write(frame(4)));
-    ASSERT_NIL(forwarder.write(frame(5)));
-    ASSERT_NIL(forwarder.close());
-    auto spooled = this->spooled();
-    std::ranges::sort(spooled);
-    ASSERT_EQ(spooled, (std::vector<float>{3, 4, 5}));
+    ASSERT_EVENTUALLY_TRUE(forwarder.write(frame(4)).matches(x::errors::VALIDATION));
+    ASSERT_OCCURRED_AS(forwarder.close(), x::errors::VALIDATION);
+    // The frames written before the stop go to the spool after frame 3.
+    const auto spooled = this->spooled();
+    ASSERT_FALSE(spooled.empty());
+    ASSERT_EQ(spooled.front(), 3);
+    for (std::size_t i = 1; i < spooled.size(); i++)
+        ASSERT_EQ(spooled[i], 4);
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 

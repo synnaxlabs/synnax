@@ -1785,14 +1785,23 @@ class Forwarder {
             const bool repeated = this->refused_live_at.has_value() &&
                                   now - *this->refused_live_at < REFUSAL_WINDOW;
             this->refused_live_at = now;
-            this->spool_queue();
             if (!repeated) {
                 LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                              << " spools its queue, since the Core refused a frame: "
                              << err;
                 this->settle();
+                this->spool_queue();
                 return true;
             }
+            LOG(ERROR) << "[bypass.forwarder] " << this->config.subject.name
+                       << " stopped: " << err;
+            {
+                std::lock_guard lock(this->mu);
+                this->err = err;
+            }
+            this->stop_queue(true);
+            this->settle();
+            return false;
         }
         const bool transient = err.matches(SPILL_UNREAD) || err.matches(SPILL_SHARED) ||
                                err.matches(SPILL_STORED) ||
