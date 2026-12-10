@@ -72,12 +72,13 @@ type idxWriter struct {
 	// not stamp them all yet, and no later commit committed or skipped them.
 	unstamped bool
 	// unstampedSkip holds the channels that the commit which held the samples skipped
-	// or left. A later commit and Close leave the same channels when they commit those
-	// samples.
+	// or left. A later commit leaves the same channels while no write adds samples.
 	unstampedSkip set.Set[ChannelKey]
-	// unstampedCount is the sample count of the group at that commit. The skip answers
-	// of that commit hold only while no write adds samples.
+	// unstampedCount is the sample count of the group at that commit.
 	unstampedCount int64
+	// promised holds each data channel that a held commit answered commit for, until a
+	// commit stores its samples.
+	promised map[ChannelKey]promise
 	// writeSkipped is true when a write skipped a channel of the group, landed in none,
 	// and no later write landed in the group. The next Commit then commits nothing.
 	writeSkipped bool
@@ -90,6 +91,18 @@ type idxWriter struct {
 	lastCommitEnd telem.TimeStamp
 	// group shows every channel of a commit to readers in one step.
 	group domain.Group
+}
+
+// promise is the answer of a held commit to commit the samples of a data channel.
+type promise struct {
+	// start is the start of the held commit.
+	start telem.TimeStamp
+	// count is the sample count of the group at the held commit. The samples commit
+	// through the stamp of sample count-1.
+	count int64
+	// changed is true when a write landed in the channel after the held commit. The
+	// samples then commit only under the answer of a later commit.
+	changed bool
 }
 
 // resolveAlignment returns the alignment for the current write when no index series is
@@ -303,6 +316,10 @@ func (w *idxWriter) landed(key ChannelKey) {
 	if len(w.held) > 0 {
 		delete(w.held, key)
 	}
+	if p, ok := w.promised[key]; ok {
+		p.changed = true
+		w.promised[key] = p
+	}
 }
 
 // Commit commits every channel of the group except the channels for which skip returns
@@ -313,9 +330,10 @@ func (w *idxWriter) landed(key ChannelKey) {
 // commit that leaves every channel of the samples that a skipped index held back, and a
 // commit of a group whose clock has not committed the stamps of its samples yet. After
 // a write that skipped a data channel and landed in another, each commit leaves the
-// samples of the skipped channel until a later write lands in it. Until a write adds
-// samples, held samples commit under the skip answers of the commit that held them, as
-// a prompt commit would have.
+// samples of the skipped channel until a later write lands in it. Held samples commit
+// as a prompt commit would have: a channel that a held commit answered commit for
+// commits through the end of that commit until a write lands in it, and the channels
+// that it left stay left until a write adds samples to the group.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -329,7 +347,7 @@ func (w *idxWriter) Commit(
 	}
 	heldBack := !w.hasUncommittedData
 	recorded := w.unstamped && w.sampleCount == w.unstampedCount
-	end, stamped, err := w.resolveCommitEnd(ctx)
+	end, stamped, err := w.resolveCommitEnd(ctx, w.sampleCount)
 	if err != nil {
 		return 0, false, err
 	}
@@ -339,8 +357,8 @@ func (w *idxWriter) Commit(
 		}
 		return w.holdUnstamped(skip)
 	}
-	// Held samples keep the skip answers of the commit that held them, as a prompt
-	// commit would have used those answers.
+	// The channels that a held commit left keep its answers, as a prompt commit would
+	// have used those answers.
 	leave := w.held
 	if recorded {
 		skip, leave = nil, w.unstampedSkip
@@ -392,27 +410,36 @@ func (w *idxWriter) Commit(
 	return end.Lower, false, nil
 }
 
-// holdUnstamped holds the samples of the group until the clock stamps them. It asks
-// skip once for each channel, with no lock, and records the channels that skip holds
-// and the channels that a write held. It returns as with nothing to commit, or true
-// when skip holds a channel. When those channels include every channel of the group, it
-// ends the uncommitted data of the group and records nothing.
+// holdUnstamped holds the samples of the group until the clock stamps them. It keeps
+// the answer of each channel that an earlier held commit promised and that no write
+// changed since. It asks skip once for each other channel, with no lock, records the
+// channels that skip holds and the channels that a write held, and promises the rest.
+// It returns as with nothing to commit, or true when skip holds a channel. When it
+// leaves every channel of the group, it ends the uncommitted data of the group.
 func (w *idxWriter) holdUnstamped(
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
-	var refused bool
-	leave := w.held.Copy()
-	if skip != nil {
-		for key := range w.internal {
-			if !skip(key) {
-				continue
-			}
+	var (
+		refused bool
+		leave   set.Set[ChannelKey]
+	)
+	for key := range w.internal {
+		if p, ok := w.promised[key]; ok && !p.changed {
+			continue
+		}
+		skipped := skip != nil && skip(key)
+		refused = refused || skipped
+		if skipped || w.held.Contains(key) {
 			if leave == nil {
 				leave = make(set.Set[ChannelKey])
 			}
 			leave.Add(key)
-			refused = true
+			continue
 		}
+		if w.promised == nil {
+			w.promised = make(map[ChannelKey]promise, len(w.internal))
+		}
+		w.promised[key] = promise{start: w.lastCommitEnd, count: w.sampleCount}
 	}
 	if len(leave) == len(w.internal) {
 		w.unstamped = false
@@ -428,30 +455,75 @@ func (w *idxWriter) holdUnstamped(
 	return w.lastCommitEnd, false, nil
 }
 
-// commitUnstamped commits the samples that the last held commit left, under the skip
-// answers that it recorded. It returns an error that wraps index.ErrDiscontinuous when
-// the clock still does not stamp them all, or when a later write added samples.
+// commitUnstamped commits the samples of each channel that a held commit promised and
+// that no commit stored since. It returns an error that wraps index.ErrDiscontinuous
+// and names the start of the earliest of those held commits when the clock still does
+// not stamp them all, or when a write landed in one of those channels after its held
+// commit.
 func (w *idxWriter) commitUnstamped(ctx context.Context) error {
-	if w.sampleCount != w.unstampedCount {
-		return unstampedError(w.lastCommitEnd)
+	var (
+		count   int64
+		changed bool
+		start   = telem.TimeStampMax
+	)
+	for _, p := range w.promised {
+		start = min(start, p.start)
+		count = max(count, p.count)
+		changed = changed || p.changed
 	}
-	end, stamped, err := w.resolveCommitEnd(ctx)
+	if changed {
+		return unstampedError(start)
+	}
+	end, stamped, err := w.resolveCommitEnd(ctx, count)
 	if err != nil {
 		return err
 	}
 	if !stamped {
-		return unstampedError(w.lastCommitEnd)
+		return unstampedError(start)
 	}
 	defer w.group.Publish()
-	_, _, err = w.commitData(ctx, end.Lower+1, nil, w.unstampedSkip)
+	for key, p := range w.promised {
+		if _, pErr := w.commitPromised(ctx, key, p, end.Lower+1, count); err == nil {
+			err = pErr
+		}
+	}
 	return err
 }
 
+// commitPromised commits the samples of the data channel key that a held commit
+// promised, through the end of that commit, under no skip. end is the end of a commit
+// of count samples of the group. It returns true when it committed them.
+func (w *idxWriter) commitPromised(
+	ctx context.Context,
+	key ChannelKey,
+	p promise,
+	end telem.TimeStamp,
+	count int64,
+) (bool, error) {
+	if p.count != count {
+		approx, stamped, err := w.resolveCommitEnd(ctx, p.count)
+		if err != nil {
+			return false, err
+		}
+		if !stamped {
+			return false, unstampedError(p.start)
+		}
+		end = approx.Lower + 1
+	}
+	left, _, err := w.internal[key].CommitHeldUnless(ctx, end, &w.group, nil)
+	if err != nil {
+		return false, err
+	}
+	delete(w.promised, key)
+	return !left, nil
+}
+
 // commitData commits every data channel of the group with end, except the channels in
-// leave and the channels for which skip returns true. It leaves a channel as Commit
-// does. It returns true for skipped when it skipped a channel or when skip holds a
-// channel in leave, and true for committed when it committed one. It commits every
-// channel, and returns the first error.
+// leave and the channels for which skip returns true. A channel that a held commit
+// promised, with no write in it since, commits through the end of that commit without
+// skip. It leaves a channel as Commit does. It returns true for skipped when it skipped
+// a channel or when skip holds a channel in leave, and true for committed when it
+// committed one. It commits every channel, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -462,6 +534,14 @@ func (w *idxWriter) commitData(
 		if key == w.idx.ch.Key {
 			continue
 		}
+		if p, ok := w.promised[key]; ok && !p.changed {
+			kept, pErr := w.commitPromised(ctx, key, p, end, w.sampleCount)
+			committed = committed || kept
+			if err == nil {
+				err = pErr
+			}
+			continue
+		}
 		if leave.Contains(key) {
 			skipped = skipped || skip != nil && skip(key)
 			continue
@@ -469,6 +549,9 @@ func (w *idxWriter) commitData(
 		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
 		skipped = skipped || keySkipped
 		committed = committed || cErr == nil && !left && !keySkipped
+		if cErr == nil && !keySkipped {
+			delete(w.promised, key)
+		}
 		if err == nil {
 			err = cErr
 		}
@@ -673,16 +756,17 @@ func (w *idxWriter) validateIndexSeries(s telem.Series) error {
 }
 
 // resolveCommitEnd returns the end timestamp for a commit. For an index channel, this
-// returns the high watermark. For a non-index channel, this returns a stamp to the
-// approximation of the end. It returns false when the clock has not committed the
-// stamps of the samples yet, and a later commit of the clock can still stamp them.
+// returns the high watermark. For a non-index channel, this returns the stamp of sample
+// count-1 of the group. It returns false when the clock has not committed that stamp
+// yet, and a later commit of the clock can still stamp it.
 func (w *idxWriter) resolveCommitEnd(
 	ctx context.Context,
+	count int64,
 ) (index.TimeStampApproximation, bool, error) {
 	if w.writingToIdx {
 		return index.Exactly(w.idx.highWaterMark), true, nil
 	}
-	approx, err := w.idx.Stamp(ctx, w.start, w.sampleCount-1, index.MustBeContinuous)
+	approx, err := w.idx.Stamp(ctx, w.start, count-1, index.MustBeContinuous)
 	if errors.IsAny(err, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
 		final, fErr := w.startUnstampable(ctx)
 		if fErr != nil || !final {

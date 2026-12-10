@@ -1749,6 +1749,75 @@ var _ = Describe("Writer Behavior", func() {
 					)
 
 					DescribeTable(
+						"Should store the samples that a held commit promised for a "+
+							"channel when a later write skips it",
+						func(ctx SpecContext, skipLater, stampFirst bool) {
+							a, b, iw, dw := openPairBehindClock(ctx)
+							stamped := 13*telem.SecondTS + 1
+							_, skipped := MustSucceed2(
+								dw.Commit(ctx, set.New(b).Contains),
+							)
+							Expect(skipped).To(BeTrue())
+							_, skipped = MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+								[]cesium.ChannelKey{a, b},
+								[]telem.Series{
+									telem.NewSeriesV[int64](4),
+									telem.NewSeriesV[int64](4),
+								},
+							), set.New(a).Contains))
+							Expect(skipped).To(BeTrue())
+							if stampFirst {
+								Expect(mustCommit(ctx, iw)).To(Equal(stamped))
+							}
+							if skipLater {
+								end, skipped := MustSucceed2(
+									dw.Commit(ctx, set.New(a).Contains),
+								)
+								Expect(skipped).To(BeFalse())
+								Expect(end).To(Equal(lo.Ternary(
+									stampFirst,
+									stamped,
+									10*telem.SecondTS,
+								)))
+							}
+							if !stampFirst {
+								Expect(mustCommit(ctx, iw)).To(Equal(stamped))
+							}
+							if skipLater && !stampFirst {
+								Expect(mustCommit(ctx, dw)).To(Equal(stamped))
+							}
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, a))
+							Expect(f.Get(a).Series).To(HaveLen(1))
+							Expect(f.SeriesAt(0)).To(MatchSeriesDataV[int64](1, 2, 3))
+							Expect(f.SeriesAt(0).TimeRange.End).
+								To(Equal(12*telem.SecondTS + 1))
+							if !skipLater {
+								expectNoData(ctx, b)
+								return
+							}
+							f = MustSucceed(db.Read(ctx, telem.TimeRangeMax, b))
+							Expect(f.Get(b).Series).To(HaveLen(1))
+							Expect(f.SeriesAt(0)).
+								To(MatchSeriesDataV[int64](1, 2, 3, 4))
+						},
+						Entry("at Close", false, false),
+						Entry(
+							"at a later commit that skips the channel while the clock "+
+								"lags",
+							true,
+							false,
+						),
+						Entry(
+							"at a later commit that skips the channel once the clock "+
+								"stamps",
+							true,
+							true,
+						),
+					)
+
+					DescribeTable(
 						"Should leave the channel that a write skipped",
 						func(ctx SpecContext, held, commitLater bool) {
 							a, b, iw, dw := openPairBehindClock(ctx)
