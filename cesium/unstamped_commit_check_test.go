@@ -28,12 +28,19 @@ var _ = Describe(
 			opts    []cesium.Option
 			writers []*cesium.Writer
 		)
+		// closeWriters closes every writer of the spec, then checks each close, so a
+		// failed close leaves no writer for a later spec.
 		closeWriters := func() {
 			GinkgoHelper()
-			for _, w := range writers {
-				Expect(w.Close()).To(Succeed())
-			}
+			ws := writers
 			writers = nil
+			errs := make([]error, 0, len(ws))
+			for _, w := range ws {
+				errs = append(errs, w.Close())
+			}
+			for _, err := range errs {
+				Expect(err).To(Succeed())
+			}
 		}
 		create := func(ctx SpecContext, o ...cesium.Option) {
 			GinkgoHelper()
