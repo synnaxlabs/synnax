@@ -231,14 +231,14 @@ var _ = Describe("Files of core/v0.62.0", func() {
 	})
 
 	Describe("On a Core that never issued the key of the file", func() {
-		It("Should drop the channel of a log", func(ctx SpecContext) {
+		It("Should drop the channel entry of a log", func(ctx SpecContext) {
 			Expect(logChannels(ctx, importReleased(ctx, "log.json", true))).
-				To(Equal([]channel.Key{0}))
+				To(BeEmpty())
 		})
 
-		It("Should drop the channel input of a graph Arc", func(ctx SpecContext) {
+		It("Should clear the channel input of a graph Arc", func(ctx SpecContext) {
 			Expect(arcInput(ctx, importReleased(ctx, "arc_graph.json", false))).
-				To(BeNumerically("==", 0))
+				To(BeNil())
 		})
 	})
 })
