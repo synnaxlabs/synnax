@@ -114,7 +114,7 @@ export type InvalidateHandler = (
  * channel and the virtual index of one.
  */
 export const calculated = (p: channel.Payload): boolean =>
-  channel.isCalculated(p) || (p.virtual && p.isIndex);
+  p.calculated || (p.virtual && p.isIndex);
 
 /**
  * Caches blocks of channel samples under one byte budget. The least recently used block

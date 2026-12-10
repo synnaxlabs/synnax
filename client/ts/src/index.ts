@@ -132,6 +132,5 @@ export type Role = access.role.Role;
 export type Param = arc.types.Param;
 export const Channel = channel.Channel;
 export type Channel = channel.Channel;
-export const isCalculated = channel.isCalculated;
 export const Frame = framer.Frame;
 export type Frame = framer.Frame;
