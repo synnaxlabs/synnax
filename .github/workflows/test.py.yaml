@@ -256,6 +256,7 @@ jobs:
       # rows use the same stubs, and a Windows ARM row can lack dev dependencies that
       # have no wheel for it, so only the x64 row checks them when both run.
       - name: Check types
+        id: types
         if: runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows
         shell: bash
         env:
@@ -293,9 +294,13 @@ jobs:
         run: echo 'PYTEST_ADDOPTS=-m "not http and not ws"' >> "$GITHUB_ENV"
 
       # Without a limit, a hung test run holds the job for up to 6 hours. Only Python
-      # 3.15 measures coverage.
+      # 3.15 measures coverage. A newest run still tests after a type error, as a new
+      # type stub must not hide a runtime break.
       - name: Test
-        if: inputs.test && (inputs.coverage_module == '' || matrix.python != '3.15')
+        if:
+          inputs.test && (inputs.coverage_module == '' || matrix.python != '3.15') &&
+          (success() || !cancelled() && inputs.newest && steps.types.outcome ==
+          'failure')
         timeout-minutes: 5
         run: uv run pytest
 
