@@ -23,7 +23,7 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { MONACO_TIMEOUT } from "@/testutil";
+import { getInputItem, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
@@ -321,6 +321,17 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await fill(name);
       await clickCreate();
       await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
+    });
+
+    it("should put each field one field gap below the field above it", async () => {
+      await openModal({ group: (await createFolder()).key });
+      const folder = getInputItem("Folder").getBoundingClientRect();
+      const expression = getInputItem("Expression").getBoundingClientRect();
+      const operation = getInputItem("Operation").getBoundingClientRect();
+      // A field's help text fills the gap below it, so each field ends where the next
+      // one starts.
+      expect(expression.top).toBeCloseTo(folder.bottom, 0);
+      expect(operation.top).toBeCloseTo(expression.bottom, 0);
     });
 
     it("should keep the folder for the next channel when create more is enabled", async () => {
