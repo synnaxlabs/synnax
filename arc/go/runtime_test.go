@@ -69,8 +69,7 @@ func newRuntimeHarness(
 }
 
 // newFlowHarness opens a runtime harness for source with an input channel x of data
-// type
-// in at key 100 and an output channel out of data type out at key 200.
+// type in at key 100 and an output channel out of data type out at key 200.
 func newFlowHarness(
 	ctx context.Context,
 	source string,
