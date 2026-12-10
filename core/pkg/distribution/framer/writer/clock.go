@@ -595,10 +595,12 @@ func (c *clockWriter) syncEntry(ctx context.Context) error {
 // reports that the session writes the clock's index and does not refuse the end. It
 // commits the clock when decide refuses the end. The decision and the call run under
 // one hold of the entry's read lock, so no transfer on the clock lands between them.
-// EndDomain returns false when decide refuses the end, or when the clock keeps its
-// domain: for skip, or when the session does not hold the clock. A session that holds
-// the clock before its first write returns true, since the handoff at that write ends
-// the domain.
+// EndDomain returns false when decide refuses the end, when the session lacks control
+// of one of its channels on the clock, or when the clock keeps its domain: for skip, or
+// when the session does not hold the clock. A refusal for a lacked channel commits as a
+// refusal by decide does. A session that holds the clock before its first write returns
+// true, since the handoff at that write ends the domain. A session that does not write
+// the clock ends nothing.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -609,10 +611,11 @@ func (c *clockWriter) EndDomain(
 		defer c.entry.mu.RUnlock()
 	}
 	writes, refused := decide(c.clock)
+	lacks := slices.ContainsFunc(c.member.keys, skip)
 	if !writes {
-		return true, nil
+		return !lacks, nil
 	}
-	if refused {
+	if refused || lacks {
 		_, _, err := c.commitLocked(ctx, skip)
 		return false, err
 	}

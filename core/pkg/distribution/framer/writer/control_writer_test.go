@@ -974,7 +974,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					},
 				)
 				It(
-					"Should keep an index domain when it lost a data channel",
+					"Should end no domain of an index when it lost a data channel",
 					func(ctx SpecContext) {
 						first, second := GenerateChannelKey(), GenerateChannelKey()
 						Expect(db.CreateChannel(
@@ -1019,10 +1019,9 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						MustSucceed(live.Write(ctx, frameAt(20)))
 						MustSucceed(live.Commit(ctx))
 						Expect(live.Close()).To(Succeed())
-						Expect(read(ctx, idx).Series).To(HaveLen(1))
-						Expect(read(ctx, data).Series).To(HaveLen(1))
 						after := (20 * telem.SecondTS).SpanRange(telem.Second)
 						for _, key := range all {
+							Expect(read(ctx, key).Series).To(HaveLen(1))
 							Expect(read(ctx, key).Len()).To(Equal(int64(2)))
 							Expect(
 								MustSucceed(db.Read(ctx, after, key)).Get(key).Len(),
@@ -1807,6 +1806,55 @@ var _ = Describe("Writer control on the pointer log", func() {
 		},
 		Entry("after a refused write", true),
 		Entry("with no refused write", false),
+	)
+
+	It(
+		"Should end the domain of a persist only writer while a live writer holds "+
+			"its data channel",
+		func(ctx SpecContext) {
+			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			keys := []cesium.ChannelKey{idx, data}
+			fr := func(seconds ...telem.TimeStamp) telem.Frame[cesium.ChannelKey] {
+				values := make([]int64, len(seconds))
+				for i, s := range seconds {
+					values[i] = int64(s)
+				}
+				return telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(seconds...),
+					telem.NewSeries(values),
+				})
+			}
+			live := MustSucceed(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: control.Subject{Key: "live", Name: "live"},
+				Channels:       []cesium.ChannelKey{data},
+				Start:          100 * telem.SecondTS,
+				Authorities:    []control.Authority{1},
+			}))
+			persist := MustSucceed(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: control.Subject{Key: "persist", Name: "persist"},
+				Channels:       keys,
+				Start:          1 * telem.SecondTS,
+				Authorities:    []control.Authority{1},
+				Mode:           writer.ModePersistOnly,
+			}))
+			MustSucceed(persist.Write(ctx, fr(1, 2)))
+			MustSucceed(persist.Commit(ctx))
+			Expect(persist.EndDomain(ctx, idx)).To(Succeed())
+			MustSucceed(persist.Write(ctx, fr(5, 6)))
+			MustSucceed(persist.Commit(ctx))
+			Expect(persist.Close()).To(Succeed())
+			Expect(live.Close()).To(Succeed())
+			f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			series := f.Get(data).Series
+			Expect(series).To(HaveLen(2))
+			Expect(series[1]).To(MatchSeriesDataV[int64](5, 6))
+		},
 	)
 
 	It(
