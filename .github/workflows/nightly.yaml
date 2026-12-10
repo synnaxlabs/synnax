@@ -93,6 +93,42 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  # The pull request gate leaves out the Gorp benchmarks, so this run compares them on
+  # main against the commit of the last green nightly run. A regression fails the run,
+  # and the relay reports it.
+  go-bench-base:
+    name: Find the Go benchmark base
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      sha: ${{ steps.base.outputs.sha }}
+    timeout-minutes: 10
+    steps:
+      - name: Find the commit of the last green nightly run
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh run list -R "$GITHUB_REPOSITORY" -w nightly.yaml -b main \
+            -s success -L 1 --json headSha --jq '.[0].headSha // empty')
+          if [ -z "$sha" ] || [ "$sha" = "$GITHUB_SHA" ]; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" \
+              --jq '.parents[0].sha')
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  go-bench:
+    name: Go benchmarks
+    needs: go-bench-base
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.go.yaml
+    with:
+      base: ${{ needs.go-bench-base.outputs.sha }}
+      manifest: .github/bench-go-nightly.json
+
   # Only this run saves the Go caches of most modules, and a failed run saves some.
   prune:
     name: Prune older caches
@@ -188,6 +224,8 @@ jobs:
     name: Relay the failure
     needs:
       - ci
+      - go-bench-base
+      - go-bench
       - typescript-window
       - latest-runtimes
       - prune

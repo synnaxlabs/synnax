@@ -1,10 +1,5 @@
 [
   {
-    "module": "gorp",
-    "package": ".",
-    "bench": "^BenchmarkOrcTable$"
-  },
-  {
     "module": "core",
     "package": "./pkg/service/channel",
     "bench": "^Benchmark(Retrieve|Search|RetrieveByPath|MatchIndexes|WriterCreate|WriterRename|WriterMove)$"
