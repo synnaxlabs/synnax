@@ -10,6 +10,10 @@
 package cesium_test
 
 import (
+	"slices"
+	"sync"
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -25,13 +29,30 @@ var _ = Describe(
 	func() {
 		for fsName, openFS := range FileSystems {
 			Context("FS: "+fsName, func() {
-				var db *cesium.DB
+				var (
+					db      *cesium.DB
+					mu      sync.Mutex
+					handled []error
+				)
+				reports := func() []error {
+					mu.Lock()
+					defer mu.Unlock()
+					return slices.Clone(handled)
+				}
 				BeforeEach(func(ctx SpecContext) {
-					db = openDBOnFS(ctx, openFS())
+					handled = nil
+					db = openDBOnFS(ctx, openFS(), cesium.WithErrorHandler(
+						func(err error) {
+							mu.Lock()
+							defer mu.Unlock()
+							handled = append(handled, err)
+						},
+					))
 					DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 				})
-				It("Should keep the data channel readable when it commits after the "+
-					"first writer lost control", func(ctx SpecContext) {
+				It("Should store the samples of the first writer at their stamps, "+
+					"drop the sample of the second writer that the index does not "+
+					"stamp, and report it once", func(ctx SpecContext) {
 					idx, data := GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(
 						ctx,
@@ -74,28 +95,29 @@ var _ = Describe(
 						[]cesium.ChannelKey{data},
 						[]telem.Series{telem.NewSeriesV[int64](7)},
 					), nil))
-					_, _, commitErr := second.Commit(ctx, nil)
-					closeErr := second.Close()
+					MustSucceed2(second.Commit(ctx, nil))
+					Expect(second.Close()).To(Succeed())
 					Expect(first.Close()).To(Succeed())
 					Expect(iw.Close()).To(Succeed())
+					By("Storing 1, 2, and 3 at 10 s to 12 s, and not 7")
 					series := MustSucceed(
 						db.Read(ctx, telem.TimeRangeMax, data),
 					).Get(data).Series
-					By(
-						"Storing the sample of the second writer at 10 s, or refusing it",
-					)
-					if commitErr != nil {
-						Expect(commitErr).To(MatchError(index.ErrDiscontinuous))
-						Expect(closeErr).To(MatchError(index.ErrDiscontinuous))
-						Expect(series).To(BeEmpty())
-						return
+					Expect(series).ToNot(BeEmpty())
+					values := make([]int64, 0, 3)
+					for _, s := range series {
+						values = append(values, s.Unmarshal[int64]()...)
 					}
-					Expect(closeErr).ToNot(HaveOccurred())
-					Expect(series).To(HaveLen(1))
-					Expect(series[0].TimeRange).To(Equal(
-						(10 * telem.SecondTS).Range(10*telem.SecondTS + 1),
-					))
-					Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{7}))
+					Expect(values).To(Equal([]int64{1, 2, 3}))
+					Expect(series[0].TimeRange.Start).To(Equal(10 * telem.SecondTS))
+					Expect(series[len(series)-1].TimeRange.End).To(
+						Equal(12*telem.SecondTS + 1),
+					)
+					By("Reporting the dropped sample once")
+					Eventually(reports).Should(
+						ConsistOf(MatchError(index.ErrDiscontinuous)),
+					)
+					Consistently(reports, 250*time.Millisecond).Should(HaveLen(1))
 				})
 			})
 		}
