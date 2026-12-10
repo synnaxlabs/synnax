@@ -137,13 +137,21 @@ export const drawRows = (
   });
 };
 
-/** Draws the thumb of a paused view's scrollbar. */
+/** Draws the thumb of a paused view's scrollbar, over the range it shades. */
 export const drawScrollbar = (
   canvas: draw2d.Canvas,
   { region }: Lines,
   { theme: t }: Paint,
-  { y, height }: Scrollbar,
-): void =>
+  { y, height, shade }: Scrollbar,
+): void => {
+  if (shade != null)
+    canvas.box({
+      region: box.construct(
+        { x: box.right(region) - SCROLLBAR_WIDTH, y: shade.y },
+        { width: SCROLLBAR_WIDTH, height: shade.height },
+      ),
+      fill: color.setOpacity(t.colors.primary.z, 0.4),
+    });
   canvas.box({
     region: box.construct(
       { x: box.right(region) - SCROLLBAR_WIDTH, y },
@@ -152,6 +160,7 @@ export const drawScrollbar = (
     fill: t.colors.gray.l6,
     radius: Math.round(t.sizes.border.radius.tiny * t.sizes.base),
   });
+};
 
 /** Draws a time beside a dragged thumb, in a font of a given width. */
 export const drawDragTime = (

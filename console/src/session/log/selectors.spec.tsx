@@ -21,6 +21,7 @@ const KEY = "log-1";
 const customState: Log.State = {
   hold: true,
   position: "",
+  range: null,
   toolbar: { selectedTab: "properties" },
 };
 
@@ -92,5 +93,19 @@ describe("log selector hooks", () => {
       store.dispatch(Log.setHold({ key: KEY, hold: false }));
     });
     expect(result.current).toBe(false);
+  });
+
+  it("should track the dropped range across dispatches", () => {
+    const store = storeWith(Log.ZERO_SLICE_STATE);
+    const { result } = renderHook(() => Log.useSelectRange(), {
+      wrapper: wrapperFor(store, KEY),
+    });
+    expect(result.current).toBeNull();
+    const range = { start: "10000000000", end: "20000000000" };
+    act(() => {
+      store.dispatch(Log.create({ key: KEY }));
+      store.dispatch(Log.setRange({ key: KEY, range }));
+    });
+    expect(result.current).toEqual(range);
   });
 });
