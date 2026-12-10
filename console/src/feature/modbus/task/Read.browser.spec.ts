@@ -252,6 +252,12 @@ describe("Read", () => {
     );
     const enabled = await client.channels.retrieve(deployed.config.channels[0].channel);
     expect(enabled.name).toBe(name);
+    await screen.findByText(name);
+    const saved = await client.tasks.retrieve({
+      key: draft.key,
+      schemas: Modbus.Task.READ_SCHEMAS,
+    });
+    expect(saved.config.channels[1].channel).toBe(0);
   });
 
   it("should keep the index of its own reads when another read binds first", async () => {

@@ -139,7 +139,7 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<ReadChannel>) => (
 const Form: FC = () => {
   const dev = Server.useFromConfig();
   const resolve = (c: ReadChannel) =>
-    dev == null ? null : { channel: readChannel(dev, c) };
+    dev == null || c.disabled ? null : { channel: readChannel(dev, c) };
   return (
     <RegisterMapProvider>
       <Task.Views.List
