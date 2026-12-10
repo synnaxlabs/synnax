@@ -11,10 +11,13 @@ package calculation_test
 
 import (
 	"fmt"
+	"slices"
+	"sync"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -39,11 +42,12 @@ import (
 
 var _ = Describe("Pick read failure checks", func() {
 	var (
-		node     disttestutil.Node
-		faulty   *fstestutil.FaultyFS
-		channels *channel.Service
-		svc      *calculation.Service
-		logs     *observer.ObservedLogs
+		node         disttestutil.Node
+		faulty       *fstestutil.FaultyFS
+		channels     *channel.Service
+		svc          *calculation.Service
+		logs         *observer.ObservedLogs
+		errorHandler func(error)
 	)
 	BeforeEach(func(ctx SpecContext) {
 		faulty = fstestutil.WrapFaultyFS(xfs.NewMem())
@@ -69,6 +73,8 @@ var _ = Describe("Pick read failure checks", func() {
 			Status:  statuses,
 			Group:   groups,
 		}))
+	})
+	JustBeforeEach(func(ctx SpecContext) {
 		core, observed := observer.New(zapcore.WarnLevel)
 		logs = observed
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -78,19 +84,26 @@ var _ = Describe("Pick read failure checks", func() {
 			DB:              node.DB,
 			Channel:         channels,
 			Framer:          node.Framer,
+			ErrorHandler:    errorHandler,
 			Instrumentation: alamos.New("calculation", alamos.WithLogger(logger)),
 		}))
 	})
 
 	start := 10 * telem.SecondTS
+	createIn := func(ctx SpecContext, tx gorp.Tx, ch channel.Channel) channel.Channel {
+		GinkgoHelper()
+		Expect(channels.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
+		return ch
+	}
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
+			ch = createIn(ctx, tx, ch)
+			return nil
 		})).To(Succeed())
 		return ch
 	}
-	// stored creates a channel whose index holds n stamps, span apart.
+	// stored creates a channel whose index holds 17 stamps, span apart.
 	stored := func(ctx SpecContext, name string, span telem.TimeSpan) channel.Channel {
 		GinkgoHelper()
 		index := createChannel(ctx, channel.Channel{
@@ -148,47 +161,9 @@ var _ = Describe("Pick read failure checks", func() {
 		defer faulty.SetOptions()
 		return f()
 	}
-	failedReadWarning := SatisfyAll(
-		HaveField("Entry.Level", zapcore.WarnLevel),
-		WithTransform(
-			func(e observer.LoggedEntry) string {
-				return fmt.Sprint(e.ContextMap()["error"])
-			},
-			ContainSubstring(fstestutil.ErrFault.Error()),
-		),
-	)
-
-	It("Should save a calculation with the pick for no stored data and a warning "+
-		"when the read of an input fails", func(ctx SpecContext) {
-		slow := stored(ctx, "slow", telem.Second)
-		fast := stored(ctx, "fast", 100*telem.Millisecond)
-		read := calculation.Calculation{
-			Output:     output(ctx, "read").Key(),
-			Expression: "return slow + fast",
-		}
-		Expect(create(ctx, &read)).To(Succeed())
-		Expect(primaryOf(ctx, read.Key)).To(Equal(new(fast.Key())))
-		failed := calculation.Calculation{
-			Output:     output(ctx, "failed").Key(),
-			Expression: "return slow + fast",
-		}
-		Expect(withFailedReads(func() error { return create(ctx, &failed) })).
-			To(Succeed())
-		Expect(primaryOf(ctx, failed.Key)).To(Equal(new(slow.Key())))
-		Expect(logs.FilterField(zap.String("channel", "fast")).All()).
-			To(ContainElement(failedReadWarning))
-	})
-
-	It("Should upgrade a calculation with the pick for no stored data and a warning "+
-		"when the read of an input fails", func(ctx SpecContext) {
-		slow := stored(ctx, "slow", telem.Second)
-		fast := stored(ctx, "fast", 100*telem.Millisecond)
-		c := calculation.Calculation{
-			Output:     output(ctx, "out").Key(),
-			Expression: "return slow + fast",
-		}
-		Expect(create(ctx, &c)).To(Succeed())
-		Expect(primaryOf(ctx, c.Key)).To(Equal(new(fast.Key())))
+	// upgrade clears the primary of c and runs the primary upgrade under failed reads.
+	upgrade := func(ctx SpecContext, c calculation.Calculation) error {
+		GinkgoHelper()
 		Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
 			Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](c.Key)).
 			Change(func(
@@ -199,15 +174,141 @@ var _ = Describe("Pick read failure checks", func() {
 				return c
 			}).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(withFailedReads(func() error {
+		return withFailedReads(func() error {
 			return gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         node.DB,
 				Namespace:  "pick_read_check",
 				Migrations: []gorp.Migration{svc.PrimaryMigration()},
 			})
-		})).To(Succeed())
-		Expect(primaryOf(ctx, c.Key)).To(Equal(new(slow.Key())))
-		Expect(logs.FilterField(zap.String("channel", "fast")).All()).
-			To(ContainElement(failedReadWarning))
+		})
+	}
+	// failedRead matches the error of a failed read of the stored samples of name.
+	failedRead := func(name string) types.GomegaMatcher {
+		return SatisfyAll(
+			MatchError(fstestutil.ErrFault),
+			MatchError(ContainSubstring(fmt.Sprintf("channel %s ", name))),
+		)
+	}
+	failedReadWarning := func(name string) types.GomegaMatcher {
+		return SatisfyAll(
+			HaveField("Entry.Level", zapcore.WarnLevel),
+			WithTransform(
+				func(e observer.LoggedEntry) string {
+					return fmt.Sprint(e.ContextMap()["error"])
+				},
+				SatisfyAll(
+					ContainSubstring(fstestutil.ErrFault.Error()),
+					ContainSubstring(fmt.Sprintf("channel %s ", name)),
+				),
+			),
+		)
+	}
+
+	Context("With an error handler", func() {
+		var (
+			mu      sync.Mutex
+			handled []error
+		)
+		BeforeEach(func() {
+			handled = nil
+			errorHandler = func(err error) {
+				mu.Lock()
+				defer mu.Unlock()
+				handled = append(handled, err)
+			}
+		})
+		handledErrors := func() []error {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(handled)
+		}
+
+		It("Should save with the pick for no stored data and hand each failed read to "+
+			"the handler", func(ctx SpecContext) {
+			slow := stored(ctx, "slow", telem.Second)
+			fast := stored(ctx, "fast", 100*telem.Millisecond)
+			read := calculation.Calculation{
+				Output:     output(ctx, "read").Key(),
+				Expression: "return slow + fast",
+			}
+			Expect(create(ctx, &read)).To(Succeed())
+			Expect(primaryOf(ctx, read.Key)).To(Equal(new(fast.Key())))
+			Expect(handledErrors()).To(BeEmpty())
+			failed := calculation.Calculation{
+				Output:     output(ctx, "failed").Key(),
+				Expression: "return slow + fast",
+			}
+			Expect(withFailedReads(func() error { return create(ctx, &failed) })).
+				To(Succeed())
+			Expect(primaryOf(ctx, failed.Key)).To(Equal(new(slow.Key())))
+			Expect(handledErrors()).
+				To(ConsistOf(failedRead("slow"), failedRead("fast")))
+			Expect(logs.All()).ToNot(ContainElement(failedReadWarning("fast")))
+		})
+
+		It("Should upgrade with the pick for no stored data and hand each failed read "+
+			"to the handler", func(ctx SpecContext) {
+			slow := stored(ctx, "slow", telem.Second)
+			fast := stored(ctx, "fast", 100*telem.Millisecond)
+			c := calculation.Calculation{
+				Output:     output(ctx, "out").Key(),
+				Expression: "return slow + fast",
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(primaryOf(ctx, c.Key)).To(Equal(new(fast.Key())))
+			Expect(upgrade(ctx, c)).To(Succeed())
+			Expect(primaryOf(ctx, c.Key)).To(Equal(new(slow.Key())))
+			Expect(handledErrors()).
+				To(ConsistOf(failedRead("slow"), failedRead("fast")))
+		})
+
+		It("Should hand the handler nothing for an input that the same save creates",
+			func(ctx SpecContext) {
+				out := output(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return fresh",
+				}
+				var fresh channel.Channel
+				// The time-series store holds a new channel only once its save commits,
+				// so the pick reads fresh as not found.
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					index := createIn(ctx, tx, channel.Channel{
+						Name:     "fresh_time",
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					})
+					fresh = createIn(ctx, tx, channel.Channel{
+						Name:       "fresh",
+						DataType:   telem.Float32T,
+						LocalIndex: index.LocalKey,
+					})
+					return svc.NewWriter(tx).Create(ctx, &c)
+				})).To(Succeed())
+				Expect(primaryOf(ctx, c.Key)).To(Equal(new(fresh.Key())))
+				Expect(handledErrors()).To(BeEmpty())
+			},
+		)
+	})
+
+	Context("With no error handler", func() {
+		BeforeEach(func() { errorHandler = nil })
+
+		It("Should save with the pick for no stored data and log each failed read as "+
+			"a warning", func(ctx SpecContext) {
+			slow := stored(ctx, "slow", telem.Second)
+			stored(ctx, "fast", 100*telem.Millisecond)
+			c := calculation.Calculation{
+				Output:     output(ctx, "out").Key(),
+				Expression: "return slow + fast",
+			}
+			Expect(withFailedReads(func() error { return create(ctx, &c) })).
+				To(Succeed())
+			Expect(primaryOf(ctx, c.Key)).To(Equal(new(slow.Key())))
+			Expect(logs.All()).To(ContainElements(
+				failedReadWarning("slow"),
+				failedReadWarning("fast"),
+			))
+		})
 	})
 })
