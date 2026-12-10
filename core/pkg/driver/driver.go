@@ -631,14 +631,16 @@ func (d *Driver) pipeOutput(
 	startedAt time.Time,
 ) *output {
 	out := &output{}
-	var firstLine sync.Once
-	onLoaded := func(crash bool) {
-		firstLine.Do(func() {
+	var firstOutput sync.Once
+	onRead := func() {
+		firstOutput.Do(func() {
 			d.cfg.L.Info(
-				"Driver wrote its first line",
+				"Driver wrote its first output",
 				zap.Duration("since_start", time.Since(startedAt)),
 			)
 		})
+	}
+	onLoaded := func(crash bool) {
 		if crash {
 			out.crashed.Store(true)
 		} else {
@@ -647,7 +649,13 @@ func (d *Driver) pipeOutput(
 	}
 	pipe := func(key string, r io.ReadCloser, lastErr *string) {
 		sCtx.Go(func(context.Context) error {
-			*lastErr = log.PipeToLogger(r, d.cfg.L, d.started, startedOnce, onLoaded)
+			*lastErr = log.PipeToLogger(
+				readNotifier{ReadCloser: r, onRead: onRead},
+				d.cfg.L,
+				d.started,
+				startedOnce,
+				onLoaded,
+			)
 			out.reads.Done()
 			return nil
 		},
@@ -661,6 +669,21 @@ func (d *Driver) pipeOutput(
 	pipe("stdout_pipe", stdout, &out.stdoutErr)
 	pipe("stderr_pipe", stderr, &out.stderrErr)
 	return out
+}
+
+// readNotifier calls onRead after each read that returns data. It sees output
+// that PipeToLogger does not count as loaded, such as a loader message on stderr.
+type readNotifier struct {
+	io.ReadCloser
+	onRead func()
+}
+
+func (r readNotifier) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if n > 0 {
+		r.onRead()
+	}
+	return n, err
 }
 
 // watchRestart calls stopRun in a goroutine of sCtx when a restart request arrives
