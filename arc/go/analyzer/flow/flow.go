@@ -605,7 +605,7 @@ func flowSourceType(
 	}
 	if prevID := prevNode.Identifier(); prevID != nil {
 		srcName := parser.IdentifierName(prevID).String()
-		srcSym, err := ctx.ResolveName(parser.IdentifierName(prevID))
+		srcSym, err := ctx.Scope.ResolveName(ctx, parser.IdentifierName(prevID))
 		if err != nil {
 			return types.Type{}, ""
 		}
@@ -662,7 +662,8 @@ func resolveFunc[T antlr.ParserRuleContext](
 }
 
 // lookupFunc returns the func that fn calls and its name, or nil when fn calls no func.
-// It reports nothing, so it suits a node whose own analysis reports its callee.
+// fn's own analysis reports its callee, so lookupFunc reports only a stage or sequence
+// call, which is valid on its own but cannot feed the next node.
 func lookupFunc[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	fn parser.IFunctionContext,
@@ -670,7 +671,15 @@ func lookupFunc[T antlr.ParserRuleContext](
 	head, tail := parser.FunctionNameParts(fn)
 	name := parser.FunctionName(fn)
 	sym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
-	if err != nil || sym.Kind != symbol.KindFunction {
+	if err != nil {
+		return nil, name
+	}
+	if sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence {
+		ctx.Diagnostics.Add(
+			codes.NotCallable.Atf(ctx.AST, "%s is not a function", name),
+		)
+	}
+	if sym.Kind != symbol.KindFunction {
 		return nil, name
 	}
 	return sym, name
@@ -1193,7 +1202,8 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		fnName := parser.FunctionName(fn)
-		sym, err := ctx.ResolveCallee(parser.FunctionNameParts(fn))
+		head, tail := parser.FunctionNameParts(fn)
+		sym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 		if err != nil || sym.Kind != symbol.KindFunction {
 			return types.Type{}
 		}
@@ -1202,7 +1212,7 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 			"the next node in the chain expects an input")
 	}
 	if idNode := ctx.AST.Identifier(); idNode != nil {
-		sym, err := ctx.ResolveName(parser.IdentifierName(idNode))
+		sym, err := ctx.Scope.ResolveName(ctx, parser.IdentifierName(idNode))
 		if err != nil {
 			return types.Type{}
 		}

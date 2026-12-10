@@ -4218,5 +4218,56 @@ x -> nope() -> {
 		Entry("an undefined func after an input routing table", `{
 	x: a
 } -> nope()`, codes.SymbolUndefined, protocol.Position{Line: 2, Character: 5}),
+		Entry(
+			"a deprecated name before a channel",
+			`x -> now -> y`,
+			codes.DeprecatedSymbol,
+			protocol.Position{Line: 0, Character: 5},
+		),
+		Entry(
+			"a deprecated name before a channel in a routing entry",
+			`func split() {value f64} (high f64, low f64) {
+	high = value
+}
+x -> split() -> {
+	high: now -> y
+}`,
+			codes.DeprecatedSymbol,
+			protocol.Position{Line: 4, Character: 7},
+		),
+		Entry(
+			"a deprecated name before a transition",
+			`now => y`,
+			codes.DeprecatedSymbol,
+			protocol.Position{Line: 0, Character: 0},
+		),
+	)
+
+	DescribeTable(
+		"Should report a stage call that feeds a func",
+		func(bCtx SpecContext, source string, pos protocol.Position) {
+			Expect(at(analyze(bCtx, source), codes.NotCallable)).
+				To(Equal([]protocol.Position{pos}))
+		},
+		Entry("before a func", `stage press(target f64) {
+	1 -> y
+}
+func double() {value f64} f64 {
+	return value * 2.0
+}
+x => press(target=1) -> double() -> y`, protocol.Position{Line: 6, Character: 24}),
+		Entry("before an output routing table", `stage press(target f64) {
+	1 -> y
+}
+func sink() {value f64} {}
+x => press(target=1) -> {
+	high: x -> sink()
+}`, protocol.Position{Line: 4, Character: 24}),
+		Entry("after an input routing table", `stage press(target f64) {
+	1 -> y
+}
+{
+	x: y
+} => press(target=1)`, protocol.Position{Line: 3, Character: 0}),
 	)
 })
