@@ -66,7 +66,7 @@ var _ = Describe("Go Actions Plugin", func() {
 		})
 
 		Context("types that Go omits", func() {
-			It("Should emit no files", func() {
+			It("Should emit no actions for the omitted type", func() {
 				source := `
 					@go output "core/pkg/service/counter"
 
@@ -76,6 +76,10 @@ var _ = Describe("Go Actions Plugin", func() {
 						action Reset {}
 
 						@go omit
+					}
+
+					Gauge struct {
+						key uuid
 					}
 				`
 				resp := MustGenerate(source, "counter", loader, p)
