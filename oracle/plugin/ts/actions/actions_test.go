@@ -67,6 +67,31 @@ var _ = Describe("TS Actions Plugin", func() {
 			})
 		})
 
+		Context("two types with actions in one output", func() {
+			It("Should return an error", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+					}
+
+					Gauge struct {
+						key uuid
+
+						action Clear {}
+					}
+				`
+				req := MustGenerateRequest(source, "counter", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"client/ts/src/counter: only one type with actions is allowed per " +
+						"output, found counter.Counter and counter.Gauge",
+				)))
+			})
+		})
+
 		Context("hand-written types", func() {
 			It("Should not emit an actions.gen.ts file", func() {
 				source := `

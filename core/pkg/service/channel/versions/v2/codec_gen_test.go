@@ -88,6 +88,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v2.PendingDrop]()).To(Equal("PendingDrop"))
+			Expect(types.Name[*v2.PendingDrop]()).To(Equal("PendingDrop"))
 		})
 	})
 	Describe("Tombstone", func() {
@@ -114,6 +115,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v2.Tombstone]()).To(Equal("channel_tombstone"))
+			Expect(types.Name[*v2.Tombstone]()).To(Equal("channel_tombstone"))
 		})
 	})
 })

@@ -288,6 +288,12 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeCalculation:
+	default:
+		ins.L.Warn(
+			"found a group under a parent of unknown type",
+			zap.Stringer("key", grp.Key),
+			zap.String("type", string(parent.Type)),
+		)
 	}
 }
 

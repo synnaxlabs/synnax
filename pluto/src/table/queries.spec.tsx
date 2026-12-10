@@ -21,6 +21,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Table } from "@/table";
 import {
   createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
   renderHookSuspended,
   renderSuspendable,
 } from "@/testutil";
@@ -111,32 +113,16 @@ describe("table queries", () => {
 
     it("should retrieve the tables with the keys", async () => {
       const [a, b] = await Promise.all([createTable(), createTable()]);
-      const { result } = await renderHookSuspended(
-        () => Table.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(Table.useMultiple, [a.key, b.key], wrapper);
     });
 
     it("should update when one of the tables is renamed", async () => {
       const [a, b] = await Promise.all([createTable(), createTable()]);
-      const { result } = await renderHookSuspended(
-        () => Table.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      const name = `renamed_${a.key}`;
-      await act(async () => {
-        await client.tables.rename(a.key, name);
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name }),
-        ),
+      await expectMultipleRename(
+        Table.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.tables.rename(key, name),
+        wrapper,
       );
     });
   });
