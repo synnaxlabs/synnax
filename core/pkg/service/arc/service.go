@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
@@ -598,9 +599,9 @@ func (s *Service) buildIn(
 	return b, nil
 }
 
-// channelKeys returns the channels that the nodes and functions of program read and
-// write, each sorted with no repeats. For a graph, only its functions count: the node
-// configs reference their own channels.
+// channelKeys returns the channels that the nodes, functions, and declared stages and
+// sequences of program read and write, each sorted with no repeats. For a graph, only
+// its functions count: the node configs reference their own channels.
 func channelKeys(program ir.IR, graph bool) (reads, writes []channel.Key) {
 	if graph {
 		program.Nodes = nil
@@ -630,12 +631,28 @@ func collectKeys(
 	for i := range program.Functions {
 		n += len(held(program.Functions[i].Channels))
 	}
+	// A body that no line uses has no node, so its symbol holds its channels.
+	var bodies []*symbol.Symbol
+	if program.Symbols != nil {
+		bodies = lo.Filter(
+			program.Symbols.Children(),
+			func(s *symbol.Symbol, _ int) bool {
+				return s.IsTemplate()
+			},
+		)
+	}
+	for _, b := range bodies {
+		n += len(held(b.Channels))
+	}
 	keys := make([]channel.Key, 0, n)
 	for i := range program.Nodes {
 		keys = appendChannelKeys(keys, held(program.Nodes[i].Channels))
 	}
 	for i := range program.Functions {
 		keys = appendChannelKeys(keys, held(program.Functions[i].Channels))
+	}
+	for _, b := range bodies {
+		keys = appendChannelKeys(keys, held(b.Channels))
 	}
 	if len(keys) == 0 {
 		return nil

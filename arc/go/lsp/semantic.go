@@ -424,7 +424,7 @@ func mapLexerTokenType(antlrType int) *uint32 {
 		parser.ArcLexerELSE, parser.ArcLexerRETURN,
 		parser.ArcLexerFOR, parser.ArcLexerBREAK, parser.ArcLexerCONTINUE,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
-		parser.ArcLexerNEXT, parser.ArcLexerAND, parser.ArcLexerOR,
+		parser.ArcLexerNEXT, parser.ArcLexerINLINE, parser.ArcLexerAND, parser.ArcLexerOR,
 		parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
 		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:
 		tokenType = SemanticTokenTypeKeyword
@@ -477,7 +477,6 @@ func expandStringToken(
 		return plainStringTokens(t, prefixLen)
 	}
 	e := fmtStrEmitter{
-		ctx:     ctx,
 		docIR:   docIR,
 		cfg:     cfg,
 		text:    text,
@@ -499,7 +498,7 @@ func expandStringToken(
 			textStart+e.bodyOff,
 			semanticTokenTypeStringPlaceholder,
 		)
-		e.emitInner(seg)
+		e.emitInner(ctx, seg)
 		e.emit(textEnd+e.bodyOff, seg.End+e.bodyOff, semanticTokenTypeStringPlaceholder)
 	}
 	e.emit(len(text)-fmtStrDelimLen, len(text), SemanticTokenTypeString)
@@ -561,7 +560,6 @@ func plainStringTokens(t antlr.Token, prefixLen int) []lsp.Token {
 // fmtStrEmitter emits the semantic tokens of a format string literal. at holds the
 // source position of each byte of text, and bodyOff is the offset of the body in text.
 type fmtStrEmitter struct {
-	ctx     context.Context
 	docIR   ir.IR
 	cfg     parser.Config
 	text    string
@@ -586,7 +584,7 @@ func (e *fmtStrEmitter) emit(a, b int, tt uint32) {
 // emitInner emits the classified tokens of a placeholder. The placeholder's text has
 // its escapes applied, as the compiler parses it, and Offsets maps each of its bytes
 // back to the source.
-func (e *fmtStrEmitter) emitInner(seg literal.FmtStrSegment) {
+func (e *fmtStrEmitter) emitInner(ctx context.Context, seg literal.FmtStrSegment) {
 	inner := tokenizeContent(seg.Text, e.cfg)
 	runeStart := make([]int, 0, len(seg.Text)+1)
 	for i := range seg.Text {
@@ -611,7 +609,7 @@ func (e *fmtStrEmitter) emitInner(seg literal.FmtStrSegment) {
 		a := e.bodyOff + seg.Offsets[runeStart[it.GetStart()]]
 		b := e.bodyOff + seg.Offsets[runeStart[it.GetStop()+1]]
 		tt := classifyTokenAt(
-			e.ctx,
+			ctx,
 			it,
 			prev,
 			next,
