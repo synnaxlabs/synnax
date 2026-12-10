@@ -74,26 +74,18 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 	It("Should close a writer after a reopen that replays a Tombstone over a sealed "+
 		"segment of the head", func(ctx SpecContext) {
 		fs := xfs.NewMem()
-		db, closeDB := breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: breakIdx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key: breakData, Index: breakIdx, DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		db, closeDB := breakOpen(ctx, fs)
+		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11)
 		breakWrite(ctx, db, 20, 21, 22)
-		switchLog(ctx, db, fs, 1_000, log.FileSize)
+		switchLog(ctx, db, fs, 1_000, minLogFileSize)
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{breakData},
 			(0 * telem.SecondTS).Range(15*telem.SecondTS),
 		)).To(Succeed())
 		closeDB()
-		db, closeDB = breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
+		db, closeDB = breakOpen(ctx, fs)
 		Expect(breakValues(ctx, db)).To(Equal([]int64{20, 21, 22}))
 		keys := []cesium.ChannelKey{breakIdx, breakData}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -114,18 +106,8 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 	It("Should keep the cuts of a Tombstone that the head of the next log covers",
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
-			db, closeDB := breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: breakIdx, IsIndex: true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: breakData, Index: breakIdx,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			db, closeDB := breakOpen(ctx, fs)
+			createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 			breakWrite(ctx, db, 10, 11, 12, 13, 14, 15, 16)
 			breakWrite(ctx, db, 20, 21, 22)
 			keys := []cesium.ChannelKey{breakIdx, breakData}
@@ -137,9 +119,9 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 				[]cesium.ChannelKey{breakData},
 				(21 * telem.SecondTS).Range(22*telem.SecondTS),
 			)).To(Succeed())
-			switchLog(ctx, db, fs, 1_000, log.FileSize)
+			switchLog(ctx, db, fs, 1_000, minLogFileSize)
 			closeDB()
-			db, closeDB = breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
+			db, closeDB = breakOpen(ctx, fs)
 			Expect(breakValues(ctx, db)).
 				To(Equal([]int64{10, 11, 15, 16, 20, 22}))
 			Expect(db.DeleteTimeRange(
@@ -149,7 +131,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 			Expect(breakValues(ctx, db)).
 				To(Equal([]int64{10, 12, 13, 16, 20, 22}))
 			closeDB()
-			db, closeDB = breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
+			db, closeDB = breakOpen(ctx, fs)
 			Expect(breakValues(ctx, db)).
 				To(Equal([]int64{10, 12, 13, 16, 20, 22}))
 			closeDB()

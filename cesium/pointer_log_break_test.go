@@ -143,19 +143,13 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		}()
 		DeferCleanup(func() {
 			cancel()
-			Eventually(done).WithTimeout(5 * time.Second).Should(BeClosed())
+			Eventually(done).Should(BeClosed())
 			// Close returns the failure that ended Run, if any.
 			Expect(db.Close()).To(Or(Succeed(), MatchError(errBrkSync)))
 		})
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 	}
 	// syncOnce writes, commits, and syncs one sample at the second at, and returns the
 	// first error.
@@ -197,7 +191,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		))
 		Consistently(done).WithTimeout(200 * time.Millisecond).ShouldNot(BeClosed())
 		stop()
-		Eventually(done).WithTimeout(5 * time.Second).Should(BeClosed())
+		Eventually(done).Should(BeClosed())
 		Expect(runErr).To(MatchError(errBrkSync))
 	})
 
@@ -210,7 +204,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		dirFail.Store(false)
 		Expect(syncOnce(ctx, 20)).To(Succeed())
 		stop()
-		Eventually(done).WithTimeout(5 * time.Second).Should(BeClosed())
+		Eventually(done).Should(BeClosed())
 		Expect(runErr).ToNot(HaveOccurred())
 	})
 })
@@ -268,13 +262,7 @@ var _ = Describe("Pointer log breaker", func() {
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 	})
 	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
 		values := make([]int64, len(seconds))

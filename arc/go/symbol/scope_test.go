@@ -196,6 +196,53 @@ var _ = Describe("Scope", func() {
 			Expect(inner.ID).To(Equal(0))
 		})
 
+		It(
+			"Should give a top-level KindStage its own ID space",
+			func(bCtx SpecContext) {
+				rootScope := symbol.NewRoot(nil, nil)
+				MustSucceed(rootScope.Add(
+					bCtx,
+					symbol.Symbol{
+						Name: "a",
+						Kind: symbol.KindVariable,
+						Type: types.I32(),
+					},
+				))
+				stageScope := MustSucceed(rootScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "my_stage", Kind: symbol.KindStage},
+				))
+				inner := MustSucceed(stageScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "x", Kind: symbol.KindInput, Type: types.I32()},
+				))
+				Expect(inner.ID).To(Equal(0))
+			},
+		)
+
+		It("Should give a KindStage in a sequence the ID space of the sequence",
+			func(bCtx SpecContext) {
+				rootScope := symbol.NewRoot(nil, nil)
+				seqScope := MustSucceed(rootScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "my_seq", Kind: symbol.KindSequence},
+				))
+				MustSucceed(seqScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "a", Kind: symbol.KindInput, Type: types.I32()},
+				))
+				stageScope := MustSucceed(seqScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "my_stage", Kind: symbol.KindStage},
+				))
+				inner := MustSucceed(stageScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "x", Kind: symbol.KindInput, Type: types.I32()},
+				))
+				Expect(inner.ID).To(Equal(1))
+			},
+		)
+
 		It("Should give KindFunction a Channels container", func(bCtx SpecContext) {
 			rootScope := symbol.NewRoot(nil, nil)
 			funcScope := MustSucceed(rootScope.Add(

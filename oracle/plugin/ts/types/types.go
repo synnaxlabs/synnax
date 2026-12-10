@@ -2916,7 +2916,6 @@ func xImportPath(data *templateData, submodule string) string {
 
 var usesZodNamespace = regexp.MustCompile(`\bzod\.`)
 
-// stripImports returns content without its import lines.
 func stripImports(content []byte) []byte {
 	lines := bytes.Split(content, []byte("\n"))
 	return bytes.Join(lo.Reject(lines, func(l []byte, _ int) bool {
@@ -3895,7 +3894,7 @@ var fileTemplate = template.Must(
 {{range .SynnaxImports }}
 import {{ if .Namespace }}* as {{ .Namespace }}{{ else }}{ {{ range $i, $name := .Names }}{{ if $i }}, {{ end }}{{ $name }}{{ end }} }{{ end }} from "{{ .Path }}";
 {{- end }}
-import { z } from "zod";
+import * as z from "zod";
 {{- range .ExternalNamedImports }}
 import {{ if .Namespace }}* as {{ .Namespace }}{{ else }}{ {{ range $i, $name := .Names }}{{ if $i }}, {{ end }}{{ $name }}{{ end }} }{{ end }} from "{{ .Path }}";
 {{- end }}

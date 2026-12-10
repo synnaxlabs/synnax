@@ -152,7 +152,7 @@ public:
     /// default of the transport.
     [[nodiscard]] x::errors::Error set_end(
         const Key &key,
-        x::telem::TimeStamp end,
+        x::telem::Timestamp end,
         std::optional<x::telem::TimeSpan> timeout = std::nullopt
     ) const;
 

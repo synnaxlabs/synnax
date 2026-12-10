@@ -12,11 +12,13 @@ import {
   device,
   type framer,
   group,
+  mqtt,
   panel,
   project,
   query,
   rack,
   type resource,
+  sift,
   type Synnax as Client,
   task,
 } from "@synnaxlabs/client";
@@ -88,6 +90,8 @@ const TASK_FORM_READS = [
   panel.TYPE_RESOURCE_ID,
   project.TYPE_RESOURCE_ID,
   group.TYPE_RESOURCE_ID,
+  mqtt.broker.TYPE_RESOURCE_ID,
+  sift.environment.TYPE_RESOURCE_ID,
 ];
 
 /**
@@ -735,17 +739,36 @@ export const getChannelItemStatus = (
  * Opens the dialog select whose trigger currently shows triggerText and clicks the
  * option showing optionText. Options are queried inside the open dialog, since the
  * option's text may also appear on other closed triggers in the form.
+ *
+ * @param search - The placeholder of the dialog's search field. Other specs share the
+ * Core, so the first page of a list of Core records can leave the option out. With it,
+ * the option is searched for and clicked once the search answers.
  */
 export const selectFromDropdown = async (
   triggerText: string,
   optionText: string,
+  search?: string,
 ): Promise<void> => {
   fireEvent.click(await findDialogTriggerByText(triggerText));
-  const option = await waitFor(() => {
+  const dialog = await waitFor(() => {
     const dialogs = screen.getAllByRole("dialog");
-    return within(dialogs[dialogs.length - 1]).getByText(optionText);
+    return dialogs[dialogs.length - 1];
   });
-  fireEvent.click(option);
+  if (search != null)
+    fireEvent.change(within(dialog).getByPlaceholderText(search), {
+      target: { value: optionText },
+    });
+  const option = await waitFor(() => {
+    if (search == null) return within(dialog).getByText(optionText);
+    const [first, ...rest] = within(within(dialog).getByRole("listbox")).queryAllByRole(
+      "option",
+    );
+    if (first?.textContent?.includes(optionText) !== true || rest.length > 0)
+      throw new Error(`the search for ${optionText} has not answered`);
+    return first;
+  });
+  // A new value can re-render form parts that suspend on their first query.
+  await act(async () => fireEvent.click(option));
 };
 
 /**

@@ -274,8 +274,8 @@ func (m *Multi[S, K, V]) Empty(scope S) bool {
 	default:
 		return false
 	}
-	// The changes go first: a commit flushes them into committed state before it
-	// drops them, so a holder in either is seen.
+	// The changes go first: a commit flushes them into committed state before it drops
+	// them, so a holder in either is seen.
 	if m.staged(scope) {
 		return false
 	}
