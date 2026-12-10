@@ -13099,11 +13099,27 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				inPlace := copiesOf(ir.IR{Root: holder}, "$hotfire_")
 				Expect(inPlace).To(HaveLen(1))
 				Expect(inPlace[0].Start).To(HaveExactElements(start))
-				Expect(findTopLevelScope(inter, "run").Activations).To(BeEmpty())
+				Expect(copiesOf(inter, "$run_")).To(BeEmpty())
 			},
 			Entry("the parameter", `inline run`),
 			Entry("a member of the parameter", `inline run.s2`, "s2"),
 		)
+
+		It("Should make no copy for a call when no line starts the parameter", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, hotfire+`
+				stage again(run sequence) {
+					inline run
+				}
+				stage outer(seq sequence) {
+					inline again(seq)
+				}
+				start => outer(hotfire)
+			`)
+			Expect(copiesOf(inter, "$seq_")).To(BeEmpty())
+			Expect(copiesOf(inter, "$hotfire_")).To(HaveLen(1))
+		})
 
 		It("Should allow a stage that runs its parameter in place at two depths", func(
 			ctx SpecContext,
@@ -13120,7 +13136,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				}
 				start => wrap(mid)
 			`)
-			Expect(copiesOf(inter, "$p_")).To(HaveLen(3))
+			Expect(copiesOf(inter, "$p_")).To(BeEmpty())
 			mid := copiesOf(inter, "$mid_")
 			Expect(mid).To(HaveLen(1))
 			inner := copiesOf(ir.IR{Root: mid[0]}, "$wrap_")
@@ -13164,7 +13180,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				}
 				start => wrap(mid)
 			`)
-			Expect(copiesOf(inter, "$y_")).To(HaveLen(3))
+			Expect(copiesOf(inter, "$y_")).To(HaveLen(2))
 		})
 
 		DescribeTable(

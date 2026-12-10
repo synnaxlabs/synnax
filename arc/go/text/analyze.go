@@ -222,8 +222,10 @@ type bodyRef struct {
 	variable *symbol.Symbol
 	// path is the member of that copy of a body that the parameter names, or empty.
 	path string
-	// owned is true when the call made the copy of a body for the parameter.
+	// owned is true when the argument names a top-level stage or sequence.
 	owned bool
+	// unstarted identifies the argument when the call made no copy of a body for it.
+	unstarted *declaration
 	// bind returns the arguments of a new copy of the body of variable.
 	bind func() (map[*symbol.Symbol]argument, bool)
 }
@@ -1173,7 +1175,13 @@ func lowerBound[T antlr.ParserRuleContext](
 	}
 	body := ref.variable.Target
 	// A body that reaches the same line in place holds a copy of itself with no end.
-	if shell.inlining.Contains(ref.variable) {
+	again := shell.inlining.Contains(ref.variable)
+	if d := ref.unstarted; d != nil {
+		again = again || shell.declaring.Contains(*d)
+		shell.declaring.Add(*d)
+		defer shell.declaring.Remove(*d)
+	}
+	if again {
 		ctx.Diagnostics.Add(codes.CircularCall.Atf(
 			ref.site, "%s '%s' cannot hold an inline copy of itself",
 			flow.BodyNoun(body), body.Name,
@@ -1427,16 +1435,23 @@ func passedBody[T antlr.ParserRuleContext](
 		bind := func() (map[*symbol.Symbol]argument, bool) {
 			return bindCopy(ctx, body, expr, kg, shell)
 		}
-		if _, ok := lowerCopy(ctx, owned, expr, kg, shell, bind); !ok {
-			return nil, false
-		}
-		return &bodyRef{
+		ref := &bodyRef{
 			site:     expr,
 			name:     body.Name,
 			variable: owned,
 			owned:    true,
 			bind:     shell.here(bind),
-		}, true
+		}
+		// Only a line that starts the parameter needs the copy of the body.
+		if !startsInput(ctx, param, set.Set[*symbol.Symbol]{}) {
+			declared := shell.declarationAt(expr)
+			ref.unstarted = &declared
+			return ref, true
+		}
+		if _, ok := lowerCopy(ctx, owned, expr, kg, shell, bind); !ok {
+			return nil, false
+		}
+		return ref, true
 	}
 	n := parser.ExpressionName(expr)
 	if passed := ctx.Scope.BodyInput(n.Head); passed != nil {
@@ -1465,6 +1480,82 @@ func passedBody[T antlr.ParserRuleContext](
 			return bindDeclared(ctx, variable, kg, shell)
 		}),
 	}, true
+}
+
+// startsInput reports whether a line of the body of param can start what param names.
+func startsInput[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	param *symbol.Symbol,
+	seen set.Set[*symbol.Symbol],
+) bool {
+	if seen.Contains(param) {
+		return false
+	}
+	seen.Add(param)
+	var starts func(node antlr.Tree) bool
+	starts = func(node antlr.Tree) bool {
+		var (
+			callee parser.Name
+			args   []symbol.Argument
+		)
+		switch n := node.(type) {
+		case parser.IInlineBodyContext:
+			// A name after inline runs a new copy of the body in place.
+			if n.Identifier() != nil {
+				return false
+			}
+		case parser.IFlowNodeContext:
+			id := n.Identifier()
+			if id != nil && parser.IdentifierName(id).Head == param.Name {
+				return true
+			}
+		case parser.IFunctionContext:
+			callee.Head, callee.Tail = parser.FunctionNameParts(n)
+			args = symbol.FunctionArguments(n)
+		case parser.IExpressionContext:
+			if name, call := parser.ExpressionCall(n); call != nil {
+				callee, args = name, symbol.CallArguments(call)
+			}
+		}
+		if passesInput(ctx, param, callee, args, seen) {
+			return true
+		}
+		for i := range node.GetChildCount() {
+			if starts(node.GetChild(i)) {
+				return true
+			}
+		}
+		return false
+	}
+	return starts(param.Parent.AST)
+}
+
+// passesInput reports a call of name that gives param to a parameter that starts it.
+func passesInput[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	param *symbol.Symbol,
+	name parser.Name,
+	args []symbol.Argument,
+	seen set.Set[*symbol.Symbol],
+) bool {
+	for _, a := range args {
+		if parser.ExpressionName(a.Expr).Head != param.Name {
+			continue
+		}
+		callee, err := param.Parent.ResolveName(ctx, name)
+		if err != nil {
+			return true
+		}
+		passed := a.Name
+		if passed == "" && a.Index < len(callee.Type.Inputs) {
+			passed = callee.Type.Inputs[a.Index].Name
+		}
+		to := callee.FindChild(passed)
+		if to == nil || !to.IsBodyInput() || startsInput(ctx, to, seen) {
+			return true
+		}
+	}
+	return false
 }
 
 // bindBody returns what the argument expr of a call written as name passes to param.
@@ -1904,6 +1995,11 @@ func analyzeIdentifierByRole(
 		if sym.IsBodyInput() {
 			ref, ok := boundBody(ctx, sym, parser.IdentifierName(ctx.AST).Tail, shell)
 			if !ok {
+				return flowNodeResult{}, false
+			}
+			if ref.unstarted != nil {
+				ctx.Diagnostics.Add(diagnostics.Errorf(ctx.AST,
+					"internal: parameter '%s' has no copy of a body", sym.Name))
 				return flowNodeResult{}, false
 			}
 			intent := shell.startBound(ref)
