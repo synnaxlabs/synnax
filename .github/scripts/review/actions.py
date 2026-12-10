@@ -112,11 +112,15 @@ class Actions:
     repo: str
     gh: GH
     calls: int = 0
+    record: Path | None = None
+    """A file that holds the number of `gh` calls so far, for the launcher to log."""
 
     def _gh(self, *args: str) -> str:
         if self.calls >= BUDGET:
             raise Spent(f"all {BUDGET} calls of this session are spent")
         self.calls += 1
+        if self.record is not None:
+            self.record.write_text(str(self.calls))
         return self.gh(*args)
 
     def runs(
@@ -264,9 +268,10 @@ def serve(actions: Actions, lines: Iterable[bytes], out: IO[str]) -> None:
             out.flush()
 
 
-def config(path: Path, env: Mapping[str, str]) -> None:
+def config(path: Path, env: Mapping[str, str], record: Path) -> None:
     """Writes an MCP config for Claude Code that starts this server with the token and
-    the repository in env. Only the server gets the token."""
+    the repository in env. Only the server gets the token. The server writes the number
+    of its `gh` calls to record."""
     scripts = Path(__file__).resolve().parents[1]
     server = {
         "command": sys.executable,
@@ -274,6 +279,7 @@ def config(path: Path, env: Mapping[str, str]) -> None:
         "env": {
             "GH_TOKEN": env["GH_TOKEN"],
             "GITHUB_REPOSITORY": env["GITHUB_REPOSITORY"],
+            "ACTIONS_RECORD": str(record),
             "PATH": env["PATH"],
             "PYTHONPATH": os.pathsep.join(
                 [str(scripts), str(scripts.parents[1] / "scripts")]
@@ -284,8 +290,13 @@ def config(path: Path, env: Mapping[str, str]) -> None:
 
 
 if __name__ == "__main__":
+    record = os.environ.get("ACTIONS_RECORD")
     serve(
-        Actions(repo=os.environ["GITHUB_REPOSITORY"], gh=gh),
+        Actions(
+            repo=os.environ["GITHUB_REPOSITORY"],
+            gh=gh,
+            record=Path(record) if record else None,
+        ),
         sys.stdin.buffer,
         sys.stdout,
     )

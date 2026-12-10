@@ -103,7 +103,8 @@ _HUNK = re.compile(r"(?m)^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
 def claude(args: list[str], stdin: str, cwd: Path) -> Iterator[str]:
     with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tools:
         mcp = Path(tools) / "mcp.json"
-        actions.config(mcp, os.environ)
+        record = Path(tools) / "calls"
+        actions.config(mcp, os.environ, record)
         args = [*args, "--mcp-config", str(mcp)]
         env = {
             "PATH": os.environ["PATH"],
@@ -131,6 +132,8 @@ def claude(args: list[str], stdin: str, cwd: Path) -> Iterator[str]:
             with contextlib.suppress(BrokenPipeError):
                 proc.stdin.close()
             yield from proc.stdout
+        calls = record.read_text() if record.exists() else "0"
+        print(f"The actions MCP server made {calls} gh calls.", file=sys.stderr)
         if proc.returncode:
             raise subprocess.CalledProcessError(proc.returncode, args)
 
