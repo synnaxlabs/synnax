@@ -294,7 +294,7 @@ describe("calculation", () => {
       await waitForStreamLive(watcher.connection);
       await watcher.calculations.retrieve({ key: calc.key });
       const live = watcher.calculations.watch({ key: calc.key });
-      expect(live.getCached()?.reads).toEqual([source.key]);
+      expect(live.getCached()).toMatchObject({ reads: [source.key] });
       const send = spyOnSend(watcher);
       const expression = `return ${next.name}`;
       await client.calculations.dispatch(
