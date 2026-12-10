@@ -4907,4 +4907,63 @@ TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) 
     ASSERT_EQ(written, expected);
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
+
+/// @brief it should spool the frames written during the backoff after a repeated
+/// refusal of a live frame when it stops in that backoff.
+TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsInARepeatedRefusalBackoff) {
+    using ::driver::pipeline::testutil::OpType;
+    // The first writer refuses frame 1. The second takes the spooled frame 1, then
+    // refuses frame 2.
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{},
+        std::vector<x::errors::Error>{},
+        std::vector<int>{1, 2}
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    const auto writes = [&server] {
+        return std::ranges::count(server->ops->snapshot(), OpType::Write);
+    };
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 2);
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_EVENTUALLY_EQ(writes(), 4);
+    ASSERT_NIL(forwarder.write(frame(3)));
+    ASSERT_NIL(forwarder.write(frame(4)));
+    ASSERT_NIL(forwarder.close());
+    auto spooled = this->spooled();
+    std::ranges::sort(spooled);
+    ASSERT_EQ(spooled, (std::vector<float>{2, 3, 4}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should not spill a frame of which the task held no channel.
+TEST_F(ForwarderSpoolTest, SpillsNoFrameOfWhichTheTaskHeldNoChannel) {
+    const auto server = std::make_shared<StuckFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .spool = this->spool,
+         .segment_header = segment_header(),
+         .filter = [](const x::telem::Frame &fr) { return fr.shallow_copy(); }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 10; i++) {
+        auto fr = frame(static_cast<float>(i));
+        ASSERT_NIL(forwarder.write(fr, {.checked = true, .kept = x::telem::Frame()}));
+    }
+    ASSERT_NIL(forwarder.close());
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
 }

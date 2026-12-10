@@ -1256,9 +1256,9 @@ class Forwarder {
                         std::lock_guard filter_lock(run.filter_mu);
                         kept = run.before ? run.before(fr) : this->filter(fr);
                     }
-                    if (kept.empty()) continue;
                     out = &kept;
                 }
+                if (out->empty()) continue;
                 x::errors::Error err;
                 if (run.writer == nullptr)
                     std::tie(run.writer, err) = this->open_segment(true, true);
@@ -1724,7 +1724,9 @@ class Forwarder {
             this->sent_since_refusal = false;
             this->settle();
             this->spool_queue();
-            return !repeated || this->back_off(err, true);
+            if (!repeated || this->back_off(err, true)) return true;
+            this->stop_queue(true);
+            return false;
         }
         const bool transient = err.matches(SPILL_UNREAD) || err.matches(SPILL_SHARED) ||
                                err.matches(SPILL_STORED) ||
