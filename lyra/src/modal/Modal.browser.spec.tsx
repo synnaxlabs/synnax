@@ -9,8 +9,8 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { assert, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page, server } from "vitest/browser";
 
 import { Button } from "@/button";
 import { CSS } from "@/css";
@@ -138,6 +138,8 @@ describe("Modal", () => {
   });
 
   it("should fade a long name before the close button and keep the last segment whole", async () => {
+    const initial = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(initial.width, initial.height));
     await page.viewport(400, 600);
     const modal = await renderModal(
       "Body",
@@ -159,7 +161,10 @@ describe("Modal", () => {
       close.getBoundingClientRect().left,
     );
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
-    expect(last.scrollWidth).toBe(last.clientWidth);
+    const width = last.getBoundingClientRect().width;
+    await page.viewport(1200, 600);
+    expect(name.scrollWidth).toBe(name.clientWidth);
+    expect(last.getBoundingClientRect().width).toBe(width);
   });
 });
 

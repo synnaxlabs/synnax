@@ -23,14 +23,15 @@
         }
     }
 
-    /* A long name shrinks the breadcrumb, so it fades at the end of its segment and
-       never runs under the close button. The segments before the last give up their
-       width first, and the last, the dialog's own step, stays whole. */
+    /* The breadcrumb shrinks below its text, so a long name fades before the close
+       button. The segments before the last give up their width first. */
     .lyra-breadcrumb {
         overflow: hidden;
 
+        /* At a smaller factor the last segment loses a fraction of a pixel, which an
+           engine with no scroll timeline marks with an ellipsis. */
         & > .lyra-breadcrumb__segment:not(:last-child) {
-            flex-shrink: 1000;
+            flex-shrink: 1000000;
         }
     }
 
