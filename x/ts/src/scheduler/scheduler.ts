@@ -22,16 +22,17 @@ export const nextFrame = (): Promise<void> =>
 
 export interface ThrottleToFrameOptions {
   /**
-   * Whether the first call after a frame with no call runs at once. The calls of the
-   * frame that follows it then join into one call in the next frame.
+   * Whether a call after a frame with no call runs at once. The calls that follow it
+   * join into one call in the next frame. A flush or a cancel also lets the next call
+   * run at once.
    */
   leading?: boolean;
 }
 
 /**
  * @returns a function that calls `func` with its latest arguments at most once per
- * animation frame, in the frame. `flush` makes a pending call at once, and `cancel`
- * drops it.
+ * animation frame, in the frame unless `leading` runs it at once. `flush` makes a
+ * pending call at once, and `cancel` drops it.
  */
 export const throttleToFrame = <Args extends unknown[]>(
   func: (...args: Args) => void,

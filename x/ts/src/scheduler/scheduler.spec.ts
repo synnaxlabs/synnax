@@ -206,6 +206,16 @@ describe("scheduler", () => {
         expect(func.mock.calls).toEqual([[1], [2], [3]]);
       });
 
+      it("should call at once after a flush", () => {
+        const func = vi.fn();
+        const throttled = scheduler.throttleToFrame(func, { leading: true });
+        throttled(1);
+        throttled(2);
+        throttled.flush();
+        throttled(3);
+        expect(func.mock.calls).toEqual([[1], [2], [3]]);
+      });
+
       it("should call at once after a cancel", () => {
         const func = vi.fn();
         const throttled = scheduler.throttleToFrame(func, { leading: true });

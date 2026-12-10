@@ -47,7 +47,8 @@ export interface PointerProps extends PropsWithChildren {
 /**
  * Sends the pointer of one canvas to the worker in canvas pixels. It sends the first
  * move after a quiet frame at once, then at most one move per frame, with the latest
- * point. A press, a release, a wheel turn, or a leave sends any pending move first.
+ * point. A press, a release, or a wheel turn sends any pending move first. A leave
+ * drops a pending move to the target it leaves, and sends any other.
  */
 export const Pointer = ({ container, children }: PointerProps): ReactElement => {
   const { setState } = Aether.useLifecycle({
