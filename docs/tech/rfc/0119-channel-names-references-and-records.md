@@ -671,9 +671,12 @@ change:
   deletes the list in its transaction. An import of an Arc file from `core/v0.62.0` (Arc
   version 4) runs the same pass and no other, with the names of the importing Core and
   of the channels the import makes, and from Phase 31 the rewrite of §4.5 with the same
-  pick and the same exception. Before that rewrite writes paths, the import binds each
-  bare token once, over live channels and the retired index entries of RFC 0120 §4.10,
-  with the pick of `core/v0.62.0`, the highest key. A live pick takes its path.
+  exception but its own pick. Before that rewrite writes paths, the import binds each
+  bare token once, over live channels and the retired index entries of RFC 0120 §4.10.
+  The keys of the file are another Core's, so they cannot pick between channels of one
+  name. A token that one channel holds binds it, and a live one takes its path. A token
+  that several channels hold keeps its text, so it reads the top-level channel of the
+  name or none, and the import writes a warning status that names each path.
 - **Phase 3: Calculations.** The channel chain copies each v1 record that holds an
   expression under a staging prefix, then writes v2. The calculation chain builds one
   record per copy, with a UUIDv5 of the channel key, empty `reads`, and each
