@@ -1,0 +1,210 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, DataType, group, view } from "@synnaxlabs/client";
+import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { Channel } from "@/feature/channel";
+import { Group } from "@/feature/group";
+import { Modals } from "@/platform/modals";
+import { Tree } from "@/platform/tree";
+import { createTabWrapper } from "@/platform/view/testutil";
+import { renderLazy, uniqueToken } from "@/testutil";
+
+const client = createTestClient();
+
+const { Content: Explorer } = Channel.EXPLORER_TAB;
+
+// The items of the tree that the Console mounts above every tab.
+const ITEMS: Tree.Items = {
+  ...Channel.TREE_ITEMS,
+  ...Group.createTreeItems([Channel.GROUP_MEMBER]),
+};
+
+/** Renders the explorer in a tab that shows the saved view, or all channels. */
+const renderExplorer = async (shown?: view.View): Promise<void> => {
+  const { wrapper } = await createTabWrapper({
+    client,
+    tab:
+      shown == null
+        ? { variant: "view", type: Channel.EXPLORER_TAB_TYPE }
+        : { variant: "resource", resource: view.resourceID(shown.key) },
+  });
+  await renderLazy(
+    <Tree.Provider items={ITEMS}>
+      <Explorer />
+      <Modals.Stack />
+    </Tree.Provider>,
+    { wrapper },
+  );
+  await screen.findByPlaceholderText("Search channels...");
+};
+
+interface Grouped {
+  outer: group.Group;
+  inner: group.Group;
+  /** Made first, so a list in the order of creation puts it first. */
+  zulu: channel.Channel;
+  alpha: channel.Channel;
+}
+
+/** Creates two channels in a group inside another group. */
+const createGrouped = async (): Promise<Grouped> => {
+  const tok = uniqueToken();
+  const outer = await createChannelGroup(client);
+  const inner = await createChannelGroup(client, outer);
+  const zulu = await client.channels.create({
+    name: `zulu_${tok}`,
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    group: inner.key,
+  });
+  const alpha = await client.channels.create({
+    name: `alpha_${tok}`,
+    dataType: DataType.UINT8,
+    virtual: true,
+    group: inner.key,
+  });
+  return { outer, inner, zulu, alpha };
+};
+
+const createView = async (
+  layout: view.ChannelLayout,
+  where?: channel.Where,
+): Promise<view.View> =>
+  await client.views.create({
+    name: uniqueName("view"),
+    type: "channel",
+    where,
+    layout,
+  });
+
+/** @returns whether the element a comes before the element b in the document. */
+const isBefore = (a: Element, b: Element): boolean =>
+  (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+describe("channel explorer", () => {
+  describe("tree", () => {
+    it("should show the channels of a filter under their groups, each level by name", async () => {
+      const tok = uniqueToken();
+      const outer = await createChannelGroup(client);
+      const parent = group.resourceID(outer.key);
+      const second = await client.groups.create({ name: `b_${tok}`, parent });
+      const first = await client.groups.create({ name: `a_${tok}`, parent });
+      // The first channel by name sits in the second group by name.
+      const early = await client.channels.create({
+        name: `alpha_${tok}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+        group: second.key,
+      });
+      const late = await client.channels.create({
+        name: `zulu_${tok}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        group: first.key,
+      });
+      await renderExplorer(
+        await createView("tree", { groups: [first.key, second.key] }),
+      );
+      const earlyItem = await screen.findByRole("treeitem", {
+        name: new RegExp(early.name),
+      });
+      const lateItem = screen.getByRole("treeitem", { name: new RegExp(late.name) });
+      const order = [
+        screen.getByRole("treeitem", { name: outer.name }),
+        screen.getByRole("treeitem", { name: first.name }),
+        lateItem,
+        screen.getByRole("treeitem", { name: second.name }),
+        earlyItem,
+      ];
+      order.slice(1).forEach((item, i) => expect(isBefore(order[i], item)).toBe(true));
+      expect(within(earlyItem).getByText("uint8")).toBeVisible();
+      expect(within(lateItem).getByText("float32")).toBeVisible();
+    });
+
+    it("should show the first 100 channels of a filter and say how to see them all", async () => {
+      const holder = await createChannelGroup(client);
+      const tok = uniqueToken();
+      const created = await client.channels.create(
+        Array.from({ length: 101 }, (_, i) => ({
+          name: `${tok}_${String(i).padStart(3, "0")}`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          group: holder.key,
+        })),
+      );
+      onTestFinished(
+        async () => await client.channels.delete(created.map(({ key }) => key)),
+      );
+      await renderExplorer(await createView("tree", { groups: [holder.key] }));
+      await screen.findByText(
+        "Showing the first 100 matches. Add a filter to narrow them, or use the list " +
+          "to see them all.",
+      );
+    });
+
+    it.each(view.CHANNEL_LAYOUTS)(
+      "should say in the %s layout that no channels match a filter of a deleted group, and clear it",
+      async (layout) => {
+        const gone = await createChannelGroup(client);
+        const shown = await createView(layout, { groups: [gone.key] });
+        await client.groups.delete(gone.key);
+        await renderExplorer(shown);
+        expect(await screen.findByText("Deleted group")).toBeTruthy();
+        await screen.findByText("No channels match the filter");
+        fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+        await waitFor(() => expect(screen.queryByText("Deleted group")).toBeNull());
+      },
+    );
+  });
+
+  describe("list", () => {
+    it("should list the channels of a filter by name, each with its group path", async () => {
+      const { outer, inner, zulu, alpha } = await createGrouped();
+      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      const first = await screen.findByRole("listitem", { name: alpha.name });
+      const second = screen.getByRole("listitem", { name: zulu.name });
+      expect(isBefore(first, second)).toBe(true);
+      const path = `${outer.name} / ${inner.name}`;
+      expect(await within(first).findByText(path)).toBeTruthy();
+      expect(within(first).getByText("uint8")).toBeVisible();
+      expect(within(second).getByText("float32")).toBeVisible();
+    });
+
+    it("should narrow the filtered channels to a search", async () => {
+      const { inner, zulu, alpha } = await createGrouped();
+      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      await screen.findByRole("listitem", { name: alpha.name });
+      fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
+        target: { value: zulu.name },
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("listitem", { name: alpha.name })).toBeNull(),
+      );
+      expect(screen.getByRole("listitem", { name: zulu.name })).toBeTruthy();
+    });
+  });
+
+  describe("stored view", () => {
+    it("should save the layout to the view", async () => {
+      const shown = await createView("tree");
+      await renderExplorer(shown);
+      fireEvent.click(await screen.findByRole("button", { name: /List/ }));
+      await waitFor(async () => {
+        const saved = await client.views.retrieve({ key: shown.key });
+        if (saved.type !== "channel") throw new Error("not a channel view");
+        expect(saved.layout).toBe("list");
+      });
+    });
+  });
+});

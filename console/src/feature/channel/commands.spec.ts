@@ -9,10 +9,14 @@
 
 import { channel } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { describe, it } from "vitest";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { renderPalette } from "@/feature/command/testutil";
 import { expectOffered, expectWithheld } from "@/platform/command/testutil";
+import { Session } from "@/session";
+import { resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -31,5 +35,27 @@ describe("Channel Commands", () => {
       await roles.get("Viewer"),
       channel.TYPE_RESOURCE_ID,
     );
+  });
+
+  it("should offer Open channel explorer to a viewer", async () => {
+    await expectOffered(
+      Channel.COMMANDS,
+      "Open channel explorer",
+      await roles.get("Viewer"),
+    );
+  });
+
+  it("should open the channel explorer as a tab", async () => {
+    const proj = await client.projects.create({ name: uniqueName("proj") });
+    const { store, openCommandPalette, selectCommand } = await renderPalette({
+      commands: Channel.COMMANDS,
+      client,
+    });
+    store.dispatch(Session.Project.select(proj.key));
+    await openCommandPalette();
+    await selectCommand("Open channel explorer");
+    const tab = await resolveFocusedTab(store, client);
+    if (tab.variant !== "view") throw new Error("expected a view tab");
+    expect(tab.type).toBe(Channel.EXPLORER_TAB_TYPE);
   });
 });

@@ -29,15 +29,22 @@ import {
   getIconButtons,
   queryIcon,
   renderHookWithConsole,
+  resolveFocusedTab,
+  selectTestProject,
+  type TestStore,
   uniqueToken,
 } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
 
-const renderChannelToolbar = async (): Promise<void> => {
-  await renderToolbar(Channel.TOOLBAR.content, { client, items: Channel.TREE_ITEMS });
+const renderChannelToolbar = async (): Promise<TestStore> => {
+  const { store } = await renderToolbar(Channel.TOOLBAR.content, {
+    client,
+    items: Channel.TREE_ITEMS,
+  });
   await screen.findByText("Channels");
+  return store;
 };
 
 const createGroupedChannel = async (
@@ -61,6 +68,17 @@ describe("channel/Toolbar", () => {
     fireEvent.click(create);
     expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Index" })).toBeTruthy();
+  });
+
+  it("opens the channel explorer from the toolbar action", async () => {
+    const store = await renderChannelToolbar();
+    await selectTestProject(store, client);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open channel explorer" }),
+    );
+    const tab = await resolveFocusedTab(store, client);
+    if (tab.variant !== "view") throw new Error("focused tab is not a view");
+    expect(tab.type).toBe(Channel.EXPLORER_TAB_TYPE);
   });
 
   it("opens the create calculated channel modal from the toolbar action", async () => {
