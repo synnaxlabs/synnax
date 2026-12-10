@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, group, view } from "@synnaxlabs/client";
-import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createChannelGroup,
+  createTestClient,
+  failRequests,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -195,6 +199,24 @@ describe("channel explorer", () => {
         expect(screen.queryByRole("listitem", { name: alpha.name })).toBeNull(),
       );
       expect(screen.getByRole("listitem", { name: zulu.name })).toBeTruthy();
+    });
+
+    it("should show why a read failed, not the channels of the last read", async () => {
+      const { inner, zulu, alpha } = await createGrouped();
+      await renderExplorer(await createView("list", { groups: [inner.key] }));
+      await screen.findByRole("listitem", { name: alpha.name });
+      failRequests(
+        client,
+        (target, req) =>
+          target === "/channel/retrieve" && JSON.stringify(req).includes(zulu.name),
+        new Error("channel read failed"),
+      );
+      fireEvent.change(screen.getByPlaceholderText("Search channels..."), {
+        target: { value: zulu.name },
+      });
+      await screen.findByText("Failed to list channels");
+      expect(screen.getByText("channel read failed")).toBeTruthy();
+      expect(screen.queryByRole("listitem", { name: alpha.name })).toBeNull();
     });
   });
 

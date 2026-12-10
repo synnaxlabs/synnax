@@ -58,6 +58,14 @@
 - A part that opens something gets l3 on hover and l4 on press.
 - The dots of a labels value overlap a little, as one group.
 
+## Layouts
+
+- A list layout shows each record on one line: the name, then the groups that hold it as
+  a muted path ("Propulsion / Fuel feed"), then its values in columns at the right edge.
+  Other facts, such as a description, go in the inspector, not on a second line.
+- Each column lines up from line to line, and in the tree layout too, so a value keeps
+  its place when the user changes the layout.
+
 ## Record headers
 
 - The header of a record page, such as a range overview, puts its actions on the top
