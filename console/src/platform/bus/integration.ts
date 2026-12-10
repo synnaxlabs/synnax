@@ -34,8 +34,7 @@ const useVisible = () => Access.useCreateGranted(task.TYPE_RESOURCE_ID);
 
 /**
  * Returns what the Console registers for a make: its task integration, its palette
- * commands, the context menu items of its devices, and the items that create its tasks
- * for one device.
+ * commands, and the items that create its tasks for one device.
  */
 export const createIntegration = ({
   prefix,
