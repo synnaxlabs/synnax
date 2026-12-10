@@ -11,13 +11,16 @@ import os
 import platform
 from collections import deque
 from collections.abc import Callable
+from typing import Any
 
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
 
 import synnax as sy
 from framework import resources
+from framework.utils import create_time_index
 from tests.latency.latency import Latency
 from x import get_cpu_cores, get_machine_info, get_memory_info
 
@@ -27,6 +30,57 @@ matplotlib.use("Agg")  # Use non-interactive backend
 def _equals(channel: int, value: int) -> Callable[[sy.Controller], bool]:
     """Returns a condition that holds once the channel's value equals value."""
     return lambda c: bool(c[channel] == value)
+
+
+_LIMITS = {"mean": 5, "median": 5, "std": 4, "p90": 8, "p95": 10, "p99": 15}
+"""The most latency, in ms, of each statistic of the Driver and of the loop-back."""
+
+
+def _title(label: str) -> str:
+    return "Loop-back" if label == "Loop" else label
+
+
+def _plot_jitter(ax: Axes, stats: dict[str, Any], label: str, color: str) -> None:
+    """Plots the jitter of label over time, with its average."""
+    ax.plot(
+        stats["jitter"], label=f"{label} Jitter", color=color, alpha=0.6, linewidth=0.5
+    )
+    ax.axhline(
+        y=stats["avg_jitter"],
+        color=color,
+        linestyle="--",
+        label=f"{label} Avg: {stats['avg_jitter']:.2f}ms",
+    )
+    ax.set_title(f"{_title(label)} Latency Jitter Over Time")
+    ax.set_xlabel("Sample Number")
+    ax.set_ylabel("Jitter (ms)")
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+
+
+def _plot_histogram(
+    ax: Axes, latencies_ms: np.ndarray, stats: dict[str, Any], label: str, color: str
+) -> None:
+    """Plots the distribution of the latencies of label, with their mean and median."""
+    ax.hist(latencies_ms, bins=50, alpha=0.7, color=color, edgecolor="black")
+    ax.axvline(
+        x=stats["mean"],
+        color="orange",
+        linestyle=":",
+        label=f"Mean: {stats['mean']:.2f}ms",
+    )
+    ax.axvline(
+        x=stats["median"],
+        color="green",
+        linestyle="--",
+        label=f"Median: {stats['median']:.2f}ms",
+    )
+    ax.set_title(f"{_title(label)} Latency Distribution")
+    ax.set_xlabel("Latency (ms)")
+    ax.set_ylabel("Frequency")
+    ax.set_xlim(left=0)
+    ax.legend()
+    ax.grid(True, alpha=0.3)
 
 
 class DriverNIDigitalWrite(Latency):
@@ -47,7 +101,7 @@ class DriverNIDigitalWrite(Latency):
     def run(self) -> None:
         client = self.client
 
-        time_index: deque[sy.TimeStamp] = deque()
+        time_index: deque[sy.Timestamp] = deque()
         latencies_core: deque[float] = deque()
         latencies_loop: deque[float] = deque()
 
@@ -58,13 +112,7 @@ class DriverNIDigitalWrite(Latency):
 
         self.log("Creating Channels")
 
-        # Create CMD Channels
-        do_1_cmd_time = client.channels.create(
-            name="do_1_cmd_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        do_1_cmd_time = create_time_index(client, "do_1_cmd_time")
 
         do_1_cmd = client.channels.create(
             name="do_1_cmd",
@@ -73,13 +121,7 @@ class DriverNIDigitalWrite(Latency):
             retrieve_if_name_exists=True,
         )
 
-        # Create STATE Channels
-        do_state_time = client.channels.create(
-            name="do_state_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        do_state_time = create_time_index(client, "do_state_time")
 
         do_1_state = client.channels.create(
             name="do_1_state",
@@ -89,7 +131,6 @@ class DriverNIDigitalWrite(Latency):
         )
 
         self.log("Creating Task")
-        # Create Task
         tsk = sy.ni.DigitalWriteTask(
             name="Basic Digital Write",
             state_rate=sy.Rate.HZ * 2000,
@@ -105,7 +146,6 @@ class DriverNIDigitalWrite(Latency):
         )
         tsk = client.tasks.configure(tsk)
 
-        # Run NI DO Task
         self.log("Running NI DO Task")
         with tsk.run():
             with client.control.acquire(
@@ -114,29 +154,25 @@ class DriverNIDigitalWrite(Latency):
                 write=[do_1_cmd.key],
                 write_authorities=sy.Authority.ABSOLUTE,
             ) as ctrl:
-                start_time = sy.TimeStamp.now()
+                start_time = sy.Timestamp.now()
                 cmd_state: bool = False
 
                 self.log("Begin latency test")
-                while (sy.TimeStamp.now() - start_time) < sy.TimeSpan.SECOND * 3:
-                    # Prepare
+                while (sy.Timestamp.now() - start_time) < sy.TimeSpan.SECOND * 3:
                     cmd_state = not cmd_state
 
-                    # Write
                     ctrl[do_1_cmd.key] = int(cmd_state)
-                    write_time = sy.TimeStamp.now()
+                    write_time = sy.Timestamp.now()
 
-                    # Wait for state to match command
                     ctrl.wait_until(
                         _equals(do_1_state.key, int(cmd_state)),
                         timeout=1,
                     )
-                    state_timestamp_loop = sy.TimeStamp.now()
+                    state_timestamp_loop = sy.Timestamp.now()
 
                     # Get the Core timestamp from the last received value
-                    state_timestamp_core = sy.TimeStamp(int(ctrl[do_state_time.key]))
+                    state_timestamp_core = sy.Timestamp(int(ctrl[do_state_time.key]))
 
-                    # Calculate latency
                     latency_core = sy.TimeSpan(
                         state_timestamp_core - write_time
                     ).milliseconds
@@ -144,67 +180,51 @@ class DriverNIDigitalWrite(Latency):
                         state_timestamp_loop - write_time
                     ).milliseconds
 
-                    # Store
                     time_index.append(write_time)
                     latencies_core.append(latency_core)
                     latencies_loop.append(latency_loop)
 
-                # Set back to 0
                 ctrl[do_1_cmd.key] = int(False)
                 ctrl.wait_until(lambda c: c[do_1_state.key] == 0, timeout=1)
 
         self.log(f"Total samples: {len(latencies_core)}")
 
-        # Convert to NumPy arrays and milliseconds
         latencies_core_ms = np.array(latencies_core)
         latencies_loop_ms = np.array(latencies_loop)
 
-        # Get statistics
         stats_core = self.calculate_stats(latencies_core_ms, name="Driver Latency")
         stats_loop = self.calculate_stats(
             latencies_loop_ms, name="Loop Latency (Python timestamp)"
         )
 
-        # Create range for the latency benchmark
         self.log("Creating latency_benchmark range")
         latency_range = client.ranges.create(
             name="Latency Benchmark: NI DO Driver Loop-back",
             time_range=sy.TimeRange(time_index[0], time_index[-1]),
         )
 
-        # Add metadata to the range
         self.log("Adding metadata to range")
         machine_name = get_machine_info()
         memory_info = get_memory_info()
         cpu_cores = get_cpu_cores()
 
-        latency_range.meta_data.create(
+        latency_range.metadata.create(
             {
                 "machine": machine_name,
                 "memory": memory_info or "",
                 "cpu_cores": f"{cpu_cores} cores",
-                "driver_mean_ms": round(stats_core["mean"], 3),
-                "driver_median_ms": round(stats_core["median"], 3),
-                "driver_std_ms": round(stats_core["std"], 3),
-                "driver_p90_ms": round(stats_core["p90"], 3),
-                "driver_p95_ms": round(stats_core["p95"], 3),
-                "driver_p99_ms": round(stats_core["p99"], 3),
-                "loopback_mean_ms": round(stats_loop["mean"], 3),
-                "loopback_median_ms": round(stats_loop["median"], 3),
-                "loopback_std_ms": round(stats_loop["std"], 3),
-                "loopback_p90_ms": round(stats_loop["p90"], 3),
-                "loopback_p95_ms": round(stats_loop["p95"], 3),
-                "loopback_p99_ms": round(stats_loop["p99"], 3),
+                **{
+                    f"{prefix}_{k}_ms": round(stats[k], 3)
+                    for prefix, stats in (
+                        ("driver", stats_core),
+                        ("loopback", stats_loop),
+                    )
+                    for k in ("mean", "median", "std", "p90", "p95", "p99")
+                },
             }
         )
 
-        # Create latency channels and publish to Synnax
-        latency_time = client.channels.create(
-            name="latency_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
+        latency_time = create_time_index(client, "latency_time")
         latency_core_ch = client.channels.create(
             name="latency_core",
             data_type=sy.DataType.FLOAT32,
@@ -295,33 +315,15 @@ class DriverNIDigitalWrite(Latency):
     def check_results(
         self, *, stats_driver: dict[str, float], stats_loop: dict[str, float]
     ) -> None:
-        assert stats_driver["mean"] <= 5, "Driver mean latency is greater than 5 ms"
-        assert stats_loop["mean"] <= 5, "Loop mean latency is greater than 5 ms"
-
-        assert stats_driver["median"] <= 5, "Driver median latency is greater than 5 ms"
-        assert stats_loop["median"] <= 5, "Loop median latency is greater than 5 ms"
-
-        assert stats_driver["std"] <= 4, "Driver std latency is greater than 4 ms"
-        assert stats_loop["std"] <= 4, "Loop std latency is greater than 4 ms"
-
-        assert stats_driver["p90"] <= 8, "Driver p90 latency is greater than 8 ms"
-        assert stats_loop["p90"] <= 8, "Loop p90 latency is greater than 8 ms"
-
-        assert stats_driver["p95"] <= 10, "Driver p95 latency is greater than 10 ms"
-        assert stats_loop["p95"] <= 10, "Loop p95 latency is greater than 10 ms"
-
-        assert stats_driver["p99"] <= 15, "Driver p99 latency is greater than 15 ms"
-        assert stats_loop["p99"] <= 15, "Loop p99 latency is greater than 15 ms"
-
-        assert stats_driver["trimmed_peak_to_peak"] < 10, (
-            "Driver trimmed peak-to-peak (P1-P99) latency is greater than 10 ms"
-        )
-        assert stats_loop["trimmed_peak_to_peak"] < 10, (
-            "Loop trimmed peak-to-peak (P1-P99) latency is greater than 10 ms"
-        )
-
-        assert stats_driver["avg_jitter"] < 4, "Driver avg jitter is greater than 4 ms"
-        assert stats_loop["avg_jitter"] < 4, "Loop avg jitter is greater than 4 ms"
+        for label, stats in (("Driver", stats_driver), ("Loop", stats_loop)):
+            for key, limit in _LIMITS.items():
+                assert stats[key] <= limit, (
+                    f"{label} {key} latency is greater than {limit} ms"
+                )
+            assert stats["trimmed_peak_to_peak"] < 10, (
+                f"{label} trimmed peak-to-peak (P1-P99) latency is greater than 10 ms"
+            )
+            assert stats["avg_jitter"] < 4, f"{label} avg jitter is greater than 4 ms"
 
     def plot_latencies(
         self,
@@ -370,93 +372,15 @@ class DriverNIDigitalWrite(Latency):
         ax1.grid(True, alpha=0.3)
         ax1.legend()
 
-        # Plot 2: Core Jitter over time
-        ax2 = fig.add_subplot(gs[1, 0])
-        ax2.plot(
-            stats_core["jitter"],
-            label="Core Jitter",
-            color="blue",
-            alpha=0.6,
-            linewidth=0.5,
+        _plot_jitter(fig.add_subplot(gs[1, 0]), stats_core, "Core", "blue")
+        _plot_jitter(fig.add_subplot(gs[1, 1]), stats_loop, "Loop", "red")
+        _plot_histogram(
+            fig.add_subplot(gs[2, 0]), latencies_core_ms, stats_core, "Core", "blue"
         )
-        ax2.axhline(
-            y=stats_core["avg_jitter"],
-            color="blue",
-            linestyle="--",
-            label=f"Core Avg: {stats_core['avg_jitter']:.2f}ms",
+        _plot_histogram(
+            fig.add_subplot(gs[2, 1]), latencies_loop_ms, stats_loop, "Loop", "red"
         )
-        ax2.set_title("Core Latency Jitter Over Time")
-        ax2.set_xlabel("Sample Number")
-        ax2.set_ylabel("Jitter (ms)")
-        ax2.grid(True, alpha=0.3)
-        ax2.legend()
 
-        # Plot 3: Loop Jitter over time
-        ax3 = fig.add_subplot(gs[1, 1])
-        ax3.plot(
-            stats_loop["jitter"],
-            label="Loop Jitter",
-            color="red",
-            alpha=0.6,
-            linewidth=0.5,
-        )
-        ax3.axhline(
-            y=stats_loop["avg_jitter"],
-            color="red",
-            linestyle="--",
-            label=f"Loop Avg: {stats_loop['avg_jitter']:.2f}ms",
-        )
-        ax3.set_title("Loop-back Latency Jitter Over Time")
-        ax3.set_xlabel("Sample Number")
-        ax3.set_ylabel("Jitter (ms)")
-        ax3.grid(True, alpha=0.3)
-        ax3.legend()
-
-        # Plot 4: Core Latency histogram
-        ax4 = fig.add_subplot(gs[2, 0])
-        ax4.hist(latencies_core_ms, bins=50, alpha=0.7, color="blue", edgecolor="black")
-        ax4.axvline(
-            x=stats_core["mean"],
-            color="orange",
-            linestyle=":",
-            label=f"Mean: {stats_core['mean']:.2f}ms",
-        )
-        ax4.axvline(
-            x=stats_core["median"],
-            color="green",
-            linestyle="--",
-            label=f"Median: {stats_core['median']:.2f}ms",
-        )
-        ax4.set_title("Core Latency Distribution")
-        ax4.set_xlabel("Latency (ms)")
-        ax4.set_ylabel("Frequency")
-        ax4.set_xlim(left=0)
-        ax4.legend()
-        ax4.grid(True, alpha=0.3)
-
-        # Plot 5: Loop Latency histogram
-        ax5 = fig.add_subplot(gs[2, 1])
-        ax5.hist(latencies_loop_ms, bins=50, alpha=0.7, color="red", edgecolor="black")
-        ax5.axvline(
-            x=stats_loop["mean"],
-            color="orange",
-            linestyle=":",
-            label=f"Mean: {stats_loop['mean']:.2f}ms",
-        )
-        ax5.axvline(
-            x=stats_loop["median"],
-            color="green",
-            linestyle="--",
-            label=f"Median: {stats_loop['median']:.2f}ms",
-        )
-        ax5.set_title("Loop-back Latency Distribution")
-        ax5.set_xlabel("Latency (ms)")
-        ax5.set_ylabel("Frequency")
-        ax5.set_xlim(left=0)
-        ax5.legend()
-        ax5.grid(True, alpha=0.3)
-
-        # Get machine information
         machine_name = get_machine_info()
         memory_info = get_memory_info()
         cpu_cores = get_cpu_cores()

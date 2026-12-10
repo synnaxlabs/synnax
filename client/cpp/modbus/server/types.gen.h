@@ -28,7 +28,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/telem/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -746,6 +746,9 @@ struct Server {
 struct RetrieveResponse {
     /// @brief servers are the servers the request selects.
     std::vector<Server> servers;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

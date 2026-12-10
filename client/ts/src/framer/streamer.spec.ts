@@ -35,7 +35,7 @@ import {
   vi,
 } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -47,16 +47,15 @@ import {
   SessionEndedError,
 } from "@/index";
 import {
+  countRequests,
   createProxiedTestClient,
   createTestClient,
   FAST_RETRY,
   newIndexedPair,
   newVirtualBoolChannel,
   newVirtualChannel,
-  requestsTo,
+  RECONCILE_RETRY,
   secondsLinspace,
-  spyOnSend,
-  waitForStreamLive,
 } from "@/testutil";
 
 const quiet = (): void => {};
@@ -137,15 +136,18 @@ describe("Streamer", () => {
       expect(Array.from(fr.get(path))).toEqual([2]);
     });
 
-    test("should open on cached keys with no channel retrieve", async () => {
-      const ch = await newVirtualChannel(client);
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      await local.channels.retrieve([ch.key]);
-      const send = spyOnSend(local);
-      await using _ = await local.openStreamer([ch.key]);
-      expect(requestsTo(send, "/channel/retrieve")).toHaveLength(0);
-    });
+    test(
+      "should open on cached keys with no channel retrieve",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const ch = await newVirtualChannel(client);
+        const local = createTestClient();
+        await local.channels.retrieve([ch.key]);
+        const count = await countRequests(local);
+        await using _ = await local.openStreamer([ch.key]);
+        expect(count.to("/channel/retrieve")).toHaveLength(0);
+      },
+    );
 
     describe("dispose", () => {
       test("should close the streamer once at the end of a using block", async () => {
@@ -721,61 +723,6 @@ describe("Streamer", () => {
           await writer.close();
           streamer.close();
         }
-      });
-
-      describe("legacy calculations", async () => {
-        it("should correctly execute a calculation with a requires field", async () => {
-          const timeChannel = await client.channels.create({
-            name: id.create(),
-            isIndex: true,
-            dataType: DataType.TIMESTAMP,
-          });
-
-          const [channelA, channelB] = await client.channels.create([
-            {
-              name: id.create(),
-              dataType: DataType.FLOAT64,
-              index: timeChannel.key,
-            },
-            {
-              name: id.create(),
-              dataType: DataType.FLOAT64,
-              index: timeChannel.key,
-            },
-          ]);
-
-          const calcChannel = await client.channels.create({
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            virtual: true,
-            expression: `return ${channelA.name} + ${channelB.name}`,
-          });
-
-          const streamer = await client.openStreamer(calcChannel.key);
-          await sleep.sleep(TimeSpan.milliseconds(10));
-
-          const startTime = TimeStamp.now();
-          const writer = await client.openWriter({
-            start: startTime,
-            channels: [timeChannel.key, channelA.key, channelB.key],
-          });
-
-          try {
-            await writer.write({
-              [timeChannel.key]: [startTime],
-              [channelA.key]: new Float64Array([2.5]),
-              [channelB.key]: new Float64Array([2.5]),
-            });
-
-            const frame = await streamer.read();
-
-            const calcData = Array.from(frame.get(calcChannel.key));
-            expect(calcData).toEqual([5.0]);
-          } finally {
-            await writer.close();
-            streamer.close();
-          }
-        });
       });
     });
   });

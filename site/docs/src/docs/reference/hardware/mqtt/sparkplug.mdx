@@ -46,11 +46,15 @@ The IDs cannot hold `/`, `+`, or `#`.
 
 The **Sparkplug B** settings of the broker control the host application:
 
-- **Host ID** -> with an ID, Synnax publishes the retained message
+- **Sparkplug mode** -> **Passive**, the default, makes Synnax a host that publishes
+  nothing. **Primary host** with a **Host ID** makes Synnax publish the retained message
   `spBv1.0/STATE/<host_id>`. It says that Synnax is online while the Core has a
-  connection to the broker. Empty makes Synnax a passive host that publishes nothing.
-- **Groups** -> the group IDs that the **Add data** dialog searches. Empty searches all
-  groups.
+  connection to the broker.
+- `sparkplug.groups` -> in code only, the group IDs that the **Add data** dialog
+  searches. Empty searches all groups.
+
+In code, `sparkplug.mode` is `mqtt.broker.PrimarySparkplugMode(host_id="synnax")` or
+`mqtt.broker.PassiveSparkplugMode()`.
 
 Set a host ID only when your edge nodes name Synnax as their primary host and hold their
 data until that host is online. Each host ID must be in use by one application only.
@@ -90,7 +94,7 @@ virtual channel, store nothing, so they drop historical values with no warning.
    get them.
 4. Select the tags to record. For a tag that is not listed, click **Add a tag by name**.
 5. Click **Add** _N_ **tags**.
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a channel and an index channel for each tag.
 
@@ -104,7 +108,7 @@ Python does not create channels. Give each tag a channel with its own index.
 ```python
 import synnax as sy
 
-broker = client.devices.retrieve(name="Plant broker")
+broker = client.mqtt.brokers.retrieve(name="Plant broker")
 time = client.channels.create(
     name="pump1_speed_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -145,11 +149,12 @@ with no reply. To confirm a command, read the tag back with a read task.
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the broker and select **Create write task**.
-2. Click **Add targets**, then select an edge node and the tags to command.
+2. Click **Add targets**, then select **Sparkplug B**. Select an edge node, then select
+   the tags to command.
 3. Click **Add** _N_ **targets**.
 4. Select a target and check its **Sparkplug B type**. It must match the type that the
    edge node declares.
-5. Click <Icon.Play /> (**Start**).
+5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a command channel for each tag.
 
@@ -159,7 +164,7 @@ The Console creates a command channel for each tag.
 ```python
 import synnax as sy
 
-broker = client.devices.retrieve(name="Plant broker")
+broker = client.mqtt.brokers.retrieve(name="Plant broker")
 cmd_time = client.channels.create(
     name="pump1_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -206,7 +211,7 @@ their births, deaths, and sequence numbers.
    channel. Set the name and the Sparkplug B type of the tag.
 4. To let a host write to a tag, right-click it and select **Add command channel**.
 5. Set **Authority**, the control authority of the writes that commands make.
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 <Video id="hardware/mqtt/edge-node" label="Create and start a Sparkplug B edge node" />
 
@@ -216,7 +221,7 @@ their births, deaths, and sequence numbers.
 ```python
 import synnax as sy
 
-broker = client.devices.retrieve(name="Plant broker")
+broker = client.mqtt.brokers.retrieve(name="Plant broker")
 temperature = client.channels.retrieve("line1_temperature")
 setpoint = client.channels.retrieve("line1_setpoint")
 setpoint_cmd = client.channels.retrieve("line1_setpoint_cmd")
@@ -333,7 +338,7 @@ Check the **Group**, **Edge node**, **Device**, and **Tag** against the tags in 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["tags: tag ... appears more than once", "tags: tag ... and tag ... write to the same command channel ..."]}>
+<Problem.Item message={["Tag ... appears more than once", "Tag ... and tag ... write to the same command channel ..."]}>
 <Problem.Cause>
 
 Two tags of an edge node task have the same name, or share one command channel.

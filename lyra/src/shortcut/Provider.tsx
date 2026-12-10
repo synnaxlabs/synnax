@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { runtime, TimeSpan } from "@synnaxlabs/x";
+import { type destructor, runtime, TimeSpan } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -66,14 +66,32 @@ const fieldKeeps = (chord: Chord): boolean =>
   FIELD_CHORDS.has(format([chord])) ||
   (!chord.alt && !chord.control && CARET_KEYS.has(chord.key));
 
+// Alt with a character types a symbol on macOS, and Alt with a caret key moves by word,
+// so only Alt with a key that types nothing, such as Enter or F2, leaves the field.
+const typesNothing = ({ key }: Chord): boolean =>
+  key.length > 1 && key !== "Space" && key !== "Plus" && !CARET_KEYS.has(key);
+
 const reachesCommands = (chord: Chord): boolean =>
-  chord.key === "Escape" || (chord.mod && !fieldKeeps(chord));
+  chord.key === "Escape" ||
+  (chord.mod && !fieldKeeps(chord)) ||
+  (chord.alt && typesNothing(chord));
+
+/**
+ * @returns whether each chord of the binding reaches the commands while a text field
+ * has the focus. The field keeps the other chords, such as a letter, Mod+C, or Control
+ * with a letter on macOS. Pass a binding as {@link ContextValue.bindings} returns it,
+ * since off macOS the provider reads Control as Mod.
+ */
+export const reachesCommandsInField = (binding: Binding): boolean =>
+  binding.every(reachesCommands);
 
 interface Handler {
   command: string;
   node: Node;
   order: number;
   run: RefObject<() => void>;
+  onKey: RefObject<() => void>;
+  repeat: RefObject<boolean>;
 }
 
 const overlayOf = (node: Node | null): Node | null => {
@@ -114,18 +132,40 @@ export interface ContextValue {
   available: (command: string) => boolean;
   /** @returns the bindings of the command. */
   bindings: (command: string) => Binding[];
+  /**
+   * @returns each command that has bindings, with its bindings. The map stays the same
+   * object until the bindings change.
+   */
+  allBindings: () => ReadonlyMap<string, Binding[]>;
   /** @returns the command that the binding runs now, or undefined when none does. */
   commandOf: (binding: Binding) => string | undefined;
+  /**
+   * @returns the name of the nearest named area around the handler that a key runs for
+   * the command now, or undefined when no named area holds it or no key runs it.
+   */
+  areaOf: (command: string) => string | undefined;
+  /**
+   * Calls handler when an area starts or stops providing a command, which can change
+   * what `available` and `commandOf` return. A change of focus or of an area's
+   * condition calls nothing.
+   * @returns a function that stops the calls.
+   */
+  onChange: (handler: () => void) => destructor.Destructor;
   /** The platform that decides what Mod means. */
   os: runtime.OS | undefined;
 }
+
+const NO_COMMAND_BINDINGS: ReadonlyMap<string, Binding[]> = new Map();
 
 // Outside a provider, no command runs and none has keys.
 const INERT: ContextValue = {
   run: () => false,
   available: () => false,
   bindings: () => [],
+  allBindings: () => NO_COMMAND_BINDINGS,
   commandOf: () => undefined,
+  areaOf: () => undefined,
+  onChange: () => () => {},
   os: undefined,
 };
 
@@ -153,14 +193,29 @@ export const REDO_COMMAND = "redo";
  * stays with the page, as a native copy.
  */
 export const COPY_COMMAND = "copy";
+/**
+ * Cuts the selection. Its keys default to Mod+X. Where no area provides it, Mod+X stays
+ * with the page, as a native cut.
+ */
+export const CUT_COMMAND = "cut";
+/**
+ * Pastes the clipboard. Its keys default to Mod+V. Where no area provides it, Mod+V
+ * stays with the page, as a native paste.
+ */
+export const PASTE_COMMAND = "paste";
 
-const DEFAULT_BINDINGS: Record<string, string[]> = {
+/**
+ * The keys of Lyra's own commands, which {@link ProviderProps.bindings} can replace.
+ */
+export const DEFAULT_BINDINGS = {
   [CANCEL_COMMAND]: ["Escape"],
   [SUBMIT_COMMAND]: ["Mod+Enter"],
   [UNDO_COMMAND]: ["Mod+Z"],
   [REDO_COMMAND]: ["Mod+Shift+Z"],
   [COPY_COMMAND]: ["Mod+C"],
-};
+  [CUT_COMMAND]: ["Mod+X"],
+  [PASTE_COMMAND]: ["Mod+V"],
+} satisfies Record<string, string[]>;
 
 const [PendingContext, usePending] = context.create<Binding>({
   defaultValue: [],
@@ -178,13 +233,14 @@ interface Index {
 const foldControl = (chord: Chord): Chord =>
   chord.control ? { ...chord, mod: true, control: false } : chord;
 
+const parseFor = (text: string, mac: boolean): Binding =>
+  mac ? parse(text) : parse(text).map(foldControl);
+
 const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
   const byCommand = new Map<string, Binding[]>();
   const byBinding = new Map<string, string[]>();
   for (const [command, texts] of Object.entries(bindings)) {
-    const list = texts.map((text) =>
-      mac ? parse(text) : parse(text).map(foldControl),
-    );
+    const list = texts.map((text) => parseFor(text, mac));
     byCommand.set(command, list);
     for (const binding of list) {
       const text = format(binding);
@@ -197,29 +253,43 @@ const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
 /** Props for {@link Provider}. */
 export interface ProviderProps extends PropsWithChildren {
   /**
-   * The bindings of each command, such as { "palette.open": ["Mod+P"] }. They replace
-   * the default bindings of the same command, such as Escape for
-   * {@link CANCEL_COMMAND}. Defaults to none.
+   * The bindings of each command, such as { save: ["Mod+S"] }. They replace the default
+   * bindings of the same command, such as Escape for {@link CANCEL_COMMAND}. Defaults
+   * to none.
    */
   bindings?: Record<string, string[]>;
+  /**
+   * Chords, such as "Mod+P", that the browser never acts on, even when no command runs
+   * them. Defaults to none.
+   */
+  preventDefaultOn?: string[];
   /** The platform that decides what Mod means. Defaults to the one the page runs on. */
   os?: runtime.OS;
 }
 
+const NO_BINDINGS: Record<string, string[]> = {};
+const NO_CHORDS: string[] = [];
+
 /**
  * Listens for keydown on the document and runs the command a press is bound to. A key
- * that runs a command or starts a sequence goes no further, so a listener on the
- * window does not see it. In a text field, only Escape and Mod chords reach commands,
- * and the field keeps its own Mod chords: copy, paste, undo, redo, select all, and the
- * caret and delete keys. Mount one near the root.
+ * that runs a command or starts a sequence goes no further, so a listener on the window
+ * does not see it. In a text field, only Escape, Mod chords, and Alt with a key that
+ * types nothing, such as Alt+Enter, reach commands. The field keeps its own Mod chords:
+ * select all, copy, cut, paste, undo, redo, and the caret and delete keys. Mount one
+ * near the root.
  */
 export const Provider = ({
-  bindings = {},
+  bindings = NO_BINDINGS,
+  preventDefaultOn = NO_CHORDS,
   os = runtime.getOS(),
   children,
 }: ProviderProps): ReactElement => {
   const parsed = index({ ...DEFAULT_BINDINGS, ...bindings }, isMac(os));
+  const blocked = new Set(
+    preventDefaultOn.map((text) => format(parseFor(text, isMac(os)))),
+  );
   const handlers = useRef(new Map<string, Handler[]>());
+  const listeners = useRef(new Set<() => void>());
   const order = useRef(0);
   const [pending, setPending, pendingRef] = useCombinedStateAndRef<Binding>([]);
   const timeout = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -233,17 +303,27 @@ export const Provider = ({
       overlay: false,
       focus: null,
       mounted: { current: 0 },
+      name: { current: undefined },
     },
     next: () => ++order.current,
-    provide: (command, node, run) => {
-      const handler: Handler = { command, node, order: order.current++, run };
+    provide: (command, node, run, onKey, repeat) => {
+      const handler: Handler = {
+        command,
+        node,
+        order: order.current++,
+        run,
+        onKey,
+        repeat,
+      };
       handlers.current.set(command, [
         ...(handlers.current.get(command) ?? []),
         handler,
       ]);
+      listeners.current.forEach((l) => l());
       return () => {
         const rest = (handlers.current.get(command) ?? []).filter((h) => h !== handler);
         handlers.current.set(command, rest);
+        listeners.current.forEach((l) => l());
       };
     },
   }));
@@ -257,10 +337,15 @@ export const Provider = ({
     return best;
   };
 
+  // The handler the last press ran, which a repeat of the held key may run again.
+  const ran = useRef<Handler | null>(null);
+
   const runBinding = (binding: Binding): boolean => {
     const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
-    h?.run.current();
-    return h != null;
+    if (h == null) return false;
+    ran.current = h;
+    h.onKey.current();
+    return true;
   };
 
   const continues = (binding: Binding): boolean => {
@@ -305,21 +390,35 @@ export const Provider = ({
     return started != null;
   };
 
-  // A held key repeats. A repeat runs nothing, but it still blocks the default when the
-  // first press ran or started a binding, so the browser does not act on it.
+  // A held key repeats. A repeat runs the handler of the first press again only when
+  // that handler opts in and still wins its command. Otherwise it runs nothing, but it
+  // still blocks the default when the first press ran or started a binding, so the
+  // browser does not act on it.
   const claimed = useRef<Set<string>>(new Set());
+
+  const runAgain = (): void => {
+    const h = ran.current;
+    if (h?.repeat.current === true && winner([h.command], true) === h)
+      h.onKey.current();
+  };
 
   const handleKeyDown = (e: KeyboardEvent): void => {
     let chords = eventChords(e, os);
     if (isInputOrContentEditable(e)) chords = chords.filter(reachesCommands);
     if (chords.length === 0) return;
     const texts = chords.map((c) => format([c]));
+    let handled: boolean;
     if (e.repeat) {
-      if (!texts.some((t) => claimed.current.has(t))) return;
+      handled = texts.some((t) => claimed.current.has(t));
+      if (handled) runAgain();
     } else {
-      const handled = press(chords);
+      ran.current = null;
+      handled = press(chords);
       claimed.current = new Set(handled ? texts : []);
-      if (!handled) return;
+    }
+    if (!handled) {
+      if (texts.some((t) => blocked.has(t))) e.preventDefault();
+      return;
     }
     e.preventDefault();
     e.stopPropagation();
@@ -348,8 +447,20 @@ export const Provider = ({
     },
     available: (command) => winner([command], false) != null,
     bindings: (command) => parsed.byCommand.get(command) ?? [],
+    allBindings: () => parsed.byCommand,
     commandOf: (binding) =>
       winner(parsed.byBinding.get(format(binding)) ?? [], true)?.command,
+    areaOf: (command) => {
+      for (let n = winner([command], true)?.node ?? null; n != null; n = n.parent)
+        if (n.name.current != null) return n.name.current;
+      return undefined;
+    },
+    onChange: (handler) => {
+      listeners.current.add(handler);
+      return () => {
+        listeners.current.delete(handler);
+      };
+    },
     os,
   };
 

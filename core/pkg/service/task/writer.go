@@ -11,7 +11,6 @@ package task
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"uuid"
@@ -340,25 +339,25 @@ func (w Writer) syncConfig(ctx context.Context, key Key) error {
 // references is written. It removes from the config each part that references a part
 // that the record no longer holds, stores the hash of the config, and attaches a set of
 // each that changed. It then reports on the status of the task whether the config still
-// fits.
-func (w Writer) targetSet(ctx context.Context, key Key) error {
+// fits. It returns whether it removed a part of the config.
+func (w Writer) targetSet(ctx context.Context, key Key) (bool, error) {
 	t, store, err := w.withStore(ctx, key)
 	if err != nil {
-		return err
+		return false, err
 	}
 	detached, err := store.Detach(ctx, w.tx, key)
 	if err != nil {
-		return err
+		return false, err
 	}
 	rehashed, err := w.storeHash(ctx, store, &t)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var acts []Action
 	if detached {
 		stored, err := store.Read(ctx, w.tx, key)
 		if err != nil {
-			return err
+			return false, err
 		}
 		acts = append(
 			acts,
@@ -375,7 +374,7 @@ func (w Writer) targetSet(ctx context.Context, key Key) error {
 		w.dispatcher.Attach(w.tx, key, acts...)
 	}
 	_, err = w.reportFit(ctx, t, store)
-	return err
+	return detached, err
 }
 
 // unfitMessage is the message of the status that reportFit sets on a task whose config
@@ -438,15 +437,14 @@ func (w Writer) reportFit(
 		next.Variant = status.VariantSuccess
 		next.Message = "Task running"
 		if prev.Details.ConfigHash != t.ConfigHash {
-			next.Description = "The config fits again. The task still runs its last " +
-				"deployed config. Deploy the task to run the new one."
+			next.Description = "The task still runs its last deployed config. " +
+				"Deploy the task to run the new one."
 		}
 	default:
 		next.Variant = status.VariantInfo
 		next.Message = "Task can start"
-		next.Description = "The config fits again."
 		if prev.Details.ConfigHash != t.ConfigHash {
-			next.Description += " Deploy the task to run it."
+			next.Description = "Deploy the task to run the new config."
 		}
 	}
 	if err = w.status.Set(ctx, &next); err != nil {
@@ -456,26 +454,13 @@ func (w Writer) reportFit(
 }
 
 // unfitDescription returns the description of the error status of a task whose config
-// does not fit, for the reason unfit. running says whether the task still runs.
+// does not fit, for the validation error unfit. running says whether the task still
+// runs.
 func unfitDescription(unfit error, running bool) string {
-	d := fmt.Sprintf(
-		"The config does not fit: %s. Change the config, then deploy the task.",
-		errors.MessageWithout(unfit, validate.ErrValidation),
-	)
 	if running {
-		return "The task still runs its last deployed config. " + d
+		return "The task still runs its last deployed config. " + Describe(unfit)
 	}
-	return d
-}
-
-// syncHash stores the hash of the config of the task with the given key, and attaches a
-// set of the hash, when a record that the config references changed it.
-func (w Writer) syncHash(ctx context.Context, key Key) error {
-	t, store, err := w.withStore(ctx, key)
-	if err != nil {
-		return err
-	}
-	return w.attachHash(ctx, store, &t)
+	return Describe(unfit)
 }
 
 // withStore returns the task with the given key and the config store of its type.
@@ -496,21 +481,6 @@ func (w Writer) withStore(ctx context.Context, key Key) (Task, config.Store, err
 		)
 	}
 	return t, store, nil
-}
-
-// attachHash stores the hash of the config of t, and attaches a set of the hash when it
-// changed.
-func (w Writer) attachHash(ctx context.Context, store config.Store, t *Task) error {
-	changed, err := w.storeHash(ctx, store, t)
-	if err != nil || !changed {
-		return err
-	}
-	w.dispatcher.Attach(
-		w.tx,
-		t.Key,
-		NewSetAction(SetPayload{Path: []string{"config_hash"}, Value: t.ConfigHash}),
-	)
-	return nil
 }
 
 // storeHash sets the config hash of t to the hash of its stored config and writes the

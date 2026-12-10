@@ -31,7 +31,6 @@ var _ = Describe("Entries", func() {
 	label, rng := resource.TypeLabel, resource.TypeRange
 	labelOf := func(k string) resource.ID { return resource.ID{Type: label, Key: k} }
 	rangeOf := func(k string) resource.ID { return resource.ID{Type: rng, Key: k} }
-	folder := resource.ID{Type: resource.TypeGroup, Key: "folder"}
 	BeforeEach(func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		entriesErr = nil
@@ -53,31 +52,25 @@ var _ = Describe("Entries", func() {
 					) error {
 						return nil
 					},
-					// Each label delete touches the range of its key, in a folder that
-					// visible can hide.
+					// Each label delete touches the range of its key.
 					Entries: func(
 						_ context.Context,
 						_ gorp.Snapshot,
 						removed []resource.ID,
 						_ gorp.DeleteEffects,
-						visible func(resource.ID) bool,
-					) (shown, hidden []impact.Entry, err error) {
+					) ([]impact.Entry, error) {
 						if entriesErr != nil {
-							return nil, nil, entriesErr
+							return nil, entriesErr
 						}
-						for _, id := range removed {
-							e := impact.Entry{
+						entries := make([]impact.Entry, len(removed))
+						for i, id := range removed {
+							entries[i] = impact.Entry{
 								Record: rangeOf(id.Key),
 								Effect: impact.EffectDelete,
 								Path:   new("folder." + id.Key),
 							}
-							if visible != nil && !visible(folder) {
-								hidden = append(hidden, e)
-							} else {
-								shown = append(shown, e)
-							}
 						}
-						return shown, hidden, nil
+						return entries, nil
 					},
 				},
 			},
@@ -100,36 +93,6 @@ var _ = Describe("Entries", func() {
 			{Record: rangeOf("1"), Effect: impact.EffectDelete, Path: new("folder.1")},
 			{Record: rangeOf("2"), Effect: impact.EffectDelete, Path: new("folder.2")},
 		}))
-	})
-
-	It("Should count an added entry that the caller cannot see", func(
-		ctx SpecContext,
-	) {
-		plan := MustSucceed(svc.Plan(
-			ctx,
-			db,
-			[]resource.ID{labelOf("1"), labelOf("2")},
-			impact.PlanOptions{
-				Visible: func(id resource.ID) bool { return id != rangeOf("1") },
-			},
-		))
-		Expect(plan.Entries).To(ConsistOf(HaveField("Record", rangeOf("2"))))
-		Expect(plan.Hidden.Delete).To(BeEquivalentTo(1))
-	})
-
-	It("Should count an entry that its Deleter hides beyond its record", func(
-		ctx SpecContext,
-	) {
-		plan := MustSucceed(svc.Plan(
-			ctx,
-			db,
-			[]resource.ID{labelOf("1")},
-			impact.PlanOptions{
-				Visible: func(id resource.ID) bool { return id != folder },
-			},
-		))
-		Expect(plan.Entries).To(BeEmpty())
-		Expect(plan.Hidden.Delete).To(BeEquivalentTo(1))
 	})
 
 	It("Should fail the plan with the error of Entries", func(ctx SpecContext) {
@@ -164,5 +127,23 @@ var _ = Describe("Entries", func() {
 			Expect(impact.Token("delete_groups", records, impact.Plan{})).
 				ToNot(Equal(impact.Token("ungroup_groups", records, impact.Plan{})))
 		})
+
+		It("Should give one value of a change one token", func() {
+			Expect(impact.Token("rename_group", records, impact.Plan{}, "a")).
+				To(Equal(impact.Token("rename_group", records, impact.Plan{}, "a")))
+		})
+
+		DescribeTable(
+			"Should give two values of a change two tokens",
+			func(a, b []string) {
+				Expect(impact.Token("rename_group", records, impact.Plan{}, a...)).
+					ToNot(Equal(
+						impact.Token("rename_group", records, impact.Plan{}, b...),
+					))
+			},
+			Entry("two names", []string{"a"}, []string{"b"}),
+			Entry("one text split two ways", []string{"ab", ""}, []string{"a", "b"}),
+			Entry("two values in two orders", []string{"a", "b"}, []string{"b", "a"}),
+		)
 	})
 })

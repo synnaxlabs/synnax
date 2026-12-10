@@ -39,7 +39,6 @@ export interface ConfigureManyParams {
   keys: device.Key[];
   /** The properties that each device starts with. */
   zeroProperties: record.Unknown;
-  /** The schemas of the device, of which only the properties are read. */
   schemas: Pick<device.DeviceSchemas, "properties">;
   /** @returns the identifiers to try for the device, the best first. */
   suggestIdentifiers: (device: device.Device) => string[];

@@ -67,7 +67,6 @@ const renderTriggerIcon = (entry: unknown): Icon.ReactElement | undefined => {
 const renderTriggerFolder = (entry: unknown): ReactNode =>
   isChannel(entry) ? <Folder channel={entry} /> : undefined;
 
-/** Lists the channels with their paths. */
 const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>
   query === null ? null : { ...query, includePath: true };
 

@@ -9,7 +9,7 @@
 
 import "@/feature/ethercat/device/Configure.css";
 
-import { status } from "@synnaxlabs/client";
+import { type ethercat, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -20,20 +20,23 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, type Flux, type Location } from "@synnaxlabs/pluto";
-import { deep, TimeSpan } from "@synnaxlabs/x";
+import type { Flux } from "@synnaxlabs/pluto";
+import { TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
-import { clashMessage, findClash } from "@/feature/ethercat/device/identifier";
 import {
-  formatLocation,
-  slotZ,
-  suggestIdentifiers,
-} from "@/feature/ethercat/device/location";
+  type FormQuery,
+  type formSchema,
+  path,
+  useForm,
+} from "@/feature/ethercat/device/form";
 import {
-  useRestartTasks,
-  useRunningOnNetwork,
-} from "@/feature/ethercat/device/queries";
+  clashMessage,
+  findClash,
+  retrieveHolders,
+} from "@/feature/ethercat/device/identifier";
+import { formatLocation, suggestIdentifiers } from "@/feature/ethercat/device/location";
+import { useRestartTasks, useRunningOnMaster } from "@/feature/ethercat/device/queries";
 import { SetupNote } from "@/feature/ethercat/device/SetupNote";
 import { SlaveSettings } from "@/feature/ethercat/device/SlaveSettings";
 import { StartupParameters } from "@/feature/ethercat/device/StartupParameters";
@@ -49,19 +52,16 @@ import {
   sync1Error,
   takesCycles,
 } from "@/feature/ethercat/device/syncMode";
-import {
-  MAKE,
-  type OpMode,
-  type OpModeChoice,
-  SLAVE_MODEL,
-  SLAVE_SCHEMAS,
-  type SlaveDevice,
-  ZERO_SLAVE_PROPERTIES,
-} from "@/feature/ethercat/device/types";
+import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
+import { useRetrieve as useMaster } from "@/feature/ethercat/master/queries";
+import { slotOf } from "@/feature/ethercat/slave/hardware";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
+
+type OpMode = ethercat.slave.OpMode;
+type OpModeChoice = ethercat.slave.OpModeChoice;
 
 const AUTO = -1;
 const STALE = -2;
@@ -236,7 +236,10 @@ const withCycle = (
   ns: number,
 ): OpModeChoice | null => {
   if (choice == null && ns === 0) return null;
-  return { ...(choice ?? auto ?? choose(modes, index)), [key]: ns };
+  return {
+    ...(choice ?? auto ?? choose(modes, index)),
+    [key]: ns === 0 ? undefined : ns,
+  };
 };
 
 interface HelpProps {
@@ -249,48 +252,29 @@ const Help = ({ text, problem }: HelpProps): ReactElement => (
     {text}
   </Text.Text>
 );
-const path = deep.path<SlaveDevice>();
+const OP_MODE_PATH = path.opMode;
 
-const OP_MODE_PATH = path.properties.opMode;
-
-const INITIAL_VALUES: SlaveDevice = {
-  key: "",
-  rack: 0,
-  name: "",
-  make: MAKE,
-  model: SLAVE_MODEL,
-  location: "",
-  configured: false,
-  properties: ZERO_SLAVE_PROPERTIES,
-};
-
-const useForm = PDevice.createForm(SLAVE_SCHEMAS, INITIAL_VALUES);
-
-// A check reports issues without making the form invalid, so its errors stop the save.
 const beforeSave = async ({
   client,
   getStatuses,
-  set,
   setStatus,
   value,
-}: Flux.FormBeforeSaveParams<
-  PDevice.RetrieveQuery,
-  PDevice.FormSchema<typeof SLAVE_SCHEMAS>
->): Promise<boolean> => {
+}: Flux.FormBeforeSaveParams<FormQuery, typeof formSchema>): Promise<boolean> => {
   if (getStatuses().some(({ variant }) => variant === "error")) return false;
-  const other = findClash(value(), await client.devices.retrieve({}));
-  if (other != null) {
-    setStatus(path.properties.identifier, {
-      variant: "error",
-      message: clashMessage(other),
-    });
-    return false;
-  }
-  set(path.configured, true);
-  return true;
+  const other = findClash(value(), await retrieveHolders(client));
+  if (other == null) return true;
+  setStatus(path.identifier, { variant: "error", message: clashMessage(other) });
+  return false;
 };
 
-const SLOT_FORMAT: Location.Format = { shape: "slot" };
+/** @returns the slot of the slave on the bus of its master, or null. */
+const useSlot = (
+  key: ethercat.slave.Key,
+  master: ethercat.master.Key,
+): ReturnType<typeof slotOf> => {
+  const { data } = useMaster({ key: master });
+  return data == null ? null : slotOf(data, key);
+};
 
 const NAME_INPUT_PROPS = {
   level: "h2",
@@ -300,19 +284,18 @@ const NAME_INPUT_PROPS = {
 } as const;
 
 const General = (): ReactElement => {
-  const networkName =
-    Form.useFieldValue(path.properties.networkName, { optional: true }) ?? undefined;
-  const position = Form.useFieldValue(path.properties.position);
+  const key = Form.useFieldValue(path.key);
+  const master = Form.useFieldValue(path.master);
+  const slot = useSlot(key, master);
   const { set } = Form.useContext();
-  const slot = { networkName, position };
-  const ideas = suggestIdentifiers(slot);
+  const ideas = slot == null ? [] : suggestIdentifiers(slot);
   return (
     <Form.Section title="General">
       <Form.TextField
-        path={path.properties.identifier}
+        path={path.identifier}
         label="Identifier"
         padHelpText={false}
-        inputProps={{ placeholder: "dev1" }}
+        required
       />
       <Flex.Box y gap="small">
         <Text.Text level="small" color={9}>
@@ -332,7 +315,7 @@ const General = (): ReactElement => {
               {ideas.map((id) => (
                 <Button.Button
                   key={id}
-                  onClick={() => set(path.properties.identifier, id)}
+                  onClick={() => set(path.identifier, id)}
                   size="small"
                   variant="text"
                 >
@@ -350,7 +333,7 @@ const General = (): ReactElement => {
 interface SaveOptions {
   /** Opens a task for the slave after the save. */
   createTask?: (deviceKey: string) => void;
-  /** Restarts the tasks that run on the network after the save. */
+  /** Restarts the tasks that run on the bus after the save. */
   restart?: boolean;
 }
 
@@ -371,28 +354,27 @@ export const Configure = ({
   });
   const busy = variant === "loading";
   Modals.useBusy(busy);
-  // Save sets configured, so the dialog keeps the slave as it was at open.
+  // Save sets the identifier, so the dialog keeps the slave as it was at open.
   const [opened] = useState(form.value);
-  const openedSlot = slotZ.parse(opened.properties);
+  const openedSlot = useSlot(opened.key, opened.master);
   const checked = useRef(false);
   // The checks show the platform's messages in place of the stored schema's.
   useEffect(() => form.addCheck(path.name, Device.nameZ), [form]);
-  const modes = Form.useFieldValue(path.properties.opModes, { ctx: form }) ?? [];
+  const modes = Form.useFieldValue(path.opModes, { ctx: form });
   const choice =
     Form.useFieldValue(OP_MODE_PATH, { ctx: form, optional: true }) ?? null;
   const setChoice = (next: OpModeChoice | null) =>
     form.set(OP_MODE_PATH, next ?? undefined);
-  const settings = Form.useFieldValue(path.properties.settings, {
+  const settings = Form.useFieldValue(path.settings, {
     ctx: form,
     optional: true,
   });
   const given = settings?.mode?.opMode ?? null;
   // The Driver writes no startup parameters to a slave that other software sets up.
   const shared = settings?.mode?.shared === true;
-  const network = Form.useFieldValue(path.properties.network, { ctx: form });
-  const pdos = Form.useFieldValue(path.properties.pdos, { ctx: form });
-  // The network applies the settings of each slave on it, configured or not.
-  const running = useRunningOnNetwork(opened.rack, network);
+  const pdos = Form.useFieldValue(path.pdos, { ctx: form });
+  // The bus applies the settings of each slave on it, configured or not.
+  const running = useRunningOnMaster(opened.rack, opened.master);
   const { update: restartTasks } = useRestartTasks();
   const catalog = given != null && !isStale(modes, given) ? given : null;
   const { capture } = Analytics.use();
@@ -412,17 +394,17 @@ export const Configure = ({
   const save = async ({ createTask, restart = false }: SaveOptions = {}) => {
     // A new slave has no identifier, so its check applies from the first Save on.
     if (!checked.current) {
-      form.addCheck(path.properties.identifier, Device.identifierZ);
+      form.addCheck(path.identifier, Device.identifierZ);
       checked.current = true;
     }
     if (stale || cycleError != null) return;
     // A mode that takes no cycles fails the start with any cycle.
     if (choice != null && mode == null) setChoice(choose(modes, choice.index));
     if (!(await saveAsync())) return;
-    if (!opened.configured) capture("device_configured", { make: MAKE });
+    if (!isConfigured(opened)) capture("device_configured", { make: MAKE });
     createTask?.(deviceKey);
     close();
-    if (restart) restartTasks({ rack: opened.rack, network });
+    if (restart) restartTasks({ rack: opened.rack, master: opened.master });
   };
   // In auto, the Mode select says what runs. Cycles show only to fix a failed start.
   let help: HelpProps | null = null;
@@ -448,7 +430,7 @@ export const Configure = ({
         <Flex.Box x>
           <CycleField
             label="SYNC0 cycle"
-            value={choice == null ? 0 : choice.sync0Cycle}
+            value={choice?.sync0Cycle ?? 0}
             problem={sync0Problem == null ? undefined : severity}
             onChange={(ns) =>
               setChoice(withCycle(modes, choice, catalog, index, "sync0Cycle", ns))
@@ -456,7 +438,7 @@ export const Configure = ({
           />
           <CycleField
             label="SYNC1 cycle"
-            value={choice == null ? 0 : choice.sync1Cycle}
+            value={choice?.sync1Cycle ?? 0}
             problem={sync1Problem == null ? undefined : severity}
             onChange={(ns) =>
               setChoice(withCycle(modes, choice, catalog, index, "sync1Cycle", ns))
@@ -478,23 +460,21 @@ export const Configure = ({
         icon={<Icon.Logo.EtherCAT />}
         badge={
           <Device.LocationBadge
-            value={formatLocation(opened.location, openedSlot)}
-            // An older Driver names no network, so show only the slot of its location.
-            format={openedSlot.networkName == null ? SLOT_FORMAT : undefined}
+            value={openedSlot == null ? "" : formatLocation("", openedSlot)}
           />
         }
       >
         {["Configure", opened.name]}
       </Modal.Header>
       <Modal.Body align="stretch" gap="large">
-        <Form.Form<PDevice.FormSchema<typeof SLAVE_SCHEMAS>> {...form}>
+        <Form.Form<typeof formSchema> {...form}>
           <Form.TextField
             path={path.name}
             showLabel={false}
             padHelpText={false}
             inputProps={NAME_INPUT_PROPS}
           />
-          <SetupNote deviceKey={deviceKey} />
+          <SetupNote slaveKey={deviceKey} />
           <div className={CSS.BE("ethercat-configure", "columns")}>
             {shared ? (
               <Form.Sections>
@@ -530,18 +510,20 @@ export const Configure = ({
         </Nav.Bar.Start>
         <Nav.Bar.End gap="small">
           <Text.Text level="small" color={9}>
-            Changes apply after every task on this network restarts.
+            Changes apply after every task on this bus restarts.
           </Text.Text>
-          {onCreateReadTask != null && !opened.configured && pdos.inputs.length > 0 && (
-            <Button.Button
-              status={status.keepVariants(variant, "loading")}
-              onClick={() => void save({ createTask: onCreateReadTask })}
-            >
-              Save and create read task
-            </Button.Button>
-          )}
+          {onCreateReadTask != null &&
+            !isConfigured(opened) &&
+            pdos.inputs.length > 0 && (
+              <Button.Button
+                status={status.keepVariants(variant, "loading")}
+                onClick={() => void save({ createTask: onCreateReadTask })}
+              >
+                Save and create read task
+              </Button.Button>
+            )}
           {onCreateWriteTask != null &&
-            !opened.configured &&
+            !isConfigured(opened) &&
             pdos.outputs.length > 0 && (
               <Button.Button
                 status={status.keepVariants(variant, "loading")}

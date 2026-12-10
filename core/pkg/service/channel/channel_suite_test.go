@@ -89,6 +89,7 @@ func serviceConfig(
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}, groupSvc
 }
 

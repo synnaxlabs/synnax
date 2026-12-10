@@ -248,6 +248,15 @@ var _ = Describe("Emit", func() {
 		Entry("EmitStateStoreSeries", func() {
 			resolver.EmitStateStoreSeries(writer, writerID, types.I64())
 		}, "store_series_i64"),
+		Entry("EmitStateLoadSeries with a unit", func() {
+			resolver.EmitStateLoadSeries(writer, writerID, types.TimeStamp())
+		}, "load_series_i64"),
+		Entry("EmitStateStoreSeries with a unit", func() {
+			resolver.EmitStateStoreSeries(writer, writerID, types.TimeStamp())
+		}, "store_series_i64"),
+		Entry("EmitStateSetSeriesElement", func() {
+			resolver.EmitStateSetSeriesElement(writer, writerID, types.I64())
+		}, "set_series_element_i64"),
 		Entry("EmitSeriesArithmetic with a scalar", func() {
 			Expect(
 				resolver.EmitSeriesArithmetic(writer, writerID, "+", types.I64(), true),

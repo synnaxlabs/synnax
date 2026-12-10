@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// VersionsGate verifies the explicitly managed version chains: the live file's
+// versionsGate verifies the explicitly managed version chains: the live file's
 // version-owned content matches chain resolution (the merged projection), every
 // redeclaration differs structurally from its resolved predecessor, and no version file
 // changes a stored shape that Env.Shipped shipped.
@@ -61,6 +61,7 @@ func (g versionsGate) Run(
 	for _, livePath := range slices.Sorted(maps.Keys(chains)) {
 		checkChain(&r, res, env, resolver, chains[livePath])
 	}
+	checkRemovedMigrations(&r, env.RepoRoot, resolver, chains)
 	return r
 }
 
@@ -147,7 +148,7 @@ func checkLiveDrift(r *GateReport, env Env, chain versions.Chain, merged []byte)
 		),
 	}
 	if env.IncludeDiffs {
-		finding.Diff = unifiedDiff(filePath, string(merged), string(onDisk), 200)
+		finding.Diff = unifiedDiff(filePath, string(onDisk), string(merged), 200)
 	}
 	r.fail(finding)
 }
@@ -771,12 +772,11 @@ func localRefNames(ref resolution.TypeRef) []string {
 	return names
 }
 
-// membersOf lists the member names a file's declarations reference in the given foreign
-// namespace. pinAliasCurrent reports whether every referenced member of a lagging pin
-// resolves to the same defining version at both the pinned and current versions of the
-// dependency chain. When it does, the pinned and current shapes are one declaration and
-// the lag is nominal. It skips a member that the pinned version does not carry, since
-// another import of the namespace declares it.
+// pinAliasCurrent reports whether every referenced member of a lagging pin resolves to
+// the same defining version at both the pinned and current versions of the dependency
+// chain. When it does, the pinned and current shapes are one declaration and the lag is
+// nominal. It skips a member that the pinned version does not carry, since another
+// import of the namespace declares it.
 func pinAliasCurrent(
 	resolver *versions.Resolver,
 	depLive string,

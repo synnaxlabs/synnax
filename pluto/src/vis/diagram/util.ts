@@ -23,14 +23,30 @@ export const selectNode = (key: string): HTMLDivElement => {
   return el as HTMLDivElement;
 };
 
+/** BOX_SELECTOR matches the box around a selection, which covers its items. */
+export const BOX_SELECTOR = ".react-flow__nodesselection";
+
+/** ITEM_SELECTOR matches the nodes and edges of a diagram. */
+export const ITEM_SELECTOR = ".react-flow__node, .react-flow__edge";
+
+/**
+ * itemUnder returns the node or edge that a press at the point would reach if the box
+ * around a selection did not cover it, or null.
+ */
+export const itemUnder = (client: xy.XY): Element | null =>
+  document
+    .elementsFromPoint(client.x, client.y)
+    .find((el) => el.closest(BOX_SELECTOR) == null)
+    ?.closest(ITEM_SELECTOR) ?? null;
+
 const NODE_CONTENT_SELECTOR = ".react-flow__node, .react-flow__node *";
 const SELECTED_CONTENT_SELECTOR =
   ".react-flow__node.selected, .react-flow__node.selected *, .react-flow__edge.selected path";
 
 /// @returns the screen bounds of every node under root and everything rendered inside
 /// it, or null when no node is rendered. React Flow only measures a node's own box,
-/// which misses content positioned outside it (a label). With selected, the bounds
-/// span only the selected nodes and edges.
+/// which misses content positioned outside it (a label). With selected, the bounds span
+/// only the selected nodes and edges.
 export const selectNodesScreenBounds = (
   root: HTMLElement,
   selected: boolean = false,

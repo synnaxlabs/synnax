@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeSpan, uuid } from "@synnaxlabs/x";
+import { id, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
+import { createPathFixtures } from "@/channel/testutil";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
@@ -26,20 +27,13 @@ import {
 } from "@/testutil";
 
 const remote = createTestClient();
+const { createChannel } = createPathFixtures(remote);
 
 const createFolder = async (
   scope: resource.Type = "channel",
   key?: group.Key,
 ): Promise<group.Group> =>
   await remote.groups.create({ key, name: id.create(), scope });
-
-const createChannel = async (folder?: group.Group): Promise<channel.Channel> =>
-  await remote.channels.create({
-    name: `path_${id.create()}`,
-    dataType: DataType.FLOAT32,
-    virtual: true,
-    group: folder?.key,
-  });
 
 /** Longer than the debounce of a refetch and the trip to the Core. */
 const SETTLE = TimeSpan.milliseconds(600);
@@ -66,12 +60,12 @@ const connect = async (): Promise<Synnax> => {
  * cannot make the client fetch.
  */
 const connectAs = async (resources: resource.ID[]): Promise<Synnax> => {
-  const builtIns = await remote.channels.retrieve({ where: { builtIn: { eq: true } } });
+  const builtins = await remote.channels.retrieve({ where: { builtin: { eq: true } } });
   const client = await createTestClientWithPolicy(remote, {
     name: "visible",
     objects: [
       ...resources,
-      ...builtIns.map(({ key }) => channel.resourceID(key)),
+      ...builtins.map(({ key }) => channel.resourceID(key)),
       framer.TYPE_RESOURCE_ID,
     ],
     actions: ["retrieve"],

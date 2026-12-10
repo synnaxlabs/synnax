@@ -32,7 +32,7 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   return [enter, beside, rename].filter((a) => a != null);
 };
 
-/** The state of an automation's task. Modules show nothing. */
+/** The state of an automation's task. */
 const RowState = ({ arcKey }: { arcKey: arc.Key }): ReactElement => {
   const tsk = Arc.useResultTask({ arcKey }).data;
   return <Search.TaskSummary status={tsk?.status} />;

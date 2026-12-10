@@ -11,12 +11,15 @@ package port_test
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -32,32 +35,19 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat    *status.Service
-		rackSvc *rack.Service
+		env     *racktestutil.Services
 		svc     *port.Service
 		tx      gorp.Tx
 		rackKey rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
-		rackKey = rackSvc.EmbeddedKey
+		env = racktestutil.OpenServices(ctx)
+		rackKey = env.Rack.EmbeddedKey
 		svc = MustOpen(port.OpenService(ctx, port.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
-		tx = DeferClose(db.OpenTx())
+		tx = DeferClose(env.DB.OpenTx())
 	})
 
 	newPort := func() port.Port {
@@ -91,7 +81,7 @@ var _ = Describe("Service", func() {
 	}
 	retrieveStatus := func(ctx context.Context, key port.Key) (port.Status, error) {
 		var s port.Status
-		err := stat.NewRetrieve[port.StatusDetails]().
+		err := env.Status.NewRetrieve[port.StatusDetails]().
 			Where(status.MatchOwners[port.StatusDetails](port.ResourceID(key))).
 			Entry(&s).
 			Exec(ctx, tx)
@@ -104,7 +94,7 @@ var _ = Describe("Service", func() {
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*port.ServiceConfig)) {
-				cfg := port.ServiceConfig{DB: db, Status: stat}
+				cfg := port.ServiceConfig{DB: env.DB, Status: env.Status}
 				unset(&cfg)
 				Expect(port.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
@@ -114,9 +104,13 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := port.ServiceConfig{DB: db}.Override(port.ServiceConfig{Status: stat})
-			Expect(cfg.DB).To(BeIdenticalTo(db))
-			Expect(cfg.Status).To(BeIdenticalTo(stat))
+			cfg := port.ServiceConfig{
+				DB: env.DB,
+			}.Override(
+				port.ServiceConfig{Status: env.Status},
+			)
+			Expect(cfg.DB).To(BeIdenticalTo(env.DB))
+			Expect(cfg.Status).To(BeIdenticalTo(env.Status))
 			Expect(cfg.Validate()).To(Succeed())
 		})
 	})
@@ -198,7 +192,7 @@ var _ = Describe("Service", func() {
 		) {
 			s := create(ctx)
 			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, s.Key, set([]string{"rack"}, other.Key))).
 				To(Succeed())
@@ -246,11 +240,11 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			s := newPort()
 			s.Rack = other.Key
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other.Key)).
+			Expect(env.Rack.NewWriter(tx).Delete(ctx, nil, other.Key)).
 				To(MatchError(ContainSubstring("serial_port")))
 		})
 
@@ -273,4 +267,283 @@ var _ = Describe("Service", func() {
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
+
+	Describe("OrderBy", func() {
+		var (
+			breaker port.Port
+			prefix  string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			prefix = uuid.New().String()
+			var created []port.Key
+			// A sorted walk reads committed entries, so the ports commit. The spec's
+			// transaction holds the write lock, so it closes first.
+			Expect(tx.Close()).To(Succeed())
+			Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				for _, name := range []string{"Valve", "amber", "Breaker"} {
+					p := newPort()
+					p.Name = prefix + name
+					if err := svc.NewWriter(tx).Create(ctx, &p); err != nil {
+						return err
+					}
+					created = append(created, p.Key)
+					breaker = p
+				}
+				return nil
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, created...)
+				})).To(Succeed())
+			})
+		})
+		names := func(ctx context.Context, o port.Order) []string {
+			GinkgoHelper()
+			var res []port.Port
+			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, env.DB)).
+				To(Succeed())
+			return lo.FilterMap(res, func(p port.Port, _ int) (string, bool) {
+				return strings.CutPrefix(p.Name, prefix)
+			})
+		}
+		DescribeTable(
+			"Should walk the ports by name, ignoring case",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				Expect(names(ctx, port.OrderByName(dir))).To(Equal(expected))
+			},
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
+		)
+		DescribeTable(
+			"Should start strictly past the name and key",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				o := port.OrderByNameAfter(dir, breaker.Name, breaker.Key)
+				Expect(names(ctx, o)).To(Equal(expected))
+			},
+			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
+			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+		)
+	})
+})
+
+var _ = Describe("Channels", func() {
+	var (
+		channelSvc *channel.Service
+		ch         channel.Keys
+		svc        *port.Service
+		rackKey    rack.Key
+	)
+	BeforeEach(func(ctx SpecContext) {
+		groups := MustOpen(group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		))
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    node.Identity.HostKey,
+			Status:     stat,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		}))
+		rackKey = rackSvc.EmbeddedKey
+		svc = MustOpen(port.OpenService(ctx, port.ServiceConfig{DB: db, Status: stat}))
+		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
+			DB:      db,
+			HostKey: node.Identity.HostKey,
+			Status:  stat,
+			Group:   groups,
+		}))
+		ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
+	})
+
+	createWithChannels := func(ctx context.Context) port.Port {
+		GinkgoHelper()
+		p := port.Port{
+			Rack: rackKey,
+			Name: "GPS receiver",
+			Path: "/dev/ttyUSB0",
+			Line: port.Line{
+				BaudRate:    9600,
+				DataBits:    8,
+				Parity:      port.ParityNone,
+				StopBits:    port.StopBitsOne,
+				FlowControl: port.FlowControlNone,
+			},
+			Reads: map[string]port.ReadChannels{
+				"entry#message": {
+					Index:    ch[0],
+					Channels: map[string]channel.Key{"/lat": ch[1], "/lon": ch[2]},
+				},
+			},
+			Writes: map[string]port.WriteChannel{"target#cmd": {Channel: ch[3]}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &p)
+		})).To(Succeed())
+		return p
+	}
+	retrieve := func(ctx context.Context, key port.Key) port.Port {
+		GinkgoHelper()
+		var p port.Port
+		Expect(svc.NewRetrieve().
+			Where(port.MatchKeys(key)).
+			Entry(&p).
+			Exec(ctx, db)).To(Succeed())
+		return p
+	}
+	deleteChannel := func(ctx context.Context, key channel.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channeltestutil.Delete(ctx, channelSvc, tx, key)
+		})).To(Succeed())
+	}
+
+	It("Should keep the channels that deploys made", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		got := retrieve(ctx, p.Key)
+		Expect(got.Reads).To(Equal(p.Reads))
+		Expect(got.Writes).To(Equal(p.Writes))
+	})
+
+	It("Should make the port a use that writes its read channels and reads its "+
+		"command channels", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		holder := HaveField("Holder.Key", gorp.FormatKey(p.Key))
+		Expect(channelSvc.Uses(ctx, db, []channel.Key{ch[1], ch[3]})).
+			To(HaveExactElements(
+				HaveExactElements(SatisfyAll(
+					holder,
+					HaveField("Direction", channel.DirectionWrite),
+				)),
+				HaveExactElements(SatisfyAll(
+					holder,
+					HaveField("Direction", channel.DirectionRead),
+				)),
+			))
+	})
+
+	It("Should drop a deleted field channel from its message", func(
+		ctx SpecContext,
+	) {
+		p := createWithChannels(ctx)
+		deleteChannel(ctx, ch[1])
+		Expect(retrieve(ctx, p.Key).Reads["entry#message"].Channels).
+			To(Equal(map[string]channel.Key{"/lon": ch[2]}))
+	})
+
+	It("Should clear a deleted index channel", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		deleteChannel(ctx, ch[0])
+		read := retrieve(ctx, p.Key).Reads["entry#message"]
+		Expect(read.Index).To(BeZero())
+		Expect(read.Channels).To(HaveLen(2))
+	})
+
+	It("Should clear a deleted command channel", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		deleteChannel(ctx, ch[3])
+		Expect(retrieve(ctx, p.Key).Writes["target#cmd"].Channel).To(BeZero())
+	})
+
+	It("Should replace the reads as one set", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		reads := map[string]port.ReadChannels{
+			"entry#other": {
+				Index:    ch[0],
+				Channels: map[string]channel.Key{"/alt": ch[2]},
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+				port.SetPayload{Path: []string{"reads"}, Value: reads},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Reads).To(Equal(reads))
+	})
+
+	It("Should replace the writes as one set", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		writes := map[string]port.WriteChannel{"target#valve": {Channel: ch[2]}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+				port.SetPayload{Path: []string{"writes"}, Value: writes},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Writes).To(Equal(writes))
+	})
+
+	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		read := port.ReadChannels{
+			Index:    ch[0],
+			Channels: map[string]channel.Key{"/alt": ch[2]},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+				port.SetPayload{Path: []string{"reads", "entry#other"}, Value: read},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Reads).To(Equal(map[string]port.ReadChannels{
+			"entry#message": p.Reads["entry#message"],
+			"entry#other":   read,
+		}))
+	})
+
+	It("Should remove one entry of the writes and keep the others", func(
+		ctx SpecContext,
+	) {
+		p := createWithChannels(ctx)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+				port.SetPayload{
+					Path:  []string{"writes", "target#valve"},
+					Value: port.WriteChannel{Channel: ch[2]},
+				},
+			)); err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewRemoveAction(
+				port.RemovePayload{Path: []string{"writes"}, Key: "target#cmd"},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Writes).To(Equal(map[string]port.WriteChannel{
+			"target#valve": {Channel: ch[2]},
+		}))
+	})
+
+	DescribeTable(
+		"Should refuse a path into one entry of the maps",
+		func(
+			ctx SpecContext,
+			path []string,
+		) {
+			p := createWithChannels(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+					port.SetPayload{Path: path, Value: ch[0]},
+				))
+			})).To(MatchError(validate.ErrValidation))
+			got := retrieve(ctx, p.Key)
+			Expect(got.Reads).To(Equal(p.Reads))
+			Expect(got.Writes).To(Equal(p.Writes))
+		},
+		Entry("an index of reads", []string{"reads", "entry#message", "index"}),
+		Entry(
+			"a command channel of writes",
+			[]string{"writes", "target#cmd", "channel"},
+		),
+	)
 })

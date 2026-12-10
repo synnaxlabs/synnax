@@ -9,7 +9,7 @@
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
 import { array, filter } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
@@ -108,7 +108,7 @@ export class Client extends query.Retriever<
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
     const store = cache.createTable<Key, Symbol>({
-      name: "schematicSymbols",
+      name: "symbols",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
@@ -128,6 +128,8 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      onMissed: (callback) => cache.onMissed(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/schematic/symbol/dispatch",
@@ -145,9 +147,10 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // A symbol whose uses the client does not hold fetches the query again.
+        // A matching symbol whose uses the client does not hold fetches the query
+        // again.
         matches: (sym, req) =>
-          uses.lacks(sym, req) ? null : matches(group.MEMBER_LINES, sym, req.where),
+          uses.match(sym, req, matches(group.MEMBER_LINES, sym, req.where)),
         serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
         triggers: [uses.trigger],
       },
@@ -280,14 +283,14 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Symbol[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Symbol>> {
     const res = await this.cfg.unary.send(
       "/schematic/symbol/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.symbols;
+    return { records: res.symbols, seq: res.seq };
   }
 
   /**

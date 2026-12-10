@@ -26,8 +26,8 @@ from pydantic_core import core_schema
 from x import telem
 from x.params import deprecate_positional
 from x.telem.timestamp import (
-    CrudeTimeStamp,
-    TimeStamp,
+    CrudeTimestamp,
+    Timestamp,
     _exact_float,
     _int64,
     _operand_error,
@@ -76,7 +76,7 @@ class TimeSpan(int):
     * int - The number of nanoseconds.
     * np.int64 - The number of nanoseconds.
     * TimeSpan - Creates a copy of the TimeSpan.
-    * TimeStamp - The difference between the TimeStamp and the Unix epoch
+    * Timestamp - The difference between the Timestamp and the Unix epoch
     * timedelta - The duration of the timedelta.
     * pands.timedelta - The duration of the timedelta.
     * np.timedelta64 - The duration of the timedelta64.
@@ -91,19 +91,17 @@ class TimeSpan(int):
     def __get_pydantic_core_schema__(
         cls, source_type: Any, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        """Implemented for pydantic validation. Should not be used externally."""
         return core_schema.no_info_after_validator_function(cls, handler(int))
 
     @classmethod
     def validate(cls, value: Any, *args: Any, **kwargs: Any) -> TimeSpan:
-        """Implemented for pydantic validation. Should not be used externally."""
         return cls(value)
 
     @classmethod
-    def since(cls, ts: CrudeTimeStamp) -> TimeSpan:
-        """:returns: a TimeStamp representing the amount of time elapsed since the given
-        TimeStamp."""
-        return TimeStamp.now().span(ts)
+    def since(cls, ts: CrudeTimestamp) -> TimeSpan:
+        """:returns: a TimeSpan representing the amount of time elapsed since the given
+        Timestamp."""
+        return Timestamp.now().span(ts)
 
     @override
     def __repr__(self) -> str:
@@ -149,7 +147,7 @@ class TimeSpan(int):
         this conversion, so a bare number is seconds. The TimeSpan constructor reads a
         bare number as nanoseconds instead.
         """
-        if isinstance(span, (TimeSpan, TimeStamp)):
+        if isinstance(span, (TimeSpan, Timestamp)):
             return TimeSpan(span)
         if isinstance(span, telem.Rate):
             return span.period
@@ -258,7 +256,7 @@ class TimeSpan(int):
         return int(self)
 
     def trunc(self, span: CrudeTimeSpan) -> TimeSpan:
-        """Truncates the TimeSpan to the nearest integer multiple of the given span.
+        """Truncates the TimeSpan to an integer multiple of the given span, toward zero.
 
         For example,
 
@@ -281,15 +279,15 @@ class TimeSpan(int):
     # The int overloads keep the int signature, but a bare number raises TypeError. An
     # int 0 before a span is the one exception, so sum() works.
     @overload
-    def __add__(self, rhs: TimeStamp) -> TimeStamp: ...
+    def __add__(self, rhs: Timestamp) -> Timestamp: ...
     @overload
     def __add__(self, rhs: TimeSpan) -> TimeSpan: ...
     @overload
     def __add__(self, rhs: int) -> int: ...
     @override
     def __add__(self, rhs: object) -> int:
-        if isinstance(rhs, TimeStamp):
-            return TimeStamp(int(self) + int(rhs))
+        if isinstance(rhs, Timestamp):
+            return Timestamp(int(self) + int(rhs))
         if isinstance(rhs, TimeSpan):
             return TimeSpan(int(self) + int(rhs))
         _reject_number("+", self, rhs)
@@ -304,7 +302,7 @@ class TimeSpan(int):
         raise _operand_error("+", lhs, self)
 
     @overload
-    def __sub__(self, rhs: TimeStamp) -> NoReturn: ...
+    def __sub__(self, rhs: Timestamp) -> NoReturn: ...
     @overload
     def __sub__(self, rhs: TimeSpan) -> TimeSpan: ...
     @overload
@@ -322,7 +320,7 @@ class TimeSpan(int):
 
     @override
     def __mul__(self, rhs: float | np.integer | np.floating) -> TimeSpan:
-        if isinstance(rhs, TimeStamp):
+        if isinstance(rhs, Timestamp):
             raise _operand_error("*", self, rhs)
         if isinstance(rhs, (int, np.integer)):
             return TimeSpan(int(self) * int(rhs))
@@ -339,7 +337,7 @@ class TimeSpan(int):
     def __truediv__(self, rhs: float | np.integer | np.floating) -> float:
         if isinstance(rhs, TimeSpan):
             return float(Fraction(int(self), int(rhs)))
-        if isinstance(rhs, TimeStamp):
+        if isinstance(rhs, Timestamp):
             raise _operand_error("/", self, rhs)
         if isinstance(rhs, (int, np.integer)):
             return TimeSpan(_div_toward_zero(int(self), int(rhs)))
@@ -349,7 +347,7 @@ class TimeSpan(int):
     def __floordiv__(self, rhs: int | np.integer) -> int:
         if isinstance(rhs, TimeSpan):
             return int(self) // int(rhs)
-        if isinstance(rhs, TimeStamp):
+        if isinstance(rhs, Timestamp):
             raise _operand_error("//", self, rhs)
         if isinstance(rhs, (int, np.integer)):
             return TimeSpan(int(self) // int(rhs))
@@ -441,8 +439,9 @@ class TimeSpan(int):
     MIN: TimeSpan
     """The minimum possible value for a TimeSpan"""
     ZERO: TimeSpan
-    """A dictionary mapping unit string to its corresponding TimeSan"""
+    """A zero-length TimeSpan."""
     UNITS: dict[TimeSpanUnits, TimeSpan]
+    """A dictionary mapping unit string to its corresponding TimeSpan."""
 
 
 TimeSpan.NANOSECOND = TimeSpan(1)
@@ -516,6 +515,6 @@ def convert_time_units(
 
 # A lazy alias, as Rate does not exist yet when this module loads.
 type CrudeTimeSpan = (
-    int | float | TimeSpan | TimeStamp | telem.Rate | timedelta | np.timedelta64 | str
+    int | float | TimeSpan | Timestamp | telem.Rate | timedelta | np.timedelta64 | str
 )
 _ComparableTimeSpan: TypeAlias = int | float | timedelta

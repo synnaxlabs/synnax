@@ -75,6 +75,9 @@ const isLetter = (key: string): boolean => /^[A-Z]$/.test(key);
 const isSymbol = (key: string): boolean =>
   key === "Plus" || (key.length === 1 && !isLetter(key));
 
+// A mouse click, the key of a gesture that prints. No key press matches it.
+const CLICK = "Click";
+
 // Printable ASCII, less the space and the "+" that joins a chord.
 const isCharacter = (key: string): boolean => /^[!-*,-~]$/.test(key);
 
@@ -97,7 +100,7 @@ const parseChord = (binding: string, text: string): Chord => {
   }
   const upper = key.toUpperCase();
   if (isCharacter(upper)) chord.key = upper;
-  else if (NAMED_KEYS.has(key)) chord.key = key;
+  else if (NAMED_KEYS.has(key) || key === CLICK) chord.key = key;
   else throw new Error(`Shortcut "${binding}" has an unknown key "${key}"`);
   return chord;
 };
@@ -105,7 +108,8 @@ const parseChord = (binding: string, text: string): Chord => {
 /**
  * Parses a binding such as "Mod+Shift+P", or a sequence such as "G G". Modifiers are
  * Mod, Control, Alt, and Shift. A key is a printable character or a named key such as
- * Enter, Escape, ArrowUp, or F3. The + key is Plus.
+ * Enter, Escape, ArrowUp, or F3. The + key is Plus. Click is a mouse click, so a
+ * gesture such as "Shift+Click" can print; no key press matches it.
  * @throws when the binding names an unknown modifier or key.
  */
 export const parse = (binding: string): Binding =>
@@ -145,8 +149,8 @@ const positionKey = (code: string): string | null => {
  * digit row. A symbol that Shift typed, such as "?", also matches without Shift.
  */
 export const eventChords = (e: KeyboardEvent, os: runtime.OS | undefined): Chord[] => {
-  // The input method owns a key while it composes. Safari marks the first such key
-  // only with the keyCode.
+  // The input method owns a key while it composes. Safari marks the first such key only
+  // with the keyCode.
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   if (e.isComposing || e.keyCode === 229) return [];
   if (e.getModifierState("AltGraph")) return [];

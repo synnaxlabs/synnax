@@ -10,7 +10,6 @@
 package signals_test
 
 import (
-	"context"
 	"runtime"
 	"strings"
 	"uuid"
@@ -29,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // refHolder uses channels, sits in labels, and places its output on a channel, as a
@@ -122,20 +122,6 @@ func refHolderReferences() []gorp.Reference[string, refHolder] {
 	}
 }
 
-// refSample is one reference change: a target and the holders that changed it.
-type refSample struct {
-	target  string
-	holders []string
-}
-
-// holderOf stands each test holder for a schematic, so that its table names a type.
-func holderOf(holder gorp.Target) resource.ID {
-	if holder.Table == "signals_test_holder" {
-		return resource.ID{Type: resource.TypeSchematic, Key: holder.Key}
-	}
-	return resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
-}
-
 var _ = Describe("PublishReferenceChanges", Ordered, func() {
 	var holders *gorp.Table[string, refHolder]
 	BeforeAll(func(ctx SpecContext) {
@@ -150,7 +136,7 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 
 	var (
 		sigs    *signals.Provider
-		receive func() []refSample
+		receive func() [][]byte
 		changes func() []string
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -159,51 +145,19 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 			Channel: channelSvc,
 			Framer:  nodeFramer,
 		}))
-		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
+		Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
 		StartRun(sigs.Run)
 		ch := retrieveChannel(ctx, "sy_reference_change")
 		Expect(ch.DataType).To(Equal(telem.StringT))
-		hook := make(chan []signals.ReferenceChange, 16)
-		DeferCleanup(sigs.ReferenceChanges().OnChange(
-			func(_ context.Context, changes []signals.ReferenceChange) {
-				select {
-				case hook <- changes:
-				default:
-				}
-			},
-		))
 		// The streamer reads the channel as a task does.
 		responses := openStreamer(ctx, ch.Key())
-		receive = func() []refSample {
+		receive = func() [][]byte {
 			GinkgoHelper()
-			raw := receiveSamples(responses)
-			targets := make([]string, len(raw))
-			for i, r := range raw {
-				targets[i] = string(r)
-			}
-			var changes []signals.ReferenceChange
-			Eventually(hook).Should(Receive(&changes))
-			samples := make([]refSample, len(changes))
-			for i, c := range changes {
-				samples[i].target = c.Target.String()
-				for _, h := range c.Holders {
-					samples[i].holders = append(samples[i].holders, h.String())
-				}
-			}
-			// The channel holds each target bare, in the order of the hook.
-			Expect(targets).To(Equal(lo.Map(samples, func(s refSample, _ int) string {
-				return s.target
-			})))
-			return samples
+			return receiveSamples(responses)
 		}
 		changes = func() []string {
 			GinkgoHelper()
-			samples := receive()
-			targets := make([]string, len(samples))
-			for i, s := range samples {
-				targets[i] = s.target
-			}
-			return targets
+			return lo.Map(receive(), func(s []byte, _ int) string { return string(s) })
 		}
 	})
 
@@ -300,14 +254,7 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 			refHolder{Key: first, Channels: []channel.Key{a}},
 			refHolder{Key: second, Channels: []channel.Key{a}},
 		)
-		holderID := func(key string) string {
-			holder := gorp.Target{Table: "signals_test_holder", Key: key}
-			return holderOf(holder).String()
-		}
-		Expect(receive()).To(Equal([]refSample{{
-			target:  channelID(a),
-			holders: []string{holderID(first), holderID(second)},
-		}}))
+		Expect(changes()).To(Equal([]string{channelID(a)}))
 	})
 
 	It("Should write the old and the new target of a move", func(ctx SpecContext) {
@@ -326,18 +273,22 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 		Expect(changes()).To(ConsistOf(channelID(out)))
 	})
 
-	It("Should write only the bare target of a change to the channel", func(
-		ctx SpecContext,
-	) {
+	It("Should find the target of each sample as its record", func(ctx SpecContext) {
 		a := createChannel(ctx)
 		set(ctx, refHolder{Key: nextName(), Channels: []channel.Key{a}})
 		samples := receive()
 		Expect(samples).To(HaveLen(1))
-		Expect(samples[0].target).To(Equal(channelID(a)))
-		Expect(samples[0].holders).To(HaveLen(1))
 		ch := retrieveChannel(ctx, "sy_reference_change")
-		Expect(sigs.ReferenceChanges().Key).To(Equal(ch.Key()))
-		Expect(sigs.Records()).ToNot(HaveKey(ch.Key()))
+		// A client writer cannot open the channel, so it cannot forge a change.
+		Expect(sigs.Publishes(ch.Key())).To(BeTrue())
+		record := sigs.Records()[ch.Key()]
+		Expect(record.Deleted).To(BeFalse())
+		Expect(record.Of(samples[0])).To(Equal(resource.ID{
+			Type: resource.TypeChannel,
+			Key:  gorp.FormatKey(a),
+		}))
+		Expect(record.Of([]byte("channel"))).Error().
+			To(MatchError(validate.ErrValidation))
 	})
 })
 
@@ -371,7 +322,7 @@ var _ = Describe("PublishReferenceChanges with an unknown target table", func() 
 			Channel: channelSvc,
 			Framer:  nodeFramer,
 		}))
-		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(MatchError(
+		Expect(sigs.PublishReferenceChanges(ctx)).To(MatchError(
 			`[signals] - referenced table "signals_test_target" names no resource type`,
 		))
 	})
@@ -399,7 +350,7 @@ var _ = Describe("PublishReferenceChanges beside a table", func() {
 			SetName:    setName,
 			DeleteName: nextName(),
 		})).To(Succeed())
-		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
+		Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
 		StartRun(sigs.Run)
 		set := retrieveChannel(ctx, setName)
 		ref := retrieveChannel(ctx, "sy_reference_change")
@@ -456,7 +407,7 @@ func feedBytes() int64 {
 }
 
 var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
-	const bulkHolders = 200_000
+	const bulkTargets = 20_000
 	It("Should free the room of a bulk commit once small commits follow", func(
 		ctx SpecContext,
 	) {
@@ -466,59 +417,47 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 			References: refHolderReferences(),
 		}))
 		DeferCleanup(func() { Expect(holders.Close()).To(Succeed()) })
+		// The labels, their holder, and the channel exist before the provider runs, so
+		// the delete of the holder is the only bulk commit that it sees.
+		labels := make([]label.Label, bulkTargets)
+		keys := make([]uuid.UUID, bulkTargets)
+		for i := range labels {
+			keys[i] = uuid.New()
+			labels[i] = label.Label{Key: keys[i], Name: nextName(), Color: labelColor}
+		}
+		Expect(gorp.NewCreate[uuid.UUID, label.Label]().Entries(&labels).Exec(ctx, db)).
+			To(Succeed())
+		bulk := refHolder{Key: nextName(), Labels: keys}
+		Expect(holders.NewCreate().Entry(&bulk).Exec(ctx, db)).To(Succeed())
 		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &c)
 		})).To(Succeed())
-		holderOn := func(key string) refHolder {
-			return refHolder{Key: key, Channels: []channel.Key{c.Key()}}
-		}
-		// The holders exist before the provider runs, so their delete is the only bulk
-		// commit that it sees.
-		keys := make([]string, bulkHolders)
-		bulk := make([]refHolder, bulkHolders)
-		for i := range bulk {
-			keys[i] = nextName()
-			bulk[i] = holderOn(keys[i])
-		}
-		Expect(holders.NewCreate().Entries(&bulk).Exec(ctx, db)).To(Succeed())
-		bulk = nil
 		sigs := MustSucceed(signals.New(signals.Config{
 			DB:      db,
 			Channel: channelSvc,
 			Framer:  nodeFramer,
 		}))
-		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
+		Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
 		StartRun(sigs.Run)
-		holderCounts := make(chan int, 16)
-		DeferCleanup(sigs.ReferenceChanges().OnChange(
-			func(_ context.Context, changes []signals.ReferenceChange) {
-				n := 0
-				for _, c := range changes {
-					n += len(c.Holders)
-				}
-				select {
-				case holderCounts <- n:
-				default:
-				}
-			},
-		))
+		ref := retrieveChannel(ctx, "sy_reference_change")
+		responses := openStreamer(ctx, ref.Key())
 		// The bytes of the feed's own allocations leave out the store's room for the
 		// bulk delete, which the heap holds for as long as the store wants.
 		rate := runtime.MemProfileRate
 		runtime.MemProfileRate = 1
 		DeferCleanup(func() { runtime.MemProfileRate = rate })
 		Expect(holders.NewDelete().
-			Where(gorp.MatchKeys[string, refHolder](keys...)).
+			Where(gorp.MatchKeys[string, refHolder](bulk.Key)).
 			Exec(ctx, db)).To(Succeed())
-		Eventually(holderCounts).Should(Receive(Equal(bulkHolders)))
-		Expect(feedBytes()).To(BeNumerically(">", 8<<20))
+		Expect(receiveSamples(responses)).To(HaveLen(bulkTargets))
+		Expect(feedBytes()).To(BeNumerically(">", 1<<20))
 		for range 10 {
-			h := holderOn(nextName())
+			h := refHolder{Key: nextName(), Channels: []channel.Key{c.Key()}}
 			Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
-			Eventually(holderCounts).Should(Receive(Equal(1)))
+			Expect(receiveSamples(responses)).To(HaveLen(1))
 		}
-		Expect(feedBytes()).To(BeNumerically("<", 1<<20))
+		Expect(feedBytes()).To(BeNumerically("<", 256<<10))
 	})
 })
 

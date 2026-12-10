@@ -24,9 +24,7 @@ type ReportProvider interface {
 
 // ReporterConfig is the configuration for a Reporter.
 type ReporterConfig struct {
-	// Filter is a function called to determine whether a report should be included
-	// for the given key and environment. If the filter returns false, the report
-	// will not be included.
+	// Filter must be non-nil. The Reporter does not call it.
 	Filter EnvironmentFilter
 }
 
@@ -39,7 +37,7 @@ func (r ReporterConfig) Validate() error {
 	return v.Error()
 }
 
-// Override implement config.Properties.
+// Override implements config.Config.
 func (r ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 	r.Filter = override.Nil(r.Filter, other.Filter)
 	return r
@@ -53,7 +51,7 @@ type Reporter struct {
 
 // NewReporter instantiates a new Reporter using the given configurations. If no
 // configurations are provided, the function will return an error. To use a no-op
-// reporter, simply pass a nil-pointer.
+// reporter, pass a nil pointer.
 func NewReporter(configs ...ReporterConfig) (*Reporter, error) {
 	if _, err := config.New(ReporterConfig{}, configs...); err != nil {
 		return nil, err

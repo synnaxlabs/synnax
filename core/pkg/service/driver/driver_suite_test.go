@@ -109,6 +109,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 		Rack:   rackService,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -116,10 +120,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
-	}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
+		Group:   groups,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      node.DB,
@@ -164,7 +165,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
 						Targets: func(c *kafka.WriteConfig) []string {
-							return []string{c.Device}
+							return []string{c.Device.String()}
 						},
 					},
 				),
@@ -178,7 +179,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			) error {
 				var st status.Status[any]
 				if err := statusSvc.NewRetrieve[any]().
-					Where(status.MatchKeys[any](c.Device)).
+					Where(status.MatchKeys[any](c.Device.String())).
 					Entry(&st).
 					Exec(ctx, snap); err != nil {
 					return err

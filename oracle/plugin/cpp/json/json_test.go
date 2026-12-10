@@ -390,6 +390,26 @@ var _ = Describe("C++ JSON Plugin", func() {
 			Expect(strings.Count(content, "regex_search")).To(Equal(1))
 		})
 
+		It("Should declare each type parameter of a codec as a typename", func() {
+			source := `
+				@cpp output "x/cpp/pair"
+
+				Pair struct<A, B> {
+					first  A
+					second B
+				}
+			`
+			resp := MustGenerate(source, "pair", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").
+				ToContain(
+					"template <typename A, typename B>\n"+
+						"Pair<A, B> Pair<A, B>::parse(x::json::Parser parser) {",
+					"template <typename A, typename B>\n"+
+						"x::json::json Pair<A, B>::to_json() const {",
+				).
+				ToNotContain("template <typename A, B>")
+		})
+
 		It("Should check a pattern in a generic struct", func() {
 			source := `
 				@cpp output "x/cpp/thing"
@@ -862,6 +882,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 					TimeStamp int64 {
 						@cpp hand
+						@cpp name "Timestamp"
 					}
 				`)
 				source := `
@@ -876,7 +897,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 				resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").ToContain(
-					`"time", x::telem::TimeStamp::now()`,
+					`"time", x::telem::Timestamp::now()`,
 				)
 			})
 		})
@@ -1819,6 +1840,22 @@ var _ = Describe("C++ JSON Plugin", func() {
 							`parser.field<::x::telem::DataType>("data_type", ::x::telem::DataType("float32"))`,
 							`parser.field<std::string>("label", "dflt")`,
 						)
+				},
+			)
+
+			It(
+				"Should end a hex escape before a hex digit in a string default",
+				func() {
+					source := `
+					@cpp output "out"
+
+					Config struct {
+						sep string = "\u0001F"
+					}
+				`
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
+					ExpectContent(resp, "out/json.gen.h").
+						ToContain(`parser.field<std::string>("sep", "\x01""F")`)
 				},
 			)
 

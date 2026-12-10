@@ -40,16 +40,14 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Channel channel.Channel
-	// FileSize is the maximum size, in bytes, for a writer to be created on a file.
-	// Note while that a file's size may still exceed this value, it is not likely to
-	// exceed by much with frequent commits.
+	// FileSize is the maximum size, in bytes, of a file that a writer opens on. A file
+	// can grow past this size. With frequent commits, it grows past it by little.
 	//
 	// [OPTIONAL] Default: 1GB
 	FileSize telem.Size
 	// GCThreshold is the minimum tombstone proportion of the FileSize to trigger a GC.
-	// Must be in (0, 1].
-	// Note: Setting this value to 0 will have NO EFFECT as it is the default value.
-	// instead, set it to a very small number greater than 0.
+	// Must be in (0, 1]. A value of 0 has no effect, because 0 selects the default. For
+	// a very low threshold, use a small number greater than 0.
 	//
 	// [OPTIONAL] Default: 0.2
 	GCThreshold float32
@@ -64,7 +62,8 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	ErrorHandler func(error)
-	// Clock times the AutoIndexPersistInterval of each writer. See domain.Config.Clock.
+	// Clock is the time of a writer that opens with no start, and times the
+	// AutoIndexPersistInterval of each writer. See domain.Config.Clock.
 	//
 	// [OPTIONAL] Default: xtime.Real
 	Clock xtime.Clock
@@ -72,7 +71,7 @@ type Config struct {
 
 var _ config.Config[Config] = Config{}
 
-// Validate implements config.GateConfig.
+// Validate implements config.Config.
 func (cfg Config) Validate() error {
 	v := validate.New("cesium.unary")
 	v.NotNil("fs", cfg.FS)
@@ -80,7 +79,7 @@ func (cfg Config) Validate() error {
 	return v.Error()
 }
 
-// Override implements config.GateConfig.
+// Override implements config.Config.
 func (cfg Config) Override(other Config) Config {
 	cfg.FS = override.Nil(cfg.FS, other.FS)
 	if cfg.Channel.Key == 0 {
@@ -99,6 +98,7 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 	cfg, err := config.New(Config{
 		FileSize:    1 * telem.Gigabyte,
 		GCThreshold: 0.2,
+		Clock:       xtime.Real,
 	}, configs...)
 	if err != nil {
 		return nil, err

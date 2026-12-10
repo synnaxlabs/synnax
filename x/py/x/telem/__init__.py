@@ -12,7 +12,7 @@ from x.telem.alignment import Alignment, CrudeAlignment
 from x.telem.bounds import Bounds
 from x.telem.clock_skew import ClockSkewCalculator
 from x.telem.code import code_of, data_type_of
-from x.telem.data_type import CrudeDataType, DataType
+from x.telem.data_type import JSON_SAMPLE_TYPES, CrudeDataType, DataType
 from x.telem.density import CrudeDensity, Density
 from x.telem.rate import CrudeRate, Rate
 from x.telem.series import (
@@ -35,7 +35,13 @@ from x.telem.time_span import (
     TimeSpanUnits,
     convert_time_units,
 )
-from x.telem.timestamp import CrudeTimeStamp, TimeStamp, seconds_linspace
+from x.telem.timestamp import (
+    CrudeTimeStamp,
+    CrudeTimestamp,
+    TimeStamp,
+    Timestamp,
+    seconds_linspace,
+)
 from x.telem.types_gen import (
     Aggregation,
     DataTypeCode,
@@ -53,6 +59,7 @@ from x.telem.types_gen import (
 )
 
 __all__ = [
+    "JSON_SAMPLE_TYPES",
     "Aggregation",
     "Alignment",
     "Authority",
@@ -68,6 +75,7 @@ __all__ = [
     "CrudeSize",
     "CrudeTimeSpan",
     "CrudeTimeStamp",
+    "CrudeTimestamp",
     "DataType",
     "DataTypeCode",
     "DataTypeName",
@@ -90,6 +98,7 @@ __all__ = [
     "TimeSpanUnits",
     "TimeStamp",
     "TimeZone",
+    "Timestamp",
     "TimestampFormat",
     "TypedCrudeSeries",
     "Window",

@@ -62,11 +62,11 @@ func crashBeforeIndexSave(
 		)
 	}
 	Expect(db.CreateChannel(ctx, chs...)).To(Succeed())
-	Expect(db.Write(ctx, 1*telem.SecondTS, frame(1, 2))).To(Succeed())
+	Expect(write(ctx, db, 1*telem.SecondTS, frame(1, 2))).To(Succeed())
 	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
+		Clock:    idx,
 		Start:    10 * telem.SecondTS,
-		Mode:     cesium.WriterModePersistStream,
 	}))
 	mustWrite(ctx, w, frame(10, 11, 12))
 	mustCommit(ctx, w)

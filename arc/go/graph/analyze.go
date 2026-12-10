@@ -41,14 +41,15 @@ func resolveQualified(
 	scope *symbol.Symbol,
 	name string,
 ) (*symbol.Symbol, error) {
-	if sym, err := scope.Resolve(ctx, name, symbol.IncludeInternal); err == nil {
+	sym, err := scope.ResolveCallee(ctx, name, "", symbol.IncludeInternal)
+	if err == nil {
 		return sym, nil
 	}
 	head, tail, ok := strings.Cut(name, ".")
 	if !ok {
-		return scope.Resolve(ctx, name)
+		return scope.ResolveCallee(ctx, name, "")
 	}
-	return scope.ResolveMember(ctx, head, tail, symbol.IncludeInternal)
+	return scope.ResolveCallee(ctx, head, tail, symbol.IncludeInternal)
 }
 
 // Analyze compiles a visual graph into executable IR with type inference,
@@ -56,7 +57,7 @@ func resolveQualified(
 // in the returned Diagnostics.
 //
 // The root parameter is the pre-built program root. Callers construct it
-// (typically via stl.NewRoot) so the graph package never needs to know
+// (typically via symbol.NewRoot) so the graph package never needs to know
 // which built-ins are loaded or where external symbols come from.
 func Analyze(
 	ctx context.Context,
@@ -263,6 +264,18 @@ func resolveNodeFunction(
 	return nodeType, fnSym, true
 }
 
+var channelKeySchema = zyn.Uint32().Coerce()
+
+// ChannelKey returns the channel key that v, the value of a node's channel param,
+// holds. Only a number in the range of a uint32 is a key, as a node config decodes it.
+func ChannelKey(v any) (uint32, bool) {
+	var k uint32
+	if err := channelKeySchema.Parse(v, &k); err != nil {
+		return 0, false
+	}
+	return k, true
+}
+
 // bindChannelParam checks the channel that value names against param and binds it
 // into the channels of node. A key that resolves to no channel binds nothing. It
 // reports false after it adds an error to the diagnostics.
@@ -273,14 +286,14 @@ func bindChannelParam(
 	param types.Param,
 	value any,
 ) bool {
-	var k uint32
-	if err := zyn.Uint32().Coerce().Parse(value, &k); err != nil {
-		aCtx.Diagnostics.Add(diagnostics.Error(errors.Wrapf(
-			err,
+	k, ok := ChannelKey(value)
+	if !ok {
+		aCtx.Diagnostics.Add(diagnostics.Errorf(
+			nil,
 			"node '%s' parameter '%s' is not a channel key",
 			node.Key,
 			param.Name,
-		), nil))
+		))
 		return false
 	}
 	channelSym, err := aCtx.Scope.ResolveChannelKey(aCtx, k)
@@ -294,6 +307,10 @@ func bindChannelParam(
 	}
 	if channelSym.Type.Kind != types.KindChan {
 		return true
+	}
+	if !atypes.KeyOnly(fnSym.Type, param.Name) &&
+		!atypes.CheckChannel(aCtx, channelSym) {
+		return false
 	}
 	if err = param.Type.ChanDirection.CheckCompatibility(
 		channelSym.Type.ChanDirection,

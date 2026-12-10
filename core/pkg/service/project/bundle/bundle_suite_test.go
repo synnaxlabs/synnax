@@ -150,6 +150,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	arcSvc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 		DB:         db,

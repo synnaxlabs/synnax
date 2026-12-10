@@ -101,6 +101,16 @@ const receiveNotification = async (
   );
 };
 
+/** Waits for the diagnostics of uri and checks that they are a list. */
+const expectDiagnosticsFor = async (stream: LSPReceiver, uri: string) => {
+  const msg = await receiveNotification(stream, "textDocument/publishDiagnostics");
+  expect(msg.jsonrpc).toBe("2.0");
+  if (!("params" in msg)) return;
+  const params = msg.params as Record<string, unknown>;
+  expect(params.uri).toBe(uri);
+  expect(Array.isArray(params.diagnostics)).toBe(true);
+};
+
 type LSPStream = LSPReceiver & {
   send: (msg: { content: string }) => Promise<unknown>;
 };
@@ -286,12 +296,8 @@ describe("Arc LSP", () => {
       receivedMessages.push(msg);
     }
 
-    expect(receivedMessages.length).toBeGreaterThanOrEqual(3);
-
-    for (const msg of receivedMessages) {
-      expect(msg.jsonrpc).toBe("2.0");
-      expect(msg.id).toBeDefined();
-    }
+    expect(receivedMessages.map((msg) => msg.id)).toEqual([1, 10, 11]);
+    for (const msg of receivedMessages) expect(msg.jsonrpc).toBe("2.0");
 
     stream.closeSend();
     await client.close();
@@ -412,17 +418,7 @@ describe("Arc LSP", () => {
         }),
       });
 
-      const diagMsg = await receiveNotification(
-        stream,
-        "textDocument/publishDiagnostics",
-      );
-      expect(diagMsg.jsonrpc).toBe("2.0");
-      if ("params" in diagMsg) {
-        const params = diagMsg.params as Record<string, unknown>;
-        expect(params.uri).toBe(blockURI);
-        const diagnostics = params.diagnostics as unknown[];
-        expect(Array.isArray(diagnostics)).toBe(true);
-      }
+      await expectDiagnosticsFor(stream, blockURI);
 
       stream.closeSend();
       await client.close();
@@ -499,16 +495,7 @@ describe("Arc LSP", () => {
         }),
       });
 
-      const diagMsg = await receiveNotification(
-        stream,
-        "textDocument/publishDiagnostics",
-      );
-      if ("params" in diagMsg) {
-        const params = diagMsg.params as Record<string, unknown>;
-        expect(params.uri).toBe(blockURI);
-        const diagnostics = params.diagnostics as unknown[];
-        expect(Array.isArray(diagnostics)).toBe(true);
-      }
+      await expectDiagnosticsFor(stream, blockURI);
 
       stream.closeSend();
       await client.close();

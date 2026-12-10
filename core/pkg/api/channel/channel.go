@@ -57,6 +57,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Holders maps the holder of each use to the record it stands for, so a use that a
+	// task's records hold names the task.
+	//
+	// [REQUIRED]
+	Holders *taskconfig.Holders
 	// Impact applies channel deletes and the changes they make to the records that hold
 	// the channels.
 	//
@@ -77,6 +82,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
@@ -89,6 +95,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("status", c.Status)
+	v.NotNil("holders", c.Holders)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("tree", c.Tree)
 	return v.Error()
@@ -100,6 +107,7 @@ type Service struct {
 	access   *rbac.Service
 	internal *channel.Service
 	status   *status.Service
+	holders  *taskconfig.Holders
 	impact   *impact.Service
 	tree     *tree.Service
 }
@@ -114,6 +122,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		access:   cfg.RBAC,
 		internal: cfg.Channel,
 		status:   cfg.Status,
+		holders:  cfg.Holders,
 		impact:   cfg.Impact,
 		tree:     cfg.Tree,
 	}, nil
@@ -198,11 +207,13 @@ func (s *Service) Create(
 	if err != nil {
 		return CreateResponse{}, err
 	}
-	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(inputs),
-	}); err != nil {
+	if err = EnforceData(
+		ctx,
+		tx,
+		s.access,
+		auth.GetSubject(ctx),
+		inputs,
+	); err != nil {
 		return CreateResponse{}, err
 	}
 	opts := []channel.CreateOption{}
@@ -214,7 +225,7 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{
-		Channels: translateChannelsForward(translated, s.internal.IsBuiltIn),
+		Channels: translateChannelsForward(translated, s.internal.IsBuiltin),
 	}, nil
 }
 
@@ -243,7 +254,8 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	res := RetrieveResponse{
-		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltIn),
+		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltin),
+		Seq:      snap.Seq(),
 	}
 	if req.IncludeStatus {
 		statuses, err := s.status.Join[struct{}](
@@ -332,7 +344,7 @@ func (s *Service) fillUses(
 		for _, u := range uses[i] {
 			h, ok := holders[u.Holder]
 			if !ok {
-				h.id = taskconfig.RecordOf(u.Holder)
+				h.id = s.holders.RecordOf(u.Holder)
 				h.allowed = snap.Allowed(h.id)
 				holders[u.Holder] = h
 			}
@@ -575,7 +587,7 @@ func looksUp(w channel.Where) bool {
 // lookupsOnly reports whether w holds no match but key, name, path, and or.
 func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
-		w.DataType == nil && w.IsIndex == nil && w.BuiltIn == nil &&
+		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
 		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
 }
 
@@ -603,7 +615,7 @@ func exactLookups(where *channel.Where) []channel.Where {
 
 func translateChannelsForward(
 	channels []channel.Channel,
-	builtIn func(channel.Key) bool,
+	builtin func(channel.Key) bool,
 ) []Channel {
 	translated := make([]Channel, len(channels))
 	for i, ch := range channels {
@@ -616,7 +628,7 @@ func translateChannelsForward(
 			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency,
-			BuiltIn:     builtIn(ch.Key()),
+			Builtin:     builtin(ch.Key()),
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
 			Group:       ch.Group,
@@ -767,6 +779,37 @@ func LookUpToAct(
 		}
 		return act(id)
 	}, paths)
+}
+
+// EnforceData returns an error wrapping access.ErrDenied when subject cannot retrieve
+// the data of a channel among keys, by the policies in snap. The error names the data
+// of a channel only when subject can retrieve the channel. It returns nil for no keys.
+func EnforceData(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	rbacSvc *rbac.Service,
+	subject resource.ID,
+	keys channel.Keys,
+) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	enforcer := rbacSvc.NewEnforcer(snap)
+	err := enforcer.Enforce(ctx, access.Request{
+		Subject: subject,
+		Action:  access.ActionRetrieve,
+		Objects: framer.ResourceIDs(keys),
+	})
+	if !errors.Is(err, access.ErrDenied) {
+		return err
+	}
+	allowed, aErr := enforcer.Allowed(ctx, subject, access.ActionRetrieve)
+	if aErr != nil {
+		return aErr
+	}
+	return bind.Redact(err, func(id resource.ID) bool {
+		return allowed(resource.ID{Type: resource.TypeChannel, Key: id.Key})
+	})
 }
 
 // DispatchRequest carries an action sequence to apply to a single channel. DispatchKey

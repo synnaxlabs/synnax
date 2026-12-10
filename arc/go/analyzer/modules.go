@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 )
 
-// checkModuleRules reports a misplaced export, authority block, or top-level flow.
+// checkModuleRules reports a misplaced export, authority block, flow, or inline.
 func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		if ctx.Module {
@@ -27,9 +27,24 @@ func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 				).WithEdits("Remove authority block", formatter.RemoveStatement(auth)))
 			}
 			if flow := item.FlowStatement(); flow != nil {
+				ctx.Diagnostics.Add(codes.ModuleFlow.At(flow).
+					WithEdits("Remove flow", formatter.RemoveStatement(flow)))
+			}
+			if body := item.InlineBody(); body != nil {
+				ctx.Diagnostics.Add(codes.ModuleFlow.At(body).
+					WithEdits("Remove inline", formatter.RemoveStatement(body)))
+			}
+			// A parameter list or an export with no name has an error of its own.
+			if decl, _ := parser.DeclarationOf(item); decl != nil &&
+				item.InlineBody() == nil && item.EXPORT() == nil &&
+				decl.IDENTIFIER() == nil && decl.LPAREN() == nil {
+				noun := "sequence"
+				if _, ok := decl.(parser.IStageDeclarationContext); ok {
+					noun = "stage"
+				}
 				ctx.Diagnostics.Add(codes.ModuleFlow.Atf(
-					flow, "a module cannot have a top-level flow",
-				).WithEdits("Remove flow", formatter.RemoveStatement(flow)))
+					decl, "a %s in a module needs a name", noun,
+				))
 			}
 		}
 		if item.EXPORT() == nil {
@@ -46,6 +61,8 @@ func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 		if decl, name := exportedDeclaration(item); name == nil {
 			ctx.Diagnostics.Add(codes.UnnamedExport.Atf(
 				decl, "an exported declaration needs a name",
+			).WithEdits(
+				"Remove export", formatter.RemoveToken(item.EXPORT().GetSymbol()),
 			))
 		}
 	}

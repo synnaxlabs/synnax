@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtIns";
+import type { Names } from "@/schematic/node/builtins";
 import { SYMBOL as AGITATOR } from "@/schematic/node/process/Agitator";
 import { SYMBOL as CROSS_BEAM_AGITATOR } from "@/schematic/node/process/CrossBeamAgitator";
 import { SYMBOL as FLAT_BLADE_AGITATOR } from "@/schematic/node/process/FlatBladeAgitator";
@@ -22,8 +22,8 @@ import { SYMBOL as PROPELLER_AGITATOR } from "@/schematic/node/process/Propeller
 import { SYMBOL as ROTARY_MIXER } from "@/schematic/node/process/RotaryMixer";
 import { SYMBOL as STATIC_MIXER } from "@/schematic/node/process/StaticMixer";
 
-/** BUILT_INS maps the name of each built-in symbol to its spec. */
-export const BUILT_INS = {
+/** BUILTINS maps the name of each built-in symbol to its spec. */
+export const BUILTINS = {
   agitator: AGITATOR,
   cross_beam_agitator: CROSS_BEAM_AGITATOR,
   flat_blade_agitator: FLAT_BLADE_AGITATOR,
@@ -53,4 +53,4 @@ export const NAMES = {
   propeller_agitator: { name: "Propeller agitator", label: "Propeller agitator" },
   rotary_mixer: { name: "Rotary mixer", label: "Rotary mixer" },
   static_mixer: { name: "Static mixer", label: "Static mixer" },
-} as const satisfies Record<keyof typeof BUILT_INS, Names>;
+} as const satisfies Record<keyof typeof BUILTINS, Names>;

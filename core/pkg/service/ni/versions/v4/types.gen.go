@@ -315,8 +315,8 @@ const (
 type CJCType string
 
 const (
-	// BuiltInCJCType reads the reference temperature from the device's own sensor.
-	BuiltInCJCType CJCType = "built_in"
+	// BuiltinCJCType reads the reference temperature from the device's own sensor.
+	BuiltinCJCType CJCType = "builtin"
 	// ConstValCJCType uses a fixed reference temperature.
 	ConstValCJCType CJCType = "const_val"
 	// ChanCJCType reads the reference temperature from another channel.
@@ -328,11 +328,11 @@ type CJCVariant interface {
 	isCJCVariant()
 }
 
-// BuiltInCJC reads the reference temperature from the device's own sensor.
-type BuiltInCJC struct {
+// BuiltinCJC reads the reference temperature from the device's own sensor.
+type BuiltinCJC struct {
 }
 
-func (BuiltInCJC) isCJCVariant() {}
+func (BuiltinCJC) isCJCVariant() {}
 
 // ConstValCJC uses a fixed reference temperature.
 type ConstValCJC struct {
@@ -361,11 +361,11 @@ func (u CJC) MarshalJSONTo(enc *jsontext.Encoder) error {
 	switch v := u.Variant.(type) {
 	case nil:
 		return enc.WriteToken(jsontext.Null)
-	case BuiltInCJC:
+	case BuiltinCJC:
 		return json.MarshalEncode(enc, struct {
 			Type CJCType `json:"source"`
-			BuiltInCJC
-		}{Type: BuiltInCJCType, BuiltInCJC: v})
+			BuiltinCJC
+		}{Type: BuiltinCJCType, BuiltinCJC: v})
 	case ConstValCJC:
 		return json.MarshalEncode(enc, struct {
 			Type CJCType `json:"source"`
@@ -401,15 +401,15 @@ func (u *CJC) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case BuiltInCJCType:
+	case BuiltinCJCType:
 		var v struct {
 			Type CJCType `json:"source"`
-			BuiltInCJC
+			BuiltinCJC
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.BuiltInCJC
+		u.Variant = v.BuiltinCJC
 	case ConstValCJCType:
 		var v struct {
 			Type CJCType `json:"source"`
@@ -442,8 +442,8 @@ func (u *CJC) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // none.
 func (u CJC) Source() CJCType {
 	switch u.Variant.(type) {
-	case BuiltInCJC:
-		return BuiltInCJCType
+	case BuiltinCJC:
+		return BuiltinCJCType
 	case ConstValCJC:
 		return ConstValCJCType
 	case ChanCJC:
@@ -1174,7 +1174,7 @@ func (a *AIThermocoupleChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Units = TemperatureUnitsDegC
 	a.ThermocoupleType = ThermocoupleTypeJ
-	a.CJC.Variant = BuiltInCJC{}
+	a.CJC.Variant = BuiltinCJC{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3775,6 +3775,9 @@ type WriteConfig struct {
 	task.PersistConfig
 	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
 	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
+	// ExecutionRate is the rate of the hardware clock that applies commands to the
+	// outputs, in Hertz. 0 writes each command at once, with no clock.
+	ExecutionRate telem.Rate `json:"execution_rate" msgpack:"execution_rate"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -3787,6 +3790,7 @@ func (w *WriteConfig) SetDefaults() {
 func (w WriteConfig) Validate() error {
 	v := validate.New("WriteConfig")
 	v.GreaterThan("state_rate", w.StateRate, 0)
+	v.GreaterThanEq("execution_rate", w.ExecutionRate, 0)
 	return v.Error()
 }
 

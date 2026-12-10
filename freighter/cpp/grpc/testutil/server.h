@@ -52,8 +52,14 @@ class myStreamServiceImpl final : public test::StreamMessageService::Service {
         ::grpc::ServerContext *context,
         ::grpc::ServerReaderWriter<test::Message, test::Message> *stream
     ) override {
-        // Send initial metadata
         context->AddInitialMetadata("test", "dog");
+        // Echoes a requested error, as the Core does when a stream fails to open.
+        const auto err = context->client_metadata().find("error");
+        if (err != context->client_metadata().end())
+            context->AddInitialMetadata(
+                "error",
+                std::string(err->second.data(), err->second.size())
+            );
         stream->SendInitialMetadata();
         test::Message request;
         while (stream->Read(&request)) {
@@ -94,8 +100,8 @@ public:
     ) {
         int port = 0;
         ::grpc::ServerBuilder builder;
-        // Accepts frequent pings, so a GOAWAY for too many pings never ends a
-        // keepalive spec.
+        // Accepts frequent pings, so a GOAWAY for too many pings never ends a keepalive
+        // spec.
         builder.AddChannelArgument(
             GRPC_ARG_HTTP2_MIN_RECV_PING_INTERVAL_WITHOUT_DATA_MS,
             0

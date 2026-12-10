@@ -153,6 +153,50 @@ class WriteBinding(BaseModel):
     state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
 
 
+class Address(BaseModel):
+    """Is the address of a CoE object of a slave.
+
+    Attributes:
+        index: Is the CoE object dictionary index of the object.
+        sub_index: Is the CoE object dictionary sub-index of the object.
+    """
+
+    index: int = Field(ge=0, le=65535)
+    sub_index: int = Field(ge=0, le=255)
+
+
+class Option(BaseModel):
+    """Is a value that a setting takes.
+
+    Attributes:
+        value: Is the value of the option.
+        name: Is the name of the option, for display.
+    """
+
+    value: float
+    name: str
+
+
+class Calibration(BaseModel):
+    """Is how the Driver turns the raw counts of an entry into physical values.
+
+    Attributes:
+        data_type: Is the data type of the gain and offset.
+        index: Is the CoE object dictionary index of the gain and offset.
+        gain_sub_index: Is the CoE object dictionary sub-index of the gain.
+        offset_sub_index: Is the CoE object dictionary sub-index of the offset.
+        divisor: Divides the gain.
+        raw_offset: Is true when the offset adds to raw counts, before the gain.
+    """
+
+    data_type: telem.DataType
+    index: int = Field(ge=0, le=65535)
+    gain_sub_index: int = Field(ge=0, le=255)
+    offset_sub_index: int = Field(ge=0, le=255)
+    divisor: float
+    raw_offset: bool = False
+
+
 class Order(BaseModel):
     """Is a sort of slaves.
 
@@ -348,6 +392,31 @@ StartupParameter = Annotated[
     Field(discriminator="data_type"),
 ]
 
+
+class Condition(Address):
+    """Is a test of the value of a setting.
+
+    Attributes:
+        values: Holds when the object holds one of these values.
+        above: Holds when the object holds a value above this one.
+    """
+
+    values: list[float] | None = None
+    above: float | None = None
+
+
+class CatalogEntry(Address):
+    """Is an input entry that the catalog of a slave describes.
+
+    Attributes:
+        only_read_by: Is the one program that reads the entry, if any.
+        calibration: Is the calibration of the entry, if any.
+    """
+
+    only_read_by: str | None = None
+    calibration: Calibration | None = None
+
+
 Status: TypeAlias = status_.Status[StatusDetails]
 
 
@@ -385,6 +454,101 @@ class PDOs(BaseModel):
     outputs: list[OutputEntry] = Field(default_factory=list)
 
 
+class CatalogMode(Address):
+    """Is the mode of a slave at the scan, as its catalog describes it.
+
+    Attributes:
+        value: Is the value the slave held at the scan.
+        unlisted: Is true when the catalog lists no mode for the value.
+        shared: Is true when other software also sets up the slave.
+        shared_with: Is the software that sets up the slave while Synnax reads it.
+        only_read_by: Is the software that sets up the slave and alone reads it.
+        bus: Is the EtherCAT bus of the slave that Synnax is on.
+        op_mode: Is the synchronization mode that the mode needs.
+        unlisted_assign_activate: Is the AssignActivate of a needed mode that op_modes
+            does not list.
+        switch: Are the writes that make the slave standalone. Empty when it is.
+    """
+
+    value: float
+    unlisted: bool = False
+    shared: bool = False
+    shared_with: str | None = None
+    only_read_by: str | None = None
+    bus: int | None = Field(default=None, ge=1, le=2)
+    op_mode: OpModeChoice | None = None
+    unlisted_assign_activate: int | None = Field(default=None, ge=0, le=65535)
+    switch: list[StartupParameter] = Field(default_factory=list)
+
+
+class Setting(Address):
+    """Is a CoE object of a slave that the user sets by name.
+
+    Attributes:
+        name: Is the name of the setting, for display.
+        data_type: Is the data type of the object.
+        default: Is the value the slave holds by default.
+        value: Is the value the slave held at the scan.
+        unit: Is the unit of the value, for display.
+        options: Are the values the setting takes. Absent allows any value.
+        min: Is the least value of the setting.
+        max: Is the greatest value of the setting.
+        visible_when: Shows the setting only when each condition holds.
+    """
+
+    name: str
+    data_type: telem.DataType
+    default: float
+    value: float | None = None
+    unit: str = ""
+    options: list[Option] | None = None
+    min: float | None = None
+    max: float | None = None
+    visible_when: list[Condition] = Field(default_factory=list)
+
+
+class Requirement(BaseModel):
+    """Is a rule that rejects a set of setting values.
+
+    Attributes:
+        when: Are the conditions that make the rule apply.
+        then: Must hold when each condition in when holds.
+        message: Tells the user why the rule rejects a value.
+    """
+
+    when: list[Condition] = Field(default_factory=list)
+    then: Condition
+    message: str
+
+
+class CatalogInput(BaseModel):
+    """Is an input of a slave and its settings.
+
+    Attributes:
+        entries: Are the entries that read the input, in every PDO layout.
+        settings: Are the settings of the input.
+        requires: Are the rules on the settings of the input.
+    """
+
+    entries: list[CatalogEntry] = Field(default_factory=list)
+    settings: list[Setting] = Field(default_factory=list)
+    requires: list[Requirement] = Field(default_factory=list)
+
+
+class Settings(BaseModel):
+    """Are the settings that the catalog of a slave describes.
+
+    Attributes:
+        device: Are the settings of the whole slave.
+        channels: Are the inputs of the slave and their settings.
+        mode: Is the mode of the slave, if its catalog describes one.
+    """
+
+    device: list[Setting] = Field(default_factory=list)
+    channels: list[CatalogInput] = Field(default_factory=list)
+    mode: CatalogMode | None = None
+
+
 class Slave(BaseModel):
     """Is an EtherCAT slave: one module on the bus of a master.
 
@@ -392,7 +556,8 @@ class Slave(BaseModel):
         key: Uniquely identifies the slave.
         rack: Is the key of the rack the slave is connected to.
         name: Is a human-readable name for the slave.
-        serial: Is the serial number of the slave. 0 when the slave reports none.
+        serial: Is the serial number of the slave. 0 when the slave reports none. At
+            most 2^53 - 1, so that TypeScript reads it exactly.
         vendor_id: Is the EtherCAT vendor ID of the slave.
         product_code: Is the product code of the slave.
         revision: Is the revision number of the slave.
@@ -401,6 +566,7 @@ class Slave(BaseModel):
         op_modes: Are the synchronization modes that the slave lists in its SII.
         switched_at: Is when the Driver last switched the slave to Synnax only. Absent
             when it never has.
+        settings: Are the settings that the catalog describes, read at the last scan.
         identifier: Is the prefix of the slave's channel names. The slave is
             unconfigured while it is empty.
         disabled: Is whether the Driver leaves the slave out of the tasks it runs.
@@ -419,16 +585,17 @@ class Slave(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    serial: int = Field(default=0, ge=0, le=4294967295)
+    serial: int = Field(default=0, ge=0, le=9007199254740991)
     vendor_id: int = Field(ge=0, le=4294967295)
     product_code: int = Field(ge=0, le=4294967295)
     revision: int = Field(ge=0, le=4294967295)
     master: master_.Key
     pdos: PDOs = Field(default_factory=lambda: PDOs())
     op_modes: list[OpMode] = Field(default_factory=list)
-    switched_at: telem.TimeStamp | None = Field(
+    switched_at: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
+    settings: Settings | None = None
     identifier: str = ""
     disabled: bool = False
     op_mode: OpModeChoice | None = None
@@ -456,19 +623,21 @@ class Identity(BaseModel):
         master: Is the master on whose bus the slave sits.
         pdos: Are the PDO entries that the scan found on the slave.
         op_modes: Are the synchronization modes that the slave lists in its SII.
+        settings: Are the settings that the catalog describes, read at the scan.
         switched_at: Is when the Driver last switched the slave to Synnax only. Absent
             when it never has.
     """
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    serial: int = Field(default=0, ge=0, le=4294967295)
+    serial: int = Field(default=0, ge=0, le=18446744073709551615)
     vendor_id: int = Field(ge=0, le=4294967295)
     product_code: int = Field(ge=0, le=4294967295)
     revision: int = Field(ge=0, le=4294967295)
     master: Annotated[master_.Key, AfterValidator(validate.non_nil_uuid)]
     pdos: PDOs = Field(default_factory=lambda: PDOs())
     op_modes: list[OpMode] = Field(default_factory=list)
-    switched_at: telem.TimeStamp | None = Field(
+    settings: Settings | None = None
+    switched_at: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
 
@@ -478,9 +647,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         slaves: Are the slaves the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     slaves: list[Slave] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

@@ -258,14 +258,12 @@ func (in *intents) reset() error {
 	return nil
 }
 
-// has reports whether key has a live intent.
 func (in *intents) has(key ChannelKey) bool {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	return in.keys.Contains(key)
 }
 
-// live returns the keys with a live intent.
 func (in *intents) live() []ChannelKey {
 	in.mu.Lock()
 	defer in.mu.Unlock()

@@ -151,12 +151,23 @@ describe("Tabs", () => {
     it("should not select the tab heading an ordered selection", () => {
       const onSelect = vi.fn();
       render(
-        <Select.Context value={["b", "a"]} onSelect={onSelect}>
+        <Select.Context value={["b", "a"]} onSelect={onSelect} reselectNoop>
           <BasicTabs />
         </Select.Context>,
       );
       fireEvent.click(tab("Tab B"));
       expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("should pass a click on the selected tab when re-select is not a no-op", () => {
+      const onSelect = vi.fn();
+      render(
+        <Select.Context value="b" onSelect={onSelect}>
+          <BasicTabs />
+        </Select.Context>,
+      );
+      fireEvent.click(tab("Tab B"));
+      expect(onSelect).toHaveBeenCalledWith("b");
     });
 
     it("should shadow an enclosing selection when it owns one", () => {

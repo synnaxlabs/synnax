@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -43,6 +44,7 @@ var _ = Describe("Service", func() {
 		stat       *status.Service
 		rackSvc    *rack.Service
 		secrets    *secret.Service
+		certs      *certificate.Service
 		channelSvc *channel.Service
 		svc        *server.Service
 		tx         gorp.Tx
@@ -62,7 +64,7 @@ var _ = Describe("Service", func() {
 		return channel.KeysFromChannels(chs)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
+		groups := MustOpen(group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		))
@@ -80,10 +82,12 @@ var _ = Describe("Service", func() {
 			db,
 			secret.ServiceConfig{EncryptionKey: secretsKey},
 		)
+		certs = openCertificates(ctx, db, secrets, stat, rackSvc.EmbeddedKey)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
-			DB:     db,
-			Status: stat,
-			Secret: secrets,
+			DB:          db,
+			Status:      stat,
+			Secret:      secrets,
+			Certificate: certs,
 		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
@@ -92,6 +96,7 @@ var _ = Describe("Service", func() {
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		tx = DeferClose(db.OpenTx())
 		channels = createChannels(ctx, 10)
@@ -167,7 +172,12 @@ var _ = Describe("Service", func() {
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*server.ServiceConfig)) {
-				cfg := server.ServiceConfig{DB: db, Status: stat, Secret: secrets}
+				cfg := server.ServiceConfig{
+					DB:          db,
+					Status:      stat,
+					Secret:      secrets,
+					Certificate: certs,
+				}
 				unset(&cfg)
 				Expect(server.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
@@ -175,12 +185,18 @@ var _ = Describe("Service", func() {
 			Entry("db", "db", func(c *server.ServiceConfig) { c.DB = nil }),
 			Entry("status", "status", func(c *server.ServiceConfig) { c.Status = nil }),
 			Entry("secret", "secret", func(c *server.ServiceConfig) { c.Secret = nil }),
+			Entry(
+				"certificate",
+				"certificate",
+				func(c *server.ServiceConfig) { c.Certificate = nil },
+			),
 		)
 
 		It("Should let a later config override an earlier one", func() {
 			cfg := server.ServiceConfig{DB: db}.Override(server.ServiceConfig{
-				Status: stat,
-				Secret: secrets,
+				Status:      stat,
+				Secret:      secrets,
+				Certificate: certs,
 			})
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(stat))
@@ -245,7 +261,17 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			s := newServer()
-			ca, cert := uuid.New(), uuid.New()
+			keys := make([]certificate.Key, 2)
+			for i := range keys {
+				c := certificate.Certificate{Variant: certificate.FileCertificate{
+					Name: "Server certificate",
+					Path: "/certs/server.pem",
+					Rack: rackSvc.EmbeddedKey,
+				}}
+				Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
+				keys[i] = c.Base().Key
+			}
+			ca, cert := keys[0], keys[1]
 			s.Transport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
 				ServerTrust: tls.ServerTrust{
 					Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
@@ -324,6 +350,15 @@ var _ = Describe("Service", func() {
 				},
 			),
 		)
+
+		It("Should accept writes of two fields of one request", func(ctx SpecContext) {
+			s := newServer()
+			a, b := write("/valve", key(3)), write("/valve", key(4))
+			b.Key = "b"
+			a.Field, b.Field = new(uuid.New()), new(uuid.New())
+			s.Writes = []server.Write{a, b}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+		})
 
 		It("Should refuse a read that duplicates another read", func(ctx SpecContext) {
 			s := newServer()
@@ -608,6 +643,42 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Certificates", func() {
+		withCA := func(ca certificate.Key) server.Server {
+			s := newServer()
+			s.Transport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{
+					Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
+				},
+			}}}
+			return s
+		}
+
+		It("Should reject a missing CA certificate", func(ctx SpecContext) {
+			s := withCA(uuid.New())
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("transport.certificates")),
+			))
+		})
+
+		It("Should refuse to delete a certificate that a server uses", func(
+			ctx SpecContext,
+		) {
+			c := certificate.Certificate{Variant: certificate.FileCertificate{
+				Name: "Server CA",
+				Path: "/certs/ca.pem",
+				Rack: rackSvc.EmbeddedKey,
+			}}
+			Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
+			s := withCA(c.Base().Key)
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			Expect(certs.NewWriter(tx).Delete(ctx, c.Base().Key)).To(MatchError(
+				ContainSubstring("because http_server %s references it", s.Key),
+			))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the server and its status", func(ctx SpecContext) {
 			s := create(ctx)
@@ -669,7 +740,7 @@ var _ = Describe("Service", func() {
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		file := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "API token"},
-			FileName: "token",
+			Filename: "token",
 			Rack:     other.Key,
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())

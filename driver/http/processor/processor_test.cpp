@@ -800,7 +800,7 @@ TEST(ProcessorTest, PollTimeoutDoesNotDelayFasterServer) {
     };
 
     Processor proc(1 * x::telem::SECOND);
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     const auto results = proc.execute(reqs);
     ASSERT_EQ(results.size(), 2);
     for (const auto &result: results)
@@ -842,7 +842,7 @@ TEST(ProcessorTest, ResponseLargerThanMaxResponseSizeErrors) {
         auto req = make_request(server->base_url(), path);
         req.max_response_size = 1024;
         const auto [resp, err] = proc.execute(req);
-        ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+        ASSERT_OCCURRED_AS(err, errors::TOO_LARGE_ERROR);
         EXPECT_EQ(
             err.data(),
             "response body is larger than the max_response_size of the device"

@@ -41,6 +41,15 @@ class LayersPanel:
             state="visible", timeout=5000
         )
 
+    def hide(self) -> None:
+        """Close the panel if it is open, and wait until it folds away."""
+        button = self.panel.get_by_role("button", name="Hide layers", exact=True)
+        if button.count() > 0:
+            button.click()
+        self.panel.and_(self.page.locator(".console-schematic-layers--open")).wait_for(
+            state="detached", timeout=5000
+        )
+
     def item(self, key: str) -> Locator:
         """The item of the symbol or group with the node key."""
         name = self.page.locator(f'[id="{key}-name"]')

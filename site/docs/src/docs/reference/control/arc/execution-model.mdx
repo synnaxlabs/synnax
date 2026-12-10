@@ -56,16 +56,17 @@ sequence fill {
 start_cmd == 1 => fill
 ```
 
-Several flows can start the same top-level sequence or stage. A flow at the top level
-starts its target without stopping other sequences or stages.
+Several flows can start the same top-level sequence or stage, and each flow keeps its
+own state. A flow at the top level starts its target without stopping other sequences or
+stages.
 
 While `fill` waits for 300 psi, it checks nothing else. To watch for unsafe values
 during a step, put the step in a stage. All the flows in a stage run at the same time.
 
 `=> next` moves to the next step in the code. `=> name` moves to the named stage of the
 same sequence. A `=> name` to a top-level sequence or stage stops the whole top-level
-sequence or stage that holds the transition, including its nested items, then starts the
-target in the same cycle. Nothing in the stopped scope resumes:
+sequence or stage that holds the flow, including its nested items, then starts the
+target. To keep the holder running, write `=> inline name`.
 
 ```arc channels="press_vlv_cmd, vent_vlv_cmd, tank_pt, start_cmd" bodies="fill, pressurize, vent"
 sequence fill {
@@ -91,13 +92,31 @@ abort stage, right after one of those steps.
 
 ### When a sequence stops
 
-A sequence stops when its last step finishes, if that step is a write, a wait, or a
-gate. Then the next new true value of its start condition starts it again, at the first
-step. A sequence that ends with a stage never stops by itself.
+A sequence stops when its last step finishes: a write, a wait, a gate, or a stage that
+leaves through `=> next`. Then the next new true value of its start condition starts it
+again, at the first step. The automation keeps running and keeps its control authority.
+When a sequence that is a step of a parent sequence stops, that step finishes. A
+sequence declared inside a stage does not move the stage.
 
-Starting a sequence that runs has no effect, except when a transition inside that
-sequence targets the sequence itself. That transition leaves and restarts the sequence.
-Several top-level sequences and flows can run at the same time.
+```arc channels="press_vlv_cmd, tank_pt, start_cmd" bodies="fill, pressurize, hold"
+import time
+
+sequence fill {
+    stage pressurize {
+        1 -> press_vlv_cmd
+        tank_pt > 300 => next
+    }
+    stage hold {
+        0 -> press_vlv_cmd
+        time.wait(duration=10s) => next
+    }
+}
+
+start_cmd == 1 => fill
+```
+
+While a sequence runs, a new true value of its start condition starts it again. Several
+top-level sequences and flows can run at the same time.
 
 <Divider.Divider x />
 
@@ -127,17 +146,12 @@ starts again.
 ## Conditions and transitions
 
 A `=>` passes a value only when the value is true and new in this cycle. A condition
-that stays true does not fire again until a new value arrives on its channel. When a
-sequence stops, its start condition can start it again on the next true value. A start
-condition on a channel that stays true starts the sequence each time it stops.
+that stays true does not fire again until a new value arrives on its channel. Each new
+true value of a start condition starts its sequence again. A start condition on a
+channel that stays true starts the sequence again on each new value.
 
 When more than one transition in a stage is true in the same cycle, the first one in the
 code wins. Put safety checks before the other transitions.
-
-Between a stage and a sequence declared inside it, line order decides only when both
-transitions target a top-level sequence or stage. A transition inside the inner
-sequence, such as `=> next`, acts first. The outer jump then acts in the same cycle, so
-the stage the inner sequence entered stops at once.
 
 <Divider.Divider x />
 
@@ -167,6 +181,8 @@ and an index outside a series.
 
 When a part of the automation has an error, Synnax drops the output of that part for the
 cycle, shows a warning, and keeps running. This is the same on the Core and on a Driver.
+A cycle that uses its whole loop budget stops the automation with **Program ran too
+long**. See [limits](/reference/control/arc/reference/statements#limits).
 
 A failed `status.set` or `ranges` call also shows a warning.
 

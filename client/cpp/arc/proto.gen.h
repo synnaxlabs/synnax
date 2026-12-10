@@ -57,7 +57,10 @@ type_from_pb(::service::arc::pb::Type pb) {
         case ::service::arc::pb::TYPE_MODULE:
             return {TYPE_MODULE, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Type protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Type protobuf value")
+            };
     }
 }
 
@@ -85,7 +88,13 @@ change_kind_from_pb(::service::arc::pb::ChangeKind pb) {
         case ::service::arc::pb::CHANGE_KIND_REMOVED:
             return {CHANGE_KIND_REMOVED, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized ChangeKind protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized ChangeKind protobuf value"
+                )
+            };
     }
 }
 
@@ -106,7 +115,13 @@ order_field_from_pb(::api::arc::pb::OrderField pb) {
         case ::api::arc::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -130,7 +145,10 @@ mode_from_pb(::service::arc::pb::Mode pb) {
         case ::service::arc::pb::MODE_GRAPH:
             return {MODE_GRAPH, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Mode protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Mode protobuf value")
+            };
     }
 }
 
@@ -181,6 +199,10 @@ inline std::pair<::service::arc::pb::Base, x::errors::Error> Base::to_proto() co
         *pb.mutable_source() = v;
     }
     if (this->directory.has_value()) pb.set_directory(this->directory->to_string());
+    for (const auto &item: this->reads)
+        pb.add_reads(item);
+    for (const auto &item: this->writes)
+        pb.add_writes(item);
     return {pb, x::errors::NIL};
 }
 
@@ -203,6 +225,10 @@ Base::from_proto(const ::service::arc::pb::Base &pb) {
         if (err) return {{}, err};
         cpp.directory = v;
     }
+    for (const auto &item: pb.reads())
+        cpp.reads.push_back(item);
+    for (const auto &item: pb.writes())
+        cpp.writes.push_back(item);
     return {cpp, x::errors::NIL};
 }
 
@@ -447,6 +473,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_arcs() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -458,6 +485,7 @@ RetrieveResponse::from_proto(const ::api::arc::pb::RetrieveResponse &pb) {
         if (err) return {{}, err};
         cpp.arcs.push_back(v);
     }
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 
@@ -599,10 +627,7 @@ source_from_proto(const ::service::arc::pb::Source &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Source: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Source: no variant set")};
     }
 }
 
@@ -653,7 +678,7 @@ arc_from_proto(const ::service::arc::pb::Arc &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {{}, x::errors::Error(x::errors::VALIDATION, "Arc: no variant set")};
+            return {{}, x::errors::Error(x::errors::DECODE, "Arc: no variant set")};
     }
 }
 

@@ -16,7 +16,7 @@ import "context"
 // and Symbol.Search when a key cannot be found among Children. The
 // canonical production use is Core channels: name and ID both stable,
 // but the set changes at runtime. Symbols whose identity is fixed at
-// compile time are passed to CreateRoot as ambient globals instead of
+// compile time are passed to NewRoot as ambient globals instead of
 // behind a Resolver.
 type Resolver interface {
 	// Resolve looks up a symbol by name. A name with a dot is the path of a channel.

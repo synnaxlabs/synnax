@@ -14,7 +14,6 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Shortcut } from "@/shortcut";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 
 const DELAY = TimeSpan.milliseconds(100);
 const SKIP_DELAY = TimeSpan.milliseconds(300);
@@ -56,11 +55,9 @@ const centeredLeft = (tip: HTMLElement, x: number): string =>
 
 const Wrapper = ({ children }: { children: ReactNode }): ReactElement => (
   <Shortcut.Provider>
-    <Triggers.Provider>
-      <Tooltip.Config delay={DELAY} skipDelay={SKIP_DELAY}>
-        {children}
-      </Tooltip.Config>
-    </Triggers.Provider>
+    <Tooltip.Config delay={DELAY} skipDelay={SKIP_DELAY}>
+      {children}
+    </Tooltip.Config>
   </Shortcut.Provider>
 );
 
@@ -350,6 +347,26 @@ describe("Tooltip.Dialog", () => {
       unhover(btn);
       advance(PAST_CLOSE);
       expect(btn.getAttribute("aria-describedby")).toBeNull();
+    });
+
+    it("should keep the trigger's own description while open", () => {
+      const res = render(
+        <Tooltip.Dialog>
+          Tip content
+          <button aria-describedby="help">Target</button>
+        </Tooltip.Dialog>,
+        { wrapper: Wrapper },
+      );
+      const btn = res.getByText("Target");
+      mockRect(btn);
+      hover(btn);
+      advance(PAST_DELAY);
+      const tooltip = getTooltip();
+      assert(tooltip != null);
+      expect(btn.getAttribute("aria-describedby")).toBe(`help ${tooltip.id}`);
+      unhover(btn);
+      advance(PAST_CLOSE);
+      expect(btn.getAttribute("aria-describedby")).toBe("help");
     });
 
     it("should open instantly on keyboard focus and close on blur", () => {

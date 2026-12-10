@@ -105,11 +105,14 @@ class Sync {
     /// @brief the epoch of the last set or delete signal for each match key, so that
     /// a scan keeps a change that a signal made while the scan called the store.
     std::unordered_map<std::string, std::uint64_t> versions;
+    /// @brief the epoch of the delete signal for each deleted key, as a scan can find
+    /// hardware under the key of a resource that Sync does not track.
+    std::unordered_map<decltype(D::key), std::uint64_t> deleted;
     /// @brief counts every set and delete signal.
     std::uint64_t epoch = 0;
     /// @brief the last status time that another rack reported for each match key, and
     /// the local time this Sync first saw it. Requires scan_mu.
-    std::unordered_map<std::string, std::pair<x::telem::TimeStamp, x::telem::TimeStamp>>
+    std::unordered_map<std::string, std::pair<x::telem::Timestamp, x::telem::Timestamp>>
         reports;
 
     /// @brief a found resource and what the scan decided for it.
@@ -126,7 +129,7 @@ class Sync {
     [[nodiscard]] bool can_take_over(const std::string &match, const D &stored) {
         if (stored.rack == this->rack) return true;
         if (!stored.status.has_value()) return true;
-        const auto now = x::telem::TimeStamp::now();
+        const auto now = x::telem::Timestamp::now();
         auto [it, inserted] = this->reports
                                   .try_emplace(match, stored.status->time, now);
         if (inserted || it->second.first != stored.status->time) {
@@ -155,7 +158,7 @@ class Sync {
             present.status->description = "";
         }
         present.status->name = present.name;
-        present.status->time = x::telem::TimeStamp::now();
+        present.status->time = x::telem::Timestamp::now();
         set_connected(present, true);
     }
 
@@ -168,6 +171,21 @@ class Sync {
         resource.status->message = "Device disconnected";
         resource.status->description = "";
         set_connected(resource, false);
+    }
+
+    /// @brief returns whether a signal after start dropped the resource with the match
+    /// key or the key, as a delete or a move to another rack does. Requires mu.
+    [[nodiscard]] bool dropped(
+        const std::string &match,
+        const decltype(D::key) &key,
+        const std::uint64_t start
+    ) {
+        if (const auto it = this->deleted.find(key);
+            it != this->deleted.end() && it->second > start)
+            return true;
+        const auto it = this->versions.find(match);
+        return it != this->versions.end() && it->second > start &&
+               !this->tracked.contains(match);
     }
 
     /// @brief stores the result of a scan. When a signal changed the resource while
@@ -230,14 +248,24 @@ public:
     /// those that a signal changed while it read them.
     /// @param found the hardware that the scan found, with both field groups set to
     /// what a new resource holds, and the status the scanner reports, if any.
+    /// @param since the signals() of the scan before it read the Core. Sync skips a
+    /// resource that a signal dropped after it. Defaults to the start of the call.
     /// @returns the error of the rack retrieve, which ends the scan before it changes
     /// any resource. Otherwise, the first error, after it tries every resource.
-    x::errors::Error sync(std::vector<D> found) {
+    x::errors::Error sync(
+        std::vector<D> found,
+        const std::optional<std::uint64_t> since = std::nullopt
+    ) {
         std::lock_guard scan_lock(this->scan_mu);
         x::errors::Error first_err;
         const auto keep = [&](const x::errors::Error &err) {
             if (err && !first_err) first_err = err;
         };
+        std::uint64_t start = 0;
+        {
+            std::lock_guard lock(this->mu);
+            start = since.value_or(this->epoch);
+        }
         if (const auto err = this->track_held()) return err;
         std::vector<Result> results;
         std::vector<std::optional<D>> snapshot;
@@ -248,7 +276,8 @@ public:
             std::unordered_set<std::string> seen;
             for (auto &res: std::views::reverse(found)) {
                 auto match = this->store->match_key(res);
-                if (!seen.insert(match).second) continue;
+                if (!seen.insert(match).second || this->dropped(match, res.key, start))
+                    continue;
                 const auto it = this->tracked.find(match);
                 snapshot.push_back(
                     it == this->tracked.end() ? std::nullopt : std::optional(it->second)
@@ -285,6 +314,10 @@ public:
             auto merged = this->store->merge_identity(*stored, res.resource);
             if (merged.to_json() != stored->to_json()) {
                 if (const auto err = this->store->update_identity(*stored, merged)) {
+                    {
+                        std::lock_guard lock(this->mu);
+                        if (this->dropped(res.match, stored->key, start)) continue;
+                    }
                     LOG(WARNING) << this->log_prefix << "failed to update "
                                  << merged.name << ": " << err;
                     keep(err);
@@ -296,6 +329,12 @@ public:
             set_present(merged, res.resource);
             res.resource = std::move(merged);
             updated.push_back(std::move(res));
+        }
+        {
+            std::lock_guard lock(this->mu);
+            std::erase_if(to_create, [&](const Result &res) {
+                return this->dropped(res.match, res.resource.key, start);
+            });
         }
         if (!to_create.empty()) {
             std::vector<D> created;
@@ -347,6 +386,12 @@ public:
         return this->track_held();
     }
 
+    /// @brief returns the count of set and delete signals so far.
+    [[nodiscard]] std::uint64_t signals() {
+        std::lock_guard lock(this->mu);
+        return this->epoch;
+    }
+
     /// @brief returns the tracked resource with the match key.
     [[nodiscard]] std::optional<D> get(const std::string &match_key) {
         std::lock_guard lock(this->mu);
@@ -376,9 +421,12 @@ public:
     template<typename Key>
     void on_delete(const Key &key) {
         std::lock_guard lock(this->mu);
+        this->deleted[key] = ++this->epoch;
         for (auto it = this->tracked.begin(); it != this->tracked.end(); ++it) {
             if (it->second.key != key) continue;
-            this->versions[it->first] = ++this->epoch;
+            this->versions[it->first] = this->epoch;
+            // A scan can find a created resource under a match key from its key.
+            this->versions[this->store->match_key(it->second)] = this->epoch;
             this->tracked.erase(it);
             return;
         }

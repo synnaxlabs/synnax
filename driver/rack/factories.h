@@ -66,5 +66,13 @@ void configure_integration(
 }
 
 /// @brief adds the NI factory, or a stand-in where this platform's build leaves NI out.
-void configure_ni(const Config &config, FactoryList &factories);
+void configure_ni(
+    const Config &config,
+    FactoryList &factories,
+    const std::shared_ptr<x::thread::rt::Manager> &rt_manager
+);
+
+/// @brief adds the CAN factory where this platform's build reaches CAN buses. Elsewhere
+/// a CAN task fails as a task that no integration runs.
+void configure_can(const Config &config, FactoryList &factories);
 }

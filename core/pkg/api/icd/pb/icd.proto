@@ -14,6 +14,8 @@ syntax = "proto3";
 package api.icd.pb;
 
 import "core/pkg/service/icd/pb/icd.proto";
+import "x/go/json/pb/json.proto";
+import "x/go/payload/pb/payload.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/api/icd/pb";
 
@@ -21,6 +23,31 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/icd/pb";
 enum OrderField {
   ORDER_FIELD_UNSPECIFIED = 0;
   ORDER_FIELD_NAME = 1;
+}
+
+// Sample is a document that a sample read, as a person reads it.
+message Sample {
+  // format is the format of the whole document.
+  .x.payload.pb.Format format = 1;
+  // payload is the start of the document, from at most 16 KiB: text when the format is
+  // json or text, and hex digits otherwise.
+  string payload = 2;
+  // truncated is true when the Core cut the document at the sample limit.
+  bool truncated = 3;
+}
+
+// ShapesRequest asks for the shapes of documents that a client read from a device.
+message ShapesRequest {
+  // documents are the documents, such as the bodies of responses, in order.
+  repeated bytes documents = 1;
+}
+
+// ShapesResponse holds the documents of a request and the shapes of its JSON documents.
+message ShapesResponse {
+  // samples are the documents as a person reads them, in the order of the request.
+  repeated Sample samples = 1;
+  // shapes are the shapes of the JSON documents.
+  repeated .x.json.pb.Shape shapes = 2;
 }
 
 // Cursor is a position in an order of icds: the sort value and the key of a icd.
@@ -51,10 +78,15 @@ message RetrieveRequest {
   optional Cursor after = 4;
   // limit is the most icds to return.
   optional uint32 limit = 5;
+  // include_uses includes the uses of each record.
+  bool include_uses = 6;
 }
 
 // RetrieveResponse holds the icds a RetrieveRequest selects.
 message RetrieveResponse {
   // icds are the icds the request selects.
   repeated .service.icd.pb.ICD icds = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

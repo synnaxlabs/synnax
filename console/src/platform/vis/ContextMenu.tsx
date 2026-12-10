@@ -9,7 +9,6 @@
 
 import type { resource } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, type Flux } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
@@ -29,8 +28,6 @@ export interface ContextMenuProps<K extends string, R extends record.KeyedNamed<
   primaryMenuItems?: ReactNode;
   /** Edits the name of the visualization. Without it, Rename is absent. */
   onRename?: (record: R) => void;
-  /** The key that renames on this surface. Rename shows it and binds nothing. */
-  renameTrigger?: Triggers.Trigger;
   /** Items the surface adds after Rename, such as Group selection in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
@@ -71,7 +68,6 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
     keys,
     primaryMenuItems,
     onRename,
-    renameTrigger,
     editMenuItems,
     extraMenuItems,
   }: ContextMenuProps<K, R>): ReactElement => {
@@ -79,6 +75,7 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
     const ids = resourceID(keys);
     const canUpdate = Access.useUpdateGranted(ids);
     const canDelete = Access.useDeleteGranted(ids);
+    const { rename } = Tree.useMenuCommands();
     const dispatch = Session.useDispatch();
     const handleLink = Core.useCopyLinkToClipboard();
     const handleExport = Export.useResource();
@@ -105,10 +102,7 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
         {canUpdate && (
           <>
             {single != null && onRename != null && (
-              <Base.RenameItem
-                onClick={() => onRename(single)}
-                triggerIndicator={renameTrigger}
-              />
+              <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
             )}
             {editMenuItems}
           </>

@@ -91,7 +91,7 @@ describe("Confirm", () => {
   it("should advertise escape on the cancel button", async () => {
     await openConfirm(BASE);
     const cancel = findButton("Cancel");
-    const hint = cancel.querySelector('[aria-label="trigger-indicator"]');
+    const hint = cancel.querySelector('[aria-label="shortcut"]');
     // Escape dismisses the modal, and Cancel is the button that action belongs to.
     // The confirm side already advertises Ctrl+Enter, so the pair reads together.
     expect(hint?.textContent?.toLowerCase()).toContain("esc");

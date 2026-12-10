@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,7 +61,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
@@ -88,9 +92,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	root = findRoot(ctx, userSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)

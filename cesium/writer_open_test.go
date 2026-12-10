@@ -155,8 +155,9 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				w, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idxKey},
+					Clock:    idxKey,
 					Start:    30 * telem.SecondTS,
-					Mode:     cesium.WriterModePersistOnly,
+					Bounded:  true,
 				})
 				if err == nil {
 					err = w.Close()
@@ -220,21 +221,9 @@ var _ = Describe("Writer open", func() {
 				idxKey  = GenerateChannelKey()
 				dataKey = GenerateChannelKey()
 			)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      idxKey,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      dataKey,
-					Index:    idxKey,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
-			Expect(db.WriteSeries(
-				ctx,
+			createWithIndex(ctx, db, idxKey, dataKey, telem.Int64T)
+			Expect(writeSeries(
+				ctx, db,
 				idxKey,
 				10*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
@@ -247,8 +236,9 @@ var _ = Describe("Writer open", func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{dataKey},
+					Clock:    idxKey,
 					Start:    10 * telem.SecondTS,
-					Mode:     cesium.WriterModePersistOnly,
+					Bounded:  true,
 				}))
 			}()
 			Eventually(gate.entered).Should(Receive())
@@ -307,8 +297,8 @@ var _ = Describe("Writer open", func() {
 					DataType: telem.TimestampT,
 				},
 			)).To(Succeed())
-			Expect(db.WriteSeries(
-				ctx,
+			Expect(writeSeries(
+				ctx, db,
 				idxKey,
 				10*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
@@ -322,8 +312,9 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				_, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{heldKey},
+					Clock:    heldKey,
 					Start:    10 * telem.SecondTS,
-					Mode:     cesium.WriterModePersistOnly,
+					Bounded:  true,
 				})
 				opened <- err
 			}()
@@ -403,6 +394,7 @@ var _ = Describe("Writer open", func() {
 				defer GinkgoRecover()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{dataKey},
+					Clock:    idxKey,
 					Start:    10 * telem.SecondTS,
 				}))
 				opened <- indexLen(ctx)
@@ -419,6 +411,7 @@ var _ = Describe("Writer open", func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idxKey},
+					Clock:    idxKey,
 					Start:    10 * telem.SecondTS,
 				}))
 			}()

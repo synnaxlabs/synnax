@@ -278,18 +278,21 @@ describe("lineplot/toolbar/Data", () => {
       expect(liveOption().getAttribute("aria-selected")).toBe("true");
     });
 
-    it("ignores Enter when the search is not a duration", async () => {
+    it("takes no window on Enter when the search is not a duration", async () => {
       const { key } = await renderData([rolling(FIVE_MIN)]);
       const input = openSearch();
       for (const value of ["0s", "banana"]) {
         fireEvent.change(input, { target: { value } });
-        fireEvent.keyDown(input, { key: "Enter" });
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
       }
       expect(
         await screen.findByText(label(FIVE_MIN), { selector: "span" }),
       ).toBeDefined();
       expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER)).toBe(input);
-      expect((await reader.lineplots.retrieve(key)).ranges).toEqual([
+      // Enter still clicks the first range the list shows, and the ranges of other
+      // specs can lead it, so only the windows are read.
+      const { ranges } = await reader.lineplots.retrieve(key);
+      expect(ranges.filter(({ variant }) => variant === "window")).toEqual([
         expect.objectContaining(rolling(FIVE_MIN)),
       ]);
     });
@@ -298,8 +301,8 @@ describe("lineplot/toolbar/Data", () => {
       await renderData([]);
       search("banana");
       act(() => {
-        fireEvent.keyDown(window, { code: "ArrowDown" });
-        fireEvent.keyDown(window, { code: "Enter" });
+        fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       });
       const pressed = within(screen.getByRole("dialog"))
         .getAllByRole("button")

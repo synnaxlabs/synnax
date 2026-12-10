@@ -58,7 +58,7 @@ struct SetByKeyOrNameResult {
     bool multiple_matches = false;
 };
 
-/// @brief StatusClient for creating, retrieving, and deleting statuses in a Synnax
+/// @brief Client for creating, retrieving, and deleting statuses in a Synnax
 /// cluster.
 class Client {
 public:
@@ -212,18 +212,9 @@ public:
         x::filter::One,
         const RetrieveOptions &options = {}
     ) const {
-        if (options.limit.has_value() || options.after.has_value())
-            return {synnax::status::Status<Details>{}, errors::paged_one_error()};
-        auto [statuses, err] = this->retrieve<Details>(where, options);
-        if (err) return {synnax::status::Status<Details>{}, err};
-        if (const auto one_err = errors::check_one(
-                "status",
-                where.to_json(),
-                options.search_term,
-                statuses.size()
-            ))
-            return {synnax::status::Status<Details>{}, one_err};
-        return {std::move(statuses[0]), x::errors::NIL};
+        return errors::retrieve_one("status", where, options, [&] {
+            return this->retrieve<Details>(where, options);
+        });
     }
 
     /// @brief Deletes a status with the given key.
@@ -264,7 +255,7 @@ public:
         const std::string &key_or_name,
         const std::string &message,
         const std::string &variant,
-        const x::telem::TimeStamp time,
+        const x::telem::Timestamp time,
         const std::optional<x::telem::TimeSpan> timeout = std::nullopt
     ) const {
         grpc::status::SetByKeyOrNameRequest req;

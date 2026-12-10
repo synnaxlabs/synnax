@@ -27,6 +27,7 @@ export * from "@/session/project";
 export * from "@/session/range";
 export * from "@/session/runtime";
 export * from "@/session/schematic";
+export * from "@/session/shortcut";
 export * from "@/session/status";
 export * from "@/session/store";
 export * from "@/session/synchronizer";

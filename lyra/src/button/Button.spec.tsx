@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Button } from "@/button";
 import { Icon } from "@/icon";
 import { Shortcut } from "@/shortcut";
-import { Triggers } from "@/triggers";
 
 describe("Button", () => {
   describe("Basic Rendering", () => {
@@ -382,17 +381,24 @@ describe("Button", () => {
 
     it("should not show keys when shortcut is not set", () => {
       const c = renderWith(<Button.Button command="save">Hello</Button.Button>);
-      expect(c.queryByLabelText("trigger-indicator")).toBeNull();
+      expect(c.queryByLabelText("shortcut")).toBeNull();
     });
 
     it("should show the keys of a named command", () => {
       const c = renderWith(<Button.Button shortcut="save">Hello</Button.Button>);
-      expect(c.getByLabelText("trigger-indicator").textContent).toContain("Ctrl");
+      expect(c.getByLabelText("shortcut").textContent).toContain("Ctrl");
+    });
+
+    it("should show the keys of a binding that no command owns", () => {
+      const c = renderWith(
+        <Button.Button shortcut={Shortcut.parse("Mod+O")}>Open</Button.Button>,
+      );
+      expect(c.getByLabelText("shortcut").textContent).toBe("CtrlO");
     });
 
     it("should not show keys when shortcut is true and no command is set", () => {
       const c = renderWith(<Button.Button shortcut>Hello</Button.Button>);
-      expect(c.queryByLabelText("trigger-indicator")).toBeNull();
+      expect(c.queryByLabelText("shortcut")).toBeNull();
     });
 
     it("should show the keys of its own command when shortcut is true", () => {
@@ -401,7 +407,7 @@ describe("Button", () => {
           Hello
         </Button.Button>,
       );
-      expect(c.getByLabelText("trigger-indicator")).toBeTruthy();
+      expect(c.getByLabelText("shortcut")).toBeTruthy();
     });
 
     it("should keep the keys out of the button's accessible name", () => {
@@ -457,78 +463,6 @@ describe("Button", () => {
         </Shortcut.Provider>,
       );
       pressT();
-      expect(onClick).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("triggerIndicator", () => {
-    it("should not display a trigger indicator when the triggerIndicator is not set", () => {
-      const c = render(<Button.Button>Hello</Button.Button>);
-      expect(c.queryByLabelText("trigger-indicator")).not.toBeTruthy();
-    });
-
-    it("should display a trigger indicator when the triggerIndicator is set", () => {
-      const c = render(
-        <Button.Button triggerIndicator={["Enter"]}>Hello</Button.Button>,
-      );
-      expect(c.getByLabelText("trigger-indicator")).toBeTruthy();
-    });
-
-    it("should not display the trigger indicator when triggerIndicator is true and no trigger has been set", () => {
-      const c = render(<Button.Button triggerIndicator>Hello</Button.Button>);
-      expect(c.queryByLabelText("trigger-indicator")).not.toBeTruthy();
-    });
-
-    it("should display the trigger indicator when triggerIndicator is true and a trigger has been set", () => {
-      const c = render(
-        <Button.Button triggerIndicator trigger={["Enter"]}>
-          Hello
-        </Button.Button>,
-      );
-      expect(c.getByLabelText("trigger-indicator")).toBeTruthy();
-    });
-
-    it("should keep the indicator out of the button's accessible name", () => {
-      const c = render(
-        <Button.Button trigger={["Control", "Enter"]} triggerIndicator>
-          Save
-        </Button.Button>,
-      );
-      // The keycaps are decoration. Without aria-hidden they join the accessible name,
-      // so every name-based query for a hinted button breaks.
-      expect(c.getByRole("button", { name: "Save" })).toBeTruthy();
-    });
-  });
-
-  describe("Triggers", () => {
-    it("Should call onClick when the trigger is triggered", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Triggers.Provider>
-          <Button.Button trigger={["T"]} onClick={onClick}>
-            Hello
-          </Button.Button>
-        </Triggers.Provider>,
-      );
-      fireEvent.click(c.getByText("Hello"));
-      fireEvent.keyDown(c.container, { code: "T" });
-      fireEvent.keyUp(c.container, { code: "T" });
-      expect(onClick).toHaveBeenCalledTimes(2);
-    });
-
-    it("Should not call onClick when the button is inside an inactive scope", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Triggers.Provider>
-          <Triggers.Scope active={false}>
-            <Button.Button trigger={["T"]} onClick={onClick}>
-              Hello
-            </Button.Button>
-          </Triggers.Scope>
-        </Triggers.Provider>,
-      );
-      fireEvent.keyDown(c.container, { code: "T" });
-      fireEvent.keyUp(c.container, { code: "T" });
       expect(onClick).not.toHaveBeenCalled();
     });
   });

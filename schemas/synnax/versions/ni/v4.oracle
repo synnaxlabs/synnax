@@ -48,12 +48,30 @@ StrainConfig = v2.StrainConfig
 
 ThermocoupleType = v2.ThermocoupleType
 
-CJC union on source extends v3.CJC {
+CJC union on source {
+    builtin {
+        @doc value "reads the reference temperature from the device's own sensor."
+    }
+    const_val {
+        val float64 = 0 {
+            @doc value "is the reference temperature, in the channel's units."
+        }
+
+        @doc value "uses a fixed reference temperature."
+    }
     chan {
         port uint16 = 0 {
             @doc value "is the port of the channel that measures the reference."
         }
+
+        @doc value "reads the reference temperature from another channel."
     }
+
+    @doc value  """
+        is the cold-junction compensation for a thermocouple. The source selects where
+        the reference temperature comes from.
+    """
+    @go marshal
 }
 
 VelocityUnits = v2.VelocityUnits
@@ -109,7 +127,13 @@ BaseAIChannel struct extends v3.BaseAIChannel {
     }
 }
 
-AIChannel union on type ni_device.AIChannelType extends v3.AIChannel {}
+AIChannel union on type ni_device.AIChannelType extends v3.AIChannel {
+    ai_thermocouple {
+        cjc CJC = builtin {
+            @doc value "is the cold-junction compensation applied to the reading."
+        }
+    }
+}
 
 CIEdge = v2.CIEdge
 
@@ -283,11 +307,18 @@ AnalogReadConfig struct extends v3.AnalogReadConfig {}
 CounterReadConfig struct extends v3.CounterReadConfig {}
 
 WriteConfig struct extends task.PersistConfig {
-    state_rate telem.Rate = 10Hz {
+    state_rate     telem.Rate = 10Hz {
         @doc value   """
             is the rate at which output state is reported to Synnax, in Hertz.
         """
         @validate gt 0
+    }
+    execution_rate telem.Rate = 0Hz {
+        @doc value    """
+            is the rate of the hardware clock that applies commands to the outputs, in
+            Hertz. 0 writes each command at once, with no clock.
+        """
+        @validate min 0
     }
 
     @doc value  "carries the configuration fields shared by NI write tasks."

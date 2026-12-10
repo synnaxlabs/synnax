@@ -28,6 +28,16 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::common {
+namespace {
+/// @brief creates a mock task context with no client and an open outbox.
+std::shared_ptr<task::MockContext> create_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+}
+
 class MockSource final : public Source {
     size_t start_count = 0;
     const std::vector<x::errors::Error> start_errs;
@@ -199,10 +209,7 @@ struct ScriptedRead {
         breaker_config.base_interval = 10 * x::telem::MILLISECOND;
         this->task = std::make_unique<ReadTask>(
             synnax::task::Task{.key = x::uuid::create()},
-            std::make_shared<task::MockContext>(
-                nullptr,
-                ::driver::outbox::testutil::open({})
-            ),
+            create_context(),
             breaker_config,
             std::move(scripted),
             std::make_shared<pipeline::testutil::WriterFactory>()
@@ -225,12 +232,9 @@ TEST(TestCommonReadTask, testBasicOperation) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
     auto mock_source = std::make_unique<MockSource>(reads);
     ReadTask read_task(
@@ -265,15 +269,12 @@ TEST(TestCommonReadTask, testBasicOperation) {
 TEST(TestCommonReadTask, testExecGivesTheSourceTheStartCommand) {
     x::breaker::Breaker cancel;
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->emplace_back(0, x::telem::Series(x::telem::TimeStamp::now()));
+    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
     auto source = std::make_unique<MockSource>(reads);
     const auto *raw_source = source.get();
     ReadTask read_task(
         synnax::task::Task{.key = x::uuid::create()},
-        std::make_shared<task::MockContext>(
-            nullptr,
-            ::driver::outbox::testutil::open({})
-        ),
+        create_context(),
         x::breaker::default_config("cat"),
         std::move(source),
         std::make_shared<pipeline::testutil::WriterFactory>()
@@ -291,10 +292,7 @@ TEST(TestCommonReadTask, testStopInterruptsBlockedRead) {
     x::breaker::Breaker cancel;
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto source = std::make_unique<InterruptibleSource>();
     const auto *interruptible = source.get();
     ReadTask read_task(
@@ -320,10 +318,7 @@ TEST(TestCommonReadTask, testCriticalReadErrorSkipsInterrupt) {
     x::breaker::Breaker cancel;
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto source = std::make_unique<ScriptedSource>(
         std::vector<ReadResult>{{.error = errors::CRITICAL_HARDWARE_ERROR}}
     );
@@ -389,12 +384,9 @@ TEST(TestCommonReadTask, testStartWhileRunningAcks) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
     auto mock_source = std::make_unique<MockSource>(reads);
     ReadTask read_task(
@@ -429,12 +421,9 @@ TEST(TestCommonReadTask, testErrorOnStart) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
     auto mock_source = std::make_unique<MockSource>(
         reads,
@@ -468,8 +457,8 @@ std::unique_ptr<ReadTask> create_read_task(
     const std::shared_ptr<pipeline::testutil::WriterFactory> &writer_factory
 ) {
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->emplace_back(0, x::telem::Series(x::telem::TimeStamp::now()));
-    reads->emplace_back(0, x::telem::Series(x::telem::TimeStamp::now()));
+    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
+    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
     return std::make_unique<ReadTask>(
         synnax::task::Task{.key = x::uuid::create()},
         ctx,
@@ -483,10 +472,7 @@ std::unique_ptr<ReadTask> create_read_task(
 /// @brief it should report a failed start when the writer fails to open.
 TEST(TestCommonReadTask, testWriterOpenErrorFailsStart) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto read_task = create_read_task(
         ctx,
         std::make_shared<pipeline::testutil::WriterFactory>(
@@ -507,10 +493,7 @@ TEST(TestCommonReadTask, testWriterOpenErrorFailsStart) {
 /// after it opened on an earlier start.
 TEST(TestCommonReadTask, testWriterOpenErrorOnRestartFailsStart) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector{x::errors::NIL, OPEN_ERR}
@@ -532,10 +515,7 @@ TEST(TestCommonReadTask, testWriterOpenErrorOnRestartFailsStart) {
 /// opened.
 TEST(TestCommonReadTask, testWriterReopenErrorFailsRead) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     // The second write fails, the writer closes as unreachable, and the reopen fails.
     auto read_task = create_read_task(
         ctx,
@@ -561,12 +541,9 @@ TEST(TestCommonReadTask, testErrorOnStop) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
     auto mock_source = std::make_unique<MockSource>(
         reads,
@@ -607,13 +584,10 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
 
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     for (int i = 0; i < 30; i++)
         reads->emplace_back(i, s.deep_copy());
 
@@ -678,12 +652,9 @@ TEST(TestCommonReadTask, testReadError) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, s.deep_copy());
     reads->emplace_back(1, s.deep_copy());
     auto mock_source = std::make_unique<MockSource>(
@@ -738,12 +709,9 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     reads->emplace_back(0, std::move(s));
 
     // Create a source that fails on first start but succeeds on second start
@@ -788,7 +756,6 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
         1
     );
 
-    // Stop the task
     const std::string stop_cmd_key = "stop_cmd";
     ASSERT_TRUE(read_task.stop(stop_cmd_key, true));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
@@ -804,12 +771,9 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto s = x::telem::Series(x::telem::TimeStamp::now());
+    auto s = x::telem::Series(x::telem::Timestamp::now());
     // Give the pipeline essentially infinite reads.
     for (int i = 0; i < 30; i++)
         reads->emplace_back(0, s.deep_copy());
@@ -831,7 +795,6 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
         mock_writer_factory
     );
 
-    // Start the task
     const std::string start_cmd_key = "start_cmd";
     ASSERT_TRUE(read_task.start(start_cmd_key, cancel));
     x::defer::defer stop([&] { read_task.stop("", false); });
@@ -858,7 +821,6 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     EXPECT_EQ(stop_state1.message, "Failed to stop task");
     EXPECT_EQ(stop_state1.description, "first stop error");
 
-    // Start the task again
     const std::string start_cmd_key2 = "start_cmd2";
     ASSERT_TRUE(read_task.start(start_cmd_key2, cancel));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
@@ -890,12 +852,9 @@ TEST(TestCommonReadTask, testTemporaryErrorWarning) {
         mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    const auto s = x::telem::Series(x::telem::TimeStamp::now());
+    const auto s = x::telem::Series(x::telem::Timestamp::now());
     for (int i = 0; i < 30; i++)
         reads->emplace_back(i, s.deep_copy());
     auto mock_source = std::make_unique<MockSource>(
@@ -959,12 +918,9 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
         mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    const auto s = x::telem::Series(x::telem::TimeStamp::now());
+    const auto s = x::telem::Series(x::telem::Timestamp::now());
     for (int i = 0; i < 30; i++)
         reads->emplace_back(i, s.deep_copy());
     auto mock_source = std::make_unique<MockSource>(
@@ -1004,12 +960,9 @@ TEST(TestCommonReadTask, testRemovalSendsNoQueuedStatus) {
         mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
     synnax::task::Task t;
     t.key = x::uuid::create();
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    const auto s = x::telem::Series(x::telem::TimeStamp::now());
+    const auto s = x::telem::Series(x::telem::Timestamp::now());
     for (int i = 0; i < 30; i++)
         reads->emplace_back(i, s.deep_copy());
     std::promise<void> release;
@@ -1267,14 +1220,94 @@ TEST(TestCommonReadTask, testTransferBufIntegerType) {
 
     transfer_buf(buf, fr, 2, 2);
 
-    // Check first channel
     EXPECT_EQ(fr.series->at(0).size(), 2);
     EXPECT_EQ(fr.series->at(0).at<int32_t>(0), 1);
     EXPECT_EQ(fr.series->at(0).at<int32_t>(1), 2);
 
-    // Check second channel
     EXPECT_EQ(fr.series->at(1).size(), 2);
     EXPECT_EQ(fr.series->at(1).at<int32_t>(0), 3);
     EXPECT_EQ(fr.series->at(1).at<int32_t>(1), 4);
+}
+
+/// @brief it should show a license warning while its writer waits for a license, and
+/// clear it once the writer has stayed open for the warning delay.
+TEST(TestCommonReadTask, WarnsWhileWaitingForALicense) {
+    x::breaker::Breaker cancel;
+    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    // Enough failed opens that the wait outlasts the status flusher.
+    factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    ctx->warning_delay = x::telem::MILLISECOND * 50;
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(0, x::telem::Series(x::telem::Timestamp::now()));
+    ReadTask read_task(
+        t,
+        ctx,
+        x::breaker::Config{
+            .name = "license",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::make_unique<MockSource>(reads),
+        factory
+    );
+    read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
+    const auto shows = [&](const std::string &message) {
+        const auto statuses = ctx->snapshot();
+        return !statuses.empty() && statuses.back().message == message;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        std::ranges::any_of(
+            ctx->snapshot(),
+            [](const auto &s) { return s.message == "Waiting for a license"; }
+        ),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    // A status that answers no command goes out at most once per second.
+    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
+        shows("Waiting for a license"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+}
+
+/// @brief it should show "Failed to reach the Core" once its writer has failed to
+/// open for the warning delay.
+TEST(TestCommonReadTask, WarnsAfterTheDelayWhileTheCoreFails) {
+    x::breaker::Breaker cancel;
+    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    factory->open_errors = std::vector(400, freighter::TRANSPORT);
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    ctx->warning_delay = x::telem::MILLISECOND * 20;
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    ReadTask read_task(
+        t,
+        ctx,
+        x::breaker::Config{
+            .name = "transport",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::make_unique<MockSource>(reads),
+        factory
+    );
+    read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        std::ranges::any_of(
+            ctx->snapshot(),
+            [](const auto &s) { return s.message == "Failed to reach the Core"; }
+        ),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
 }
 }

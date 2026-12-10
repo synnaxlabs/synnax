@@ -50,8 +50,8 @@ message Channel {
   // virtual is true if this channel does not store data in the database but can still
   // be used for streaming purposes.
   bool virtual = 7;
-  // built_in is true for a channel that a Core service makes for its own work.
-  bool built_in = 8;
+  // builtin is true for a channel that a Core service makes for its own work.
+  bool builtin = 8;
   // expression is an Arc expression for calculated channels. If set, the channel is
   // automatically configured as virtual.
   string expression = 9;
@@ -119,4 +119,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // channels are the channels the request selects.
   repeated Channel channels = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

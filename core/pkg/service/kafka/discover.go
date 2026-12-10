@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
@@ -30,8 +29,6 @@ import (
 )
 
 const (
-	// fetchTimeout bounds one fetch of a browse or a sample.
-	fetchTimeout = 3 * time.Second
 	// fetchMaxWait is the longest that a broker holds a fetch with no new records.
 	fetchMaxWait = 250 * time.Millisecond
 	// rateWindow is the time over which a browse measures the rate of a topic.
@@ -41,8 +38,6 @@ const (
 	// sampleWindows is the most windows, spread back in time, that a sample reads from
 	// one partition.
 	sampleWindows = 3
-	// samplePayloadLimit is the most bytes of a record value that a sample returns.
-	samplePayloadLimit = 16 << 10
 	// sampleByteLimit is the most bytes of record keys, values, and headers that a
 	// sample holds while it reads.
 	sampleByteLimit = 16 << 20
@@ -93,7 +88,7 @@ type browseResult struct {
 
 // browseTopics returns the topics of the cluster of conn, other than internal topics,
 // sorted by name. It fails as the connect test does when the cluster does not answer.
-func browseTopics(ctx context.Context, conn connection) ([]browsedTopic, error) {
+func browseTopics(ctx context.Context, conn probeConnection) ([]browsedTopic, error) {
 	conn, err := reachCluster(ctx, conn)
 	if err != nil {
 		return nil, err
@@ -198,7 +193,7 @@ func measureTopic(
 // format of each of topics.
 func fetchNewest(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	topics []browsedTopic,
 	newest []fetchRange,
 ) error {
@@ -248,7 +243,7 @@ func (d topicDetail) readable() bool {
 // answer, and openCluster fails as the connect test does. The caller closes the client.
 func openCluster(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	topics []string,
 ) (*kgo.Client, map[string]topicDetail, error) {
 	var auth authHook
@@ -256,7 +251,7 @@ func openCluster(
 	if err != nil {
 		return nil, nil, err
 	}
-	mdCtx, cancel := context.WithTimeout(ctx, stageTimeout)
+	mdCtx, cancel := context.WithTimeout(ctx, conn.stageTimeout)
 	details, err := describeTopics(mdCtx, cl, topics)
 	cancel()
 	if err == nil {
@@ -363,13 +358,6 @@ func partitionRanges(
 	return ranges, err
 }
 
-// sampleArgs are the arguments of a sample command for a cluster device.
-type sampleArgs struct {
-	// Device is the key of the cluster device to read.
-	Device        device.Key `json:"device"`
-	sampleOptions `json:",inline"`
-}
-
 // sampleOptions select the records that a sample reads.
 type sampleOptions struct {
 	// Topics are the topics to read.
@@ -447,7 +435,7 @@ type sampleResult struct {
 // driver.Fit keeps, and the shapes come from every record held.
 func sampleTopics(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	opts sampleOptions,
 ) (sampleResult, error) {
 	if err := validateSampleTopics(opts.Topics); err != nil {
@@ -563,7 +551,7 @@ func newSampleResult(
 // errs and reports whether it left out records.
 func fetchSamples(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	batches [][]fetchRange,
 	newest bool,
 	errs map[string]error,
@@ -690,15 +678,11 @@ func shapeTopic(t *sampledTopic, rs []*kgo.Record) []sampledRecord {
 		sampled[j] = rec
 		docs[j] = xjson.Document{Source: rec.Key, Data: r.Value, Time: rec.Time}
 	}
-	var isJSON []bool
-	t.Shapes, isJSON = xjson.Infer(docs)
-	for j, r := range rs {
-		s := &sampled[j]
-		s.Format = payload.FormatJSON
-		if !isJSON[j] {
-			s.Format = formatOf(r.Value)
-		}
-		s.Payload, s.Truncated = driver.Display(r.Value, s.Format, samplePayloadLimit)
+	var samples []driver.Sample
+	t.Shapes, samples = driver.Infer(docs, formatOf)
+	for j, s := range samples {
+		sampled[j].Format, sampled[j].Payload, sampled[j].Truncated = s.Format,
+			s.Payload, s.Truncated
 	}
 	return sampled
 }
@@ -803,12 +787,12 @@ type fetchRange struct {
 
 // fetch reads the records of ranges with one consumer, with no consumer group and no
 // commits, and calls visit with each record in offset order. It skips control records.
-// It returns the first error of each topic, once it has read every range or
-// fetchTimeout passes. A topic with a range that it did not read in that time gets an
-// error.
+// It returns the first error of each topic, once it has read every range or the fetch
+// timeout of conn passes. A topic with a range that it did not read in that time gets
+// an error.
 func fetch(
 	ctx context.Context,
-	conn connection,
+	conn probeConnection,
 	ranges []fetchRange,
 	visit func(*kgo.Record),
 ) (map[string]error, error) {
@@ -828,7 +812,7 @@ func fetch(
 		return nil, err
 	}
 	defer cl.Close()
-	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	fetchCtx, cancel := context.WithTimeout(ctx, conn.fetchTimeout)
 	defer cancel()
 	pollRanges(fetchCtx, cl, ends, left, errs, visit)
 	if err := ctx.Err(); err != nil {
@@ -838,7 +822,7 @@ func fetch(
 		if len(partitions) > 0 && errs[topic] == nil {
 			errs[topic] = errors.Newf(
 				"The cluster did not send every record within %s.",
-				fetchTimeout,
+				conn.fetchTimeout,
 			)
 		}
 	}

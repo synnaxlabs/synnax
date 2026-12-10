@@ -653,20 +653,7 @@ var fileTemplate = template.Must(
 
 package {{.Package}}
 
-import (
-{{- range .StdImports}}
-	"{{.}}"
-{{- end}}
-{{- if and .StdImports .NonStdImports}}
-{{end}}
-{{- range .NonStdImports}}
-{{- if .NeedsAlias}}
-	{{.Alias}} "{{.Path}}"
-{{- else}}
-	"{{.Path}}"
-{{- end}}
-{{- end}}
-)
+` + imports.Block + `
 
 // MatchWhere returns the filter that w describes. It returns a validate.PathError for a
 // value that no filter can hold, such as an invalid regex.
@@ -835,20 +822,7 @@ var requestTemplate = template.Must(
 
 package {{.Package}}
 
-import (
-{{- range .StdImports}}
-	"{{.}}"
-{{- end}}
-{{- if and .StdImports .NonStdImports}}
-{{end}}
-{{- range .NonStdImports}}
-{{- if .NeedsAlias}}
-	{{.Alias}} "{{.Path}}"
-{{- else}}
-	"{{.Path}}"
-{{- end}}
-{{- end}}
-)
+` + imports.Block + `
 
 // ApplyRetrieve narrows q to the records that r selects. A key with no record is a
 // non-match, as for every other line. It returns a validate.PathError for a value that

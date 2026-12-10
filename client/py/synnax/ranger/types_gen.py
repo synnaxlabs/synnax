@@ -166,10 +166,10 @@ class Cursor(BaseModel):
 
     key: Key
     name: str | None = None
-    time_range_start: telem.TimeStamp | None = Field(
+    time_range_start: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
-    time_range_end: telem.TimeStamp | None = Field(
+    time_range_end: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
 
@@ -179,7 +179,7 @@ class KeyRef(BaseModel):
 
     variant: Literal["key"] = "key"
     key: Key
-    t0: telem.TimeStamp | None = Field(
+    t0: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
     color: color_.Ref | None = None
@@ -206,9 +206,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         ranges: Are the ranges the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     ranges: list[Payload] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class RetrieveRequest(BaseModel):

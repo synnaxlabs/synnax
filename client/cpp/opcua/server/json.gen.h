@@ -24,7 +24,7 @@
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 
 namespace synnax::opcua::server {
 
@@ -35,8 +35,8 @@ inline SecuredChannel SecuredChannel::parse(x::json::Parser parser) {
             "client_certificate"
         ),
         .server_trust = parser.has("server_trust")
-                          ? parse_server_trust(parser.child("server_trust"))
-                          : ServerTrust{std::in_place_type<FirstUseServerTrust>},
+                          ? parse_trust(parser.child("server_trust"))
+                          : Trust{std::in_place_type<FirstUseTrust>},
     };
 }
 
@@ -298,12 +298,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .servers = parser.field<std::vector<Server>>("servers", std::vector<Server>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["servers"] = x::json::to_array(this->servers);
+    j["seq"] = this->seq;
     return j;
 }
 
@@ -351,20 +353,20 @@ inline x::json::json CertificateAuth::to_json() const {
     return j;
 }
 
-inline FirstUseServerTrust FirstUseServerTrust::parse(x::json::Parser parser) {
-    FirstUseServerTrust result;
+inline FirstUseTrust FirstUseTrust::parse(x::json::Parser parser) {
+    FirstUseTrust result;
     result.type = parser.field<std::string>("type");
     return result;
 }
 
-inline x::json::json FirstUseServerTrust::to_json() const {
+inline x::json::json FirstUseTrust::to_json() const {
     x::json::json j = x::json::json::object();
     j["type"] = this->type;
     return j;
 }
 
-inline PinnedServerTrust PinnedServerTrust::parse(x::json::Parser parser) {
-    PinnedServerTrust result;
+inline PinnedTrust PinnedTrust::parse(x::json::Parser parser) {
+    PinnedTrust result;
     result.certificate = parser.required_field<::synnax::certificate::Key>(
         "certificate"
     );
@@ -372,21 +374,20 @@ inline PinnedServerTrust PinnedServerTrust::parse(x::json::Parser parser) {
     return result;
 }
 
-inline x::json::json PinnedServerTrust::to_json() const {
+inline x::json::json PinnedTrust::to_json() const {
     x::json::json j = x::json::json::object();
     j["certificate"] = this->certificate.to_json();
     j["type"] = this->type;
     return j;
 }
 
-inline ValidationDisabledServerTrust
-ValidationDisabledServerTrust::parse(x::json::Parser parser) {
-    ValidationDisabledServerTrust result;
+inline ValidationDisabledTrust ValidationDisabledTrust::parse(x::json::Parser parser) {
+    ValidationDisabledTrust result;
     result.type = parser.field<std::string>("type");
     return result;
 }
 
-inline x::json::json ValidationDisabledServerTrust::to_json() const {
+inline x::json::json ValidationDisabledTrust::to_json() const {
     x::json::json j = x::json::json::object();
     j["type"] = this->type;
     return j;
@@ -475,17 +476,17 @@ inline x::json::json to_json(const Auth &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
-inline ServerTrust parse_server_trust(x::json::Parser parser) {
+inline Trust parse_trust(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "first_use") return FirstUseServerTrust::parse(parser);
-    if (discriminator == "pinned") return PinnedServerTrust::parse(parser);
+    if (discriminator == "first_use") return FirstUseTrust::parse(parser);
+    if (discriminator == "pinned") return PinnedTrust::parse(parser);
     if (discriminator == "validation_disabled")
-        return ValidationDisabledServerTrust::parse(parser);
-    parser.field_err("type", "unknown ServerTrust type: " + discriminator);
+        return ValidationDisabledTrust::parse(parser);
+    parser.field_err("type", "unknown Trust type: " + discriminator);
     return {};
 }
 
-inline x::json::json to_json(const ServerTrust &value) {
+inline x::json::json to_json(const Trust &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

@@ -25,7 +25,6 @@ const tree = Group.createPanelTree({
   retriever: (client) => client.logs,
 });
 
-/** Lists the panels of the type that sit in a group. */
 export const GROUP_MEMBER = tree.GROUP_MEMBER;
 
 export const TREE_ITEMS = { log: tree.TreeItem } satisfies Tree.Items;

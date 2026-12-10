@@ -15,10 +15,12 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
+import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Errors } from "@synnaxlabs/pluto";
-import { deep, id, narrow, TimeSpan } from "@synnaxlabs/x";
+import { deep, id, narrow, record, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -28,27 +30,52 @@ import {
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { wrapWithSink } from "@/platform/analytics/testutil";
+import { createLegacyAdapter } from "@/platform/device/adapter";
+import { createChangeIdentifierMenuItem } from "@/platform/device/ChangeIdentifierMenuItem";
+import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
 import type { Hardware } from "@/platform/device/integration";
+import { Select, type SelectProps } from "@/platform/device/Select";
 import { Modals } from "@/platform/modals";
 import { createTaskStatus } from "@/platform/task/testutil";
 import type { Tree } from "@/platform/tree";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { createConsoleWrapper, renderSuspended, type TestStore } from "@/testutil";
+import {
+  CaptureStatuses,
+  createConsoleWrapper,
+  renderSuspended,
+  type TestStore,
+} from "@/testutil";
 
 const path = deep.path<z.infer<typeof deviceFormSchema>>();
+
+const ACME_ADAPTER = createLegacyAdapter({
+  make: "acme",
+  zeroProperties: {},
+  schemas: { properties: record.unknownZ() },
+  suggestIdentifiers: () => [],
+});
+
+/** The configure menu item of devices of make `acme`. */
+export const ConfigureMenuItem = createConfigureMenuItem(ACME_ADAPTER);
+
+/** The change identifier menu item of devices of make `acme`. */
+export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
+  adapter: ACME_ADAPTER,
+  icon: "Hardware",
+});
 
 export interface CreateGrantProbeProps {
   resource: resource.ID;
 }
 
 /**
- * Shows whether the client may create the resource, or "pending" while the query
- * loads. A spec waits for its text before it asserts that a gated action is absent.
+ * Shows whether the client may create the resource, or "pending" while the query loads.
+ * A spec waits for its text before it asserts that a gated action is absent.
  */
 export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElement => {
   const { data } = Access.useResultGranted({ objects: resource, action: "create" });
@@ -238,6 +265,41 @@ export interface MenuItemHandle extends RenderResult {
   modals: Session.Modals.Store;
 }
 
+const rackPath = deep.path<{ rack: number }>().rack;
+
+/** Shows the rack of the device form, so a spec can wait for a select to set it. */
+export const RackProbe = (): ReactElement => {
+  const value = Form.useFieldValue(rackPath, { optional: true });
+  return <div>{`rack:${value ?? "none"}`}</div>;
+};
+RackProbe.displayName = "RackProbe";
+
+/**
+ * Mounts a device change listener hook in the Console provider stack of the client, and
+ * waits until its change stream is live. statuses returns the notifications the
+ * listener has raised.
+ */
+export const renderListener = async (
+  useListen: () => void,
+  client: Synnax,
+): Promise<{ statuses: () => Status.NotificationSpec[] }> => {
+  const { wrapper } = await createConsoleWrapper({ client });
+  const Listener = (): null => {
+    useListen();
+    return null;
+  };
+  let latest: Status.NotificationSpec[] = [];
+  render(
+    <>
+      <Listener />
+      <CaptureStatuses onStatuses={(s) => (latest = s)} />
+    </>,
+    { wrapper },
+  );
+  await waitForStreamLive(client.connection);
+  return { statuses: () => latest };
+};
+
 /**
  * Renders a device context-menu item inside the full Console provider stack, a Pluto
  * menu, and a mounted modal stack, so items can open prompts and place layouts.
@@ -356,6 +418,22 @@ export const renderWithDeviceForm = async (
   );
   return { ...rendered, store };
 };
+
+/**
+ * Renders a device select in a device form with no device, next to a RackProbe.
+ * @param options - The device form options. deviceKey defaults to none.
+ */
+export const renderSelectInForm = async (
+  props: SelectProps,
+  options: Omit<RenderWithDeviceFormOptions, "deviceKey">,
+): Promise<RenderResult & { store: TestStore }> =>
+  await renderWithDeviceForm(
+    <>
+      <Select {...props} />
+      <RackProbe />
+    </>,
+    { deviceKey: "", ...options },
+  );
 
 /**
  * Shared test suite that verifies a device propertiesZ schema is tolerant of missing /

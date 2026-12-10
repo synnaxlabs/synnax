@@ -45,7 +45,7 @@ SYNNAX_TEST_PORT=9190 bazel test //client/cpp/channel:all
   `license active` in its log.
 - A Core older than your branch fails specs in ways that look like regressions. Rebuild
   it after a merge.
-- `channel/calc_type_cascade` needs a Core on 9090. It ignores `SYNNAX_TEST_PORT`.
+- `uv run tc` does not read `SYNNAX_TEST_PORT`. Give it the Core's port with `--port`.
 - A Pluto spec that changes a built-in record, such as a series color, goes in a
   `*.builtins.spec.ts` or `*.builtins.spec.tsx` file. The `builtins` project runs these
   files one at a time, after every other spec, because every spec file shares the
@@ -75,7 +75,7 @@ TS/Python/C++ clients. Console UI tests use Playwright.
 Integration tests need a running Synnax server with the embedded Console:
 
 ```bash
-VITE_FLAGS_ENABLED=true pnpm build:console-vite                         # 1. build Console web assets
+pnpm build:console-vite                                                 # 1. build Console web assets
 cp -r console/dist/* core/pkg/console/dist/                             # 2. copy into Core's embed dir
 cd core && go build -tags=console -ldflags="-w -s" -o synnax . && cd .. # 3.
 mkdir -p ~/synnax-data && cd ~/synnax-data                              # 4. start server (in-memory)
@@ -107,8 +107,8 @@ The `-tags=console` build tag activates `core/pkg/console/enabled.go`
 ### Organization
 
 JSON sequence files in `/integration/tests/`: `console_tests.json`, `driver_tests.json`,
-`arc_tests.json`, `client_tests.json`. Each defines sequences of cases running
-sequentially or async with configurable pool sizes. A case runs for at most its
+`arc_tests.json`, `control_tests.json`, and others. Each defines sequences of cases
+running sequentially or async with configurable pool sizes. A case runs for at most its
 `timeout` seconds (default 300), then the conductor marks it TIMEOUT and moves on.
 
 The conductor runs each failed case one more time. A failed case of an asynchronous
@@ -117,8 +117,8 @@ case keeps the result of its last run. Mark the sequence `independent` to run on
 failed cases again.
 
 Console test helpers in `/integration/console/`: `layout.py` (navigation, toolbars,
-keyboard), `context_menu.py`, `ranges.py` / `tasks.py` / `statuses.py` (resource
-helpers), `case.py` (base `ConsoleCase` with Playwright setup).
+keyboard), `context_menu.py`, `range/` / `tasks.py` / `statuses.py` (resource helpers),
+`case.py` (base `ConsoleCase` with Playwright setup).
 
 ### Environment dependencies
 

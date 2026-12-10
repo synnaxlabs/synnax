@@ -151,8 +151,8 @@ const pollBothOrientations = async (key: string, rotated: string): Promise<void>
     .toEqual({ n1: rotated, n2: rotated });
 };
 
-// Opens a tab of the properties. A tab draws only its own fields.
-// The toolbar has its own Control tab, so the search stays in the Properties tabs.
+// Opens a tab of the properties. A tab draws only its own fields. The toolbar has its
+// own Control tab, so the search stays in the Properties tabs.
 const openTab = async (name: string): Promise<void> => {
   const rail = await waitFor(() => {
     const el = document.querySelector<HTMLElement>(".pluto-properties-tabs");
@@ -1154,7 +1154,6 @@ describe("Schematic toolbar Properties", () => {
       };
       const { key } = await renderProperties({ nodeKeys: ["n1", "n2"], onStatuses });
       await screen.findByText("Align");
-      // The Arrange tab shows the align-left icon too, so look in its panel.
       const panel = screen.getByRole("tabpanel", { name: "Arrange" });
       for (const icon of [
         "align-y-center",

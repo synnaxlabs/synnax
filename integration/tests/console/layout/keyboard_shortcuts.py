@@ -74,12 +74,10 @@ class KeyboardShortcuts(ConsoleCase):
         self.log("test_rename_with_cmd_e: Creating and renaming a tab with Cmd+E")
         console = self.console
 
-        # Create a page
         original_name = "Rename Via Shortcut"
         console.pages.create_by_type("lineplot", original_name)
         self._cleanup_pages.append(original_name)
 
-        # Verify tab exists
         tab = console.layout.get_tab(original_name)
         assert tab.is_visible(), f"Tab '{original_name}' should be visible"
 
@@ -95,11 +93,9 @@ class KeyboardShortcuts(ConsoleCase):
         self._cleanup_pages.remove(original_name)
         self._cleanup_pages.append(new_name)
 
-        # Verify new name is visible
         new_tab = console.layout.get_tab(new_name)
         assert new_tab.is_visible(), f"Tab '{new_name}' should be visible after rename"
 
-        # Clean up
         console.layout.close_tab(new_name)
         self.log("test_rename_with_cmd_e: PASSED")
 

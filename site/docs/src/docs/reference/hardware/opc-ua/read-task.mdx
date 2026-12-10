@@ -56,7 +56,7 @@ type, so it also accepts `NS=2;S=Tank1.Pressure`.
 2. Set **Sample rate** and **Stream rate**.
 3. In the **Browser**, expand the folders of the server.
 4. Drag the variables to read into **Channels**. You can select more than one.
-5. Click <Icon.Play /> (**Start**).
+5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a channel for each node, named from the browse name of the node. To
 choose a name, edit the name of the channel before you start. The Console also creates
@@ -75,7 +75,7 @@ first.
 import synnax as sy
 from synnax import opcua
 
-server = client.devices.retrieve(name="Line 1 PLC")
+server = client.opcua.servers.retrieve(name="Line 1 PLC")
 time = client.channels.create(
     name="plc_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -108,9 +108,7 @@ first.
 ```typescript
 import { opcua } from "@synnaxlabs/client";
 
-const [server] = await client.devices.retrieve({
-  where: { name: { eq: "Line 1 PLC" } },
-});
+const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
 const time = await client.channels.create({
   name: "plc_time",
   isIndex: true,
@@ -425,7 +423,7 @@ Move the channels to one task.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Failed to browse OPC UA nodes", "Failed to find variables"]}>
+<Problem.Item message={["Failed to browse OPC UA nodes", "Failed to search for variables"]}>
 <Problem.Cause>
 
 The Driver could not browse the server, or the folder that you dragged into

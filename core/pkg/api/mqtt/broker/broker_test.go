@@ -10,7 +10,6 @@
 package broker_test
 
 import (
-	"bytes"
 	"slices"
 	"uuid"
 
@@ -349,25 +348,12 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				prefix = uuid.New().String()
-				named := func(name string) broker.Key {
-					GinkgoHelper()
+				byName = testutil.CreateNameOrder(prefix, func(name string) broker.Key {
 					return createBroker(
 						ctx,
-						func(b *broker.Broker) { b.Name = prefix + name },
+						func(b *broker.Broker) { b.Name = name },
 					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []broker.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b broker.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
 				})
-				byName = []broker.Key{tie[0], tie[1], beta, gamma}
 				grantRetrieve(ctx)
 			})
 			page := func(ctx SpecContext, order apibroker.Order) []broker.Key {
@@ -381,12 +367,7 @@ var _ = Describe("Service", func() {
 						testutil.AuthedCtx(ctx, u),
 						apibroker.RetrieveRequest{
 							Where: &broker.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
+								In: testutil.OrderNames(prefix),
 							}},
 							Order: &order,
 							After: after,
@@ -559,13 +540,14 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the broker and keep its bindings", func(ctx SpecContext) {
+			ch := createChannels(ctx, 2)
 			s := createBroker(ctx, func(s *broker.Broker) {
 				s.Reads = []broker.Read{{Variant: broker.SparkplugRead{
 					Group:    "Plant",
 					EdgeNode: "Line1",
 					Tag:      "Pressure",
-					Index:    1,
-					Channel:  2,
+					Index:    ch[0],
+					Channel:  ch[1],
 				}}}
 			})
 			grantWrites(ctx, s.Rack)

@@ -119,7 +119,7 @@ class Where(BaseModel):
         leaseholder: Selects by leaseholder.
         data_type: Selects by data_type.
         is_index: Selects by is_index.
-        built_in: Matches the built-in channels, or every other channel when false.
+        builtin: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels that are not calculated, or every other
             channel when false.
         path: Matches the channels at full paths: the names of the folders from the top,
@@ -138,7 +138,7 @@ class Where(BaseModel):
     leaseholder: filter.Set[node.Key] | None = None
     data_type: filter.Set[telem.DataType] | None = None
     is_index: filter.Bool | None = None
-    built_in: filter.Bool | None = None
+    builtin: filter.Bool | None = None
     virtual: bool | None = None
     path: filter.Set[str] | None = None
     groups: list[group_.Key] | None = None
@@ -163,7 +163,7 @@ WhereInput = TypedDict(
         "leaseholder": filter.SetInput[node.Key],
         "data_type": filter.SetInput[telem.DataType],
         "is_index": filter.BoolInput,
-        "built_in": filter.BoolInput,
+        "builtin": filter.BoolInput,
         "virtual": bool,
         "path": filter.SetInput[str],
         "groups": group_.Key | list[group_.Key],
@@ -217,7 +217,7 @@ class Payload(BaseModel):
             value with a timestamp.
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
-        built_in: Is true for a channel that a Core service makes for its own work.
+        builtin: Is true for a channel that a Core service makes for its own work.
         expression: Is an Arc expression for calculated channels. If set, the channel is
             automatically configured as virtual.
         operations: Contains optional aggregation operations (min, max, avg, derivative)
@@ -242,7 +242,7 @@ class Payload(BaseModel):
     is_index: bool = False
     index: Key = Field(default=Key(0), ge=0, le=4294967295)
     virtual: bool = False
-    built_in: bool = False
+    builtin: bool = False
     expression: str = ""
     operations: list[Operation] = Field(default_factory=list)
     concurrency: control.Concurrency = control.Concurrency.exclusive
@@ -307,7 +307,7 @@ class New(BaseModel):
             value with a timestamp.
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
-        built_in: Is true for a channel that a Core service makes for its own work.
+        builtin: Is true for a channel that a Core service makes for its own work.
         expression: Is an Arc expression for calculated channels. If set, the channel is
             automatically configured as virtual.
         operations: Contains optional aggregation operations (min, max, avg, derivative)
@@ -332,7 +332,7 @@ class New(BaseModel):
     is_index: bool = False
     index: Key = Field(default=Key(0), ge=0, le=4294967295)
     virtual: bool = False
-    built_in: bool = Field(default=False, exclude=True)
+    builtin: bool = Field(default=False, exclude=True)
     expression: str = ""
     operations: list[Operation] = Field(default_factory=list)
     concurrency: control.Concurrency = control.Concurrency.exclusive
@@ -352,9 +352,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         channels: Are the channels the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     channels: list[Payload] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

@@ -19,6 +19,7 @@
 
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/http/server/types.gen.h"
+#include "client/cpp/icd/json.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/secret/json.gen.h"
 #include "client/cpp/status/json.gen.h"
@@ -28,7 +29,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
 #include "x/cpp/payload/json.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http::server {
@@ -140,6 +141,7 @@ inline Write Write::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .request = parser.field<Request>("request"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
+        .field = parser.field<std::optional<::synnax::icd::FieldKey>>("field"),
     };
 }
 
@@ -148,6 +150,7 @@ inline x::json::json Write::to_json() const {
     j["key"] = this->key;
     j["request"] = this->request.to_json();
     j["channel"] = this->channel;
+    if (this->field.has_value()) j["field"] = this->field->to_json();
     return j;
 }
 
@@ -337,12 +340,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .servers = parser.field<std::vector<Server>>("servers", std::vector<Server>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["servers"] = x::json::to_array(this->servers);
+    j["seq"] = this->seq;
     return j;
 }
 

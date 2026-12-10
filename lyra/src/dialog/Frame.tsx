@@ -18,7 +18,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 
 import type { Component } from "@/component";
 import { context } from "@/context";
@@ -41,8 +40,13 @@ import { state } from "@/state";
  */
 export type Variant = "connected" | "floating" | "modal";
 
+const MODAL_POSITIONS = ["slammed", "shifted", "base"] as const;
+
 /** How far a modal dialog rises from its resting place as the viewport tightens. */
-export type ModalPosition = "slammed" | "shifted" | "base";
+export type ModalPosition = (typeof MODAL_POSITIONS)[number];
+
+const modalPositionClass = (position: ModalPosition): string =>
+  CSS.BM("dialog", "modal", "position", position);
 
 /** Props for the {@link Frame} component. */
 export interface FrameProps extends Omit<
@@ -253,7 +257,7 @@ export const Frame = ({
     onChange: propsOnVisibleChange,
   });
   // Read through a ref, so a caller's onVisibleChange can change identity without
-  // re-subscribing the outside-click and Escape listeners below.
+  // re-subscribing the outside-click and focus listeners below.
   const setVisibleRef = useSyncedRef(setVisible);
   // The part of the trigger the dialog opened against, if not the whole frame.
   const [openedAt, setOpenedAt] = useState<HTMLElement | null>(null);
@@ -319,14 +323,16 @@ export const Frame = ({
         box.height(dialog),
         box.height(windowBox),
       );
-      // A render here commits every pending update, which can resize the dialog inside
-      // its own resize callback and loop the observer, so it renders only to move it.
-      // The committed class holds the current position.
-      const position = CSS.BM("dialog", "modal", "position", modalPosition);
-      if (dialogRef.current.classList.contains(position)) return;
-      // The position changes in the frame of the new size, so it never lags the size by
-      // a frame. The CSS then eases the top to the new position.
-      return flushSync(() => setState((prev) => ({ ...prev, modalPosition })));
+      const classes = dialogRef.current.classList;
+      const position = modalPositionClass(modalPosition);
+      if (classes.contains(position)) return;
+      // A render here would commit every pending update, which can resize the dialog
+      // inside its own resize callback and loop the observer. The class moves the
+      // dialog in the frame of its new size instead, and the next render keeps it. The
+      // CSS then eases the top to the new position.
+      MODAL_POSITIONS.forEach((p) => classes.remove(modalPositionClass(p)));
+      classes.add(position);
+      return setState((prev) => ({ ...prev, modalPosition }));
     }
     let prefer = PREFERENCES;
     if (prevLocationPreference.current != null)
@@ -342,8 +348,6 @@ export const Frame = ({
       if (roomAbove !== roomBelow)
         prefer = [...(roomAbove > roomBelow ? ABOVE : BELOW), ...prefer];
     }
-    // In the connected or floating case, we use a more sophisticated positioning
-    // algorithm.
     const { adjustedDialog, ...locations } = position.position({
       target,
       dialog,

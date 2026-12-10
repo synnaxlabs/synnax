@@ -33,8 +33,10 @@ import (
 // Open opens a Cesium database on the specified directory. If the directory is not
 // empty, Open attempts to parse its subdirectories into Cesium channels. Open skips a
 // channel directory whose metadata is missing or invalid, reports it to the error
-// handler, and continues. Open finishes each delete that a crash or a Close cut short.
-// ctx covers only the open.
+// handler, and continues. It does not report a directory that holds only files that
+// RestoreMeta renamed. Open finishes each delete that a crash or a Close cut short.
+// Open refuses a root of the other layout with errors.ErrUnsupported, and writes
+// nothing to it. ctx covers only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
 	o, err := newOptions(dirname, opts...)
 	if err != nil {
@@ -45,20 +47,28 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	}
 
 	o.L.Debug("opening cesium time series engine", o.Report().ZapFields()...)
+	if o.pointerLog {
+		return openLog(o)
+	}
 
 	info, err := o.fs.List("")
 	if err != nil {
 		return nil, err
 	}
+	for _, i := range info {
+		_, head := generationOf(i.Name(), ".head")
+		_, log := generationOf(i.Name(), ".log")
+		if !i.IsDir() && (head || log) {
+			return nil, errors.Wrap(
+				errors.ErrUnsupported,
+				"the old layout cannot open a root of the pointer log",
+			)
+		}
+	}
 	in, corrupt, err := openIntents(o.fs)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, in.Close())
-		}
-	}()
 	if corrupt > 0 {
 		o.errorHandler(errors.Wrapf(
 			ErrDeletesDamaged,
@@ -80,7 +90,30 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return db, nil
+}
+
+// openLog opens the database of o on its pointer log layout.
+func openLog(o *options) (*DB, error) {
+	e, recovered, err := openEngine(o)
+	if err != nil {
 		return nil, err
+	}
+	db := &DB{
+		options:        o,
+		closed:         &atomic.Bool{},
+		historyChanges: observe.New[HistoryChange](),
+		engine:         e,
+	}
+	db.mu.creating = make(set.Set[channel.Key])
+	db.mu.skippedDirs = set.New[channel.Key]()
+	if err = db.loadChannels(recovered); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	if len(db.mu.deleting) > 0 {
+		e.askDelete()
 	}
 	return db, nil
 }
@@ -126,6 +159,15 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			// A crash can leave the directory of a create with no metadata.
 			if !errors.Is(err, meta.ErrInvalid) {
 				return err
+			}
+			// A delete keeps the directory of a key with the files of an undone pointer
+			// log layout, which holds no channel.
+			undone, listErr := undoneOnly(db.fs, i.Name())
+			if listErr != nil {
+				return listErr
+			}
+			if undone {
+				continue
 			}
 			db.mu.skippedDirs.Add(key)
 			db.errorHandler(channel.Wrap(key, errors.Wrap(
@@ -224,6 +266,7 @@ func (db *DB) openUnary(
 		Instrumentation: db.Instrumentation,
 		FileSize:        db.fileSize,
 		GCThreshold:     db.gcCfg.Threshold,
+		Clock:           db.clock,
 		OnHistoryChange: func(ctx context.Context, tr telem.TimeRange) {
 			db.historyChanges.Notify(ctx, HistoryChange{Key: ch.Key, TimeRange: tr})
 		},
@@ -249,10 +292,14 @@ func (db *DB) openUnary(
 		// untruncated, as a crash leaves it, or cut in memory when only the save of
 		// the cut failed.
 		if truncErr := u.TruncateToIndex(ctx); truncErr != nil {
-			db.L.Error(
-				"failed to truncate a channel to the samples its index has timestamps for",
-				zap.Error(truncErr),
-			)
+			db.errorHandler(errors.Mark(
+				errors.Wrap(
+					truncErr,
+					"failed to truncate a channel to the samples its index has stamps "+
+						"for",
+				),
+				ErrTruncateFailed,
+			))
 		}
 		var release func()
 		if release, err = idxDB.Retain(); err != nil {

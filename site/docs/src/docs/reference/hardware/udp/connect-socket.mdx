@@ -17,8 +17,8 @@ export const components = mdxOverrides;
 The UDP integration reads and writes the messages of a device that sends UDP datagrams,
 such as a sensor that streams packets to a fixed port, or a controller that takes
 commands in datagrams. An [interface control document (ICD)](/reference/hardware/icds)
-says what the messages hold. In Synnax, a UDP device is one local port that the Synnax
-Driver listens on, with an optional remote address that it sends to. The
+says what the messages hold. In Synnax, a UDP device is one local port that the Driver
+listens on, with an optional remote address that it sends to. The
 [read task](/reference/hardware/udp/read-task) and the
 [write task](/reference/hardware/udp/write-task) add the messages.
 
@@ -36,7 +36,7 @@ Driver listens on, with an optional remote address that it sends to. The
 
 ## Connect a device
 
-<Client.Tabs>
+<Client.Tabs exclude={["typescript"]}>
   <Fragment slot="console">
 
 1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
@@ -60,36 +60,31 @@ when a task on the device starts, and closes it when the last task stops.
   <Fragment slot="python">
 
 ```python
+from uuid import uuid4
+
+import synnax as sy
 from synnax import udp
-from x import net
 
 rack = client.racks.retrieve_embedded_rack("udp")
-socket = client.udp.sockets.create(
-    udp.socket.Socket(
+device = client.devices.create(
+    sy.Device(
+        key=str(uuid4()),
         name="Flow controller",
         rack=rack.key,
-        local=net.BindAddress(port=5006),
-        remote=net.Endpoint(host="192.168.1.30", port=5005),
+        location="192.168.1.30:5005",
+        make="udp",
+        model="udp",
+        configured=True,
+        properties=udp.Properties(
+            local_port=5006,
+            remote=udp.Remote(host="192.168.1.30", port=5005),
+        ).model_dump(mode="json"),
     )
 )
 ```
 
-Leave out `remote` for a device that only sends.
-
-  </Fragment>
-  <Fragment slot="typescript">
-
-```typescript
-const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
-const socket = await client.udp.sockets.create({
-  name: "Flow controller",
-  rack: rack.key,
-  local: { port: 5006 },
-  remote: { host: "192.168.1.30", port: 5005 },
-});
-```
-
-Leave out `remote` for a device that only sends.
+Leave out `remote` for a device that only sends. Pass the key of a rack, or the device
+has no Driver.
 
   </Fragment>
 </Client.Tabs>
@@ -98,14 +93,14 @@ Leave out `remote` for a device that only sends.
 
 ## Local and remote addresses
 
-| Console label  | Client field  | Default | Notes                                                                         |
-| -------------- | ------------- | ------- | ----------------------------------------------------------------------------- |
-| Address        | `local.host`  | Empty   | The local IP address to listen on. Empty listens on all interfaces.           |
-| Port           | `local.port`  | Empty   | The local port. Empty lets the operating system pick one, with a remote only. |
-| Connect from   | `rack`        |         | The Driver that opens the port.                                               |
-| Remote address | `remote`      | Off     | Where the Driver sends datagrams.                                             |
-| Host           | `remote.host` |         | The IP address or hostname of the device.                                     |
-| Port           | `remote.port` |         | The UDP port of the device.                                                   |
+| Console label  | Python field    | Default | Notes                                                                       |
+| -------------- | --------------- | ------- | --------------------------------------------------------------------------- |
+| Address        | `local_address` | Empty   | The local IP address to listen on. Empty listens on all interfaces.         |
+| Port           | `local_port`    | `0`     | The local port. `0` lets the operating system pick one, with a remote only. |
+| Connect from   | `rack`          |         | The Driver that opens the port.                                             |
+| Remote address | `remote`        | Off     | Where the Driver sends datagrams.                                           |
+| Host           | `remote.host`   |         | The IP address or hostname of the device.                                   |
+| Port           | `remote.port`   |         | The UDP port of the device.                                                 |
 
 A device with a remote address takes datagrams only from the remote host, and sends
 datagrams to the remote host and port. A device with no remote address takes datagrams
@@ -114,37 +109,6 @@ remote address.
 
 All tasks on one device share one port. One datagram holds at most 65507 bytes, or 65527
 bytes over IPv6.
-
-<Divider.Divider x />
-
-## Find and delete sockets
-
-<Client.Tabs exclude={["console"]}>
-  <Fragment slot="python">
-
-```python
-socket = client.udp.sockets.retrieve(name="Flow controller")
-sockets = client.udp.sockets.retrieve(rack=rack.key)
-client.udp.sockets.delete(socket.key)
-```
-
-  </Fragment>
-  <Fragment slot="typescript">
-
-```typescript
-const socket = await client.udp.sockets.retrieve({
-  name: "Flow controller",
-  one: true,
-});
-const sockets = await client.udp.sockets.retrieve({ rack: rack.key });
-await client.udp.sockets.delete(socket.key);
-```
-
-  </Fragment>
-</Client.Tabs>
-
-To get the status of a socket, pass `include_status=True` in Python or
-`includeStatus: true` in TypeScript.
 
 <Divider.Divider x />
 

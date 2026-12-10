@@ -26,7 +26,7 @@ import {
 } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, type Mock, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Certificate } from "@/platform/certificate";
 import {
@@ -355,7 +355,7 @@ describe("Certificate.Field", () => {
     const c = await client.certificates.create({
       name: uniqueName("file"),
       source: "file",
-      certificatePath: "/etc/synnax/client.crt",
+      path: "/etc/synnax/client.crt",
       rack: r.key,
     });
     created.push(c.key);
@@ -519,8 +519,14 @@ describe("Certificate.Field", () => {
   it("marks the certificate as required and requires it before it saves", async () => {
     const { onChange } = await renderField();
     await openCreate();
-    expect(screen.getByRole("textbox", { name: "Certificate *" })).toBeDefined();
-    expect(screen.getByRole("textbox", { name: "Private key" })).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "Certificate *" })).toHaveProperty(
+      "placeholder",
+      "",
+    );
+    expect(screen.getByRole("textbox", { name: "Private key" })).toHaveProperty(
+      "placeholder",
+      "None",
+    );
     fireEvent.click(findButton("Create"));
     await screen.findByText("Certificate is required");
     expect(onChange).not.toHaveBeenCalled();
@@ -530,7 +536,10 @@ describe("Certificate.Field", () => {
     const { onChange } = await renderField("", { privateKeyRequired: true });
     await openCreate();
     typeInto("Certificate", CERTIFICATE.pem);
-    expect(screen.getByRole("textbox", { name: "Private key *" })).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "Private key *" })).toHaveProperty(
+      "placeholder",
+      "",
+    );
     fireEvent.click(findButton("Create"));
     await screen.findByText("Private key is required");
     expect(onChange).not.toHaveBeenCalled();
@@ -605,7 +614,7 @@ describe("Certificate.Field", () => {
     const c = await client.certificates.create({
       name: uniqueName("file"),
       source: "file",
-      certificatePath: "/etc/synnax/client.crt",
+      path: "/etc/synnax/client.crt",
       rack: own.key,
     });
     created.push(c.key);
@@ -675,7 +684,7 @@ describe("Certificate.Field", () => {
       expect.objectContaining({
         name: defaultName,
         source: "file",
-        certificatePath: "/client.crt",
+        path: "/client.crt",
         privateKeyFile: "client.key",
         details: expect.objectContaining({ sha256: stored.details.sha256 }),
       }),
@@ -688,7 +697,7 @@ describe("Certificate.Field", () => {
     const { onChange } = await renderField("", { rack: files.rack.key });
     await openCreate();
     fireEvent.click(await screen.findByText("File on Driver"));
-    fireEvent.change(screen.getByPlaceholderText("/etc/ssl/certs/client.crt"), {
+    fireEvent.change(getPEMInput("Certificate file"), {
       target: { value: "/etc/ssl/certs/client.crt" },
     });
     fireEvent.click(findButton("Create"));
@@ -700,7 +709,7 @@ describe("Certificate.Field", () => {
     created.push(key);
     const c = await client.certificates.retrieve({ key });
     assert(c.source === "file");
-    expect(c.certificatePath).toBe("/etc/ssl/certs/client.crt");
+    expect(c.path).toBe("/etc/ssl/certs/client.crt");
     expect(c.details).toBeUndefined();
     expect(c.privateKeyFile).toBeUndefined();
   });
@@ -729,7 +738,7 @@ describe("Certificate.Field", () => {
       const c = await client.certificates.create({
         name: `${prefix} ${name}`,
         source: "file",
-        certificatePath: "/etc/ssl/client.crt",
+        path: "/etc/ssl/client.crt",
         rack: r.key,
       });
       created.push(c.key);
@@ -758,7 +767,7 @@ describe("Certificate.Field", () => {
     };
     const file = {
       source: "file" as const,
-      certificatePath: "/etc/a.crt",
+      path: "/etc/a.crt",
       rack: r.key,
     };
     const keyed = await Promise.all([

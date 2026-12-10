@@ -40,10 +40,9 @@ import (
 
 // Config is the configuration necessary for opening a Writer or StreamWriter.
 type Config struct {
-	// ErrOnUnauthorized controls whether the writer will return an error when
-	// attempting to write to a channel that it does not have authority over. In
-	// non-control scenarios, this value should be set to true. In scenarios that
-	// require control handoff, this value should be set to false.
+	// ErrOnUnauthorized sets whether the writer fails to open when another writer
+	// controls one of its channels. If false, the writer opens, and its writes to the
+	// channels that it does not control are dropped.
 	//
 	// [OPTIONAL] - Defaults to False
 	ErrOnUnauthorized *bool
@@ -72,7 +71,7 @@ type Config struct {
 	ControlSubject control.Subject
 	// Keys are the channel keys to write to. At least one key must be provided. All
 	// Frames written to the Writer must have a array specified for each key, and all
-	// series must be the same length (i.e. calls Frame.Even must return true).
+	// series must be the same length.
 	//
 	// [REQUIRED]
 	Keys channel.Keys
@@ -97,10 +96,9 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan
-	// Mode sets the persistence and streaming mode for the writer. The default mode is
-	// WriterModePersistStream.
+	// Mode sets whether the writer persists its frames, streams them, or both.
 	//
-	// [OPTIONAL] - Defaults to WriterModePersistStream.
+	// [OPTIONAL] - Defaults to ModePersistStream.
 	Mode Mode
 	// AutoIndex causes the writer to generate timestamps for any index channel in its
 	// Keys whose series is omitted from a Write frame. The first sample in each Write
@@ -126,7 +124,7 @@ func DefaultConfig() Config {
 		ControlSubject:           control.Subject{Key: uuid.New().String()},
 		Authorities:              []control.Authority{control.AuthorityAbsolute},
 		ErrOnUnauthorized:        new(false),
-		Mode:                     cesium.WriterModePersistStream,
+		Mode:                     ModePersistStream,
 		EnableAutoCommit:         new(true),
 		AutoIndexPersistInterval: 1 * telem.Second,
 		Sync:                     new(false),
@@ -167,16 +165,6 @@ func (c Config) controlled() Config {
 	return controlled
 }
 
-func (c Config) toStorage() cesium.WriterConfig {
-	return cesium.WriterConfig{
-		Channels:         c.Keys.Uint32(),
-		Start:            c.Start,
-		Mode:             c.Mode,
-		EnableAutoCommit: c.EnableAutoCommit,
-		Holder:           c.ControlSubject,
-	}
-}
-
 // Validate implements config.Config.
 func (c Config) Validate() error {
 	v := validate.New("distribution.framer.writer")
@@ -188,6 +176,12 @@ func (c Config) Validate() error {
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)
 	v.NotNil("auto_index", c.AutoIndex)
+	v.Ternaryf(
+		"mode",
+		c.Mode < ModePersistStream || c.Mode > ModeStreamOnly,
+		"unknown writer mode %d",
+		c.Mode,
+	)
 	v.Ternaryf(
 		"authorities",
 		len(c.Authorities) != 1 && len(c.Authorities) != len(c.Keys),
@@ -239,6 +233,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// PointerLogEnabled is true when TS is on its pointer log layout. The sessions on a
+	// clock then share one writer, and on the old layout each keeps its own.
+	//
+	// [OPTIONAL] - Defaults to false.
+	PointerLogEnabled *bool
 	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic.
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
@@ -257,6 +256,7 @@ func (cfg ServiceConfig) Validate() error {
 	v.NotNil("writes", cfg.Writes)
 	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)
+	v.NotNil("pointer_log_enabled", cfg.PointerLogEnabled)
 	v.NotNil("clock", cfg.Clock)
 	return v.Error()
 }
@@ -266,6 +266,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.Writes = override.Nil(cfg.Writes, other.Writes)
 	cfg.RelayStopped = override.Nil(cfg.RelayStopped, other.RelayStopped)
 	cfg.TS = override.Nil(cfg.TS, other.TS)
+	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
@@ -278,9 +279,7 @@ type Service struct {
 	// opened on this service, so concurrent free writers stamp distinct alignment
 	// domains.
 	freeWriteAlignments *freeWriteAlignments
-	// resolver looks up the records of free and virtual channels at open time. Set once
-	// at startup via SetChannelResolver; opening a writer on such channels fails until
-	// it is set.
+	// resolver looks up the records of free and virtual channels at open time.
 	resolver atomic.Pointer[channel.Resolver]
 	claims   *claims
 	controls *controls
@@ -314,19 +313,22 @@ func (s *Service) NameHolder(err error) error {
 
 // SetChannelResolver injects the resolver used to look up the records of free and
 // virtual channels when a writer is opened. It must be called before opening writers on
-// such channels; the service layer registers its channel service here at startup.
+// such channels.
 func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{Clock: xtime.Real}, cfgs...)
+	cfg, err := config.New(
+		ServiceConfig{Clock: xtime.Real, PointerLogEnabled: new(false)},
+		cfgs...,
+	)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		cfg:      cfg,
 		claims:   newClaims(),
-		controls: newControls(),
+		controls: newControls(cfg.Instrumentation),
 		freeWriteAlignments: &freeWriteAlignments{
 			counters: make(map[channel.Key]*telem.AlignmentCounter),
 		},
@@ -345,10 +347,6 @@ const (
 // control the lifetime of goroutines spawned by the writer. If the given context is
 // cancelled, the writer will immediately abort all pending writes and return an error.
 func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
-	sCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
 	cfg, err := config.New(DefaultConfig(), cfgs...)
 	if err != nil {
 		return nil, err
@@ -357,6 +355,10 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(s.cfg.Instrumentation),
+	)
 	req := confluence.NewStream[Request]()
 	res := confluence.NewStream[Response]()
 	seg.InFrom(req)

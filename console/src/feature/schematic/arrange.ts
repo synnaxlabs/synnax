@@ -33,7 +33,6 @@ export type Command =
 /** A command that moves a selection up or down in the order things draw in. */
 type OrderCommand = "bringToFront" | "bringForward" | "sendBackward" | "sendToBack";
 
-/** A command that flips a selection. */
 type FlipCommand = "flipHorizontal" | "flipVertical";
 
 /** A command that the canvas runs: an arrange command, an order change, or a flip. */

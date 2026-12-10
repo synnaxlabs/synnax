@@ -9,7 +9,7 @@
 
 import { net, type patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { rack } from "@/rack";
@@ -19,12 +19,14 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/tcp/server/actions.gen";
-import type { Server } from "@/tcp/server/types.gen";
+import { type Server, serverZ } from "@/tcp/server/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   address: net.endpointZ,
+  reads: serverZ.shape.reads,
+  writes: serverZ.shape.writes,
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>

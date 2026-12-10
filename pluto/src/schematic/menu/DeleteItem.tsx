@@ -22,11 +22,7 @@ export const DeleteItem = (): ReactElement | null => {
   const { editable, target, locked, remove } = useContext();
   if (!editable || locked || target === "canvas") return null;
   return (
-    <Menu.Item
-      itemKey="delete"
-      onClick={remove}
-      triggerIndicator={[Diagram.DELETE_KEYS[0]]}
-    >
+    <Menu.Item itemKey="delete" onClick={remove} shortcut={Diagram.DELETE_COMMAND}>
       <Icon.Delete />
       Delete
     </Menu.Item>

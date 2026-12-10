@@ -10,4 +10,4 @@
 export * from "@/udp/socket/actions.gen";
 export * from "@/udp/socket/client";
 export * from "@/udp/socket/types.gen";
-export type { WhereInput } from "@/udp/socket/where.gen";
+export * from "@/udp/socket/where.gen";

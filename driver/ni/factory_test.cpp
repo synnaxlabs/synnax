@@ -22,6 +22,7 @@
 #include "driver/ni/hardware/hardware.h"
 #include "driver/ni/ni.h"
 #include "driver/ni/read_task.h"
+#include "driver/ni/testutil/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 
 namespace driver::ni {
@@ -51,7 +52,8 @@ protected:
         },
         []() -> std::pair<std::shared_ptr<syscfg::SugaredAPI>, x::errors::Error> {
             return {nullptr, driver::errors::missing_lib(syscfg::LIBRARY_INFO)};
-        }
+        },
+        nullptr
     );
 
     void SetUp() override {
@@ -157,67 +159,11 @@ TEST_F(FactoryTest, AutoStartReportsMissingDAQmxAtBoot) {
 }
 
 namespace {
-class MakeHardwareTest : public ::testing::Test {
-protected:
-    std::shared_ptr<synnax::Synnax> client;
-    synnax::rack::Rack rack;
-    std::shared_ptr<daqmx::MockAPI> mock = std::make_shared<daqmx::MockAPI>();
-    std::shared_ptr<daqmx::SugaredAPI> dmx = std::make_shared<daqmx::SugaredAPI>(
-        this->mock
-    );
-
-    void SetUp() override {
-        this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
-    }
-
-    synnax::ni::device::Device create_device(const std::string &alias) {
-        auto dev = synnax::ni::device::Device{
-            .rack = this->rack.key,
-            .name = alias,
-            .resource_name = x::uuid::create().to_string(),
-            .alias = alias,
-            .model = "PXI-6255",
-        };
-        EXPECT_NIL(this->client->ni.devices.create(dev));
-        return dev;
-    }
-
-    void create_virtual_channel(synnax::channel::Channel &ch) {
-        ch = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("ni_split"),
-            x::telem::FLOAT64_T,
-            true
-        ));
-    }
-};
-
-/// @brief returns a counter frequency channel on the given port and device.
-x::json::json ci_frequency(
-    const int port,
-    const synnax::channel::Key channel,
-    const std::string &device
-) {
-    return {
-        {"type", "ci_frequency"},
-        {"key", "ci" + std::to_string(port)},
-        {"port", port},
-        {"disabled", false},
-        {"channel", channel},
-        {"range", {{"lower", 2}, {"upper", 10000}}},
-        {"units", "Hz"},
-        {"edge", "Rising"},
-        {"meas_method", "DynamicAvg"},
-        {"meas_time", 1000000},
-        {"divisor", 4},
-        {"terminal", ""},
-        {"custom_scale", {{"type", "none"}}},
-        {"device", device},
-    };
-}
+using MakeHardwareTest = testutil::SplitTest;
+using testutil::ci_frequency;
 
 /// @brief a mock NI-DAQmx API that fails the second counter channel it creates.
-class FailSecondCounterAPI final : public daqmx::MockAPI {
+class FailSecondCounterAPI final : public testutil::ErrorTextAPI {
     int counters = 0;
 
 public:
@@ -248,12 +194,6 @@ public:
             customScaleName
         );
         return ++this->counters == 2 ? DAQmxErrorInvalidPhysChanName : 0;
-    }
-
-    int32 GetExtendedErrorInfo(char errorString[], const uInt32 bufferSize) override {
-        if (bufferSize == 0) return 1;
-        errorString[0] = '\0';
-        return 0;
     }
 };
 }

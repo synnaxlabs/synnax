@@ -16,6 +16,3 @@ import type { Palette } from "@/platform/palette";
 export const List = (props: Palette.ListProps<Command.Command>): ReactElement => (
   <Command.List commands={COMMANDS} {...props} />
 );
-
-/** Provides the window's commands, so their keys work. Mount one per window. */
-export const Handlers = (): ReactElement => <Command.Handlers commands={COMMANDS} />;

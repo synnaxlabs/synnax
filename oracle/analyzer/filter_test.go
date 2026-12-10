@@ -643,8 +643,16 @@ var _ = Describe("Filter definitions", func() {
 					Name:     "Array",
 					TypeArgs: []resolution.TypeRef{{Name: "test.Thing"}},
 				},
+				"seq": {Name: "uint64"},
 			}))
 			Expect(res.Fields[0].Optional).To(BeFalse())
+			Expect(res.Fields[1].Name).To(Equal("seq"))
+			Expect(*res.Fields[1].Default).To(Equal(
+				resolution.ExpressionValue{Kind: resolution.ValueKindInt},
+			))
+			ts := res.Fields[1].Domains["ts"].Expressions
+			Expect(ts[0].Name).To(Equal("type"))
+			Expect(ts[0].Values[0].StringValue).To(Equal("number"))
 		})
 
 		It(
@@ -802,6 +810,33 @@ var _ = Describe("Filter definitions", func() {
 			Expect(start.Type.Name).To(Equal("int64"))
 		})
 
+		It("Should sort by a field of a union's generic base", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+
+				Base struct<T> {
+					start T
+				}
+				A struct {
+					x int32
+				}
+				Span union on type extends Base<int64> {
+					a A
+				}
+				Thing struct {
+					key  uuid { @key }
+					span Span { @index sorted start }
+				}
+				Where filter Thing {
+					key
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			cursor, ok := table.MustGet("test.Cursor").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			Expect(lo.Must(cursor.Field("span_start")).Type.Name).To(Equal("int64"))
+		})
+
 		It("Should derive no order without sorted fields", func() {
 			table, diag := Analyze(`
 				import "schemas/x/filter"
@@ -876,6 +911,11 @@ var _ = Describe("Filter definitions", func() {
 				"on a value that is not a string or a number",
 				"key uuid { @key }\n name string\n flag bool { @index sorted }",
 				"flag: only a string or a number can be sorted",
+			),
+			Entry(
+				"on the key, which the cursor already holds",
+				"key string { @key @index sorted }\n name string",
+				"sorts by key, which the cursor holds as its key",
 			),
 		)
 
@@ -967,7 +1007,7 @@ var _ = Describe("Filter definitions", func() {
 			res, ok := table.MustGet("test.RetrieveResponse").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			Expect(fieldNames(res)).To(Equal([]string{"colors"}))
+			Expect(fieldNames(res)).To(Equal([]string{"colors", "seq"}))
 			Expect(doc("RetrieveResponse")).To(Equal(
 				"holds the colors a RetrieveRequest selects.",
 			))
@@ -994,7 +1034,7 @@ var _ = Describe("Filter definitions", func() {
 			res, ok := table.MustGet("test.RetrieveResponse").
 				Form.(resolution.StructForm)
 			Expect(ok).To(BeTrue())
-			Expect(fieldNames(res)).To(Equal([]string{"named_colors"}))
+			Expect(fieldNames(res)).To(Equal([]string{"named_colors", "seq"}))
 		})
 
 		DescribeTable("Should reject a @retrieve noun that is not lowercase words",

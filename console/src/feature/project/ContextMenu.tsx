@@ -10,7 +10,6 @@
 import { imex, lineplot, log, project, schematic, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import {
   Access,
   LinePlot as PLinePlot,
@@ -42,8 +41,6 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Edits the name of the project. Without it, Rename is absent. */
   onRename?: (record: project.Project) => void;
-  /** The key that renames on this surface. Rename shows it and binds nothing. */
-  renameTrigger?: Triggers.Trigger;
   /** Items the surface adds after Rename, such as Group selection in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
@@ -60,7 +57,6 @@ export const ContextMenu = ({
   keys,
   primaryMenuItems,
   onRename,
-  renameTrigger,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -68,6 +64,7 @@ export const ContextMenu = ({
   const ids = project.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
+  const { rename } = Tree.useMenuCommands();
   const canCreateLinePlot = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
   const canCreateLog = Access.useCreateGranted(log.TYPE_RESOURCE_ID);
   const canCreateTable = Access.useCreateGranted(table.TYPE_RESOURCE_ID);
@@ -108,10 +105,7 @@ export const ContextMenu = ({
       {canUpdate && (
         <>
           {single != null && onRename != null && (
-            <Base.RenameItem
-              onClick={() => onRename(single)}
-              triggerIndicator={renameTrigger}
-            />
+            <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}
           {editMenuItems}
         </>

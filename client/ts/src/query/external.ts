@@ -43,6 +43,7 @@ export {
 export type { space } from "@/query/space";
 export type { Listener } from "@/query/streamer";
 export {
+  type Answer,
   createDeleteListener,
   createFetchListener,
   createSetListener,
@@ -64,4 +65,9 @@ export {
 } from "@/query/table";
 export type { Data, FetchOptions, Params, WriteOptions } from "@/query/types";
 export { REFERENCE_CHANGE_CHANNEL_NAME, Uses, type UsesConfig } from "@/query/uses";
-export { optimistic, type OptimisticParams } from "@/query/write";
+export {
+  optimistic,
+  optimisticDelete,
+  type OptimisticDeleteParams,
+  type OptimisticParams,
+} from "@/query/write";

@@ -62,7 +62,7 @@ const pairOf = (ch: Channel, channels: Channel[]): Pair | null => {
 };
 
 const valveSpec = (): schematic.symbol.Spec => {
-  const spec = Node.BUILT_INS.get(VALVE);
+  const spec = Node.BUILTINS.get(VALVE);
   if (spec == null) throw new Error(`no built-in ${VALVE} symbol`);
   return spec;
 };
@@ -83,10 +83,10 @@ const configOfPair = ({ base, state, command }: Pair): Node.Config => {
 /**
  * @returns the config of each symbol that a drop of the channels makes, in their
  * order. A numeric channel makes a value, and a string, JSON, or bytes channel makes a
- * string display. A <base>_cmd and a <base>_state channel of one numeric data type
- * make one symbol, at the place of the first of the two: a valve for uint8, else a
- * setpoint. Index channels and UUID channels make none. Each symbol takes the channel
- * name as its label, and a pair takes its base.
+ * string display. A <base>_cmd and a <base>_state channel of one numeric data type make
+ * one symbol, at the place of the first of the two: a valve for uint8, else a setpoint.
+ * Index channels and UUID channels make none. Each symbol takes the channel name as its
+ * label, and a pair takes its base.
  */
 export const configsOf = (channels: Channel[]): Node.Config[] => {
   const used = new Set<channel.Key>();
@@ -131,7 +131,7 @@ export const fill = (
         : { command: first.key };
   else if (channels.length === 2) {
     const pair = pairOf(first, channels);
-    if (pair == null || pair.state === pair.command) return null;
+    if (pair == null) return null;
     slots = { state: pair.state.key, command: pair.command.key };
   } else return null;
   const room = new Set(Node.slotsIn(config, spec));

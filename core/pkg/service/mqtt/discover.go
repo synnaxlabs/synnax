@@ -12,6 +12,8 @@ package mqtt
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net"
@@ -20,17 +22,17 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"uuid"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/eclipse/paho.mqtt.golang/packets"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/net/proxy"
@@ -40,88 +42,19 @@ const (
 	defaultSampleCount    = 20
 	maxSampleCount        = 1000
 	defaultSampleDuration = 5 * time.Second
-	// samplePayloadLimit is the most bytes of a payload that a sample returns.
-	samplePayloadLimit = 16 << 10
 	// maxSampleTopics is the most topics that a sample keeps.
 	maxSampleTopics = 500
 	// sampleByteLimit is the most payload bytes that a sample holds while it reads.
 	sampleByteLimit = 16 << 20
 )
 
-// testConnectionArgs describe a broker that need not be a stored device yet, so that
-// the Console can test a connection before it saves the device.
-type testConnectionArgs struct {
-	// Device is the key of the broker device that the test edits. Empty for a broker
-	// that is not a device yet.
-	Device device.Key `json:"device"`
-	// Location is the host of the broker.
-	Location string `json:"location"`
-	// Properties are the connection properties of the broker device.
-	Properties msgpack.EncodedJSON `json:"properties"`
-}
-
-// test tests a connection to the broker of args one stage at a time: dial, TLS, and
-// connect, where the broker checks the credentials. It returns a driver.Failure for the
-// first stage that fails. A broker whose tasks hold a connection with the same settings
-// reports that connection instead. A test does not connect with the client ID of a
-// connection that tasks hold, because the broker would drop that connection. It
-// returns a validation error when the properties of args are not valid, an error when
-// a certificate file fails to load, and the error of ctx when ctx ends first.
-func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
-	dev := device.Device{
-		Key:        args.Device,
-		Location:   args.Location,
-		Properties: args.Properties,
-	}
-	props, err := parseProperties(dev)
-	if err != nil {
-		return err
-	}
-	cfg, err := newClientConfigOf(dev, props)
-	if err != nil {
-		return err
-	}
-	held, connected, inUse := s.pool.running(args.Device)
-	if inUse && held.equal(cfg) {
-		if !connected {
-			return driver.Failure{
-				Message: "Connection down",
-				Description: "The tasks of this broker hold a connection with these " +
-					"settings. It is down and tries again on its own.",
-			}
-		}
-		return nil
-	}
-	// A broker drops the older of two sessions with one client ID, so each test derives
-	// an ID of its own. A set ID is kept, because a broker can allow only it.
-	if props.ClientID == "" {
-		cfg.clientID = deriveClientID(uuid.New().String())
-	}
-	if err = dialBroker(ctx, cfg); err == nil {
-		if inUse && held.clientID == cfg.clientID {
-			return driver.Failure{
-				Message: "Client ID in use",
-				Description: fmt.Sprintf(
-					"A running task of this broker connects with client ID %q. The "+
-						"broker would drop that task to let the test log in with the "+
-						"same ID. Stop the tasks of this broker to test these settings.",
-					cfg.clientID,
-				),
-			}
-		}
-		if err = probe(ctx, s.ins, cfg); err != nil {
-			err = connectFailure(err)
-		}
-	}
-	if err != nil && ctx.Err() != nil {
-		return ctx.Err()
-	}
-	return err
-}
-
 // dialBroker dials the broker of cfg and, when cfg uses TLS, completes a handshake. It
 // returns a driver.Failure when the broker is not reachable.
-func dialBroker(ctx context.Context, cfg clientConfig) error {
+func dialBroker(
+	ctx context.Context,
+	cfg clientConfig,
+	operationTimeout time.Duration,
+) error {
 	u, err := url.Parse(cfg.url)
 	if err != nil {
 		return err
@@ -157,10 +90,13 @@ func connect(
 	ins alamos.Instrumentation,
 	cfg clientConfig,
 	opts *paho.ClientOptions,
+	operationTimeout time.Duration,
 ) (*session, func(), error) {
-	err := dialBroker(ctx, cfg)
+	err := dialBroker(ctx, cfg, operationTimeout)
 	if err == nil {
-		client, disconnect, oErr := open(ctx, ins, paho.NewClient, opts)
+		client, disconnect, oErr := open(
+			ctx, ins, paho.NewClient, opts, operationTimeout,
+		)
 		if oErr == nil {
 			return client, disconnect, nil
 		}
@@ -172,12 +108,12 @@ func connect(
 	return nil, nil, err
 }
 
-// settingsFailure returns the failure of a browse whose broker settings are not valid.
+// settingsFailure returns the failure of a browse whose broker settings are not valid,
+// for err, an error that names its subject.
 func settingsFailure(err error) error {
 	return driver.Failure{
-		Message: "Invalid broker settings",
-		Description: errors.MessageWithout(err, validate.ErrValidation) +
-			". Edit the broker settings.",
+		Message:     "Invalid broker settings",
+		Description: task.Sentences(err) + " Edit the broker settings.",
 	}
 }
 
@@ -213,12 +149,12 @@ func connectFailure(err error) error {
 
 // browseArgs select what a browse listens to.
 type browseArgs struct {
-	// Device is the key of the broker device to browse.
-	Device device.Key `json:"device"`
+	// Broker is the key of the broker to browse.
+	Broker broker.Key `json:"broker"`
 	// Filter is the topic filter to subscribe to. Empty selects every topic.
 	Filter string `json:"filter"`
-	// Duration is the time to listen for, in milliseconds. Zero selects 3 s, and the
-	// most is 20 s.
+	// Duration is the longest time to listen for, in milliseconds. Zero selects 3 s,
+	// and the most is 20 s. A browse ends early once its answer is full.
 	Duration int `json:"duration"`
 	// Limit is the most topics to return. Zero selects 500, and the most is 5,000.
 	Limit int `json:"limit"`
@@ -242,11 +178,14 @@ func (t *heardTopic) infer() { t.Shapes = t.inferrer.Shapes() }
 type heard struct {
 	topics    []*heardTopic
 	truncated bool
-	duration  time.Duration
+	// listened is how long the browse listened for.
+	listened time.Duration
 }
 
 // hear listens to the filter of args for its duration, and keeps what the answer shows
-// of the last message of each topic.
+// of the last message of each topic. Once it has listened for minBrowseListen, it ends
+// early when the answer is full: the topics no longer fit, or more topics than the
+// limit arrived.
 func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	if args.Filter == "" {
 		args.Filter = defaultBrowseFilter
@@ -257,14 +196,52 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	args.Limit = min(args.Limit, maxBrowseLimit)
 	var (
 		mu  sync.Mutex
-		res = heard{duration: browseDuration(args.Duration)}
+		res heard
 		by  = make(map[string]*heardTopic)
+		// changed holds the topics that a message changed since the last check.
+		changed = make(set.Set[*heardTopic])
+		// encoded holds the answer of each topic as of the last check.
+		encoded = make(map[*heardTopic]jsontext.Value)
 	)
-	if err := s.listen(
+	// full reports whether the answer is full. It encodes only the topics that changed
+	// since the last check, and fits their encodings outside the lock.
+	full := func() (bool, error) {
+		mu.Lock()
+		if res.truncated {
+			mu.Unlock()
+			return true, nil
+		}
+		if len(changed) == 0 {
+			mu.Unlock()
+			return false, nil
+		}
+		for t := range changed {
+			t.infer()
+			b, err := json.Marshal(t.browsedTopic)
+			if err != nil {
+				mu.Unlock()
+				return false, err
+			}
+			encoded[t] = b
+		}
+		clear(changed)
+		answers := slices.Collect(maps.Values(encoded))
+		mu.Unlock()
+		_, cut, err := driver.Fit(browseResult{}, [][]jsontext.Value{answers})
+		if cut {
+			// A message can shrink the answer before the browse fits it again, and
+			// the browse must still say that it ended early.
+			mu.Lock()
+			res.truncated = true
+			mu.Unlock()
+		}
+		return cut, err
+	}
+	listened, err := s.listen(
 		ctx,
-		args.Device,
+		args.Broker,
 		[]string{args.Filter},
-		res.duration,
+		browseDuration(args.Duration),
 		func(m paho.Message) bool {
 			mu.Lock()
 			defer mu.Unlock()
@@ -296,13 +273,17 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 			if t.Format != payload.FormatBinary {
 				t.Payload = driver.CutText(p, browsePayloadLimit)
 			}
+			changed.Add(t)
 			return false
 		},
-	); err != nil {
+		full,
+	)
+	if err != nil {
 		return heard{}, err
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	res.listened = listened
 	for _, t := range by {
 		res.topics = append(res.topics, t)
 	}
@@ -314,8 +295,8 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 
 // sampleArgs select the messages that a sample reads.
 type sampleArgs struct {
-	// Device is the key of the broker device to sample.
-	Device device.Key `json:"device"`
+	// Broker is the key of the broker to sample.
+	Broker broker.Key `json:"broker"`
 	// Topics are the topic filters to subscribe to.
 	Topics []string `json:"topics"`
 	// Count is the most messages to keep from each topic. Zero selects 20, and the most
@@ -391,7 +372,9 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 		literal: literal,
 		topics:  len(args.Topics),
 	}
-	if err := s.listen(ctx, args.Device, args.Topics, duration, h.hear); err != nil {
+	if _, err := s.listen(
+		ctx, args.Broker, args.Topics, duration, h.hear, nil,
+	); err != nil {
 		return sampleResult{}, err
 	}
 	h.mu.Lock()
@@ -489,71 +472,89 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 			)
 		}
 	}
-	shapes, isJSON := xjson.Infer(docs)
+	shapes, samples := driver.Infer(docs, driver.FormatOf)
 	res := sampleResult{Topics: make([]sampledTopic, len(names)), Shapes: shapes}
 	d := 0
 	for i, name := range names {
 		res.Topics[i].Topic = name
 		for _, m := range by[name] {
 			msg := m.sampledMessage
-			msg.Format = payload.FormatJSON
-			if !isJSON[d] {
-				msg.Format = driver.FormatOf(m.payload)
-			}
+			s := samples[d]
 			d++
-			msg.Payload, msg.Truncated = driver.Display(
-				m.payload,
-				msg.Format,
-				samplePayloadLimit,
-			)
+			msg.Format, msg.Payload, msg.Truncated = s.Format, s.Payload, s.Truncated
 			sampled[i] = append(sampled[i], msg)
 		}
 	}
 	return res, sampled
 }
 
-// listen subscribes a client of its own to filters on the broker device key, and passes
-// each message to handle until duration passes, ctx ends, or handle returns true.
+// listen subscribes a client of its own to filters on the broker key, and passes each
+// message to handle until duration passes, ctx ends, handle returns true, or full
+// returns true. A nil full is never true. listen checks full each fullCheckInterval,
+// once it has listened for min(duration, minBrowseListen) after the broker took the
+// subscription, and returns the error of full. It returns how long it listened, from
+// the subscribe request to its end, so that a rate covers every message it counts.
 func (s *scanner) listen(
 	ctx context.Context,
-	key device.Key,
+	key broker.Key,
 	filters []string,
 	duration time.Duration,
 	handle func(paho.Message) (stop bool),
-) error {
+	full func() (bool, error),
+) (time.Duration, error) {
 	_, cfg, err := s.browseConfig(ctx, key)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var (
 		stopped = make(chan struct{})
 		once    sync.Once
 	)
-	opts := newClientOptions(cfg)
+	opts := newClientOptions(cfg, s.operationTimeout)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		if handle(m) {
 			once.Do(func() { close(stopped) })
 		}
 	})
-	client, disconnect, err := connect(ctx, s.ins, cfg, opts)
+	client, disconnect, err := connect(ctx, s.ins, cfg, opts, s.operationTimeout)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer disconnect()
 	subs := make(map[string]byte, len(filters))
 	for _, f := range filters {
 		subs[f] = 0
 	}
-	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
-		return err
+	start := time.Now()
+	token := client.SubscribeMultiple(subs, nil)
+	if err = waitSubscribe(ctx, token, s.operationTimeout); err != nil {
+		return 0, err
 	}
+	subscribed := time.Now()
+	earliest := min(duration, minBrowseListen)
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-	case <-stopped:
+	ticker := time.NewTicker(fullCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-timer.C:
+			return time.Since(start), nil
+		case <-stopped:
+			return time.Since(start), nil
+		case <-ticker.C:
+			if full == nil || time.Since(subscribed) < earliest {
+				continue
+			}
+			done, err := full()
+			if err != nil {
+				return 0, err
+			}
+			if done {
+				return time.Since(start), nil
+			}
+		}
 	}
-	return nil
 }

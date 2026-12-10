@@ -22,9 +22,7 @@ var (
 	ErrClosed = errors.New("resource closed")
 )
 
-// NewClosedError returns a new error that wraps ErrClosed and includes the name of the
-// resource that is closed. This is used to indicate that an operation cannot be
-// completed because the resource is closed.
+// NewClosedError returns an error that wraps ErrClosed and names the closed resource.
 func NewClosedError(resourceName string) error {
 	return errors.Wrapf(
 		ErrClosed,

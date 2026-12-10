@@ -11,7 +11,7 @@
 
 import { EOF, type Stream, type WebSocketClient } from "@synnaxlabs/freighter";
 import { array, disposable, errors, Rate, TimeRange, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
@@ -30,10 +30,7 @@ const reqZ = z.object({
   missedRequested: z.boolean().optional(),
 });
 
-/**
- * Request interface for streaming frames from a Synnax cluster.
- * Contains the keys of channels to stream from and a downsample factor.
- */
+/** A request that opens or updates a streamer on the Core. */
 export interface StreamerRequest extends z.infer<typeof reqZ> {}
 
 const resZ = z.object({
@@ -55,8 +52,8 @@ const resZ = z.object({
 });
 
 /**
- * Response interface for streaming frames from a Synnax cluster.
- * Contains a frame of telemetry data.
+ * A response from the Core to a streamer: a frame of telemetry, an ack, or a missed
+ * marker.
  */
 export interface StreamerResponse extends z.infer<typeof resZ> {}
 
@@ -105,7 +102,7 @@ export interface StreamerCallbacks {
 /** Receives a missed marker. See {@link StreamerCallbacks.onMissed}. */
 export type MissedHandler = (ranges?: Map<channel.Key, TimeRange>) => void;
 
-/** Config for a streamer. Pass it to `client.telem.openStreamer`. */
+/** Config for a streamer. Pass it to `client.openStreamer`. */
 export type StreamerConfig =
   | (z.input<typeof intermediateStreamerConfigZ> & StreamerCallbacks)
   | z.input<typeof channel.paramsZ>;

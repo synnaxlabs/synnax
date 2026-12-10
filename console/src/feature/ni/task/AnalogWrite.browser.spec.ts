@@ -110,6 +110,26 @@ describe("AnalogWrite", () => {
     expect(screen.getByRole("textbox", { name: "Maximum value" })).toBeTruthy();
   });
 
+  it("should set the range from a range of the device", async () => {
+    const hardware = createHardware();
+    hardware.aoVoltageRanges = [
+      { lower: -10, upper: 10 },
+      { lower: 0, upper: 5 },
+    ];
+    const dev = await createNIDevice(client, { properties: { hardware } });
+    await renderAnalogWrite(
+      createConfig(
+        [createChannel("ao_voltage", 0, { range: { lower: -10, upper: 10 } })],
+        dev.key,
+      ),
+    );
+    fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
+    await selectFromDropdown("±10 V", "0 to 5 V");
+    const min = screen.getByLabelText<HTMLInputElement>("Minimum value");
+    await waitFor(() => expect(min.value).toBe("0"));
+    expect(screen.getByLabelText<HTMLInputElement>("Maximum value").value).toBe("5");
+  });
+
   it("should switch the function generator wave type when a wave button is clicked", async () => {
     await renderAnalogWrite(createConfig([createChannel("ao_func_gen", 0)]));
     fireEvent.click(await findChannelListItem("0"));
@@ -329,6 +349,52 @@ describe("AnalogWrite", () => {
       const [original] = commanded(firstTask.config.channels);
       expect(reused.cmdChannel).toBe(original.cmdChannel);
       expect(reused.stateChannel).toBe(original.stateChannel);
+    });
+  });
+
+  // The command channels hold indexes of their own, so a new state index must leave
+  // them bound. Recreating them fails on their names, which they still hold.
+  it("should keep the command channels when the state index is recreated", async () => {
+    const dev = await createNIDevice(client);
+    const config = createConfig(
+      [createChannel("ao_voltage", 0, { cmdChannelName: "", stateChannelName: "" })],
+      dev.key,
+    );
+    const first = await renderAnalogWrite(config);
+    await deployAndAwaitTask(client, first.container, first.draft.key);
+    const firstTask = await client.tasks.retrieve({
+      key: first.draft.key,
+      schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
+    });
+    first.unmount();
+    const [original] = commanded(firstTask.config.channels);
+    const [deployed] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "analogOutput",
+    );
+    const { stateIndex } = deployed.channels;
+    await client.tasks.delete(first.draft.key);
+    // The Core refuses to delete a channel that the device holds, so clear it first.
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({
+        path: ["analog_output"],
+        value: { 0: { command: original.cmdChannel } },
+      }),
+    );
+    await client.channels.delete(original.stateChannel);
+    await client.channels.delete(stateIndex);
+    const second = await renderAnalogWrite(config);
+    await deployAndAwaitTask(client, second.container, second.draft.key);
+    await waitFor(async () => {
+      const again = await client.tasks.retrieve({
+        key: second.draft.key,
+        schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
+      });
+      const [reused] = commanded(again.config.channels);
+      expect(reused.cmdChannel).toBe(original.cmdChannel);
+      expect(reused.stateChannel).not.toBe(original.stateChannel);
     });
   });
 

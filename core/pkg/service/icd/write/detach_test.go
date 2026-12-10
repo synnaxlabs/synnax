@@ -32,7 +32,6 @@ var _ = Describe("Detach", func() {
 			JSONBaseField: icd.JSONBaseField{Key: key, Name: key.String(), Scale: 1},
 		}}
 	}
-	// withFields sets the fields of the message of ic to fields.
 	withFields := func(fields ...icd.FieldKey) {
 		jf := make([]icd.JSONField, len(fields))
 		for i, f := range fields {
@@ -40,7 +39,6 @@ var _ = Describe("Detach", func() {
 		}
 		ic.Messages[0].Payload = icd.Payload{Variant: icd.JSONPayload{Fields: jf}}
 	}
-	// store creates ic in the suite's database.
 	store := func(ctx context.Context) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -126,6 +124,25 @@ var _ = Describe("Detach", func() {
 			items := []item{{wm: &wm}}
 			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())
 			Expect(items[0].wm.Bindings).To(HaveLen(2))
+		})
+
+		It("Should keep a binding that names no field, for the check to report", func(
+			ctx SpecContext,
+		) {
+			withFields(value)
+			store(ctx)
+			wm.Bindings = append(wm.Bindings, icd.WriteBinding{
+				Variant: icd.ChannelWriteBinding{
+					WriteBaseBinding: icd.WriteBaseBinding{Field: uuid.Nil()},
+					Channel:          2,
+				},
+			})
+			items := []item{{wm: &wm}}
+			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].wm.Bindings).To(HaveExactElements(
+				HaveField("Variant", HaveField("Field", value)),
+				HaveField("Variant", HaveField("Field", uuid.Nil())),
+			))
 		})
 
 		It("Should skip an item whose ICD does not exist", func(ctx SpecContext) {

@@ -202,8 +202,9 @@ func (f ErrorHandlerFunc) HandleError(ctx context.Context, nodeKey string, err e
 }
 
 // ScopeHandler receives the path of each active top-level scope of a program, in
-// program order. A path is the key of the top-level scope, then the key of each active
-// step below it, down to a step that is not a sequence.
+// program order. A path is the label of the top-level scope, then the label of each
+// active step below it, down to a step that is not a sequence. A scope with no label
+// adds nothing.
 type ScopeHandler func(ctx context.Context, paths [][]string)
 
 // SetScopeHandler configures the handler that receives the active paths at the end of
@@ -222,16 +223,19 @@ func (s *Scheduler) activePaths() [][]string {
 		if top == nil || !top.active {
 			continue
 		}
-		path := []string{top.ir.Key}
-		for sc := top; sc.ir.Mode == ir.ScopeModeSequential && sc.activeStep >= 0; {
-			step := &sc.members[sc.activeStep]
-			if step.scope == nil {
+		var path []string
+		for sc := top; sc != nil; {
+			if sc.ir.Label != "" {
+				path = append(path, sc.ir.Label)
+			}
+			if sc.ir.Mode != ir.ScopeModeSequential || sc.activeStep < 0 {
 				break
 			}
-			path = append(path, step.key)
-			sc = step.scope
+			sc = sc.members[sc.activeStep].scope
 		}
-		paths = append(paths, path)
+		if len(path) > 0 {
+			paths = append(paths, path)
+		}
 	}
 	return paths
 }
@@ -531,8 +535,8 @@ func (s *Scheduler) deactivateScope(ss *scope) {
 }
 
 // markChanged propagates the current node's output to downstream nodes, records a fresh
-// transition mark, and fires any gated scope activations attached to this output.
-// Conditional edges and conditional activations act only when the source is truthy.
+// transition mark, and starts each gated scope that this output activates, again if it
+// is active. Conditional edges and activations act only when the source is truthy.
 func (s *Scheduler) markChanged(outputIdx int) {
 	if outputIdx < 0 || outputIdx >= len(s.currNode.outputs) {
 		return
@@ -553,9 +557,13 @@ func (s *Scheduler) markChanged(outputIdx int) {
 		}
 	}
 	for _, a := range out.activates {
-		if !a.scope.active && (truthy || a.continuous) {
-			s.activateScope(a.scope)
+		if !truthy && !a.continuous {
+			continue
 		}
+		if a.scope.active {
+			s.deactivateScope(a.scope)
+		}
+		s.activateScope(a.scope)
 	}
 }
 
@@ -572,14 +580,14 @@ func (s *Scheduler) markDone() {
 	}
 }
 
-// reportError forwards err to the error handler, tagged with the
-// currently-executing node's key. No-op if no handler is set.
 func (s *Scheduler) reserveStamps(n int) telem.TimeStamp {
 	first := s.nextStamp
 	s.nextStamp += telem.TimeStamp(n)
 	return first
 }
 
+// reportError forwards err to the error handler, tagged with the
+// currently-executing node's key. No-op if no handler is set.
 func (s *Scheduler) reportError(err error) {
 	if s.errorHandler != nil {
 		s.errorHandler.HandleError(s.nodeCtx.Context, s.currNode.key, err)

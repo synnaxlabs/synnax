@@ -347,10 +347,16 @@ time.interval(period=0ms) -> valve_cmd`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid assignment",
 		Problem: "An assignment has a target that does not accept it, such as a " +
-			"loop variable or a slice.",
+			"loop variable, a slice, or a channel in a sequence or a stage.",
 		Example: `func f() {
     for i := range(3) {
         i = 1
+    }
+}
+
+sequence main {
+    stage run {
+        count += 1
     }
 }`,
 	}
@@ -449,12 +455,12 @@ func f() {
 		Problem:  "A module has an authority block.",
 		Example:  `authority 255`,
 	}
-	// ModuleFlow is a top-level flow in a module.
+	// ModuleFlow is a top-level flow or inline in a module.
 	ModuleFlow = diagnostics.Kind{
 		Code:     "E4007",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "a module cannot have a top-level flow",
-		Problem:  "A module has a top-level flow.",
+		Message:  "a module cannot have a top-level flow or inline",
+		Problem:  "A module has a top-level flow or `inline`.",
 		Example:  `sensor -> sensor_avg`,
 	}
 	// ExportOutsideModule is an export in a file that is not a module.
@@ -571,15 +577,15 @@ source() -> sink()`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid transition target",
 		Problem: "A transition has a target that the code cannot reach from there, " +
-			"such as `next` outside a sequence or in the last stage.",
+			"such as `next` outside a stage or sequence.",
 		Example: `sensor > 10 => next`,
 	}
-	// FlowOperator is a => where the flow needs a ->.
+	// FlowOperator is the wrong arrow for the target of a flow.
 	FlowOperator = diagnostics.Kind{
 		Code:     "E5006",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid flow operator",
-		Problem:  "A `=>` sends values into `select` or into a routing table.",
+		Problem:  "A flow has the wrong arrow for its target.",
 		Example: `sensor -> select() => {
     true: 1 -> valve_cmd,
     false: 0 -> valve_cmd
@@ -596,12 +602,13 @@ source() -> sink()`,
 
 sensor > 10 => main`,
 	}
-	// NamedInlineBody is an inline stage or sequence that has a name.
-	NamedInlineBody = diagnostics.Kind{
+	// NamedFlowBody is a named stage or sequence written after inline or in a flow.
+	NamedFlowBody = diagnostics.Kind{
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "an inline stage or sequence cannot have a name",
-		Problem:  "An inline stage or sequence has a name.",
+		Message:  "a stage or sequence cannot have a name here",
+		Problem: "A stage or sequence that is written after `inline` or in a flow " +
+			"has a name.",
 		Example: `sequence main {
     stage a {
         sensor -> select() -> {
@@ -679,13 +686,14 @@ sensor -> split() -> {
     middle: 1.0 -> sensor_avg
 }`,
 	}
-	// DataflowCycle is a set of flows that feed each other in a loop.
-	DataflowCycle = diagnostics.Kind{
+	// FlowLoop is a set of flows that feed each other in a loop.
+	FlowLoop = diagnostics.Kind{
 		Code:     "E5014",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "dataflow cycle",
-		Problem: "A set of flows feed each other in a loop, so no flow can run " +
-			"first.",
+		Message:  "flow loop",
+		Problem: "A flow triggers itself, directly or through other flows, so it " +
+			"runs with no end.",
+		Example: `count_ch + 1 -> count_ch`,
 	}
 	// ChannelLimit is a program with more local channels than Arc allows.
 	ChannelLimit = diagnostics.Kind{
@@ -693,6 +701,40 @@ sensor -> split() -> {
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "channel limit exceeded",
 		Problem:  "A program has more top-level variables than Arc allows.",
+	}
+	// UnsupportedChannel is a read or a write of a channel whose data type has no Arc
+	// type.
+	UnsupportedChannel = diagnostics.Kind{
+		Code:     "E5016",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "unsupported channel",
+		Problem: "The code reads or writes a channel whose data type Arc has no " +
+			"type for, such as bytes.",
+		Example: `frame -> sensor`,
+	}
+	// BodyDeclaration is a stage or sequence declared in a form that is not valid.
+	BodyDeclaration = diagnostics.Kind{
+		Code:     "E5017",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "invalid stage or sequence declaration",
+		Problem: "Only a named top-level stage or sequence can have parameters. " +
+			"A parameter list cannot be empty.",
+		Example: `sequence main {
+    stage hold(limit f64) {
+    }
+}`,
+	}
+	// InlineRequired is a stage or sequence that runs in place with no inline.
+	InlineRequired = diagnostics.Kind{
+		Code:     "E5018",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "missing inline",
+		Problem: "A stage or sequence that runs in place has no `inline` in front of " +
+			"it. This is an anonymous stage or sequence, or the name of one with no " +
+			"trigger.",
+		Example: `sensor > 1 => stage {
+    1 -> valve_cmd
+}`,
 	}
 	// DeclarationAfterStep is a variable declared after a step of its scope.
 	DeclarationAfterStep = diagnostics.Kind{
@@ -714,6 +756,21 @@ sequence main {
 }
 
 true => main`,
+	}
+	// PossibleFlowLoop is a set of flows that trigger each other if they run together.
+	PossibleFlowLoop = diagnostics.Kind{
+		Code:     "W5001",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "possible flow loop",
+		Problem: "A flow triggers itself through flows in other stages or steps. " +
+			"If they run at the same time, it runs with no end.",
+		Example: `stage fill {
+    sensor -> sensor_avg
+}
+
+stage drain {
+    sensor_avg -> sensor
+}`,
 	}
 )
 
@@ -774,13 +831,17 @@ var All = []diagnostics.Kind{
 	TransitionTarget,
 	FlowOperator,
 	EmptySequence,
-	NamedInlineBody,
+	NamedFlowBody,
 	TriggerBinding,
 	ChannelExpected,
 	ReadOnlyWrite,
 	RoutingTable,
 	RoutingName,
-	DataflowCycle,
+	FlowLoop,
 	ChannelLimit,
+	UnsupportedChannel,
+	BodyDeclaration,
+	InlineRequired,
 	DeclarationAfterStep,
+	PossibleFlowLoop,
 }

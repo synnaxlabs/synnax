@@ -79,6 +79,7 @@ import {
 } from "react-icons/io5";
 import {
   LuBadgeCheck,
+  LuBringToFront,
   LuChartColumn,
   LuChartNoAxesGantt,
   LuCircle,
@@ -294,6 +295,7 @@ import {
   TbStack2,
   TbStack2Filled,
   TbStrokeStraight,
+  TbTopologyBus,
   TbVariable,
 } from "react-icons/tb";
 import {
@@ -603,6 +605,7 @@ export const Disconnect = wrapSVGIcon(TbPlugConnectedX, "disconnect");
 export const Hardware = wrapSVGIcon(MdHardware, "hardware");
 export const Network = wrapSVGIcon(MdSettingsEthernet, "network");
 export const Serial = wrapSVGIcon(MdSettingsInputSvideo, "serial");
+export const CAN = wrapSVGIcon(TbTopologyBus, "can");
 export const Save = wrapSVGIcon(MdSaveAlt, "save");
 export const Database = wrapSVGIcon(TbDatabase, "database");
 export const DatabaseOff = wrapSVGIcon(TbDatabaseOff, "database-off");
@@ -642,6 +645,7 @@ export const RotateGroup = {
   CCW: wrapSVGIcon(MdRotateLeft, "rotate-group-ccw"),
 };
 export const Layers = wrapSVGIcon(TbStack2, "layers");
+export const Arrange = wrapSVGIcon(LuBringToFront, "arrange");
 export const RotateAroundCenter = {
   CW: wrapSVGIcon(MdRotate90DegreesCw, "rotate-around-center-cw"),
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),
@@ -839,6 +843,7 @@ const icons = {
   Hardware,
   Network,
   Serial,
+  CAN,
   Save,
   Database,
   DatabaseOff,

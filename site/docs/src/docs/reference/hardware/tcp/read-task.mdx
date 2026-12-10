@@ -70,7 +70,7 @@ one device behind a gateway.
 6. Under **Channel**, set the **Data type** of the field's channel.
 7. Click the dot of a field to turn it on or off. The task does not read a field that is
    crossed out.
-8. Click <Icon.Play /> (**Start**).
+8. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a channel for each field that the task reads. It names the channel
 after the device, the position of the entry, and the field, such as `Analyzer_1_o2`.
@@ -89,7 +89,7 @@ Python does not create channels. Create the channels and the ICD first.
 import synnax as sy
 from synnax import tcp
 
-dev = client.devices.retrieve(name="Analyzer")
+server = client.tcp.servers.retrieve(name="Analyzer")
 time = client.channels.create(
     name="analyzer_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -110,7 +110,7 @@ ic = client.icds.create(
 
 task = tcp.ReadTask(
     name="Analyzer",
-    device=dev.key,
+    device=server.key,
     entries=[
         sy.bus.ReadEntry(
             icd=ic.key,
@@ -244,7 +244,7 @@ Read messages of one format in each task, and read each message once.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"entry <n>: the framing cannot hold the poll query: <reason>"}>
+<Problem.Item message={"the framing of ICD <name> cannot hold the poll query of the entry that reads message \"<message>\": <reason>"}>
 <Problem.Cause>
 
 The query of an entry does not fit the framing of its ICD, such as a query that is not

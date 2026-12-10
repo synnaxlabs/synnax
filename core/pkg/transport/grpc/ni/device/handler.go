@@ -57,20 +57,16 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	dispatchRequestTranslator  struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	dispatchRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[device.CreateRequest, *CreateRequest]         = createRequestTranslator{}
-	_ grpc.ForwardTranslator[device.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[device.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[device.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[device.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[device.CreateRequest, *CreateRequest]  = createRequestTranslator{}
+	_ grpc.ForwardTranslator[device.CreateResponse, *CreateResponse] = createResponseTranslator{}
+	_ grpc.BackwardTranslator[device.DeleteRequest, *DeleteRequest]  = deleteRequestTranslator{}
 )
 
 func (createRequestTranslator) Backward(
@@ -93,20 +89,6 @@ func (createResponseTranslator) Forward(
 		return nil, err
 	}
 	return &CreateResponse{Devices: devices}, nil
-}
-
-func (retrieveRequestTranslator) Backward(
-	_ context.Context,
-	req *pb.RetrieveRequest,
-) (device.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res device.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
 }
 
 func (deleteRequestTranslator) Backward(
@@ -160,10 +142,14 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.NIDeviceCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &NIDeviceRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: grpc.BackwardFunc[device.RetrieveRequest, *pb.RetrieveRequest](
+			pb.RetrieveRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[device.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &NIDeviceRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.NIDeviceRetrieve = retrieve
 	dispatch := &dispatchServer{

@@ -80,19 +80,35 @@ const maxPosition = 65535
 // zero scale, a field's channel does not hold numbers, a scaled field's channel does
 // not hold floats, or a field has no binding and no default.
 func NewTextEncoder(m TextMessage) (*TextEncoder, error) {
-	e, err := newTextEncoder(m)
+	e, err := newTextEncoder(m, stop)
 	if err != nil {
 		return nil, errors.Wrapf(err, "message %s", m.Name)
 	}
 	return e, nil
 }
 
-func newTextEncoder(m TextMessage) (*TextEncoder, error) {
+// CheckText checks m as NewTextEncoder does, and passes each error that it finds to
+// report, in the order that NewTextEncoder finds them. It returns the first error that
+// report returns.
+func CheckText(m TextMessage, report Report) error {
+	_, err := newTextEncoder(m, named(m.Name, report))
+	return err
+}
+
+// newTextEncoder returns the encoder of m. It passes each error to report, and goes on
+// with a placeholder for the part that failed when report returns nil.
+func newTextEncoder(m TextMessage, report Report) (*TextEncoder, error) {
 	delimiter := m.Payload.Delimiter
 	if delimiter == "" {
-		return nil, errors.Wrap(validate.ErrValidation, "the delimiter is empty")
+		err := report(
+			icd.FieldKey{},
+			errors.Wrap(validate.ErrValidation, "the delimiter is empty"),
+		)
+		if err != nil {
+			return nil, err
+		}
 	}
-	bound, err := bindingIndexes(m.Payload.Fields, textBase, m.Bindings)
+	bound, err := bindingIndexes(m.Payload.Fields, textBase, m.Bindings, report)
 	if err != nil {
 		return nil, err
 	}
@@ -114,32 +130,12 @@ func newTextEncoder(m TextMessage) (*TextEncoder, error) {
 		}
 	}
 	for i, f := range m.Payload.Fields {
-		b := f.Base()
-		binding, ok := bound[b.Key]
-		var dt telem.DataType
-		if ok {
-			dt = m.Bindings[binding].DataType
-			e.bound[binding] = i
-		} else {
+		binding, ok := bound[f.Base().Key]
+		if !ok {
 			binding = -1
 		}
-		if e.fields[i], err = newTextEncodeField(
-			f,
-			binding,
-			dt,
-			delimiter,
-		); err != nil {
-			return nil, errors.Wrapf(err, "field %s", b.Name)
-		}
-		switch v := f.Variant.(type) {
-		case icd.TaggedTextField:
-			e.tagged = append(e.tagged, i)
-		case icd.DelimitedTextField:
-			if err = e.place(i, v.Position, fixed); err != nil {
-				return nil, err
-			}
-		default:
-			panic(errors.Newf("codec: unknown text field %T", v))
+		if err = e.addField(i, f, binding, m, fixed, report); err != nil {
+			return nil, err
 		}
 	}
 	// The prefix ends in a delimiter, and the tagged fields fill the item after it.
@@ -151,6 +147,54 @@ func newTextEncoder(m TextMessage) (*TextEncoder, error) {
 }
 
 func textBase(f icd.TextField) icd.BaseField { return f.Base().BaseField }
+
+// addField sets field i of e to f, the field of binding, or -1 for none. fixed is the
+// number of items that the prefix of m fills. A field whose tag or default fails takes
+// a placeholder with a default.
+func (e *TextEncoder) addField(
+	i int,
+	f icd.TextField,
+	binding int,
+	m TextMessage,
+	fixed int,
+	report Report,
+) error {
+	b := f.Base()
+	at := func(key icd.FieldKey, err error) error {
+		return report(key, errors.Wrapf(err, "field %s", b.Name))
+	}
+	field, err := newTextEncodeField(f, m.Payload.Delimiter)
+	if err != nil {
+		if err = at(icd.FieldKey{}, err); err != nil {
+			return err
+		}
+		field = textEncodeField{
+			base:      b.BaseField,
+			scaled:    b.Scale != 1 || b.Offset != 0,
+			defaulted: true,
+		}
+	}
+	if err = field.bind(binding, m.Bindings); err != nil {
+		if err = at(b.Key, err); err != nil {
+			return err
+		}
+	}
+	if binding >= 0 {
+		e.bound[binding] = i
+	}
+	e.fields[i] = field
+	switch v := f.Variant.(type) {
+	case icd.TaggedTextField:
+		e.tagged = append(e.tagged, i)
+	case icd.DelimitedTextField:
+		if err = e.place(i, v.Position, fixed); err != nil {
+			return report(icd.FieldKey{}, err)
+		}
+	default:
+		panic(errors.Newf("codec: unknown text field %T", v))
+	}
+	return nil
+}
 
 // place puts field i, a delimited field, at position. fixed is the number of items that
 // the prefix fills.
@@ -184,19 +228,15 @@ func (e *TextEncoder) place(i int, position uint32, fixed int) error {
 	return nil
 }
 
-// newTextEncodeField returns the field that writes f. binding is the index of the
-// sample of f, of data type dt, or -1 when f takes its default.
-func newTextEncodeField(
-	f icd.TextField,
-	binding int,
-	dt telem.DataType,
-	delimiter string,
-) (textEncodeField, error) {
+// newTextEncodeField returns the field that writes f, with no binding. delimiter is the
+// delimiter of its message. It returns an error when the tag of f is not valid, or its
+// default is not finite.
+func newTextEncodeField(f icd.TextField, delimiter string) (textEncodeField, error) {
 	b := f.Base()
 	field := textEncodeField{
 		base:    b.BaseField,
 		scaled:  b.Scale != 1 || b.Offset != 0,
-		binding: binding,
+		binding: -1,
 	}
 	if t, ok := f.Variant.(icd.TaggedTextField); ok {
 		if err := checkTag(t.Tag, delimiter); err != nil {
@@ -215,24 +255,30 @@ func newTextEncodeField(
 		}
 		field.fallback, field.defaulted = d, true
 	}
-	if binding < 0 {
-		if field.defaulted {
-			return field, nil
-		}
-		return textEncodeField{}, errors.Wrap(
-			validate.ErrValidation,
-			"needs a channel or a default",
-		)
-	}
-	if err := icd.CheckScale(b.Scale); err != nil {
-		return textEncodeField{}, errors.Wrap(validate.ErrValidation, err.Error())
-	}
-	if err := checkWrite(payload.KindFloat, field.scaled, dt); err != nil {
-		return textEncodeField{}, err
-	}
-	field.kind, _ = payload.KindOf(dt)
-	field.narrow = dt == telem.Float32T
 	return field, nil
+}
+
+// bind makes f take the samples of binding, an index of bindings, or its default when
+// binding is -1. It returns an error when f has no binding and no default, the scale of
+// f is zero, or the channel of the binding does not write to f.
+func (f *textEncodeField) bind(binding int, bindings []Binding) error {
+	f.binding = binding
+	if binding < 0 {
+		if f.defaulted {
+			return nil
+		}
+		return errors.Wrap(validate.ErrValidation, "needs a channel or a default")
+	}
+	if err := icd.CheckScale(f.base.Scale); err != nil {
+		return errors.Wrap(validate.ErrValidation, err.Error())
+	}
+	dt := bindings[binding].DataType
+	if err := checkWrite(payload.KindFloat, f.scaled, dt); err != nil {
+		return err
+	}
+	f.kind, _ = payload.KindOf(dt)
+	f.narrow = dt == telem.Float32T
+	return nil
 }
 
 // Encode appends the line of samples to dst. The line starts with the prefix and holds
@@ -327,8 +373,10 @@ func (f *textEncodeField) append(dst, sample []byte) ([]byte, error) {
 		return f.appendFloat(dst, f.float(sample))
 	case payload.KindString, payload.KindTimestamp, payload.KindJSON,
 		payload.KindUUID, payload.KindBytes:
+		fallthrough
+	default:
+		panic(errors.Newf("codec: %s channels never write text fields", f.kind))
 	}
-	panic(errors.Newf("codec: %s channels never write text fields", f.kind))
 }
 
 // appendFloat appends the text of v, a float sample, to dst.

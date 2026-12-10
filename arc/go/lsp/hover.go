@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"go.lsp.dev/protocol"
@@ -112,7 +113,9 @@ func (s *Server) Hover(
 		} else {
 			scopeAtCursor = s.cfg.NewRoot()
 		}
-		contents = s.getUserSymbolHover(ctx, scopeAtCursor, qualifiedWord)
+		contents = s.getUserSymbolHover(
+			ctx, scopeAtCursor, qualifiedWord, d.calleeAt(params.Position),
+		)
 	}
 
 	if contents == "" {
@@ -285,9 +288,18 @@ var keywordDocs = map[string]string{
 	).Render(),
 	parser.LiteralNEXT: doc.New(
 		doc.TitleWithKind(parser.LiteralNEXT, "Keyword"),
-		doc.Paragraph("Transitions to a stage unconditionally."),
+		doc.Paragraph(
+			"Goes to the next stage in definition order, or completes the "+
+				"sequence from its last stage or step.",
+		),
 		doc.Divider(),
-		doc.Code("arc", "stage first {\n    next second\n}"),
+		doc.Code("arc", "stage first {\n    pressure > 500 => next\n}"),
+	).Render(),
+	parser.LiteralINLINE: doc.New(
+		doc.TitleWithKind(parser.LiteralINLINE, "Keyword"),
+		doc.Paragraph("Runs a copy of a stage or sequence in this place."),
+		doc.Divider(),
+		doc.Code("arc", "stage main {\n    inline watch(500)\n}"),
 	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,
@@ -337,8 +349,8 @@ var keywordDocs = map[string]string{
 		doc.TitleWithKind(parser.LiteralF64, "Type"),
 		doc.Paragraph("64-bit floating point number (double precision)."),
 	).Render(),
-	"string": doc.New(
-		doc.TitleWithKind("string", "Type"),
+	parser.LiteralSTR: doc.New(
+		doc.TitleWithKind(parser.LiteralSTR, "Type"),
 		doc.Paragraph("Immutable UTF-8 encoded string."),
 	).Render(),
 	parser.LiteralBOOL: doc.New(
@@ -352,14 +364,6 @@ var keywordDocs = map[string]string{
 	parser.LiteralFALSE: doc.New(
 		doc.TitleWithKind(parser.LiteralFALSE, "Constant"),
 		doc.Paragraph("Boolean false"),
-	).Render(),
-	"timestamp": doc.New(
-		doc.TitleWithKind("timestamp", "Type"),
-		doc.Paragraph("Point in time represented as nanoseconds since Unix epoch."),
-	).Render(),
-	"timespan": doc.New(
-		doc.TitleWithKind("timespan", "Type"),
-		doc.Paragraph("Duration represented as nanoseconds."),
 	).Render(),
 	parser.LiteralSERIES: doc.New(
 		doc.TitleWithKind(parser.LiteralSERIES, "Type"),
@@ -467,7 +471,7 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 
 		if tokenType == parser.ArcLexerSINGLE_LINE_COMMENT ||
 			tokenType == parser.ArcLexerMULTI_LINE_COMMENT {
-			if hasCodeBetween(tokens, i, symLine) {
+			if hasCodeBetween(tokens, i, symLine) || trailsCode(tokens, i) {
 				break
 			}
 			commentTokens = append([]string{t.GetText()}, commentTokens...)
@@ -481,6 +485,20 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 	}
 
 	return cleanDocComment(commentTokens)
+}
+
+// trailsCode reports whether the comment at i ends a line of code.
+func trailsCode(tokens []antlr.Token, i int) bool {
+	for _, t := range slices.Backward(tokens[:i]) {
+		switch t.GetTokenType() {
+		case parser.ArcLexerWS,
+			parser.ArcLexerSINGLE_LINE_COMMENT,
+			parser.ArcLexerMULTI_LINE_COMMENT:
+			continue
+		}
+		return diagnostics.TokenEnd(t).Line == diagnostics.TokenStart(tokens[i]).Line
+	}
+	return false
 }
 
 func hasCodeBetween(tokens []antlr.Token, fromIndex, targetLine int) bool {
@@ -539,15 +557,20 @@ func cleanDocComment(comments []string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-// resolveDotted resolves a possibly-qualified name like "time.now". Resolution mirrors
-// user-code resolution (no IncludeInternal), so hovering a member of a module the
-// document has not imported returns nothing, matching the analyzer's diagnostic.
+// resolveDotted resolves a possibly-qualified name like "time.now", as a callee when
+// callee is true. Resolution mirrors user-code resolution (no IncludeInternal), so
+// hovering a member of a module the document has not imported returns nothing,
+// matching the analyzer's diagnostic.
 func resolveDotted(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	name string,
+	callee bool,
 ) (*symbol.Symbol, error) {
 	head, tail, _ := strings.Cut(name, ".")
+	if callee {
+		return scope.ResolveCallee(ctx, head, tail, symbol.WithoutUsageTracking)
+	}
 	return scope.ResolveMember(ctx, head, tail, symbol.WithoutUsageTracking)
 }
 
@@ -594,8 +617,9 @@ func (s *Server) getUserSymbolHover(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	name string,
+	callee bool,
 ) string {
-	sym, err := resolveDotted(ctx, scope, name)
+	sym, err := resolveDotted(ctx, scope, name, callee)
 	if err != nil {
 		return ""
 	}
@@ -668,18 +692,32 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	case symbol.KindChannel:
 		d = doc.New(doc.TitleWithKind(displayName, "Channel"))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
-	case symbol.KindSequence:
-		d = doc.New(doc.TitleWithKind(displayName, "Sequence"))
-		if stages := formatSequenceStagesList(sym); len(stages) > 0 {
-			d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
-		}
-	case symbol.KindStage:
-		d = doc.New(doc.TitleWithKind(displayName, "Stage"))
+	case symbol.KindSequence, symbol.KindStage:
+		d = bodyDoc(sym, displayName)
 	case symbol.KindBlock, symbol.KindLoop, symbol.KindLoopVariable, symbol.KindAmbient:
 		d = doc.New(doc.Title(displayName))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	default:
 		panic("unknown symbol kind " + sym.Kind.String())
+	}
+	return d
+}
+
+// bodyDoc returns the hover of the stage or sequence sym, titled displayName.
+func bodyDoc(sym *symbol.Symbol, displayName string) doc.Doc {
+	kind := "Stage"
+	if sym.Kind == symbol.KindSequence {
+		kind = "Sequence"
+	}
+	d := doc.New(doc.TitleWithKind(displayName, kind))
+	if sym.IsParameterized() {
+		d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
+	}
+	if sym.Kind != symbol.KindSequence {
+		return d
+	}
+	if stages := formatSequenceStagesList(sym); len(stages) > 0 {
+		d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
 	}
 	return d
 }
@@ -730,6 +768,14 @@ func formatFunctionSignatureContent(sym *symbol.Symbol) string {
 			writeParams(&sig, "(", sym.Type.Outputs, ")")
 		}
 	}
+	return sig.String()
+}
+
+// formatParameterSignature returns the header of a sequence or stage with parameters.
+func formatParameterSignature(sym *symbol.Symbol) string {
+	var sig strings.Builder
+	sig.WriteString(sym.AST.GetStart().GetText() + " " + sym.Name)
+	writeParams(&sig, "(", sym.Type.Inputs, ")")
 	return sig.String()
 }
 
@@ -784,20 +830,28 @@ func (s *Server) symbolToLocation(
 	if sym.AST == nil {
 		return nil
 	}
-	start := sym.AST.GetStart()
-	if start == nil {
+	tok := nameToken(sym.AST, sym.Name)
+	if tok == nil {
+		if tok = sym.AST.GetStart(); tok == nil {
+			return nil
+		}
+	}
+	return &protocol.Location{URI: docURI, Range: tokenRange(tok)}
+}
+
+// nameToken returns the first identifier in tree that reads name.
+func nameToken(tree antlr.Tree, name string) antlr.Token {
+	if t, ok := tree.(antlr.TerminalNode); ok {
+		tok := t.GetSymbol()
+		if tok.GetTokenType() == parser.ArcLexerIDENTIFIER && tok.GetText() == name {
+			return tok
+		}
 		return nil
 	}
-	line := uint32(start.GetLine() - 1)
-	col := uint32(start.GetColumn())
-	return &protocol.Location{
-		URI: docURI,
-		Range: protocol.Range{
-			Start: protocol.Position{Line: line, Character: col},
-			End: protocol.Position{
-				Line:      line,
-				Character: col + uint32(len(sym.Name)),
-			},
-		},
+	for _, child := range tree.GetChildren() {
+		if tok := nameToken(child, name); tok != nil {
+			return tok
+		}
 	}
+	return nil
 }

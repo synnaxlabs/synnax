@@ -16,12 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/query"
@@ -31,15 +26,15 @@ import (
 
 var _ = Describe("Dispatch", func() {
 	var (
-		stat *status.Service
-		svc  *master.Service
-		m    master.Master
+		env *racktestutil.Services
+		svc *master.Service
+		m   master.Master
 	)
 	set := func(path []string, value any) master.Action {
 		return master.NewSetAction(master.SetPayload{Path: path, Value: value})
 	}
 	dispatch := func(ctx context.Context, key master.Key, acts ...master.Action) error {
-		return db.WithTx(ctx, func(tx gorp.Tx) error {
+		return env.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, key, acts...)
 		})
 	}
@@ -49,40 +44,28 @@ var _ = Describe("Dispatch", func() {
 		Expect(svc.NewRetrieve().
 			Where(master.MatchKeys(m.Key)).
 			Entry(&got).
-			Exec(ctx, db)).To(Succeed())
+			Exec(ctx, env.DB)).To(Succeed())
 		return got
 	}
 	// Dispatch commits on its own, so the master commits too and is deleted after each
 	// spec.
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env = racktestutil.OpenServices(ctx)
 		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
 		m = master.Master{
-			Rack:      rackSvc.EmbeddedKey,
+			Rack:      env.Rack.EmbeddedKey,
 			Name:      "Bus",
 			Interface: "e" + uuid.New().String()[:8],
 			Slaves:    []uuid.UUID{uuid.New(), uuid.New()},
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &m)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, m.Key)
 			})).To(Succeed())
 		})
@@ -93,10 +76,10 @@ var _ = Describe("Dispatch", func() {
 	) {
 		Expect(dispatch(ctx, m.Key, set([]string{"name"}, "Bench"))).To(Succeed())
 		var s master.Status
-		Expect(stat.NewRetrieve[master.StatusDetails]().
+		Expect(env.Status.NewRetrieve[master.StatusDetails]().
 			Where(status.MatchOwners[master.StatusDetails](m.ResourceID())).
 			Entry(&s).
-			Exec(ctx, db)).To(Succeed())
+			Exec(ctx, env.DB)).To(Succeed())
 		Expect(s.Name).To(Equal("Bench"))
 	})
 

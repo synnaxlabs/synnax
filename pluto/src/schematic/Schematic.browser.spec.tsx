@@ -10,9 +10,9 @@
 import { DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
@@ -27,7 +27,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { Errors } from "@/errors";
@@ -36,6 +36,7 @@ import { PartsMenu } from "@/schematic/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
+import { BINDINGS } from "@/vis/diagram/testutil";
 import { latestSample } from "@/vis/latestSample/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
@@ -72,6 +73,8 @@ interface RenderOptions {
   edges?: schematic.New["edges"];
   selected?: string[];
   onSelectionChange?: (keys: string[]) => void;
+  /** Whether the schematic has a canvas menu. */
+  menu?: boolean;
   children?: ReactNode;
 }
 
@@ -83,6 +86,7 @@ const renderSchematic = async (
     edges,
     selected = [],
     onSelectionChange = () => {},
+    menu = true,
     children,
   }: RenderOptions = {},
 ): Promise<{
@@ -104,7 +108,7 @@ const renderSchematic = async (
   });
   // A tooltip that shows again does so at once, so a spec sees it before it settles.
   const View = (): ReactElement => (
-    <Triggers.Provider>
+    <Shortcut.Provider bindings={BINDINGS} os="Windows">
       <Tooltip.Config skipDelay={TimeSpan.HOUR}>
         <Errors.SuspenseBoundary loading={null}>
           <Schematic.Suspended schematicKey={key}>
@@ -120,14 +124,14 @@ const renderSchematic = async (
               onViewportModeChange={() => {}}
               selected={selected}
               onSelectionChange={onSelectionChange}
-              menu={<PartsMenu />}
+              menu={menu ? <PartsMenu /> : undefined}
             >
               {children}
             </Schematic.Schematic>
           </Schematic.Suspended>
         </Errors.SuspenseBoundary>
       </Tooltip.Config>
-    </Triggers.Provider>
+    </Shortcut.Provider>
   );
   let utils!: ReturnType<typeof render>;
   await act(async () => {
@@ -270,10 +274,10 @@ describe("Schematic", () => {
     const pressMenuKey = async (target: Element): Promise<boolean> => {
       let kept = true;
       await act(async () => {
-        fireEvent.keyDown(target, { code: "ShiftLeft", shiftKey: true });
-        kept = fireEvent.keyDown(target, { code: "F10", shiftKey: true });
-        fireEvent.keyUp(target, { code: "F10", shiftKey: true });
-        fireEvent.keyUp(target, { code: "ShiftLeft" });
+        fireEvent.keyDown(target, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+        kept = fireEvent.keyDown(target, { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(target, { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(target, { key: "Shift", code: "ShiftLeft" });
       });
       return kept;
     };
@@ -302,8 +306,12 @@ describe("Schematic", () => {
       container.focus();
       const kept: boolean[] = [];
       await act(async () => {
-        kept.push(fireEvent.keyDown(container, { code: "ContextMenu" }));
-        kept.push(fireEvent.keyUp(container, { code: "ContextMenu" }));
+        kept.push(
+          fireEvent.keyDown(container, { key: "ContextMenu", code: "ContextMenu" }),
+        );
+        kept.push(
+          fireEvent.keyUp(container, { key: "ContextMenu", code: "ContextMenu" }),
+        );
       });
       expect(kept).toEqual([false, false]);
       expect(
@@ -322,6 +330,17 @@ describe("Schematic", () => {
       expect(utils.queryByRole("menuitem", { hidden: true })).toBeNull();
     });
 
+    it("should leave the menu keys to the browser without a menu", async () => {
+      const { utils } = await renderSchematic(PUMP, { selected: ["n1"], menu: false });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      expect(await pressMenuKey(container)).toBe(true);
+    });
+
     const TANKS: schematic.New["nodes"] = [
       ...PUMP,
       { key: "n2", position: { x: 200, y: 0 }, config: { variant: "tank" } },
@@ -329,12 +348,31 @@ describe("Schematic", () => {
 
     const pressSelectKind = async (target: Element): Promise<void> =>
       await act(async () => {
-        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
-        fireEvent.keyDown(target, { code: "AltLeft", ctrlKey: true, altKey: true });
-        fireEvent.keyDown(target, { code: "KeyA", ctrlKey: true, altKey: true });
-        fireEvent.keyUp(target, { code: "KeyA", ctrlKey: true, altKey: true });
-        fireEvent.keyUp(target, { code: "AltLeft", ctrlKey: true });
-        fireEvent.keyUp(target, { code: "ControlLeft" });
+        fireEvent.keyDown(target, {
+          key: "Control",
+          code: "ControlLeft",
+          ctrlKey: true,
+        });
+        fireEvent.keyDown(target, {
+          key: "Alt",
+          code: "AltLeft",
+          ctrlKey: true,
+          altKey: true,
+        });
+        fireEvent.keyDown(target, {
+          key: "a",
+          code: "KeyA",
+          ctrlKey: true,
+          altKey: true,
+        });
+        fireEvent.keyUp(target, {
+          key: "a",
+          code: "KeyA",
+          ctrlKey: true,
+          altKey: true,
+        });
+        fireEvent.keyUp(target, { key: "Alt", code: "AltLeft", ctrlKey: true });
+        fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
       });
 
     it("should select the same kind on Control+Alt+A in the canvas", async () => {
@@ -418,6 +456,43 @@ describe("Schematic", () => {
       await utils.findByText("Pump");
       fireEvent.contextMenu(pane(utils));
       expect(onSelectionChange).toHaveBeenCalledWith([]);
+    });
+  });
+
+  describe("escape", () => {
+    const renderFocused = async (selected: string[]) => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(PUMP, { selected, onSelectionChange });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      onSelectionChange.mockClear();
+      return { container, onSelectionChange };
+    };
+
+    // Returns false when a command took the key, since it then prevents its default.
+    const pressEscape = async (target: HTMLElement): Promise<boolean> => {
+      let free = true;
+      await act(async () => {
+        free = fireEvent.keyDown(target, { key: "Escape", code: "Escape" });
+        fireEvent.keyUp(target, { key: "Escape", code: "Escape" });
+      });
+      return free;
+    };
+
+    it("should clear the selection on Escape and take the key", async () => {
+      const { container, onSelectionChange } = await renderFocused(["n1"]);
+      expect(await pressEscape(container)).toBe(false);
+      expect(onSelectionChange).toHaveBeenCalledWith([]);
+    });
+
+    it("should leave Escape to the next area with nothing selected", async () => {
+      const { container, onSelectionChange } = await renderFocused([]);
+      expect(await pressEscape(container)).toBe(true);
+      expect(onSelectionChange).not.toHaveBeenCalled();
     });
   });
 
@@ -680,12 +755,17 @@ describe("Schematic", () => {
     const pressWith = async (target: Element, code: string, shift = false) =>
       await act(async () => {
         const mods = { ctrlKey: true, shiftKey: shift };
-        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
+        fireEvent.keyDown(target, {
+          key: "Control",
+          code: "ControlLeft",
+          ctrlKey: true,
+        });
         if (shift) fireEvent.keyDown(target, { code: "ShiftLeft", ...mods });
         fireEvent.keyDown(target, { code, ...mods });
         fireEvent.keyUp(target, { code, ...mods });
-        if (shift) fireEvent.keyUp(target, { code: "ShiftLeft", ctrlKey: true });
-        fireEvent.keyUp(target, { code: "ControlLeft" });
+        if (shift)
+          fireEvent.keyUp(target, { key: "Shift", code: "ShiftLeft", ctrlKey: true });
+        fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
       });
 
     it("should lock a symbol from its menu", async () => {

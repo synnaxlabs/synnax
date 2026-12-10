@@ -105,44 +105,16 @@ Operation struct {
     @pb
 }
 
-Rewire struct {
-    from Key = 0 {
-        @doc value     """
-            is the channel that held the path, or 0 for a span that no channel held.
-        """
-        @ref direction read
-        @ref kind      use
-        @ref on_delete weak
-    }
-    at   telem.TimeStamp {
-        @doc value "is the time at which the holder stopped holding the path."
-    }
-
-    @cpp omit
-    @doc value  "is one past holder of a channel's path."
-    @go marshal
-    @go output  "core/pkg/service/channel"
-    @pb
-    @py omit
-    @ts omit
-}
-
 Tombstone struct {
-    key     Key        {
+    key   Key        {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name    Name       {
+    name  Name       {
         @doc value "is the name of the deleted channel."
     }
-    group   group.Key? {
+    group group.Key? {
         @doc value "is the group of the deleted channel, if any."
-    }
-    rewires Rewire[]?  {
-        @doc value """
-            are the channels that held the path before, oldest first, ending in the span
-            of the deleted channel.
-        """
     }
 
     @cpp omit
@@ -214,9 +186,6 @@ Channel struct {
         @group scope      channel
         @ref kind         place
         @ref on_delete    detach
-    }
-    rewires     Rewire[]?           {
-        @doc value "are the channels that held the path before this one, oldest first."
     }
     description string = "" {
         @doc value           "is free text that says what the channel holds."
@@ -331,7 +300,7 @@ APIChannel struct {
             used for streaming purposes.
         """
     }
-    built_in    bool = false {
+    builtin     bool = false {
         @doc value "is true for a channel that a Core service makes for its own work."
         @output
     }
@@ -402,7 +371,7 @@ APIChannel struct {
 New struct extends APIChannel {
     -status
     -uses
-    -built_in
+    -builtin
     -path
     data_type? {
         @doc value """
@@ -468,7 +437,7 @@ Where filter Channel {
     leaseholder
     data_type
     is_index
-    built_in    filter.Bool        {
+    builtin     filter.Bool        {
         @doc value "matches the built-in channels, or every other channel when false."
     }
     virtual     bool               {

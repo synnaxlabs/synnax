@@ -437,8 +437,12 @@ func (r *Runner) Report(ctx context.Context, message string, err error) {
 	}
 }
 
-// describe returns the text of err for a status, with the channels of err named.
+// describe returns the text of err for a status: the description of a Failure, or err
+// with its channels named.
 func (r *Runner) describe(ctx context.Context, err error) string {
+	if f, ok := errors.AsType[Failure](err); ok {
+		return f.Description
+	}
 	return r.cfg.Channel.NameErrors(ctx, err, nil).Error()
 }
 

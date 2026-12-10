@@ -115,9 +115,14 @@ struct WriterConfig {
     /// as it keeps sync_bytes. A crash can damage only the last sync_bytes plus one
     /// record of a file, so a lower value lets a reader find more damage.
     std::uint32_t max_payload = DEFAULT_MAX_PAYLOAD;
+    /// @brief the bytes of records that the writer keeps in memory before it writes
+    /// them to the file in one call. A sync and a close write them first. When that
+    /// write fails, the writer drops them, and pos() moves back to before them. 0
+    /// writes each record at once.
+    std::size_t buffer_bytes = 0;
     /// @brief the monotonic clock that times syncs.
     x::telem::NowFunc now = [] {
-        return x::telem::TimeStamp(
+        return x::telem::Timestamp(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()
             )
@@ -126,8 +131,11 @@ struct WriterConfig {
     };
     /// @brief called with each file that open creates, before open writes it.
     x::fs::OnCreate on_create = x::fs::no_create_hook;
+    /// @brief writes the file and its directory to the disk after open, and at each
+    /// sync. The create of a new file syncs with the real disk.
+    x::fs::Disk disk;
     /// @brief gets the result of each sync of the file and returns the result the
-    /// writer uses.
+    /// writer uses. Unlike disk, it cannot skip the sync itself.
     std::function<x::errors::Error(const x::errors::Error &)> on_sync =
         [](const x::errors::Error &err) { return err; };
 };
@@ -147,11 +155,16 @@ class Writer {
     std::uint64_t unsynced = 0;
     std::uint64_t synced = 0;
     std::uint32_t salt = 0;
-    x::telem::TimeStamp last_sync;
+    /// @brief the records not yet written to the file, up to cfg.buffer_bytes.
+    std::string pending;
+    x::telem::Timestamp last_sync;
     /// @brief stops writes after a write, sync, or close.
     x::errors::Error failed;
     /// @brief stops syncs, because the OS can drop the pages of a failed sync.
     x::errors::Error sync_failed;
+
+    /// @brief writes pending to the file. Requires mu.
+    x::errors::Error flush_locked();
 
     Writer(
         WriterConfig cfg,
@@ -201,6 +214,10 @@ public:
 
     /// @returns the byte position after the last record written.
     [[nodiscard]] std::uint64_t pos() const;
+
+    /// @returns the bytes of the records that the writer keeps in memory and has not
+    /// written to the file.
+    [[nodiscard]] std::size_t buffered() const;
 
     /// @returns the byte position after the last record on the disk. A power loss keeps
     /// the records before it. Read a file that a writer appends to only up to it.
@@ -290,21 +307,55 @@ struct Offset {
     std::uint64_t pos = 0;
 };
 
-/// @brief reads the offset file at path, and removes the temp files that a crash during
-/// commit_offset left. Call it only while no commit_offset to path runs.
-/// @returns std::nullopt when the file does not exist. UNKNOWN_MAGIC, UNKNOWN_VERSION,
-/// UNKNOWN_FLAG, UNKNOWN_TYPE, or CORRUPT when the file is not a valid offset file for
-/// this Driver.
-std::pair<std::optional<Offset>, x::errors::Error>
-read_offset(const std::filesystem::path &path, const Magic &magic);
+/// @brief a file that holds a committed offset. It is a file start and two slots, each
+/// a record of a sequence number and an offset. The valid slot with the higher sequence
+/// number holds the offset. A commit writes the other slot in place, so a crash leaves
+/// the old or the new offset. The file stays open, so a commit never opens it again.
+/// Not safe for concurrent use. Only one OffsetFile of a path can commit at a time.
+class OffsetFile {
+    std::filesystem::path path;
+    Magic magic;
+    x::fs::OnCreate on_create;
+    x::fs::Disk disk;
+    std::unique_ptr<x::fs::File> file;
+    std::uint32_t salt = 0;
+    std::uint64_t slot_bytes = 0;
+    /// @brief the sequence number of the newest slot, or 0 for a file with no offset.
+    std::uint64_t seq = 0;
+    /// @brief the slot that holds the newest offset, 0 or 1.
+    std::uint64_t index = 0;
+    std::optional<Offset> committed;
 
-/// @brief replaces the offset file at path with the offset, so a crash leaves the old
-/// or the new offset. Returns after the new offset is on the disk. Calls on_create with
-/// the temp file it writes.
-x::errors::Error commit_offset(
-    const std::filesystem::path &path,
-    const Magic &magic,
-    const Offset &offset,
-    const x::fs::OnCreate &on_create = x::fs::no_create_hook
-);
+    OffsetFile(
+        std::filesystem::path path,
+        const Magic &magic,
+        x::fs::OnCreate on_create,
+        x::fs::Disk disk
+    );
+    x::errors::Error open_existing();
+    x::errors::Error create();
+
+public:
+    /// @brief opens the offset file at path. A missing file, or a file of zeros, has no
+    /// offset. The first commit then creates the file, calls on_create with it, and
+    /// writes it. Each commit writes the file to the disk with disk.
+    /// @returns UNKNOWN_MAGIC, UNKNOWN_VERSION, or UNKNOWN_FLAG when the file is not an
+    /// offset file for this Driver. CORRUPT when the file start is damaged or no slot
+    /// is valid.
+    static std::pair<std::unique_ptr<OffsetFile>, x::errors::Error> open(
+        std::filesystem::path path,
+        const Magic &magic,
+        x::fs::OnCreate on_create = x::fs::no_create_hook,
+        x::fs::Disk disk = {}
+    );
+
+    /// @returns the last committed offset, or std::nullopt when there is none.
+    [[nodiscard]] std::optional<Offset> offset() const;
+
+    /// @brief writes offset to the slot that does not hold the newest offset, and
+    /// returns after it is on the disk. After an error, the next commit writes the same
+    /// slot again, so the newest offset on the disk stays valid.
+    /// @returns the errors of open when a failed commit left a file to open.
+    x::errors::Error commit(const Offset &offset);
+};
 }

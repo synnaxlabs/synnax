@@ -69,6 +69,8 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	mqttSvc        *mqtt.Service
+	secretSvc      *secret.Service
+	certSvc        *certificate.Service
 	// host is the key of the Core that the services run on.
 	host node.Key
 )
@@ -80,6 +82,12 @@ func TestMQTT(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// containSubstringFold matches a string that holds substr in any case. A task status
+// description starts a validation error with an upper case letter.
+func containSubstringFold(substr string) OmegaMatcher {
+	return WithTransform(strings.ToLower, ContainSubstring(strings.ToLower(substr)))
+}
 
 // brokers holds the brokers that the current spec started.
 var brokers []*testBroker
@@ -124,6 +132,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 		Rack:   rackSvc,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: core.Channel,
 		TS:      core.Storage.TS,
@@ -131,10 +143,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      db,
 		HostKey: core.Identity.HostKey,
 		Status:  statusSvc,
-	}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        db,
-		NameRules: channeltestutil.NameRules(),
+		Group:   groups,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      db,
@@ -157,26 +166,27 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:        imex.NewService(),
 		Enumeration: enumerationSvc,
 	}))
-	secrets := secrettestutil.OpenService(
+	secretSvc = secrettestutil.OpenService(
 		ctx,
 		db,
 		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 	)
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      db,
+		Secret:  secretSvc,
+		Status:  statusSvc,
+		Rack:    rackSvc.EmbeddedKey,
+		HostKey: 1,
+	}))
 	mqttSvc = MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
 		DB:          db,
 		Channel:     channelSvc,
 		ICD:         icdSvc,
 		Enumeration: enumerationSvc,
 		Status:      statusSvc,
-		Secret:      secrets,
-		Certificate: MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
-			DB:      db,
-			Secret:  secrets,
-			Status:  statusSvc,
-			Rack:    rackSvc.EmbeddedKey,
-			HostKey: 1,
-		})),
-		Rack: rackSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Rack:        rackSvc,
 	}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
@@ -209,6 +219,8 @@ type testBroker struct {
 	keepAlives []uint16
 	// refusing makes the broker refuse each new connection.
 	refusing atomic.Bool
+	// refused counts the connections that the broker refused while refusing was set.
+	refused atomic.Int64
 	// early is a message that the broker publishes as each client subscribes, before it
 	// sends the client its retained messages.
 	early atomic.Pointer[received]
@@ -307,6 +319,7 @@ func (h *connectHook) Provides(b byte) bool { return b == mochi.OnConnect }
 
 func (h *connectHook) OnConnect(cl *mochi.Client, pk packets.Packet) error {
 	if h.broker.refusing.Load() {
+		h.broker.refused.Add(1)
 		return packets.ErrServerUnavailable
 	}
 	if old, ok := h.broker.server.Clients.Get(cl.ID); ok && !old.Net.Inline {

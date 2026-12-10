@@ -35,12 +35,16 @@ namespace arc::stl::math {
 inline constexpr const char *MODULE_NAME = "math";
 inline constexpr const char *RESET_INPUT_PARAM = "reset";
 
-/// @brief raises base to exp in O(log exp) steps. The result wraps on overflow, and a
-/// negative exp gives 1.
+/// @brief raises base to exp in O(log exp) steps. The result wraps on overflow. A
+/// negative exp truncates 1/base^-exp toward zero, and 0 to a negative exp gives 0.
 template<typename T>
 T int_pow(T base, T exp) {
     if constexpr (std::is_signed_v<T>)
-        if (exp < 0) return 1;
+        if (exp < 0) {
+            if (base == 1) return 1;
+            if (base == -1) return exp % 2 == 0 ? 1 : -1;
+            return 0;
+        }
     // Unsigned math wraps instead of overflowing, and unsigned int stops a narrow type
     // from promoting to int.
     using N = std::make_unsigned_t<T>;
@@ -67,8 +71,8 @@ private:
     int64_t sample_count = 0;
     /// @brief the running sum of an average, cleared when the count restarts.
     double sum = 0;
-    x::telem::TimeStamp start_time{0};
-    x::telem::TimeStamp last_reset_time{0};
+    x::telem::Timestamp start_time{0};
+    x::telem::Timestamp last_reset_time{0};
     size_t input_idx;
     std::optional<size_t> reset_idx;
 
@@ -89,8 +93,8 @@ public:
     x::errors::Error next(runtime::node::Context &ctx) override {
         if (!this->state.refresh_inputs()) return x::errors::NIL;
         const auto &input_time = this->state.input_time(this->input_idx);
-        if (this->start_time == x::telem::TimeStamp(0) && !input_time->empty())
-            this->start_time = x::telem::TimeStamp(input_time->at<int64_t>(0));
+        if (this->start_time == x::telem::Timestamp(0) && !input_time->empty())
+            this->start_time = x::telem::Timestamp(input_time->at<int64_t>(0));
 
         bool should_reset = false;
 
@@ -98,12 +102,12 @@ public:
             const auto &reset_data = this->state.input(*this->reset_idx);
             const auto &reset_time = this->state.input_time(*this->reset_idx);
             for (size_t i = 0; i < reset_data->size(); i++) {
-                auto ts = x::telem::TimeStamp(reset_time->at<int64_t>(i));
+                auto ts = x::telem::Timestamp(reset_time->at<int64_t>(i));
                 if (ts > this->last_reset_time && reset_data->at<bool>(i))
                     should_reset = true;
             }
             if (!reset_time->empty())
-                this->last_reset_time = x::telem::TimeStamp(
+                this->last_reset_time = x::telem::Timestamp(
                     reset_time->at<int64_t>(-1)
                 );
         }
@@ -112,7 +116,7 @@ public:
             this->state.numeric_input<int64_t>("duration")
         );
         if (duration > x::telem::TimeSpan(0) && !input_time->empty()) {
-            auto current_time = x::telem::TimeStamp(input_time->at<int64_t>(-1));
+            auto current_time = x::telem::Timestamp(input_time->at<int64_t>(-1));
             if (x::telem::TimeSpan(current_time - this->start_time) >= duration) {
                 should_reset = true;
                 this->start_time = current_time;
@@ -179,8 +183,8 @@ public:
         if (this->reset_idx.has_value()) {
             const auto &reset_data = this->state.input(*this->reset_idx);
             alignment += reset_data->alignment;
-            if (reset_data->time_range.start != x::telem::TimeStamp(0) &&
-                (time_range.start == x::telem::TimeStamp(0) ||
+            if (reset_data->time_range.start != x::telem::Timestamp(0) &&
+                (time_range.start == x::telem::Timestamp(0) ||
                  reset_data->time_range.start < time_range.start))
                 time_range.start = reset_data->time_range.start;
             if (reset_data->time_range.end > time_range.end)
@@ -197,8 +201,8 @@ public:
     void reset(runtime::node::Context &) override {
         this->state.reset();
         this->sample_count = 0;
-        this->start_time = x::telem::TimeStamp(0);
-        this->last_reset_time = x::telem::TimeStamp(0);
+        this->start_time = x::telem::Timestamp(0);
+        this->last_reset_time = x::telem::Timestamp(0);
     }
 
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
@@ -703,7 +707,7 @@ public:
             cfg.state.init_input(
                 ri,
                 x::mem::make_local_shared<x::telem::Series>(false),
-                x::mem::make_local_shared<x::telem::Series>(x::telem::TimeStamp(1))
+                x::mem::make_local_shared<x::telem::Series>(x::telem::Timestamp(1))
             );
         }
 

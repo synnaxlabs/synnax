@@ -9,7 +9,6 @@
 
 import { ethercat } from "@synnaxlabs/client";
 
-import { HARDWARE as LEGACY_HARDWARE } from "@/feature/ethercat/device/hardware";
 import {
   formatLocation,
   type Slot,
@@ -22,7 +21,7 @@ import {
   useSave,
   useSuspended,
 } from "@/feature/ethercat/slave/queries";
-import { Device } from "@/platform/device";
+import type { Device } from "@/platform/device";
 
 /** @returns the bus slot of the slave on the master, or null if the bus lacks it. */
 export const slotOf = (
@@ -56,10 +55,4 @@ export const ADAPTER: Device.Adapter = {
   use: useConfigurable,
   useSave,
   useChangeIdentifier,
-};
-
-/** The hardware integration whose configure form writes the typed slave table. */
-export const HARDWARE: Device.Hardware = {
-  ...LEGACY_HARDWARE,
-  Configure: Device.createConfigure({ icon: LEGACY_HARDWARE.icon, adapter: ADAPTER }),
 };

@@ -14,6 +14,7 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
     [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
     [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
+    [--transcript PATH --transcript-key KEY]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
@@ -43,6 +44,12 @@ outside the sandbox are off: Edit, Write, NotebookEdit, WebFetch, and WebSearch.
 --timeout-minutes left, at most MAX_RESUMES times, and tells it the minutes left. An
 agent that ends its turn early then goes on with its task.
 
+--transcript writes the CLI output of each run of the session, encrypted to the GPG
+public key file KEY, to PATH. For Claude Code, that is the stream of every message and
+tool result. The file is written even when the run fails or times out. A key that
+cannot encrypt fails the wrapper before the agent starts. It takes no --recipient, whose
+agent keeps nothing but its report.
+
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
 opens nothing.
@@ -58,11 +65,13 @@ start and every 45 minutes while the agent runs, so a run can outlast the hour a
 lives. --recipient takes no --app. Without --app, `gh` and Git use GH_TOKEN or their own
 logins.
 
-Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_GIT_NAME and
-AGENT_GIT_EMAIL are the bot identity for commits. BLOB_READ_WRITE_TOKEN stores
-screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when set. A Claude Code or Codex
-login authenticates the CLI. pr and comment need a clean checkout. AGENT_DEADLINE, the
-Unix time the job stops the agent, gives the minutes a Claude Code run left.
+Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_MODEL picks
+the Claude Code model when --model is absent, else CLAUDE_MODEL. Codex uses its login's
+default model. AGENT_GIT_NAME and AGENT_GIT_EMAIL are the bot identity for commits.
+BLOB_READ_WRITE_TOKEN stores screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when
+set. A Claude Code or Codex login authenticates the CLI. pr and comment need a clean
+checkout. AGENT_DEADLINE, the Unix time the job stops the agent, gives the minutes a
+Claude Code run left.
 """
 
 import argparse
@@ -94,6 +103,8 @@ from typing import Any
 
 AGENTS = ("claude", "codex")
 OUTPUTS = ("pr", "comment", "report")
+# Without a model, Claude Code uses its login's default, which differs by seat.
+CLAUDE_MODEL = "claude-opus-5-5"
 BASE = "main"
 BLOB_API = "https://vercel.com/api/blob"
 BLOB_API_VERSION = "13"
@@ -155,6 +166,8 @@ class Options:
     app: str | None = None
     app_key_fd: int | None = None
     resume_minutes: int | None = None
+    transcript: Path | None = None
+    transcript_key: Path | None = None
 
 
 def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
@@ -186,6 +199,8 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     p.add_argument("--app", help="client ID of the GitHub App")
     p.add_argument("--app-key-fd", type=int, help="descriptor of the App private key")
     p.add_argument("--resume-minutes", type=int)
+    p.add_argument("--transcript", type=Path, help="file for the encrypted output")
+    p.add_argument("--transcript-key", type=Path, help="GPG public key file")
     a = p.parse_args(argv)
     if a.agent is None:
         p.error("--agent is required when AGENT_DEFAULT is not set")
@@ -207,16 +222,23 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("--recipient needs --output report")
     if (a.app is None) != (a.app_key_fd is None):
         p.error("--app and --app-key-fd go together")
+    if (a.transcript is None) != (a.transcript_key is None):
+        p.error("--transcript and --transcript-key go together")
+    if a.transcript is not None and a.recipient is not None:
+        p.error("--transcript takes no --recipient: a private agent keeps no output")
     if a.app is not None and a.recipient is not None:
         p.error("--recipient takes no --app: a private agent gets no token")
     text = a.prompt if a.prompt is not None else a.prompt_file.read_text()
     if not text.strip():
         p.error("the prompt is empty")
+    model = a.model
+    if model is None and a.agent == "claude":
+        model = env.get("AGENT_MODEL") or CLAUDE_MODEL
     return Options(
         prompt=text.strip(),
         agent=a.agent,
         output=a.output,
-        model=a.model,
+        model=model,
         max_turns=a.max_turns,
         timeout_minutes=a.timeout_minutes,
         pr=a.pr,
@@ -232,6 +254,8 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         app=a.app,
         app_key_fd=a.app_key_fd,
         resume_minutes=a.resume_minutes,
+        transcript=a.transcript.resolve() if a.transcript else None,
+        transcript_key=a.transcript_key.resolve() if a.transcript_key else None,
     )
 
 
@@ -300,8 +324,9 @@ def instructions(opts: Options, *, out: Path) -> str:
         ]
     elif opts.recipient is not None:
         lines.append(
-            "Your final message is a private report. Never commit, push, or write to"
-            " GitHub or any other service."
+            "Your final message is a private report. If your instructions ask for"
+            f" `{out}/report.md`, that file replaces it. Never commit, push, or write"
+            " to GitHub or any other service."
         )
     else:
         lines.append(
@@ -606,10 +631,11 @@ def run_cli(
     env: dict[str, str],
     quiet: bool = False,
     seconds: float | None = None,
+    streams: list[str] | None = None,
 ) -> str:
     """Runs the agent CLI for seconds, or --timeout-minutes when None, and returns its
     final message on stdout. Prints how a Claude Code run ended to stderr and the step
-    summary.
+    summary. Appends the CLI output to streams, even when the run times out.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
@@ -620,11 +646,15 @@ def run_cli(
             seconds = opts.timeout_minutes * 60
         code, stdout = run_agent(cmd, env=env, seconds=seconds, quiet=quiet)
     except subprocess.TimeoutExpired as e:
+        if streams is not None and isinstance(e.output, str):
+            streams.append(e.output)
         if opts.agent == "claude" and isinstance(e.output, str):
             # The kill can cut the last line.
             stream = e.output[: e.output.rfind("\n") + 1]
             log_summary(stream_events(stream))
         raise
+    if streams is not None:
+        streams.append(stdout)
     if opts.agent != "claude":
         if code != 0:
             raise subprocess.CalledProcessError(code, cmd[:1])
@@ -651,17 +681,24 @@ def resume_prompt(minutes: int) -> str:
 
 
 def run_session(
-    opts: Options, *, prompt: str, out: Path, env: dict[str, str], quiet: bool = False
+    opts: Options,
+    *,
+    prompt: str,
+    out: Path,
+    env: dict[str, str],
+    quiet: bool = False,
+    streams: list[str] | None = None,
 ) -> str:
     """Runs the agent on prompt within --timeout-minutes and returns its final
     message. With --resume-minutes, resumes the session while more than that many
     minutes are left, at most MAX_RESUMES times. A resume that fails or times out
     ends the session with the message of the last run that finished. Raises as
-    run_cli does for the first run, and on a usage limit or a rejected login."""
+    run_cli does for the first run, and on a usage limit or a rejected login. Appends
+    the output of each run to streams."""
     deadline = time.monotonic() + opts.timeout_minutes * 60
     session = str(uuid.uuid4()) if opts.resume_minutes is not None else None
     cmd = agent_command(opts, prompt=prompt, out=out, session=session)
-    message = run_cli(opts, cmd, env=env, quiet=quiet)
+    message = run_cli(opts, cmd, env=env, quiet=quiet, streams=streams)
     if opts.resume_minutes is None:
         return message
     for _ in range(MAX_RESUMES):
@@ -677,7 +714,9 @@ def run_session(
             resume=True,
         )
         try:
-            message = run_cli(opts, cmd, env=env, quiet=quiet, seconds=left)
+            message = run_cli(
+                opts, cmd, env=env, quiet=quiet, seconds=left, streams=streams
+            )
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
             print(f"The resumed session did not finish: {e!r}", file=sys.stderr)
             break
@@ -997,6 +1036,11 @@ def deliver(argv: Sequence[str]) -> int:
     os.chdir(root)
     if pushes and subprocess.check_output(["git", "status", "--porcelain"], text=True):
         sys.exit("The checkout has uncommitted changes, which would ship with the PR")
+    if opts.transcript_key is not None:
+        try:
+            encrypt("", recipient=opts.transcript_key)
+        except RuntimeError as e:
+            sys.exit(f"--transcript-key cannot encrypt: {e}")
     # The runner deletes RUNNER_TEMP after each job, even a cancelled one.
     out = Path(tempfile.mkdtemp(prefix="agent-", dir=env.get("RUNNER_TEMP")))
     (out / "images").mkdir()
@@ -1048,10 +1092,24 @@ def deliver(argv: Sequence[str]) -> int:
     if opts.recipient is not None:
         try:
             agent_env = {**private_env(env, out=out), "AGENT_OUT_DIR": str(out)}
-            stdout = run_session(
-                opts, prompt=prompt, out=out, env=agent_env, quiet=True
+            try:
+                stdout = run_session(
+                    opts, prompt=prompt, out=out, env=agent_env, quiet=True
+                )
+            except BaseException:
+                # A run cut short still delivers the findings written so far.
+                if partial := read(out / "report.md"):
+                    write_output(
+                        env,
+                        name="report",
+                        value=encrypt(partial, recipient=opts.recipient),
+                    )
+                raise
+            message = (
+                read(out / "report.md")
+                or read(out / "last-message.md")
+                or stdout.strip()
             )
-            message = read(out / "last-message.md") or stdout.strip()
             write_output(
                 env, name="report", value=encrypt(message, recipient=opts.recipient)
             )
@@ -1062,11 +1120,14 @@ def deliver(argv: Sequence[str]) -> int:
     report = opts.output == "report" and not opts.dry_run
     agent_env = git_env if report else gh_env
     agent_env = {**agent_env, "AGENT_OUT_DIR": str(out)}
+    streams: list[str] = []
     try:
-        stdout = run_session(opts, prompt=prompt, out=out, env=agent_env)
+        stdout = run_session(
+            opts, prompt=prompt, out=out, env=agent_env, streams=streams
+        )
     except BaseException:
-        # A run cut short by its time limit or an error still delivers the report
-        # file, which names the PRs the agent opened.
+        # A run cut short by its time limit or an error still delivers the report file,
+        # which names the PRs the agent opened.
         if opts.output == "report" and (partial := read(out / "report.md")):
             write_report(env, partial)
         raise
@@ -1074,6 +1135,15 @@ def deliver(argv: Sequence[str]) -> int:
         # The last token lives at least 15 more minutes, which delivery fits in.
         if stop_refresh is not None:
             stop_refresh()
+        if opts.transcript is not None and opts.transcript_key is not None:
+            # The key worked at start, and a lost transcript must not change how the run
+            # ends.
+            try:
+                opts.transcript.write_text(
+                    encrypt("".join(streams), recipient=opts.transcript_key)
+                )
+            except (RuntimeError, OSError) as e:
+                print(f"The transcript was not written: {e}", file=sys.stderr)
     message = read(out / "report.md") or read(out / "last-message.md") or stdout.strip()
 
     images = find_images(opts, out=out)

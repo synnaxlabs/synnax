@@ -39,6 +39,7 @@ const root = deep.path<Task.Values<DigitalWriteSchemas>>();
 
 const Properties = () => (
   <Flex.Box x>
+    <Task.Fields.ExecutionRate />
     <Task.Fields.StateUpdateRate />
   </Flex.Box>
 );
@@ -141,7 +142,7 @@ const configureDevice = async (
         isIndex: true,
       });
       dout.stateIndex = stateIndex.key;
-      dout.channels = {};
+      for (const pair of Object.values(dout.channels)) pair.state = 0;
     }
     const commandsToCreate: DOChannel[] = [];
     const statesToCreate: DOChannel[] = [];

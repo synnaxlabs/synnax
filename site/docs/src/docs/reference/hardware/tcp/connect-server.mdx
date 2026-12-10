@@ -122,7 +122,7 @@ client.tcp.servers.delete(server.key)
   <Fragment slot="typescript">
 
 ```typescript
-const server = await client.tcp.servers.retrieve({ name: "Gas analyzer", one: true });
+const server = await client.tcp.servers.retrieve({ name: "Gas analyzer" });
 const servers = await client.tcp.servers.retrieve({ rack: rack.key });
 await client.tcp.servers.delete(server.key);
 ```

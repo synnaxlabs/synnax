@@ -41,7 +41,7 @@ from synnax.arc.types_gen import (
     resource_id,
 )
 from synnax.resource import ID
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import crdt, filter
 from x.lists import normalize
 
@@ -52,16 +52,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     arcs: list[Payload] = []
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
 
 
 class _UpdateTaskRequest(BaseModel):
@@ -171,6 +161,11 @@ class Client:
             to_create = [arc]
         else:
             to_create = [_PAYLOADS[type](name=name, source=_source(mode, text, graph))]
+        # The Core sets reads and writes at each compile and refuses them at a create,
+        # so a retrieved Arc can be created again.
+        to_create = [
+            a.model_copy(update={"reads": [], "writes": []}) for a in to_create
+        ]
 
         res = self._client.send(
             "/arc/create", _CreateRequest(arcs=to_create), _CreateResponse
@@ -325,7 +320,9 @@ class Client:
         return sole("Arc", req, arcs) if single else arcs
 
     def delete(self, keys: Key | list[Key]) -> None:
-        self._client.send("/arc/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/arc/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
 
     def set_text(self, key: Key, text: str) -> None:
         """Replaces the text of the text-mode Arc with key. Edits that other editors
@@ -357,7 +354,9 @@ class Client:
             actions.append(actions_gen.insert_char(payload))
             origin = id_
         self._client.send(
-            "/arc/dispatch", _DispatchRequest(key=key, actions=actions), Empty
+            "/arc/dispatch",
+            DispatchRequest[Key, actions_gen.Action](key=key, actions=actions),
+            Empty,
         )
 
     def update_task(

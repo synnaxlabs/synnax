@@ -48,7 +48,7 @@ func (r Renderer) Literal(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
-		return r.wrapDistinct(typeRef, fmt.Sprintf("%q", val.StringValue))
+		return r.wrapDistinct(typeRef, literal.CppString(val.StringValue))
 	case resolution.ValueKindInt:
 		return r.wrapDistinct(typeRef, strconv.FormatInt(val.IntValue, 10))
 	case resolution.ValueKindFloat:
@@ -67,7 +67,7 @@ func (r Renderer) Literal(
 			return val.IdentValue
 		}
 		if val.IdentValue == "now" && telem.IsTimeStamp(typeRef, r.Table, "cpp") {
-			return "x::telem::TimeStamp::now()"
+			return "x::telem::Timestamp::now()"
 		}
 		if uv, ok := validation.ResolveUnionVariant(
 			val.IdentValue,

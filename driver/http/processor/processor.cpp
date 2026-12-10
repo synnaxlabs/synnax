@@ -79,7 +79,7 @@ x::errors::Error parse_curl_error(CURLcode code) {
     switch (code) {
         case CURLE_FILESIZE_EXCEEDED:
             return x::errors::Error(
-                http::errors::CRITICAL_ERROR.sub(code_str),
+                http::errors::TOO_LARGE_ERROR,
                 "response body is larger than the max_response_size of the device"
             );
         case CURLE_COULDNT_CONNECT:
@@ -229,7 +229,7 @@ Processor::~Processor() {
 
 bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     ActiveTransfer t;
-    t.start = x::telem::TimeStamp::now();
+    t.start = x::telem::Timestamp::now();
     t.promise = std::move(p.promise);
     t.base_url = p.request->base_url;
     CURL *handle = create_handle(*p.request, t);
@@ -334,7 +334,7 @@ void Processor::run() {
             if (unreachable)
                 gate.unreachable_start = std::max(gate.unreachable_start, start);
             else
-                gate.last_reached = x::telem::TimeStamp::now();
+                gate.last_reached = x::telem::Timestamp::now();
             if (!gate.touched) this->touched.push_back(gate_it);
             gate.touched = true;
         }
@@ -349,7 +349,7 @@ void Processor::run() {
                     p.promise.set_value({Response{}, SKIPPED});
                 gate.waiting.clear();
             }
-            gate.unreachable_start = x::telem::TimeStamp(0);
+            gate.unreachable_start = x::telem::Timestamp(0);
             while (gate.in_flight < gate.cap && !gate.waiting.empty()) {
                 auto next = std::move(gate.waiting.front());
                 gate.waiting.pop_front();

@@ -10,4 +10,4 @@
 export * from "@/serial/port/actions.gen";
 export * from "@/serial/port/client";
 export * from "@/serial/port/types.gen";
-export type { WhereInput } from "@/serial/port/where.gen";
+export * from "@/serial/port/where.gen";

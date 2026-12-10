@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -122,6 +124,7 @@ TEST(ErrorsTest, ClassifyTable) {
         {auth::ERR_INVALID_CREDENTIALS, Kind::REJECTED},
         {auth::ERR_ACCESS_DENIED, Kind::REJECTED},
         {x::errors::VALIDATION, Kind::REJECTED},
+        {x::errors::DECODE, Kind::REJECTED},
         {x::errors::NOT_FOUND, Kind::REJECTED},
         {x::errors::UNAUTHORIZED, Kind::REJECTED},
         {x::errors::NOT_SUPPORTED, Kind::REJECTED},
@@ -147,5 +150,77 @@ TEST(ErrorsTest, ClassifyPayload) {
 /// @brief it should classify a type that only shares a prefix with a row as a bug.
 TEST(ErrorsTest, ClassifyPrefixWithoutDot) {
     EXPECT_EQ(classify(x::errors::Error("sy.query_x", "")), Kind::BUG);
+}
+
+namespace {
+struct TestWhere {
+    [[nodiscard]] x::json::json to_json() const { return x::json::json::object(); }
+};
+
+struct TestOptions {
+    std::optional<int> limit;
+    std::optional<std::string> after;
+    std::string search_term;
+};
+
+std::pair<std::vector<std::string>, x::errors::Error> records(std::size_t count) {
+    return {std::vector<std::string>(count, "rec"), x::errors::NIL};
+}
+}
+
+/// @brief it should return the one record that the query matched.
+TEST(ErrorsTest, RetrieveOneFound) {
+    const auto record = ASSERT_NIL_P(
+        retrieve_one("range", TestWhere{}, TestOptions{}, [] { return records(1); })
+    );
+    EXPECT_EQ(record, "rec");
+}
+
+/// @brief it should reject a paged query before it runs the query.
+TEST(ErrorsTest, RetrieveOnePaged) {
+    bool ran = false;
+    ASSERT_OCCURRED_AS_P(
+        retrieve_one(
+            "range",
+            TestWhere{},
+            TestOptions{.limit = 1},
+            [&] {
+                ran = true;
+                return records(1);
+            }
+        ),
+        x::errors::VALIDATION
+    );
+    EXPECT_FALSE(ran);
+}
+
+/// @brief it should return the error of the query.
+TEST(ErrorsTest, RetrieveOneQueryError) {
+    ASSERT_OCCURRED_AS_P(
+        retrieve_one(
+            "range",
+            TestWhere{},
+            TestOptions{},
+            [] {
+                return std::pair<std::vector<std::string>, x::errors::Error>{
+                    {},
+                    freighter::UNREACHABLE
+                };
+            }
+        ),
+        freighter::UNREACHABLE
+    );
+}
+
+/// @brief it should fail when the query matched no record or more than one.
+TEST(ErrorsTest, RetrieveOneCount) {
+    ASSERT_OCCURRED_AS_P(
+        retrieve_one("range", TestWhere{}, TestOptions{}, [] { return records(0); }),
+        x::errors::NOT_FOUND
+    );
+    ASSERT_OCCURRED_AS_P(
+        retrieve_one("range", TestWhere{}, TestOptions{}, [] { return records(2); }),
+        x::errors::MULTIPLE_RESULTS
+    );
 }
 }

@@ -21,7 +21,7 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 
 namespace synnax::channel {
 
@@ -70,7 +70,7 @@ inline Channel Channel::parse(x::json::Parser parser) {
         .is_index = parser.field<bool>("is_index", false),
         .index = parser.field<Key>("index", Key(0)),
         .is_virtual = parser.field<bool>("virtual", false),
-        .built_in = parser.field<bool>("built_in", false),
+        .builtin = parser.field<bool>("builtin", false),
         .expression = parser.field<std::string>("expression", ""),
         .operations = parser.field<std::vector<Operation>>(
             "operations",
@@ -99,7 +99,7 @@ inline x::json::json Channel::to_json() const {
     j["is_index"] = this->is_index;
     j["index"] = this->index;
     j["virtual"] = this->is_virtual;
-    j["built_in"] = this->built_in;
+    j["builtin"] = this->builtin;
     j["expression"] = this->expression;
     j["operations"] = x::json::to_array(this->operations);
     j["concurrency"] = this->concurrency;
@@ -125,7 +125,7 @@ inline Where Where::parse(x::json::Parser parser) {
                              "data_type"
                          ),
         .is_index = parser.field<std::optional<::x::filter::Bool>>("is_index"),
-        .built_in = parser.field<std::optional<::x::filter::Bool>>("built_in"),
+        .builtin = parser.field<std::optional<::x::filter::Bool>>("builtin"),
         .virtual_ = parser.field<std::optional<bool>>("virtual"),
         .path = parser.field<std::optional<::x::filter::Set<std::string>>>("path"),
     };
@@ -141,7 +141,7 @@ inline x::json::json Where::to_json() const {
     if (this->leaseholder.has_value()) j["leaseholder"] = this->leaseholder->to_json();
     if (this->data_type.has_value()) j["data_type"] = this->data_type->to_json();
     if (this->is_index.has_value()) j["is_index"] = this->is_index->to_json();
-    if (this->built_in.has_value()) j["built_in"] = this->built_in->to_json();
+    if (this->builtin.has_value()) j["builtin"] = this->builtin->to_json();
     if (this->virtual_.has_value()) j["virtual"] = *this->virtual_;
     if (this->path.has_value()) j["path"] = this->path->to_json();
     return j;
@@ -207,12 +207,14 @@ inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
             "channels",
             std::vector<Channel>{}
         ),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["channels"] = x::json::to_array(this->channels);
+    j["seq"] = this->seq;
     return j;
 }
 

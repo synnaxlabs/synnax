@@ -243,8 +243,7 @@ struct StatusDetails {
     ::synnax::rack::Key rack = 0;
     /// @brief device is the key of the device.
     Key device;
-    /// @brief connected is true while the Driver confirms that it can reach the device.
-    /// A device whose state is unknown is not connected.
+    /// @brief connected is true when the latest Driver scan found the device.
     bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
@@ -541,6 +540,9 @@ struct Device {
 struct RetrieveResponse {
     /// @brief devices are the devices the request selects.
     std::vector<Device> devices;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

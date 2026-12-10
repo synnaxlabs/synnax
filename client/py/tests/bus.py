@@ -1,0 +1,97 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import synnax as sy
+from synnax import can, serial, tcp, udp
+from x import net, payload
+from x.strings import random_name
+
+
+def create_read_entry(
+    client: sy.Synnax, framing: sy.icd.Framing | None = None
+) -> sy.bus.ReadEntry:
+    """Creates an ICD with one message and returns a read entry that binds its field to
+    a channel and polls for it."""
+    level = sy.icd.UnsignedBinaryField(name="level", start_bit=0, bit_length=8)
+    message = sy.icd.Message(
+        name="Reading", payload=sy.icd.BinaryPayload(fields=[level])
+    )
+    ic = client.icds.create(
+        sy.ICD(name=random_name(), messages=[message], framing=framing)
+    )
+    return sy.bus.ReadEntry(
+        icd=ic.key,
+        messages=[
+            sy.icd.ReadMessage(
+                message=message.key,
+                bindings=[sy.icd.ReadBinding(field=level.key, channel=1234)],
+            )
+        ],
+        poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
+    )
+
+
+def create_write_target(
+    client: sy.Synnax, framing: sy.icd.Framing | None = None
+) -> sy.bus.WriteTarget:
+    """Creates an ICD with one message and returns a write target that sends it every
+    100ms, with one field bound to a channel and one to a fixed value."""
+    valve = sy.icd.UnsignedBinaryField(name="valve", start_bit=0, bit_length=8)
+    unit = sy.icd.UnsignedBinaryField(name="unit", start_bit=8, bit_length=8)
+    message = sy.icd.Message(
+        name="Command", payload=sy.icd.BinaryPayload(fields=[valve, unit])
+    )
+    ic = client.icds.create(
+        sy.ICD(name=random_name(), messages=[message], framing=framing)
+    )
+    return sy.bus.WriteTarget(
+        icd=ic.key,
+        message=sy.icd.WriteMessage(
+            message=message.key,
+            bindings=[
+                sy.icd.ChannelWriteBinding(field=valve.key, channel=4321),
+                sy.icd.ValueWriteBinding(
+                    field=unit.key,
+                    value=sy.icd.UnsignedWriteValue(value=payload.Unsigned(1)),
+                ),
+            ],
+        ),
+        period=100 * sy.TimeSpan.MILLISECOND,
+    )
+
+
+def new_socket(rack: sy.Rack, name: str = "Telemetry") -> udp.socket.Socket:
+    """Returns a socket. It holds the only endpoint values of the tests."""
+    return udp.socket.Socket(
+        rack=rack.key,
+        name=name,
+        local=net.BindAddress(host="0.0.0.0", port=5000),
+        remote=net.Endpoint(host="10.0.0.2", port=5001),
+    )
+
+
+def new_server(rack: sy.Rack, name: str = "PLC") -> tcp.server.Server:
+    return tcp.server.Server(
+        rack=rack.key,
+        name=name,
+        address=net.Endpoint(host="10.0.0.2", port=502),
+    )
+
+
+def new_bus(rack: sy.Rack, name: str = "Engine bus") -> can.bus.Bus:
+    return can.bus.Bus(rack=rack.key, name=name, interface="can0")
+
+
+def new_port(rack: sy.Rack, name: str = "Scale") -> serial.port.Port:
+    return serial.port.Port(
+        rack=rack.key,
+        name=name,
+        path="/dev/ttyUSB0",
+        line=serial.port.Line(baud_rate=9600),
+    )

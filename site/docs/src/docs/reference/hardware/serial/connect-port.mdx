@@ -139,7 +139,7 @@ client.serial.ports.delete(port.key)
   <Fragment slot="typescript">
 
 ```typescript
-const port = await client.serial.ports.retrieve({ name: "Scale", one: true });
+const port = await client.serial.ports.retrieve({ name: "Scale" });
 const ports = await client.serial.ports.retrieve({ rack: rack.key });
 await client.serial.ports.delete(port.key);
 ```

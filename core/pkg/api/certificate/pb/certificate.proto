@@ -60,4 +60,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // certificates are the certificates the request selects.
   repeated .service.certificate.pb.Certificate certificates = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

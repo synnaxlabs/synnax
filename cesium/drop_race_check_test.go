@@ -123,6 +123,7 @@ var _ = Describe("Drop races", func() {
 		go func() {
 			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{key},
+				Clock:    key,
 				Start:    10 * telem.SecondTS,
 			})
 			opens <- opened{w: w, err: err}

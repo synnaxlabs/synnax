@@ -12,7 +12,7 @@ import { deep, net } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Address } from "@/platform/address";
 import { renderWithConsole } from "@/testutil";
@@ -36,11 +36,7 @@ const Fixture = ({ value, onChange }: FixtureProps): ReactElement => {
   });
   return (
     <Form.Form<typeof schema> {...form}>
-      <Address.Field
-        path={path.address}
-        defaultPort={8883}
-        hostPlaceholder="broker.example.com"
-      />
+      <Address.Field path={path.address} defaultPort={8883} />
     </Form.Form>
   );
 };

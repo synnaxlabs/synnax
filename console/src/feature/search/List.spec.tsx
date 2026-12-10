@@ -33,8 +33,12 @@ const client = createTestClient();
 
 const PLACEHOLDER = <>Search</>;
 
-// The keys of the rename commands, which share Mod+E.
-const BINDINGS = Command.createBindings([...Panel.COMMANDS, ...Tree.COMMANDS]);
+// The keys of the rename commands, which share Mod+E, and of the result actions.
+const BINDINGS = Command.createBindings([
+  ...Panel.COMMANDS,
+  ...Tree.COMMANDS,
+  ...Search.COMMANDS,
+]);
 
 interface HarnessProps {
   items?: PlatformSearch.ListItems;
@@ -73,6 +77,12 @@ const renderSearch = async (
 
 const NoPart = (): null => null;
 
+// The key a browser sends with each code the specs press.
+const keyOf = (code: string): string => {
+  if (code.startsWith("Key")) return code.slice(3).toLowerCase();
+  return code.replace(/^(Control|Meta|Alt|Shift)(Left|Right)$/, "$1");
+};
+
 // Presses keys in the search field, which keeps the focus while the palette is open.
 const press = (...codes: string[]): void => {
   const input = searchInput();
@@ -81,8 +91,14 @@ const press = (...codes: string[]): void => {
     ctrlKey: codes.some((code) => code.startsWith("Control")),
     altKey: codes.some((code) => code.startsWith("Alt")),
   };
-  codes.forEach((code) => fireEvent.keyDown(input, { code, ...modifiers }));
-  codes.toReversed().forEach((code) => fireEvent.keyUp(input, { code, ...modifiers }));
+  codes.forEach((code) =>
+    fireEvent.keyDown(input, { key: keyOf(code), code, ...modifiers }),
+  );
+  codes
+    .toReversed()
+    .forEach((code) =>
+      fireEvent.keyUp(input, { key: keyOf(code), code, ...modifiers }),
+    );
 };
 
 const createChannels = async (count: number): Promise<channel.Channel[]> => {
@@ -107,8 +123,8 @@ const searchInput = (): HTMLInputElement => {
   return input;
 };
 
-// The details pane also shows the name of the highlighted result, so a spec looks for
-// a result's name only in the list.
+// The details pane also shows the name of the highlighted result, so a spec looks for a
+// result's name only in the list.
 const findListed = async (name: string): Promise<void> => {
   await waitFor(() => {
     const items = document.querySelectorAll(".console-palette__list .lyra-list__item");
@@ -280,9 +296,9 @@ describe("Search.List", () => {
       expect(renameTab).not.toHaveBeenCalled();
     });
 
-    it("opens beside on Cmd+Enter, and never runs Enter or a save", async () => {
+    it("opens beside on Mod+Enter, and never runs Enter or a save", async () => {
       await renderActions(1);
-      press("MetaLeft", "Enter");
+      press("ControlLeft", "Enter");
       expect(beside).toHaveBeenCalledTimes(1);
       expect(onSelect).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
@@ -295,7 +311,7 @@ describe("Search.List", () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
 
-    it("opens the menu of the highlighted result on Cmd+K", async () => {
+    it("opens the menu of the highlighted result on Mod+K", async () => {
       const [ch] = await renderActions(1);
       const opened: (string | null)[] = [];
       // jsdom has no top layer for the menu, so the spec stops the event first.
@@ -304,7 +320,7 @@ describe("Search.List", () => {
         opened.push(e.target instanceof Element ? e.target.textContent : null);
       };
       document.addEventListener("contextmenu", handleContextMenu, { capture: true });
-      press("MetaLeft", "KeyK");
+      press("ControlLeft", "KeyK");
       document.removeEventListener("contextmenu", handleContextMenu, { capture: true });
       expect(opened).toEqual([expect.stringContaining(ch.name)]);
       expect(onSelect).not.toHaveBeenCalled();

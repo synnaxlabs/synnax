@@ -61,7 +61,7 @@ class Base(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
-    updated: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    updated: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     uses: list[resource.ID] | None = None
 
     @_override
@@ -139,7 +139,7 @@ class FileSecret(Base):
     """
 
     source: Literal["file"] = "file"
-    file_name: str
+    filename: str
     rack: rack_.Key = Field(gt=0, le=4294967295)
 
 
@@ -178,9 +178,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         secrets: Are the secrets the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     secrets: list[Secret] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

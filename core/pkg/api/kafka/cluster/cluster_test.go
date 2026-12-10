@@ -10,7 +10,6 @@
 package cluster_test
 
 import (
-	"bytes"
 	"slices"
 	"uuid"
 
@@ -297,25 +296,15 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				prefix = uuid.New().String()
-				named := func(name string) cluster.Key {
-					GinkgoHelper()
-					return createCluster(
-						ctx,
-						func(c *cluster.Cluster) { c.Name = prefix + name },
-					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []cluster.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b cluster.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
-				})
-				byName = []cluster.Key{tie[0], tie[1], beta, gamma}
+				byName = testutil.CreateNameOrder(
+					prefix,
+					func(name string) cluster.Key {
+						return createCluster(
+							ctx,
+							func(c *cluster.Cluster) { c.Name = name },
+						).Key
+					},
+				)
 				grantRetrieve(ctx)
 			})
 			page := func(ctx SpecContext, order apicluster.Order) []cluster.Key {
@@ -329,12 +318,7 @@ var _ = Describe("Service", func() {
 						testutil.AuthedCtx(ctx, u),
 						apicluster.RetrieveRequest{
 							Where: &cluster.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
+								In: testutil.OrderNames(prefix),
 							}},
 							Order: &order,
 							After: after,

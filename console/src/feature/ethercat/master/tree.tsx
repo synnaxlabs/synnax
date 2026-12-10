@@ -22,6 +22,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteMaster = Tree.createUseDelete({
   type: "EtherCAT master",
+  icon: "Logo.EtherCAT",
   description: "Deleting a master also deletes the slaves on its bus.",
   useUpdate: useDelete,
   convertKey: String,
@@ -49,7 +50,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && ids.length === 1 && (
         <ContextMenu.RenameItem
           onClick={() => rename(resources[0])}
-          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
       <Menu.Divider />

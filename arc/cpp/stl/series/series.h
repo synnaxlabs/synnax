@@ -9,8 +9,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 
 #include "wasmtime.hh"
 
@@ -22,6 +24,10 @@
 namespace arc::stl::series {
 
 inline constexpr const char *MODULE_NAME = "series";
+
+/// @brief returns a trap when index is outside a series of size samples. A negative
+/// index counts from the end.
+std::optional<wasmtime::Trap> check_index(uint32_t index, size_t size);
 
 class Module : public stl::Module {
     std::shared_ptr<State> series_state;

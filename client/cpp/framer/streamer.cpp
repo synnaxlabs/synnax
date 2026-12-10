@@ -22,19 +22,25 @@ void StreamerConfig::to_proto(grpc::framer::StreamerRequest &f) const {
     f.set_missed_requested(static_cast<bool>(this->on_missed));
 }
 
-std::pair<Streamer, x::errors::Error>
-Client::open_streamer(const StreamerConfig &config) const {
-    auto [net_stream, err] = streamer_client->stream("/frame/stream");
+std::pair<Streamer, x::errors::Error> Client::open_streamer(
+    const StreamerConfig &config,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) const {
+    auto [net_stream, err] = this->streamer_client->stream_cancellable(
+        "/frame/stream",
+        canceler
+    );
     if (err) return {Streamer(), err};
     grpc::framer::StreamerRequest req;
     config.to_proto(req);
     if (!net_stream->send(req).ok()) net_stream->close_send();
     Codec codec(this->channel_client);
-    if (const auto codec_err = codec.update(config.channels))
+    if (const auto codec_err = codec.update(config.channels, canceler))
         return {Streamer(), codec_err};
     auto [_, res_err] = net_stream->receive();
     auto streamer = Streamer(std::move(net_stream), config);
     streamer.codec = std::move(codec);
+    streamer.versions = this->versions;
     return {std::move(streamer), res_err};
 }
 
@@ -48,15 +54,23 @@ std::pair<x::telem::Frame, x::errors::Error> Streamer::read() {
         if (this->cfg.on_missed) this->cfg.on_missed();
         return {x::telem::Frame(), x::errors::NIL};
     }
-    if (!fr.buffer().empty())
-        return this->codec.decode(
+    if (!fr.buffer().empty()) {
+        auto [frame, decode_err] = this->codec.decode(
             reinterpret_cast<const std::uint8_t *>(fr.buffer().data()),
             fr.buffer().size()
         );
+        if (decode_err) return {std::move(frame), this->decode_error(decode_err)};
+        return {std::move(frame), x::errors::NIL};
+    }
     if (exc) return {x::telem::Frame(), exc};
     auto [frame, proto_err] = x::telem::Frame::from_proto(fr.frame());
-    if (proto_err) return {x::telem::Frame(), proto_err};
+    if (proto_err) return {x::telem::Frame(), this->decode_error(proto_err)};
     return {std::move(frame), x::errors::NIL};
+}
+
+x::errors::Error Streamer::decode_error(const x::errors::Error &err) const {
+    if (this->versions == nullptr) return err;
+    return this->versions->decode_error(err);
 }
 
 void Streamer::close_send() const {

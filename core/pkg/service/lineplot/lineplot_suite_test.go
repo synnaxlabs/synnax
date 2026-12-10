@@ -70,6 +70,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	chs := []*channel.Key{
 		&ch1,

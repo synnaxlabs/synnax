@@ -59,10 +59,10 @@ run `sudo synnax-driver install` after an upgrade, before the service starts.
 The `--state-file` flag of `start --standalone`, `login`, and `clear` sets a different
 path. The service always uses the default path.
 
-The Driver keeps the Arc status sets that the Core has not received in a `data` folder.
-On Linux, at the default path, it is `/var/lib/synnax-driver/data`, and the `synnax`
-user owns it. Elsewhere, it is next to the state file. A Driver that root runs gives
-each file it creates there to the owner of the folder.
+The Driver keeps the Arc status sets and range changes that the Core has not received in
+a `data` folder. On Linux, at the default path, it is `/var/lib/synnax-driver/data`, and
+the `synnax` user owns it. Elsewhere, it is next to the state file. A Driver that root
+runs gives each file it creates there to the owner of the folder.
 
 On Linux and macOS, the Driver creates a missing state directory with mode `0700` and a
 missing state file with mode `0600`. From Driver 0.61.5, `start` and `clear` do not
@@ -101,9 +101,9 @@ root runs them. A root `start` or `clear` that creates the `state` directory cha
 A root `login` makes the checks above before it makes these changes. It makes the
 changes also when a check fails, and then fails.
 
-On macOS without the service, run `login` without `sudo` if the Driver runs as your
-user: a `sudo` login leaves the state file, and a state directory that it creates, to
-root, and `start` fails until you give them back with `chown`.
+On macOS without the service, run `login` and `start` without `sudo`. A `sudo` command
+that uses the state of your user fails with "Run synnax-driver without sudo. Sudo is
+needed only while the Driver service is installed", and writes nothing.
 
 From Driver 0.61.0 to 0.61.4, `start`, `login`, and `clear` also change the owners and
 modes of existing paths at each run. They set the state file to mode `0600` at any path,
@@ -126,8 +126,12 @@ SYNNAX_DRIVER_PORT=9090
 SYNNAX_DRIVER_API_KEY=syk_...
 SYNNAX_DRIVER_SECURE=false
 SYNNAX_DRIVER_CORRECT_SKEW=true
+SYNNAX_DRIVER_KEEPALIVE_TIME=10
+SYNNAX_DRIVER_KEEPALIVE_TIMEOUT=20
 SYNNAX_DRIVER_OUTBOX_SIZE=67108864
 SYNNAX_DRIVER_OUTBOX_MAX_CALLS=200000
+SYNNAX_DRIVER_OUTBOX_MAX_OPEN_RANGES=10000
+SYNNAX_DRIVER_OUTBOX_MAX_ENDS_WHEN_FULL=10000
 SYNNAX_DRIVER_OUTBOX_MAX_PAYLOAD=65536
 SYNNAX_DRIVER_OUTBOX_COMPACT_SHARE=0.25
 SYNNAX_DRIVER_OUTBOX_SEGMENT_CALLS=1000
@@ -136,10 +140,12 @@ SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL=1
 SYNNAX_DRIVER_OUTBOX_MAX_RETRY_INTERVAL=5
 SYNNAX_DRIVER_OUTBOX_SYNC_INTERVAL=1
 SYNNAX_DRIVER_OUTBOX_STUCK_AFTER=300
+SYNNAX_DRIVER_OUTBOX_STATUS_KEYS=1024
 SYNNAX_DRIVER_OP_TIMEOUT=60
 SYNNAX_DRIVER_POLL_INTERVAL=1
 SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
 SYNNAX_DRIVER_WORKER_COUNT=4
+SYNNAX_DRIVER_CORE_WARNING_DELAY=30
 SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
 ```
 
@@ -187,25 +193,32 @@ The file cannot hold comments.
     "startup_timeout": 10800
   },
   "outage": {
-    "outbox_size": 67108864,
+    "keepalive_time": 10,
+    "keepalive_timeout": 20,
+    "outbox_size": "64MiB",
     "outbox_max_calls": 200000,
-    "outbox_max_payload": 65536,
+    "outbox_max_open_ranges": 10000,
+    "outbox_max_ends_when_full": 10000,
+    "outbox_max_payload": "64KiB",
     "outbox_compact_share": 0.25,
     "outbox_segment_calls": 1000,
     "outbox_send_timeout": 10,
     "outbox_retry_interval": 1,
     "outbox_max_retry_interval": 5,
     "outbox_sync_interval": 1,
-    "outbox_stuck_after": 300
+    "outbox_stuck_after": 300,
+    "outbox_status_keys": 1024
   },
   "manager": {
     "op_timeout": 60,
     "poll_interval": 1,
     "shutdown_timeout": 30,
-    "worker_count": 4
+    "worker_count": 4,
+    "core_warning_delay": 30
   },
   "integrations": [
     "arc",
+    "can",
     "ethercat",
     "file",
     "http",
@@ -223,11 +236,12 @@ The file cannot hold comments.
 
 The `integrations` list replaces the default list.
 
-A Driver with no API key logs in once with `username` and `password`, creates a rack and
-its API key, and saves the key in the state file. An upgraded Driver that saved a rack
-before does this at its first start and keeps its rack. If that user cannot create
-racks, the Driver keeps logging in with the password and tries again at each start. Once
-a key is saved, the Driver ignores a username and password and logs a warning.
+A Driver with no API key logs in once with `username` and `password`, registers itself
+in the Core, creates its API key, and saves the key in the state file. An upgraded
+Driver that registered before does this at its first start and keeps its registration.
+If that user cannot create Drivers, the Driver keeps logging in with the password and
+tries again at each start. Once a key is saved, the Driver ignores a username and
+password and logs a warning.
 
 <Divider.Divider x />
 
@@ -248,17 +262,17 @@ names.
 </Field.Item>
 
 <Field.Item name="api_key" default='""'>
-  The API key of the Driver's rack. The Driver logs in as that rack.
+  The API key of the Driver. The Driver logs in with it.
 </Field.Item>
 
 <Field.Item name="username" default="synnax">
-  The username to log in with once, to create a rack and its API key. Ignored when an
-  API key is set.
+  The username to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
 </Field.Item>
 
 <Field.Item name="password" default="seldon">
-  The password to log in with once, to create a rack and its API key. Ignored when an
-  API key is set.
+  The password to log in with once, to register the Driver and create its API key.
+  Ignored when an API key is set.
 </Field.Item>
 
 <Field.Item name="secure" default="false">
@@ -284,27 +298,55 @@ names.
 
 <Field.Item name="clock_skew_threshold" default="1000000000">
   The difference between the clock of the computer and the clock of the Core above which
-  the rack status shows the warning [Clock out of sync with the
+  the Driver status shows the warning [Clock out of sync with the
   Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
   number is in nanoseconds. In the configuration file, it goes in `connection`.
 </Field.Item>
 
-<Field.Item name="outbox_size" default="67108864">
-  The number of bytes of Arc status sets that wait for the Core while it is slow or
-  unreachable. When it is full, the Driver keeps only the last set of each status, then
-  drops new sets and shows a warning. In the configuration file, it goes in `outage`.
+<Field.Item name="keepalive_time" default="10">
+  The time, or number of seconds, that the Driver gets nothing from the Core before it
+  pings the Core. Use a value from 5 seconds to 24 days, as the Core closes a connection
+  that pings more often. In the configuration file, it goes in `outage`.
 </Field.Item>
 
-<Field.Item name="outbox_max_calls" default="200000">
-  The number of Arc status sets that wait for the Core at most. Each takes some memory
-  as it waits. When the Driver holds this many, it treats the outbox as full. In the
+<Field.Item name="keepalive_timeout" default="20">
+  The time, or number of seconds, that the Driver waits for the Core to answer a ping
+  before it treats the Core as unreachable. With `keepalive_time`, it sets how fast the
+  Driver finds a silent network loss: about 30 seconds by default. A ping waits behind
+  data that the Driver sends, so a slow link needs a longer time. Use a value from 1ms
+  to 24 days. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_size" default="64MiB">
+  The size, or number of bytes, of the Arc status sets and range changes that wait for
+  the Core while it is slow or unreachable. When it is full, the Driver keeps only the
+  last set of each status and every range change, then refuses new sets and new ranges
+  and shows a warning. A `status.set` node tries its set again, and a `status.set` call
+  in a function drops it. It still takes the end of a range it holds. In the
   configuration file, it goes in `outage`.
 </Field.Item>
 
-<Field.Item name="outbox_max_payload" default="65536">
-  The number of bytes of the largest status set. The Driver drops a larger set and shows
-  a warning. Use a value up to 67108864 and up to `outbox_size`. In the configuration
-  file, it goes in `outage`.
+<Field.Item name="outbox_max_calls" default="200000">
+  The number of Arc status sets and range changes that wait for the Core at most. Each
+  takes some memory as it waits. When the Driver holds this many, it treats the outbox
+  as full. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_max_open_ranges" default="10000">
+  The number of the last Arc ranges whose create the Driver took that it remembers as
+  open, so a full outbox still takes the first end of each. In the configuration file,
+  it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_max_ends_when_full" default="10000">
+  The number of range ends that a full outbox holds at most. When it holds this many, it
+  refuses the next end. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_max_payload" default="64KiB">
+  The size, or number of bytes, of the largest Arc status set or range change. The
+  Driver drops a larger one and shows a warning. Use a value up to 64MiB and up to
+  `outbox_size`. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_compact_share" default="0.25">
@@ -314,38 +356,45 @@ names.
 </Field.Item>
 
 <Field.Item name="outbox_segment_calls" default="1000">
-  The number of status sets in one outbox file before the Driver starts the next file.
-  In the configuration file, it goes in `outage`.
+  The number of Arc status sets and range changes in one outbox file before the Driver
+  starts the next file. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_send_timeout" default="10">
-  The number of seconds that the Driver waits for the Core to take one status set. Use a
-  value greater than 0. In the configuration file, it goes in `outage`.
+  The time, or number of seconds, that the Driver waits for the Core to take one Arc
+  status set or range change. Use a value greater than 0. In the configuration file, it
+  goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_retry_interval" default="1">
-  The number of seconds that the Driver waits before it first sends an Arc status set
-  again to an unreachable Core. Each next wait is twice as long. Use a value greater
-  than 0 and up to `outbox_max_retry_interval`. In the configuration file, it goes in
-  `outage`.
+  The time, or number of seconds, that the Driver waits before it first sends an Arc
+  status set or range change again to an unreachable Core. Each next wait is twice as
+  long. Use a value greater than 0 and up to `outbox_max_retry_interval`. In the
+  configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_max_retry_interval" default="5">
-  The largest number of seconds that the Driver waits between two tries to send an Arc
-  status set to an unreachable Core. Use a value greater than 0. In the configuration
-  file, it goes in `outage`.
+  The longest time, or number of seconds, that the Driver waits between two tries to
+  send an Arc status set or range change to an unreachable Core. Use a value greater
+  than 0. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_sync_interval" default="1">
-  The largest number of seconds between a status set and the time the Driver writes it
-  to the disk. A power loss can lose the sets of this time. Use a value greater than 0.
-  In the configuration file, it goes in `outage`.
+  The longest time, or number of seconds, between an Arc status set or range change and
+  the time the Driver writes it to the disk. A power loss can lose the changes of this
+  time. Use a value greater than 0. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_stuck_after" default="300">
-  The number of seconds that the Core can refuse the first waiting status set before the
-  rack status shows "Outbox stuck". Use a value greater than 0. In the configuration
-  file, it goes in `outage`.
+  The time, or number of seconds, that the Core can refuse the first waiting Arc status
+  set or range change before the Driver status shows "Outbox stuck". Use a value greater
+  than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="outbox_status_keys" default="1024">
+  The number of status names whose key the Driver keeps across restarts, so `status.set`
+  returns the key at once. Past it, the Driver forgets the name it used least recently.
+  In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="op_timeout" default="60">
@@ -368,6 +417,14 @@ names.
   The number of threads that run task operations. Use a value from 1 to 64.
 </Field.Item>
 
+<Field.Item name="core_warning_delay" default="30">
+  The number of seconds that a task or the Driver retries a Core error before its status
+  warns "Failed to reach the Core". That warning clears once the Core has answered for
+  that long again. A missing or expired license warns "Waiting for a license" at once,
+  but the Core accepts the status only after a license is active. Use a value more than
+  0 and at most 3600. In the configuration file, it goes in `manager`.
+</Field.Item>
+
 <Field.Item name="startup_timeout" default="10800">
   The number of seconds that the Driver retries before its first run when the Core is
   unreachable, has no valid license, or drops the connection. It then exits. Set it to
@@ -376,10 +433,10 @@ names.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">
-  The device integrations to run: `arc`, `ethercat`, `file`, `http`, `labjack`,
+  The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
   `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
-  that the Driver for your platform has. macOS has no `ni`, and NI Linux Real-Time has
-  no `labjack` or `modbus`.
+  that the Driver for your platform has. Only Linux and NI Linux Real-Time have `can`.
+  macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

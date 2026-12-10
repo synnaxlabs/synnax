@@ -99,6 +99,7 @@ const ProbeName: PlatformPanel.TabName = () => {
 };
 
 const PROBE: PlatformPanel.Tab = {
+  title: "Probe",
   Content: ProbeContent,
   Name: ProbeName,
   Icon: () => <Icon.Visualize />,
@@ -139,6 +140,14 @@ const focusTab = (store: TestStore, key: panel.Key, tabKey: panel.TabKey): void 
     );
   });
 
+// The handlers of a window that shows its workspace.
+const Handlers = (): ReactElement => (
+  <>
+    <Command.Handlers />
+    <Command.WorkspaceHandlers />
+  </>
+);
+
 // Renders what owns the keys of a window: the window's handlers and the mosaic, whose
 // focused tab provides the tab keys.
 const renderWindow = async (
@@ -163,7 +172,7 @@ const renderWindow = async (
   );
   await renderSuspended(
     <>
-      <Command.Handlers />
+      <Handlers />
       <GrantProbe />
       <Mosaic.Mosaic />
     </>,
@@ -178,7 +187,7 @@ const renderHandlers = async (): Promise<TestStore> => {
     client: null,
     bindings: Command.BINDINGS,
   });
-  render(<Command.Handlers />, { wrapper });
+  render(<Handlers />, { wrapper });
   return store;
 };
 

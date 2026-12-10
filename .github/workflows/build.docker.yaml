@@ -43,6 +43,13 @@ on:
         required: false
         type: boolean
         default: false
+      warm:
+        description:
+          Whether this is the warm run of main, the only run that saves the Go cache of
+          a prebuilt binary
+        required: false
+        type: boolean
+        default: false
       runner:
         description: Runner label for the job
         required: false
@@ -78,6 +85,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # A build bot runs several jobs under one user. A private config stops another
+      # job from reading this job's token or overwriting its login.
+      - name: Use a private Docker config
+        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+
       # GitHub Container Registry sometimes drops the connection.
       - name: Login to GitHub Container Registry
         if: env.FORK != 'true'
@@ -96,10 +108,8 @@ jobs:
             sleep $((attempt * 10))
           done
 
-      # The tag hashes the Git objects of every path the Dockerfile copies and the files
-      # that drive the build. A Dockerfile that copies nothing hashes alone, so only its
-      # own edits rebuild it. The Dockerfile pins each base image by digest, so two
-      # commits with the same sources share an image.
+      # The Dockerfile pins each base image by digest, so two commits with the same
+      # sources share an image.
       - name: Tag the image
         id: tag
         env:
@@ -116,16 +126,8 @@ jobs:
               exit 1
             fi
           fi
-          sources=$(awk '$1 == "COPY" && $2 !~ /^--/ { $1 = $NF = ""; print }' \
-            "$dockerfile")
-          paths=("$dockerfile")
-          if [ -n "$sources" ]; then
-            read -ra paths <<< "${sources//$'\n'/ } $dockerfile .dockerignore \
-              .github/workflows/build.docker.yaml"
-          fi
-          objects=$(git rev-parse "${paths[@]/#/HEAD:}")
-          hash=$(sha256sum <<< "$objects" | cut -c1-32)
-          echo "image=$REPOSITORY:src-$hash" >> "$GITHUB_OUTPUT"
+          tag=$(.github/scripts/docker_source_tag.sh "$dockerfile")
+          echo "image=$REPOSITORY:$tag" >> "$GITHUB_OUTPUT"
 
       # A failed inspect also builds, which is always correct.
       - name: Check for the image
@@ -139,12 +141,21 @@ jobs:
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Main builds the binary even when it finds the image, to save the Go cache that
-      # pull requests and merge groups restore.
+      # A build bot keeps the caches and leftovers of earlier jobs on its disk. A cold
+      # Core build keeps a copy of each package's output in $WORK until it ends, so it
+      # needs about 28 GB: twice what it adds to the Go cache.
+      - name: Free disk space
+        if:
+          runner.environment == 'self-hosted' && (steps.check.outputs.found != 'true' ||
+          inputs.warm && github.ref == 'refs/heads/main')
+        run: integration/scripts/clean_build_caches.sh 40
+
+      # The warm run builds the binary even when it finds the image, to save the Go cache
+      # that pull requests and merge groups restore.
       - name: Set up Go
         if:
-          &binary inputs.prebuilt && (steps.check.outputs.found != 'true' || github.ref
-          == 'refs/heads/main')
+          &binary inputs.prebuilt && (steps.check.outputs.found != 'true' || inputs.warm
+          && github.ref == 'refs/heads/main')
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.module }}/go.mod
@@ -166,10 +177,14 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # A run reads the caches of its own ref and of main, never those of another pull
-      # request or merge group, so only main saves them.
+      # request or merge group, so only main saves them, in the warm run.
+      # A build bot keeps its own Go caches, and Go makes the module cache read-only, so
+      # an extract over it fails.
       - name: Restore the Go caches
         id: go-cache
-        if: *binary
+        if:
+          inputs.prebuilt && (steps.check.outputs.found != 'true' || inputs.warm &&
+          github.ref == 'refs/heads/main') && runner.environment == 'github-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -194,7 +209,7 @@ jobs:
       # Go refreshes the mtime of an entry it uses, unless that mtime is less than an
       # hour old, so an entry older than an hour before the build did not serve it.
       - name: Trim the Go build cache
-        if: &save inputs.prebuilt && github.ref == 'refs/heads/main'
+        if: &save inputs.prebuilt && inputs.warm && github.ref == 'refs/heads/main'
         env:
           BUILD: ${{ steps.go-key.outputs.build }}
           START: ${{ steps.go-key.outputs.seconds }}
@@ -285,3 +300,7 @@ jobs:
             digest=${digest//\"/}
           fi
           echo "image=${IMAGE%:*}@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Log out of GitHub Container Registry
+        if: always() && env.FORK != 'true'
+        run: docker logout ghcr.io

@@ -77,13 +77,72 @@ TEST(testGRPC, testMiddlewareInjection) {
     mes.set_payload("Sending to Server");
     auto res = ASSERT_NIL_P(client.send("", mes));
     ASSERT_EQ(res.payload(), "Read request: Sending to Server");
+    ASSERT_TRUE(mw->ack);
+}
+
+/// @brief a middleware that records the params of the response.
+class responseRecorder final : public PassthroughMiddleware {
+public:
+    std::string test;
+
+    std::pair<Context, x::errors::Error>
+    operator()(Context context, Next &next) override {
+        auto [out, err] = next(context);
+        this->test = out.get("test");
+        return {out, err};
+    }
+};
+
+/// @brief it should send the params of a request as lowercase metadata.
+TEST(testGRPC, testSendWithParams) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, server.target);
+    const auto mw = std::make_shared<responseRecorder>();
+    client.use(mw);
+    auto mes = test::Message();
+    mes.set_payload("Sending to Server");
+    auto res = ASSERT_NIL_P(client.send_with("", mes, {.params = {{"Test", "5"}}}));
+    ASSERT_EQ(res.payload(), "Read request: Sending to Server");
+    ASSERT_EQ(mw->test, "dog");
+}
+
+/// @brief it should pass the initial metadata of a stream to middleware.
+TEST(testGRPC, testStreamMiddlewareInjection) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    const auto mw = std::make_shared<myMiddleware>();
+    client.use(mw);
+    const auto stream = ASSERT_NIL_P(client.stream(""));
+    stream->close_send();
+    ASSERT_TRUE(mw->ack);
+}
+
+class errorMiddleware : public PassthroughMiddleware {
+public:
+    std::pair<Context, x::errors::Error>
+    operator()(Context context, Next &next) override {
+        context.set("error", "sy.test.open---stream failed to open");
+        return next(context);
+    }
+};
+
+/// @brief it should return the error that the server sends when a stream opens.
+TEST(testGRPC, testStreamOpenError) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    client.use(std::make_shared<errorMiddleware>());
+    const auto [stream, err] = client.stream("");
+    ASSERT_EQ(stream, nullptr);
+    ASSERT_OCCURRED_AS(err, x::errors::Error("sy.test.open", ""));
+    ASSERT_EQ(err.data(), "stream failed to open");
 }
 
 /// @brief it should return an unreachable error when server is not available.
 TEST(testGRPC, testFailedUnary) {
-    // Note that the easiest way to cause a failure
-    // here is to simply not set up a server, so that
-    // we don't get a response.
+    // With no server set up, the call gets no response.
     const auto pool = std::make_shared<Pool>();
     auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, testutil::UNREACHABLE_TARGET);
     auto mes = test::Message();

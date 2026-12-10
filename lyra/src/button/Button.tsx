@@ -27,7 +27,6 @@ import { Shortcut } from "@/shortcut";
 import { Text } from "@/text";
 import { Theming } from "@/theming";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 import { ownsEvent } from "@/util";
 
 /** The elements a Button can render as. `a` makes it a link, `label` a form control. */
@@ -52,14 +51,11 @@ export interface ExtensionProps
    */
   command?: string;
   /**
-   * Shows a command's keys beside the label. true shows the keys of `command`; a
-   * command name shows that command's keys, for a button whose key runs elsewhere.
+   * Shows keys beside the label. true shows the keys of `command`; a command name shows
+   * that command's keys, for a button whose key runs elsewhere; a binding shows keys
+   * that no command owns, such as the Enter of a list cursor.
    */
-  shortcut?: boolean | string;
-  /** A keyboard trigger that clicks the button. New code uses `command`. */
-  trigger?: Triggers.Trigger;
-  /** Renders the keys of `trigger`, or of its own. New code uses `shortcut`. */
-  triggerIndicator?: boolean | Triggers.Trigger;
+  shortcut?: boolean | string | Shortcut.Binding;
   /** Overrides the label color without moving the chassis off its variant. */
   textColor?: Text.TextProps["color"];
   /** The text variant of the label. */
@@ -98,33 +94,16 @@ const COLOR_VARIABLE = CSS.variable("btn-color");
 const TEXT_COLOR_VARIABLE = CSS.variable("btn-text-color");
 const DELAY_VARIABLE = CSS.variable("btn-delay");
 
-const resolveTriggerIndicator = (
-  triggerIndicator: boolean | Triggers.Trigger | undefined,
-  trigger: Triggers.Trigger | undefined,
-): Triggers.Trigger | undefined => {
-  if (triggerIndicator === true) return trigger;
-  if (triggerIndicator != null && triggerIndicator !== false) return triggerIndicator;
-  return undefined;
-};
+type Shown = { command: string } | { binding: Shortcut.Binding };
 
 const resolveShortcut = (
-  shortcut: boolean | string | undefined,
+  shortcut: ExtensionProps["shortcut"],
   command: string | undefined,
-): string | undefined => {
-  if (shortcut === true) return command;
-  if (typeof shortcut === "string") return shortcut;
+): Shown | undefined => {
+  if (shortcut === true) return command == null ? undefined : { command };
+  if (typeof shortcut === "string") return { command: shortcut };
+  if (Array.isArray(shortcut)) return { binding: shortcut };
   return undefined;
-};
-
-interface CommandProps {
-  command: string;
-  onRun: () => void;
-}
-
-// Provides the command only while it is mounted, so a disabled button gives up its key.
-const Command = ({ command, onRun }: CommandProps): null => {
-  Shortcut.useCommand(command, onRun);
-  return null;
 };
 
 /**
@@ -148,8 +127,6 @@ export const Button = <E extends ElementType = "button">(
     level: levelProp,
     command,
     shortcut,
-    trigger,
-    triggerIndicator,
     onClickDelay = 0,
     onClick,
     onKeyDown,
@@ -226,14 +203,6 @@ export const Button = <E extends ElementType = "button">(
     hold.onMouseDown(e);
   };
 
-  Triggers.use({
-    triggers: trigger,
-    callback: ({ stage }: Triggers.UseEvent) => {
-      if (stage !== "end" || isDisabled || preview === true) return;
-      elRef.current?.click();
-    },
-  });
-
   const res = color.colorZ.safeParse(colorVal);
   const hasCustomColor =
     res.success &&
@@ -263,7 +232,6 @@ export const Button = <E extends ElementType = "button">(
   const square = Text.isSquare(children);
 
   const shown = resolveShortcut(shortcut, command);
-  const shownTrigger = resolveTriggerIndicator(triggerIndicator, trigger);
 
   const element = (
     <Text.Text
@@ -308,28 +276,17 @@ export const Button = <E extends ElementType = "button">(
       {isLoading && <Icon.Loading />}
       {shown != null && (
         <Shortcut.Text
-          className={CSS.B("trigger-indicator")}
-          aria-label="trigger-indicator"
+          className={CSS.BE(MODULE_CLASS, "shortcut")}
+          aria-label="shortcut"
           aria-hidden
-          command={shown}
-          color={9}
-          gap="tiny"
-          level={text.downLevel(level)}
-        />
-      )}
-      {shownTrigger != null && (
-        <Triggers.Text
-          className={CSS.B("trigger-indicator")}
-          aria-label="trigger-indicator"
-          aria-hidden
-          trigger={shownTrigger}
+          {...shown}
           color={9}
           gap="tiny"
           level={text.downLevel(level)}
         />
       )}
       {command != null && !isDisabled && preview !== true && (
-        <Command command={command} onRun={() => elRef.current?.click()} />
+        <Shortcut.Handler command={command} onRun={() => elRef.current?.click()} />
       )}
     </Text.Text>
   );

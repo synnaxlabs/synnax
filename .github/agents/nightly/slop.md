@@ -42,4 +42,7 @@ Look for:
   guard when you can show which code makes it dead and a test covers that code.
 - **Private doc comments** on identifiers whose names already say what they do.
 
-One PR per package and per kind of finding. A comment-only PR is `review/bot`.
+Batch every kind of finding in one PR per package or top-level directory, and comment
+cuts of several packages together ("Batches" above). Work the "Start here" entries of
+one top-level directory together before you go on to the next one. A comment-only PR is
+`review/bot`.

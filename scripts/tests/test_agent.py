@@ -28,6 +28,7 @@ from scripts_common import FakeBlob, FakeGH
 
 from agent.agent import (
     LIMITED,
+    MAX_RESUMES,
     PERMISSIONS,
     REJECTED,
     App,
@@ -79,6 +80,29 @@ class TestParse:
         )
         assert opts.agent == "claude"
 
+    def test_should_give_claude_the_strongest_model_by_default(self) -> None:
+        opts = parse(["--prompt", "x", "--agent", "claude"], env={})
+        assert opts.model == "claude-opus-5-5"
+
+    def test_should_take_the_claude_model_from_the_environment(self) -> None:
+        opts = parse(
+            ["--prompt", "x", "--agent", "claude"], env={"AGENT_MODEL": "sonnet"}
+        )
+        assert opts.model == "sonnet"
+
+    def test_should_prefer_the_model_flag_to_the_environment(self) -> None:
+        opts = parse(
+            ["--prompt", "x", "--agent", "claude", "--model", "haiku"],
+            env={"AGENT_MODEL": "sonnet"},
+        )
+        assert opts.model == "haiku"
+
+    def test_should_leave_the_codex_model_to_its_login(self) -> None:
+        opts = parse(
+            ["--prompt", "x", "--agent", "codex"], env={"AGENT_MODEL": "sonnet"}
+        )
+        assert opts.model is None
+
     def test_should_reject_a_missing_agent(self) -> None:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x"], env={})
@@ -86,6 +110,16 @@ class TestParse:
     def test_should_reject_an_app_for_a_private_report(self) -> None:
         argv = ["--prompt", "x", "--agent", "claude", "--output", "report"]
         argv += ["--recipient", "key.asc", "--app", "c", "--app-key-fd", "3"]
+        with pytest.raises(SystemExit):
+            parse(argv, env={})
+
+    def test_should_reject_a_transcript_without_a_key(self) -> None:
+        with pytest.raises(SystemExit):
+            parse(["--prompt", "x", "--agent", "claude", "--transcript", "t"], env={})
+
+    def test_should_reject_a_transcript_of_a_private_report(self) -> None:
+        argv = ["--prompt", "x", "--agent", "claude", "--output", "report"]
+        argv += ["--recipient", "k.asc", "--transcript", "t", "--transcript-key", "k"]
         with pytest.raises(SystemExit):
             parse(argv, env={})
 
@@ -193,6 +227,11 @@ class TestAgentCommand:
         assert "--add-dir" not in cmd
         settings = json.loads(cmd[cmd.index("--settings") + 1])
         assert settings == {"attribution": {"commit": "", "pr": ""}}
+
+    def test_should_pass_the_default_model_to_claude(self, tmp_path: Path) -> None:
+        opts = parse(["--prompt", "p", "--agent", "claude"], env={})
+        cmd = agent_command(opts, prompt="p", out=tmp_path)
+        assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
 
     def test_should_confine_a_sandboxed_claude(self, tmp_path: Path) -> None:
         opts = Options(prompt="p", agent="claude", output="report", sandbox=True)
@@ -901,6 +940,147 @@ mv "$CLAUDE_SECURESTORAGE_CONFIG_DIR/new" \
 """
 
 
+PRIVATE_FILE_AGENT = """#!/bin/sh
+echo "No findings." > "$AGENT_OUT_DIR/report.md"
+printf '{"type": "result", "is_error": false, "result": "%s"}\\n' \\
+    "The report is in my previous message."
+"""
+
+
+PRIVATE_FAILED_AGENT = """#!/bin/sh
+echo "### High: Partial" > "$AGENT_OUT_DIR/report.md"
+exit 1
+"""
+
+
+@pytest.fixture
+def gpg_key(tmp_path: Path) -> Iterator[tuple[list[str], Path]]:
+    """The gpg command of a home with one key pair, and its public key file."""
+    # A short home, since the gpg-agent socket path has a length limit.
+    home = Path(tempfile.mkdtemp(dir="/tmp"))
+    gpg = ["gpg", "--homedir", str(home), "--batch", "--passphrase", ""]
+    uid = "Report <report@example.com>"
+    generate = [*gpg, "--quick-gen-key", uid, "default", "default", "never"]
+    subprocess.run(generate, check=True, capture_output=True)
+    key = tmp_path / "key.asc"
+    key.write_text(subprocess.check_output([*gpg, "--armor", "--export"], text=True))
+    yield gpg, key
+    subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "all"])
+    shutil.rmtree(home, ignore_errors=True)
+
+
+@pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
+@pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+class TestTranscript:
+    """Tests for the encrypted transcript of a session."""
+
+    def test_should_write_the_output_of_each_run(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        gpg, key = gpg_key
+        monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github_output"))
+        fake = tmp_path / "agent"
+        fake.write_text(f"#!/bin/sh\n{RESULT} 'Run done.'\n")
+        fake.chmod(0o755)
+        transcript = tmp_path / "transcript.asc"
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        args += ["--output", "report", "--resume-minutes", "30"]
+        args += ["--transcript", str(transcript), "--transcript-key", str(key)]
+        assert main(args) == 0
+        armor = transcript.read_text()
+        assert armor.startswith("-----BEGIN PGP MESSAGE-----")
+        plain = subprocess.run(
+            [*gpg, "--decrypt"], input=armor, capture_output=True, text=True
+        ).stdout
+        events = [json.loads(line) for line in plain.splitlines()]
+        assert [e["result"] for e in events] == ["Run done."] * (1 + MAX_RESUMES)
+
+    def test_should_write_the_output_of_a_failed_run(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        gpg, key = gpg_key
+        monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github_output"))
+        fake = tmp_path / "agent"
+        fake.write_text(f"#!/bin/sh\n{RESULT} 'Lost.'\nexit 1\n")
+        fake.chmod(0o755)
+        transcript = tmp_path / "transcript.asc"
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        args += ["--output", "report"]
+        args += ["--transcript", str(transcript), "--transcript-key", str(key)]
+        with pytest.raises(subprocess.CalledProcessError):
+            main(args)
+        plain = subprocess.run(
+            [*gpg, "--decrypt"],
+            input=transcript.read_text(),
+            capture_output=True,
+            text=True,
+        ).stdout
+        assert json.loads(plain)["result"] == "Lost."
+
+    def test_should_keep_the_output_of_a_run_that_times_out(
+        self, tmp_path: Path
+    ) -> None:
+        fake = tmp_path / "slow-agent"
+        event = json.dumps({"type": "system", "subtype": "init"})
+        fake.write_text(f"#!/bin/sh\necho '{event}'\nsleep 30\n")
+        fake.chmod(0o755)
+        opts = Options(
+            prompt="p", agent="claude", output="report", timeout_minutes=0.02
+        )
+        streams: list[str] = []
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_cli(opts, [str(fake)], env={"PATH": "/usr/bin:/bin"}, streams=streams)
+        assert streams == [event + "\n"]
+
+    def test_should_stop_before_the_agent_with_a_bad_key(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        started = tmp_path / "started"
+        fake = tmp_path / "agent"
+        fake.write_text(f"#!/bin/sh\ntouch {started}\n{RESULT} 'Done.'\n")
+        fake.chmod(0o755)
+        key = tmp_path / "key.asc"
+        key.write_text("not a key\n")
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        args += ["--output", "report"]
+        args += ["--transcript", str(tmp_path / "t.asc"), "--transcript-key", str(key)]
+        with pytest.raises(SystemExit, match="cannot encrypt"):
+            main(args)
+        assert not started.exists()
+
+    def test_should_deliver_the_report_when_the_transcript_fails(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        _, key = gpg_key
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        fake = tmp_path / "agent"
+        fake.write_text(f"#!/bin/sh\nrm {key}\n{RESULT} 'Done.'\n")
+        fake.chmod(0o755)
+        transcript = tmp_path / "transcript.asc"
+        args = ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+        args += ["--output", "report"]
+        args += ["--transcript", str(transcript), "--transcript-key", str(key)]
+        assert main(args) == 0
+        lines = output.read_text().splitlines()
+        assert lines[1:] == ["Done.", lines[0].removeprefix("report<<")]
+        assert "The transcript was not written" in capfd.readouterr().err
+        assert not transcript.exists()
+
+
 @pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
 @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
 class TestPrivateReport:
@@ -912,22 +1092,9 @@ class TestPrivateReport:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         capfd: pytest.CaptureFixture[str],
-        request: pytest.FixtureRequest,
+        gpg_key: tuple[list[str], Path],
     ) -> None:
-        # A short home, since the gpg-agent socket path has a length limit.
-        home = Path(tempfile.mkdtemp(dir="/tmp"))
-        request.addfinalizer(lambda: shutil.rmtree(home, ignore_errors=True))
-        request.addfinalizer(
-            lambda: subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "all"])
-        )
-        gpg = ["gpg", "--homedir", str(home), "--batch", "--passphrase", ""]
-        uid = "Report <report@example.com>"
-        generate = [*gpg, "--quick-gen-key", uid, "default", "default", "never"]
-        subprocess.run(generate, check=True, capture_output=True)
-        key = tmp_path / "key.asc"
-        key.write_text(
-            subprocess.check_output([*gpg, "--armor", "--export"], text=True)
-        )
+        gpg, key = gpg_key
         agent = tmp_path / "private-agent"
         agent.write_text(PRIVATE_AGENT)
         agent.chmod(0o755)
@@ -960,6 +1127,63 @@ class TestPrivateReport:
         assert summary.startswith("Claude Code ended with no subtype after 0 turns")
         assert "secret" not in summary
         assert (login / ".credentials.json").read_text() == "refreshed\n"
+
+    def test_should_prefer_the_report_file_to_the_final_message(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        gpg, key = gpg_key
+        agent = tmp_path / "private-agent"
+        agent.write_text(PRIVATE_FILE_AGENT)
+        agent.chmod(0o755)
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        runner_temp = tmp_path / "runner"
+        runner_temp.mkdir()
+        monkeypatch.setenv("RUNNER_TEMP", str(runner_temp))
+        login = tmp_path / "claude"
+        login.mkdir()
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(login))
+        argv = ["--prompt", "Audit", "--agent", "claude", "--bin", str(agent)]
+        assert main([*argv, "--output", "report", "--recipient", str(key)]) == 0
+        armor = output.read_text().split("\n", 1)[1].rsplit("\nEOF_", 1)[0]
+        plain = subprocess.run(
+            [*gpg, "--decrypt"], input=armor, capture_output=True, text=True
+        ).stdout
+        assert plain == "No findings."
+
+    def test_should_deliver_the_report_file_of_a_failed_run(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        gpg, key = gpg_key
+        agent = tmp_path / "private-agent"
+        agent.write_text(PRIVATE_FAILED_AGENT)
+        agent.chmod(0o755)
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        runner_temp = tmp_path / "runner"
+        runner_temp.mkdir()
+        monkeypatch.setenv("RUNNER_TEMP", str(runner_temp))
+        login = tmp_path / "claude"
+        login.mkdir()
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(login))
+        argv = ["--prompt", "Audit", "--agent", "claude", "--bin", str(agent)]
+        with pytest.raises(subprocess.CalledProcessError):
+            main([*argv, "--output", "report", "--recipient", str(key)])
+        armor = output.read_text().split("\n", 1)[1].rsplit("\nEOF_", 1)[0]
+        plain = subprocess.run(
+            [*gpg, "--decrypt"], input=armor, capture_output=True, text=True
+        ).stdout
+        assert plain == "### High: Partial"
 
     def test_should_link_the_codex_login_to_the_seat(self, tmp_path: Path) -> None:
         seat = tmp_path / "seat"

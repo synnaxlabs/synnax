@@ -9,8 +9,6 @@
 
 """A loss of the network between the Driver on server-2 and the Core."""
 
-from uuid import uuid4
-
 import synnax as sy
 from synnax import serial
 from tests.driver.task import create_channel, create_index
@@ -70,23 +68,16 @@ class Server2NetworkDrop(Server2Case):
     def _create_arduino_read(self, name: str) -> serial.ReadTask:
         """Configures a task on the Driver's rack that reads the count of each line of
         the Arduino into COUNT_CHANNEL. Teardown deletes the task with the rack, and
-        deletes its device and ICD."""
-        [device] = self.create_test_devices(
-            [
-                sy.Device(
-                    key=str(uuid4()),
-                    rack=self.rack.key,
-                    location=ARDUINO_PORT,
-                    make="serial",
-                    model="serial",
-                    name="HITL Arduino",
-                    configured=True,
-                    properties=serial.Properties(port=ARDUINO_PORT).model_dump(
-                        mode="json"
-                    ),
-                )
-            ]
+        deletes its serial port and ICD."""
+        device = self.client.serial.ports.create(
+            serial.port.Port(
+                rack=self.rack.key,
+                name="HITL Arduino",
+                path=ARDUINO_PORT,
+                line=serial.port.Line(),
+            )
         )
+        self.track_test_serial_ports([device.key])
         idx = create_index(self.client, f"{COUNT_CHANNEL}_time")
         count = create_channel(
             self.client,
@@ -98,14 +89,7 @@ class Server2NetworkDrop(Server2Case):
         message = sy.icd.Message(
             name="line", payload=sy.icd.TextPayload(fields=[field])
         )
-        ic = self.client.icds.create(
-            sy.icd.ICD(
-                name="HITL Arduino",
-                messages=[message],
-                framing=sy.icd.DelimitedFraming(),
-            )
-        )
-        self.track_test_icds([ic])
+        ic = self.create_test_line_icd("HITL Arduino", message)
         tsk = serial.ReadTask(
             name=name,
             device=device.key,

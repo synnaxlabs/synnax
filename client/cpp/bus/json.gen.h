@@ -18,7 +18,8 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::bus {

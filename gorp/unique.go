@@ -87,7 +87,7 @@ func NewUniqueIndex[K Key, E Entry[K], V comparable](
 		name:  name,
 		space: space,
 		value: value,
-		store: index.NewLookup[*txState, K, V](),
+		store: index.NewLookup[*txState, K, V](index.DefaultRetained),
 	}
 }
 
@@ -329,7 +329,6 @@ type checkedIndex[K Key, E Entry[K]] interface {
 	// release stages, in tx, the removal of the values of the entries with the text
 	// keys keys.
 	release(tx Tx, keys []string) error
-	// spaceName returns the name of the space of the index.
 	spaceName() string
 	// canJoin reports why the index cannot join its space in r. Call it with the lock
 	// of r held.

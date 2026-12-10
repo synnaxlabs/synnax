@@ -58,28 +58,32 @@ const fitOf = (s: ICD.Reuse.Shape, m: icd.Message): ICD.Reuse.Fit | undefined =>
 
 describe("Reuse", () => {
   describe("shapeOf", () => {
-    const inferred = (pointer: string, optional = false): json.InferredField => ({
+    const inferred = (
+      pointer: string,
+      extra: Partial<json.InferredField> = {},
+    ): json.InferredField => ({
       pointer,
       kind: "string",
       type: "string",
       enumLabels: [],
-      optional,
+      optional: false,
       sample: '""',
+      constant: false,
+      ...extra,
     });
     const inferredShape = (
       fields: json.InferredField[],
       present?: string,
-      containers: string[] = [],
+      containers: json.InferredContainer[] = [],
     ): json.Shape =>
       json.shapeZ.parse({ sources: [""], fields, containers, count: 2, present });
 
-    it("should give a field the value that every document holds", () => {
-      const s = inferredShape([inferred("/kind"), inferred("/id")]);
-      const docs = [
-        { kind: "reading", id: "a" },
-        { kind: "reading", id: "b" },
-      ];
-      expect(ICD.Reuse.shapeOf(s, docs).fields).toEqual([
+    it("should give a constant field its sample as its value", () => {
+      const s = inferredShape([
+        inferred("/kind", { constant: true, sample: '"reading"' }),
+        inferred("/id", { sample: '"b"' }),
+      ]);
+      expect(ICD.Reuse.shapeOf(s).fields).toEqual([
         {
           pointer: "/kind",
           kind: "string",
@@ -91,31 +95,19 @@ describe("Reuse", () => {
       ]);
     });
 
-    it("should give no value to a field that some documents lack", () => {
-      const s = inferredShape([inferred("/kind", true)]);
-      const [field] = ICD.Reuse.shapeOf(s, [{ kind: "reading" }, {}]).fields;
-      expect(field).toEqual({
-        pointer: "/kind",
-        kind: "string",
-        type: "string",
-        optional: true,
-      });
-    });
-
     it("should keep the containers that every document holds", () => {
-      const s = inferredShape([inferred("/id")], undefined, ["/faults", "/alarms"]);
-      const docs = [
-        { id: "a", faults: [1] },
-        { id: "b", faults: [], alarms: {} },
-      ];
-      expect(ICD.Reuse.shapeOf(s, docs).containers).toEqual(["/faults"]);
+      const s = inferredShape([inferred("/id")], undefined, [
+        { pointer: "/faults", optional: false },
+        { pointer: "/alarms", optional: true },
+      ]);
+      expect(ICD.Reuse.shapeOf(s).containers).toEqual(["/faults"]);
     });
 
     it("should give the pointer of the field that tells the shape apart", () => {
       const s = inferredShape([inferred("/id"), inferred("/fault")], "/fault");
-      expect(ICD.Reuse.shapeOf(s, []).present).toBe("/fault");
+      expect(ICD.Reuse.shapeOf(s).present).toBe("/fault");
       expect(
-        ICD.Reuse.shapeOf(inferredShape([inferred("/id")]), []).present,
+        ICD.Reuse.shapeOf(inferredShape([inferred("/id")])).present,
       ).toBeUndefined();
     });
   });
@@ -191,6 +183,20 @@ describe("Reuse", () => {
       expect(fitOf(shape([kind('"status"'), temp]), m)).toBeUndefined();
       expect(fitOf(shape([kind(), temp]), m)).toBeUndefined();
     });
+
+    it.each([
+      ["3", true],
+      ["3.0", true],
+      ["4", false],
+    ])(
+      "should fit an integer rule of 3 to the one value %s of a field: %s",
+      (value, fits) => {
+        const rule: icd.JSONMatch = { type: "integer", pointer: "/code", value: "3" };
+        const m = message([field("/temp", "float")], rule);
+        const code = sampled("/code", "integer", { value });
+        expect(fitOf(shape([code, temp]), m)?.message).toBe(fits ? m : undefined);
+      },
+    );
 
     it("should not fit a field with no default that the documents lack", () => {
       const m = message([field("/temp", "float"), field("/rpm", "float")]);

@@ -35,7 +35,7 @@ type idxWriter struct {
 	idx      struct {
 		// Index is the index used to resolve timestamps for domains in the DB.
 		*index.Domain
-		// Key is the channel key of the index.
+		// ch is the channel of the index.
 		ch channel.Channel
 		// db is the unary database of the index channel. Consulted for the current
 		// write cursor when this group does not write the index itself.
@@ -44,7 +44,6 @@ type idxWriter struct {
 		// resolution (resolveCommitEnd). Only relevant when writingToIdx is true.
 		highWaterMark telem.TimeStamp
 	}
-	// numWriteCalls tracks the number of write calls made to the idxWriter.
 	numWriteCalls int
 	// sampleCount is the total number of samples written to the index as if it were a
 	// single logical channel. i.e. N channels with M samples will result in a sample
@@ -65,9 +64,9 @@ type idxWriter struct {
 	// successful commit. This prevents stale commits when another writer of the claim
 	// advances the domain writer's prevCommit beyond this writer's highWaterMark.
 	hasUncommittedData bool
-	// dataPending is true when a skipped index held back data that the writer wrote.
-	// Commit commits it once the writer commits the index again, or once another holder
-	// commits index stamps past the high water mark.
+	// dataPending is true when a skipped index held back data that the writer wrote. A
+	// later Commit commits it with the index, and leaves each channel that another
+	// holder's commit stored.
 	dataPending bool
 	// writeSkipped is true when a write skipped a channel of the group and no later
 	// write landed in it. The next Commit then commits nothing.
@@ -104,8 +103,10 @@ func (w *idxWriter) resolveAlignment() (telem.Alignment, error) {
 type indexWrite struct {
 	alignment telem.Alignment
 	timeRange telem.TimeRange
-	written   bool
-	// skipped is true when the write skips the index.
+	// last is the last stamp of the index series, or zero when the group did not write
+	// it.
+	last    telem.TimeStamp
+	written bool
 	skipped bool
 }
 
@@ -153,7 +154,7 @@ func (w *idxWriter) write(
 		if idx.written {
 			uWriter.SetDomainStart(idx.timeRange.Start)
 		}
-		_, keySkipped, err := uWriter.WriteAtUnless(series, alignment, skip)
+		_, keySkipped, err := uWriter.WriteAtUnless(series, alignment, idx.last, skip)
 		if err != nil {
 			return fr, err
 		}
@@ -241,6 +242,7 @@ func (w *idxWriter) writeIndex(
 		}
 		idx.written = true
 		w.idx.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
+		idx.last = w.idx.highWaterMark
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
 		w.landed()
 		series.Alignment = idx.alignment
@@ -274,9 +276,11 @@ func (w *idxWriter) landed() {
 }
 
 // Commit commits every channel of the group except the channels for which skip returns
-// true. It returns true when it skipped a channel and the group had samples to commit.
-// The first commit after a write that skipped a channel commits nothing and returns the
-// end of the last commit.
+// true. It leaves a channel when another holder's commit stored its samples with an end
+// at or past the end of the commit. It returns true when it skipped a channel and the
+// group had samples to commit. The first commit after a write that skipped a channel
+// commits nothing and returns the end of the last commit. So does a commit that leaves
+// every channel of the samples that a skipped index held back.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -285,23 +289,10 @@ func (w *idxWriter) Commit(
 		w.writeSkipped = false
 		return w.lastCommitEnd, false, nil
 	}
-	if w.sampleCount == 0 {
+	if w.sampleCount == 0 || (!w.hasUncommittedData && !w.dataPending) {
 		return w.lastCommitEnd, false, nil
 	}
-	if !w.hasUncommittedData {
-		if !w.dataPending {
-			return w.lastCommitEnd, false, nil
-		}
-		// Another holder that committed the index also committed this writer's stamps
-		// in it. Otherwise this writer commits the index and the data itself.
-		held, err := w.indexHoldsHighWater(ctx)
-		if err != nil {
-			return 0, false, err
-		}
-		if held {
-			return w.commitPendingData(ctx, skip)
-		}
-	}
+	heldBack := !w.hasUncommittedData
 	end, err := w.resolveCommitEnd(ctx)
 	if err != nil {
 		return 0, false, err
@@ -314,23 +305,28 @@ func (w *idxWriter) Commit(
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of
 	// this writer, so the group waits.
-	indexSkipped := false
+	var indexSkipped, dataSkipped, committed bool
 	if w.writingToIdx {
-		idxW := w.internal[w.idx.ch.Key]
-		if indexSkipped, err = idxW.CommitWithEndUnless(
+		// The data commits run under the index claim's lock, so no holder writes the
+		// index between the two. A stored index is left before skip is asked, so its
+		// data commits while skip holds it.
+		var left bool
+		left, indexSkipped, err = w.internal[w.idx.ch.Key].CommitIndexHeldUnless(
 			ctx,
 			end.Lower,
 			&w.group,
 			skip,
-		); err != nil {
-			return 0, false, err
-		}
+			func() (err error) {
+				dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip)
+				return err
+			},
+		)
+		committed = committed || (!left && !indexSkipped)
+	} else {
+		dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip)
 	}
-	dataSkipped := false
-	if !indexSkipped {
-		if dataSkipped, err = w.commitData(ctx, end.Lower, skip); err != nil {
-			return 0, false, err
-		}
+	if err != nil {
+		return 0, false, err
 	}
 	// A skipped index holds the data back until a later commit. A skipped data channel
 	// ends its uncommitted data: the writer that commits it may advance its domain past
@@ -340,70 +336,34 @@ func (w *idxWriter) Commit(
 	if indexSkipped || dataSkipped {
 		return 0, true, nil
 	}
+	if heldBack && !committed {
+		return w.lastCommitEnd, false, nil
+	}
 	w.lastCommitEnd = end.Lower
 	return end.Lower, false, nil
 }
 
-// indexHoldsHighWater reports whether the index holds a committed stamp at the writer's
-// high water mark.
-func (w *idxWriter) indexHoldsHighWater(ctx context.Context) (bool, error) {
-	end := w.idx.highWaterMark + 1
-	covered, _, err := w.idx.Coverage(ctx, w.idx.highWaterMark.Range(end))
-	return covered >= end, err
-}
-
-// commitPendingData commits the data channels that a skipped index held back. It never
-// commits the index: the holder that committed it may have moved its commit end past
-// this writer's. It leaves a data channel whose shared domain already holds the held
-// data, since another holder's commit stored it.
-func (w *idxWriter) commitPendingData(
-	ctx context.Context,
-	skip func(ChannelKey) bool,
-) (telem.TimeStamp, bool, error) {
-	end := w.idx.highWaterMark + 1
-	defer w.group.Publish()
-	var skipped, committed bool
-	for key, chW := range w.internal {
-		if key == w.idx.ch.Key {
-			continue
-		}
-		left, keySkipped, err := chW.CommitHeldUnless(ctx, end, &w.group, skip)
-		if err != nil {
-			return 0, false, err
-		}
-		skipped = skipped || keySkipped
-		committed = committed || !left && !keySkipped
-	}
-	w.dataPending = false
-	if skipped {
-		return 0, true, nil
-	}
-	if !committed {
-		return w.lastCommitEnd, false, nil
-	}
-	w.lastCommitEnd = end
-	return end, false, nil
-}
-
 // commitData commits every data channel of the group with end, except the channels for
-// which skip returns true, and returns true when it skipped one. Every channel shares
-// the same end, so their errors repeat. It returns the first.
+// which skip returns true. It leaves a channel as Commit does. It returns true for
+// skipped when it skipped a channel, and true for committed when it committed one. It
+// commits every channel, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
 	skip func(ChannelKey) bool,
-) (skipped bool, err error) {
+) (skipped, committed bool, err error) {
 	for key, chW := range w.internal {
 		if key == w.idx.ch.Key {
 			continue
 		}
-		keySkipped, cErr := chW.CommitWithEndUnless(ctx, end, &w.group, skip)
+		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
 		skipped = skipped || keySkipped
+		committed = committed || cErr == nil && !left && !keySkipped
 		if err == nil {
 			err = cErr
 		}
 	}
-	return skipped, err
+	return skipped, committed, err
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
@@ -475,17 +435,10 @@ func sameLengthForAllSeriesError(
 // lists.
 const maxListedDataChannels = 8
 
-// missingChannelError returns the error for a frame with no series for missing, a
-// channel of the group.
-func (w *idxWriter) missingChannelError(missing Channel) error {
-	index := w.idx.ch
-	if index.Key == missing.Key {
-		data := make([]ChannelKey, 0, len(w.internal)-1)
-		for k := range w.internal {
-			if k != index.Key {
-				data = append(data, k)
-			}
-		}
+// missingChannelError returns the error for a frame of the group of index, whose data
+// channels are data, with no series for missing. It sorts data.
+func missingChannelError(index, missing ChannelKey, data []ChannelKey) error {
+	if index == missing {
 		slices.Sort(data)
 		shown := min(len(data), maxListedDataChannels)
 		needs := make([]error, 0, shown+2)
@@ -496,14 +449,14 @@ func (w *idxWriter) missingChannelError(missing Channel) error {
 		if hidden := len(data) - shown; hidden > 0 {
 			needs = append(needs, errors.Newf("and %d more", hidden))
 		}
-		return channel.Wrap(index.Key, errors.Wrap(
+		return channel.Wrap(index, errors.Wrap(
 			errors.Join(needs...),
 			"received no data for index channel, which must be provided when "+
 				"writing to its data channels",
 		))
 	}
-	return channel.Wrap(index.Key, errors.Wrap(
-		channel.Wrap(missing.Key, errors.Wrap(
+	return channel.Wrap(index, errors.Wrap(
+		channel.Wrap(missing, errors.Wrap(
 			validate.ErrValidation,
 			"frame has no series for the channel",
 		)),
@@ -579,7 +532,13 @@ func (w *idxWriter) seriesCountError(fr Frame, numChannelsWrittenTo int) error {
 		keys := set.New(fr.KeysSlice()...)
 		for k, db := range w.internal {
 			if !keys.Contains(k) {
-				return w.missingChannelError(db.Channel)
+				data := make([]ChannelKey, 0, len(w.internal)-1)
+				for d := range w.internal {
+					if d != w.idx.ch.Key {
+						data = append(data, d)
+					}
+				}
+				return missingChannelError(w.idx.ch.Key, db.Channel.Key, data)
 			}
 		}
 	}

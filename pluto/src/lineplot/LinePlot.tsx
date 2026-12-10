@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import {
   box,
   color,
@@ -101,15 +101,19 @@ const LOCATION_ICONS: Record<location.Outer, Icon.ReactElement> = {
 export const axisIcon = (key: lineplot.AxisKey): Icon.ReactElement =>
   LOCATION_ICONS[AXIS_LOCATIONS[key]];
 
-interface UseUndoRedoTriggersProps {
-  key: lineplot.Key;
-  enabled: Triggers.Condition;
+interface UndoRedoProps {
+  pKey: lineplot.Key;
 }
 
-const useUndoRedoTriggers = ({ key, enabled }: UseUndoRedoTriggersProps) => {
-  const { undo } = useUndo({ key });
-  const { redo } = useRedo({ key });
-  Triggers.useUndoRedo({ undo, redo, enabled });
+const UndoRedo = ({ pKey }: UndoRedoProps): ReactElement => {
+  const { undo } = useUndo({ key: pKey });
+  const { redo } = useRedo({ key: pKey });
+  return (
+    <>
+      <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
+      <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={redo} />
+    </>
+  );
 };
 
 /**
@@ -292,13 +296,10 @@ const createTelemetry = (
     xChannel,
     aggregation,
   };
+  const y = { ...props, channel: yChannel };
   return {
-    x: telem.channelData({
-      ...props,
-      channel: hasX ? xChannel : yChannel,
-      useIndexOfChannel: !hasX,
-    }),
-    y: telem.channelData({ ...props, channel: yChannel }),
+    x: hasX ? telem.channelData({ ...props, channel: xChannel }) : telem.timeOf(y),
+    y: telem.channelData(y),
   };
 };
 
@@ -518,14 +519,23 @@ interface AxisChildrenProps {
 interface RuleProps {
   pKey: lineplot.Key;
   ruleKey: string;
+  editable: boolean;
   onSelectRule?: (key: string) => void;
 }
 
-const Rule = ({ pKey, ruleKey, onSelectRule }: RuleProps): ReactElement | null => {
-  const { dispatch } = useDispatch();
-  const { key, ...rule } = useRule({ key: pKey, ruleKey });
+const Rule = ({
+  pKey,
+  ruleKey,
+  editable,
+  onSelectRule,
+}: RuleProps): ReactElement | null => {
+  const { label, position, color, lineWidth, lineDash, units } = useRule({
+    key: pKey,
+    ruleKey,
+  });
+  const edit = useEdit(pKey, editable);
   const apply = (action: lineplot.Action): void => {
-    dispatch({ key: pKey, actions: [action] });
+    edit([action]);
   };
   const handleLabelChange = (label: string) =>
     apply(lineplot.setRuleLabel({ key: ruleKey, label }));
@@ -536,12 +546,16 @@ const Rule = ({ pKey, ruleKey, onSelectRule }: RuleProps): ReactElement | null =
   const handleClick = () => onSelectRule?.(ruleKey);
   return (
     <BaseRule.Rule
-      key={key}
-      aetherKey={key}
-      {...rule}
-      onLabelChange={handleLabelChange}
-      onPositionChange={handlePositionChange}
-      onUnitsChange={handleUnitsChange}
+      aetherKey={ruleKey}
+      label={label}
+      position={position}
+      color={color}
+      lineWidth={lineWidth}
+      lineDash={lineDash}
+      units={units}
+      onLabelChange={editable ? handleLabelChange : undefined}
+      onPositionChange={editable ? handlePositionChange : undefined}
+      onUnitsChange={editable ? handleUnitsChange : undefined}
       onClick={handleClick}
     />
   );
@@ -550,15 +564,22 @@ const Rule = ({ pKey, ruleKey, onSelectRule }: RuleProps): ReactElement | null =
 interface RulesProps {
   pKey: lineplot.Key;
   axisKey: lineplot.AxisKey;
+  editable: boolean;
   onSelectRule?: (key: string) => void;
 }
 
-const Rules = ({ pKey, axisKey, onSelectRule }: RulesProps): ReactElement => {
+const Rules = ({ pKey, axisKey, editable, onSelectRule }: RulesProps): ReactElement => {
   const ruleKeys = useAxisRuleKeys({ key: pKey, axisKey });
   return (
     <>
       {ruleKeys.map((ruleKey) => (
-        <Rule key={ruleKey} pKey={pKey} ruleKey={ruleKey} onSelectRule={onSelectRule} />
+        <Rule
+          key={ruleKey}
+          pKey={pKey}
+          ruleKey={ruleKey}
+          editable={editable}
+          onSelectRule={onSelectRule}
+        />
       ))}
     </>
   );
@@ -578,7 +599,6 @@ const YAxis = ({
   hiddenLines,
   onSelectRule,
 }: YAxisProps): ReactElement => {
-  const { dispatch } = useDispatch();
   const { axis, lineKeys, channels: existing } = useYAxis({ key, axisKey });
   const edit = useEdit(key, editable);
   const { filter, canDrop } = useChannelDrop();
@@ -592,11 +612,7 @@ const YAxis = ({
     },
   });
   const handleLabelChange = (label: string) =>
-    editable &&
-    dispatch({
-      key,
-      actions: [lineplot.setAxisLabel({ key: axisKey, label })],
-    });
+    edit([lineplot.setAxisLabel({ key: axisKey, label })]);
   const { key: _axisKey, ...axisConfig } = axis;
   return (
     <BaseYAxis
@@ -606,7 +622,7 @@ const YAxis = ({
       axisKey={axisKey}
       showGrid={axisKey === "y1"}
       {...highlight}
-      onLabelChange={handleLabelChange}
+      onLabelChange={editable ? handleLabelChange : undefined}
     >
       {lineKeys.map((lineKey) => (
         <Line
@@ -618,7 +634,12 @@ const YAxis = ({
           visible={hiddenLines == null || !hiddenLines.has(lineKey)}
         />
       ))}
-      <Rules pKey={key} axisKey={axisKey} onSelectRule={onSelectRule} />
+      <Rules
+        pKey={key}
+        axisKey={axisKey}
+        editable={editable}
+        onSelectRule={onSelectRule}
+      />
     </BaseYAxis>
   );
 };
@@ -637,7 +658,6 @@ const XAxis = ({
   onSelectRule,
   rangeProviderProps,
 }: XAxisProps): ReactElement => {
-  const { dispatch } = useDispatch();
   const edit = useEdit(key, editable);
   const channelDrop = useChannelDrop();
   const canDrop = orRange(channelDrop.canDrop);
@@ -663,10 +683,7 @@ const XAxis = ({
   const relative = isRelative(axis);
   const yAxes = useYAxisKeys({ key });
   const handleLabelChange = (label: string) =>
-    dispatch({
-      key,
-      actions: [lineplot.setAxisLabel({ key: axisKey, label })],
-    });
+    edit([lineplot.setAxisLabel({ key: axisKey, label })]);
   return (
     <BaseXAxis
       {...axisConfig}
@@ -676,7 +693,7 @@ const XAxis = ({
       axisKey={axisKey}
       {...highlight}
       showGrid={axisKey === "x1"}
-      onLabelChange={handleLabelChange}
+      onLabelChange={editable ? handleLabelChange : undefined}
     >
       {yAxes.map((yAxisKey) => (
         <YAxis
@@ -690,7 +707,12 @@ const XAxis = ({
           onSelectRule={onSelectRule}
         />
       ))}
-      <Rules pKey={key} axisKey={axisKey} onSelectRule={onSelectRule} />
+      <Rules
+        pKey={key}
+        axisKey={axisKey}
+        editable={editable}
+        onSelectRule={onSelectRule}
+      />
       {!relative && (
         <Range.Provider {...rangeProviderProps} breaksDisabled={axisKey !== "x1"} />
       )}
@@ -758,8 +780,8 @@ export interface Hovered extends TraceKey {
 }
 
 export interface LinePlotProps extends FrameProps {
+  /** Whether the plot takes edits, undo and redo included. */
   editable?: boolean;
-  enableTriggers?: Triggers.Condition;
   /** The plot's ranges, in order. */
   ranges?: RangeSpec[];
   enableTooltip?: boolean;
@@ -767,7 +789,7 @@ export interface LinePlotProps extends FrameProps {
   measureMode?: measure.Mode;
   onMeasureModeChange?: (mode: measure.Mode) => void;
   initialViewport?: Viewport.UseProps["initial"];
-  viewportTriggers?: Viewport.UseProps["triggers"];
+  viewportGestures?: Viewport.Gestures;
   rangeProviderProps?: Range.ProviderProps;
   onSelectRule?: (key: string) => void;
   /**
@@ -855,7 +877,6 @@ const fetchingMessage = (ranges: RangeSpec[] | undefined): string | undefined =>
 
 export const LinePlot = ({
   editable = true,
-  enableTriggers = true,
   ranges = [],
   enableTooltip = true,
   enableMeasure = false,
@@ -863,7 +884,7 @@ export const LinePlot = ({
   onMeasureModeChange,
   initialViewport = box.DECIMAL,
   onViewportChange,
-  viewportTriggers,
+  viewportGestures,
   rangeProviderProps,
   onSelectRule,
   hiddenLines,
@@ -878,7 +899,6 @@ export const LinePlot = ({
   ...rest
 }: LinePlotProps): ReactElement => {
   const key = useKey();
-  useUndoRedoTriggers({ key, enabled: enableTriggers });
   const xAxisKeys = useXAxisKeys({ key });
   const x1 = useXAxis({ key, axisKey: "x1" });
   const relative = isRelative(x1);
@@ -907,6 +927,7 @@ export const LinePlot = ({
       viewportRef={viewportRef}
       loadingMessage={fetchingMessage(ranges)}
       onViewportChange={onViewportChange}
+      tracksPointer={enableTooltip || enableMeasure}
       {...rest}
     >
       <HoverContext value={{ hover, hiddenRanges, hiddenTraces }}>
@@ -934,9 +955,10 @@ export const LinePlot = ({
         onHoverChange={setHoverKey}
       />
       <Title pKey={key} editable={editable} />
+      {editable && <UndoRedo pKey={key} />}
       <BaseViewport
         initial={initialViewport}
-        triggers={viewportTriggers}
+        gestures={viewportGestures}
         ref={viewportRef}
         {...plotDropProps}
       >

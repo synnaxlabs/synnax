@@ -47,10 +47,17 @@ func newIndexes() indexes {
 			"name",
 			func(e *ICD) string { return compare.TextKey(string(e.Name)) },
 		),
-		search: gorp.NewSearchIndex[Key, ICD](
+		search: gorp.NewWeightedSearchIndex[Key, ICD](
 			"search",
 			func(e *ICD) []string {
 				return []string{e.Name}
+			},
+			func(e *ICD) []string {
+				var texts []string
+				for _, v1 := range e.Messages {
+					texts = append(texts, v1.Name)
+				}
+				return texts
 			},
 		),
 	}

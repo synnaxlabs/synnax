@@ -39,14 +39,11 @@ var _ = Describe("Skip guard", func() {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		index = GenerateChannelKey()
 		data := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 		keys := []cesium.ChannelKey{index, data}
 		w = DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    index,
 			Start:    10 * telem.SecondTS,
 		})))
 		fr = telem.MultiFrame(keys, []telem.Series{
@@ -60,6 +57,7 @@ var _ = Describe("Skip guard", func() {
 		)).To(Succeed())
 		w2 = DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index2},
+			Clock:    index2,
 			Start:    10 * telem.SecondTS,
 		})))
 		fr2 = telem.UnaryFrame(index2, telem.NewSeriesSecondsTSV(10))
@@ -87,7 +85,7 @@ var _ = Describe("Skip guard", func() {
 			MustSucceed(db.RetrieveChannel(ctx, index))
 			return false
 		}
-		Expect(func() { MustSucceed(w.EndDomain(ctx, skip, index)) }).
+		Expect(func() { MustSucceed(w.EndDomain(ctx, skip)) }).
 			To(PanicWith("cesium: a skip predicate called into Cesium"))
 	})
 
@@ -113,17 +111,6 @@ var _ = Describe("Skip guard", func() {
 		}),
 		Entry("RetrieveChannels", func(ctx context.Context) {
 			MustSucceed(db.RetrieveChannels(ctx, index))
-		}),
-		Entry("Write", func(ctx context.Context) {
-			Expect(db.Write(ctx, 20*telem.SecondTS, fr2)).To(Succeed())
-		}),
-		Entry("WriteSeries", func(ctx context.Context) {
-			Expect(db.WriteSeries(
-				ctx,
-				index,
-				10*telem.SecondTS,
-				telem.NewSeriesSecondsTSV(12),
-			)).To(Succeed())
 		}),
 		Entry("Read", func(ctx context.Context) {
 			MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
@@ -157,6 +144,7 @@ var _ = Describe("Skip guard", func() {
 		Entry("OpenWriter", func(ctx context.Context) {
 			MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index2},
+				Clock:    index2,
 				Start:    30 * telem.SecondTS,
 			}))
 		}),
@@ -195,7 +183,7 @@ var _ = Describe("Skip guard", func() {
 			MustSucceed2(w2.Commit(ctx, noSkip))
 		}),
 		Entry("Writer.EndDomain", func(ctx context.Context) {
-			MustSucceed(w2.EndDomain(ctx, noSkip, index2))
+			MustSucceed(w2.EndDomain(ctx, noSkip))
 		}),
 		Entry("Writer.Sync", func(context.Context) { Expect(w2.Sync()).To(Succeed()) }),
 		Entry("Writer.Close", func(context.Context) {

@@ -12,6 +12,9 @@ package metrics_test
 import (
 	"context"
 	"fmt"
+	"math"
+	"os"
+	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -603,6 +606,78 @@ var _ = Describe("Metrics", func() {
 			totalSize := totalSizeSeries.ValueAt[float32](0)
 			Expect(totalSize).To(BeNumerically("~", tsSize+kvSize, 0.0001))
 		})
+	})
+
+	Describe("Collection Failure", func() {
+		It(
+			"Should keep writing metrics after a metric fails to collect",
+			func(ctx SpecContext) {
+				if runtime.GOOS != "linux" {
+					Skip("gopsutil reads HOST_PROC only on Linux")
+				}
+				// gopsutil reads the host's process files from HOST_PROC, so an empty
+				// directory makes the CPU and memory metrics fail.
+				Expect(os.Setenv("HOST_PROC", GinkgoT().TempDir())).To(Succeed())
+				DeferCleanup(os.Unsetenv, "HOST_PROC")
+				names := getNames(dist.Identity.HostKey)
+				svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+					Status:             statusSvc,
+					Channel:            channelSvc,
+					Group:              groupSvc,
+					DB:                 dist.DB,
+					Framer:             framerSvc,
+					HostKey:            dist.Identity.HostKey,
+					Storage:            dist.Storage,
+					CollectionInterval: 20 * time.Millisecond,
+				}))
+				StartRun(svc.Run)
+				var channels []channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(names[1], names[2], names[4])).
+					Entries(&channels).
+					Exec(ctx, dist.DB)).To(Succeed())
+				Expect(channels).To(HaveLen(3))
+				keyByName := make(map[string]channel.Key, len(channels))
+				for _, ch := range channels {
+					keyByName[ch.Name] = ch.Key()
+				}
+				streamer := MustSucceed(
+					framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+						Keys: channel.KeysFromChannels(channels),
+					}),
+				)
+				sCtx, cancel := signal.WithCancel(context.Background())
+				DeferCleanup(cancel)
+				requests, responses := confluencetestutil.Attach(streamer)
+				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				DeferCleanup(func() {
+					requests.Close()
+					Eventually(responses.Outlet()).Should(BeClosed())
+				})
+				value := func(g Gomega, fr framer.Frame, name string) float32 {
+					s := fr.Get(keyByName[name])
+					g.Expect(s.Series).ToNot(BeEmpty())
+					return s.Series[0].ValueAt[float32](0)
+				}
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Eventually(responses.Outlet()).Should(Receive(&res))
+					g.Expect(math.IsNaN(float64(value(g, res.Frame, names[1])))).
+						To(BeTrue())
+					g.Expect(math.IsNaN(float64(value(g, res.Frame, names[2])))).
+						To(BeTrue())
+					g.Expect(value(g, res.Frame, names[4])).To(BeNumerically(">", 0))
+				}).Should(Succeed())
+				Expect(os.Unsetenv("HOST_PROC")).To(Succeed())
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Eventually(responses.Outlet()).Should(Receive(&res))
+					mem := value(g, res.Frame, names[2])
+					g.Expect(mem).To(BeNumerically(">=", 0))
+					g.Expect(mem).To(BeNumerically("<=", 100))
+				}).Should(Succeed())
+			},
+		)
 	})
 })
 

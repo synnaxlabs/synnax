@@ -9,7 +9,7 @@
 
 import { ni } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { NI } from "@/feature/ni";
 
@@ -207,239 +207,71 @@ describe("analog read task", () => {
       ).toEqual(false);
     });
 
-    it("should be able to parse a task with ci_edge_count channels", () => {
+    const validCounterRead = (channels: NI.Task.CIChannel[]): boolean =>
+      z.validate(NI.Task.counterReadConfigZ, {
+        ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
+        streamRate: 25,
+        sampleRate: 1000,
+        channels,
+      });
+
+    it.each([
+      "ci_edge_count",
+      "ci_period",
+      "ci_pulse_width",
+      "ci_semi_period",
+      "ci_two_edge_sep",
+    ] as const)("should be able to parse a task with %s channels", (type) => {
       expect(
-        z.validate(NI.Task.counterReadConfigZ, {
-          ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-          streamRate: 25,
-          sampleRate: 1000,
-          channels: [
-            { ...NI.Task.createCIChannel("ci_edge_count"), key: "0", device: DEVICE },
-          ],
-        }),
+        validCounterRead([
+          { ...NI.Task.createCIChannel(type), key: "0", device: DEVICE },
+        ]),
       ).toEqual(true);
     });
 
-    it("should be able to parse a task with mixed ci_frequency and ci_edge_count channels", () => {
-      expect(
-        z.validate(NI.Task.counterReadConfigZ, {
-          ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-          streamRate: 25,
-          sampleRate: 1000,
-          channels: [
-            {
-              ...NI.Task.createCIChannel("ci_frequency"),
-              key: "0",
-              device: DEVICE,
-              port: 0,
-            },
-            {
-              ...NI.Task.createCIChannel("ci_edge_count"),
-              key: "1",
-              device: DEVICE,
-              port: 1,
-            },
-          ],
-        }),
-      ).toEqual(true);
-    });
-
-    it("should be able to parse a task with ci_period channels", () => {
-      expect(
-        z.validate(NI.Task.counterReadConfigZ, {
-          ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-          streamRate: 25,
-          sampleRate: 1000,
-          channels: [
-            { ...NI.Task.createCIChannel("ci_period"), key: "0", device: DEVICE },
-          ],
-        }),
-      ).toEqual(true);
-    });
-
-    it("should be able to parse a task with mixed ci_frequency, ci_edge_count, and ci_period channels", () => {
-      expect(
-        z.validate(NI.Task.counterReadConfigZ, {
-          ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-          streamRate: 25,
-          sampleRate: 1000,
-          channels: [
-            {
-              ...NI.Task.createCIChannel("ci_frequency"),
-              key: "0",
-              device: DEVICE,
-              port: 0,
-            },
-            {
-              ...NI.Task.createCIChannel("ci_edge_count"),
-              key: "1",
-              device: DEVICE,
-              port: 1,
-            },
-            {
-              ...NI.Task.createCIChannel("ci_period"),
-              key: "2",
-              device: DEVICE,
-              port: 2,
-            },
-          ],
-        }),
-      ).toEqual(true);
-    });
-
-    it("should be able to parse a task with ci_pulse_width channels", () => {
-      expect(
-        z.validate(NI.Task.counterReadConfigZ, {
-          ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-          streamRate: 25,
-          sampleRate: 1000,
-          channels: [
-            { ...NI.Task.createCIChannel("ci_pulse_width"), key: "0", device: DEVICE },
-          ],
-        }),
-      ).toEqual(true);
-    });
-
-    it("should be able to parse a task with ci_semi_period channels", () => {
-      expect(
-        z.validate(NI.Task.counterReadConfigZ, {
-          ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-          streamRate: 25,
-          sampleRate: 1000,
-          channels: [
-            { ...NI.Task.createCIChannel("ci_semi_period"), key: "0", device: DEVICE },
-          ],
-        }),
-      ).toEqual(true);
-    });
-
-    it("should be able to parse a task with ci_two_edge_sep channels", () => {
-      expect(
-        z.validate(NI.Task.counterReadConfigZ, {
-          ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-          streamRate: 25,
-          sampleRate: 1000,
-          channels: [
-            { ...NI.Task.createCIChannel("ci_two_edge_sep"), key: "0", device: DEVICE },
-          ],
-        }),
-      ).toEqual(true);
-    });
-
-    it("should be able to parse a task with all CI channel types", () => {
-      expect(
-        z.validate(NI.Task.counterReadConfigZ, {
-          ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-          streamRate: 25,
-          sampleRate: 1000,
-          channels: [
-            {
-              ...NI.Task.createCIChannel("ci_frequency"),
-              key: "0",
-              device: DEVICE,
-              port: 0,
-            },
-            {
-              ...NI.Task.createCIChannel("ci_edge_count"),
-              key: "1",
-              device: DEVICE,
-              port: 1,
-            },
-            {
-              ...NI.Task.createCIChannel("ci_period"),
-              key: "2",
-              device: DEVICE,
-              port: 2,
-            },
-            {
-              ...NI.Task.createCIChannel("ci_pulse_width"),
-              key: "3",
-              device: DEVICE,
-              port: 3,
-            },
-            {
-              ...NI.Task.createCIChannel("ci_semi_period"),
-              key: "4",
-              device: DEVICE,
-              port: 4,
-            },
-            {
-              ...NI.Task.createCIChannel("ci_two_edge_sep"),
-              key: "5",
-              device: DEVICE,
-              port: 5,
-            },
-          ],
-        }),
-      ).toEqual(true);
-    });
-
-    // NOTE: This test is commented out because the validation for "at least one enabled
-    // channel" is handled in the C++ driver code, not in the TypeScript schema.
-    // Disabled channels are filtered out during task configuration. This matches the
-    // behavior of Analog Read and Digital Read tasks.
-    // it("should fail to parse a task with no enabled channels", () => {
-    //   expect(
-    //     z.validate(NI.Task.counterReadConfigZ, {
-    //       ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-    //       streamRate: 25,
-    //       sampleRate: 1000,
-    //       channels: [
-    //         {
-    //           ...NI.Task.createCIChannel(),
-    //           key: "0",
-    //           device: DEVICE,
-    //           enabled: false,
-    //         },
-    //       ],
-    //     }),
-    //   ).toEqual(false);
-    // });
+    it.each([
+      ["mixed ci_frequency and ci_edge_count", ["ci_frequency", "ci_edge_count"]],
+      [
+        "mixed ci_frequency, ci_edge_count, and ci_period",
+        ["ci_frequency", "ci_edge_count", "ci_period"],
+      ],
+      [
+        "all CI",
+        [
+          "ci_frequency",
+          "ci_edge_count",
+          "ci_period",
+          "ci_pulse_width",
+          "ci_semi_period",
+          "ci_two_edge_sep",
+        ],
+      ],
+    ] satisfies [string, NI.Task.CIChannelType[]][])(
+      "should be able to parse a task with %s channels",
+      (_, types) => {
+        const channels = types.map((type, i) => ({
+          ...NI.Task.createCIChannel(type),
+          key: `${i}`,
+          device: DEVICE,
+          port: i,
+        }));
+        expect(validCounterRead(channels)).toEqual(true);
+      },
+    );
   });
 });
 
 describe("draft configs", () => {
   // Drafts persist server-side before configuration, so the shape schema must
   // accept every zero config; retrieve parses with it.
-  it("should accept the zero analog read config", () => {
-    expect(
-      z.validate(
-        NI.Task.ANALOG_READ_SCHEMAS.config,
-        NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      ),
-    ).toBe(true);
-  });
-  it("should accept the zero analog write config", () => {
-    expect(
-      z.validate(
-        NI.Task.ANALOG_WRITE_SCHEMAS.config,
-        NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({}),
-      ),
-    ).toBe(true);
-  });
-  it("should accept the zero counter read config", () => {
-    expect(
-      z.validate(
-        NI.Task.COUNTER_READ_SCHEMAS.config,
-        NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
-      ),
-    ).toBe(true);
-  });
-  it("should accept the zero digital read config", () => {
-    expect(
-      z.validate(
-        NI.Task.DIGITAL_READ_SCHEMAS.config,
-        NI.Task.DIGITAL_READ_SCHEMAS.config.parse({}),
-      ),
-    ).toBe(true);
-  });
-  it("should accept the zero digital write config", () => {
-    expect(
-      z.validate(
-        NI.Task.DIGITAL_WRITE_SCHEMAS.config,
-        NI.Task.DIGITAL_WRITE_SCHEMAS.config.parse({}),
-      ),
-    ).toBe(true);
+  it.each([
+    ["analog read", NI.Task.ANALOG_READ_SCHEMAS.config],
+    ["analog write", NI.Task.ANALOG_WRITE_SCHEMAS.config],
+    ["counter read", NI.Task.COUNTER_READ_SCHEMAS.config],
+    ["digital read", NI.Task.DIGITAL_READ_SCHEMAS.config],
+    ["digital write", NI.Task.DIGITAL_WRITE_SCHEMAS.config],
+  ])("should accept the zero %s config", (_, configZ) => {
+    expect(z.validate(configZ, configZ.parse({}))).toBe(true);
   });
 });
 

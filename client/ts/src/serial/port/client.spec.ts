@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -36,6 +36,44 @@ describe("Serial port", async () => {
       const s = await create();
       expect(s.key).not.toBe("");
       expect(await client.serial.ports.retrieve({ key: s.key })).toEqual(s);
+    });
+
+    it("should keep the channels that deploys made", async () => {
+      const [index, lat, cmd] = await client.channels.create([
+        { name: id.create(), dataType: "timestamp", isIndex: true },
+        { name: id.create(), dataType: "float64", virtual: true },
+        { name: id.create(), dataType: "float64", virtual: true },
+      ]);
+      const s = await client.serial.ports.create({
+        ...createNew(),
+        reads: { "entry#message": { index: index.key, channels: { "/lat": lat.key } } },
+        writes: { "target#cmd": { channel: cmd.key } },
+      });
+      const retrieved = await client.serial.ports.retrieve({ key: s.key });
+      expect(retrieved.reads).toEqual({
+        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+      });
+      expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
+    });
+
+    it("should set the reads and writes of a port", async () => {
+      const [index, lat, cmd] = await client.channels.create([
+        { name: `serial_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+        { name: `serial_lat_${id.create()}`, dataType: "float64", virtual: true },
+        { name: `serial_cmd_${id.create()}`, dataType: "float64", virtual: true },
+      ]);
+      const p = await create();
+      const reads = {
+        "entry#message": { index: index.key, channels: { "/lat_deg": lat.key } },
+      };
+      const writes = { "target#cmd_v": { channel: cmd.key } };
+      await client.serial.ports.dispatch(p.key, [
+        serial.port.set({ path: ["reads"], value: reads }),
+        serial.port.set({ path: ["writes"], value: writes }),
+      ]);
+      const retrieved = await client.serial.ports.retrieve({ key: p.key });
+      expect(retrieved.reads).toEqual(reads);
+      expect(retrieved.writes).toEqual(writes);
     });
 
     it("should create several ports", async () => {
@@ -162,6 +200,41 @@ describe("Serial port", async () => {
       expect(expectLive(client.serial.ports.watch(s.key).getCached()).name).toBe(
         s.name,
       );
+    });
+  });
+
+  describe("order", () => {
+    const createNamed = async (
+      r: number,
+      names: string[],
+    ): Promise<serial.port.Port[]> =>
+      await client.serial.ports.create(
+        names.map((name): serial.port.New => ({ ...createNew(name), rack: r })),
+      );
+
+    it("should retrieve ports by name, ignoring case", async () => {
+      const r = await client.racks.create({ name: "serial-order" });
+      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
+      const ports = await client.serial.ports.retrieve({
+        rack: r.key,
+        order: { field: "name" },
+      });
+      expect(ports.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
+    });
+
+    it("should place a created port in a watched list by name", async () => {
+      const r = await client.racks.create({ name: "serial-order-watch" });
+      await createNamed(r.key, ["alpha", "Gamma"]);
+      const list = client.serial.ports.watch({
+        rack: r.key,
+        order: { field: "name", descending: true },
+      });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await createNamed(r.key, ["Beta"]);
+      await expect
+        .poll(() => list.getCached()?.records.map(({ name }) => name))
+        .toEqual(["Gamma", "Beta", "alpha"]);
     });
   });
 

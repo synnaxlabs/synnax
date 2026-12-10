@@ -32,13 +32,17 @@ const ACCOUNT = {
   joinedAt: NOW,
 };
 
-const personalOf = (desktopChannels: number | null): schema.Organization => ({
+const personalOf = (
+  desktopChannels: number | null,
+  bannedAt: Date | null = null,
+): schema.Organization => ({
   key: uuid.create(),
   kind: "personal",
   name: "Ada Lovelace",
   clerkOrgID: null,
   ownerUserID: ACCOUNT.userID,
   desktopChannels,
+  bannedAt,
   createdAt: NOW,
 });
 
@@ -144,6 +148,42 @@ describe("Admin.User", () => {
         await screen.findByText("Use a whole number of at least 1"),
       ).not.toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("ban", () => {
+    const BANNED = /^Banned$/;
+
+    it("should offer a ban for a user who is not banned", () => {
+      renderUser(personalOf(null));
+      expect(screen.queryByRole("button", { name: /^Ban$/ })).not.toBeNull();
+      expect(screen.queryByText(BANNED)).toBeNull();
+      expect(screen.queryByRole("button", { name: /Unban/ })).toBeNull();
+    });
+
+    it("should offer no ban before the user's first visit", () => {
+      renderUser(null);
+      expect(screen.queryByRole("button", { name: /^Ban$/ })).toBeNull();
+    });
+
+    it("should ask before it bans the user", async () => {
+      renderUser(personalOf(null));
+      fireEvent.click(screen.getByRole("button", { name: /^Ban$/ }));
+      expect(await screen.findByText('Ban "Ada Lovelace"?')).not.toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("should show a banned user as banned and offer to lift the ban", () => {
+      renderUser(personalOf(null, NOW));
+      expect(screen.queryByText(BANNED)).not.toBeNull();
+      expect(screen.queryByRole("button", { name: /^Ban$/ })).toBeNull();
+    });
+
+    it("should post the unban", async () => {
+      renderUser(personalOf(null, NOW));
+      fireEvent.click(screen.getByRole("button", { name: /Unban/ }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(fetchMock.mock.calls[0][0]).toBe(`/api/users/${ACCOUNT.userID}/unban`);
     });
   });
 });

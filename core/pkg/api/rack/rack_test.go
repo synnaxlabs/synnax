@@ -17,7 +17,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
@@ -43,19 +42,6 @@ import (
 )
 
 var rackType = resource.ID{Type: resource.TypeRack}
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 // need is an action on an object.
 type need struct {
@@ -128,7 +114,7 @@ var _ = Describe("Create", func() {
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			grantAll(ctx, u, newRackNeeds(rackType)...)
 			rec := &Recorder[rack.Key, rack.Action]{}
 			DeferCleanup(svc.Rack.Actions().OnChange(rec.Record))
@@ -142,7 +128,7 @@ var _ = Describe("Create", func() {
 		},
 	)
 	It("Should reply with the status of a new rack", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grantAll(ctx, u, newRackNeeds(rackType)...)
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), rackType)
 		res := MustSucceed(create(
@@ -158,7 +144,7 @@ var _ = Describe("Create", func() {
 	It(
 		"Should leave out the status of a new rack the caller cannot retrieve",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			grantAll(ctx, u, newRackNeeds(rackType)...)
 			res := MustSucceed(create(
 				AuthedCtx(ctx, u),
@@ -172,13 +158,13 @@ var _ = Describe("Create", func() {
 	DescribeTable(
 		"Should refuse a new rack and store nothing",
 		func(ctx SpecContext, refused int, key rack.Key) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			needs := newRackNeeds(key.ResourceID())
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
 			Expect(create(
 				AuthedCtx(ctx, u),
 				apirack.CreateRequest{Racks: []rack.Rack{{Key: key, Name: "New"}}},
-			)).Error().To(denied(u, needs[refused].action, needs[refused].object))
+			)).Error().To(Denied(u, needs[refused].action, needs[refused].object))
 			Expect(svc.Rack.NewRetrieve().
 				Where(rack.MatchKeys(key)).
 				Exists(ctx, db)).To(BeFalse())
@@ -187,7 +173,7 @@ var _ = Describe("Create", func() {
 		Entry("without retrieve on the Driver role", 2, rack.NewKey(1, 60102)),
 	)
 	It("Should check read access on each rack in a batch", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		readable := rack.Rack{Key: rack.NewKey(1, 60110), Name: "Readable"}
 		hidden := rack.Rack{Key: rack.NewKey(1, 60111), Name: "Hidden"}
 		grantAll(ctx, u, newRackNeeds(rackType)...)
@@ -198,7 +184,7 @@ var _ = Describe("Create", func() {
 		))
 		Expect(res.Racks).To(HaveLen(2))
 		Expect(res.Racks[0].Status.Owner).To(HaveValue(Equal(readable.ResourceID())))
-		Expect(res.Racks[0].Status.Message).To(Equal("Rack status unknown"))
+		Expect(res.Racks[0].Status.Message).To(Equal("Driver status unknown"))
 		Expect(res.Racks[1].Status).To(BeNil())
 	})
 	It("Should let a rack with the Driver role edit itself", func(ctx SpecContext) {
@@ -235,7 +221,7 @@ var _ = Describe("Create", func() {
 		},
 	)
 	It("Should refuse a rack whose key exists", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grantAll(ctx, u, newRackNeeds(rackType)...)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), rackType)
 		r := createRackWithStatus(ctx, "Existing")
@@ -277,7 +263,7 @@ var _ = Describe("Dispatch", func() {
 	It("Should apply the actions with update on the rack and group", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := createRackWithStatus(ctx, "Dispatch granted")
 		g := createDeviceGroup(ctx, "Dispatch granted")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID(), g.ResourceID())
@@ -285,21 +271,21 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieveRack(ctx, r.Key).Group).To(Equal(&g.Key))
 	})
 	It("Should refuse the actions without update on the rack", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := createRackWithStatus(ctx, "Dispatch denied")
 		g := createDeviceGroup(ctx, "Dispatch denied")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), g.ResourceID())
 		Expect(dispatchGroup(ctx, u, r, g)).
-			Error().To(denied(u, access.ActionUpdate, r.ResourceID()))
+			Error().To(Denied(u, access.ActionUpdate, r.ResourceID()))
 		Expect(retrieveRack(ctx, r.Key).Group).To(BeNil())
 	})
 	It("Should refuse the actions without update on the group", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := createRackWithStatus(ctx, "Dispatch group denied")
 		g := createDeviceGroup(ctx, "Dispatch group denied")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
 		Expect(dispatchGroup(ctx, u, r, g)).
-			Error().To(denied(u, access.ActionUpdate, g.ResourceID()))
+			Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
 		Expect(retrieveRack(ctx, r.Key).Group).To(BeNil())
 	})
 })
@@ -317,7 +303,7 @@ var _ = Describe("Dispatch rename", func() {
 	It("Should rename the rack and its status with update on both", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := rack.Rack{Name: "Before", Integrations: []string{"ni"}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
@@ -338,7 +324,7 @@ var _ = Describe("Dispatch rename", func() {
 		Expect(renamed.Integrations).To(Equal([]string{"ni"}))
 	})
 	It("Should keep the embedded flag of the embedded rack", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		embedded := retrieveRack(ctx, svc.Rack.EmbeddedKey)
 		grant(
 			ctx,
@@ -356,7 +342,7 @@ var _ = Describe("Dispatch rename", func() {
 		Expect(renamed.Embedded).To(BeTrue())
 	})
 	It("Should reject an empty name", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := rack.Rack{Name: "Before"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
@@ -375,7 +361,7 @@ var _ = Describe("Dispatch rename", func() {
 		Expect(retrieveRack(ctx, r.Key).Name).To(Equal("Before"))
 	})
 	It("Should return a not found error for a missing rack", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		key := rack.NewKey(1, 60000)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), key.ResourceID())
 		Expect(dispatch(
@@ -391,7 +377,7 @@ var _ = Describe("Dispatch rename", func() {
 			granted func(SpecContext, rack.Rack) resource.ID,
 			refused func(SpecContext, rack.Rack) resource.ID,
 		) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			r := rack.Rack{Name: "Before"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Rack.NewWriter(tx).Create(ctx, &r)
@@ -400,7 +386,7 @@ var _ = Describe("Dispatch rename", func() {
 			Expect(dispatch(
 				AuthedCtx(ctx, u),
 				renameTo(r.Key, "After"),
-			)).Error().To(denied(u, access.ActionUpdate, refused(ctx, r)))
+			)).Error().To(Denied(u, access.ActionUpdate, refused(ctx, r)))
 			Expect(retrieveRack(ctx, r.Key).Name).To(Equal("Before"))
 		},
 		Entry("without update on the rack", statusOf, rackID),
@@ -412,7 +398,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the racks that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createRackWithStatus(ctx, "leave-out-granted")
 		createRackWithStatus(ctx, "leave-out-denied")
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), granted.ResourceID())
@@ -421,7 +407,7 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should attach only each rack's own status", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		withStatus := rack.Rack{Name: "With Status"}
 		withoutStatus := rack.Rack{Name: "Without Status"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -451,7 +437,7 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should treat a missing key as a non-match", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := rack.Rack{Name: "Present"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
@@ -474,7 +460,7 @@ var _ = Describe("Retrieve", func() {
 	})
 
 	It("Should return a path error for an invalid regex", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		Expect(retrieve(AuthedCtx(ctx, u), apirack.RetrieveRequest{
 			Where: &rack.Where{Name: &filter.String{Regex: new("(a")}},
 		})).Error().To(SatisfyAll(
@@ -488,7 +474,7 @@ var _ = Describe("Retrieve", func() {
 	It(
 		"Should not let the status API break the reads of a rack",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			r := createRackWithStatus(ctx, "Target")
 			statusType := resource.ID{Type: resource.TypeStatus}
 			grant(ctx, access.ActionCreate, u.ResourceID(), statusType)
@@ -538,7 +524,7 @@ var _ = Describe("Delete", func() {
 	// deleterOf returns a context for a new user allowed to delete r.
 	deleterOf := func(ctx SpecContext, r rack.Rack, extra ...need) context.Context {
 		GinkgoHelper()
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		grantAll(ctx, u, append(deleteNeeds(ctx, r), extra...)...)
 		return AuthedCtx(ctx, u)
 	}
@@ -575,7 +561,7 @@ var _ = Describe("Delete", func() {
 	DescribeTable(
 		"Should refuse the delete and keep the rack and its sessions",
 		func(ctx SpecContext, refused int) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			r, token := createLoggedIn(ctx)
 			needs := deleteNeeds(ctx, r)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
@@ -583,7 +569,7 @@ var _ = Describe("Delete", func() {
 			Expect(del(
 				AuthedCtx(ctx, u),
 				apirack.DeleteRequest{Keys: []rack.Key{r.Key}},
-			)).Error().To(denied(u, needs[refused].action, needs[refused].object))
+			)).Error().To(Denied(u, needs[refused].action, needs[refused].object))
 			MustSucceed(svc.Auth.Authenticate(ctx, token))
 		},
 		Entry("without delete on the rack", 0),
@@ -698,17 +684,6 @@ func createDeviceGroup(ctx SpecContext, name string) group.Group {
 }
 
 var _ = Describe("Dispatch group move", func() {
-	// denied matches an error that denies the subject the action on object.
-	denied := func(
-		subject resource.ID,
-		action access.Action,
-		object resource.ID,
-	) types.GomegaMatcher {
-		return SatisfyAll(
-			MatchError(access.ErrDenied),
-			MatchError(ContainSubstring("%s cannot %s %s", subject, action, object)),
-		)
-	}
 	move := func(
 		ctx SpecContext,
 		u user.User,
@@ -734,19 +709,19 @@ var _ = Describe("Dispatch group move", func() {
 	It(
 		"Should refuse the move without update on the destination group",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			r := createRack(ctx, "Set group denied")
 			g := createDeviceGroup(ctx, "Set group denied")
 			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
 			Expect(move(ctx, u, g, r)).
-				Error().To(denied(u.ResourceID(), access.ActionUpdate, g.ResourceID()))
+				Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
 			Expect(retrieveRack(ctx, r.Key).Group).To(BeNil())
 		},
 	)
 	It(
 		"Should refuse the move without update on the source group",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			r := createRack(ctx, "Set group source denied")
 			from := createDeviceGroup(ctx, "Set group source denied")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -763,23 +738,23 @@ var _ = Describe("Dispatch group move", func() {
 			)
 			Expect(move(ctx, u, to, r)).
 				Error().
-				To(denied(u.ResourceID(), access.ActionUpdate, from.ResourceID()))
+				To(Denied(u, access.ActionUpdate, from.ResourceID()))
 			Expect(retrieveRack(ctx, r.Key).Group).To(Equal(&from.Key))
 		},
 	)
 	It("Should refuse the move without update on the rack", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		r := createRack(ctx, "Set group rack denied")
 		g := createDeviceGroup(ctx, "Set group rack denied")
 		grant(ctx, access.ActionUpdate, u.ResourceID(), g.ResourceID())
 		Expect(move(ctx, u, g, r)).
-			Error().To(denied(u.ResourceID(), access.ActionUpdate, r.ResourceID()))
+			Error().To(Denied(u, access.ActionUpdate, r.ResourceID()))
 		Expect(retrieveRack(ctx, r.Key).Group).To(BeNil())
 	})
 	It(
 		"Should move the rack with update on the rack and both groups",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			r := createRack(ctx, "Set group granted")
 			from := createDeviceGroup(ctx, "Set group source granted")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -805,17 +780,17 @@ var _ = Describe("Create in a group", func() {
 	It(
 		"Should refuse the create without update on the group",
 		func(ctx SpecContext) {
-			u := createUser(ctx)
+			u := CreateUser(ctx, db, svc)
 			g := createDeviceGroup(ctx, "Create denied")
 			grantAll(ctx, u, newRackNeeds(rackType)...)
 			Expect(create(
 				AuthedCtx(ctx, u),
 				apirack.CreateRequest{Racks: []rack.Rack{{Name: "New", Group: &g.Key}}},
-			)).Error().To(denied(u, access.ActionUpdate, g.ResourceID()))
+			)).Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
 		},
 	)
 	It("Should create the rack with update on the group", func(ctx SpecContext) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		g := createDeviceGroup(ctx, "Create granted")
 		grantAll(ctx, u, newRackNeeds(rackType)...)
 		grant(ctx, access.ActionUpdate, u.ResourceID(), g.ResourceID())

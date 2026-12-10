@@ -15,17 +15,22 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/telem"
 )
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() bind.ServiceConfig {
 		return bind.ServiceConfig{
-			DB:          &gorp.DB{},
-			RBAC:        &rbac.Service{},
-			Held:        []string{"held"},
-			Owned:       []string{"owned"},
-			OwnedPlaces: []string{"place"},
-			Mirrors:     []string{"mirror"},
+			IdempotencySecret: []byte("secret"),
+			Holders:           taskconfig.NewHolders(),
+			DB:                &gorp.DB{},
+			RBAC:              &rbac.Service{},
+			Held:              []string{"held"},
+			Owned:             []string{"owned"},
+			OwnedPlaces:       []string{"place"},
+			Mirrors:           []string{"mirror"},
+			Now:               telem.Now,
 		}
 	}
 
@@ -52,6 +57,11 @@ var _ = Describe("ServiceConfig", func() {
 				"rbac: must be non-nil",
 			),
 			Entry(
+				"holders",
+				func(c *bind.ServiceConfig) { c.Holders = nil },
+				"holders: must be non-nil",
+			),
+			Entry(
 				"held",
 				func(c *bind.ServiceConfig) { c.Held = nil },
 				"held: must be non-empty",
@@ -60,6 +70,16 @@ var _ = Describe("ServiceConfig", func() {
 				"held, as an empty list",
 				func(c *bind.ServiceConfig) { c.Held = []string{} },
 				"held: must be non-empty",
+			),
+			Entry(
+				"idempotency secret",
+				func(c *bind.ServiceConfig) { c.IdempotencySecret = nil },
+				"idempotency_secret: must be non-empty",
+			),
+			Entry(
+				"now",
+				func(c *bind.ServiceConfig) { c.Now = nil },
+				"now: must be non-nil",
 			),
 		)
 	})
@@ -73,7 +93,10 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Held).To(Equal(cfg.Held))
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
+			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
+			Expect(merged.IdempotencySecret).To(Equal(cfg.IdempotencySecret))
+			Expect(merged.Now).ToNot(BeNil())
 		})
 
 		It("Should keep the receiver's fields when the other's are nil", func() {
@@ -84,7 +107,10 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Held).To(Equal(cfg.Held))
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
+			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
+			Expect(merged.IdempotencySecret).To(Equal(cfg.IdempotencySecret))
+			Expect(merged.Now).ToNot(BeNil())
 		})
 	})
 })
@@ -92,8 +118,10 @@ var _ = Describe("ServiceConfig", func() {
 var _ = Describe("NewService", func() {
 	It("Should return the error of an invalid config", func() {
 		Expect(bind.NewService(bind.ServiceConfig{
-			RBAC: &rbac.Service{},
-			Held: []string{"held"},
+			IdempotencySecret: []byte("secret"),
+			Holders:           taskconfig.NewHolders(),
+			RBAC:              &rbac.Service{},
+			Held:              []string{"held"},
 		})).Error().To(MatchError("db: must be non-nil"))
 	})
 })

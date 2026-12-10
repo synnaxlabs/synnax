@@ -13,7 +13,7 @@ engine, exposed over Freighter transports.
 
 ## Layered architecture (`core/pkg/`)
 
-Five strictly-ordered layers, each with a `layer.go` composition root. Dependencies flow
+Four strictly-ordered layers, each with a `layer.go` composition root. Dependencies flow
 downward only — a layer never imports one above it:
 
 1. **`storage/`** (lowest) — engine management: Cesium for telemetry frames + Pebble KV.
@@ -21,8 +21,9 @@ downward only — a layer never imports one above it:
 2. **`distribution/`** — turns storage into the data plane: the Core's identity,
    channels with node-aware keys, and the framer (reads, writes, and streams).
 3. **`service/`** — business logic on top of distribution: resource (search and names
-   across types), group, auth, access, user, ranger, hardware (task/rack/device), arc,
-   workspace items (schematic, lineplot, log, table, panel, view), label, status.
+   across types), group, auth, access, user, ranger, rack, task, integration devices
+   (ni, labjack, ...), arc, project items (schematic, lineplot, log, table, panel,
+   view), label, status.
 4. **`api/`** (highest) — transport-agnostic client interface: request/response types,
    validation, Freighter-compatible service definitions.
 

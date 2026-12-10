@@ -11,6 +11,7 @@ import {
   type channel,
   DataType,
   lineplot as lineplotClient,
+  query,
   type ranger,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
@@ -47,7 +48,16 @@ import {
   Suspense,
   useState,
 } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
@@ -55,11 +65,14 @@ import { Channel } from "@/channel";
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
 import { range } from "@/lineplot/range/aether";
+import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { Ranger } from "@/ranger";
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 import type { Viewport } from "@/viewport";
+import type { canvas } from "@/vis/canvas/aether";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
@@ -269,6 +282,100 @@ describe("LinePlot", () => {
     });
   });
 
+  describe("not editable", () => {
+    let roots: aether.Root[] = [];
+    beforeEach(async () => {
+      roots = [];
+      wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+        renderContext: canvasTest.record(),
+        onRoot: (r) => roots.push(r),
+      });
+    });
+
+    const renderLocked = async (
+      actions: lineplotClient.Action[],
+    ): Promise<{ key: string; result: RenderResult }> => {
+      const key = await createPlot([LINE]);
+      const { result: dispatch } = renderHook(() => LinePlot.useDispatch(), {
+        wrapper,
+      });
+      await act(async () => {
+        await dispatch.current.dispatchAsync({ key, actions });
+      });
+      const result = render(
+        <LinePlot.Scope.Provider value={key}>
+          <LinePlot.LinePlot editable={false} />
+        </LinePlot.Scope.Provider>,
+        { wrapper },
+      );
+      return { key, result };
+    };
+
+    const stored = (key: string): lineplotClient.LinePlot | undefined => {
+      const plot = client.lineplots.watch(key).getCached();
+      return query.isLive(plot) ? plot : undefined;
+    };
+
+    const commit = (el: HTMLElement, value: string): void => {
+      fireEvent.dblClick(el);
+      el.innerText = value;
+      fireEvent.keyDown(el, { key: "Enter" });
+    };
+
+    it.each(["x1", "y1"] as const)(
+      "should show the label of the %s axis as plain text",
+      async (axisKey) => {
+        const { result } = await renderLocked([
+          lineplotClient.setAxisLabel({ key: axisKey, label: "Old" }),
+        ]);
+        const label = await result.findByText("Old");
+        expect(label.getAttribute("contenteditable")).toBeNull();
+      },
+    );
+
+    it("should not save an edit to the label of the x axis", async () => {
+      const { key, result } = await renderLocked([
+        lineplotClient.setAxisLabel({ key: "x1", label: "Old" }),
+      ]);
+      commit(await result.findByText("Old"), "New");
+      await expect(
+        waitFor(() => expect(stored(key)?.axes.x1.label).toBe("New"), {
+          timeout: 300,
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("should not save an edit to the label of a rule", async () => {
+      const { key, result } = await renderLocked([
+        lineplotClient.setRule({
+          rule: {
+            key: "rule",
+            label: "Old",
+            axis: "y1",
+            lineWidth: 1,
+            lineDash: 0,
+            units: "",
+            position: 0.5,
+          },
+        }),
+      ]);
+      const leaf = await waitFor(() => {
+        const found = roots.flatMap(all).find((c) => c instanceof rule.Rule);
+        assert(found instanceof rule.Rule);
+        return found;
+      });
+      act(() => leaf.setState((p) => ({ ...p, pixelPosition: 10 })));
+      commit(await result.findByText("Old"), "New");
+      await expect(
+        waitFor(() => expect(stored(key)?.rules[0].label).toBe("New"), {
+          timeout: 300,
+        }),
+      ).rejects.toThrow();
+    });
+  });
+
   describe("traces", () => {
     const ZERO = TimeStamp.seconds(1000);
     const RED = color.construct("#ff0000");
@@ -361,6 +468,12 @@ describe("LinePlot", () => {
       await waitFor(() => expect([...traces().keys()]).toEqual(["line/r1", "line/r2"]));
       expect(trace("line/r1").state.zero).toEqual(ZERO);
       expect(trace("line/r1").state.color).toEqual(RED);
+    });
+
+    it("should draw a line with no x channel against the time of its y", async () => {
+      await renderTraces();
+      const { x, y } = await waitFor(() => trace("line/r1").state);
+      expect(x).toEqual(telem.timeOf(y.props));
     });
 
     it("should group the traces of a stored line on an absolute axis", async () => {
@@ -504,6 +617,68 @@ describe("LinePlot", () => {
       await waitFor(() =>
         expect(onHasAnnotationsChange).toHaveBeenLastCalledWith(false),
       );
+    });
+
+    it("should send the pointer over the strip to its provider", async () => {
+      // A relative x axis shows no strip. The strip sends its pointer with no tool on
+      // the viewport.
+      await renderTraces({ enableTooltip: false }, { relative: false });
+      // Each render with the wrapper mounts a root of its own.
+      const plotRoot = roots.find((r) =>
+        all(r).some((c) => c instanceof range.Provider),
+      );
+      assert(plotRoot != null);
+      const [provider] = all(plotRoot).filter(
+        (c): c is range.Provider => c instanceof range.Provider,
+      );
+      const [{ pointer }] = all(plotRoot).filter(
+        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+      );
+      const strip = document.querySelector(".pluto-lineplot-range-provider");
+      assert(strip != null);
+      fireEvent.pointerMove(strip, { clientX: 40, clientY: 10 });
+      await waitFor(() => expect(pointer.value.target?.at(-1)).toBe(provider.key));
+      expect(pointer.value.position).toEqual({ x: 40, y: 10 });
+      fireEvent.pointerLeave(strip);
+      await waitFor(() => expect(pointer.value.target).toBeNull());
+    });
+
+    const plotPointer = (): { pointer: canvas.PointerContext; viewport: Element } => {
+      const plotRoot = roots.find((r) =>
+        all(r).some((c) => c instanceof lineplot.LinePlot),
+      );
+      assert(plotRoot != null);
+      const [{ pointer }] = all(plotRoot).filter(
+        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+      );
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      return { pointer, viewport };
+    };
+
+    it("should not send the pointer over the plot while no tool reads it", async () => {
+      const { update } = await renderTraces({ enableTooltip: false });
+      const { pointer, viewport } = plotPointer();
+      const sent: Array<{ x: number; y: number }> = [];
+      pointer.onChange(({ position, target }) => {
+        if (target != null && position != null) sent.push(position);
+      });
+      fireEvent.pointerMove(viewport, { clientX: 40, clientY: 10 });
+      await act(async () => await new Promise(requestAnimationFrame));
+      update({ enableTooltip: true });
+      fireEvent.pointerMove(viewport, { clientX: 60, clientY: 20 });
+      await waitFor(() => expect(pointer.value.target).not.toBeNull());
+      // Moves reach the worker in order, so a sent first move would land first.
+      expect(sent).toEqual([{ x: 60, y: 20 }]);
+    });
+
+    it("should clear the pointer when the last tool that reads it turns off", async () => {
+      const { update } = await renderTraces();
+      const { pointer, viewport } = plotPointer();
+      fireEvent.pointerMove(viewport, { clientX: 40, clientY: 10 });
+      await waitFor(() => expect(pointer.value.target).not.toBeNull());
+      update({ enableTooltip: false });
+      await waitFor(() => expect(pointer.value.target).toBeNull());
     });
   });
 
@@ -723,13 +898,8 @@ describe("LinePlot", () => {
 
     let roots: aether.Root[] = [];
     let recorder: canvasTest.Recorder;
-    // The frame finds the x of a click from the left of the canvas container.
-    let canvas: HTMLElement;
     beforeEach(async () => {
       roots = [];
-      canvas = document.createElement("div");
-      canvas.className = "pluto-canvas-container";
-      document.body.appendChild(canvas);
       recorder = createGLRecorder();
       wrapper = await createAsyncSynnaxWrapper({
         client: null,
@@ -740,7 +910,6 @@ describe("LinePlot", () => {
       });
     });
     afterEach(() => {
-      canvas.remove();
       vi.restoreAllMocks();
     });
 

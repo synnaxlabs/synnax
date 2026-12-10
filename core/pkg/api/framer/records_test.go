@@ -10,46 +10,39 @@
 package framer_test
 
 import (
-	"context"
-	"fmt"
-	"strconv"
-	"sync"
+	"slices"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/freighter/http"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
-	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	httpframer "github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	xcolor "github.com/synnaxlabs/x/color"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // change makes a change to a readable and a denied record in one commit.
@@ -362,427 +355,113 @@ var _ = Describe("Change channels", func() {
 				}
 			},
 		),
+		Entry(
+			"a reference change",
+			"sy_reference_change",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				virtual := func(name string) channel.Channel {
+					return channel.Channel{
+						Name:     name + "_" + uuid.New().String()[:8],
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}
+				}
+				readable := virtual("reference_readable")
+				denied := virtual("reference_denied")
+				proj := project.Project{Name: "reference-change"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+						return err
+					}
+					w := svc.Channel.NewWriter(tx)
+					if err := w.Create(ctx, &readable); err != nil {
+						return err
+					}
+					return w.Create(ctx, &denied)
+				})).To(Succeed())
+				valueNode := func(key string, ch channel.Key) schematic.Node {
+					var value schematic.ValueNodeConfig
+					value.SetDefaults()
+					value.Channel = ch
+					return schematic.Node{
+						Key:    key,
+						Config: schematic.NodeConfig{Variant: value},
+					}
+				}
+				// The subject cannot retrieve the schematic that holds both channels,
+				// so the target alone decides what it gets.
+				return readable.ResourceID(), func(ctx SpecContext) {
+					GinkgoHelper()
+					sch := schematic.Schematic{
+						Name:    "reference-change",
+						Project: &proj.Key,
+						Nodes: []schematic.Node{
+							valueNode("readable", readable.Key()),
+							valueNode("denied", denied.Key()),
+						},
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Schematic.NewWriter(tx).Create(ctx, &sch)
+					})).To(Succeed())
+				}
+			},
+		),
 	)
 
-	It("Should send a reference change only through a holder a subject can read", func(
+	It("Should send the reference changes of a deployed program", func(
 		ctx SpecContext,
 	) {
-		virtual := func(name string) channel.Channel {
-			return channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		chs := []channel.Channel{
+			{Name: "deployed_in", DataType: telem.Float64T, Virtual: true},
+			{Name: "deployed_out", DataType: telem.Float64T, Virtual: true},
 		}
-		hidden, shown := virtual("reference_hidden"), virtual("reference_shown")
-		proj := project.Project{Name: "reference-change"}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "deployed",
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: "deployed_in * 2.0 -> deployed_out"},
+			}},
+		}}}
+		rk := rack.Rack{Name: "deployed"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+			if err := svc.Channel.NewWriter(tx).CreateMany(ctx, &chs); err != nil {
 				return err
 			}
-			if err := svc.Channel.NewWriter(tx).Create(ctx, &hidden); err != nil {
+			if err := svc.Rack.NewWriter(tx).Create(ctx, &rk); err != nil {
 				return err
 			}
-			return svc.Channel.NewWriter(tx).Create(ctx, &shown)
+			return svc.Arc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
+		tsk := task.Task{
+			Rack:   rk.Key,
+			Name:   "deployed",
+			Type:   arc.TaskType,
+			Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
+		// The subject can read channels and tasks, but not drift records or Arcs.
 		stream(
 			ctx,
 			"sy_reference_change",
 			resource.ID{Type: resource.TypeChannel},
-			resource.ID{Type: resource.TypeSchematic},
+			resource.ID{Type: resource.TypeTask},
 		)
-		// The subject cannot retrieve logs.
-		var entry log.ChannelEntry
-		entry.SetDefaults()
-		entry.Channel = hidden.Key()
-		var lg log.Log
-		lg.SetDefaults()
-		lg.Name, lg.Project = "hidden", &proj.Key
-		lg.Channels = []log.ChannelEntry{entry}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Log.NewWriter(tx).Create(ctx, &lg)
-		})).To(Succeed())
-		var value schematic.ValueNodeConfig
-		value.SetDefaults()
-		value.Channel = shown.Key()
-		sch := schematic.Schematic{
-			Name:    "shown",
-			Project: &proj.Key,
-			Nodes: []schematic.Node{
-				{Key: "value", Config: schematic.NodeConfig{Variant: value}},
-			},
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Schematic.NewWriter(tx).Create(ctx, &sch)
-		})).To(Succeed())
-		res := MustSucceed(client.Receive())
+		MustSucceed(svc.Arc.DeployProgram(ctx, a.Base().Key, rk.Key))
+		in, out := chs[0].ResourceID().String(), chs[1].ResourceID().String()
 		var sent []string
-		for _, series := range res.Frame.Get(ch.Key()).Series {
-			for sample := range series.Samples() {
-				sent = append(sent, string(sample))
-			}
-		}
-		Expect(sent).To(Equal([]string{shown.ResourceID().String()}))
-		// The frame comes once the commit is visible, so a read right after it sees the
-		// schematic.
-		var uses [][]channel.Use
-		Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-			uses, err = svc.Channel.Uses(ctx, snap, channel.Keys{shown.Key()})
-			return err
-		})).To(Succeed())
-		Expect(uses).To(HaveLen(1))
-		Expect(uses[0]).To(ContainElement(HaveField("Holder", Equal(gorp.Target{
-			Table: string(resource.TypeSchematic),
-			Key:   sch.Key.String(),
-		}))))
-	})
-
-	Describe("reference changes on a stream", func() {
-		valueSchematic := func(
-			name string,
-			proj project.Project,
-			ch channel.Key,
-		) schematic.Schematic {
-			var value schematic.ValueNodeConfig
-			value.SetDefaults()
-			value.Channel = ch
-			return schematic.Schematic{
-				Name:    name,
-				Project: &proj.Key,
-				Nodes: []schematic.Node{
-					{Key: "value", Config: schematic.NodeConfig{Variant: value}},
-				},
-			}
-		}
-		setup := func(ctx SpecContext) (channel.Channel, project.Project) {
-			GinkgoHelper()
-			shown := channel.Channel{
-				Name:     "reference_" + uuid.New().String()[:8],
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			proj := project.Project{Name: "reference-stream"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-					return err
-				}
-				return svc.Channel.NewWriter(tx).Create(ctx, &shown)
-			})).To(Succeed())
-			return shown, proj
-		}
-		createSchematic := func(ctx SpecContext, sch schematic.Schematic) {
-			GinkgoHelper()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Schematic.NewWriter(tx).Create(ctx, &sch)
-			})).To(Succeed())
-		}
-		grants := []resource.ID{
-			{Type: resource.TypeChannel},
-			{Type: resource.TypeSchematic},
-		}
-
-		It("Should follow a keys update that removes and adds the channel", func(
-			ctx SpecContext,
-		) {
-			shown, proj := setup(ctx)
-			stream(ctx, "sy_reference_change", grants...)
-			received := make(chan apiframer.StreamerResponse, 8)
-			go func() {
-				defer GinkgoRecover()
-				for {
-					res, err := client.Receive()
-					if err != nil {
-						return
-					}
-					received <- res
-				}
-			}()
-			// A keys update applies in the background, so each phase writes until a
-			// commit shows the update.
-			n := 0
-			sendsAfterWrite := func() bool {
-				n++
-				createSchematic(ctx, valueSchematic(strconv.Itoa(n), proj, shown.Key()))
-				select {
-				case <-received:
-					return true
-				case <-time.After(300 * time.Millisecond):
-					return false
-				}
-			}
-			Expect(client.Send(apiframer.StreamerRequest{Keys: channel.Keys{}})).
-				To(Succeed())
-			Eventually(sendsAfterWrite, 10*time.Second).Should(BeFalse())
-			keys := channel.Keys{ch.Key()}
-			Expect(client.Send(apiframer.StreamerRequest{Keys: keys})).To(Succeed())
-			Eventually(sendsAfterWrite, 10*time.Second).Should(BeTrue())
-		})
-
-		It("Should send the changes once a keys update first holds the channel", func(
-			ctx SpecContext,
-		) {
-			shown, proj := setup(ctx)
-			find(ctx, "sy_reference_change")
-			readsShown := svcframer.ResourceIDs(channel.Keys{shown.Key()})
-			u := newUser(ctx, append(readsShown, grants...)...)
-			var server apiframer.StreamerStream
-			client, server = freightertestutil.NewStreams[
-				apiframer.StreamerRequest,
-				apiframer.StreamerResponse,
-			](ctx)
-			done := make(chan error, 1)
-			go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
-			DeferCleanup(func() {
-				Expect(client.CloseSend()).To(Succeed())
-				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
-			})
-			Expect(client.Send(apiframer.StreamerRequest{
-				Keys: channel.Keys{shown.Key()},
-			})).To(Succeed())
-			Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
-			Expect(client.Send(apiframer.StreamerRequest{
-				Keys:         channel.Keys{shown.Key(), ch.Key()},
-				AckRequested: true,
-			})).To(Succeed())
-			Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
-			createSchematic(ctx, valueSchematic("first-want", proj, shown.Key()))
+		for !slices.Contains(sent, in) || !slices.Contains(sent, out) {
 			res := MustSucceed(client.Receive())
-			var sent []string
 			for _, series := range res.Frame.Get(ch.Key()).Series {
 				for sample := range series.Samples() {
 					sent = append(sent, string(sample))
 				}
 			}
-			Expect(sent).To(Equal([]string{shown.ResourceID().String()}))
-		})
-
-		// wsOpen opens a stream of shown through the frame codecs of a WebSocket, as a
-		// new user that can read shown and the granted records. It returns the stream,
-		// which holds each response that hold picks, and the responses that reach the
-		// client.
-		wsOpen := func(
-			ctx SpecContext,
-			shown channel.Channel,
-			hold func(apiframer.StreamerResponse) bool,
-		) (*wsStream, <-chan apiframer.StreamerResponse) {
-			GinkgoHelper()
-			find(ctx, "sy_reference_change")
-			u := newUser(ctx, append(
-				svcframer.ResourceIDs(channel.Keys{shown.Key()}),
-				grants...,
-			)...)
-			resolver := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-				DB:      db,
-				RBAC:    svc.RBAC,
-				Channel: svc.Channel,
-				Status:  svc.Status,
-				Impact:  svc.Impact,
-				Tree:    svc.Tree,
-			}))
-			var server apiframer.StreamerStream
-			client, server = freightertestutil.NewStreams[
-				apiframer.StreamerRequest,
-				apiframer.StreamerResponse,
-			](ctx)
-			ws := newWSStream(ctx, server, resolver, hold)
-			done := make(chan error, 1)
-			go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), ws) }()
-			DeferCleanup(func() {
-				ws.stop()
-				Expect(client.CloseSend()).To(Succeed())
-				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
-			})
-			responses := make(chan apiframer.StreamerResponse, 8)
-			go func() {
-				defer GinkgoRecover()
-				for {
-					res, err := client.Receive()
-					if err != nil {
-						return
-					}
-					select {
-					case responses <- res:
-					case <-ctx.Done():
-						return
-					}
-				}
-			}()
-			Expect(client.Send(apiframer.StreamerRequest{
-				Keys: channel.Keys{shown.Key()},
-			})).To(Succeed())
-			var opened apiframer.StreamerResponse
-			Eventually(responses).Should(Receive(&opened))
-			Expect(opened.Frame.Empty()).To(BeTrue())
-			Eventually(ws.routed).Should(Receive())
-			return ws, responses
 		}
-		// targets returns the targets of the reference changes in res.
-		targets := func(res apiframer.StreamerResponse) []string {
-			var out []string
-			for _, series := range res.Frame.Get(ch.Key()).Series {
-				for sample := range series.Samples() {
-					out = append(out, string(sample))
-				}
-			}
-			return out
-		}
-		// write writes a sample to shown.
-		write := func(ctx SpecContext, shown channel.Channel, value float32) {
-			GinkgoHelper()
-			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start:          telem.Now(),
-				Keys:           channel.Keys{shown.Key()},
-				ControlSubject: testSubject,
-			}))
-			Expect(w.Write(frame.NewUnary(
-				shown.Key(),
-				telem.NewSeriesV(value),
-			))).To(BeTrue())
-			Expect(w.Close()).To(Succeed())
-		}
-
-		It("Should decode a channel after a keys update of only the reference change "+
-			"channel", func(ctx SpecContext) {
-			shown, _ := setup(ctx)
-			ws, responses := wsOpen(ctx, shown, nil)
-			Expect(client.Send(apiframer.StreamerRequest{
-				Keys: channel.Keys{ch.Key()},
-			})).To(Succeed())
-			Eventually(ws.routed).Should(Receive())
-			Expect(client.Send(apiframer.StreamerRequest{
-				Keys:         channel.Keys{shown.Key()},
-				AckRequested: true,
-			})).To(Succeed())
-			var res apiframer.StreamerResponse
-			Eventually(responses).Should(Receive(&res))
-			Expect(res.Ack).To(BeTrue())
-			write(ctx, shown, 7)
-			Eventually(responses).Should(Receive(&res))
-			Expect(res.Frame.KeysSlice()).To(ConsistOf(shown.Key()))
-			Expect(res.Frame.Get(shown.Key()).Series[0]).
-				To(MatchSeriesData(telem.NewSeriesV[float32](7)))
-		})
-
-		It("Should send a change after a keys update adds the channel while the other "+
-			"channels are idle", func(ctx SpecContext) {
-			shown, proj := setup(ctx)
-			ws, responses := wsOpen(ctx, shown, nil)
-			Expect(client.Send(apiframer.StreamerRequest{
-				Keys: channel.Keys{shown.Key(), ch.Key()},
-			})).To(Succeed())
-			Eventually(ws.routed).Should(Receive())
-			createSchematic(ctx, valueSchematic("idle", proj, shown.Key()))
-			var res apiframer.StreamerResponse
-			Eventually(responses).Should(Receive(&res))
-			Expect(res.Ack).To(BeFalse())
-			Expect(targets(res)).To(Equal([]string{shown.ResourceID().String()}))
-		})
-
-		It("Should send a change committed before the stream counts the keys update "+
-			"that adds the channel", func(ctx SpecContext) {
-			shown, proj := setup(ctx)
-			// The sender picks at random between the frame of the change and the
-			// response that counts the update, so each round orders the two again.
-			const rounds = 8
-			hold := func(res apiframer.StreamerResponse) bool {
-				return len(res.Frame.Get(shown.Key()).Series) > 0
-			}
-			ws, responses := wsOpen(ctx, shown, hold)
-			for round := range rounds {
-				write(ctx, shown, float32(round))
-				Eventually(ws.held).Should(Receive())
-				Expect(client.Send(apiframer.StreamerRequest{
-					Keys: channel.Keys{shown.Key(), ch.Key()},
-				})).To(Succeed())
-				Eventually(ws.routed).Should(Receive())
-				name := strconv.Itoa(round)
-				createSchematic(ctx, valueSchematic(name, proj, shown.Key()))
-				ws.release()
-				var res apiframer.StreamerResponse
-				Eventually(responses).Should(Receive(&res))
-				Expect(res.Frame.Get(shown.Key()).Series[0]).
-					To(MatchSeriesData(telem.NewSeriesV(float32(round))))
-				Eventually(responses).Should(Receive(&res))
-				Expect(targets(res)).To(Equal([]string{shown.ResourceID().String()}))
-				Expect(client.Send(apiframer.StreamerRequest{
-					Keys: channel.Keys{shown.Key()},
-				})).To(Succeed())
-				Eventually(ws.routed).Should(Receive())
-			}
-		})
-
-		It("Should return the open error of a stream that holds the channel", func(
-			ctx SpecContext,
-		) {
-			find(ctx, "sy_reference_change")
-			u := newUser(ctx, grants...)
-			c, server := freightertestutil.NewStreams[
-				apiframer.StreamerRequest,
-				apiframer.StreamerResponse,
-			](ctx)
-			done := make(chan error, 1)
-			go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
-			// The keep-alive fails the open of the streamer after the stream starts to
-			// read the reference changes.
-			Expect(c.Send(apiframer.StreamerRequest{
-				Keys:      channel.Keys{ch.Key()},
-				KeepAlive: telem.Millisecond,
-			})).To(Succeed())
-			Eventually(done).WithTimeout(5 * time.Second).
-				Should(Receive(MatchError(validate.ErrValidation)))
-		})
-
-		It("Should fail a stream that falls behind the reference changes", func(
-			ctx SpecContext,
-		) {
-			shown, proj := setup(ctx)
-			slow := MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-				DB:             db,
-				Framer:         svc.Framer,
-				Channel:        svc.Channel,
-				RBAC:           svc.RBAC,
-				Records:        svc.Signals.Records(),
-				References:     svc.Signals.ReferenceChanges(),
-				ReferenceQueue: 1,
-				Errors:         errors.NewCodec(),
-				Namer:          namer,
-				User:           svc.User,
-				APIKey:         svc.APIKey,
-				Password:       svc.Password,
-				Rack:           svc.Rack,
-			}))
-			find(ctx, "sy_reference_change")
-			u := newUser(ctx, grants...)
-			slowClient, server := freightertestutil.NewStreams[
-				apiframer.StreamerRequest,
-				apiframer.StreamerResponse,
-			](ctx, 1, 1)
-			var streamErr error
-			finished := make(chan struct{})
-			go func() {
-				defer close(finished)
-				streamErr = slow.Stream(subjectCtx(ctx, u.ResourceID()), server)
-			}()
-			DeferCleanup(func() {
-				Expect(slowClient.CloseSend()).To(Succeed())
-				Eventually(finished).WithTimeout(5 * time.Second).Should(BeClosed())
-			})
-			keys := channel.Keys{ch.Key()}
-			Expect(slowClient.Send(apiframer.StreamerRequest{Keys: keys})).To(Succeed())
-			Expect(MustSucceed(slowClient.Receive()).Frame.Empty()).To(BeTrue())
-			// The client reads nothing, so the frames back up into the queue of one.
-			for i := range 8 {
-				name := fmt.Sprintf("slow-%d", i)
-				createSchematic(ctx, valueSchematic(name, proj, shown.Key()))
-			}
-			go func() {
-				for {
-					if _, err := slowClient.Receive(); err != nil {
-						return
-					}
-				}
-			}()
-			Eventually(finished).WithTimeout(5 * time.Second).Should(BeClosed())
-			Expect(streamErr).To(MatchError(
-				"[framer] - the stream fell behind the reference changes",
-			))
-		})
+		// The task's compile can write its drift record before the deploy, so the task
+		// target comes in any frame or in none.
+		Expect(sent).To(HaveEach(BeElementOf(in, out, tsk.ResourceID().String())))
 	})
 
 	It("Should not send a reference change for a target the subject cannot read", func(
@@ -1029,19 +708,27 @@ var _ = Describe("Change channels", func() {
 		Expect(received()).To(Equal([]resource.ID{held.ResourceID()}))
 	}, SpecTimeout(10*time.Second))
 
-	It("Should carry a key update past a frame of records that it drops", func(
+	It("Should send the total after a frame of records that it drops", func(
 		ctx SpecContext,
 	) {
 		readable := newLabel()
 		find(ctx, "sy_label_action_set")
-		createLabels(ctx, readable)
 		open(ctx, newUser(ctx, label.ResourceID(readable.Key)))
-		// With no keys, no frame of ch passes until the next key update applies. The
-		// ack shows that the relay applied the empty keys.
+		// A create before open can reach the stream after it, in place of the ack.
+		createLabels(ctx, readable)
+		Expect(received()).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
+		// With no keys, no frame of ch passes until the next key update applies.
 		Expect(client.Send(apiframer.StreamerRequest{AckRequested: true})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
-		Expect(client.Send(apiframer.StreamerRequest{Keys: channel.Keys{ch.Key()}})).
-			To(Succeed())
+		ack := MustSucceed(client.Receive())
+		Expect(ack.Ack).To(BeTrue())
+		Expect(ack.Applied).To(Equal(1))
+		Expect(client.Send(apiframer.StreamerRequest{
+			Keys:         channel.Keys{ch.Key()},
+			AckRequested: true,
+		})).To(Succeed())
+		ack = MustSucceed(client.Receive())
+		Expect(ack.Ack).To(BeTrue())
+		Expect(ack.Applied).To(Equal(2))
 		responses := make(chan apiframer.StreamerResponse, 16)
 		c := client
 		go func() {
@@ -1056,8 +743,8 @@ var _ = Describe("Change channels", func() {
 			}
 		}()
 		// The create of a label that the subject cannot retrieve leaves a frame with no
-		// record, which Send drops. The first frame of ch after the key update carries
-		// its Applied, so a dropped one passes it on.
+		// record, which Send drops. Each carries the total, so a carry of a dropped one
+		// would add to the next.
 		for range 10 {
 			createLabels(ctx, newLabel())
 		}
@@ -1076,7 +763,7 @@ var _ = Describe("Change channels", func() {
 			g.Expect(responses).To(Receive(&res))
 		}).WithTimeout(10 * time.Second).WithPolling(20 * time.Millisecond).
 			Should(Succeed())
-		Expect(res.Applied).To(Equal(1))
+		Expect(res.Applied).To(Equal(2))
 	}, SpecTimeout(15*time.Second))
 
 	It("Should send the records of a channel that a key update adds", func(
@@ -1086,12 +773,14 @@ var _ = Describe("Change channels", func() {
 		deletes := ch
 		find(ctx, "sy_label_action_set")
 		readable := newLabel()
-		createLabels(ctx, readable)
 		open(ctx, newUser(
 			ctx,
 			label.ResourceID(readable.Key),
 			svcframer.ResourceIDs(channel.Keys{deletes.Key()})[0],
 		))
+		// A create before open can reach the stream after it, in place of the ack.
+		createLabels(ctx, readable)
+		Expect(received()).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
 		Expect(client.Send(apiframer.StreamerRequest{
 			Keys:         channel.Keys{ch.Key(), deletes.Key()},
 			AckRequested: true,
@@ -1100,11 +789,8 @@ var _ = Describe("Change channels", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Label.NewWriter(tx).Delete(ctx, readable.Key)
 		})).To(Succeed())
-		// The create of readable can reach the stream after the key update, so a frame
-		// of ch can come before the delete.
-		Eventually(func() []telem.Series {
-			return MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series
-		}).ShouldNot(BeEmpty())
+		Expect(MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series).
+			ToNot(BeEmpty())
 	}, SpecTimeout(10*time.Second))
 
 	It("Should stop sending a record once a policy no longer allows it", func(
@@ -1279,98 +965,3 @@ var _ = Describe("Change channels", func() {
 
 // labelColor is the color of the labels that the specs create.
 var labelColor = color.Ref{Variant: color.FixedRef{}}
-
-// wsStream passes the messages of a server stream through the frame codecs of a
-// WebSocket: the codec of the Core decodes each request and encodes each response, and
-// the codec of a client, which advances only on a request that names keys, decodes each
-// response. Each Receive call after the first sends to routed, since the stream routes
-// a request before it reads the next. Send holds each response that hold picks: it
-// sends to held, then waits for release.
-type wsStream struct {
-	apiframer.StreamerStream
-	ctx          context.Context
-	core, client *httpframer.Codec
-	frames       *codec.Codec
-	hold         func(apiframer.StreamerResponse) bool
-	receives     int
-	routed, held chan struct{}
-	releases     chan struct{}
-	stopped      chan struct{}
-	stop         func()
-}
-
-func newWSStream(
-	ctx context.Context,
-	server apiframer.StreamerStream,
-	resolver codec.ChannelResolver,
-	hold func(apiframer.StreamerResponse) bool,
-) *wsStream {
-	frames := codec.NewDynamic(resolver)
-	stopped := make(chan struct{})
-	return &wsStream{
-		StreamerStream: server,
-		ctx:            ctx,
-		core:           httpframer.NewCodec(ctx, codec.NewDynamic(resolver)),
-		client:         httpframer.NewCodec(ctx, frames),
-		frames:         frames,
-		hold:           hold,
-		routed:         make(chan struct{}, 8),
-		held:           make(chan struct{}, 1),
-		releases:       make(chan struct{}),
-		stopped:        stopped,
-		stop:           sync.OnceFunc(func() { close(stopped) }),
-	}
-}
-
-// release lets the held response go.
-func (s *wsStream) release() {
-	GinkgoHelper()
-	Eventually(s.releases).Should(BeSent(struct{}{}))
-}
-
-func (s *wsStream) Receive() (apiframer.StreamerRequest, error) {
-	if s.receives > 0 {
-		s.routed <- struct{}{}
-	}
-	s.receives++
-	req, err := s.StreamerStream.Receive()
-	if err != nil {
-		return req, err
-	}
-	if len(req.Keys) > 0 {
-		if err = s.frames.Update(s.ctx, req.Keys); err != nil {
-			return req, err
-		}
-	}
-	encoded, err := s.core.Encode(http.WSMessage[apiframer.StreamerRequest]{
-		Type:    http.WSMessageTypeData,
-		Payload: req,
-	})
-	if err != nil {
-		return req, err
-	}
-	var msg http.WSMessage[apiframer.StreamerRequest]
-	return msg.Payload, s.core.Decode(encoded, &msg)
-}
-
-func (s *wsStream) Send(res apiframer.StreamerResponse) error {
-	if s.hold != nil && s.hold(res) {
-		s.held <- struct{}{}
-		select {
-		case <-s.releases:
-		case <-s.stopped:
-		}
-	}
-	encoded, err := s.core.Encode(http.WSMessage[apiframer.StreamerResponse]{
-		Type:    http.WSMessageTypeData,
-		Payload: res,
-	})
-	if err != nil {
-		return err
-	}
-	var msg http.WSMessage[apiframer.StreamerResponse]
-	if err = s.client.Decode(encoded, &msg); err != nil {
-		return err
-	}
-	return s.StreamerStream.Send(msg.Payload)
-}

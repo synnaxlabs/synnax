@@ -13,13 +13,13 @@ import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
+import { PROPERTIES_COMMANDS } from "@/feature/schematic/commands";
 import {
   pastableOf,
   sourceOf,
   targetsOf,
   useClipboard,
 } from "@/feature/schematic/properties";
-import { PROPERTIES_TRIGGERS } from "@/feature/schematic/triggers";
 import { Session } from "@/session";
 
 /**
@@ -42,7 +42,7 @@ export const PropertiesItems = (): ReactElement | null => {
         <Menu.Item
           itemKey="copy-properties"
           onClick={() => copy(keys)}
-          triggerIndicator={PROPERTIES_TRIGGERS.copy}
+          shortcut={PROPERTIES_COMMANDS.copy.key}
         >
           <Icon.Copy />
           Copy properties
@@ -59,7 +59,7 @@ export const PropertiesItems = (): ReactElement | null => {
               <Menu.Item
                 itemKey="all"
                 onClick={() => paste(keys, Category.KEYS)}
-                triggerIndicator={PROPERTIES_TRIGGERS.paste}
+                shortcut={PROPERTIES_COMMANDS.paste.key}
               >
                 All
               </Menu.Item>

@@ -248,6 +248,24 @@ TEST_F(FileTest, CreateKeepsOldFileWhenWriteFails) {
     );
 }
 
+/// @brief it should fail a write in place past the file size limit of the process.
+TEST_F(FileTest, WriteAtFailsPastFileSizeLimit) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "abcd", MODE));
+    const auto file = ASSERT_NIL_P(File::open_rw(path));
+    rlimit previous{};
+    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &previous), 0);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit limit = previous;
+    limit.rlim_cur = 4;
+    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &limit), 0);
+    const auto err = file->write_at(4, "e");
+    setrlimit(RLIMIT_FSIZE, &previous);
+    std::signal(SIGXFSZ, handler);
+    ASSERT_OCCURRED_AS(err, FS_ERROR);
+    EXPECT_EQ(read_file(path), "abcd");
+}
+
 /// @brief it should keep the old file when it cannot create the temp file.
 TEST_F(FileTest, CreateKeepsOldFileInReadOnlyDirectory) {
     if (geteuid() == 0) GTEST_SKIP() << "root writes in any directory";
@@ -271,6 +289,38 @@ TEST_F(FileTest, ReadsAtPosition) {
     EXPECT_EQ(buf, "cdef");
     EXPECT_EQ(ASSERT_NIL_P(file->read(4, buf.data(), buf.size())), 2);
     EXPECT_EQ(ASSERT_NIL_P(file->size()), 6);
+}
+
+/// @brief it should write over bytes at a position and read them back.
+TEST_F(FileTest, WritesAtPosition) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "abcdef", MODE));
+    const auto file = ASSERT_NIL_P(File::open_rw(path));
+    ASSERT_NIL(file->write_at(2, "XY"));
+    ASSERT_NIL(file->write_at(5, "Zq"));
+    ASSERT_NIL(file->sync());
+    std::string buf(7, '\0');
+    EXPECT_EQ(ASSERT_NIL_P(file->read(0, buf.data(), buf.size())), 7);
+    EXPECT_EQ(buf, "abXYeZq");
+}
+
+/// @brief it should create a file for writes in place only when no file is at the
+/// path.
+TEST_F(FileTest, CreatesFileForWritesInPlace) {
+    const auto path = this->dir / "a";
+    const auto file = ASSERT_NIL_P(File::create_rw(path));
+    ASSERT_NIL(file->write_at(0, "ab"));
+    ASSERT_NIL(file->sync());
+    EXPECT_EQ(read_file(path), "ab");
+    ASSERT_OCCURRED_AS_P(File::create_rw(path), EXISTS);
+    EXPECT_EQ(read_file(path), "ab");
+}
+
+/// @brief it should fail to open a file for writes in place when no file is at the
+/// path.
+TEST_F(FileTest, OpenRwFailsWithoutFile) {
+    ASSERT_OCCURRED_AS_P(File::open_rw(this->dir / "a"), FS_ERROR);
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "a"));
 }
 
 /// @brief it should let other handles replace and remove a file open for reading.

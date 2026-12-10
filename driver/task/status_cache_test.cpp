@@ -17,17 +17,21 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/device/device.h"
+#include "client/cpp/device/proto.gen.h"
 #include "client/cpp/device/types.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/status/status.h"
+#include "client/cpp/task/proto.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/errors/errors.h"
@@ -57,8 +61,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         std::unique_lock lock{this->mu};
         auto &statuses = this->requests.emplace_back();
         bool held = false;
@@ -403,18 +410,21 @@ class DeviceSetClient final : public synnax::status::SetClient {
     std::condition_variable cv;
     bool held = false;
     std::deque<x::errors::Error> failures;
-    std::vector<synnax::device::Status> written;
+    std::vector<synnax::status::Status<x::json::json>> written;
 
 public:
     std::atomic<bool> holding = false;
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         std::unique_lock lock{this->mu};
         for (const auto &pb: req.statuses()) {
-            auto [status, err] = synnax::device::Status::from_proto(pb);
+            auto [status, err] = synnax::status::Status<x::json::json>::from_proto(pb);
             if (err) return {{}, err};
             this->written.push_back(std::move(status));
         }
@@ -450,7 +460,7 @@ public:
     }
 
     /// @returns each status that the transport got, in order.
-    std::vector<synnax::device::Status> sent() {
+    std::vector<synnax::status::Status<x::json::json>> sent() {
         std::lock_guard lock{this->mu};
         return this->written;
     }
@@ -468,8 +478,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::device::RetrieveRequest &) override {
+    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::device::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
         ++this->reads;
         std::lock_guard lock{this->mu};
         if (!this->failures.empty()) {
@@ -599,7 +612,7 @@ TEST_F(DeviceStatusCacheTest, WritesTheCurrentNameAndRack) {
     const auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 1);
     EXPECT_EQ(sent[0].name, "kettle");
-    EXPECT_EQ(sent[0].details.rack, 1);
+    EXPECT_EQ(sent[0].details["rack"], 1);
 }
 
 /// @brief it should write a status again on the next flush after its write fails.
@@ -657,7 +670,7 @@ TEST_F(DeviceStatusCacheTest, ResendWritesEveryDevice) {
     released.details.connected = false;
     this->cache->set(released);
     ASSERT_NIL(this->cache->flush());
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     ASSERT_NIL(this->cache->resend());
     auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 4);
@@ -671,5 +684,144 @@ TEST_F(DeviceStatusCacheTest, ResendWritesEveryDevice) {
         messages,
         (std::vector<std::string>{"Device connected", "Device not connected"})
     );
+}
+
+/// @brief a device status cache of rack 1 over doubles of the Core that hold legacy
+/// device a and TCP server feed on rack 1.
+class TypedStatusCacheTest : public ::testing::Test {
+protected:
+    std::shared_ptr<DeviceSetClient> transport = std::make_shared<DeviceSetClient>();
+    std::shared_ptr<std::vector<std::vector<std::string>>>
+        looked_up = std::make_shared<std::vector<std::vector<std::string>>>();
+    /// @brief errors that the next lookups of TCP servers return, in order.
+    std::shared_ptr<std::deque<x::errors::Error>>
+        lookup_failures = std::make_shared<std::deque<x::errors::Error>>();
+    std::unique_ptr<DeviceStatusCache> cache;
+
+    void SetUp() override {
+        auto devices = std::make_unique<DeviceRetrieveClient>();
+        devices->put(held_device("a"));
+        auto device_client = std::make_shared<const synnax::device::Client>(
+            nullptr,
+            std::move(devices),
+            nullptr,
+            nullptr
+        );
+        this->cache = std::make_unique<DeviceStatusCache>(
+            synnax::status::Client(nullptr, this->transport, nullptr, nullptr),
+            std::unordered_map<std::string, StatusOwnerLookup>{
+                {"device",
+                 [device_client](const std::vector<std::string> &keys) {
+                     std::unordered_map<std::string, StatusOwner> found;
+                     auto [devs, err] = device_client->retrieve(keys);
+                     for (const auto &dev: devs)
+                         found[dev.key] = {.name = dev.name, .rack = dev.rack};
+                     return std::pair{found, err};
+                 }},
+                {"tcp_server",
+                 [looked_up = this->looked_up, failures = this->lookup_failures](
+                     const std::vector<std::string> &keys
+                 ) {
+                     looked_up->push_back(keys);
+                     std::unordered_map<std::string, StatusOwner> found;
+                     if (!failures->empty()) {
+                         const auto err = failures->front();
+                         failures->pop_front();
+                         return std::pair{found, err};
+                     }
+                     for (const auto &key: keys)
+                         if (key == "feed")
+                             found[key] = {.name = "Telemetry feed", .rack = 1};
+                     return std::pair{found, x::errors::NIL};
+                 }},
+            },
+            1
+        );
+    }
+
+    /// @returns a status of the TCP server with key.
+    static synnax::status::Status<x::json::json> server_status(const std::string &key) {
+        return synnax::status::Status<x::json::json>{
+            .variant = synnax::status::VARIANT_SUCCESS,
+            .message = "Server connected",
+            .details = {{"server", key}},
+            .owner = synnax::resource::ID{.type = "tcp_server", .key = key},
+        };
+    }
+};
+
+/// @brief it should write the status of a typed device with the name and rack that the
+/// lookup of its type reads.
+TEST_F(TypedStatusCacheTest, WritesATypedStatusWithTheNameOfItsLookup) {
+    this->cache->set(server_status("feed"));
+    ASSERT_NIL(this->cache->flush());
+    const auto sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 1);
+    EXPECT_EQ(sent[0].name, "Telemetry feed");
+    EXPECT_EQ(sent[0].details["rack"], 1);
+    EXPECT_EQ(sent[0].details["server"], "feed");
+    EXPECT_EQ(*this->looked_up, (std::vector<std::vector<std::string>>{{"feed"}}));
+}
+
+/// @brief it should read each type of device through its own lookup in one flush.
+TEST_F(TypedStatusCacheTest, FlushWritesEachTypeThroughItsLookup) {
+    this->cache->set(server_status("feed"));
+    this->cache->set(device_status("a", "Device connected"));
+    ASSERT_NIL(this->cache->flush());
+    std::vector<std::string> owners;
+    for (const auto &status: this->transport->sent())
+        owners.push_back(status.owner.value().type);
+    std::ranges::sort(owners);
+    EXPECT_EQ(owners, (std::vector<std::string>{"device", "tcp_server"}));
+}
+
+/// @brief it should forget a typed device that its lookup does not find.
+TEST_F(TypedStatusCacheTest, ForgetsATypedDeviceItsLookupDoesNotFind) {
+    this->cache->set(server_status("gone"));
+    ASSERT_NIL(this->cache->flush());
+    ASSERT_NIL(this->cache->resend());
+    EXPECT_TRUE(this->transport->sent().empty());
+}
+
+/// @brief it should write the statuses of other types when the lookup of one type
+/// fails, and write the statuses of that type on the next flush.
+TEST_F(TypedStatusCacheTest, LookupFailureOfOneTypeLeavesTheOthers) {
+    this->lookup_failures->push_back(freighter::UNREACHABLE);
+    this->cache->set(server_status("feed"));
+    this->cache->set(device_status("a", "Device connected"));
+    ASSERT_OCCURRED_AS(this->cache->flush(), freighter::UNREACHABLE);
+    auto sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 1);
+    EXPECT_EQ(sent[0].owner.value().type, "device");
+    ASSERT_NIL(this->cache->flush());
+    sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 2);
+    EXPECT_EQ(sent[1].owner.value().type, "tcp_server");
+    EXPECT_EQ(sent[1].name, "Telemetry feed");
+}
+
+/// @brief it should refuse a status whose details are not an object.
+TEST_F(TypedStatusCacheTest, RefusesDetailsThatAreNotAnObject) {
+    auto status = server_status("feed");
+    status.details = x::json::json::array({1, 2});
+    EXPECT_THROW(this->cache->set(status), std::invalid_argument);
+}
+
+/// @brief it should write a typed status with no details and the rack added.
+TEST_F(TypedStatusCacheTest, WritesATypedStatusWithNoDetails) {
+    auto status = server_status("feed");
+    status.details = nullptr;
+    this->cache->set(status);
+    ASSERT_NIL(this->cache->flush());
+    const auto sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 1);
+    EXPECT_EQ(sent[0].details["rack"], 1);
+}
+
+/// @brief it should refuse a status whose owner has a type with no lookup.
+TEST_F(TypedStatusCacheTest, RefusesAnOwnerTypeWithNoLookup) {
+    auto status = server_status("feed");
+    status.owner = synnax::resource::ID{.type = "udp_socket", .key = "feed"};
+    EXPECT_THROW(this->cache->set(status), std::invalid_argument);
 }
 }

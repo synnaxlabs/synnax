@@ -12,15 +12,18 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { Channel } from "@/platform/channel";
 import {
   findButton,
+  getSwitch,
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
@@ -36,12 +39,12 @@ const openModal = async (
   // The expression editor suspends until Monaco loads. A suspension during the
   // synchronous act of a later fireEvent fails the test.
   await waitFor(() => expect(document.querySelector(".pluto-editor")).not.toBeNull(), {
-    timeout: 10_000,
+    timeout: MONACO_TIMEOUT,
   });
   return handle;
 };
 
-describe("useCalculatedModal", () => {
+describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
   describe("operation selection", () => {
     it("should hide the window and reset-channel fields for the none operation", async () => {
       await openModal();
@@ -107,6 +110,75 @@ describe("useCalculatedModal", () => {
         screen.getByText("Expression must contain a return statement"),
       ).toBeTruthy();
       expect(screen.getByPlaceholderText("Channel name")).toBeTruthy();
+    });
+  });
+
+  describe("create more", () => {
+    it("should keep the modal open and reset the form when create more is enabled", async () => {
+      await openModal();
+      const name = uniqueName("calc_more");
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      await userEvent.click(editor);
+      await userEvent.keyboard("return 1");
+      fireEvent.click(getSwitch("Create more"));
+      await act(async () => {
+        fireEvent.click(findButton("Create"));
+      });
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.expression).toBe("return 1");
+      });
+      await waitFor(() =>
+        expect(
+          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
+        ).toBe(""),
+      );
+      expect(document.querySelector(".pluto-editor .view-lines")?.textContent).toBe("");
+    });
+
+    it("should focus the name field after a create from the editor", async () => {
+      await openModal();
+      const name = uniqueName("calc_focus");
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      fireEvent.click(getSwitch("Create more"));
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      await userEvent.click(editor);
+      await userEvent.keyboard("return 1");
+      await act(async () => {
+        fireEvent.click(findButton("Create"));
+      });
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(name);
+        expect(created.expression).toBe("return 1");
+      });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByPlaceholderText("Channel name"),
+        ),
+      );
+    });
+
+    it("should not offer create more when editing a channel", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("calc"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 2",
+      });
+      await openModal({ channelKey: ch.key });
+      await waitFor(() =>
+        expect(
+          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
+        ).toBe(ch.name),
+      );
+      expect(screen.queryByText("Create more")).toBeNull();
     });
   });
 

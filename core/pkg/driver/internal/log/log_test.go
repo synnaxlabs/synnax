@@ -281,7 +281,7 @@ var _ = Describe("PipeToLogger", func() {
 		Expect(entries).To(HaveLen(1))
 		Expect(entries[0]).To(And(
 			HaveKeyWithValue("L", "WARN"),
-			HaveKeyWithValue("M", "received empty log line from driver"),
+			HaveKeyWithValue("M", "received empty log line from the Driver"),
 			Not(HaveKey("caller")),
 		))
 	})
@@ -601,6 +601,27 @@ var _ = Describe("ParseLine", func() {
 			)
 			Expect(p.Level).To(Equal(byte('F')))
 			Expect(p.Caller).To(Equal("rack.cpp:99"))
+		})
+
+		It("Should keep a message that holds a closing bracket", func() {
+			p := log.ParseLine(
+				"E20260208 14:34:21.000000 0x1fa2cec40 login.cpp:39] failed to connect: [sy.unreachable] no route",
+				"",
+			)
+			Expect(p.Caller).To(Equal("login.cpp:39"))
+			Expect(p.Name).To(BeEmpty())
+			Expect(p.Message).To(Equal(
+				"failed to connect: [sy.unreachable] no route",
+			))
+		})
+
+		It("Should parse a name that starts the message", func() {
+			p := log.ParseLine(
+				"I20260208 14:34:21.000000 0x1fa2cec40 task.cpp:12] [opc] read node [3]",
+				"",
+			)
+			Expect(p.Name).To(Equal("opc"))
+			Expect(p.Message).To(Equal("read node [3]"))
 		})
 	})
 

@@ -22,9 +22,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -45,6 +48,10 @@ var _ = Describe("Dependencies", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -52,6 +59,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 	})
 
@@ -141,6 +149,61 @@ var _ = Describe("Dependencies", Ordered, func() {
 			Expect(deps.Writes.Contains(ch.Key())).To(BeTrue())
 			Expect(deps.Reads.Contains(ch.Key())).To(BeFalse())
 		})
+
+		It(
+			"Should name every channel the program touches, including index channels, "+
+				"and mark the virtual ones as shared",
+			func(ctx SpecContext) {
+				indexCh := &channel.Channel{
+					Name:     "names_index",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
+				})).To(Succeed())
+				cmdCh := &channel.Channel{
+					Name:       "names_cmd",
+					DataType:   telem.Float32T,
+					LocalIndex: indexCh.LocalKey,
+				}
+				inputCh := &channel.Channel{
+					Name:     "names_input",
+					Virtual:  true,
+					DataType: telem.Int32T,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					if err := w.Create(ctx, cmdCh); err != nil {
+						return err
+					}
+					return w.Create(ctx, inputCh)
+				})).To(Succeed())
+				prog := arc.Program{
+					Nodes: []ir.Node{
+						{
+							Key:  "names_node",
+							Type: "on",
+							Channels: types.Channels{
+								Read: map[uint32]string{
+									uint32(inputCh.Key()): "names_input",
+								},
+								Write: map[uint32]string{
+									uint32(cmdCh.Key()): "names_cmd",
+								},
+							},
+						},
+					},
+				}
+				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
+				Expect(deps.Names).To(Equal(map[channel.Key]string{
+					indexCh.Key(): "names_index",
+					cmdCh.Key():   "names_cmd",
+					inputCh.Key(): "names_input",
+				}))
+				Expect(deps.Shared).To(Equal(set.New(inputCh.Key())))
+			},
+		)
 
 		It("Should track index channels for reads", func(ctx SpecContext) {
 			indexCh := &channel.Channel{

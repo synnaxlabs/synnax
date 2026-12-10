@@ -52,6 +52,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 		}))
 		creator = calctestutil.Creator{DB: db, Channel: channels}
 		g := group.Group{Name: "math", Scope: resource.TypeChannel}

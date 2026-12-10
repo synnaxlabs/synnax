@@ -131,9 +131,8 @@ class Streamer:
 
     @overload
     def read(self, *, timeout: CrudeTimeSpan) -> Frame | None:
-        """Reads the next frame of telemetry from the streamer with a timeout. If no
-        frame is received within the timeout, this method will return None. If an error
-        occurs while reading the frame, an exception will be raised.
+        """Reads the next frame of telemetry from the streamer, or returns None when no
+        frame arrives within the timeout. Raises an exception if the read fails.
 
         :param timeout: The maximum amount of time to wait for a frame to be received
         before returning None. This can be a float or integer representing the number
@@ -145,23 +144,16 @@ class Streamer:
     @overload
     def read(self) -> Frame:
         """Reads the next frame of telemetry from the streamer, blocking until a frame
-        is received. If an error occurs while reading the frame, an exception will be
-        raised.
+        arrives. Raises an exception if the read fails.
         """
 
     @deprecate_positional("timeout")
     def read(self, *, timeout: CrudeTimeSpan | None = None) -> Frame | None:
-        """Reads the next frame of telemetry from the streamer. If a timeout is
-        provided, this method will wait for the specified amount of time for a frame to
-        be received. If no frame is received within the timeout, this method will return
-        None. If no timeout is provided, this method will block until a frame is
-        received.
+        """Reads the next frame of telemetry from the streamer. Raises an exception if
+        the read fails.
 
-        If an error occurs while reading the frame, an exception will be raised.
-
-        :param timeout: The maximum amount of time to wait for a frame to be received
-        before returning None. If no timeout is provided, this method will block until a
-        frame is received.
+        :param timeout: The maximum amount of time to wait for a frame before returning
+        None. With no timeout, the read blocks until a frame arrives.
         :returns: The next frame of telemetry, or None if no frame is received within
             the timeout.
         :raises Unreachable: If the link stalls past the client's keep-alive timeout.
@@ -179,8 +171,7 @@ class Streamer:
             _report_missed(self._on_missed)
 
     def update_channels(self, channels: channel.Params) -> None:
-        """Updates the list of channels to stream. This method will replace the current
-        list of channels with the new list, not add to it.
+        """Replaces the list of channels to stream with the new list.
 
         :param channels: The list of channels to stream.
         :raises NotFoundError: If any of the channels in the list are not found.
@@ -200,9 +191,8 @@ class Streamer:
         """Closes the streamer and frees all network resources.
 
         :param timeout: The maximum amount of time to wait for the server to acknowledge
-        the closure before raising a TimeoutError. This can be a float or integer
-        representing the number of seconds, or a synnax TimeSpan object. If no timeout
-        is provided, this method will block until the server acknowledges the closure.
+        the closure before raising a TimeoutError, as a number of seconds or a synnax
+        TimeSpan. With no timeout, the close blocks until the server acknowledges it.
         """
         self._stream.close_send()
         while True:
@@ -233,7 +223,8 @@ class Streamer:
 class AsyncStreamer:
     """An asynchronous version of the Streamer class. This class is used to stream
     frames of telemetry in real-time from a Synnax cluster. It should not be constructed
-    directly, and should instead be created using the client's `open_streamer` method.
+    directly, and should instead be created using the client's `open_async_streamer`
+    method.
 
     To open an async streamer, use the `open_async_streamer` method on the client and
     pass in the list of channels you'd like to stream. Once a new async streamer has
@@ -288,8 +279,8 @@ class AsyncStreamer:
             raise
 
     async def read(self) -> Frame:
-        """Reads the next frame of telemetry from the streamer. If an error occurs while
-        reading the frame, an exception will be raised.
+        """Reads the next frame of telemetry from the streamer. Raises an exception if
+        the read fails.
 
         :raises Unreachable: If the link stalls past the client's keep-alive timeout.
         """
@@ -301,9 +292,8 @@ class AsyncStreamer:
 
     async def close_loop(self) -> None:
         """Closes the sending end of the streamer, requiring the caller to process all
-        remaining frames and close acknowledgments by calling read. This method is
-        useful for managing the lifecycle of a streamer within a separate event loop or
-        thread.
+        remaining frames and close acknowledgments by calling read, as when the
+        streamer runs in a separate event loop or thread.
         """
         await self._stream.close_send()
 

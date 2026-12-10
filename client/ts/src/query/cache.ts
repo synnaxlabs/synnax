@@ -17,9 +17,9 @@ import {
   sync,
   type TimeStamp,
 } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
-import { AccessDeniedError } from "@/errors";
+import { AccessDeniedError, InternalError } from "@/errors";
 import type { framer } from "@/framer";
 import { bindDerived, type DeriveParams } from "@/query/derived";
 import { list } from "@/query/list";
@@ -82,7 +82,10 @@ export interface DerivedConfig<
   Value extends Keyed<Key>,
   Composed extends Keyed<Key>,
 > extends DeriveParams<Key, Value, Composed> {
-  /** Names the table in diagnostics. */
+  /**
+   * The records of the table, in the plural words the Console uses, such as "devices".
+   * Statuses and diagnostics name the table by it.
+   */
   name: string;
   /** Overrides the deep-equality default used to silence redundant sets. */
   equal?: (a: Composed, b: Composed, key: Key) => boolean;
@@ -93,8 +96,6 @@ export interface TableConfig<
   Key extends record.Key = record.Key,
   Value extends state.State = state.State,
 > extends Omit<TableParams<Key, Value>, "onError"> {
-  /** Names the table in diagnostics (reconciliation errors). */
-  name: string;
   /** Mirror listeners keeping this table current from stream channels. */
   listen?: Array<ListenerSpec<Key, Value>>;
 }
@@ -106,7 +107,7 @@ interface RegisteredTable {
   listeners: Listener[];
   reconcile?: () => Promise<void>;
   reset: () => void;
-  clearPendingDeletes: () => void;
+  streamOpened: () => void;
   close: () => void;
 }
 
@@ -177,7 +178,7 @@ export class Cache {
     if (this.streamer != null)
       throw new Error(`cannot create table ${config.name} after streaming has started`);
     const { name, listen, ...params } = config;
-    const table = new Table<Key, Value>({ ...params, onError: this.onError });
+    const table = new Table<Key, Value>({ ...params, name, onError: this.onError });
     this.register(table);
     this.tables.push({
       name,
@@ -187,7 +188,7 @@ export class Cache {
       listeners: (listen ?? []).map((spec) => spec.bind(table)),
       reconcile: config.fetch == null ? undefined : async () => await table.reconcile(),
       reset: () => table.reset(),
-      clearPendingDeletes: () => table.clearPendingDeletes(),
+      streamOpened: () => table.streamOpened(),
       close: () => table.close(),
     });
     return table;
@@ -205,6 +206,7 @@ export class Cache {
   ): Table<Key, Composed> {
     const { name, source, compose, triggers, equal } = config;
     const table = new Table<Key, Composed>({
+      name,
       onError: this.onError,
       equal,
       fetch: async (keys) => (await source.retrieve(keys)).map(compose),
@@ -214,7 +216,7 @@ export class Cache {
       name,
       listeners: [],
       reset: () => table.reset(),
-      clearPendingDeletes: () => table.clearPendingDeletes(),
+      streamOpened: () => table.streamOpened(),
       close: () => table.close(),
     });
     return table;
@@ -422,6 +424,14 @@ export class Cache {
   }
 
   /**
+   * Resolves once the listeners have handled each change that the stream received so
+   * far, so a change that arrived with another is in the cache too.
+   */
+  async applied(): Promise<void> {
+    await this.streamer?.applied();
+  }
+
+  /**
    * Subscribes to the change stream going down: a drop that starts a reconnect, a
    * failure that ends it, a reset, or a close. No change made while it is down ever
    * arrives. Returns a destructor that unsubscribes.
@@ -452,7 +462,9 @@ export class Cache {
         } catch (exc) {
           if (!isOffline(exc))
             this.onError(
-              new Error(`failed to reconcile ${name} cache`, { cause: exc }),
+              new InternalError("cacheRefresh", {
+                cause: new Error(`failed to reconcile ${name} cache`, { cause: exc }),
+              }),
             );
           return false;
         }
@@ -477,7 +489,7 @@ export class Cache {
     try {
       await streamer?.close();
     } catch (exc) {
-      console.error("failed to close retired stream", exc);
+      this.onError(new Error("failed to close retired stream", { cause: exc }));
     }
     this.tables.forEach(({ reset }) => reset());
     this.spaces.forEach((lifecycle) => lifecycle.reset());
@@ -486,8 +498,8 @@ export class Cache {
     this.epochObserver.notify(0);
   }
 
-  private clearPendingDeletes(): void {
-    this.tables.forEach(({ clearPendingDeletes }) => clearPendingDeletes());
+  private streamOpened(): void {
+    this.tables.forEach(({ streamOpened }) => streamOpened());
   }
 
   /**
@@ -495,7 +507,7 @@ export class Cache {
    * live, or while it was down, may have missed a change.
    */
   private goLive(): void {
-    this.clearPendingDeletes();
+    this.streamOpened();
     this._live = true;
     this.behind = true;
     this.reconcileRetries.reset();
@@ -514,7 +526,7 @@ export class Cache {
     }
     this.reconciling = this.reconcile()
       .catch((exc: unknown) => {
-        this.onError(new Error("failed to reconcile caches", { cause: exc }));
+        this.onError(new InternalError("cacheRefresh", { cause: exc }));
         return false;
       })
       .then((reconciled) => {

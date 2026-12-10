@@ -381,19 +381,22 @@ var _ = Describe("Go Query Plugin", func() {
 				`
 					resp := MustGenerate(source, "foo", loader, p)
 					ExpectContent(resp, "retrieve.gen.go").
-						ToContain(`search: gorp.NewWeightedSearchIndex[uuid.UUID, Foo](
-			"search",
-			func(e *Foo) []string {
-				return []string{e.Name}
-			},
-			func(e *Foo) []string {
-				if e.Label == "" && e.Note == "" {
-					return nil
-				}
-				return []string{string(e.Label), e.Note}
-			},
-		),`).
-						ToNotContain("gorp.NewSearchIndex[")
+						ToPreserveOrder(
+							"search: gorp.NewWeightedSearchIndex[uuid.UUID, Foo](",
+							`"search",`,
+							"func(e *Foo) []string {",
+							"return []string{e.Name}",
+							"},",
+							"func(e *Foo) []string {",
+							`if e.Label == "" && e.Note == "" {`,
+							"return nil",
+							"}",
+							"return []string{string(e.Label), e.Note}",
+							"},",
+							"),",
+						).
+						ToNotContain("gorp.NewSearchIndex[").
+						ToBeValidGoSource()
 				},
 			)
 

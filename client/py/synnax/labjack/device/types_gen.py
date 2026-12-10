@@ -670,8 +670,7 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the device belongs to.
         device: Is the key of the device.
-        connected: Is true while the Driver confirms that it can reach the device. A
-            device whose state is unknown is not connected.
+        connected: Is true when the latest Driver scan found the device.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
@@ -801,9 +800,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         devices: Are the devices the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     devices: list[Device] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

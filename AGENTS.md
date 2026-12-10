@@ -54,6 +54,13 @@ A rule that uses none of these words is a SHOULD rule.
 
 - When you open a PR, you MUST check that it shows only its own commits.
 
+<!-- R-91d349 inherited patrick -->
+
+- You MUST NOT force-push with `git push`: no `-f`, `--force`, `--force-with-lease`, or
+  `+` refspec. When a push is rejected, fetch, merge the remote branch in, and push
+  again with a plain `git push`. A subagent on a stack layer stops and reports instead,
+  because the owner may have restacked the layer.
+
 <!-- R-7f53a8 ruled Q2149 -->
 
 - You MUST NOT put customer names, their people, or their deployment details in anything
@@ -134,8 +141,9 @@ package or needing broader context:
 
 <!-- R-63566e ruled Q2149 -->
 
-- Before you push, you SHOULD run the checks of each language you touched. Each
-  language's guide lists them.
+- You SHOULD push as soon as a change is coherent, so the PR opens early. Before you
+  mark it ready or queue it, you SHOULD run the checks of each language you touched.
+  Each language's guide lists them. Push each fix as a new commit.
 
 ### Naming
 
@@ -154,6 +162,14 @@ package or needing broader context:
 
 - When a schema boolean is optional and readers fill in a fallback, you SHOULD give it a
   `false` default in the schema instead.
+
+<!-- R-754e6d ruled 2026-12-07 -->
+
+- A compound word in a name SHOULD keep its English spelling. When the dictionary or the
+  standard library writes it as one word, it is one word: `Timestamp`, `Metadata`,
+  `Filename`, `Builtin`. When it is two words, it is two: `TimeSpan`, `TimeZone`. Until
+  a planned rename lands, use the name the code has now. Stored and wire keys keep their
+  spelling.
 
 <!-- R-675081 ruled Q2149 -->
 
@@ -344,6 +360,21 @@ The full text of principles 1 to 7 is in `docs/agents/architecture.md`, 8 and 9 
 - When the root fix would be a deep rework for a narrow problem, you SHOULD take the
   narrow fix, as long as it fails loudly.
 
+<!-- R-5393ed inherited patrick -->
+
+- A flake is a bug. When CI fails on a flake that its PR did not cause, you SHOULD start
+  its fix at once, even after one failure. First check that the failed run held the
+  fixes on `main`: a stacked PR's CI merges into its parent, not `main`. While a PR that
+  failed on a flake or an outage is still in the queue, rerun only the failed jobs of
+  the newest attempt of its merge group run (`gh run rerun <id> --failed`); do not
+  dequeue it. Once the queue has removed the PR, change no code and queue it again;
+  never rerun an old merge group run of a removed PR.
+
+<!-- R-dda20b inherited patrick -->
+
+- The second flake fix in one test file SHOULD remove the wall-clock wait or the race,
+  not raise a timeout.
+
 ### Product
 
 <!-- R-31ec68 ruled Q2149 -->
@@ -464,13 +495,20 @@ replace them in that maintainer's own sessions; they stay as written for everyon
   an open PR, you SHOULD stack it at once as a native GitHub stack: branch from the
   parent, run `gh pr create --base <parent branch>`, then
   `gh stack link <parent> <child>`. A base branch alone is not a stack. When the parent
-  merges, GitHub rebases the child onto `main`; restack only if it then conflicts.
-  Auto-merge skips every PR in a stack, so queue each `review/bot` PR with
-  `gh stack merge <pr>` once it passes the gate.
+  merges, GitHub rebases the child onto `main`. Auto-merge skips every PR in a stack.
+  Once each layer from the bottom up to a PR passes the gate, queue them all with one
+  `gh stack merge <that pr>`, not layer by layer. Stop below the first `review/human`
+  layer: its author queues it and the layers above it.
 
-<!-- R-4610c7 inherited patrick -->
+<!-- R-7c2e4a inherited patrick -->
 
-- Unfinished work SHOULD merge hidden behind a flag in `console/src/flags/flags.ts`.
+- The session that creates a stack owns it. Only the owner SHOULD restack, and only with
+  `gh stack sync`, or `gh stack rebase` then `gh stack push`, never a hand rebase and a
+  force-push. A subagent on one layer pushes plain commits and never restacks. Restack
+  only for a conflict with the parent or a broken stack, not after each parent push: a
+  restack reruns review and CI on each layer above, and GitHub diffs a PR against its
+  merge base, so the child's diff stays right without one. A child that is only behind
+  its parent is not broken.
 
 <!-- R-6db601 inherited patrick -->
 

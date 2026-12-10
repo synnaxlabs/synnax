@@ -25,13 +25,18 @@ namespace driver::ni {
 Factory::Factory(
     x::lib::Lazy<daqmx::SugaredAPI>::Loader load_dmx,
     x::lib::Lazy<syscfg::SugaredAPI>::Loader load_syscfg,
+    std::shared_ptr<x::thread::rt::Manager> rt_manager,
     const common::TimingConfig timing_cfg
 ):
     dmx(std::make_shared<x::lib::Lazy<daqmx::SugaredAPI>>(std::move(load_dmx))),
     syscfg(std::make_shared<x::lib::Lazy<syscfg::SugaredAPI>>(std::move(load_syscfg))),
+    rt_manager(std::move(rt_manager)),
     timing_cfg(timing_cfg) {}
 
-std::unique_ptr<Factory> Factory::create(const common::TimingConfig timing_cfg) {
+std::unique_ptr<Factory> Factory::create(
+    std::shared_ptr<x::thread::rt::Manager> rt_manager,
+    const common::TimingConfig timing_cfg
+) {
     return std::make_unique<Factory>(
         []() -> std::pair<std::shared_ptr<daqmx::SugaredAPI>, x::errors::Error> {
             auto [dmx, err] = daqmx::ProdAPI::load();
@@ -43,6 +48,7 @@ std::unique_ptr<Factory> Factory::create(const common::TimingConfig timing_cfg) 
             if (err) return {nullptr, err};
             return {std::make_shared<syscfg::SugaredAPI>(syscfg), x::errors::NIL};
         },
+        std::move(rt_manager),
         timing_cfg
     );
 }
@@ -80,13 +86,13 @@ std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
             hardware::daqmx::AnalogWriter,
             WriteTaskConfig,
             WriteTaskSink<double>,
-            common::WriteTask>(ctx, task);
+            common::WriteTask>(ctx, task, this->rt_manager);
     else if (task.type == DIGITAL_WRITE_TASK_TYPE)
         res = configure<
             hardware::daqmx::DigitalWriter,
             WriteTaskConfig,
             WriteTaskSink<uint8_t>,
-            common::WriteTask>(ctx, task);
+            common::WriteTask>(ctx, task, this->rt_manager);
     return common::handle_config_err(ctx, task, std::move(res), cmd_key, cancel);
 }
 
@@ -111,12 +117,8 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task
 ) {
-    auto parser = x::json::Parser(task.config);
-    auto cfg = ScanTaskConfig(parser);
-    common::ConfigureResult res;
-    if (parser.error()) return {std::move(res), parser.error()};
-    res.task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(
+    return common::configure_scan<ScanTaskConfig>(ctx, task, [&](const auto &cfg) {
+        return std::make_unique<Scanner>(
             this->syscfg,
             this->dmx,
             cfg,
@@ -126,13 +128,7 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
                 std::make_unique<DeviceStore>(ctx->client),
                 task.rack
             )
-        ),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg
-    );
-    res.auto_start = true;
-    return {std::move(res), x::errors::NIL};
+        );
+    });
 }
 }

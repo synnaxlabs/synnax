@@ -13,6 +13,7 @@ import {
   id,
   MultiSeries,
   Rate,
+  Series,
   Size,
   sleep,
   TimeRange,
@@ -227,9 +228,90 @@ describe("Reader", () => {
           ),
       });
       await Promise.all([reader.catchUp(1, 100), reader.catchUp(2, 100)]);
-      expect(store.raw(1, 100).coveredCount).toBe(20);
-      expect(store.raw(2, 100).coveredCount).toBe(18);
+      expect(store.raw(1, 100).count(1)).toBe(20);
+      expect(store.raw(2, 100).count(1)).toBe(18);
       expect(store.raw(2, 100).coveredEnd).toEqual(at(17).add(1));
+    });
+
+    it.each([
+      ["steps down", 8n << 32n],
+      ["repeats", 0n],
+    ])(
+      "should cover a channel to its newest sample when its Core number %s",
+      async (_, shift) => {
+        // The Core answers each series in two halves. The second starts again at the
+        // series' number, and the first moves up by the shift: with none, the number
+        // repeats, and with one, it steps down as after a backfill.
+        const renumber = (s: Series, from: number, to: number, alignment: bigint) =>
+          new Series({
+            data: s.data.slice(from, to),
+            dataType: s.dataType,
+            timeRange: s.timeRange,
+            alignment,
+            clock: s.clock,
+          });
+        const { reader, store } = createReader({
+          elapsed: 20,
+          answer: (frame) => {
+            const out = new framer.Frame();
+            frame.forEach((k, s) => {
+              const half = Math.floor(s.length / 2);
+              out.push(k, renumber(s, 0, half, s.alignment + shift));
+              out.push(k, renumber(s, half, s.length, s.alignment));
+            });
+            return out;
+          },
+        });
+        await reader.catchUp(2, 100);
+        const block = store.raw(2, 100);
+        expect(block.count(1)).toBe(20);
+        expect(block.coveredEnd).toEqual(at(19).add(1));
+        expect(block.fetched.map((s) => s.length)).toEqual([10, 10]);
+      },
+    );
+  });
+
+  describe("clocks", () => {
+    it("should fail a read of a series on a clock the read did not bring", async () => {
+      const { store, fetches, read } = createReader({
+        elapsed: 30,
+        answer: (frame) =>
+          new framer.Frame(
+            frame.map((k, s) => [
+              k,
+              k === 2
+                ? new Series({
+                    data: s.data,
+                    dataType: s.dataType,
+                    timeRange: s.timeRange,
+                    alignment: s.alignment,
+                    clock: 99,
+                  })
+                : s,
+            ]),
+          ),
+      });
+      await expect(read(new TimeRange(at(0), at(10)), 2)).rejects.toThrow(
+        new UnexpectedError(
+          "channel data_0 (2) has samples on clock 99, but its index channel is 1",
+        ),
+      );
+      expect(fetches).toHaveLength(1);
+      expect(store.raw(2, 100).fetched).toEqual([]);
+      expect(store.raw(1, 100).fetched).toEqual([]);
+    });
+
+    it("should keep one copy of the stamps of a clock two channels read", async () => {
+      const { store, fetches, read } = createReader();
+      const tr = new TimeRange(at(10), at(20));
+      await read(tr, 2);
+      await read(tr, 3);
+      expect(fetches.map((f) => f.keys)).toEqual([
+        [2, 1],
+        [3, 1],
+      ]);
+      const stamps = new MultiSeries([...store.raw(1, 100).fetched]);
+      expect(timestamps(stamps)).toEqual(expectedTimestamps(0, 66));
     });
   });
 
@@ -281,7 +363,7 @@ describe("Reader", () => {
       expect(timestamps(new MultiSeries([...(block?.fetched ?? [])]))).toEqual(
         expected,
       );
-      expect(block?.coveredCount).toBe(expected.length);
+      expect(block?.count(1)).toBe(expected.length);
       expect(block?.coveredEnd).toEqual(range.end);
     });
 
@@ -304,10 +386,10 @@ describe("Reader", () => {
       core.advance(TimeSpan.seconds(20));
       await read(new TimeRange(at(70), at(80)), 1);
       const block = store.raw(1, 101);
-      const newer = [block.coveredEnd, block.coveredCount, block.sealed];
+      const newer = [block.coveredEnd, block.count(1), block.sealed];
       gate.open();
       await caught;
-      expect([block.coveredEnd, block.coveredCount, block.sealed]).toEqual(newer);
+      expect([block.coveredEnd, block.count(1), block.sealed]).toEqual(newer);
     });
   });
 

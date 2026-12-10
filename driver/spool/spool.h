@@ -121,7 +121,7 @@ struct Header {
     /// @brief the key of the rack of the task.
     std::uint32_t rack = 0;
     /// @brief the time the writer opened.
-    x::telem::TimeStamp created;
+    x::telem::Timestamp created;
     /// @brief the version of the Driver that writes the frames.
     std::string version;
 };
@@ -233,6 +233,9 @@ class Spool {
     /// removed segment, and a reader never removes the temp file of a commit. Lock it
     /// before mu.
     std::mutex offset_mu;
+    /// @brief the open read offset file of each segment, from offset_file. Requires
+    /// offset_mu.
+    std::map<std::uint64_t, std::unique_ptr<journal::OffsetFile>> offsets;
     mutable std::mutex mu;
     std::uint64_t used = 0;
     /// @brief the most bytes used can grow to, from the free space at the last check.
@@ -251,6 +254,9 @@ class Spool {
     Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
     [[nodiscard]] std::filesystem::path segment_path(std::uint64_t key) const;
     [[nodiscard]] std::filesystem::path offset_path(std::uint64_t key) const;
+    /// @returns the read offset file of the segment, opened on its first use. Requires
+    /// offset_mu.
+    std::pair<journal::OffsetFile *, x::errors::Error> offset_file(std::uint64_t key);
     x::errors::Error reserve(std::uint64_t bytes);
     void release(std::uint64_t bytes);
     void close(std::uint64_t key, std::uint64_t size);
@@ -288,7 +294,8 @@ public:
     /// @returns the keys of the closed segments, oldest first.
     [[nodiscard]] std::vector<std::uint64_t> segments() const;
 
-    /// @brief opens a reader on a closed segment.
+    /// @brief opens a reader on a closed segment. The readers of a segment share its
+    /// read offset, and the last commit of any of them wins.
     /// @param key a key from segments().
     /// @returns BASE_ERROR when the segment is not closed. CORRUPT when the header or
     /// the read offset of the segment is not valid. A journal error when a file of the

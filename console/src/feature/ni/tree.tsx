@@ -28,6 +28,7 @@ const NO_KEYS: ni.device.Key[] = [];
 
 const useDeleteDevice = Tree.createUseDelete({
   type: "NI device",
+  icon: "Logo.NI",
   useUpdate: Device.useDelete,
   convertKey: String,
 });
@@ -183,7 +184,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && ids.length === 1 && (
         <ContextMenu.RenameItem
           onClick={() => rename(resources[0])}
-          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
       <Menu.Divider />

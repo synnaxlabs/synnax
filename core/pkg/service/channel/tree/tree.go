@@ -65,12 +65,14 @@ func (c ServiceConfig) Validate() error {
 // Service makes the edits of the channel tree.
 type Service struct{ cfg ServiceConfig }
 
-// deleteChange, ungroupChange, and moveChange name the changes of the tree in their
-// tokens, as their API arms do.
+// These name the changes of the tree in their tokens, as their API arms do.
 const (
-	deleteChange  = "delete_groups"
-	ungroupChange = "ungroup_groups"
-	moveChange    = "move_channels"
+	deleteChange      = "delete_groups"
+	ungroupChange     = "ungroup_groups"
+	moveChange        = "move_channels"
+	renameChange      = "rename_channel"
+	renameGroupChange = "rename_group"
+	moveGroupsChange  = "move_groups"
 )
 
 // OpenService opens a Service with the provided configurations.
@@ -84,16 +86,14 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 
 // PlanDelete returns the plan of the delete of the channel folders groups, as seen by
 // snap, and the token that ApplyDelete checks. Each tombstone in the folders is an
-// entry with the effect delete and its path, and offers no choice. An entry whose
-// record or path visible hides counts in Plan.Hidden. A group that is not a channel
-// folder fails with a validation error.
+// entry with the effect delete and its path, and offers no choice. A group that is not
+// a channel folder fails with a validation error.
 func (s *Service) PlanDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
-	visible func(resource.ID) bool,
 ) (impact.Plan, error) {
-	p, folders, err := s.planDelete(ctx, snap, groups, visible)
+	p, folders, err := s.planDelete(ctx, snap, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -111,9 +111,8 @@ func (s *Service) ApplyDelete(
 	tx gorp.Tx,
 	groups []group.Key,
 	token string,
-	visible func(resource.ID) bool,
 ) (impact.Plan, error) {
-	p, folders, err := s.planDelete(ctx, tx, groups, visible)
+	p, folders, err := s.planDelete(ctx, tx, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -141,17 +140,16 @@ func (s *Service) ReplacedEntries(
 	snap gorp.Snapshot,
 	removed []resource.ID,
 	effects gorp.DeleteEffects,
-	visible func(resource.ID) bool,
-) (shown, hidden []impact.Entry, err error) {
+) ([]impact.Entry, error) {
 	keys, err := channel.KeysFromResourceIDs(removed)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	replaced, err := s.cfg.Channel.Replaced(ctx, snap, keys, effects.Weak)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return s.entries(ctx, snap, replaced, impact.EffectDelete, visible)
+	return s.entries(ctx, snap, replaced, impact.EffectDelete)
 }
 
 // planDelete returns the plan of the delete of groups with no token, and the IDs of the
@@ -160,7 +158,6 @@ func (s *Service) planDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
-	visible func(resource.ID) bool,
 ) (impact.Plan, []resource.ID, error) {
 	_, ids, err := s.channelFolders(ctx, snap, groups)
 	if err != nil {
@@ -170,13 +167,11 @@ func (s *Service) planDelete(
 	if err != nil {
 		return impact.Plan{}, nil, err
 	}
-	shown, hidden, err := s.entries(ctx, snap, tombstones, impact.EffectDelete, visible)
+	entries, err := s.entries(ctx, snap, tombstones, impact.EffectDelete)
 	if err != nil {
 		return impact.Plan{}, nil, err
 	}
-	p := impact.Seen(impact.Plan{Entries: shown}, ids, visible)
-	p.Hidden.Delete += uint32(len(hidden))
-	return p, ids, nil
+	return impact.Plan{Records: ids, Entries: entries}, ids, nil
 }
 
 // channelFolders returns the folders groups and their IDs, as snap sees them. A group
@@ -208,51 +203,41 @@ func (s *Service) channelFolders(
 }
 
 // entries returns an entry with effect and its path for each tombstone of tombstones,
-// sorted by record. hidden holds the entries of the tombstones whose paths hold a
-// folder that visible hides, and shown the rest.
+// sorted by record.
 func (s *Service) entries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	tombstones []channel.Tombstone,
 	effect impact.Effect,
-	visible func(resource.ID) bool,
-) (shown, hidden []impact.Entry, err error) {
+) ([]impact.Entry, error) {
 	if len(tombstones) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
-	paths, unseen, err := s.paths(ctx, snap, tombstones, visible)
+	paths, err := s.paths(ctx, snap, tombstones)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	shown = make([]impact.Entry, 0, len(tombstones))
+	entries := make([]impact.Entry, len(tombstones))
 	for i, t := range tombstones {
-		e := impact.Entry{
+		entries[i] = impact.Entry{
 			Record: channel.ResourceID(t.Key),
 			Effect: effect,
 			Path:   &paths[i],
 		}
-		if unseen != nil && unseen[i] {
-			hidden = append(hidden, e)
-		} else {
-			shown = append(shown, e)
-		}
 	}
-	slices.SortFunc(shown, func(a, b impact.Entry) int {
+	slices.SortFunc(entries, func(a, b impact.Entry) int {
 		return cmp.Compare(a.Record.Key, b.Record.Key)
 	})
-	return shown, hidden, nil
+	return entries, nil
 }
 
 // paths returns the path of each tombstone of tombstones: the names of its folders from
 // the top, then its own name, joined by dots. A path stops where group.Paths stops.
-// unseen[i] is true when visible hides a folder on the path of tombstones[i], and
-// unseen is nil when it hides none.
 func (s *Service) paths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	tombstones []channel.Tombstone,
-	visible func(resource.ID) bool,
-) (paths []string, unseen []bool, err error) {
+) ([]string, error) {
 	keys := make(set.Set[group.Key])
 	for _, t := range tombstones {
 		if t.Group != nil {
@@ -261,7 +246,7 @@ func (s *Service) paths(
 	}
 	folders, err := group.Paths(ctx, snap, keys.Slice()...)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	held := make([]channel.Path, len(tombstones))
 	for i, t := range tombstones {
@@ -270,18 +255,6 @@ func (s *Service) paths(
 			continue
 		}
 		held[i].Folders = folders[*t.Group]
-		if visible == nil {
-			continue
-		}
-		for _, f := range held[i].Folders {
-			if !visible(f.ResourceID()) {
-				if unseen == nil {
-					unseen = make([]bool, len(tombstones))
-				}
-				unseen[i] = true
-				break
-			}
-		}
 	}
-	return channel.PathTexts(held), unseen, nil
+	return channel.PathTexts(held), nil
 }

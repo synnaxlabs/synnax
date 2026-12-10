@@ -52,6 +52,7 @@ const source = `
 
 	Task struct {
 		name   string  = "task"
+		sep    string  = "\u0001F"
 		count  int32   = 3
 		ratio  float64 = 0.5
 		tiny   float64 = 0.0000001
@@ -103,6 +104,7 @@ var _ = Describe("Renderer", func() {
 				Expect(literal(field)).To(Equal(expected))
 			},
 			Entry("a string", "name", `"task"`),
+			Entry("a hex escape before a hex digit", "sep", `"\x01""F"`),
 			Entry("an integer", "count", "3"),
 			Entry("a float", "ratio", "0.500000"),
 			Entry("a small float", "tiny", "1e-07"),

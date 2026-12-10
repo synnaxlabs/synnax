@@ -21,7 +21,7 @@ import {
   uuid,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { color } from "@/color";
@@ -198,12 +198,7 @@ export const edgeLabelPositionZ = z.object({
 export interface EdgeLabelPosition extends z.infer<typeof edgeLabelPositionZ> {}
 
 /** Order is a sort of schematics. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -292,28 +287,19 @@ export type Where = {
   grouped?: boolean;
   projects?: project.Key[];
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** groups matches the schematics in any of the given groups. */
+    groups: zod.nullToUndefined(group.keyZ.array()),
+    /** grouped matches the schematics in a group, or in no group when false. */
+    grouped: z.boolean().optional(),
+    /** projects matches the schematics in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** groups matches the schematics in any of the given groups. */
-  groups: zod.nullToUndefined(group.keyZ.array()),
-  /** grouped matches the schematics in a group, or in no group when false. */
-  grouped: z.boolean().optional(),
-  /** projects matches the schematics in any of the given projects. */
-  projects: zod.nullToUndefined(project.keyZ.array()),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of schematics: the sort value and the key of a
@@ -360,17 +346,13 @@ export const segmentedEdgeConfigZ = z.object({
 export interface SegmentedEdgeConfig extends z.infer<typeof segmentedEdgeConfigZ> {}
 
 /** RetrieveRequest is a request to retrieve schematics. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the schematics to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the schematics that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the schematics. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the schematics strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most schematics to return. */
-  limit: z.uint32().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
@@ -1115,7 +1097,7 @@ export interface Schematic extends z.infer<typeof schematicZ> {}
 export interface New extends z.input<typeof schematicZ> {}
 
 /** RetrieveResponse holds the schematics a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** schematics are the schematics the request selects. */
   schematics: schematicZ.array().default(() => []),
 });

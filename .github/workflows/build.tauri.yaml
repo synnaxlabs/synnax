@@ -71,10 +71,6 @@ on:
         required: false
       POSTHOG_CLI_API_KEY:
         required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
-        required: false
       TURBO_TOKEN:
         required: false
 
@@ -326,6 +322,15 @@ jobs:
             chmod +x "$BINARY_DIR/synnax-desktop-key$EXECUTABLE"
           fi
 
+      # tauri build signs the updater bundles and fails with no key. The sign jobs of
+      # release.yaml sign them again with the real key, so the build never holds it.
+      - name: Make a throwaway updater key
+        if: inputs.sign_binaries && inputs.stage != 'compile'
+        working-directory: console
+        run:
+          pnpm exec tauri signer generate --ci --password "" --write-keys
+          "$RUNNER_TEMP/throwaway-updater.key"
+
       - name: Build app (signed)
         if: inputs.sign_binaries && inputs.stage != 'compile'
         env:
@@ -340,8 +345,8 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           # Read by src-tauri/scripts/Sign.ps1.
           SIGNER: ${{ steps.signer.outputs.path }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          TAURI_SIGNING_PRIVATE_KEY: ${{ runner.temp }}/throwaway-updater.key
           POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
           POSTHOG_CLI_PROJECT_ID: "621680"
           # Only a release reports to analytics as production.
@@ -364,15 +369,11 @@ jobs:
           APP_VERSION: ${{ steps.config.outputs.app_version }}
         run: |
           # GitHub rewrites a space in a release asset name, so the staged names have
-          # none. The updater manifest points at these names.
+          # none. The updater manifest points at these names. The .sig files of the
+          # throwaway key stay out.
           NAME="${APP// /-}"
           mkdir -p bundles
-          stage() {
-            cp "$BUNDLE_DIR/$1" "bundles/$2"
-            if [ -f "$BUNDLE_DIR/$1.sig" ]; then
-              cp "$BUNDLE_DIR/$1.sig" "bundles/$2.sig"
-            fi
-          }
+          stage() { cp "$BUNDLE_DIR/$1" "bundles/$2"; }
           if [ "$OS_NAME" = "macos" ]; then
             stage "dmg/${APP}_${APP_VERSION}_aarch64.dmg" \
               "${NAME}_${APP_VERSION}_aarch64.dmg"

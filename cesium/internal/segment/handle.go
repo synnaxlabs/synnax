@@ -10,10 +10,12 @@
 package segment
 
 import (
+	"io"
 	"os"
 	"path"
 	"sync"
 
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
@@ -53,15 +55,21 @@ type Handle struct {
 	// budget closes a file only when they are equal or the handle is failed.
 	written, synced uint64
 	// fresh is true until a sync makes the directory entry of a created file durable.
-	fresh  bool
+	fresh bool
+	// held is true for a handle that stays open outside the limit of b until Close.
+	held   bool
 	failed error
 	closed bool
 	// prev and next link the handle in the idle ring of b while it is idle.
 	prev, next *Handle
 }
 
-// acquire returns the open file of h and counts the caller as a user of it.
-func (h *Handle) acquire() (xfs.File, error) {
+var _ io.WriterAt = (*Handle)(nil)
+
+// acquire returns the open file of h and counts the caller as a user of it. When every
+// open file of the budget is in use, acquire waits for one to become idle, or opens the
+// file past the limit when past is true.
+func (h *Handle) acquire(past bool) (xfs.File, error) {
 	b := h.b
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -75,9 +83,12 @@ func (h *Handle) acquire() (xfs.File, error) {
 			h.refs++
 			h.unlink()
 			return h.file, nil
-		case b.open < b.limit:
+		case h.held || b.open < b.limit:
 			return h.openFile()
 		case b.idle.prev == &b.idle:
+			if past {
+				return h.openFile()
+			}
 			b.cond.Wait()
 		default:
 			b.evict(b.idle.prev)
@@ -89,7 +100,9 @@ func (h *Handle) acquire() (xfs.File, error) {
 // the file opens.
 func (h *Handle) openFile() (xfs.File, error) {
 	b := h.b
-	b.open++
+	if !h.held {
+		b.open++
+	}
 	h.busy = true
 	b.mu.Unlock()
 	file, err := h.fs.Open(h.name, h.flag)
@@ -97,7 +110,15 @@ func (h *Handle) openFile() (xfs.File, error) {
 	h.busy = false
 	b.cond.Broadcast()
 	if err != nil {
-		b.open--
+		if !h.held {
+			b.open--
+		}
+		if h.flag == openFlag && errors.Is(err, os.ErrNotExist) {
+			return nil, errors.Mark(
+				errors.Wrapf(err, "segment file %s is missing", h.name),
+				place.ErrCorrupt,
+			)
+		}
 		return nil, err
 	}
 	h.file, h.flag, h.refs = file, openFlag, 1
@@ -119,6 +140,10 @@ func (h *Handle) releaseLocked(wrote bool) {
 	}
 	h.refs--
 	if h.refs > 0 {
+		return
+	}
+	if h.held {
+		b.cond.Broadcast()
 		return
 	}
 	h.prev, h.next = &b.idle, b.idle.next
@@ -147,9 +172,17 @@ func (h *Handle) fail(err error) {
 	}
 }
 
+// Hold keeps the file of h open until Release and returns it for reads that skip the
+// budget. It opens past the limit of the budget instead of waiting for an idle file.
+// Each Hold needs one Release.
+func (h *Handle) Hold() (io.ReaderAt, error) { return h.acquire(true) }
+
+// Release ends a Hold.
+func (h *Handle) Release() { h.release(false) }
+
 // ReadAt reads len(p) bytes from file offset off.
 func (h *Handle) ReadAt(p []byte, off int64) (int, error) {
-	file, err := h.acquire()
+	file, err := h.acquire(false)
 	if err != nil {
 		return 0, err
 	}
@@ -162,7 +195,7 @@ func (h *Handle) ReadAt(p []byte, off int64) (int, error) {
 func (h *Handle) WriteAt(p []byte, off int64) (int, error) {
 	h.wmu.Lock()
 	defer h.wmu.Unlock()
-	file, err := h.acquire()
+	file, err := h.acquire(false)
 	if err != nil {
 		return 0, err
 	}
@@ -257,7 +290,9 @@ func (h *Handle) Close() error {
 	h.unlink()
 	file := h.file
 	h.file = nil
-	b.open--
+	if !h.held {
+		b.open--
+	}
 	b.cond.Broadcast()
 	return file.Close()
 }

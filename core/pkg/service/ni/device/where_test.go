@@ -16,19 +16,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -39,54 +33,25 @@ var _ = Describe("Where", Ordered, func() {
 		svc     *device.Service
 	)
 	v = MustSucceed(vectors.Read[device.Device, device.Where]("ni_devices"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		d device.Device,
-	) (device.Key, string) {
-		return d.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		whereDB = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(whereDB.Run)
-		MustOpen(
-			group.OpenService(ctx, group.ServiceConfig{
-				DB:        whereDB,
-				NameRules: channeltestutil.NameRules(),
-			}),
-		)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: whereDB}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: whereDB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: whereDB}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      whereDB,
-			HostKey: 1,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, whereDB, roleSvc),
-			),
-		}))
+		env := racktestutil.OpenServices(ctx)
+		whereDB = env.DB
 		MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
 			DB:     whereDB,
-			Status: stat,
+			Status: env.Status,
 		}))
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     whereDB,
-			Status: stat,
+			Status: env.Status,
 		}))
-		rackKeys := lo.Uniq(lo.MapToSlice(v.Records, func(
+		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
 			_ string,
 			d device.Device,
 		) rack.Key {
 			return d.Rack
-		}))
-		for _, k := range rackKeys {
-			r := rack.Rack{Key: k, Name: "Rack"}
-			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return racks.NewWriter(tx).Create(ctx, &r)
-			})).To(Succeed())
-		}
+		}))...)
 		for _, d := range v.Records {
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &d)
@@ -104,13 +69,9 @@ var _ = Describe("Where", Ordered, func() {
 				Where(f).
 				Entries(&res).
 				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(d device.Device, _ int) string {
-				return aliases[d.Key]
-			})).To(ConsistOf(c.Expected))
+			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
 		},
-		lo.Map(v.Cases, func(c vectors.Case[device.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+		v.Entries(),
 	)
 
 	It("Should return a path error for an invalid regex", func() {

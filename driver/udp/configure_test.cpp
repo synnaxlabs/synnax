@@ -29,11 +29,14 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/testutil.h"
 #include "driver/task/task.h"
 #include "driver/udp/udp.h"
 
 namespace driver::udp {
 namespace {
+using bus::testutil::create_lines;
+
 /// @brief UDPConfigure configures UDP tasks on a device of a live Core.
 class UDPConfigure : public ::testing::Test {
 protected:
@@ -73,21 +76,17 @@ protected:
         synnax::udp::ReadConfig cfg;
         cfg.device = this->dev.key;
         cfg.entries = entries;
-        this->cancel.start();
-        auto [tsk, handled] = this->factory->configure_task(
+        return bus::testutil::configure(
+            *this->factory,
             this->ctx,
+            this->cancel,
             synnax::task::Task{
                 .key = x::uuid::create(),
                 .name = name,
                 .type = READ_TASK_TYPE,
                 .config = cfg.to_json(),
-            },
-            "start-cmd",
-            this->cancel
+            }
         );
-        this->cancel.stop();
-        EXPECT_TRUE(handled);
-        return std::move(tsk);
     }
 
     /// @returns the task of a commanded configure of a read task named name with entry,
@@ -111,58 +110,17 @@ protected:
     /// @returns the task of a commanded configure of a write task with cfg, or nullptr
     /// when the configure fails.
     std::unique_ptr<task::Task> configure_write(const synnax::udp::WriteConfig &cfg) {
-        this->cancel.start();
-        auto [tsk, handled] = this->factory->configure_task(
+        return bus::testutil::configure(
+            *this->factory,
             this->ctx,
+            this->cancel,
             synnax::task::Task{
                 .key = x::uuid::create(),
                 .name = "udp write",
                 .type = WRITE_TASK_TYPE,
                 .config = cfg.to_json(),
-            },
-            "start-cmd",
-            this->cancel
+            }
         );
-        this->cancel.stop();
-        EXPECT_TRUE(handled);
-        return std::move(tsk);
-    }
-
-    /// @returns an ICD of one text message with field v, which it creates.
-    synnax::icd::ICD text(
-        const synnax::icd::DelimitedTextField &v,
-        std::optional<synnax::icd::Framing> framing
-    ) {
-        synnax::icd::Message m;
-        m.key = x::uuid::create();
-        m.name = "reading";
-        m.payload = synnax::icd::TextPayload{.fields = {v}};
-        synnax::icd::ICD ic;
-        ic.key = x::uuid::create();
-        ic.name = "sensor";
-        ic.framing = std::move(framing);
-        ic.messages = {m};
-        EXPECT_NIL(this->client->icds.create(ic));
-        return ic;
-    }
-
-    /// @returns an entry that reads one text field into the channel with key, on an ICD
-    /// with framing that it creates.
-    synnax::bus::ReadEntry lines(
-        const synnax::channel::Key key,
-        std::optional<synnax::icd::Framing> framing = synnax::icd::DelimitedFraming{}
-    ) {
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
-        const auto ic = this->text(v, std::move(framing));
-        return {
-            .icd = ic.key,
-            .messages = {{
-                .message = ic.messages[0].key,
-                .bindings = {{.field = v.key, .channel = key}},
-            }},
-        };
     }
 
     /// @returns a virtual float64 channel that it creates.
@@ -199,7 +157,7 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnDeviceWithNoRemote) {
 /// @brief it should refuse a read task that polls on a device with no remote, and name
 /// the device.
 TEST_F(UDPConfigure, RefusesPolledReadTaskOnDeviceWithNoRemote) {
-    auto entry = this->lines(this->channel().key);
+    auto entry = create_lines(*this->client, this->channel().key);
     entry.poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
     const auto status = this->configure(entry);
     EXPECT_EQ(status.message, "Failed to configure task");
@@ -212,11 +170,13 @@ TEST_F(UDPConfigure, RefusesPolledReadTaskOnDeviceWithNoRemote) {
 /// @brief it should configure a read task on a device with no remote when only a
 /// disabled entry polls.
 TEST_F(UDPConfigure, ConfiguresReadTaskWhosePolledEntryIsDisabled) {
-    auto polled = this->lines(this->channel().key);
+    auto polled = create_lines(*this->client, this->channel().key);
     polled.disabled = true;
     polled.poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
     EXPECT_NE(
-        this->configure_task(std::vector{this->lines(this->channel().key), polled}),
+        this->configure_task(
+            std::vector{create_lines(*this->client, this->channel().key), polled}
+        ),
         nullptr
     );
 }
@@ -224,7 +184,7 @@ TEST_F(UDPConfigure, ConfiguresReadTaskWhosePolledEntryIsDisabled) {
 /// @brief it should refuse a second read task on a device and name the first, and
 /// configure the second once the first is gone.
 TEST_F(UDPConfigure, RefusesSecondReadTaskOnDevice) {
-    const auto entry = this->lines(this->channel().key);
+    const auto entry = create_lines(*this->client, this->channel().key);
     auto first = this->configure_task(entry, "oven");
     ASSERT_NE(first, nullptr);
     const auto status = this->configure(entry);
@@ -242,7 +202,9 @@ TEST_F(UDPConfigure, RefusesSecondReadTaskOnDevice) {
 /// datagram holds one message.
 TEST_F(UDPConfigure, ConfiguresReadTaskOfUnframedICD) {
     EXPECT_NE(
-        this->configure_task(this->lines(this->channel().key, std::nullopt)),
+        this->configure_task(
+            create_lines(*this->client, this->channel().key, std::nullopt)
+        ),
         nullptr
     );
 }
@@ -257,18 +219,12 @@ TEST_F(UDPConfigure, ConfiguresWriteTaskOfUnframedICD) {
     this->dev.key = make_unique_channel_name("udp_device");
     this->dev.properties = props.to_json();
     ASSERT_NIL(this->client->devices.create(this->dev));
-    synnax::icd::DelimitedTextField v;
-    v.key = x::uuid::create();
-    v.name = "v";
-    const auto ic = this->text(v, std::nullopt);
-    synnax::icd::ChannelWriteBinding b;
-    b.field = v.key;
-    b.channel = this->channel().key;
+    const auto v = bus::testutil::text_field("v");
+    auto ic = bus::testutil::text_icd(v, {.framing = std::nullopt});
+    ASSERT_NIL(this->client->icds.create(ic));
     synnax::udp::WriteConfig cfg;
     cfg.device = this->dev.key;
-    cfg.targets = {
-        {.icd = ic.key, .message = {.message = ic.messages[0].key, .bindings = {b}}}
-    };
+    cfg.targets = {bus::testutil::write_target(ic, v, this->channel().key)};
     EXPECT_NE(this->configure_write(cfg), nullptr);
 }
 
@@ -281,7 +237,9 @@ TEST_F(UDPConfigure, LeavesDeviceStatusWhileReadTaskReads) {
     this->dev.key = make_unique_channel_name("udp_device");
     this->dev.properties = props.to_json();
     ASSERT_NIL(this->client->devices.create(this->dev));
-    const auto tsk = this->configure_task(this->lines(this->channel().key));
+    const auto tsk = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
     ASSERT_NE(tsk, nullptr);
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);

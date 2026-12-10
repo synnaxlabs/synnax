@@ -65,6 +65,7 @@ var expectedServiceNames = []string{
 	"grpc.http_server.HTTPServerRetrieveService",
 	"grpc.icd.ICDCreateService",
 	"grpc.icd.ICDRetrieveService",
+	"grpc.icd.ICDShapesService",
 	"grpc.labjack_device.LabJackDeviceCreateService",
 	"grpc.labjack_device.LabJackDeviceDeleteService",
 	"grpc.labjack_device.LabJackDeviceDispatchService",
@@ -80,6 +81,7 @@ var expectedServiceNames = []string{
 	"grpc.ni_device.NIDeviceDispatchService",
 	"grpc.ni_device.NIDeviceRetrieveService",
 	"grpc.opcua_server.OPCUAServerCreateService",
+	"grpc.opcua_server.OPCUAServerDeleteService",
 	"grpc.opcua_server.OPCUAServerDispatchService",
 	"grpc.opcua_server.OPCUAServerRetrieveService",
 	"grpc.rack.RackCreateService",
@@ -91,6 +93,8 @@ var expectedServiceNames = []string{
 	"grpc.ranger.RangeRetrieveService",
 	"grpc.secret.SecretResolveService",
 	"grpc.secret.SecretRetrieveService",
+	"grpc.serial_port.SerialPortCreateService",
+	"grpc.serial_port.SerialPortRetrieveService",
 	"grpc.status.StatusDeleteService",
 	"grpc.status.StatusRetrieveService",
 	"grpc.status.StatusSetByKeyOrNameService",
@@ -99,6 +103,10 @@ var expectedServiceNames = []string{
 	"grpc.task.TaskDeleteService",
 	"grpc.task.TaskDispatchService",
 	"grpc.task.TaskRetrieveService",
+	"grpc.tcp_server.TCPServerCreateService",
+	"grpc.tcp_server.TCPServerRetrieveService",
+	"grpc.udp_socket.UDPSocketCreateService",
+	"grpc.udp_socket.UDPSocketRetrieveService",
 }
 
 var _ = Describe("GRPC", func() {

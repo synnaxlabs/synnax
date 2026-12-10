@@ -25,4 +25,5 @@ Follow `site/docs/CONTRIBUTING.md` for docs pages. Write in ASD-STE100 and sente
 case. Do not add docs for a feature behind a flag in `console/src/flags/flags.ts`.
 
 Title docs PRs `[docs] ...` and label them `review/bot`, plus `preview/docs` when they
-change `site/`. One PR per commit whose docs drifted.
+change `site/`. Batch the docs fixes of one top-level directory, such as `site/`, in one
+PR ("Batches" above), and name the commits it covers in the body.

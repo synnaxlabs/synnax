@@ -16,6 +16,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/connection/checker.h"
+#include "x/cpp/telem/clock_skew.h"
 
 namespace synnax::connection {
 const std::string TROUBLESHOOTING_URL =
@@ -66,13 +67,14 @@ std::string create_version_warning(
 Checker::Checker(
     std::unique_ptr<CheckClient> client,
     const x::telem::TimeSpan poll_freq,
-    std::string client_version,
+    std::shared_ptr<Versions> versions,
     std::string name,
     const x::telem::TimeSpan clock_skew_threshold
 ):
     client(std::move(client)),
     poll_freq(poll_freq),
-    client_version(std::move(client_version)),
+    versions(std::move(versions)),
+    client_version(this->versions->client_version()),
     name(std::move(name)),
     clock_skew_threshold(clock_skew_threshold.abs()),
     running(true) {
@@ -104,7 +106,8 @@ State Checker::check() {
         prev_skew_exceeded = this->current_state.clock_skew_exceeded;
     }
 
-    this->skew_calc.start();
+    x::telem::ClockSkewCalculator skew_calc;
+    skew_calc.start();
     google::protobuf::Empty req;
     auto [res, err] = this->client->send("/connectivity/check", req);
 
@@ -112,26 +115,27 @@ State Checker::check() {
     {
         std::lock_guard lk(this->mu);
         if (err) {
+            this->versions->forget_core();
             this->current_state.status = Status::FAILED;
             this->current_state.error = err;
             this->current_state.message = err.message();
         } else {
-            this->skew_calc.end(x::telem::TimeStamp(res.node_time()));
-            this->current_state.clock_skew = this->skew_calc.skew();
-            this->current_state.clock_skew_exceeded = this->skew_calc.exceeds(
+            skew_calc.end(x::telem::Timestamp(res.node_time()));
+            this->current_state.clock_skew = skew_calc.skew();
+            this->current_state.clock_skew_exceeded = skew_calc.exceeds(
                 this->clock_skew_threshold
             );
             if (this->current_state.clock_skew_exceeded) {
-                const auto *direction = this->skew_calc.skew() >
-                                                x::telem::TimeSpan::ZERO()
+                const auto *direction = skew_calc.skew() > x::telem::TimeSpan::ZERO()
                                           ? "ahead of"
                                           : "behind";
                 LOG(WARNING) << "Measured excessive clock skew between this host and "
                                 "the Synnax Core. This host is "
                              << direction << " the Synnax Core by approximately "
-                             << this->skew_calc.skew().abs() << ".";
+                             << skew_calc.skew().abs() << ".";
             }
             const auto &nv = res.node_version();
+            this->versions->set_core(nv);
             if (nv.empty()) {
                 this->current_state.client_server_compatible = false;
                 if (!this->version_warned) {

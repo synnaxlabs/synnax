@@ -24,7 +24,8 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 
 namespace synnax::ethercat::slave {
 
@@ -247,12 +248,236 @@ inline x::json::json WriteBinding::to_json() const {
     return j;
 }
 
+inline Address Address::parse(x::json::Parser parser) {
+    return Address{
+        .index = parser.field<std::uint16_t>("index"),
+        .sub_index = parser.field<std::uint8_t>("sub_index"),
+    };
+}
+
+inline x::json::json Address::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["index"] = this->index;
+    j["sub_index"] = this->sub_index;
+    return j;
+}
+
+inline Condition Condition::parse(x::json::Parser parser) {
+    Condition result;
+    static_cast<Address &>(result) = Address::parse(parser);
+    result.values = parser.field<std::optional<std::vector<double>>>("values");
+    result.above = parser.field<std::optional<double>>("above");
+    return result;
+}
+
+inline x::json::json Condition::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Address::to_json(); parent.is_object()) j.update(parent);
+    if (this->values.has_value()) j["values"] = *this->values;
+    if (this->above.has_value()) j["above"] = *this->above;
+    return j;
+}
+
+inline Option Option::parse(x::json::Parser parser) {
+    return Option{
+        .value = parser.field<double>("value"),
+        .name = parser.field<std::string>("name"),
+    };
+}
+
+inline x::json::json Option::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["name"] = this->name;
+    return j;
+}
+
+inline Setting Setting::parse(x::json::Parser parser) {
+    Setting result;
+    static_cast<Address &>(result) = Address::parse(parser);
+    result.name = parser.field<std::string>("name");
+    result.data_type = parser.field<::x::telem::DataType>("data_type");
+    result.default_ = parser.field<double>("default");
+    result.value = parser.field<std::optional<double>>("value");
+    result.unit = parser.field<std::string>("unit", "");
+    result.options = parser.field<std::optional<std::vector<Option>>>("options");
+    result.min = parser.field<std::optional<double>>("min");
+    result.max = parser.field<std::optional<double>>("max");
+    result.visible_when = parser.field<std::vector<Condition>>(
+        "visible_when",
+        std::vector<Condition>{}
+    );
+    return result;
+}
+
+inline x::json::json Setting::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Address::to_json(); parent.is_object()) j.update(parent);
+    j["name"] = this->name;
+    j["data_type"] = this->data_type;
+    j["default"] = this->default_;
+    if (this->value.has_value()) j["value"] = *this->value;
+    j["unit"] = this->unit;
+    if (this->options.has_value()) j["options"] = x::json::to_array(*this->options);
+    if (this->min.has_value()) j["min"] = *this->min;
+    if (this->max.has_value()) j["max"] = *this->max;
+    j["visible_when"] = x::json::to_array(this->visible_when);
+    return j;
+}
+
+inline Requirement Requirement::parse(x::json::Parser parser) {
+    return Requirement{
+        .when = parser.field<std::vector<Condition>>("when", std::vector<Condition>{}),
+        .then = parser.field<Condition>("then"),
+        .message = parser.field<std::string>("message"),
+    };
+}
+
+inline x::json::json Requirement::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["when"] = x::json::to_array(this->when);
+    j["then"] = this->then.to_json();
+    j["message"] = this->message;
+    return j;
+}
+
+inline Calibration Calibration::parse(x::json::Parser parser) {
+    return Calibration{
+        .data_type = parser.field<::x::telem::DataType>("data_type"),
+        .index = parser.field<std::uint16_t>("index"),
+        .gain_sub_index = parser.field<std::uint8_t>("gain_sub_index"),
+        .offset_sub_index = parser.field<std::uint8_t>("offset_sub_index"),
+        .divisor = parser.field<double>("divisor"),
+        .raw_offset = parser.field<bool>("raw_offset", false),
+    };
+}
+
+inline x::json::json Calibration::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["data_type"] = this->data_type;
+    j["index"] = this->index;
+    j["gain_sub_index"] = this->gain_sub_index;
+    j["offset_sub_index"] = this->offset_sub_index;
+    j["divisor"] = this->divisor;
+    j["raw_offset"] = this->raw_offset;
+    return j;
+}
+
+inline CatalogEntry CatalogEntry::parse(x::json::Parser parser) {
+    CatalogEntry result;
+    static_cast<Address &>(result) = Address::parse(parser);
+    result.only_read_by = parser.field<std::optional<std::string>>("only_read_by");
+    result.calibration = parser.field<std::optional<Calibration>>("calibration");
+    return result;
+}
+
+inline x::json::json CatalogEntry::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Address::to_json(); parent.is_object()) j.update(parent);
+    if (this->only_read_by.has_value()) j["only_read_by"] = *this->only_read_by;
+    if (this->calibration.has_value()) j["calibration"] = this->calibration->to_json();
+    return j;
+}
+
+inline CatalogInput CatalogInput::parse(x::json::Parser parser) {
+    return CatalogInput{
+        .entries = parser.field<std::vector<CatalogEntry>>(
+            "entries",
+            std::vector<CatalogEntry>{}
+        ),
+        .settings = parser.field<std::vector<Setting>>(
+            "settings",
+            std::vector<Setting>{}
+        ),
+        .requires_ = parser.field<std::vector<Requirement>>(
+            "requires",
+            std::vector<Requirement>{}
+        ),
+    };
+}
+
+inline x::json::json CatalogInput::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["entries"] = x::json::to_array(this->entries);
+    j["settings"] = x::json::to_array(this->settings);
+    j["requires"] = x::json::to_array(this->requires_);
+    return j;
+}
+
+inline CatalogMode CatalogMode::parse(x::json::Parser parser) {
+    CatalogMode result;
+    static_cast<Address &>(result) = Address::parse(parser);
+    result.value = parser.field<double>("value");
+    result.unlisted = parser.field<bool>("unlisted", false);
+    result.shared = parser.field<bool>("shared", false);
+    result.shared_with = parser.field<std::optional<std::string>>("shared_with");
+    result.only_read_by = parser.field<std::optional<std::string>>("only_read_by");
+    result.bus = parser.field<std::optional<std::uint8_t>>("bus");
+    result.op_mode = parser.field<std::optional<OpModeChoice>>("op_mode");
+    result.unlisted_assign_activate = parser.field<std::optional<std::uint16_t>>(
+        "unlisted_assign_activate"
+    );
+    result.switch_ = [&] {
+        std::vector<StartupParameter> result;
+        if (parser.has("switch"))
+            parser.iter("switch", [&result](x::json::Parser &p) {
+                result.push_back(parse_startup_parameter(p));
+            });
+        return result;
+    }();
+    if (result.bus.has_value() && !parser.field_has_err("bus") && *result.bus < 1)
+        parser.field_err("bus", "must be greater than or equal to 1");
+    if (result.bus.has_value() && !parser.field_has_err("bus") && *result.bus > 2)
+        parser.field_err("bus", "must be less than or equal to 2");
+    return result;
+}
+
+inline x::json::json CatalogMode::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Address::to_json(); parent.is_object()) j.update(parent);
+    j["value"] = this->value;
+    j["unlisted"] = this->unlisted;
+    j["shared"] = this->shared;
+    if (this->shared_with.has_value()) j["shared_with"] = *this->shared_with;
+    if (this->only_read_by.has_value()) j["only_read_by"] = *this->only_read_by;
+    if (this->bus.has_value()) j["bus"] = *this->bus;
+    if (this->op_mode.has_value()) j["op_mode"] = this->op_mode->to_json();
+    if (this->unlisted_assign_activate.has_value())
+        j["unlisted_assign_activate"] = *this->unlisted_assign_activate;
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->switch_)
+            arr.push_back(::synnax::ethercat::slave::to_json(item));
+        j["switch"] = arr;
+    }
+    return j;
+}
+
+inline Settings Settings::parse(x::json::Parser parser) {
+    return Settings{
+        .device = parser.field<std::vector<Setting>>("device", std::vector<Setting>{}),
+        .channels = parser.field<std::vector<CatalogInput>>(
+            "channels",
+            std::vector<CatalogInput>{}
+        ),
+        .mode = parser.field<std::optional<CatalogMode>>("mode"),
+    };
+}
+
+inline x::json::json Settings::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["device"] = x::json::to_array(this->device);
+    j["channels"] = x::json::to_array(this->channels);
+    if (this->mode.has_value()) j["mode"] = this->mode->to_json();
+    return j;
+}
+
 inline Slave Slave::parse(x::json::Parser parser) {
-    return Slave{
+    Slave result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .serial = parser.field<std::uint32_t>("serial", 0),
+        .serial = parser.field<std::uint64_t>("serial", 0),
         .vendor_id = parser.field<std::uint32_t>("vendor_id"),
         .product_code = parser.field<std::uint32_t>("product_code"),
         .revision = parser.field<std::uint32_t>("revision"),
@@ -260,9 +485,10 @@ inline Slave Slave::parse(x::json::Parser parser) {
         .pdos = parser.field<PDOs>("pdos", PDOs{}),
         .op_modes = parser
                         .field<std::vector<OpMode>>("op_modes", std::vector<OpMode>{}),
-        .switched_at = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .switched_at = parser.field<std::optional<::x::telem::Timestamp>>(
             "switched_at"
         ),
+        .settings = parser.field<std::optional<Settings>>("settings"),
         .identifier = parser.field<std::string>("identifier", ""),
         .disabled = parser.field<bool>("disabled", false),
         .op_mode = parser.field<std::optional<OpModeChoice>>("op_mode"),
@@ -289,6 +515,9 @@ inline Slave Slave::parse(x::json::Parser parser) {
         ),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("serial") && result.serial > 9007199254740991)
+        parser.field_err("serial", "must be less than or equal to 9007199254740991");
+    return result;
 }
 
 inline x::json::json Slave::to_json() const {
@@ -305,6 +534,7 @@ inline x::json::json Slave::to_json() const {
     j["op_modes"] = x::json::to_array(this->op_modes);
     if (this->switched_at.has_value())
         j["switched_at"] = this->switched_at->nanoseconds();
+    if (this->settings.has_value()) j["settings"] = this->settings->to_json();
     j["identifier"] = this->identifier;
     j["disabled"] = this->disabled;
     if (this->op_mode.has_value()) j["op_mode"] = this->op_mode->to_json();
@@ -330,7 +560,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
-        .serial = parser.field<std::optional<::x::filter::Ordered<std::uint32_t>>>(
+        .serial = parser.field<std::optional<::x::filter::Ordered<std::uint64_t>>>(
             "serial"
         ),
         .vendor_id = parser.field<std::optional<::x::filter::Ordered<std::uint32_t>>>(
@@ -367,7 +597,7 @@ inline x::json::json Where::to_json() const {
 inline Identity Identity::parse(x::json::Parser parser) {
     return Identity{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .serial = parser.field<std::uint32_t>("serial", 0),
+        .serial = parser.field<std::uint64_t>("serial", 0),
         .vendor_id = parser.field<std::uint32_t>("vendor_id"),
         .product_code = parser.field<std::uint32_t>("product_code"),
         .revision = parser.field<std::uint32_t>("revision"),
@@ -375,7 +605,8 @@ inline Identity Identity::parse(x::json::Parser parser) {
         .pdos = parser.field<PDOs>("pdos", PDOs{}),
         .op_modes = parser
                         .field<std::vector<OpMode>>("op_modes", std::vector<OpMode>{}),
-        .switched_at = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .settings = parser.field<std::optional<Settings>>("settings"),
+        .switched_at = parser.field<std::optional<::x::telem::Timestamp>>(
             "switched_at"
         ),
     };
@@ -391,6 +622,7 @@ inline x::json::json Identity::to_json() const {
     j["master"] = this->master.to_json();
     j["pdos"] = this->pdos.to_json();
     j["op_modes"] = x::json::to_array(this->op_modes);
+    if (this->settings.has_value()) j["settings"] = this->settings->to_json();
     if (this->switched_at.has_value())
         j["switched_at"] = this->switched_at->nanoseconds();
     return j;
@@ -449,12 +681,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .slaves = parser.field<std::vector<Slave>>("slaves", std::vector<Slave>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["slaves"] = x::json::to_array(this->slaves);
+    j["seq"] = this->seq;
     return j;
 }
 

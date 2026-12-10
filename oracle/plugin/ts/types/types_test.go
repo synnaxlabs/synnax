@@ -11,6 +11,7 @@ package types_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/ts/types"
+	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -53,6 +55,25 @@ var _ = Describe("TS Types Plugin", func() {
 	})
 
 	Describe("Generate", func() {
+		It("Should generate a fixed-size array field as a tuple", func() {
+			resp := MustGenerate(`
+				@ts output "out"
+
+				Point struct {
+					pos float64[3]
+					origin float64[2]?
+					scale float64[2] = [1, 1]
+				}
+			`, "point", loader, typesPlugin)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(
+					"pos: z.tuple([z.number(), z.number(), z.number()]),",
+					"origin: zod.nullToUndefined(z.tuple([z.number(), z.number()])),",
+					"scale: z.tuple([z.number(), z.number()]).default([1, 1]),",
+				).
+				ToNotContain("z.number().array()")
+		})
+
 		It("Should generate the recursive Where of a filter", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)
@@ -61,11 +82,52 @@ var _ = Describe("TS Types Plugin", func() {
 				"and?: Where[];",
 				"or?: Where[];",
 				"not?: Where;",
-				"export const whereZ: z.ZodType<Where> = z.strictObject({",
-				"get and() {\n    return zod.nullToUndefined(whereZ.array());",
-				"get not() {\n    return whereZ.optional();",
+				"export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(",
+				"() => whereZ,\n);",
+			).
+				ToNotContain("get and()", "zod.nullToUndefined", "{ zod }", ", zod }")
+		})
+
+		It("Should keep the x zod import that a line of a Where reads", func() {
+			AddFilterSchema(loader)
+			source := strings.Replace(
+				ThingFilter,
+				"\tname\n}",
+				"\tname\n\towners uuid[]\n}",
+				1,
+			)
+			resp := MustGenerate(source, "thing", loader, typesPlugin)
+			ExpectContent(resp, "thing/types.gen.ts").ToContain(
+				"owners: zod.nullToUndefined(z.uuid().array()),",
+				"zod }",
 			)
 		})
+
+		It(
+			"Should build the derived order, request, and response from helpers",
+			func() {
+				AddFilterSchema(loader)
+				source := strings.Replace(
+					ThingFilter,
+					"name string",
+					"name string { @index sorted }",
+					1,
+				)
+				resp := MustGenerate(source, "thing", loader, typesPlugin)
+				ExpectContent(resp, "thing/types.gen.ts").
+					ToContain(
+						"export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);",
+						"export interface Order extends z.infer<typeof orderZ> {}",
+						"export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {",
+						"order: orderZ.optional(),",
+						"after: cursorZ.optional(),",
+						"export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;",
+						"export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({",
+						"export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}",
+					).
+					ToNotContain("limit:", "seq:", "descending:", "where: whereZ")
+			},
+		)
 
 		It("Should type a bare filter line with the @ts type of its field", func() {
 			AddFilterSchema(loader)
@@ -96,7 +158,7 @@ var _ = Describe("TS Types Plugin", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)
 			ExpectContent(resp, "thing/types.gen.ts").
-				ToContain("export const retrieveRequestZ = z.strictObject({").
+				ToContain("export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(").
 				ToNotContain("thingZ = z.strictObject", "retrieveResponseZ = z.strictObject")
 		})
 
@@ -128,6 +190,120 @@ var _ = Describe("TS Types Plugin", func() {
 					"export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}",
 				).
 				ToNotContain(`.default("")`, "optional.Optional")
+		})
+
+		Describe("Shared filter helpers", func() {
+			// generateEdited derives the types of a sorted ThingFilter, applies edit to
+			// the given type, and returns the types file.
+			generateEdited := func(
+				qualifiedName string, edit func(*resolution.StructForm),
+			) *ContentExpectation {
+				GinkgoHelper()
+				AddFilterSchema(loader)
+				source := strings.Replace(
+					ThingFilter, "name string", "name string { @index sorted }", 1,
+				)
+				req := MustGenerateRequest(source, "thing", loader)
+				i := slices.IndexFunc(
+					req.Resolutions.Types,
+					func(t resolution.Type) bool {
+						return t.QualifiedName == qualifiedName
+					},
+				)
+				Expect(i).ToNot(Equal(-1))
+				form, ok := req.Resolutions.Types[i].Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				edit(&form)
+				req.Resolutions.Types[i].Form = form
+				resp := MustSucceed(typesPlugin.Generate(req))
+				return ExpectContent(resp, "thing/types.gen.ts")
+			}
+			field := func(form *resolution.StructForm, name string) *resolution.Field {
+				GinkgoHelper()
+				i := slices.IndexFunc(form.Fields, func(f resolution.Field) bool {
+					return f.Name == name
+				})
+				Expect(i).ToNot(Equal(-1))
+				return &form.Fields[i]
+			}
+
+			It("Should build a Where inline when it is not recursive", func() {
+				generateEdited("thing.Where", func(form *resolution.StructForm) {
+					form.IsRecursive = false
+				}).
+					ToContain("export const whereZ = z.strictObject({").
+					ToNotContain("filter.whereZ(")
+			})
+
+			It("Should build a Where inline when the plugin writes no types", func() {
+				AddFilterSchema(loader)
+				untyped := types.New(types.Options{FilenamePattern: "types.gen.ts"})
+				resp := MustGenerate(ThingFilter, "thing", loader, untyped)
+				ExpectContent(resp, "thing/types.gen.ts").
+					ToContain("export const whereZ = z.strictObject({").
+					ToNotContain("filter.whereZ(")
+			})
+
+			It("Should build a request inline when it has no limit", func() {
+				generateEdited(
+					"thing.RetrieveRequest",
+					func(form *resolution.StructForm) {
+						form.Fields = slices.DeleteFunc(
+							form.Fields,
+							func(f resolution.Field) bool {
+								return f.Name == "limit"
+							},
+						)
+					},
+				).
+					ToContain("export const retrieveRequestZ = z.strictObject({").
+					ToNotContain("filter.retrieveRequestZ(")
+			})
+
+			It("Should build a request inline when its limit is not a uint32", func() {
+				generateEdited(
+					"thing.RetrieveRequest",
+					func(form *resolution.StructForm) {
+						field(form, "limit").Type = resolution.TypeRef{Name: "uint16"}
+					},
+				).
+					ToContain("export const retrieveRequestZ = z.strictObject({").
+					ToNotContain("filter.retrieveRequestZ(")
+			})
+
+			It("Should build a response inline when seq has another default", func() {
+				generateEdited(
+					"thing.RetrieveResponse",
+					func(form *resolution.StructForm) {
+						field(form, "seq").Default = &resolution.ExpressionValue{
+							Kind:     resolution.ValueKindInt,
+							IntValue: 1,
+						}
+					},
+				).
+					ToContain(
+						"export const retrieveResponseZ = z.object({",
+						"seq: z.int().nonnegative().default(1),",
+					).
+					ToNotContain("filter.retrieveResponseZ(")
+			})
+
+			It(
+				"Should build an order inline when descending has another default",
+				func() {
+					generateEdited("thing.Order", func(form *resolution.StructForm) {
+						field(form, "descending").Default = &resolution.ExpressionValue{
+							Kind:      resolution.ValueKindBool,
+							BoolValue: true,
+						}
+					}).
+						ToContain(
+							"export const orderZ = z.object({",
+							"descending: z.boolean().default(true),",
+						).
+						ToNotContain("filter.orderZ(")
+				},
+			)
 		})
 
 		It("Should leave the defaulted fields of an operator type to the Core", func() {
@@ -195,7 +371,7 @@ var _ = Describe("TS Types Plugin", func() {
 
 				ExpectContent(resp, "types.gen.ts").
 					ToContain(
-						`import { z } from "zod"`,
+						`import * as z from "zod"`,
 						`export const userZ = z.object(`,
 						`key: z.uuid()`,
 						`name: z.string()`,
@@ -489,6 +665,13 @@ var _ = Describe("TS Types Plugin", func() {
 					counts  uint32[] {
 						@ts type "number"
 					}
+					axes    uint32[3] {
+						@ts type "number"
+					}
+					bounded uint32[2] = [1, 1] {
+						@ts type "number"
+						@validate max 10
+					}
 					rate    float64 {
 						@ts type "number"
 					}
@@ -500,6 +683,10 @@ var _ = Describe("TS Types Plugin", func() {
 					"serial: z.int().nonnegative().default(0),",
 					"offset: z.int(),",
 					"counts: z.int().nonnegative().array()",
+					"axes: z.tuple([z.int().nonnegative(), z.int().nonnegative(), "+
+						"z.int().nonnegative()]),",
+					"bounded: z.tuple([z.int().nonnegative().max(10), "+
+						"z.int().nonnegative().max(10)]).default([1, 1]),",
 					"rate: z.number(),",
 				)
 			},

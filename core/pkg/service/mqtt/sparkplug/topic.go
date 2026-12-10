@@ -45,8 +45,10 @@ func (t MessageType) InSession() bool {
 	case NBirth, NDeath, DBirth, DDeath, NData, DData:
 		return true
 	case NCmd, DCmd, State:
+		fallthrough
+	default:
+		return false
 	}
-	return false
 }
 
 // hasDevice returns whether a topic of type t ends with a device ID. ok is false for a
@@ -58,8 +60,10 @@ func (t MessageType) hasDevice() (device, ok bool) {
 	case NBirth, NDeath, NData, NCmd:
 		return false, true
 	case State:
+		fallthrough
+	default:
+		return false, false
 	}
-	return false, false
 }
 
 // NodeID identifies one edge node.
@@ -76,7 +80,7 @@ func (n NodeID) Validate() error {
 	if err := ValidateID("group", n.Group); err != nil {
 		return err
 	}
-	return ValidateID("edge_node", n.EdgeNode)
+	return ValidateID("edge node", n.EdgeNode)
 }
 
 // Filters returns the topic filters that match every message of the edge node and of
@@ -100,16 +104,14 @@ func GroupFilters(groups []string) []string {
 	return filters
 }
 
-// ValidateID checks that id can be one level of a Sparkplug B topic. field names the
-// ID in the error.
-func ValidateID(field, id string) error {
+// ValidateID checks that id can be one level of a Sparkplug B topic. noun names what
+// the ID identifies, such as "edge node", in the error.
+func ValidateID(noun, id string) error {
 	if id == "" {
-		return errors.Wrapf(validate.ErrValidation, "%s: required", field)
+		return validate.Errorf("the %s ID is empty", noun)
 	}
 	if strings.ContainsAny(id, "/+#") {
-		return errors.Wrapf(
-			validate.ErrValidation, "%s: %s must not hold /, +, or #", field, id,
-		)
+		return validate.Errorf("%s ID %s must not hold /, +, or #", noun, id)
 	}
 	return nil
 }

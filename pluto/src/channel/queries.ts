@@ -10,7 +10,7 @@
 import { actions, channel, DataType, query } from "@synnaxlabs/client";
 import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   PLURAL_RESOURCE_NAME,
@@ -79,7 +79,7 @@ export const ZERO_FORM_VALUES: z.infer<
   name: "",
   index: 0,
   dataType: DataType.FLOAT32.toString(),
-  builtIn: false,
+  builtin: false,
   isIndex: false,
   leaseholder: 0,
   virtual: false,
@@ -117,10 +117,10 @@ export const useResultDataType = createResultSelector(
 export const useResultKind = createResultSelector(
   (ch) => ({
     icon: resolveIcon(ch.payload),
-    builtIn: ch.builtIn,
+    builtin: ch.builtin,
     virtual: ch.virtual,
   }),
-  (a, b) => a.icon === b.icon && a.builtIn === b.builtIn && a.virtual === b.virtual,
+  (a, b) => a.icon === b.icon && a.builtin === b.builtin && a.virtual === b.virtual,
 );
 
 export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
@@ -239,7 +239,7 @@ export type ListQuery = channel.RetrieveMultipleParams;
 
 const normalizeListQuery = <Q extends ListQuery>(query: Q): Q => ({
   ...query,
-  where: { builtIn: { eq: false }, ...query.where },
+  where: { builtin: { eq: false }, ...query.where },
 });
 
 export interface UseListReturn extends Flux.UseListReturn<
@@ -254,7 +254,7 @@ export interface UseListReturn extends Flux.UseListReturn<
   matches: (key: channel.Key) => boolean | null;
 }
 
-/** Lists the channels that are not built-in, unless the query sets `where.builtIn`. */
+/** Lists the channels that are not built-in, unless the query sets `where.builtin`. */
 export const useList = ({
   query: base,
   filter,

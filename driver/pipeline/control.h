@@ -9,10 +9,14 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <utility>
+#include <vector>
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 
 #include "driver/pipeline/base.h"
@@ -21,11 +25,11 @@ namespace driver::pipeline {
 /// @brief an object that writes data to a controller or other resource.
 class Sink {
 public:
-    /// @brief writes the given frame to the sink, returning an error if one occurs. If
-    /// the sink returns an error matching driver::TEMPORARY_HARDWARE_ERROR, the
-    /// control pipeline will trigger a breaker (temporary backoff), and then retry
-    /// the read operation. Any other error type will be considered a permanent error
-    /// and the pipeline will exit.
+    /// @brief writes the given frame to the sink, returning an error if one occurs. On
+    /// an error that matches driver::errors::TEMPORARY_HARDWARE_ERROR, the pipeline
+    /// backs off and goes on with the next frame, until the breaker runs out of
+    /// retries. It does not write the failed frame again. Any other error, or a
+    /// temporary error once the breaker runs out, stops the pipeline.
     virtual x::errors::Error write(x::telem::Frame &frame) = 0;
 
     /// @brief communicates an error encountered by the control pipeline that occurred
@@ -42,6 +46,14 @@ public:
     /// before its Core half, as the bypass streamer does after a transient Core error.
     virtual void opened() {}
 
+    /// @brief called before each wait for the Core after err. A streamer that reopens
+    /// its Core half on its own calls it from another thread.
+    virtual void waiting_for_core(const x::errors::Error &err) {}
+
+    /// @brief called from another thread each time a streamer that reopens its Core
+    /// half on its own opens that half again.
+    virtual void core_reopened() {}
+
     /// @brief called when the Core dropped commands because the pipeline fell behind.
     /// The dropped commands never reach write(). It can run on a thread other than the
     /// pipeline thread, so it must be thread safe.
@@ -54,12 +66,9 @@ public:
 /// objects during testing).
 class Streamer {
 public:
-    /// @brief blocks until the next frame of telemetry is available. If an error is
-    /// encountered, the streamer should return an error. If the streamer returns an
-    /// error matching driver::TEMPORARY_HARDWARE_ERROR, the control pipeline will
-    /// trigger a breaker (temporary backoff), and then retry the read operation. Any
-    /// other error type will be considered a permanent error and the pipeline will
-    /// exit.
+    /// @brief blocks until the next frame of telemetry is available. An error ends
+    /// the read loop, and the pipeline closes the streamer. The error of close() then
+    /// sets whether the pipeline tries again.
     virtual std::pair<x::telem::Frame, x::errors::Error> read() = 0;
 
     /// @brief closes the streamer, returning any error that occurred during normal
@@ -74,6 +83,18 @@ public:
     /// should return as soon as possible.
     virtual void close_send() = 0;
 
+    /// @brief replaces the channels that the streamer streams. Safe to call while
+    /// read() runs, but not with close(), close_send(), or itself. A streamer that
+    /// fails to set them returns the error, and its next read() fails too.
+    virtual x::errors::Error
+    set_channels(const std::vector<synnax::channel::Key> &channels) = 0;
+
+    /// @brief sets the callback of a streamer that reopens its Core half on its own.
+    /// The streamer calls it from its own thread with each error it waits on, and with
+    /// nil each time the Core half opens again.
+    virtual void
+    watch_core(const std::function<void(const x::errors::Error &)> &on_change) {}
+
     virtual ~Streamer() = default;
 };
 
@@ -85,8 +106,12 @@ public:
     /// an error if one occurs. After a transient or interrupted error
     /// (synnax::errors::classify), the control pipeline backs off and retries with no
     /// retry limit. Any other error is permanent, and the pipeline exits.
-    virtual std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config) = 0;
+    /// @param canceler ends an open that waits on the Core, which then returns
+    /// x::errors::CANCELLED. Null means the open cannot be cancelled.
+    virtual std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) = 0;
 
     virtual ~StreamerFactory() = default;
 };
@@ -109,6 +134,10 @@ public:
 
     /// @brief implements pipeline::Streamer to close the streamer.
     void close_send() override;
+
+    /// @brief implements pipeline::Streamer to set the channels of the streamer.
+    x::errors::Error
+    set_channels(const std::vector<synnax::channel::Key> &channels) override;
 };
 
 /// @brief an implementation of the pipeline::StreamerFactory interface that is backed
@@ -123,8 +152,10 @@ public:
     explicit SynnaxStreamerFactory(const std::shared_ptr<synnax::Synnax> &client);
 
     /// @brief implements pipeline::StreamerFactory to open a Synnax streamer.
-    std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config) override;
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override;
 };
 
 /// @brief A pipeline that reads incoming data over the network and writes to a sink.
@@ -140,7 +171,8 @@ class Control final : public Base {
     synnax::framer::StreamerConfig config;
     /// @brief the sink that the control pipeline will write frames to.
     std::shared_ptr<Sink> sink;
-    /// @brief protects streamer, which a stop reads from another thread.
+    /// @brief protects streamer and config.channels, which a stop or set_channels
+    /// reads from another thread.
     std::mutex streamer_mu;
     /// @brief the current open streamer reading data from the network.
     std::unique_ptr<Streamer> streamer = nullptr;
@@ -189,8 +221,18 @@ public:
         std::string thread_name = ""
     );
 
+    /// @brief sets the channels that the streamer streams, on the open streamer and
+    /// on each later open. Safe to call from any thread.
+    /// @returns the error of an open streamer that rejects the channels. The pipeline
+    /// then keeps the channels it had.
+    [[nodiscard]] x::errors::Error
+    set_channels(const std::vector<synnax::channel::Key> &channels);
+
     void run() override;
 
     void stopped_with_err(const x::errors::Error &err) override;
+
+protected:
+    void waiting(const x::errors::Error &err) override;
 };
 }

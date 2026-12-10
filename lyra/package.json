@@ -83,6 +83,10 @@
       "types": "./dist/badge/index.d.ts",
       "default": "./dist/badge/index.js"
     },
+    "./bounds": {
+      "types": "./dist/bounds/index.d.ts",
+      "default": "./dist/bounds/index.js"
+    },
     "./breadcrumb": {
       "types": "./dist/breadcrumb/index.d.ts",
       "default": "./dist/breadcrumb/index.js"
@@ -282,10 +286,6 @@
     "./tree": {
       "types": "./dist/tree/index.d.ts",
       "default": "./dist/tree/index.js"
-    },
-    "./triggers": {
-      "types": "./dist/triggers/index.d.ts",
-      "default": "./dist/triggers/index.js"
     },
     "./util": {
       "types": "./dist/util/index.d.ts",

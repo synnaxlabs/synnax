@@ -19,8 +19,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as LyraTriggers } from "@synnaxlabs/lyra/triggers";
-import { Schematic } from "@synnaxlabs/pluto";
+import { Diagram, Schematic } from "@synnaxlabs/pluto";
 import { id, type xy } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactElement, useState } from "react";
@@ -96,8 +95,13 @@ const Editor = ({
   const stored = Schematic.Symbol.useResult(
     symbolKey == null ? null : { key: symbolKey, includeUses: true },
   );
+  // The uses load after the form. The symbol without them is in the cache once the form
+  // shows, so edits made while the uses load still ask before a close.
+  const loaded = Schematic.Symbol.useResult(
+    symbolKey == null ? null : { key: symbolKey },
+  );
   Modals.useUnsaved(() => {
-    const base = isCreate ? initialValues : stored.data;
+    const base = isCreate ? initialValues : loaded.data;
     // Until the stored symbol loads, there is nothing to compare with.
     if (base == null) return false;
     const { name, data } = form.value();
@@ -160,6 +164,8 @@ const Editor = ({
   };
   const current = (): Spec.Members =>
     selection.type === "drawing" ? selection : { parts: [], shapes: [] };
+  // Shapes picked with no part around them, which the group key makes into a part.
+  const loose = current().parts.length === 0 ? current().shapes : [];
 
   // A click selects a shape as its part holds it, and a double click selects the shape
   // itself. A click with a modifier key adds the shape or takes it out.
@@ -190,14 +196,6 @@ const Editor = ({
     canvasMenu.open(event);
   };
 
-  LyraTriggers.use({
-    triggers: [LyraTriggers.GROUP],
-    callback: ({ stage }: LyraTriggers.UseEvent) => {
-      const { parts, shapes } = current();
-      if (stage === "start" && parts.length === 0 && shapes.length > 0)
-        actions.make(shapes);
-    },
-  });
   const states = Form.useFieldValue(path.data.states, { ctx: form });
   const commands = Form.useFieldValue(path.data.commands, { ctx: form });
   const parts = Form.useFieldValue(path.data.parts, { ctx: form });
@@ -284,6 +282,12 @@ const Editor = ({
         >
           {["Schematic", "Symbol", name === "" ? (isCreate ? "Create" : "Edit") : name]}
         </Modal.Header>
+        {loose.length > 0 && (
+          <Shortcut.Handler
+            command={Diagram.GROUP_COMMAND}
+            onRun={() => actions.make(loose)}
+          />
+        )}
         <Flex.Box x grow empty className={CSS.BE("symbol-editor", "body")}>
           {hasSVG && (
             <Layers

@@ -32,8 +32,8 @@ export const isCrudeValueExtension = <T extends keyof ValueTypes>(
   typeof value.value === type;
 
 /**
- * ValueExtension is a utility class that can be extended in order to implement objects
- * that pseudo-extend a primitive value with additional functionality.
+ * ValueExtension is a utility class that can be extended to implement objects that
+ * pseudo-extend a primitive value with additional functionality.
  */
 export class ValueExtension<V extends NonNullable<primitive.Value>> {
   /** The underlying primitive value */
@@ -48,8 +48,7 @@ export class ValueExtension<V extends NonNullable<primitive.Value>> {
     return this.value;
   }
 
-  /** toJSON ensures that only the primitive value gets encoded during JSON
-   * stringification. */
+  /** Encodes only the primitive value during JSON stringification. */
   toJSON(): V {
     return this.value;
   }

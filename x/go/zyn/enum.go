@@ -28,39 +28,22 @@ type EnumZ struct {
 
 var _ Schema = (*EnumZ)(nil)
 
-// Shape returns the base shape of the enum schema.
-func (e EnumZ) Shape() Shape { return e.baseZ }
-
-// Validate checks that the data is a valid enum value without parsing into a
-// destination.
-func (e EnumZ) Validate(data any) error {
-	if e.expectedType != nil {
-		dest := reflect.New(e.expectedType).Interface()
-		return e.Parse(data, dest)
-	}
-	var dest any
-	return e.Parse(data, &dest)
-}
-
 // validateDestination validates that the destination is compatible with enum data.
 func (e EnumZ) validateDestination(dest reflect.Value) error {
 	if dest.Kind() != reflect.Pointer || dest.IsNil() {
 		return NewInvalidDestinationTypeError("enum", dest)
 	}
-	// Get the actual destination type (dereferencing pointer layers)
 	destType := dest.Type().Elem()
 	for destType.Kind() == reflect.Pointer {
 		destType = destType.Elem()
 	}
-	// Enum can accept destinations that are compatible with its enum values Allow
-	// assignment compatibility for custom types
+	// A custom type that is assignable to or from the enum type is valid.
 	if e.expectedType != nil &&
 		(destType.AssignableTo(e.expectedType) ||
 			e.expectedType.AssignableTo(destType)) {
 		return nil
 	}
-	// If no specific expected type, allow basic types that the enum values could
-	// convert to
+	// Any basic type that the enum values can convert to is valid.
 	switch destType.Kind() {
 	case reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32,
 		reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32,
@@ -90,7 +73,6 @@ func (e EnumZ) Dump(data any) (any, error) {
 		}
 		val = val.Elem()
 	}
-	// Check if the value is in the allowed values
 	for _, v := range e.values {
 		if reflect.DeepEqual(v, val.Interface()) {
 			return val.Interface(), nil
@@ -136,8 +118,7 @@ func (e EnumZ) Parse(data, dest any) error {
 	return invalidEnumValueError(val.Interface(), e.values)
 }
 
-// Enum creates a new enum schema with the given values. This is the entry point for
-// creating enum validation schemas.
+// Enum creates a new enum schema with the given values.
 func Enum[T comparable](values ...T) EnumZ {
 	if len(values) == 0 {
 		panic("enums must have at least one value")
@@ -151,7 +132,6 @@ func Enum[T comparable](values ...T) EnumZ {
 		expectedType: reflect.TypeOf(values[0]),
 		values:       anyValues,
 	}
-	e.wrapper = e
 	return e
 }
 

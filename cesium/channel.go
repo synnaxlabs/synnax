@@ -111,11 +111,12 @@ func (db *DB) releaseNewChannels(ch []Channel) {
 
 // keepDirs removes the directories of the channels of ch from the nth on, which would
 // open as channels at the next Open, and syncs the root, so the directories of the
-// first n channels are durable.
+// first n channels are durable. From a directory that also holds files of an undone
+// pointer log layout, it removes only the files of the channel, as a delete does.
 func (db *DB) keepDirs(ch []Channel, n int) error {
 	var err error
 	for _, c := range ch[n:] {
-		err = errors.Combine(err, db.fs.Remove(keyToDirName(c.Key)))
+		err = errors.Combine(err, removeUncreated(db.fs, keyToDirName(c.Key)))
 	}
 	return errors.Combine(err, db.fs.SyncDir(""))
 }
@@ -157,8 +158,8 @@ func (db *DB) RetrieveChannel(ctx context.Context, key ChannelKey) (Channel, err
 // retrieveChannel retrieves a channel from the database. This method is not safe for
 // concurrent use, and the db must be locked before calling.
 func (db *DB) retrieveChannel(key ChannelKey) (Channel, error) {
-	if u, ok := db.mu.dbs.unary[key]; ok {
-		return u.Channel(), nil
+	if ch, ok := db.channelOf(key); ok {
+		return ch, nil
 	}
 	return Channel{}, channel.Wrap(key, channel.ErrNotFound)
 }
@@ -182,6 +183,20 @@ func (db *DB) validateNewChannels(ch []Channel) ([]Channel, error) {
 		pending[c.Key] = c
 	}
 	return valid, nil
+}
+
+// channelOf returns the channel of key, and false when the DB holds none. The caller
+// holds db.mu.
+func (db *DB) channelOf(key ChannelKey) (Channel, bool) {
+	if db.engine != nil {
+		ch, ok := db.mu.channels[key]
+		return ch.Channel, ok
+	}
+	u, ok := db.mu.dbs.unary[key]
+	if !ok {
+		return Channel{}, false
+	}
+	return u.Channel(), true
 }
 
 // writeMeta writes the metadata file of each channel of ch, metaWrites at a time. It
@@ -234,7 +249,8 @@ func namedIndexes(ch []Channel) (indexes, rest []int) {
 }
 
 // writeMetaAt writes the metadata file of each channel of ch at the positions of at,
-// metaWrites at a time, and sets the error of each in errs.
+// metaWrites at a time, and sets the error of each in errs. On the pointer log layout,
+// it writes the channel file in place of the metadata file.
 func (db *DB) writeMetaAt(ch []Channel, at []int, errs []error) {
 	var (
 		slots = make(chan struct{}, metaWrites)
@@ -245,7 +261,9 @@ func (db *DB) writeMetaAt(ch []Channel, at []int, errs []error) {
 		wg.Go(func() {
 			defer func() { <-slots }()
 			fs, err := db.fs.Sub(keyToDirName(ch[i].Key))
-			if err == nil {
+			if err == nil && db.engine != nil {
+				err = db.writeChannelFile(fs, ch[i])
+			} else if err == nil {
 				err = meta.Write(fs, ch[i], db.metaCodec)
 			}
 			errs[i] = err
@@ -278,8 +296,13 @@ func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, err
 }
 
 // openNewChannel opens ch, whose metadata file writeMeta wrote and synced, with no read
-// of the file.
+// of the file. On the pointer log layout, it adds ch to the channel list.
 func (db *DB) openNewChannel(ctx context.Context, ch Channel) error {
+	if db.engine != nil {
+		db.mu.channels[ch.Key] = db.newLogChannel(ch)
+		db.mu.torn.Remove(ch.Key)
+		return nil
+	}
 	fs, err := db.fs.Sub(keyToDirName(ch.Key))
 	if err != nil {
 		return err
@@ -311,6 +334,15 @@ func notAnIndexError(key ChannelKey) error {
 	)
 }
 
+// deleteRunning reports whether the delete of key has not finished. The caller holds
+// db.mu.
+func (db *DB) deleteRunning(key ChannelKey) bool {
+	if db.engine != nil {
+		return db.mu.deleting.Contains(key) || db.engine.dropping(key)
+	}
+	return db.intents.has(key)
+}
+
 // validateNewChannel checks that ch can be created after the channels of pending, with
 // none of the keys of reserved.
 func (db *DB) validateNewChannel(
@@ -321,9 +353,9 @@ func (db *DB) validateNewChannel(
 	if err := ch.Validate(); err != nil {
 		return err
 	}
-	_, unaryExists := db.mu.dbs.unary[ch.Key]
+	_, exists := db.channelOf(ch.Key)
 	_, pendingExists := pending[ch.Key]
-	if unaryExists ||
+	if exists ||
 		db.mu.virtualDirs.Contains(ch.Key) ||
 		pendingExists ||
 		reserved.Contains(ch.Key) {
@@ -332,7 +364,7 @@ func (db *DB) validateNewChannel(
 			"cannot create the channel because it already exists",
 		))
 	}
-	if db.intents.has(ch.Key) {
+	if db.deleteRunning(ch.Key) {
 		return channel.Wrap(ch.Key, errors.Wrap(
 			validate.ErrValidation,
 			"cannot create the channel because its delete has not finished",
@@ -353,8 +385,8 @@ func (db *DB) validateNewChannel(
 	}
 	if ch.Index != 0 && !ch.IsIndex {
 		index, ok := pending[ch.Index]
-		if indexDB, open := db.mu.dbs.unary[ch.Index]; open {
-			index, ok = indexDB.Channel(), true
+		if c, open := db.channelOf(ch.Index); open {
+			index, ok = c, true
 		}
 		if !ok {
 			return validate.PathedError(indexChannelNotFoundError(ch.Index), "index")
@@ -378,9 +410,12 @@ type StoredKey struct {
 	Deleted bool
 }
 
-// Keys returns each key that the DB holds files for, in key order: each channel, each
-// deleted channel whose files have not gone, each directory that an older Core wrote
-// for a virtual channel, and each channel directory that Open skipped.
+// Keys returns each key that the DB holds channel files for, in key order: each
+// channel, each deleted channel whose files have not gone, each directory that an older
+// Core wrote for a virtual channel, and each channel directory that Open skipped. It
+// leaves out a directory that holds only the files of an undone pointer log layout. On
+// the pointer log layout, a deleted key leaves the list once Run takes it out of the
+// state, while a read may still hold its segment files.
 func (db *DB) Keys() ([]StoredKey, error) {
 	db.guard.check()
 	if db.closed.Load() {
@@ -388,31 +423,40 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	live := db.intents.live()
-	keys := make(
-		[]StoredKey,
-		0,
-		len(db.mu.dbs.unary)+len(db.mu.virtualDirs)+len(db.mu.skippedDirs)+len(live),
-	)
-	for key, u := range db.mu.dbs.unary {
-		keys = append(keys, StoredKey{Key: key, Size: u.Size()})
-	}
-	for key := range db.mu.virtualDirs {
-		keys = append(keys, StoredKey{Key: key})
-	}
-	for key := range db.mu.skippedDirs {
-		files, err := db.fs.List(keyToDirName(key))
-		if err != nil {
-			return nil, err
+	var keys []StoredKey
+	if db.engine != nil {
+		for key := range db.mu.channels {
+			keys = append(keys, StoredKey{
+				Key:  key,
+				Size: storedSize(db.engine.state.Channel(key)),
+			})
 		}
-		var size telem.Size
-		for _, f := range files {
-			size += telem.Size(f.Size())
+		for key := range db.mu.deleting {
+			keys = append(keys, StoredKey{Key: key, Deleted: true})
 		}
-		keys = append(keys, StoredKey{Key: key, Size: size})
+	} else {
+		for key, u := range db.mu.dbs.unary {
+			keys = append(keys, StoredKey{Key: key, Size: u.Size()})
+		}
+		for key := range db.mu.virtualDirs {
+			keys = append(keys, StoredKey{Key: key})
+		}
+		for _, key := range db.intents.live() {
+			keys = append(keys, StoredKey{Key: key, Deleted: true})
+		}
 	}
-	for _, key := range live {
-		keys = append(keys, StoredKey{Key: key, Deleted: true})
+	for _, dirs := range []set.Set[ChannelKey]{db.mu.skippedDirs, db.mu.torn} {
+		for key := range dirs {
+			files, err := db.fs.List(keyToDirName(key))
+			if err != nil {
+				return nil, err
+			}
+			var size telem.Size
+			for _, f := range files {
+				size += telem.Size(f.Size())
+			}
+			keys = append(keys, StoredKey{Key: key, Size: size})
+		}
 	}
 	slices.SortFunc(keys, func(a, b StoredKey) int { return cmp.Compare(a.Key, b.Key) })
 	return keys, nil

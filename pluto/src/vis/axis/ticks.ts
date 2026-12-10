@@ -16,8 +16,8 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 import { type ScaleLinear, scaleLinear, type ScaleTime, scaleTime } from "d3-scale";
-import { timeTickInterval } from "d3-time";
-import { z } from "zod";
+import { type TimeInterval, timeTickInterval } from "d3-time";
+import * as z from "zod";
 
 import { precise } from "@/vis/axis/precise";
 import { formatRelativeTime, RELATIVE_STEPS } from "@/vis/axis/relative";
@@ -88,6 +88,10 @@ class TimeTickFactory implements TickFactory {
   private prevSegmentKey: number[] = [];
   private segmentTickCache: Tick[] = [];
 
+  private stepSpan = 0;
+  private stepCount = 0;
+  private step: TimeInterval | null = null;
+
   constructor(props: ParsedTickFactoryProps) {
     this.props = props;
     this.normalScale = scaleTime();
@@ -133,19 +137,27 @@ class TimeTickFactory implements TickFactory {
         position: this.preciseScale.scale(tick),
       }));
     } else {
-      this.normalScale.domain([domain.start.date(), domain.end.date()]);
+      const start = domain.start.date();
+      const end = domain.end.date();
+      this.normalScale.domain([start, end]);
       const count = calcTickCount(size, this.props.tickSpacing);
-      let ticks = this.normalScale.ticks(count);
-      // Re-request fewer ticks when d3 overshoots the count and crowds the labels.
-      if (ticks.length > count)
-        ticks = this.normalScale.ticks(Math.ceil(count ** 2 / ticks.length));
-      ticks = evenlySpaceTwoDayTicks(ticks, domain);
-      this.currTicks = ticks.map((tick) => ({
+      const step = this.stepOf(end.getTime() - start.getTime(), count);
+      const ticks = step?.range(start, new Date(end.getTime() + 1)) ?? [];
+      this.currTicks = evenlySpaceTwoDayTicks(ticks, domain).map((tick) => ({
         label: this.normalTickLabel(tick),
         position: this.normalScale(tick),
       }));
     }
     return this.currTicks;
+  }
+
+  private stepOf(span: number, count: number): TimeInterval | null {
+    if (span !== this.stepSpan || count !== this.stepCount) {
+      this.stepSpan = span;
+      this.stepCount = count;
+      this.step = timeStep(span, count);
+    }
+    return this.step;
   }
 
   // segmentTicks places ticks in the visible part of each segment at one interval,
@@ -183,7 +195,7 @@ class TimeTickFactory implements TickFactory {
     const ms = date.getMilliseconds();
     if (date.getSeconds() !== 0 || ms !== 0)
       return `${date.getSeconds()}${ms !== 0 ? `.${fraction(ms)}` : ""}s`;
-    // If we're on the minute, show the hour and minute in military time
+    // A tick on the minute shows the hour and minute in military time.
     if (date.getHours() !== 0 || date.getMinutes() !== 0) return hourMinute(date);
     // Midnight ticks label the finest calendar unit that changed instead.
     const month = MONTH_FORMAT.format(date);
@@ -285,6 +297,34 @@ const calcTickCount = (size: number, pixelsPerTick: number): number => {
   const tickCount = Math.floor(size / pixelsPerTick);
   return tickCount > 0 ? tickCount : 1;
 };
+
+// timeStep returns the interval between the ticks of a span of time in milliseconds on
+// an axis that fits count ticks. It reads only the span and the count, so the step
+// holds while a window of one span slides. When d3's step gives more ticks than the
+// count, it asks d3 again for fewer, so the labels do not crowd. The tick count is the
+// one that a sliding window shows most often: the span over the gap, rounded.
+const timeStep = (span: number, count: number): TimeInterval | null => {
+  const step = timeTickInterval(EPOCH, new Date(span), count);
+  if (step == null) return null;
+  const tickCount = Math.round(span / gapOf(step));
+  if (tickCount <= count) return step;
+  return timeTickInterval(EPOCH, new Date(span), Math.ceil(count ** 2 / tickCount));
+};
+
+// gapOf returns the wall-clock time from one tick of an interval to the next. A month
+// or a year has no one length, so it measures the gap at a fixed date.
+const gapOf = (step: TimeInterval): number => {
+  const tick = step.ceil(GAP_DATE);
+  const next = step.offset(tick, 1);
+  const shift = next.getTimezoneOffset() - tick.getTimezoneOffset();
+  return next.getTime() - tick.getTime() - shift * MINUTE_MS;
+};
+
+const EPOCH = new Date(0);
+
+const GAP_DATE = new Date(2001, 0, 1);
+
+const MINUTE_MS = TimeSpan.MINUTE.milliseconds;
 
 const DAY_MS = TimeSpan.DAY.milliseconds;
 

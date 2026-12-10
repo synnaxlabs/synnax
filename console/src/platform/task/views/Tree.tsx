@@ -21,7 +21,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive, type record } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, Ref } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -78,18 +78,15 @@ export const ChannelIcon = ({
   );
 };
 
-export interface TreeWarningProps {
+export interface TreeErrorProps {
   message: string;
   description: string;
 }
 
-/** Marks a tree item with a warning, which its tooltip explains. */
-export const TreeWarning = ({
-  message,
-  description,
-}: TreeWarningProps): ReactElement => (
-  <Message variant="warning" message={message} description={description}>
-    <Status.Indicator variant="warning" role="img" aria-label={message}>
+/** Marks a tree item with an error, which its tooltip explains. */
+export const TreeError = ({ message, description }: TreeErrorProps): ReactElement => (
+  <Message variant="error" message={message} description={description}>
+    <Status.Indicator variant="error" role="img" aria-label={message}>
       <Icon.Warning />
     </Status.Indicator>
   </Message>
@@ -187,6 +184,8 @@ export const TreeFieldItem = ({
 );
 
 export interface TreeListProps extends Tree.UseReturn<string> {
+  /** The tree, which takes focus for its items. */
+  ref?: Ref<HTMLDivElement>;
   onSelect: Tree.TreeProps<string, record.Keyed<string>>["onSelect"];
   /** The menu of a right click on the selected items. */
   menu: Component.RenderProp<Menu.ContextMenuMenuProps>;

@@ -9,24 +9,15 @@
 
 // @vitest-environment jsdom
 
-import { ResizeObserver } from "@juggle/resize-observer";
 import { runtime, uuid } from "@synnaxlabs/x";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  type MockInstance,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import type { schema } from "@/server/db";
 import type { Held, Owned } from "@/server/license/list";
 import { HASH_A, NOW } from "@/server/license/testutil";
 import { Licenses } from "@/ui/licenses";
+import { stubBackground } from "@/ui/testutil";
 
 const ACME: schema.Organization = {
   key: uuid.create(),
@@ -35,6 +26,7 @@ const ACME: schema.Organization = {
   clerkOrgID: "org_acme",
   ownerUserID: null,
   desktopChannels: null,
+  bannedAt: null,
   createdAt: NOW,
 };
 
@@ -99,24 +91,7 @@ const sent = (spy: MockInstance<typeof fetch>): unknown => {
 };
 
 describe("Licenses.Activate", () => {
-  // jsdom lacks the ResizeObserver, matchMedia, and canvas that Lyra's background uses.
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
-
-  afterAll(() => {
-    vi.unstubAllGlobals();
-  });
+  stubBackground();
 
   afterEach(() => {
     cleanup();

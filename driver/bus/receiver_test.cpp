@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +14,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -42,7 +40,7 @@
 
 namespace driver::bus {
 namespace {
-const x::telem::TimeStamp ARRIVED(1000);
+const x::telem::Timestamp ARRIVED(1000);
 
 /// @brief Memory is a transport whose reads return the chunks that a spec queues, and
 /// whose writes keep their bytes.
@@ -63,7 +61,7 @@ public:
     /// @brief chunks holds each read to come.
     std::deque<Read> chunks;
     /// @brief time is the arrival time of each chunk.
-    x::telem::TimeStamp time = ARRIVED;
+    x::telem::Timestamp time = ARRIVED;
     /// @brief timeouts holds the timeout of each read.
     std::vector<x::telem::TimeSpan> timeouts;
     /// @brief writes holds the bytes of each write.
@@ -170,20 +168,7 @@ std::pair<Receiver, x::errors::Error> receiver(
     const bool datagram,
     transport::Clock now = std::chrono::steady_clock::now
 ) {
-    std::vector<std::size_t> positions(entries.size());
-    std::ranges::copy(
-        std::views::iota(std::size_t{0}, entries.size()),
-        positions.begin()
-    );
-    return Receiver::create(
-        entries,
-        positions,
-        icds,
-        channels,
-        {},
-        datagram,
-        std::move(now)
-    );
+    return Receiver::create(entries, icds, channels, {}, datagram, std::move(now));
 }
 
 /// @brief returns the receiver of the entry of cfg on a stream.
@@ -599,7 +584,6 @@ TEST(Receiver, ReadsWordAsValueOfEntry) {
     auto r = ASSERT_NIL_P(
         Receiver::create(
             {cfg.entry()},
-            {0},
             {cfg.ic},
             cfg.channels,
             {{valve.key, valve}},
@@ -710,29 +694,6 @@ TEST(Receiver, FramesQuery) {
     ASSERT_EQ(t.writes, (std::vector<std::vector<std::uint8_t>>{{'?', '\n'}}));
 }
 
-/// @brief it should name an entry in an error by its position in the task.
-TEST(Receiver, NamesEntryByPositionInTask) {
-    const auto cfg = pairs();
-    const auto
-        err = Receiver::create(
-                  {cfg.entry(
-                      synnax::bus::Poll{.query = {1, 2, 3}, .rate = x::telem::Rate(10)}
-                  )},
-                  {3},
-                  {cfg.ic},
-                  cfg.channels,
-                  {},
-                  false
-        )
-                  .second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "entry 3: the framing cannot hold the poll query: the frame has 3 bytes, not "
-        "the fixed length of 2"
-    );
-}
-
 /// @brief it should reject a query that the framing cannot hold.
 TEST(Receiver, RejectsQueryThatFramingCannotHold) {
     const auto cfg = pairs();
@@ -744,8 +705,9 @@ TEST(Receiver, RejectsQueryThatFramingCannotHold) {
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
-        "entry 0: the framing cannot hold the poll query: the frame has 3 bytes, not "
-        "the fixed length of 2"
+        "the framing of ICD " + cfg.ic.name +
+            " cannot hold the poll query of the entry that reads message \"frame\": "
+            "the frame has 3 bytes, not the fixed length of 2"
     );
 }
 
@@ -976,6 +938,48 @@ TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3}));
     ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{2.0}));
+}
+
+/// @brief it should name the messages of the entry whose poll query the framing cannot
+/// hold, when two entries read one ICD.
+TEST(Receiver, NamesMessagesOfEntryWhoseQueryFramingCannotHold) {
+    auto a = lines("A", 2, 1);
+    auto b = lines("B", 3, 4);
+    b.ic.messages.front().name = "reply";
+    a.ic.messages.push_back(b.ic.messages.front());
+    const synnax::bus::ReadEntry second{
+        .icd = a.ic.key,
+        .messages = {b.read},
+        .poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)},
+    };
+    const auto err = refused(
+        {a.entry(synnax::bus::Poll{.query = {'a'}, .rate = x::telem::Rate(1)}), second},
+        {a.ic},
+        merged(a.channels, b.channels)
+    );
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "the framing of ICD device cannot hold the poll query of the entry that reads "
+        "message \"reply\": the frame holds the delimiter"
+    );
+}
+
+/// @brief it should say that the entry reads no messages when the framing cannot hold
+/// the poll query of an entry with no messages.
+TEST(Receiver, SaysEntryReadsNoMessagesWhenFramingCannotHoldItsQuery) {
+    const auto a = lines("A", 2, 1);
+    const synnax::bus::ReadEntry empty{
+        .icd = a.ic.key,
+        .poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)},
+    };
+    const auto err = refused({a.entry(), empty}, {a.ic}, a.channels);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "the framing of ICD device cannot hold the poll query of the entry that reads "
+        "no messages: the frame holds the delimiter"
+    );
 }
 
 /// @brief returns a receiver of lines that start with A or B, whose two entries send
@@ -1241,7 +1245,7 @@ TEST(Receiver, RejectsMissingICD) {
     const auto cfg = pairs();
     const auto err = refused({cfg.entry()}, {}, cfg.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(err.data(), "entry 0: ICD " + cfg.ic.key.to_string() + " does not exist");
+    ASSERT_EQ(err.data(), "ICD " + cfg.ic.key.to_string() + " does not exist");
 }
 
 /// @brief it should name the ICD of a message whose reader fails to create, when the
@@ -1252,6 +1256,20 @@ TEST(Receiver, NamesICDOfMessageThatFails) {
     const auto err = refused({a.entry(), b.entry()}, {a.ic, b.ic}, a.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(err.data(), "message frame of ICD second: channel 3 does not exist");
+}
+
+/// @brief it should name the ICD of a message that the task reads no fields of, when
+/// the entries read more than one ICD.
+TEST(Receiver, NamesICDOfMessageWithNoFieldsRead) {
+    const auto a = lines("A", 2, 1, "first");
+    auto b = lines("B", 3, 4, "second");
+    b.read.bindings.clear();
+    const auto err = refused({a.entry(), b.entry()}, {a.ic, b.ic}, a.channels);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "the task reads no fields of message \"frame\" of ICD second"
+    );
 }
 
 /// @brief it should read each datagram with no framing as one message, and send the

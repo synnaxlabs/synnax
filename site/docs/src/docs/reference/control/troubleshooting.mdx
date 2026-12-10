@@ -252,13 +252,14 @@ by name. See
 <Problem.Body>
 <Problem.Cause>
 
-The sequence ends in a stage, so it never stops. A start command to a running sequence
-does nothing.
+The sequence ends in a stage with no `=> next`, so it never stops. A start command to a
+running sequence does nothing.
 
 </Problem.Cause>
 <Problem.Fix>
 
-End the sequence with a write, a wait, or a gate, such as `0 -> vent_vlv_cmd`. See
+Add a `=> next` to the last stage, such as `tank_pt < 5 => next`, or end the sequence
+with a write, a wait, or a gate, such as `0 -> vent_vlv_cmd`. See
 [when a sequence stops](/reference/control/arc/execution-model#when-a-sequence-stops).
 
 </Problem.Fix>
@@ -300,21 +301,6 @@ Fix the code. See
 </Problem.Fix>
 </Problem.Body>
 
-### The automation list shows Stopped for a running automation
-
-<Problem.Body>
-<Problem.Cause>
-
-A known bug. The list shows **Stopped** when a running automation has a warning.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Open the automation to see its real status and the warning.
-
-</Problem.Fix>
-</Problem.Body>
-
 ### A Driver is not in the list
 
 <Problem.Body>
@@ -326,8 +312,8 @@ default, but a Driver configuration can remove it.
 </Problem.Cause>
 <Problem.Fix>
 
-Add `arc` to the integrations of the Driver. **Deploy** stays off until you choose a
-Driver.
+Add `arc` to the integrations of the Driver. The **Start** button stays off until you
+choose a Driver.
 
 </Problem.Fix>
 </Problem.Body>

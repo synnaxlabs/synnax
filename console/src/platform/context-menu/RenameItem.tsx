@@ -9,7 +9,6 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement } from "react";
 
 /**
@@ -18,9 +17,6 @@ import type { ReactElement } from "react";
  * they have the focus.
  */
 export const RENAME_COMMAND = "rename";
-
-/** The keys of RENAME_COMMAND and of the command that renames the focused tab. */
-export const RENAME_TRIGGER: Triggers.Trigger = ["Control", "E"];
 
 export interface RenameItemProps extends Omit<Menu.ItemProps, "itemKey"> {}
 

@@ -55,9 +55,6 @@ const (
 // by a reset channel.
 type Operation = versions.Operation
 
-// Rewire is one past holder of a channel's path.
-type Rewire = versions.Rewire
-
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = versions.Tombstone
@@ -139,8 +136,8 @@ type Where struct {
 	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 	// IsIndex selects by is_index.
 	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
-	// BuiltIn matches the built-in channels, or every other channel when false.
-	BuiltIn *filter.Bool `json:"built_in,omitzero" msgpack:"built_in,omitempty"`
+	// Builtin matches the built-in channels, or every other channel when false.
+	Builtin *filter.Bool `json:"builtin,omitzero" msgpack:"builtin,omitempty"`
 	// Virtual matches virtual channels that are not calculated, or every other channel
 	// when false.
 	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`

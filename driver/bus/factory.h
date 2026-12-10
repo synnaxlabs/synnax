@@ -10,24 +10,27 @@
 #pragma once
 
 #include <algorithm>
-#include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/device/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/device.h"
 #include "driver/bus/holders.h"
+#include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
 #include "driver/common/status.h"
@@ -52,7 +55,7 @@ report_status(std::shared_ptr<task::Context> ctx, const Device<Properties> &dev)
         synnax::device::Status status{
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Device connected",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details = {.connected = reach == transport::Reach::REACHED},
             .owner = synnax::device::resource_id(key),
         };
@@ -70,6 +73,33 @@ report_status(std::shared_ptr<task::Context> ctx, const Device<Properties> &dev)
     };
 }
 
+/// @brief returns the key of the device that a task config names, or an empty string
+/// when it names none.
+inline std::string device_key(const std::string &key) {
+    return key;
+}
+
+/// @brief returns the key of the typed device that a task config names, or an empty
+/// string when it names none or a nil key.
+inline std::string device_key(const std::optional<x::uuid::UUID> &key) {
+    if (!key.has_value() || key->is_nil()) return "";
+    return key->to_string();
+}
+
+/// @brief reads the device with key through client.
+template<typename Properties>
+using Retrieve = std::function<std::pair<Device<Properties>, x::errors::Error>(
+    const synnax::Synnax &client,
+    const std::string &key
+)>;
+
+/// @brief returns a report that sets the status of dev to whether its tasks reach it.
+template<typename Properties>
+using ReportStatus = std::function<transport::Report(
+    std::shared_ptr<task::Context> ctx,
+    const Device<Properties> &dev
+)>;
+
 template<typename Properties>
 struct FactoryConfig {
     /// @brief name is the name of the integration.
@@ -82,6 +112,15 @@ struct FactoryConfig {
     std::string kind;
     /// @brief connect acquires the connection to a device.
     Connect<Properties> connect;
+    /// @brief retrieve reads the device of a task. Defaults to the legacy device with
+    /// the key.
+    Retrieve<Properties> retrieve = [](const synnax::Synnax &client,
+                                       const std::string &key) {
+        return retrieve_device<Properties>(client.devices, key);
+    };
+    /// @brief report_status returns the report that sets the status of a device.
+    /// Defaults to the status of the legacy device.
+    ReportStatus<Properties> report_status = bus::report_status<Properties>;
     /// @brief datagram is true when each read and write on a connection is one
     /// datagram.
     bool datagram = false;
@@ -92,6 +131,26 @@ struct FactoryConfig {
     /// A write task sends, and a read task sends when an entry polls.
     std::function<x::errors::Error(const Device<Properties> &dev)> check_send =
         [](const Device<Properties> &) { return x::errors::NIL; };
+    /// @brief header gives the header of each message that a write task sends to dev,
+    /// for a transport with a message header of its own. Empty for a transport with
+    /// none.
+    std::function<std::pair<Encode, x::errors::Error>(
+        const Device<Properties> &dev,
+        const synnax::icd::ICD &ic,
+        const synnax::icd::Message &msg
+    )>
+        header;
+    /// @brief read configures a read task on dev from its enabled entries, in place of
+    /// configure_entries, for a transport whose reads do not split a stream. Empty
+    /// uses configure_entries.
+    std::function<std::pair<common::ConfigureResult, x::errors::Error>(
+        const std::shared_ptr<task::Context> &ctx,
+        const synnax::task::Task &task,
+        const synnax::task::PersistConfig &cfg,
+        const std::vector<synnax::bus::ReadEntry> &entries,
+        const Device<Properties> &dev
+    )>
+        read;
 };
 
 /// @brief Factory configures the read tasks whose config is a ReadConfig and the write
@@ -106,7 +165,7 @@ class Factory final : public task::Factory {
         const Device<Properties> &dev
     ) const {
         transport::Report report;
-        if (!this->cfg.connectionless) report = report_status(ctx, dev);
+        if (!this->cfg.connectionless) report = this->cfg.report_status(ctx, dev);
         return [connect = this->cfg.connect, dev, report = std::move(report)] {
             return connect(dev, report);
         };
@@ -118,30 +177,27 @@ class Factory final : public task::Factory {
     ) {
         x::json::Parser parser(task.config);
         const auto cfg = ReadConfig::parse(parser);
-        if (cfg.device.empty()) parser.field_err("device", "this field is required");
+        const auto key = device_key(cfg.device);
+        if (key.empty()) parser.field_err("device", "this field is required");
         std::vector<synnax::bus::ReadEntry> entries;
-        std::vector<std::size_t> positions;
-        for (std::size_t i = 0; i < cfg.entries.size(); i++) {
-            if (cfg.entries[i].disabled) continue;
-            entries.push_back(cfg.entries[i]);
-            positions.push_back(i);
-        }
+        for (const auto &e: cfg.entries)
+            if (!e.disabled) entries.push_back(e);
         if (entries.empty())
             parser.field_err("entries", "at least one entry must be enabled");
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
-        auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
+        auto [dev, err] = this->cfg.retrieve(*ctx->client, key);
         if (err) return {common::ConfigureResult{}, err};
         if (std::ranges::any_of(entries, [](const auto &e) {
                 return e.poll.has_value();
             }))
             if (const auto check_err = this->cfg.check_send(dev))
                 return {common::ConfigureResult{}, check_err};
+        if (this->cfg.read) return this->cfg.read(ctx, task, cfg, entries, dev);
         return configure_entries(
             ctx,
             task,
             cfg,
             entries,
-            positions,
             dev.key,
             this->acquire(ctx, dev),
             this->cfg.datagram,
@@ -155,29 +211,32 @@ class Factory final : public task::Factory {
     ) const {
         x::json::Parser parser(task.config);
         const auto cfg = WriteConfig::parse(parser);
-        if (cfg.device.empty()) parser.field_err("device", "this field is required");
+        const auto key = device_key(cfg.device);
+        if (key.empty()) parser.field_err("device", "this field is required");
         std::vector<synnax::bus::WriteTarget> targets;
-        std::vector<std::size_t> positions;
-        for (std::size_t i = 0; i < cfg.targets.size(); i++) {
-            if (cfg.targets[i].disabled) continue;
-            targets.push_back(cfg.targets[i]);
-            positions.push_back(i);
-        }
+        for (const auto &t: cfg.targets)
+            if (!t.disabled) targets.push_back(t);
         if (targets.empty())
             parser.field_err("targets", "at least one target must be enabled");
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
-        auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
+        auto [dev, err] = this->cfg.retrieve(*ctx->client, key);
         if (err) return {common::ConfigureResult{}, err};
         if (const auto check_err = this->cfg.check_send(dev))
             return {common::ConfigureResult{}, check_err};
+        Header header;
+        if (this->cfg.header)
+            header = [h = this->cfg.header, dev](
+                         const synnax::icd::ICD &ic,
+                         const synnax::icd::Message &msg
+                     ) { return h(dev, ic, msg); };
         return configure_targets(
             ctx,
             task,
             cfg,
             targets,
-            positions,
             this->acquire(ctx, dev),
-            this->cfg.datagram
+            this->cfg.datagram,
+            header
         );
     }
 

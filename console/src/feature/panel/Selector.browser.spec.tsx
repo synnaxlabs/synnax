@@ -316,7 +316,13 @@ describe("Panel.Selector", () => {
   // window, so a pill has to accept a tab and the create button has to mint one.
   describe("tab drop", () => {
     const TABS: PlatformPanel.Tabs = {
-      t: { Content: () => null, Name: () => null, Icon: () => null, iconKey: "valve" },
+      t: {
+        title: "Probe",
+        Content: () => null,
+        Name: () => null,
+        Icon: () => null,
+        iconKey: "valve",
+      },
     };
 
     interface Harness {
@@ -860,13 +866,13 @@ describe("Panel.Selector", () => {
     it("should show the shortcut on the selected pill", async () => {
       mocks.engine = "tauri";
       await openPillMenuBeside(true);
-      expect(screen.queryByLabelText("trigger-indicator")).not.toBeNull();
+      expect(screen.queryByLabelText("shortcut")).not.toBeNull();
     });
 
     it("should hide the shortcut on a pill that is not selected", async () => {
       mocks.engine = "tauri";
       await openPillMenuBeside(false);
-      expect(screen.queryByLabelText("trigger-indicator")).toBeNull();
+      expect(screen.queryByLabelText("shortcut")).toBeNull();
     });
   });
 });

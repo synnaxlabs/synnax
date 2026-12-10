@@ -120,9 +120,8 @@ class Symbol(ABC):
         self.symbol_id = None
 
     def create(self, layout: LayoutClient) -> None:
-        """Attach this symbol to a schematic (called by Schematic.create_symbol).
-
-        This method adds the symbol to the schematic UI using the SymbolToolbar factory.
+        """Add this symbol to the schematic with the SymbolToolbar (called by
+        Schematic.create_symbol).
 
         :param layout: LayoutClient for UI interactions (includes notifications)
         """
@@ -140,10 +139,8 @@ class Symbol(ABC):
 
     @abstractmethod
     def _apply_properties(self) -> None:
-        """Apply symbol-specific configuration after being added to schematic.
-
-        This method should call set_properties() with the symbol's configuration.
-        """
+        """Apply the configuration of the symbol with set_properties() after the symbol
+        is added to the schematic."""
 
     def _disable_edit_mode(self) -> None:
         # Callers press or hold the symbol next, which goes through the hit test.
@@ -289,7 +286,6 @@ class Symbol(ABC):
         target_x = start_x + delta_x
         target_y = start_y + delta_y
 
-        # Move
         self.page.mouse.move(start_x, start_y)
         self.page.mouse.down()
         self.page.mouse.move(target_x, target_y, steps=10)
@@ -308,6 +304,12 @@ class Symbol(ABC):
                 f"Could not get bounding box for symbol {self.symbol_id}"
             )
         return box
+
+    @property
+    def center(self) -> tuple[float, float]:
+        """The x and y of the center of the symbol's bounding box."""
+        box = self.position
+        return box_center_x(box), box_center_y(box)
 
     @property
     def extent(self) -> FloatRect:

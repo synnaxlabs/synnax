@@ -19,21 +19,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// builtInSet holds the keys of the built-in channels, shaped so that a key needs one
+// builtinSet holds the keys of the built-in channels, shaped so that a key needs one
 // bit test or two compares: a bit for each local key of a free built-in channel, and
 // the few leased built-in channels in ascending order.
-type builtInSet struct {
+type builtinSet struct {
 	free   []uint64
 	leased []Key
 }
 
-func (b *builtInSet) contains(k Key) bool {
+func (b *builtinSet) contains(k Key) bool {
 	if k.Free() {
 		local := uint32(k.LocalKey())
 		word := int(local / 64)
@@ -48,8 +49,8 @@ func (b *builtInSet) contains(k Key) bool {
 }
 
 // with returns a copy of b that holds k.
-func (b *builtInSet) with(k Key) *builtInSet {
-	next := &builtInSet{free: b.free, leased: b.leased}
+func (b *builtinSet) with(k Key) *builtinSet {
+	next := &builtinSet{free: b.free, leased: b.leased}
 	if !k.Free() {
 		if i, found := slices.BinarySearch(b.leased, k); !found {
 			next.leased = slices.Insert(slices.Clone(b.leased), i, k)
@@ -67,8 +68,8 @@ func (b *builtInSet) with(k Key) *builtInSet {
 }
 
 // without returns a copy of b that does not hold k.
-func (b *builtInSet) without(k Key) *builtInSet {
-	next := &builtInSet{free: b.free, leased: b.leased}
+func (b *builtinSet) without(k Key) *builtinSet {
+	next := &builtinSet{free: b.free, leased: b.leased}
 	if !k.Free() {
 		if i, found := slices.BinarySearch(b.leased, k); found {
 			next.leased = slices.Delete(slices.Clone(b.leased), i, i+1)
@@ -83,8 +84,7 @@ func (b *builtInSet) without(k Key) *builtInSet {
 	return next
 }
 
-// keys returns the keys of b.
-func (b *builtInSet) keys() []Key {
+func (b *builtinSet) keys() []Key {
 	keys := slices.Clone(b.leased)
 	for word, mask := range b.free {
 		for ; mask != 0; mask &= mask - 1 {
@@ -95,16 +95,17 @@ func (b *builtInSet) keys() []Key {
 	return keys
 }
 
-// IsBuiltIn reports whether a Core service declared the channel with key k for its own
+// IsBuiltin reports whether a Core service declared the channel with key k for its own
 // work through Writer.Declare.
-func (s *Service) IsBuiltIn(k Key) bool { return s.builtIns.Load().contains(k) }
+func (s *Service) IsBuiltin(k Key) bool { return s.builtins.Load().contains(k) }
 
 // Declare finds the channel named ch.Name or creates ch, and makes its key a built-in
 // channel when the transaction commits. A channel of that name at the root, with the
 // data type and virtual flag of ch and no expression, becomes the built-in. Declare
-// renames any other channel of that name with the first free suffix (_2, _3) and writes
-// a warning status for it. Declare fills ch with the stored channel. It returns an
-// error when another built-in holds the name, or when ch is calculated.
+// renames any other channel of that name, and a folder of that name at the root, with
+// the first free suffix (_2, _3) and writes a warning status for each. Declare fills ch
+// with the stored channel. It returns an error when another built-in holds the name, or
+// when ch is calculated.
 func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	if ch.IsCalculated() {
 		return errors.Wrapf(
@@ -136,19 +137,24 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	}
 	if match >= 0 {
 		*ch = holders[match]
-	} else if err := w.Create(ctx, ch, func(o *createOptions) {
-		o.builtIn = true
-	}); err != nil {
-		return err
+	} else {
+		if err := w.rehomeFolder(ctx, ch.Name); err != nil {
+			return err
+		}
+		if err := w.Create(ctx, ch, func(o *createOptions) {
+			o.builtin = true
+		}); err != nil {
+			return err
+		}
 	}
 	key := ch.Key()
 	var added bool
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		defer w.svc.mu.Unlock()
-		set := w.svc.builtIns.Load()
+		set := w.svc.builtins.Load()
 		if added = !set.contains(key); added {
-			w.svc.builtIns.Store(set.with(key))
+			w.svc.builtins.Store(set.with(key))
 		}
 		return nil
 	})
@@ -158,7 +164,7 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		if committed {
 			w.svc.mu.externalNonVirtualSet.Remove(key)
 		} else if added {
-			w.svc.builtIns.Store(w.svc.builtIns.Load().without(key))
+			w.svc.builtins.Store(w.svc.builtins.Load().without(key))
 		}
 	})
 	return nil
@@ -167,7 +173,7 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 // rehome renames h, a channel that holds the name of a built-in, with the first free
 // suffix and writes a warning status that says so.
 func (w Writer) rehome(ctx context.Context, h Channel) error {
-	if w.svc.IsBuiltIn(h.Key()) {
+	if w.svc.IsBuiltin(h.Key()) {
 		return errors.Newf(
 			"built-in channel %q has another data type or virtual flag",
 			h.Name,
@@ -180,33 +186,87 @@ func (w Writer) rehome(ctx context.Context, h Channel) error {
 	if err = w.Rename(ctx, h.Key(), name, false); err != nil {
 		return err
 	}
+	return w.warnRenamed(ctx, "channel", h.Name, name, fmt.Sprintf(
+		"Update each calculation, Arc program, and script that names %s.",
+		h.Name,
+	))
+}
+
+// rehomeFolder renames the folder at the root that holds name, if one does, with the
+// first free suffix and writes a warning status that says so.
+func (w Writer) rehomeFolder(ctx context.Context, name string) error {
+	holder, found, err := w.svc.indexes.sibling.Holder(
+		ctx, w.tx, group.Sibling{Name: name},
+	)
+	if err != nil || !found || holder.Table != string(resource.TypeGroup) {
+		return err
+	}
+	key, err := group.KeyFromResourceID(
+		resource.ID{Type: resource.TypeGroup, Key: holder.Key},
+	)
+	if err != nil {
+		return err
+	}
+	next, err := w.freeName(ctx, name, nil)
+	if err != nil {
+		return err
+	}
+	if err = w.svc.cfg.Group.NewWriter(w.tx).Rename(ctx, key, next); err != nil {
+		return err
+	}
+	return w.warnRenamed(
+		ctx,
+		"folder",
+		name,
+		next,
+		"Update each calculation, Arc program, and script that names a channel in the "+
+			"folder by its path.",
+	)
+}
+
+// warnRenamed writes the warning status that says the Core renamed the channel or
+// folder from to next, because a built-in channel needs the name from, and then todo.
+func (w Writer) warnRenamed(ctx context.Context, noun, from, next, todo string) error {
 	return w.svc.cfg.Status.NewWriter(w.tx).Set(ctx, &status.Status[any]{
-		Name:    name,
+		Name:    next,
 		Variant: status.VariantWarning,
-		Message: "Renamed channel",
+		Message: "Renamed " + noun,
 		Description: fmt.Sprintf(
-			"The Core needs the name %s for a built-in channel, so the channel %s is "+
-				"now %s.",
-			h.Name,
-			h.Name,
-			name,
+			"The Core needs the name %s for a built-in channel, so the %s %s is now "+
+				"%s. %s",
+			from,
+			noun,
+			from,
+			next,
+			todo,
 		),
 		Time: telem.Now(),
 	})
 }
 
-// freeName returns name with the first suffix (_2, _3) that no channel holds and no
-// tombstone holds in the folder g.
+// freeName returns name with the first suffix (_2, _3) that no channel holds, and that
+// no folder or tombstone holds in the folder g.
 func (w Writer) freeName(
 	ctx context.Context,
 	name string,
 	g *group.Key,
 ) (string, error) {
+	var parent group.Key
+	if g != nil {
+		parent = *g
+	}
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s_%d", name, i)
 		taken, err := w.svc.NewRetrieve().
 			Where(MatchNames(candidate)).
 			Exists(ctx, w.tx)
+		if err == nil && !taken {
+			_, taken, err = w.svc.indexes.sibling.Holder(
+				ctx,
+				w.tx,
+				group.Sibling{Parent: parent, Name: candidate},
+			)
+		}
 		if err == nil && !taken {
 			taken, err = w.hasTombstone(ctx, candidate, g)
 		}

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
+import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
 import { id } from "@synnaxlabs/x";
@@ -270,6 +270,48 @@ describe("DigitalWrite", () => {
       expect(again.config.channels[0].cmdChannel).toBe(
         firstTask.config.channels[0].cmdChannel,
       );
+    });
+  });
+
+  // The command channels hold indexes of their own, so a new state index must leave
+  // them bound. Recreating them fails on their names, which they still hold.
+  it("should keep the command channels when the state index is recreated", async () => {
+    const dev = await createNIDevice(client);
+    const config = createConfig([createChannel(0, 0)], dev.key);
+    const first = await renderDigitalWrite(config);
+    await deployAndAwaitTask(client, first.container, first.draft.key);
+    const firstTask = await client.tasks.retrieve({
+      key: first.draft.key,
+      schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+    });
+    first.unmount();
+    const [{ cmdChannel, stateChannel }] = firstTask.config.channels;
+    const [deployed] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "digitalOutput",
+    );
+    const { stateIndex } = deployed.channels;
+    await client.tasks.delete(first.draft.key);
+    // The Core refuses to delete a channel that the device holds, so clear it first.
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({
+        path: ["digital_output"],
+        value: { 0: { lines: { 0: { command: cmdChannel } } } },
+      }),
+    );
+    await client.channels.delete(stateChannel);
+    await client.channels.delete(stateIndex);
+    const second = await renderDigitalWrite(config);
+    await deployAndAwaitTask(client, second.container, second.draft.key);
+    await waitFor(async () => {
+      const again = await client.tasks.retrieve({
+        key: second.draft.key,
+        schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+      });
+      expect(again.config.channels[0].cmdChannel).toBe(cmdChannel);
+      expect(again.config.channels[0].stateChannel).not.toBe(stateChannel);
     });
   });
 

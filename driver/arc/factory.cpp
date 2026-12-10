@@ -7,11 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include "absl/log/log.h"
+
 #include "driver/arc/arc.h"
 #include "driver/arc/task.h"
 #include "driver/common/status.h"
 
 namespace driver::arc {
+Factory::Factory(
+    std::shared_ptr<x::thread::rt::Manager> rt_manager,
+    std::pair<std::shared_ptr<status::Keys>, x::errors::Error> keys,
+    Config config
+):
+    rt_manager(std::move(rt_manager)), config(config), keys(std::move(keys)) {}
+
 std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
@@ -30,11 +39,13 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure(
     auto parser = x::json::Parser(task.config);
     auto [cfg, cfg_err] = TaskConfig::parse(ctx->client, parser);
     if (cfg_err) return {std::move(result), cfg_err};
+    cfg.reload_delay = this->config.calculation_reload_delay;
 
     auto [arc_task, task_err] = Task::create(
         task,
         ctx,
         cfg,
+        this->keys,
         nullptr,
         nullptr,
         this->rt_manager

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { array, math, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   type Key,
@@ -18,8 +18,8 @@ import {
   payloadZ,
 } from "@/channel/types.gen";
 
-/** Contains parameters for creating a new channel. Only the Core sets builtIn. */
-export type New = Omit<z.input<typeof payloadZ>, "builtIn">;
+/** Contains parameters for creating a new channel. Only the Core sets builtin. */
+export type New = Omit<z.input<typeof payloadZ>, "builtin">;
 
 /** One or many channels, named by key or by name. */
 export type PrimitiveParams = Key | Name | Key[] | Name[];

@@ -22,6 +22,7 @@ import { Tree } from "@/platform/tree";
 
 const useDelete = Tree.createUseDelete({
   type: "Device",
+  icon: "Device",
   useUpdate: Device.useDelete,
   convertKey: String,
 });
@@ -74,7 +75,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && singleResource && first != null && (
         <ContextMenu.RenameItem
           onClick={() => rename(first)}
-          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
       {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
@@ -121,6 +122,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
       deviceStatus={devStatus}
       location={location}
       locationFormat={integration?.location}
+      renamable
     />
   );
 };

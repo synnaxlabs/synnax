@@ -79,27 +79,27 @@ class GrandFinale(SimulatorCase):
         return [*self.read_tasks, *self.write_tasks]
 
     def _create_tasks(self) -> None:
-        modbus_device = self.client.devices.retrieve(name=ModbusSim.device_name)
-        opcua_device = self.client.devices.retrieve(name=OPCUASim.device_name)
+        modbus_server = self.client.modbus.servers.retrieve(name=ModbusSim.device_name)
+        opcua_server = self.client.opcua.servers.retrieve(name=OPCUASim.device_name)
 
         self.read_tasks = [
             modbus.ReadTask(
                 name="GF Modbus Input Register",
-                device=modbus_device.key,
+                device=modbus_server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=ModbusReadInputRegister.create_channels(self.client),
             ),
             modbus.ReadTask(
                 name="GF Modbus Coil",
-                device=modbus_device.key,
+                device=modbus_server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=ModbusReadCoil.create_channels(self.client),
             ),
             opcua.ReadTask(
                 name="GF OPC UA Float",
-                device=opcua_device.key,
+                device=opcua_server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=OPCUAReadFloat.create_channels(self.client),
@@ -109,12 +109,12 @@ class GrandFinale(SimulatorCase):
         self.write_tasks = [
             modbus.WriteTask(
                 name="GF Modbus Write",
-                device=modbus_device.key,
+                device=modbus_server.key,
                 channels=ModbusWriteCoil.create_channels(self.client),
             ),
             opcua.WriteTask(
                 name="GF OPC UA Write",
-                device=opcua_device.key,
+                device=opcua_server.key,
                 channels=OPCUAWriteFloat.create_channels(self.client),
             ),
         ]
@@ -172,8 +172,6 @@ class GrandFinale(SimulatorCase):
             ]
         )
 
-    # ── Run ──────────────────────────────────────────────────────────
-
     def run(self) -> None:
         self.log(
             f"Grand Finale: {len(self.read_tasks)} read + "
@@ -223,10 +221,10 @@ class GrandFinale(SimulatorCase):
     def _test_read_sample_counts(self, stack: ExitStack) -> None:
         self.log("Test 5 - Verify read sample counts")
 
-        start_time = sy.TimeStamp.now()
+        start_time = sy.Timestamp.now()
         hold(self.TASK_DURATION.seconds * 1.25, reason="fixed sample window")
         stack.close()
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
 
         time_range = sy.TimeRange(start_time, end_time)
         actual_duration = time_range.span.seconds
@@ -242,8 +240,6 @@ class GrandFinale(SimulatorCase):
             )
             self.log(f"  {task.name}: {counts[0]} samples")
 
-    # ── Helpers ──────────────────────────────────────────────────────
-
     @staticmethod
     def _read_channel_keys(task: ReadTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
@@ -253,8 +249,6 @@ class GrandFinale(SimulatorCase):
         if isinstance(task, modbus.WriteTask):
             return [ch.channel for ch in task.config.channels]
         return [ch.cmd_channel for ch in task.config.channels]
-
-    # ── Teardown ─────────────────────────────────────────────────────
 
     def teardown(self) -> None:
         for task in self.all_tasks:

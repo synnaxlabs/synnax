@@ -50,7 +50,6 @@ struct TestNode {
     std::string description;
     bool return_invalid_data = false;
 
-    // Constructor
     TestNode(
         std::int32_t ns,
         std::string node_id,
@@ -68,10 +67,8 @@ struct TestNode {
         UA_Variant_copy(&initial_value, &this->initial_value);
     }
 
-    // Destructor - clean up the variant
     ~TestNode() { UA_Variant_clear(&initial_value); }
 
-    // Copy constructor
     TestNode(const TestNode &other):
         ns(other.ns),
         node_id(other.node_id),
@@ -82,7 +79,6 @@ struct TestNode {
         UA_Variant_copy(&other.initial_value, &initial_value);
     }
 
-    // Copy assignment operator
     TestNode &operator=(const TestNode &other) {
         if (this != &other) {
             ns = other.ns;
@@ -96,7 +92,6 @@ struct TestNode {
         return *this;
     }
 
-    // Move constructor
     TestNode(TestNode &&other) noexcept:
         ns(other.ns),
         node_id(std::move(other.node_id)),
@@ -107,7 +102,6 @@ struct TestNode {
         UA_Variant_init(&other.initial_value);
     }
 
-    // Move assignment operator
     TestNode &operator=(TestNode &&other) noexcept {
         if (this != &other) {
             ns = other.ns;
@@ -372,7 +366,8 @@ struct ServerConfig {
     /// @brief whether the server refuses anonymous logins.
     bool anonymous_disabled = false;
 
-    // Create default test nodes for comprehensive testing
+    /// @brief returns a configuration with a scalar test node for a boolean, a GUID,
+    /// and each numeric type except Byte, plus a double array node.
     static ServerConfig create_default() {
         ServerConfig cfg;
 
@@ -393,57 +388,47 @@ struct ServerConfig {
             {0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0}
         };
 
-        // Boolean node
         UA_Variant bool_val;
         UA_Variant_init(&bool_val);
         UA_Variant_setScalarCopy(&bool_val, &bool_data, &UA_TYPES[UA_TYPES_BOOLEAN]);
 
-        // uint16 node
         UA_Variant uint16_val;
         UA_Variant_init(&uint16_val);
         UA_Variant_setScalarCopy(&uint16_val, &uint16_data, &UA_TYPES[UA_TYPES_UINT16]);
 
-        // uint32 node
         UA_Variant uint32_val;
         UA_Variant_init(&uint32_val);
         UA_Variant_setScalarCopy(&uint32_val, &uint32_data, &UA_TYPES[UA_TYPES_UINT32]);
 
-        // uint64 node
         UA_Variant uint64_val;
         UA_Variant_init(&uint64_val);
         UA_Variant_setScalarCopy(&uint64_val, &uint64_data, &UA_TYPES[UA_TYPES_UINT64]);
 
-        // int8 node (using SByte in OPC UA)
+        // OPC UA has no Int8. SByte is the signed 8-bit type.
         UA_Variant int8_val;
         UA_Variant_init(&int8_val);
         UA_Variant_setScalarCopy(&int8_val, &int8_data, &UA_TYPES[UA_TYPES_SBYTE]);
 
-        // int16 node
         UA_Variant int16_val;
         UA_Variant_init(&int16_val);
         UA_Variant_setScalarCopy(&int16_val, &int16_data, &UA_TYPES[UA_TYPES_INT16]);
 
-        // int32 node
         UA_Variant int32_val;
         UA_Variant_init(&int32_val);
         UA_Variant_setScalarCopy(&int32_val, &int32_data, &UA_TYPES[UA_TYPES_INT32]);
 
-        // int64 node
         UA_Variant int64_val;
         UA_Variant_init(&int64_val);
         UA_Variant_setScalarCopy(&int64_val, &int64_data, &UA_TYPES[UA_TYPES_INT64]);
 
-        // float node
         UA_Variant float_val;
         UA_Variant_init(&float_val);
         UA_Variant_setScalarCopy(&float_val, &float_data, &UA_TYPES[UA_TYPES_FLOAT]);
 
-        // double node
         UA_Variant double_val;
         UA_Variant_init(&double_val);
         UA_Variant_setScalarCopy(&double_val, &double_data, &UA_TYPES[UA_TYPES_DOUBLE]);
 
-        // double array node
         UA_Double double_array_data[DOUBLE_ARRAY_SIZE] = {1.0, 2.0, 3.0, 4.0, 5.0};
         UA_Variant double_array_val;
         UA_Variant_init(&double_array_val);
@@ -454,7 +439,6 @@ struct ServerConfig {
             &UA_TYPES[UA_TYPES_DOUBLE]
         );
 
-        // guid node
         UA_Variant guid_val;
         UA_Variant_init(&guid_val);
         UA_Variant_setScalarCopy(&guid_val, &guid_data, &UA_TYPES[UA_TYPES_GUID]);
@@ -498,7 +482,7 @@ struct ServerConfig {
             {1, "TestGuid", &UA_TYPES[UA_TYPES_GUID], guid_val, "Test GUID Node"},
         };
 
-        // Clean up the local variants - TestNode constructor copies them
+        // The TestNode constructor copies each variant, so clear the local copies.
         UA_Variant_clear(&bool_val);
         UA_Variant_clear(&uint16_val);
         UA_Variant_clear(&uint32_val);
@@ -515,8 +499,8 @@ struct ServerConfig {
         return cfg;
     }
 
-    // Create a configuration with nodes that return invalid/null data for testing error
-    // handling
+    /// @brief returns a configuration whose nodes return invalid or null data, to test
+    /// error handling.
     static ServerConfig create_with_invalid_data() {
         ServerConfig cfg;
 
@@ -669,7 +653,6 @@ private:
     static void add_node(UA_Server *server, const TestNode &node) {
         UA_VariableAttributes attr = UA_VariableAttributes_default;
 
-        // Set the variant as the value to be exposed by the server
         attr.value = node.initial_value;
         if (node.data_type != nullptr) attr.dataType = node.data_type->typeId;
         auto length = static_cast<UA_UInt32>(node.initial_value.arrayLength);
@@ -681,7 +664,6 @@ private:
             attr.arrayDimensions = &length;
         }
 
-        // Set access level to allow reading and writing
         attr.accessLevel = UA_ACCESSLEVELMASK_READ | UA_ACCESSLEVELMASK_WRITE;
 
         driver::opcua::types::LocalizedText description(

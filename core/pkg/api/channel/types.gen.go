@@ -51,8 +51,8 @@ type Channel struct {
 	// Virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `json:"virtual" msgpack:"virtual"`
-	// BuiltIn is true for a channel that a Core service makes for its own work.
-	BuiltIn bool `json:"built_in" msgpack:"built_in"`
+	// Builtin is true for a channel that a Core service makes for its own work.
+	Builtin bool `json:"builtin" msgpack:"builtin"`
 	// Expression is an Arc expression for calculated channels. If set, the channel is
 	// automatically configured as virtual.
 	Expression string `json:"expression" msgpack:"expression"`
@@ -200,6 +200,9 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// Channels are the channels the request selects.
 	Channels []Channel `json:"channels" msgpack:"channels"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

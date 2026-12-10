@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "client/cpp/arc/arc.h"
+#include "client/cpp/arc/proto.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
@@ -19,6 +20,19 @@ namespace synnax::arc {
 const std::string CREATE_ENDPOINT = "/api/v1/arc/create";
 const std::string RETRIEVE_ENDPOINT = "/api/v1/arc/retrieve";
 const std::string CALCULATIONS_ENDPOINT = "/api/v1/arc/calculations";
+
+namespace {
+/// @brief returns the proto of arc for a create, with no reads or writes. The Core sets
+/// both at each compile and refuses them at a create, so a retrieved Arc can be created
+/// again.
+std::pair<::service::arc::pb::Arc, x::errors::Error> create_proto(const Arc &arc) {
+    auto [pb, err] = to_proto(arc);
+    if (err) return {{}, err};
+    pb.mutable_base()->clear_reads();
+    pb.mutable_base()->clear_writes();
+    return {std::move(pb), x::errors::NIL};
+}
+}
 
 Client::Client(
     std::shared_ptr<RetrieveClient> retrieve_client,
@@ -31,7 +45,7 @@ Client::Client(
 
 x::errors::Error Client::create(Arc &arc) const {
     auto req = grpc::arc::CreateRequest();
-    auto [pb, pb_err] = to_proto(arc);
+    auto [pb, pb_err] = create_proto(arc);
     if (pb_err) return pb_err;
     *req.add_arcs() = pb;
     auto [res, err] = create_client->send(CREATE_ENDPOINT, req);
@@ -49,7 +63,7 @@ x::errors::Error Client::create(std::vector<Arc> &arcs) const {
     auto req = grpc::arc::CreateRequest();
     req.mutable_arcs()->Reserve(static_cast<int>(arcs.size()));
     for (const auto &arc: arcs) {
-        auto [pb, pb_err] = to_proto(arc);
+        auto [pb, pb_err] = create_proto(arc);
         if (pb_err) return pb_err;
         *req.add_arcs() = pb;
     }
@@ -120,18 +134,9 @@ std::pair<Arc, x::errors::Error> Client::retrieve(
     const RetrieveOptions &options,
     const std::shared_ptr<freighter::Canceler> &canceler
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Arc{}, errors::paged_one_error()};
-    auto [arcs, err] = this->retrieve(where, options, canceler);
-    if (err) return {Arc{}, err};
-    if (const auto one_err = errors::check_one(
-            "Arc",
-            where.to_json(),
-            options.search_term,
-            arcs.size()
-        ))
-        return {Arc{}, one_err};
-    return {std::move(arcs[0]), x::errors::NIL};
+    return errors::retrieve_one("Arc", where, options, [&] {
+        return this->retrieve(where, options, canceler);
+    });
 }
 
 std::pair<Calculations, x::errors::Error>

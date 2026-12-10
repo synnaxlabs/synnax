@@ -73,7 +73,10 @@ Where a package exposes subpath entries (`@synnaxlabs/pluto/testutil`), exports-
 and vite `lib.entry` keys use real slash paths
 (`"telem/aether": "src/telem/aether/index.ts"`) so `dist/` mirrors the subpath. Lyra has
 no root barrel: its exports map is generated from `src/*/index.ts` by `pnpm exports` in
-`lyra/`, and the build fails when the map is stale.
+`lyra/`, and the build fails when the map is stale. X also exports each namespace of its
+root barrel at a subpath named after it (`@synnaxlabs/x/xy`), which built packages
+import. `pnpm exports` in `x/ts/` generates those entries, and the build fails when they
+are stale.
 
 ### Rule 4: Alias only to resolve a name collision
 
@@ -243,7 +246,8 @@ Before you change a package's layout, dependencies, or published output, read
 
 - pnpm catalog: shared versions in `pnpm-workspace.yaml`; use `catalog:` prefix in
   package.json.
-- Turbo build cache issues: `pnpm exec turbo clean`.
+- Turbo build cache issues: rerun the task with `--force`, which ignores the cache, as
+  in `pnpm exec turbo build --force`. Turbo 2 has no `clean` command.
 - React 19 (19.3.1) — check for React 18 breaking changes.
 
 ## Visual verification (Playwright MCP)

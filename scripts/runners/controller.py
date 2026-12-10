@@ -68,17 +68,19 @@ checked against GH_WEBHOOK_SECRET; steps are polled from five running runs per
 cycle, and the queue is rebuilt from the API every 5 minutes. Runner names and labels
 persist in registry.json so a removed runner keeps reporting.
 
-Scaler (scaler.py): starts stopped runners when jobs queue in their pool, deletes the
-GitHub registration of runners idle past --idle-cooldown (1 min) and drains them, and
-once a drained runner is offline, deletes its registration again and stops its instance.
+Scaler (scaler.py): starts stopped runners when jobs queue in their pool, or in a pool
+whose label they carry once that pool's instances are all up, deletes the GitHub
+registration of runners idle past --idle-cooldown (1 min) and drains them, and once a
+drained runner is offline, deletes its registration again and stops its instance.
 An offline runner counts as idle when it is drained or its instance is up longer than
 --boot-grace (4 min). --scale sets the start state (enabled); runner_scaler_cmd switches
-it at runtime, runner_scaler_enabled beats the state, runner_scaler_log carries its log.
+it at runtime, runner_scaler_enabled beats the state, runner_scaler_history stores its
+log on runner_scaler_history_time.
 
 Seats (seats.py): starts a stopped agent or review seat when a job that asks for its
 labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
-runner_scaler_log.
+runner_scaler_history.
 
 Gate (gate.py): fans global_gh_cmd out to every <runner>_gh_cmd, disconnecting the
 fleet from GitHub without stopping instances. --gh sets the start state (enabled);
@@ -154,7 +156,13 @@ from pools import (
 )
 from publisher import Publisher, on_change
 from registry import RunnerRegistry
-from scaler import SCALER_CMD, SCALER_ENABLED, SCALER_LOG, Scaler
+from scaler import (
+    SCALER_CMD,
+    SCALER_ENABLED,
+    SCALER_ENABLED_INDEX,
+    SCALER_LOG,
+    Scaler,
+)
 from seats import FULL_AFTER, Seats
 from subscription import Subscription
 from uptime import Uptime
@@ -500,7 +508,9 @@ def main() -> None:
         log=Log(client=client, channels=channels, channel=GATE_LOG),
         enabled=args.gh == "enabled",
     )
-    scaler_log = Log(client=client, channels=channels, channel=SCALER_LOG)
+    scaler_log = Log(
+        client=client, channels=channels, channel=SCALER_LOG, persisted=True
+    )
     scaler = Scaler(
         client=client,
         cooldown=args.idle_cooldown,
@@ -518,6 +528,7 @@ def main() -> None:
                 channels=channels,
                 name=SCALER_ENABLED,
                 value=lambda: scaler.enabled,
+                index=SCALER_ENABLED_INDEX,
             ),
             "scaler",
         ),

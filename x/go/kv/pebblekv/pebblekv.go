@@ -153,7 +153,7 @@ func (txn *tx) Set(_ context.Context, key, value []byte) error {
 	return translateError(txn.Batch.Set(key, value, nil))
 }
 
-// Get implements kv.Writer.
+// Get implements kv.Reader.
 func (txn *tx) Get(key []byte, _ ...any) ([]byte, io.Closer, error) {
 	b, closer, err := txn.Batch.Get(key)
 	return b, closer, translateError(err)
@@ -164,21 +164,20 @@ func (txn *tx) Delete(_ context.Context, key []byte) error {
 	return translateError(txn.Batch.Delete(key, nil))
 }
 
-// OpenIterator implements kv.Writer.
+// OpenIterator implements kv.Reader.
 func (txn *tx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 	return txn.NewIter(parseIterOpts(opts))
 }
 
-// Commit implements kv.Writer.
+// Commit implements kv.Tx.
 func (txn *tx) Commit(_ context.Context, opts ...any) error {
 	txn.committed = true
 	return txn.db.apply(txn, opts)
 }
 
 func (txn *tx) Close() error {
-	// In our codebase, Close should be called regardless of whether the transaction was
-	// committed or not. Pebble does not follow the same semantics, so we need to make
-	// sure that we don't close the underlying batch if it was already committed.
+	// Callers close every transaction, committed or not, but Pebble must not close a
+	// committed batch.
 	if !txn.committed {
 		return txn.Batch.Close()
 	}

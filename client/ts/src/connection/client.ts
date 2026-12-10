@@ -21,7 +21,7 @@ import {
   TimeStamp,
   url,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { auth } from "@/auth";
 import { lifecycle } from "@/connection/lifecycle";
@@ -33,11 +33,12 @@ import {
   type Info,
   type Status,
 } from "@/connection/status";
+import { env } from "@/env";
 import {
-  AccessDeniedError,
   AuthError,
+  createErrorsMiddleware,
   DisconnectedError,
-  errorsMiddleware,
+  InternalError,
 } from "@/errors";
 import { license } from "@/license";
 import { Transport } from "@/transport";
@@ -78,6 +79,9 @@ const sendCheck = async (unary: UnaryClient): Promise<Info> => {
 export interface CheckParams {
   host: string;
   port: number | string;
+  /** Whether to connect without TLS, to a Core that runs with --insecure. */
+  insecure?: boolean;
+  /** @deprecated Use insecure. Removed in 0.64. */
   secure?: boolean;
   /** Human-readable cluster name for status messages. */
   name?: string;
@@ -85,13 +89,13 @@ export interface CheckParams {
 
 /**
  * Runs a one-shot connectivity check against the given cluster address and folds the
- * result into a status. Never throws: failures land in the returned status.
+ * result into a status. Never rejects: failures of the check, and an insecure that
+ * disagrees with the deprecated secure, land in the returned status. The deprecated
+ * secure logs no warning here, as callers check in a loop; the client built from the
+ * same params warns once.
  */
 export const check = async (params: CheckParams): Promise<Status> => {
-  const { host, port, secure = true, name } = params;
-  const endpoint = new url.URL({ host, port: Number(port) });
-  const transport = new Transport({ url: endpoint, secure });
-  transport.use(errorsMiddleware);
+  const { host, port, name } = params;
   const cfg: Config = {
     clientVersion: __VERSION__,
     escalateAfter: 1,
@@ -101,6 +105,12 @@ export const check = async (params: CheckParams): Promise<Status> => {
   };
   const initial = lifecycle.createInitialStatus(cfg);
   try {
+    const insecure = env.resolveInsecure(params, { warn: false }) ?? false;
+    const endpoint = new url.URL({ host, port: Number(port) });
+    const transport = new Transport({ url: endpoint, insecure });
+    transport.use(
+      createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
+    );
     const info = await sendCheck(transport.unaryNoRetry);
     return lifecycle.reduce(initial, { type: "check.success", info }, cfg);
   } catch (err) {
@@ -159,8 +169,6 @@ export type FactEvent = Extract<
 /** Heartbeats between re-probes of a denied change stream. */
 const DEFAULT_DENIED_STREAM_PROBE_AFTER = 10;
 
-const STREAM_DENIED = "cannot stream changes: live updates are unavailable";
-
 export interface ClientParams {
   /**
    * Check transport. Must carry the full middleware chain, auth included, so
@@ -205,6 +213,12 @@ export interface ClientParams {
   };
   /** Receives errors with no caller to throw to. Defaults to console logging. */
   onInternalError?: (error: Error) => void;
+  /**
+   * Receives each warning about clock skew or an incompatible Core version, and the
+   * notice that the clock is in sync again. An error it throws goes to
+   * onInternalError. Defaults to console.warn.
+   */
+  onWarning?: (message: string) => void;
 }
 
 /**
@@ -223,6 +237,7 @@ export class Client implements Handle {
   private readonly deniedStreamProbeAfter: number;
   private readonly stream?: ClientParams["stream"];
   private readonly onInternalError: (error: Error) => void;
+  private readonly onWarning: (message: string) => void;
   private readonly observer = new observe.Observer<Status>();
   private readonly notifier = new sync.Notifier();
   private readonly loop: Promise<void>;
@@ -251,6 +266,7 @@ export class Client implements Handle {
     deniedStreamProbeAfter = DEFAULT_DENIED_STREAM_PROBE_AFTER,
     stream,
     onInternalError = console.error,
+    onWarning = console.warn,
   }: ClientParams) {
     this.unary = unary;
     this.tokenless = tokenless;
@@ -267,9 +283,16 @@ export class Client implements Handle {
     this.deniedStreamProbeAfter = deniedStreamProbeAfter;
     this.stream = stream;
     this.onInternalError = onInternalError;
+    this.onWarning = (message) => {
+      try {
+        onWarning(message);
+      } catch (err) {
+        this.onInternalError(new Error("onWarning failed", { cause: err }));
+      }
+    };
     this.current = lifecycle.createInitialStatus(this.config);
     this.loop = this.run().catch((err: unknown) =>
-      this.onInternalError(new Error("connection check loop failed", { cause: err })),
+      this.onInternalError(new InternalError("connectionCheck", { cause: err })),
     );
   }
 
@@ -304,16 +327,10 @@ export class Client implements Handle {
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {
-    const wasDenied = this.current.details.streamDenied;
     this.dispatch(event);
-    if (event.type === "stream.denied") {
+    // The denied status reports the refusal, so it is not an internal error.
+    if (event.type === "stream.denied")
       this.probeCountdown = this.deniedStreamProbeAfter;
-      // every probe hits the same refusal; only the first is news
-      if (!wasDenied)
-        this.onInternalError(
-          new AccessDeniedError(STREAM_DENIED, { cause: event.error }),
-        );
-    }
     // a reopened stream may lead to a replaced cluster, and new credentials
     // deserve an immediate verdict: both check right away
     if (event.type === "stream.live" || event.type === "credentials.replaced")
@@ -373,19 +390,30 @@ export class Client implements Handle {
       prev.details.clusterKey !== "" &&
       next.details.clusterKey !== prev.details.clusterKey
     )
-      this.resetStream().catch((err: unknown) =>
-        this.onInternalError(
-          new Error("failed to reset cache after cluster replacement", { cause: err }),
-        ),
-      );
+      void this.resetStream();
     this.setMode(modeFor(next));
   }
 
-  /** Drops everything cached from the replaced cluster, then brings the stream up. */
+  /**
+   * Drops everything cached from the replaced cluster, then brings the stream up. Never
+   * rejects: it reports each failure as an internal error.
+   */
   private async resetStream(): Promise<void> {
-    await this.stream?.reset();
+    try {
+      await this.stream?.reset();
+    } catch (err) {
+      this.onInternalError(new InternalError("previousCore", { cause: err }));
+      return;
+    }
     // an unlicensed Core refuses the stream; the check after activation brings it up
-    if (this.current.details.license === "ok") await this.stream?.ensure();
+    if (this.current.details.license !== "ok") return;
+    try {
+      await this.stream?.ensure();
+    } catch (err) {
+      // the auth observer or the transition into denied already reported it
+      if (AuthError.matches(err)) return;
+      this.onInternalError(new InternalError("liveUpdates", { cause: err }));
+    }
   }
 
   /** Discards in-flight checks and wakes the loop for an immediate check. */
@@ -433,7 +461,7 @@ export class Client implements Handle {
     this.dispatch({ type: "check.started" });
     try {
       const info = await sendCheck(this.unary);
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       this.attempts = 0;
       this.dispatch({ type: "check.success", info });
       this.warn(this.current.details);
@@ -451,15 +479,13 @@ export class Client implements Handle {
         this.stream?.ensure().catch((err: unknown) => {
           // the auth observer or the transition into denied already reported it
           if (AuthError.matches(err)) return;
-          this.onInternalError(
-            new Error("failed to bring up change stream", { cause: err }),
-          );
+          this.onInternalError(new InternalError("liveUpdates", { cause: err }));
         });
       return this.current.variant === "loading";
     } catch (err) {
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       const info = await this.checkTokenless(err);
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       this.attempts += 1;
       this.dispatch({
         type: "check.failure",
@@ -472,6 +498,11 @@ export class Client implements Handle {
       if (variant === "error" && details.reason === "incompatible") this.attempts = 0;
       return false;
     }
+  }
+
+  private discardCheck(): false {
+    this.dispatch({ type: "check.discarded" });
+    return false;
   }
 
   // A Core that answered with neither a network nor an auth error may be one whose
@@ -533,21 +564,21 @@ export class Client implements Handle {
     if (clockSkewExceeded && this.skewedCluster !== clusterKey) {
       this.skewedCluster = clusterKey;
       const direction = clockSkew.valueOf() > 0n ? "ahead of" : "behind";
-      console.warn(
+      this.onWarning(
         `Measured excessive clock skew between this host and the Synnax Core. ` +
           `This host is ${direction} the Synnax Core by approximately ` +
           `${clockSkew.abs().toString()}.`,
       );
     } else if (!clockSkewExceeded && this.skewedCluster != null) {
       this.skewedCluster = null;
-      console.info("The clock of this host is back in sync with the Synnax Core.");
+      this.onWarning("The clock of this host is back in sync with the Synnax Core.");
     }
     if (clientServerCompatible || this.versionWarned) return;
     this.versionWarned = true;
     const clientIsNewer =
       nodeVersion == null || semver.newer(clientVersion, nodeVersion);
     const toUpgrade = clientIsNewer ? "Core" : "client";
-    console.warn(
+    this.onWarning(
       `The Synnax Core version ${nodeVersion != null ? `${nodeVersion} ` : ""}is too ` +
         `${clientIsNewer ? "old" : "new"} for client version ${clientVersion}.\n` +
         `  This may cause compatibility issues. We recommend updating the ${toUpgrade}. For more information, see\n` +

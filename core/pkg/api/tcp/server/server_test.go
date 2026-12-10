@@ -10,6 +10,7 @@
 package server_test
 
 import (
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -41,7 +42,7 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newServer := func(overrides ...func(*server.Server)) server.Server {
 		s := server.Server{
@@ -70,9 +71,12 @@ var _ = Describe("Service", func() {
 			return svc.TCP.Servers.NewWriter(tx).Delete(ctx, key)
 		})).To(Succeed())
 	}
-	createServer := func(ctx SpecContext) server.Server {
+	createServer := func(
+		ctx SpecContext,
+		overrides ...func(*server.Server),
+	) server.Server {
 		GinkgoHelper()
-		s := newServer()
+		s := newServer(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.TCP.Servers.NewWriter(tx).Create(ctx, &s)
 		})).To(Succeed())
@@ -189,6 +193,21 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should answer the seq of the commit that the retrieve reads", func(
+			ctx SpecContext,
+		) {
+			s := createServer(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.RetrieveRequest{
+					Where: &server.Where{Key: &filter.Set[server.Key]{Eq: &s.Key}},
+				},
+			))
+			Expect(res.Servers).To(HaveLen(1))
+			Expect(res.Seq).To(BeNumerically(">", uint64(0)))
+		})
+
 		It("Should attach the status", func(ctx SpecContext) {
 			s := createServer(ctx)
 			grantRetrieve(ctx)
@@ -261,6 +280,99 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Servers).To(BeEmpty())
+		})
+
+		Describe("Order", func() {
+			var (
+				prefix string
+				byName []server.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				prefix = uuid.New().String()
+				byName = testutil.CreateNameOrder(prefix, func(name string) server.Key {
+					return createServer(
+						ctx,
+						func(s *server.Server) { s.Name = name },
+					).Key
+				})
+				grantRetrieve(ctx)
+			})
+			page := func(ctx SpecContext, order apiserver.Order) []server.Key {
+				GinkgoHelper()
+				var (
+					keys  []server.Key
+					after *apiserver.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apiserver.RetrieveRequest{
+							Where: &server.Where{Name: &filter.String{
+								In: testutil.OrderNames(prefix),
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Servers) == 0 {
+						return keys
+					}
+					last := res.Servers[len(res.Servers)-1]
+					keys = append(keys, last.Key)
+					after = &apiserver.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+
+			It("Should page by name, ignoring case", func(ctx SpecContext) {
+				order := apiserver.Order{Field: apiserver.OrderFieldName}
+				Expect(page(ctx, order)).To(Equal(byName))
+			})
+
+			It("Should page by name in descending order", func(ctx SpecContext) {
+				order := apiserver.Order{
+					Field:      apiserver.OrderFieldName,
+					Descending: true,
+				}
+				desc := slices.Clone(byName)
+				slices.Reverse(desc)
+				Expect(page(ctx, order)).To(Equal(desc))
+			})
+
+			DescribeTable("Should reject a request",
+				func(ctx SpecContext, req apiserver.RetrieveRequest, message string) {
+					Expect(
+						retrieve(testutil.AuthedCtx(ctx, u), req),
+					).Error().
+						To(SatisfyAll(
+							BeAssignableToTypeOf(validate.PathError{}),
+							MatchError(message),
+						))
+				},
+				Entry(
+					"that resumes an order without the order's value",
+					apiserver.RetrieveRequest{
+						Order: &apiserver.Order{Field: apiserver.OrderFieldName},
+						After: &apiserver.Cursor{Key: uuid.New()},
+					},
+					"after.name: is required to resume an order by name: validation error",
+				),
+				Entry(
+					"that sorts a search",
+					apiserver.RetrieveRequest{
+						SearchTerm: "PLC",
+						Order:      &apiserver.Order{Field: apiserver.OrderFieldName},
+					},
+					"order: a search sorts by relevance: validation error",
+				),
+				Entry(
+					"that sorts by an unknown field",
+					apiserver.RetrieveRequest{
+						Order: &apiserver.Order{Field: "color"},
+					},
+					`order.field: "color" is not a field to sort by: validation error`,
+				),
+			)
 		})
 	})
 

@@ -71,8 +71,8 @@ func compileSeriesLiteral(
 	ctx context.Context[parser.ISeriesLiteralContext],
 ) (types.Type, error) {
 	seriesType := ctx.Hint
-	if !seriesType.IsValid() {
-		if t, ok := inferredLiteralType(ctx.AST.GetParent(), ctx.TypeMap); ok {
+	if seriesType.Kind != types.KindSeries {
+		if t, ok := ctx.TypeMap[ctx.AST]; ok {
 			seriesType = t
 		}
 	}
@@ -194,7 +194,7 @@ func emitNumericValue(
 }
 
 // inferredLiteralType returns the type the analyzer gave the literal that wraps a
-// series or numeric literal.
+// numeric literal.
 func inferredLiteralType(
 	parent antlr.Tree,
 	typeMap map[antlr.ParserRuleContext]types.Type,

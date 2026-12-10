@@ -41,7 +41,7 @@ func NewSearchIndex[K Key, E Entry[K]](
 	return &SearchIndex[K, E]{
 		name:  name,
 		text:  text,
-		store: index.NewSearch[*txState, K](),
+		store: index.NewSearch[*txState, K](index.DefaultRetained),
 	}
 }
 
@@ -58,7 +58,6 @@ func NewWeightedSearchIndex[K Key, E Entry[K]](
 	return s
 }
 
-// textOf returns the indexed text of entry.
 func (s *SearchIndex[K, E]) textOf(entry *E) search.Text {
 	t := search.Text{Primary: s.text(entry)}
 	if s.secondary != nil {

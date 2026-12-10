@@ -18,19 +18,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("NI cut", func() {
-	It("Should move a legacy NI device into the typed device table", func(
-		ctx SpecContext,
-	) {
+	var node testutil.Node
+	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
-		rackKey := MustOpenContext(svctestutil.OpenLayer(ctx, probe)).Rack.EmbeddedKey
-		node := testutil.NewNode(ctx)
+		rackKey := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
+		node = testutil.NewNode(ctx)
 		markApplied(
 			ctx,
 			node.DB,
@@ -52,8 +52,12 @@ var _ = Describe("NI cut", func() {
 				Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
 			},
 		)).To(Succeed())
+	})
 
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	It("Should move a legacy NI device into the typed device table", func(
+		ctx SpecContext,
+	) {
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		var d nidevice.Device
 		Expect(layer.NI.Devices.NewRetrieve().
@@ -65,5 +69,36 @@ var _ = Describe("NI cut", func() {
 		Expect(layer.Device.NewRetrieve().
 			Where(device.MatchKeys("01BB4F2A")).
 			Exists(ctx, node.DB)).To(BeFalse())
+	})
+
+	It("Should point the policies on a legacy NI device at the moved device", func(
+		ctx SpecContext,
+	) {
+		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("01BB4F2A"))
+		every := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			resource.ID{Type: resource.TypeDevice},
+		)
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
+			nidevice.ResourceID(device.TypedKey("01BB4F2A")),
+		}))
+		Expect(policyObjects(ctx, layer, node.DB, every)).To(ConsistOf(
+			resource.ID{Type: resource.TypeDevice},
+			resource.ID{Type: resource.TypeNIChassis},
+			resource.ID{Type: resource.TypeNIDevice},
+			resource.ID{Type: resource.TypeEtherCATMaster},
+			resource.ID{Type: resource.TypeEtherCATSlave},
+			resource.ID{Type: resource.TypeOPCUAServer},
+			resource.ID{Type: resource.TypeModbusServer},
+			resource.ID{Type: resource.TypeLabjackDevice},
+			resource.ID{Type: resource.TypeKafkaCluster},
+			resource.ID{Type: resource.TypeHTTPServer},
+			resource.ID{Type: resource.TypeMqttBroker},
+			resource.ID{Type: resource.TypeSiftEnvironment},
+			resource.ID{Type: resource.TypeSerialPort},
+			resource.ID{Type: resource.TypeTCPServer},
+		))
 	})
 })

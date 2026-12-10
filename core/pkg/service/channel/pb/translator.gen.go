@@ -88,57 +88,6 @@ func OperationsFromPB(pbs []*Operation) ([]channel.Operation, error) {
 	return result, nil
 }
 
-// RewireToPB converts Rewire to Rewire.
-func RewireToPB(r channel.Rewire) (*Rewire, error) {
-	pb := &Rewire{
-		From: uint32(r.From),
-		At:   int64(r.At),
-	}
-	return pb, nil
-}
-
-// RewireFromPB converts Rewire to Rewire.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func RewireFromPB(pb *Rewire) (channel.Rewire, error) {
-	var r channel.Rewire
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	r.From = channel.Key(pb.From)
-	r.At = telem.TimeStamp(pb.At)
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// RewiresToPB converts a slice of Rewire to Rewire.
-func RewiresToPB(rs []channel.Rewire) ([]*Rewire, error) {
-	result := make([]*Rewire, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = RewireToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// RewiresFromPB converts a slice of Rewire to Rewire.
-func RewiresFromPB(pbs []*Rewire) ([]channel.Rewire, error) {
-	result := make([]channel.Rewire, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = RewireFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // ChannelToPB converts Channel to Channel.
 func ChannelToPB(r channel.Channel) (*Channel, error) {
 	concurrencyVal, err := controlpb.ConcurrencyToPB(r.Concurrency)
@@ -151,7 +100,6 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	}
 	pb := &Channel{
 		Name:        r.Name,
-		Leaseholder: uint32(r.Leaseholder),
 		DataType:    string(r.DataType),
 		IsIndex:     r.IsIndex,
 		LocalKey:    uint32(r.LocalKey),
@@ -159,19 +107,13 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Virtual:     r.Virtual,
 		Expression:  r.Expression,
 		Description: r.Description,
+		Leaseholder: uint32(r.Leaseholder),
 		Concurrency: concurrencyVal,
 		Operations:  operationsVal,
 	}
 	if r.Group != nil {
 		v := r.Group.String()
 		pb.Group = &v
-	}
-	if r.Rewires != nil {
-		vals, err := RewiresToPB(r.Rewires)
-		if err != nil {
-			return nil, err
-		}
-		pb.Rewires = &RewireList{Values: vals}
 	}
 	return pb, nil
 }
@@ -187,6 +129,10 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	defaults.Prefill(&r)
 	var err error
+	r.Leaseholder, err = xpb.Narrow[node.Key](pb.Leaseholder)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.Concurrency, err = controlpb.ConcurrencyFromPB(pb.Concurrency)
 	if err != nil {
 		return channel.Channel{}, err
@@ -196,7 +142,6 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 		return channel.Channel{}, err
 	}
 	r.Name = pb.Name
-	r.Leaseholder = node.Key(pb.Leaseholder)
 	r.DataType = telem.DataType(pb.DataType)
 	r.IsIndex = pb.IsIndex
 	r.LocalKey = channel.LocalKey(pb.LocalKey)
@@ -210,13 +155,6 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Group = &v
-	}
-	if pb.Rewires != nil {
-		vals, err := RewiresFromPB(pb.Rewires.Values)
-		if err != nil {
-			return channel.Channel{}, err
-		}
-		r.Rewires = xpb.ListValues(vals)
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -375,11 +313,27 @@ func NodeKeySetFromPB(pb *NodeKeySet) (filter.Set[node.Key], error) {
 		return r, nil
 	}
 	if pb.Eq != nil {
-		v := node.Key(*pb.Eq)
+		v, err := xpb.Narrow[node.Key](*pb.Eq)
+		if err != nil {
+			return filter.Set[node.Key]{}, err
+		}
 		r.Eq = &v
 	}
 	if pb.In != nil {
-		r.In = xpb.ListValues(lo.Map(pb.In.Values, func(v uint32, _ int) node.Key { return node.Key(v) }))
+		vals, err := func() ([]node.Key, error) {
+			result := make([]node.Key, len(pb.In.Values))
+			for i, v := range pb.In.Values {
+				var err error
+				if result[i], err = xpb.Narrow[node.Key](v); err != nil {
+					return nil, err
+				}
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return filter.Set[node.Key]{}, err
+		}
+		r.In = xpb.ListValues(vals)
 	}
 	return r, nil
 }
@@ -577,9 +531,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 			return nil, err
 		}
 	}
-	if r.BuiltIn != nil {
+	if r.Builtin != nil {
 		var err error
-		pb.BuiltIn, err = filterpb.BoolToPB(*r.BuiltIn)
+		pb.Builtin, err = filterpb.BoolToPB(*r.Builtin)
 		if err != nil {
 			return nil, err
 		}
@@ -665,12 +619,12 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 		}
 		r.IsIndex = &val
 	}
-	if pb.BuiltIn != nil {
-		val, err := filterpb.BoolFromPB(pb.BuiltIn)
+	if pb.Builtin != nil {
+		val, err := filterpb.BoolFromPB(pb.Builtin)
 		if err != nil {
 			return channel.Where{}, err
 		}
-		r.BuiltIn = &val
+		r.Builtin = &val
 	}
 	if pb.Virtual != nil {
 		r.Virtual = pb.Virtual

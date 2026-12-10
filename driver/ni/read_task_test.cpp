@@ -29,6 +29,7 @@
 #include "driver/ni/hardware/hardware.h"
 #include "driver/ni/ni.h"
 #include "driver/ni/read_task.h"
+#include "driver/ni/testutil/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
@@ -60,27 +61,33 @@ x::json::json base_analog_config() {
     };
 }
 
-/// @brief it should parse basic analog read task configuration.
-TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
+/// @brief creates an NI device and a virtual channel, and returns the base analog
+/// config with its one channel set to read them.
+x::json::json create_analog_config(const std::shared_ptr<synnax::Synnax> &client) {
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    synnax::ni::device::Device dev{
         .rack = rack.key,
         .name = "my_device",
         .resource_name = x::uuid::create().to_string(),
         .alias = "dev1",
         .model = "PXI-6255",
     };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
+    EXPECT_NIL(client->ni.devices.create(dev));
+    const auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
         true
     ));
-
     auto j = base_analog_config();
     j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
+    return j;
+}
+
+/// @brief it should parse basic analog read task configuration.
+TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
 
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
@@ -91,27 +98,11 @@ TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
 /// once instead of starting the task again.
 TEST(ReadTaskConfigTest, testApplyTurnsOffReadAutoStart) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     auto p = x::json::Parser(j);
     const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
     ASSERT_NIL(p.error());
-    const auto mock = std::make_shared<daqmx::MockAPI>();
+    const auto mock = std::make_shared<testutil::ClockAPI>();
     ASSERT_NIL(cfg.apply(std::make_shared<daqmx::SugaredAPI>(mock), nullptr, {0}));
     const auto calls = mock->calls_to("SetReadAttributeBool");
     ASSERT_EQ(calls.size(), 1);
@@ -164,25 +155,7 @@ TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
 /// stream rate.
 TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["sample_rate"] = 10;
 
     auto p = x::json::Parser(j);
@@ -193,24 +166,7 @@ TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
 /// @brief it should return a validation error if no channels in the task are enabled.
 TEST(ReadTaskConfigTest, testNoEnabledChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["channels"][0]["disabled"] = true;
 
     auto p = x::json::Parser(j);
@@ -221,24 +177,7 @@ TEST(ReadTaskConfigTest, testNoEnabledChannels) {
 /// @brief it should return a validation error if a channel has an unknown type.
 TEST(ReadTaskConfigTest, testUnknownChannelType) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("virtual"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
+    auto j = create_analog_config(client);
     j["channels"][0]["type"] = "unknown_channel_type"; // Set an invalid channel type
 
     auto p = x::json::Parser(j);
@@ -1696,29 +1635,6 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
     EXPECT_EQ(cfg->channels[1]->dev_loc, "cDAQ2Mod2");
 }
 
-/// @brief Test that the minimum sample rate error message is formatted correctly
-TEST(ReadTaskConfigTest, testMinimumSampleRateErrorMessageFormat) {
-    // This test verifies the error message format without requiring DAQmx hardware
-    x::telem::Rate configured_rate(25.0);
-    float64 min_rate = 50.0;
-    std::string location = "cDAQ1Mod1";
-    std::string model = "NI SIM";
-
-    std::ostringstream msg;
-    msg << "configured sample rate (" << configured_rate
-        << ") is below device minimum (" << min_rate << " Hz) for " << location << " ("
-        << model << ")";
-
-    std::string result = msg.str();
-
-    // Verify the message contains all required components
-    EXPECT_TRUE(result.contains("25 Hz"));
-    EXPECT_TRUE(result.contains("50 Hz"));
-    EXPECT_TRUE(result.contains("cDAQ1Mod1"));
-    EXPECT_TRUE(result.contains("NI SIM"));
-    EXPECT_TRUE(result.contains("below device minimum"));
-}
-
 /// Regression test to ensure enable_auto_commit is set to true in WriterConfig.
 /// This prevents data from being written but not committed, making it unavailable for
 /// reads.
@@ -1786,25 +1702,8 @@ TEST_F(CounterReadTest, testSkewWarningSuppressedForCounterRead) {
 
 TEST(ReadTaskConfigTest, testNIDriverSetsAutoCommitTrue) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "test_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "PXI-6255",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    auto ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("test_channel"),
-        x::telem::FLOAT64_T,
-        true
-    ));
-
-    auto j = base_analog_config();
+    auto j = create_analog_config(client);
     j["data_saving_disabled"] = false;
-    j["channels"][0]["device"] = dev.key.to_string();
-    j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
     auto cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
@@ -1980,87 +1879,179 @@ TEST_F(SharedIndexReadTest, testRestartIgnoresReleasedWriter) {
 }
 
 namespace {
-/// @brief returns the arg of each call to fn, grouped by the DAQmx task it follows.
-std::vector<std::vector<std::string>> args_per_task(
-    const daqmx::MockAPI &mock,
-    const std::string &fn,
-    const std::string &arg
-) {
-    std::vector<std::vector<std::string>> tasks;
-    for (const auto &call: mock.calls)
-        if (call["fn"] == "CreateTask")
-            tasks.emplace_back();
-        else if (call["fn"] == fn)
-            tasks.back().push_back(call["args"][arg]);
-    return tasks;
-}
+/// @brief a DAQmx API that rejects the sample clock or Verify with DAQmx error text.
+class RejectingAPI final : public testutil::ErrorTextAPI {
+public:
+    /// @brief the error text for configuring the sample clock, when not empty.
+    std::string timing_error;
+    /// @brief the error text for Verify, when not empty.
+    std::string verify_error;
 
-/// @brief returns the session name of each DAQmx task, in creation order.
-std::vector<std::string> task_names(const daqmx::MockAPI &mock) {
-    std::vector<std::string> names;
-    for (const auto &call: mock.calls_to("CreateTask"))
-        names.push_back(call["args"]["sessionName"]);
-    return names;
-}
-
-class SplitReadTest : public ::testing::Test {
-protected:
-    std::shared_ptr<synnax::Synnax> client;
-    synnax::rack::Rack rack;
-    std::shared_ptr<daqmx::MockAPI> mock = std::make_shared<daqmx::MockAPI>();
-    std::shared_ptr<daqmx::SugaredAPI> dmx = std::make_shared<daqmx::SugaredAPI>(
-        this->mock
-    );
-
-    void SetUp() override {
-        this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
+    int32 CfgSampClkTiming(
+        TaskHandle task,
+        const char source[],
+        const float64 rate,
+        const int32 activeEdge,
+        const int32 sampleMode,
+        const uInt64 sampsPerChan
+    ) override {
+        MockAPI::CfgSampClkTiming(
+            task,
+            source,
+            rate,
+            activeEdge,
+            sampleMode,
+            sampsPerChan
+        );
+        return this->fail(this->timing_error);
     }
 
-    synnax::ni::device::Device create_device(const std::string &alias) {
-        auto dev = synnax::ni::device::Device{
-            .rack = this->rack.key,
-            .name = alias,
-            .resource_name = x::uuid::create().to_string(),
-            .alias = alias,
-            .model = "PXI-6255",
-        };
-        EXPECT_NIL(this->client->ni.devices.create(dev));
-        return dev;
-    }
-
-    void create_virtual_channel(synnax::channel::Channel &ch) {
-        ch = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("ni_split"),
-            x::telem::FLOAT64_T,
-            true
-        ));
+    int32 TaskControl(TaskHandle task, const int32 action) override {
+        MockAPI::TaskControl(task, action);
+        return this->fail(this->verify_error);
     }
 };
 
-/// @brief returns a counter frequency channel on the given port and device.
-x::json::json ci_frequency(
-    const int port,
-    const synnax::channel::Key channel,
-    const std::string &device
-) {
-    return {
-        {"type", "ci_frequency"},
-        {"key", "ci" + std::to_string(port)},
-        {"port", port},
-        {"disabled", false},
-        {"channel", channel},
-        {"range", {{"lower", 2}, {"upper", 10000}}},
-        {"units", "Hz"},
-        {"edge", "Rising"},
-        {"meas_method", "DynamicAvg"},
-        {"meas_time", 1000000},
-        {"divisor", 4},
-        {"terminal", ""},
-        {"custom_scale", {{"type", "none"}}},
-        {"device", device},
-    };
+/// @brief parses the analog config of create_analog_config at the sample rate.
+std::unique_ptr<ReadTaskConfig> parse_analog_config(const double sample_rate = 25) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
+    j["sample_rate"] = sample_rate;
+    auto p = x::json::Parser(j);
+    auto cfg = std::make_unique<ReadTaskConfig>(client, p, "ni_analog_read");
+    EXPECT_NIL(p.error());
+    return cfg;
 }
+
+/// @brief applies an analog read config at the sample rate to a sample clock that runs
+/// at rate from timebase. A non-zero rate_status or timebase_status fails that read.
+x::errors::Error apply_at_rate(
+    const double sample_rate,
+    const float64 rate,
+    const float64 timebase,
+    const int32 rate_status = 0,
+    const int32 timebase_status = 0
+) {
+    const auto cfg = parse_analog_config(sample_rate);
+    auto api = std::make_shared<testutil::ClockAPI>();
+    api->rate = rate;
+    api->timebase = timebase;
+    api->rate_status = rate_status;
+    api->timebase_status = timebase_status;
+    return cfg->apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0});
+}
+
+/// @brief applies cfg to the rejecting API and returns its field errors.
+x::json::json apply_field_errors(
+    const ReadTaskConfig &cfg,
+    const std::shared_ptr<RejectingAPI> &api
+) {
+    const auto err = cfg.apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0});
+    EXPECT_TRUE(err.matches(x::errors::VALIDATION)) << err;
+    return x::json::json::parse(err.data())["errors"];
+}
+
+using SplitReadTest = testutil::SplitTest;
+using testutil::args_per_task;
+using testutil::ci_frequency;
+using testutil::task_names;
+}
+
+/// @brief it should put a Verify error on the field of the channel that DAQmx names.
+TEST(ReadTaskConfigTest, testApplyPutsVerifyErrorOnChannel) {
+    const auto cfg = parse_analog_config();
+    auto api = std::make_shared<RejectingAPI>();
+    api->verify_error = "Requested value is not a supported value for this property."
+                        "\n\nProperty: DAQmx_AI_Max\nValue Must Be Greater Than: -5.0"
+                        "\nValue Must Be Less Than: 5.0\nChannel Name: channels_0\n";
+    const auto fields = apply_field_errors(*cfg, api);
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "channels.0.range.upper");
+    EXPECT_EQ(fields[0]["message"], "Must be between -5 and 5");
+}
+
+/// @brief it should put a sample clock source error on the timing source field.
+TEST(ReadTaskConfigTest, testApplyPutsTimingSourceError) {
+    const auto cfg = parse_analog_config();
+    auto api = std::make_shared<RejectingAPI>();
+    api->timing_error = "Source terminal to be routed could not be found on the "
+                        "device.\n\nProperty: DAQmx_SampClk_Src\n";
+    const auto fields = apply_field_errors(*cfg, api);
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "timing_source");
+    EXPECT_EQ(
+        fields[0]["message"],
+        "Source terminal to be routed could not be found on the device."
+    );
+    EXPECT_TRUE(api->calls_to("TaskControl").empty());
+}
+
+/// @brief it should fail with a sample rate field error when DAQmx moves the rate by
+/// more than one step of the timebase, as an NI 9229 runs 1000 Hz at 1612.9 Hz.
+TEST(ReadTaskConfigTest, testApplyFailsOnMovedSampleRate) {
+    const auto err = apply_at_rate(1000, 1612.903226, 12.8e6);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
+    EXPECT_EQ(fields[0]["message"], "Device would run at 1612.903226 Hz");
+}
+
+/// @brief it should fail on a rate that moved by more than one step of the timebase
+/// but less than 0.1 % of the rate. 10000 Hz is 50 kHz / 5, so a 12.8 MHz timebase
+/// gives a 7.8 Hz step, and 9991 Hz is 9 Hz away.
+TEST(ReadTaskConfigTest, testApplyFailsOnRateMovedByMoreThanOneStep) {
+    const auto err = apply_at_rate(9991, 10000, 12.8e6);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
+    EXPECT_EQ(fields[0]["message"], "Device would run at 10000 Hz");
+}
+
+/// @brief it should accept the nearest rate of the timebase, as an X Series device
+/// runs 30000 Hz at 30003.0003 Hz.
+TEST(ReadTaskConfigTest, testApplyAcceptsNearestTimebaseRate) {
+    ASSERT_NIL(apply_at_rate(30000, 30003.0003, 100e6));
+}
+
+/// @brief it should fail on a rate one step away when the step is more than 0.1 % of
+/// the rate, as an X Series device runs 1004000 Hz at 1010101.01 Hz.
+TEST(ReadTaskConfigTest, testApplyFailsOnLargeTimebaseStep) {
+    const auto err = apply_at_rate(1004000, 1010101.0101, 100e6);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["message"], "Device would run at 1010101.01 Hz");
+}
+
+/// @brief it should start when DAQmx cannot report the sample rate, as the old minimum
+/// rate check did when it could not read the minimum.
+TEST(ReadTaskConfigTest, testApplySkipsRateCheckWhenRateIsUnreadable) {
+    ASSERT_NIL(apply_at_rate(1000, 1612.903226, 12.8e6, DAQmxErrorAttrNotSupported));
+}
+
+/// @brief it should accept a rate within 0.1 % when DAQmx cannot report the timebase,
+/// though one step of the timebase would fail it.
+TEST(ReadTaskConfigTest, testApplyAcceptsSmallMoveWhenTimebaseIsUnreadable) {
+    ASSERT_NIL(apply_at_rate(9991, 10000, 12.8e6, 0, DAQmxErrorAttrNotSupported));
+}
+
+/// @brief it should fail on a rate more than 0.1 % away when DAQmx cannot report the
+/// timebase.
+TEST(ReadTaskConfigTest, testApplyFailsOnLargeMoveWhenTimebaseIsUnreadable) {
+    const auto
+        err = apply_at_rate(1000, 1612.903226, 12.8e6, 0, DAQmxErrorAttrNotSupported);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
+}
+
+/// @brief it should accept a rate that DAQmx reads back with rounding, as a PXIe-4303
+/// reads 1000 Hz back as 1000.0000003 Hz.
+TEST(ReadTaskConfigTest, testApplyAcceptsRoundedRate) {
+    ASSERT_NIL(apply_at_rate(1000, 1000.0000003, 16.384e6));
 }
 
 /// @brief it should give each counter channel a DAQmx task of its own, as DAQmx

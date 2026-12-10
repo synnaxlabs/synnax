@@ -18,7 +18,7 @@ import {
   url,
 } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { batch } from "@/batch";
 import { channel } from "@/channel";
@@ -37,7 +37,7 @@ const RENAMED: channel.Payload = {
   isIndex: false,
   index: 0,
   virtual: true,
-  builtIn: false,
+  builtin: false,
   expression: "",
   operations: [],
   concurrency: control.Concurrency.exclusive,

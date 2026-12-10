@@ -17,7 +17,7 @@ import type { ReactElement } from "react";
 
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
-import { Keys } from "@/feature/schematic/Keys";
+import { EditCommands } from "@/feature/schematic/EditCommands";
 import { Layers } from "@/feature/schematic/layers";
 import { Legend } from "@/feature/schematic/Legend";
 import { CanvasMenu } from "@/feature/schematic/menu/CanvasMenu";
@@ -76,7 +76,7 @@ const Internal = (): ReactElement => {
   const handleSnapChange = (snap: Diagram.snap.State) =>
     dispatch(Session.Schematic.setSnap({ key, snap }));
 
-  const triggers = Viewport.DEFAULT_TRIGGERS[viewport.mode];
+  const gestures = Viewport.DEFAULT_GESTURES[viewport.mode];
 
   const handleDoubleClick = () => {
     if (isCurrentlyEditable) dispatch(Session.Nav.showBottom({}));
@@ -93,7 +93,6 @@ const Internal = (): ReactElement => {
   return (
     <Controller>
       <Base.Schematic
-        enableTriggers={isCurrentlyEditable}
         menu={<CanvasMenu />}
         selected={selected}
         onSelectionChange={handleSelectionChange}
@@ -108,7 +107,7 @@ const Internal = (): ReactElement => {
         tooltipsDisabled={tooltipsDisabled}
         snap={snap}
         onSnapChange={handleSnapChange}
-        triggers={triggers}
+        gestures={gestures}
         onDoubleClick={handleDoubleClick}
         onNodeClick={handleNodeClick}
         onNodeDoubleClick={handleNodeDoubleClick}
@@ -116,7 +115,7 @@ const Internal = (): ReactElement => {
         emptyContent={isCurrentlyEditable ? undefined : <EmptyContent />}
       >
         {isCurrentlyEditable && <Diagram.Background />}
-        {isCurrentlyEditable && <Keys />}
+        {isCurrentlyEditable && <EditCommands />}
         {isCurrentlyEditable && <Layers.Panel />}
         <Controls />
       </Base.Schematic>

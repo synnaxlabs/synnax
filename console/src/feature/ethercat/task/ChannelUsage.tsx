@@ -9,38 +9,35 @@
 
 import "@/feature/ethercat/task/ChannelUsage.css";
 
-import { channel, query } from "@synnaxlabs/client";
+import { channel, type ethercat, query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, License } from "@synnaxlabs/pluto";
 import { type deep, math, primitive, strings, unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import type { Device } from "@/feature/ethercat/device";
 import type { IndexOptions } from "@/feature/ethercat/task/configure";
 import {
   type Channel as TaskChannel,
   type DataTypes,
+  deployedReadChannelName,
   entryAt,
   hasEntry,
   mappedChannels,
+  NO_TAKE_BACK,
   type PDOType,
-  readChannelName,
   readChannelOf,
+  type TakeBack,
   writeChannelNames,
   writeChannelOf,
 } from "@/feature/ethercat/task/types";
 import { CSS } from "@/platform/css";
 
 /** @returns the keys of the channels that the slaves map, indexes among them. */
-const mappedKeys = (slaves: Device.SlaveDevice[]): number[] =>
+const mappedKeys = (slaves: ethercat.slave.Slave[]): number[] =>
   unique.unique(
     slaves
-      .flatMap((s) => [
-        s.properties.readIndex,
-        s.properties.writeStateIndex,
-        ...mappedChannels(s),
-      ])
+      .flatMap((s) => [s.readIndex ?? 0, s.writeStateIndex ?? 0, ...mappedChannels(s)])
       .filter(primitive.isNonZero),
   );
 
@@ -62,15 +59,18 @@ interface Creation {
 const creationsOf = (
   { indexProperty, nameSuffix }: IndexOptions,
   pdoType: PDOType,
-  slaves: Device.SlaveDevice[],
+  slaves: ethercat.slave.Slave[],
   channels: TaskChannel[],
   existing: DataTypes,
+  takeBack: TakeBack,
 ): Creation[] =>
   slaves.flatMap((slave) => {
-    const { identifier, pdos } = slave.properties;
-    // A new index clears the channels that the slave maps.
-    const indexGone = !existing.has(slave.properties[indexProperty]);
-    const gone = (key: number) => indexGone || !existing.has(key);
+    const { identifier, pdos } = slave;
+    const indexGone = !existing.has(slave[indexProperty] ?? 0);
+    const gone = (key: number) => !existing.has(key);
+    // A new index clears the channels that use it. A command channel has an index of
+    // its own, so it stays bound.
+    const cleared = (key: number) => indexGone || gone(key);
     const creations: Creation[] = [];
     if (indexGone)
       creations.push({
@@ -82,9 +82,9 @@ const creationsOf = (
       if (ch.device !== slave.key || ch.disabled || !hasEntry(ch)) continue;
       if (entryAt(pdos[pdoType], ch) == null) continue;
       if ("calibrated" in ch) {
-        if (gone(readChannelOf(slave, ch, existing)))
+        if (cleared(readChannelOf(slave, ch, existing)))
           creations.push({
-            name: readChannelName(slave, ch, existing),
+            name: deployedReadChannelName(slave, ch, existing, takeBack),
             data: 1,
             indexes: 0,
           });
@@ -94,7 +94,7 @@ const creationsOf = (
       // A new command channel gets an index of its own.
       if (gone(writeChannelOf(slave, ch, "command")))
         creations.push({ name: cmd, data: 1, indexes: 1 });
-      if (gone(writeChannelOf(slave, ch, "state")))
+      if (cleared(writeChannelOf(slave, ch, "state")))
         creations.push({ name: state, data: 1, indexes: 0 });
     }
     return creations;
@@ -113,9 +113,14 @@ export interface ChannelUsageProps {
   /** The path of the channels of the task in the form. */
   path: deep.Target<TaskChannel[]>;
   /** The slaves that the channels use, or undefined while they load. */
-  slaves: Device.SlaveDevice[] | undefined;
+  slaves: ethercat.slave.Slave[] | undefined;
   /** Whether the query for the slaves failed. */
   slavesFailed: boolean;
+  /**
+   * The channels that a deploy of read channels takes back, or null while they load. A
+   * write task leaves it out.
+   */
+  takeBack?: TakeBack | null;
 }
 
 /**
@@ -130,6 +135,7 @@ export const ChannelUsage = ({
   path,
   slaves,
   slavesFailed,
+  takeBack = NO_TAKE_BACK,
 }: ChannelUsageProps): ReactElement | null => {
   const channels = Form.useFieldValue(path);
   const keys = mappedKeys(slaves ?? []);
@@ -141,9 +147,9 @@ export const ChannelUsage = ({
       ? undefined
       : new Map((mapped ?? []).map((c) => [c.key, c.dataType.toString()]));
   const creations =
-    slaves == null || existing == null
+    slaves == null || existing == null || takeBack == null
       ? undefined
-      : creationsOf(indexOptions, pdoType, slaves, channels, existing);
+      : creationsOf(indexOptions, pdoType, slaves, channels, existing, takeBack);
   const names = unique.unique((creations ?? []).map(({ name }) => name));
   const { data: named, variant: namedVariant } = Channel.useResultMultiple(
     names.length === 0 ? null : { where: { name: { in: names } } },

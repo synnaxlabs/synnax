@@ -10,11 +10,20 @@
 package service_test
 
 import (
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/text"
+	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -23,8 +32,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -41,7 +52,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		proj = project.Project{Name: "Tombstones"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
@@ -153,7 +164,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			parent := createFolder(ctx)
 			g := createFolderIn(ctx, &parent)
 			dead := deleteShown(ctx, g)
-			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}))
 			Expect(plan.Records).To(Equal([]resource.ID{g.ResourceID()}))
 			Expect(plan.Entries).To(Equal([]impact.Entry{{
 				Record: channel.ResourceID(dead.Key()),
@@ -161,22 +172,6 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Path:   new(parent.Name + "." + g.Name + "." + dead.Name),
 			}}))
 			Expect(plan.Token).ToNot(BeEmpty())
-		})
-
-		It("Should count a tombstone whose channel the caller cannot see", func(
-			ctx SpecContext,
-		) {
-			g := createFolder(ctx)
-			dead := deleteShown(ctx, g)
-			hidden := channel.ResourceID(dead.Key())
-			plan := MustSucceed(layer.Tree.PlanDelete(
-				ctx,
-				db,
-				[]group.Key{g.Key},
-				func(id resource.ID) bool { return id != hidden },
-			))
-			Expect(plan.Entries).To(BeEmpty())
-			Expect(plan.Hidden.Delete).To(BeEquivalentTo(1))
 		})
 
 		It(
@@ -189,7 +184,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Group.NewWriter(tx).Create(ctx, &g)
 				})).To(Succeed())
-				Expect(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}, nil)).
+				Expect(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key})).
 					Error().To(MatchError(validate.ErrValidation))
 			},
 		)
@@ -197,7 +192,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		It("Should apply the delete with the token of its plan", func(ctx SpecContext) {
 			g := createFolder(ctx)
 			dead := deleteShown(ctx, g)
-			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}))
 			var applied impact.Plan
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				applied, err = layer.Tree.ApplyDelete(
@@ -205,7 +200,6 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 					tx,
 					[]group.Key{g.Key},
 					plan.Token,
-					nil,
 				)
 				return err
 			})).To(Succeed())
@@ -220,7 +214,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			ctx SpecContext,
 		) {
 			g := createFolder(ctx)
-			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}, nil))
+			plan := MustSucceed(layer.Tree.PlanDelete(ctx, db, []group.Key{g.Key}))
 			dead := deleteShown(ctx, g)
 			err := db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := layer.Tree.ApplyDelete(
@@ -228,7 +222,6 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 					tx,
 					[]group.Key{g.Key},
 					plan.Token,
-					nil,
 				)
 				return err
 			})
@@ -626,11 +619,547 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		})).To(Succeed())
 		expectShows(ctx, sch, dead.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, "", nil)
+			_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, "")
 			return err
 		})).To(Succeed())
 		expectShows(ctx, sch, live.Key())
 		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
+	})
+
+	Describe("Arc heals", func() {
+		// createChannelsIn creates a channel in folder g, or at the top level when g is
+		// nil, for each of names.
+		createChannelsIn := func(
+			ctx SpecContext,
+			g *group.Key,
+			names ...string,
+		) []channel.Channel {
+			GinkgoHelper()
+			channels := make([]channel.Channel, len(names))
+			for i, name := range names {
+				channels[i] = channel.Channel{
+					Name:     name,
+					DataType: telem.Float64T,
+					Virtual:  true,
+					Group:    g,
+				}
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).CreateMany(ctx, &channels)
+			})).To(Succeed())
+			return channels
+		}
+		createChannels := func(ctx SpecContext, names ...string) []channel.Channel {
+			GinkgoHelper()
+			return createChannelsIn(ctx, nil, names...)
+		}
+		deleteChannels := func(ctx SpecContext, channels ...channel.Channel) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := layer.Channel.NewWriter(tx)
+				for _, ch := range channels {
+					if err := w.Delete(ctx, ch.Key(), false); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+		}
+		createArc := func(ctx SpecContext, src arc.Source) arc.Key {
+			GinkgoHelper()
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name:   UniqueChannelName(),
+				Source: src,
+			}}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Arc.NewWriter(tx).Create(ctx, &a)
+			})).To(Succeed())
+			return a.Base().Key
+		}
+		retrieveArc := func(ctx SpecContext, k arc.Key) arc.Base {
+			GinkgoHelper()
+			var a arc.Arc
+			Expect(layer.Arc.NewRetrieve().
+				Where(arc.MatchKeys(k)).
+				Entry(&a).
+				Exec(ctx, db)).To(Succeed())
+			return a.Base()
+		}
+		graphInputs := func(ctx SpecContext, k arc.Key) map[string]msgpack.EncodedJSON {
+			GinkgoHelper()
+			src, ok := retrieveArc(ctx, k).Source.Variant.(arc.GraphSource)
+			Expect(ok).To(BeTrue())
+			return src.Graph.Inputs
+		}
+		holdsChannel := func(k channel.Key) types.GomegaMatcher {
+			return HaveKeyWithValue("channel", BeNumerically("==", k))
+		}
+		// healText creates a text Arc that reads two channels and writes two, waits for
+		// its lists, deletes the first channel it reads and the first it writes, and
+		// makes one at each path in one transaction. It returns the Arc's key, the Arc
+		// before the delete, the Arc in the transaction of the heal, and the channels
+		// it made at the read path and the write path.
+		healText := func(
+			ctx SpecContext,
+		) (arc.Key, arc.Base, arc.Base, []channel.Channel) {
+			GinkgoHelper()
+			made := createChannels(
+				ctx,
+				UniqueChannelName(),
+				UniqueChannelName(),
+				UniqueChannelName(),
+				UniqueChannelName(),
+			)
+			k := createArc(ctx, arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: made[0].Name + " * 2.0 -> " + made[2].Name + "\n" +
+					made[1].Name + " * 2.0 -> " + made[3].Name,
+			}}})
+			reads := []channel.Key{made[0].Key(), made[1].Key()}
+			writes := []channel.Key{made[2].Key(), made[3].Key()}
+			Eventually(func(g Gomega) {
+				b := retrieveArc(ctx, k)
+				g.Expect(b.Reads).To(Equal(reads))
+				g.Expect(b.Writes).To(Equal(writes))
+			}).WithTimeout(10 * time.Second).Should(Succeed())
+			before := retrieveArc(ctx, k)
+			deleteChannels(ctx, made[0], made[2])
+			live := []channel.Channel{
+				{Name: made[0].Name, DataType: telem.Float64T, Virtual: true},
+				{Name: made[2].Name, DataType: telem.Float64T, Virtual: true},
+			}
+			var healed arc.Arc
+			// A compile after the commit binds the text again, so the Arc is read in
+			// the transaction of the heal.
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Channel.NewWriter(tx).
+					CreateMany(ctx, &live); err != nil {
+					return err
+				}
+				return layer.Arc.NewRetrieve().
+					Where(arc.MatchKeys(k)).
+					Entry(&healed).
+					Exec(ctx, tx)
+			})).To(Succeed())
+			return k, before, healed.Base(), live
+		}
+		// createGraphArc creates a graph Arc with functions and a node for each entry
+		// of inputs.
+		createGraphArc := func(
+			ctx SpecContext,
+			functions ir.Functions,
+			inputs map[string]msgpack.EncodedJSON,
+		) arc.Key {
+			GinkgoHelper()
+			nodes := make(graph.Nodes, 0, len(inputs))
+			for key := range inputs {
+				nodes = append(nodes, graph.Node{Key: key})
+			}
+			return createArc(
+				ctx,
+				arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+					Functions: functions,
+					Nodes:     nodes,
+					Inputs:    inputs,
+				}}},
+			)
+		}
+		// drive returns a function drive that writes to its channel param target, which
+		// has direction d.
+		drive := func(d arctypes.ChanDirection) ir.Functions {
+			target := arctypes.Chan(arctypes.F64())
+			target.ChanDirection = d
+			return ir.Functions{{
+				Key:    "drive",
+				Inputs: arctypes.Params{{Name: "target", Type: target}},
+				Body:   ir.Body{Raw: "{ target = 1.0 }"},
+			}}
+		}
+		// planMove creates a channel at the top level for each channel of dead, then
+		// plans their move into folder g, where dead were.
+		planMove := func(
+			ctx SpecContext,
+			g group.Group,
+			dead ...channel.Channel,
+		) ([]channel.Key, impact.Plan) {
+			GinkgoHelper()
+			names := make([]string, len(dead))
+			for i, ch := range dead {
+				names[i] = ch.Name
+			}
+			keys := channel.KeysFromChannels(createChannels(ctx, names...))
+			return keys, MustSucceed(layer.Tree.PlanMove(
+				ctx,
+				db,
+				keys,
+				&g.Key,
+				impact.PlanOptions{},
+			))
+		}
+
+		It(
+			"Should move the read node of a graph onto the channel made at its path "+
+				"and keep its write node on the deleted channel in one create",
+			func(
+				ctx SpecContext,
+			) {
+				dead := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
+				k := createGraphArc(ctx, nil, map[string]msgpack.EncodedJSON{
+					"source": {"type": "on", "channel": float64(dead[0].Key())},
+					"sink":   {"type": "write", "channel": float64(dead[1].Key())},
+				})
+				deleteChannels(ctx, dead...)
+				rec := &Recorder[arc.Key, arc.Action]{}
+				DeferCleanup(layer.Arc.OnAction(rec.Record))
+				live := createChannels(ctx, dead[0].Name, dead[1].Name)
+				inputs := graphInputs(ctx, k)
+				Expect(inputs["source"]).To(holdsChannel(live[0].Key()))
+				Expect(inputs["sink"]).To(holdsChannel(dead[1].Key()))
+				seen := rec.Snapshot()
+				Expect(seen).To(HaveLen(1))
+				Expect(seen[0].Key).To(Equal(k))
+				Expect(seen[0].Actions).To(HaveLen(1))
+				Expect(seen[0].Actions[0].Create).ToNot(BeNil())
+				Expect(
+					seen[0].Actions[0].Create.Arc.Base(),
+				).To(Equal(retrieveArc(ctx, k)))
+				Expect(tombstones(ctx)).ToNot(ContainElement(HaveField(
+					"Key",
+					BeElementOf(channel.KeysFromChannels(dead)),
+				)))
+			},
+		)
+
+		DescribeTable(
+			"Should move the read node of a graph onto the channel made at its path "+
+				"and keep a node whose channel param can write on the deleted channel "+
+				"in one create",
+			func(ctx SpecContext, d arctypes.ChanDirection) {
+				dead := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
+				k := createGraphArc(ctx, drive(d), map[string]msgpack.EncodedJSON{
+					"source": {"type": "on", "channel": float64(dead[0].Key())},
+					"drive":  {"type": "drive", "target": float64(dead[1].Key())},
+				})
+				deleteChannels(ctx, dead...)
+				live := createChannels(ctx, dead[0].Name, dead[1].Name)
+				inputs := graphInputs(ctx, k)
+				Expect(inputs["source"]).To(holdsChannel(live[0].Key()))
+				Expect(inputs["drive"]).To(
+					HaveKeyWithValue("target", BeNumerically("==", dead[1].Key())),
+				)
+			},
+			Entry("with no direction", arctypes.ChanDirectionNone),
+			Entry("with both directions", arctypes.ChanDirectionReadWrite),
+		)
+
+		It(
+			"Should move a graph Arc's lists onto the channel made at the path of one "+
+				"that its function reads and writes by name and keep its write node "+
+				"on the deleted channel in one create",
+			func(ctx SpecContext) {
+				trigger := createChannels(ctx, UniqueChannelName())
+				dead := createChannels(ctx, UniqueChannelName())
+				name := dead[0].Name
+				k := createArc(
+					ctx,
+					arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+						Functions: ir.Functions{
+							{
+								Key: "open_valve",
+								Inputs: arctypes.Params{
+									{Name: "v", Type: arctypes.F64()},
+								},
+								Outputs: arctypes.Params{
+									{Name: ir.DefaultOutputParam, Type: arctypes.F64()},
+								},
+								Body: ir.Body{
+									Raw: "{\n\t" + name + " = v + " + name +
+										"\n\treturn v\n}",
+								},
+							},
+						},
+						Nodes: graph.Nodes{
+							{Key: "source"},
+							{Key: "open_valve"},
+							{Key: "sink"},
+						},
+						Edges: graph.Edges{
+							{
+								Key: "trigger",
+								Source: ir.Handle{
+									Node:  "source",
+									Param: ir.DefaultOutputParam,
+								},
+								Target: ir.Handle{Node: "open_valve", Param: "v"},
+							},
+							{
+								Key: "drive",
+								Source: ir.Handle{
+									Node:  "open_valve",
+									Param: ir.DefaultOutputParam,
+								},
+								Target: ir.Handle{
+									Node:  "sink",
+									Param: ir.DefaultInputParam,
+								},
+							},
+						},
+						Inputs: map[string]msgpack.EncodedJSON{
+							"source": {
+								"type":    "on",
+								"channel": float64(trigger[0].Key()),
+							},
+							"open_valve": {"type": "open_valve"},
+							"sink": {
+								"type":    "write",
+								"channel": float64(dead[0].Key()),
+							},
+						},
+					}}},
+				)
+				held := []channel.Key{dead[0].Key()}
+				Eventually(func(g Gomega) {
+					b := retrieveArc(ctx, k)
+					g.Expect(b.Reads).To(Equal(held))
+					g.Expect(b.Writes).To(Equal(held))
+				}).WithTimeout(10 * time.Second).Should(Succeed())
+				deleteChannels(ctx, dead...)
+				live := []channel.Channel{
+					{Name: name, DataType: telem.Float64T, Virtual: true},
+				}
+				var healed arc.Arc
+				// A compile after the commit binds the function again, so the Arc is
+				// read in the transaction of the heal.
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := layer.Channel.NewWriter(tx).
+						CreateMany(ctx, &live); err != nil {
+						return err
+					}
+					return layer.Arc.NewRetrieve().
+						Where(arc.MatchKeys(k)).
+						Entry(&healed).
+						Exec(ctx, tx)
+				})).To(Succeed())
+				b := healed.Base()
+				moved := []channel.Key{live[0].Key()}
+				Expect(b.Reads).To(Equal(moved))
+				Expect(b.Writes).To(Equal(moved))
+				src, ok := b.Source.Variant.(arc.GraphSource)
+				Expect(ok).To(BeTrue())
+				Expect(src.Graph.Inputs["sink"]).To(holdsChannel(dead[0].Key()))
+			},
+		)
+
+		It("Should move a text Arc's reads and writes onto the channels made at the "+
+			"paths of ones it used and keep its text", func(ctx SpecContext) {
+			_, before, healed, live := healText(ctx)
+			Expect(
+				healed.Reads,
+			).To(Equal([]channel.Key{before.Reads[1], live[0].Key()}))
+			Expect(
+				healed.Writes,
+			).To(Equal([]channel.Key{before.Writes[1], live[1].Key()}))
+			Expect(healed.Source).To(Equal(before.Source))
+		})
+
+		DescribeTable(
+			"Should count a graph Arc that can write a deleted channel as kept in the "+
+				"plan of a move to its path",
+			func(
+				ctx SpecContext,
+				functions ir.Functions,
+				inputs func(channel.Key) map[string]msgpack.EncodedJSON,
+			) {
+				g := createFolder(ctx)
+				dead := createChannelsIn(ctx, &g.Key, UniqueChannelName())
+				k := createGraphArc(ctx, functions, inputs(dead[0].Key()))
+				deleteChannels(ctx, dead...)
+				_, planned := planMove(ctx, g, dead...)
+				Expect(planned.Entries).ToNot(ContainElement(
+					HaveField("Record", arc.ResourceID(k)),
+				))
+				Expect(planned.Kept).To(BeEquivalentTo(1))
+			},
+			Entry(
+				"through a write node",
+				ir.Functions(nil),
+				func(k channel.Key) map[string]msgpack.EncodedJSON {
+					return map[string]msgpack.EncodedJSON{
+						"sink": {"type": "write", "channel": float64(k)},
+					}
+				},
+			),
+			Entry(
+				"through a node that can write the channel that a read node reads",
+				drive(arctypes.ChanDirectionNone),
+				func(k channel.Key) map[string]msgpack.EncodedJSON {
+					return map[string]msgpack.EncodedJSON{
+						"source": {"type": "on", "channel": float64(k)},
+						"drive":  {"type": "drive", "target": float64(k)},
+					}
+				},
+			),
+		)
+
+		It(
+			"Should plan a move's heal of a text Arc that only writes a deleted "+
+				"channel as a retarget that moves its writes and keeps its text",
+			func(ctx SpecContext) {
+				g := createFolder(ctx)
+				dead := createChannelsIn(ctx, &g.Key, UniqueChannelName())
+				src := createChannels(ctx, UniqueChannelName())
+				k := createArc(ctx, arc.Source{Variant: arc.TextSource{Text: text.Text{
+					Raw: src[0].Name + " * 2.0 -> " + dead[0].Name,
+				}}})
+				Eventually(func(g Gomega) {
+					g.Expect(
+						retrieveArc(ctx, k).Writes,
+					).To(Equal([]channel.Key{dead[0].Key()}))
+				}).WithTimeout(10 * time.Second).Should(Succeed())
+				before := retrieveArc(ctx, k)
+				deleteChannels(ctx, dead...)
+				keys, planned := planMove(ctx, g, dead...)
+				var entries []impact.Entry
+				Expect(planned.Entries).To(ContainElement(
+					HaveField("Record", arc.ResourceID(k)),
+					&entries,
+				))
+				Expect(
+					entries,
+				).To(ConsistOf(HaveField("Effect", impact.EffectRetarget)))
+				Expect(planned.Kept).To(BeZero())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := layer.Tree.ApplyMove(
+						ctx,
+						tx,
+						keys,
+						&g.Key,
+						impact.ApplyOptions{Token: planned.Token},
+					)
+					return err
+				})).To(Succeed())
+				after := retrieveArc(ctx, k)
+				Expect(after.Writes).To(Equal(keys))
+				Expect(after.Source).To(Equal(before.Source))
+				Expect(
+					MustSucceed(layer.Channel.Uses(ctx, db, keys))[0],
+				).To(ContainElement(
+					SatisfyAll(
+						HaveField("Holder.Key", k.String()),
+						HaveField("Direction", channel.DirectionWrite),
+					),
+				))
+			},
+		)
+
+		It("Should plan a move's heal of a graph Arc as one retarget that moves its "+
+			"read node and keeps its write node", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			dead := createChannelsIn(
+				ctx,
+				&g.Key,
+				UniqueChannelName(),
+				UniqueChannelName(),
+			)
+			k := createGraphArc(ctx, nil, map[string]msgpack.EncodedJSON{
+				"source": {"type": "on", "channel": float64(dead[0].Key())},
+				"sink":   {"type": "write", "channel": float64(dead[1].Key())},
+			})
+			deleteChannels(ctx, dead...)
+			keys, planned := planMove(ctx, g, dead...)
+			var entries []impact.Entry
+			Expect(planned.Entries).To(ContainElement(
+				HaveField("Record", arc.ResourceID(k)),
+				&entries,
+			))
+			Expect(entries).To(ConsistOf(HaveField("Effect", impact.EffectRetarget)))
+			Expect(planned.Kept).To(BeZero())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Tree.ApplyMove(
+					ctx,
+					tx,
+					keys,
+					&g.Key,
+					impact.ApplyOptions{Token: planned.Token},
+				)
+				return err
+			})).To(Succeed())
+			inputs := graphInputs(ctx, k)
+			Expect(inputs["source"]).To(holdsChannel(keys[0]))
+			Expect(inputs["sink"]).To(holdsChannel(dead[1].Key()))
+		})
+
+		It("Should count an Arc in the delete plan of a channel made at the path of "+
+			"one it read", func(ctx SpecContext) {
+			k, _, _, made := healText(ctx)
+			live := made[0]
+			uses := MustSucceed(layer.Channel.Uses(ctx, db, []channel.Key{live.Key()}))
+			Expect(uses[0]).To(ConsistOf(channel.Use{
+				Holder:    gorp.NewTarget(string(resource.TypeArc), k),
+				Direction: channel.DirectionRead,
+			}))
+			plan := MustSucceed(layer.Impact.Plan(
+				ctx,
+				db,
+				[]resource.ID{channel.ResourceID(live.Key())},
+				impact.PlanOptions{},
+			))
+			Expect(plan.Kept).To(BeEquivalentTo(1))
+		})
+
+		It("Should resync the task of a deployed graph Arc that a heal moves and keep "+
+			"the channels the Driver took", func(ctx SpecContext) {
+			made := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
+			k := createArc(ctx, arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+				Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
+				Edges: graph.Edges{{
+					Key:    "edge",
+					Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "sink", Param: ir.DefaultInputParam},
+				}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"source": {"type": "on", "channel": float64(made[0].Key())},
+					"sink":   {"type": "write", "channel": float64(made[1].Key())},
+				},
+			}}})
+			rck := MustSucceed(
+				layer.Rack.RetrieveOrCreateEmbedded(ctx, UniqueChannelName()),
+			)
+			var tsk *task.Task
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				tsk, err = layer.Arc.NewWriter(tx).
+					UpdateTask(ctx, k, arc.TaskUpdate{Rack: &rck.Key})
+				return err
+			})).To(Succeed())
+			MustSucceed(layer.Arc.DeployProgram(ctx, k, rck.Key))
+			renamed := UniqueChannelName()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Arc.NewWriter(tx).Apply(ctx, k, arc.NewSetAction(
+					arc.SetPayload{Path: []string{"name"}, Value: renamed},
+				))
+			})).To(Succeed())
+			// The resync that renames the task also runs the one that the create
+			// scheduled, so no resync is pending at the heal.
+			Eventually(func(g Gomega) string {
+				var t task.Task
+				g.Expect(layer.Task.NewRetrieve().
+					Where(task.MatchKeys(tsk.Key)).
+					Entry(&t).
+					Exec(ctx, db)).To(Succeed())
+				return t.Name
+			}).WithTimeout(10 * time.Second).Should(Equal(renamed))
+			deleteChannels(ctx, made[0])
+			createChannels(ctx, made[0].Name)
+			healed := MustSucceed(arc.Hash(retrieveArc(ctx, k)))
+			Eventually(func(g Gomega) {
+				g.Expect(layer.Arc.RetrieveDrift(ctx, db, k)).To(HaveKeyWithValue(
+					k,
+					SatisfyAll(
+						HaveField("Stored.Text", healed),
+						HaveField("Reads", Equal([]channel.Key{made[0].Key()})),
+					),
+				))
+			}).WithTimeout(10 * time.Second).Should(Succeed())
+		})
 	})
 })
 
@@ -638,7 +1167,7 @@ var _ = Describe("Channel heals across starts", func() {
 	It("Should heal a schematic's link onto a metrics channel that a start makes again",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
-			first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+			first := MustSucceed(svclayer.Open(ctx, n))
 			firstOpen := true
 			DeferCleanup(func(ctx SpecContext) {
 				if firstOpen {
@@ -674,7 +1203,7 @@ var _ = Describe("Channel heals across starts", func() {
 			})).To(Succeed())
 			firstOpen = false
 			Expect(first.Close(ctx)).To(Succeed())
-			second := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			second := MustOpenContext(svclayer.Open(ctx, n))
 			var live channel.Channel
 			Expect(second.Channel.NewRetrieve().
 				Where(channel.MatchNames(metricName)).

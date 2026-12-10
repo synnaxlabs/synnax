@@ -158,8 +158,8 @@
   "E3010": {
     "severity": "error",
     "message": "invalid assignment",
-    "problem": "An assignment has a target that does not accept it, such as a loop variable or a slice.",
-    "example": "func f() {\n    for i := range(3) {\n        i = 1\n    }\n}"
+    "problem": "An assignment has a target that does not accept it, such as a loop variable, a slice, or a channel in a sequence or a stage.",
+    "example": "func f() {\n    for i := range(3) {\n        i = 1\n    }\n}\n\nsequence main {\n    stage run {\n        count += 1\n    }\n}"
   },
   "E3011": {
     "severity": "error",
@@ -211,8 +211,8 @@
   },
   "E4007": {
     "severity": "error",
-    "message": "a module cannot have a top-level flow",
-    "problem": "A module has a top-level flow.",
+    "message": "a module cannot have a top-level flow or inline",
+    "problem": "A module has a top-level flow or `inline`.",
     "example": "sensor -> sensor_avg"
   },
   "E4008": {
@@ -272,13 +272,13 @@
   "E5005": {
     "severity": "error",
     "message": "invalid transition target",
-    "problem": "A transition has a target that the code cannot reach from there, such as `next` outside a sequence or in the last stage.",
+    "problem": "A transition has a target that the code cannot reach from there, such as `next` outside a stage or sequence.",
     "example": "sensor > 10 => next"
   },
   "E5006": {
     "severity": "error",
     "message": "invalid flow operator",
-    "problem": "A `=>` sends values into `select` or into a routing table.",
+    "problem": "A flow has the wrong arrow for its target.",
     "example": "sensor -> select() => {\n    true: 1 -> valve_cmd,\n    false: 0 -> valve_cmd\n}"
   },
   "E5007": {
@@ -289,8 +289,8 @@
   },
   "E5008": {
     "severity": "error",
-    "message": "an inline stage or sequence cannot have a name",
-    "problem": "An inline stage or sequence has a name.",
+    "message": "a stage or sequence cannot have a name here",
+    "problem": "A stage or sequence that is written after `inline` or in a flow has a name.",
     "example": "sequence main {\n    stage a {\n        sensor -> select() -> {\n            true: stage my_stage { 1 -> valve_cmd }\n        }\n    }\n    stage b {\n        1 -> valve_cmd\n    }\n}\n\nsensor > 1 => main"
   },
   "E5009": {
@@ -325,15 +325,33 @@
   },
   "E5014": {
     "severity": "error",
-    "message": "dataflow cycle",
-    "problem": "A set of flows feed each other in a loop, so no flow can run first.",
-    "example": ""
+    "message": "flow loop",
+    "problem": "A flow triggers itself, directly or through other flows, so it runs with no end.",
+    "example": "count_ch + 1 -> count_ch"
   },
   "E5015": {
     "severity": "error",
     "message": "channel limit exceeded",
     "problem": "A program has more top-level variables than Arc allows.",
     "example": ""
+  },
+  "E5016": {
+    "severity": "error",
+    "message": "unsupported channel",
+    "problem": "The code reads or writes a channel whose data type Arc has no type for, such as bytes.",
+    "example": "frame -> sensor"
+  },
+  "E5017": {
+    "severity": "error",
+    "message": "invalid stage or sequence declaration",
+    "problem": "Only a named top-level stage or sequence can have parameters. A parameter list cannot be empty.",
+    "example": "sequence main {\n    stage hold(limit f64) {\n    }\n}"
+  },
+  "E5018": {
+    "severity": "error",
+    "message": "missing inline",
+    "problem": "A stage or sequence that runs in place has no `inline` in front of it. This is an anonymous stage or sequence, or the name of one with no trigger.",
+    "example": "sensor > 1 => stage {\n    1 -> valve_cmd\n}"
   },
   "W2000": {
     "severity": "warning",
@@ -382,5 +400,11 @@
     "message": "declare variables at the top of a stage or sequence",
     "problem": "A stage or a sequence declares a variable after one of its steps. Declare each variable before the first step.",
     "example": "import time\n\nsequence main {\n    stage a {\n        true => next\n    }\n    t0 := time.now()\n    stage b {\n        time.wait(1s)\n    }\n}\n\ntrue => main"
+  },
+  "W5001": {
+    "severity": "warning",
+    "message": "possible flow loop",
+    "problem": "A flow triggers itself through flows in other stages or steps. If they run at the same time, it runs with no end.",
+    "example": "stage fill {\n    sensor -> sensor_avg\n}\n\nstage drain {\n    sensor_avg -> sensor\n}"
   }
 }

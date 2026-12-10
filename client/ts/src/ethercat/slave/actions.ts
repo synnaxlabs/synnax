@@ -9,7 +9,7 @@
 
 import { type patch, TimeStamp, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { channel } from "@/channel";
@@ -25,6 +25,7 @@ import {
   opModeZ,
   pdOsZ,
   readBindingZ,
+  settingsZ,
   type Slave,
   startupParameterZ,
   writeBindingZ,
@@ -43,6 +44,7 @@ const documentZ = z.object({
   pdos: pdOsZ,
   opModes: opModeZ.array(),
   switchedAt: zod.nullToUndefined(TimeStamp.z),
+  settings: zod.nullToUndefined(settingsZ),
   identifier: z.string(),
   disabled: z.boolean(),
   opMode: zod.nullToUndefined(opModeChoiceZ),

@@ -8,13 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { type destructor, type record, scheduler, sync, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
-import { NotFoundError } from "@/errors";
+import { InternalError, NotFoundError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import { isOffline } from "@/query/offline";
 import { type Retrieves, type Trigger, trigger } from "@/query/query";
-import { fetchSurvivors, type Keyed, type Table } from "@/query/table";
+import {
+  type Answer,
+  answerOf,
+  fetchSurvivors,
+  type Keyed,
+  type Table,
+} from "@/query/table";
 import type { Params } from "@/query/types";
 
 /** A retrieve that can ask for the uses of the records it selects. */
@@ -26,8 +32,8 @@ type Single<K extends record.Key> = Request & { key: K };
 /** A record whose retrieve can fill the resources that use it. */
 type Used<K extends record.Key> = Keyed<K> & object & { uses?: unknown[] };
 
-/** Joins a burst of reference changes, such as the moves of a drag. */
-const REFETCH_DEBOUNCE = TimeSpan.milliseconds(100);
+/** Limits refetches of uses to one per interval while changes keep coming. */
+const REFETCH_INTERVAL = TimeSpan.milliseconds(100);
 
 /** The channel on which the Core names the records whose holders changed. */
 export const REFERENCE_CHANGE_CHANNEL_NAME = "sy_reference_change";
@@ -36,15 +42,19 @@ export const REFERENCE_CHANGE_CHANNEL_NAME = "sy_reference_change";
  * Calls onChange with the keys, as text, of the records of type whose holders a commit
  * changed. Call it before the cache streams.
  * @param type - The resource type of the records, such as "channel".
+ * @param records - The records, in the plural words the Console uses, such as
+ * "channels".
  */
 const listenReferenceChanges = (
   cache: Cache,
   type: string,
+  records: string,
   onChange: (keys: Set<string>) => void,
 ): void => {
   const prefix = `${type}:`;
   cache.listen({
     channel: REFERENCE_CHANGE_CHANNEL_NAME,
+    records,
     schema: z.string(),
     onChange: (ids) => {
       const keys = new Set<string>();
@@ -75,8 +85,8 @@ export interface UsesConfig<
   table: Table<K, R>;
   /** The schema of a record key. */
   key: z.ZodType<K, K>;
-  /** Sends a retrieve to the Core. */
-  retrieve: (request: Q) => Promise<R[]>;
+  /** Sends a retrieve to the Core. An {@link Answer} keeps the seq of the Core read. */
+  retrieve: (request: Q) => Promise<R[] | Answer<R>>;
   /** Builds a retrieve, with uses, of the records whose keys match the filter. */
   request: (key: { eq: K } | { in: K[] }) => Q;
   /**
@@ -128,9 +138,8 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     const { name, cache, table, key } = cfg;
     this.cfg = cfg;
     // No table fetch, so the reconcile after a reconnect cannot write uses.
-    const store = cache.createTable<K, Used<K>>({
-      name: `${name}.uses`,
-    });
+    // The uses show in views of the records, so a failure names the records.
+    const store = cache.createTable<K, Used<K>>({ name: table.name });
     store.hold({ held: () => this.watched() });
     // A record created again under a deleted key reads its uses again.
     table.subscribe((event) => {
@@ -144,9 +153,10 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     this.store = store;
     // A reference change names the records whose uses changed. Refetches run outside
     // the change stream and one at a time, so an older reply cannot overwrite a newer
-    // one. A change that arrives while a refetch waits joins it.
+    // one. A change that arrives while a refetch waits joins it. The refetch is
+    // throttled, so a steady stream of changes cannot hold it off.
     const mu = sync.createMutex({ waiting: false });
-    this.refetch = scheduler.debounce(() => {
+    this.refetch = scheduler.throttle(() => {
       if (mu.waiting) return;
       mu.waiting = true;
       mu.runExclusive(async () => {
@@ -155,16 +165,20 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       }).catch((exc: unknown) => {
         // The refetch after the next reconnect fetches the uses again.
         if (isOffline(exc)) return;
-        cache.onError(new Error(`failed to refetch ${name} uses`, { cause: exc }));
+        cache.onError(
+          new InternalError("cacheRefresh", {
+            cause: new Error(`failed to refetch ${name} uses`, { cause: exc }),
+          }),
+        );
       });
-    }, REFETCH_DEBOUNCE);
+    }, REFETCH_INTERVAL);
     const onChange = (keys: Set<string> | "all"): void => {
       this.changes.count++;
       if (keys === "all") this.named = "all";
       else this.name(keys);
       this.refetch();
     };
-    listenReferenceChanges(cache, cfg.type, onChange);
+    listenReferenceChanges(cache, cfg.type, table.name, onChange);
     // Uses fetched before the stream went live may have missed a change. Only those
     // held now refetch, since a later fetch reads them live.
     cache.onEpoch((epoch) => {
@@ -229,11 +243,15 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   }
 
   /**
-   * @returns whether the query asks for uses of the record that the client does not
-   * hold, so that only a fetch can answer it.
+   * @param matched - Whether the filter of the query matches the record.
+   * @returns matched, or null when the record matches and the query asks for uses of it
+   * that the client does not hold, so that only a fetch can answer it.
    */
-  lacks(record: R, query: Q): boolean {
-    return query.includeUses === true && this.store.get(record.key) == null;
+  match(record: R, query: Q, matched: boolean): boolean | null {
+    if (!matched) return false;
+    return query.includeUses === true && this.store.get(record.key) == null
+      ? null
+      : true;
   }
 
   /**
@@ -253,13 +271,13 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   }
 
   /**
-   * Fetches the records that the request selects. A request that asks for uses keeps
-   * them apart from the records it returns.
+   * Fetches the records that the request selects, with the seq of the Core read. A
+   * request that asks for uses keeps them apart from the records it returns.
    */
-  async fetch(request: Q): Promise<R[]> {
-    if (request.includeUses !== true) return await this.cfg.retrieve(request);
+  async fetch(request: Q): Promise<Answer<R>> {
+    if (request.includeUses !== true) return answerOf(await this.cfg.retrieve(request));
     const changes = this.changes.count;
-    const records = await this.retrieve(request);
+    const { records, seq } = await this.retrieve(request);
     this.store.relay(
       records.map(({ key, uses }) => ({ key, uses })),
       "fetch",
@@ -269,7 +287,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       this.name(records.map(({ key }) => String(key)));
       this.refetch();
     }
-    return records.map(this.cfg.strip ?? stripCopy);
+    return { records: records.map(this.cfg.strip ?? stripCopy), seq };
   }
 
   private watched(): Set<K> {
@@ -302,10 +320,9 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
       await store.track(async (since) => {
         const { found } = await fetchSurvivors(
           async (keys: K[]) =>
-            (await this.retrieve(cfg.request({ in: keys }))).map(({ key, uses }) => ({
-              key,
-              uses,
-            })),
+            (await this.retrieve(cfg.request({ in: keys }))).records.map(
+              ({ key, uses }) => ({ key, uses }),
+            ),
           keys,
         );
         store.ingest(found, { mode: "set", since });
@@ -322,19 +339,21 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
 
   // A delete of a record that a retrieve returns makes its uses stale, so the retrieve
   // runs again.
-  private async retrieve(request: Q): Promise<R[]> {
+  private async retrieve(request: Q): Promise<Answer<R>> {
     const { deletes } = this;
     const since = deletes.seq;
     deletes.inFlight++;
-    let records: R[];
+    let answer: Answer<R>;
     try {
-      records = await this.cfg.retrieve(request);
+      answer = answerOf(await this.cfg.retrieve(request));
     } finally {
       deletes.inFlight--;
     }
-    const overtaken = records.some(({ key }) => (deletes.at.get(key) ?? 0) > since);
+    const overtaken = answer.records.some(
+      ({ key }) => (deletes.at.get(key) ?? 0) > since,
+    );
     if (deletes.inFlight === 0) deletes.at.clear();
-    return overtaken ? await this.retrieve(request) : records;
+    return overtaken ? await this.retrieve(request) : answer;
   }
 
   private async fetchSingle({ key, includeUses }: Single<K>): Promise<K> {
@@ -342,12 +361,12 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     const notFound = () => new NotFoundError(`${name} with key ${key} not found`);
     if (includeUses === true)
       return await table.track(async (since) => {
-        const records = await this.fetch(request({ eq: key }));
+        const { records, seq } = await this.fetch(request({ eq: key }));
         if (records.length === 0) {
           table.ingestDeletes([key], since);
           throw notFound();
         }
-        table.ingest(records, { since });
+        table.ingest(records, { since, seq });
         return key;
       });
     if ((await table.retrieve([key])).length === 0) throw notFound();

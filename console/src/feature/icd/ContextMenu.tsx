@@ -10,7 +10,6 @@
 import { icd } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, ICD } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
@@ -33,8 +32,6 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the ICD. Without it, Rename is absent. */
   onRename?: (record: icd.ICD) => void;
-  /** The key that renames on this surface. Rename shows it and binds nothing. */
-  renameTrigger?: Triggers.Trigger;
   /** Items the surface adds after the link item. */
   extraMenuItems?: ReactNode;
 }
@@ -47,7 +44,6 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
-  renameTrigger,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const icds = ICD.useResultMultiple({ keys }).data ?? [];
@@ -79,10 +75,7 @@ export const ContextMenu = ({
       {canUpdate && (
         <>
           {single != null && onRename != null && (
-            <Base.RenameItem
-              onClick={() => onRename(single)}
-              triggerIndicator={renameTrigger}
-            />
+            <Base.RenameItem onClick={() => onRename(single)} />
           )}
           {single != null && (
             <Menu.Item itemKey="import" onClick={() => handleImport(single.key)}>

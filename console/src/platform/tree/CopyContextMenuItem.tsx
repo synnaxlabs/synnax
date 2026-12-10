@@ -11,7 +11,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
-import { useCopyCommand } from "@/platform/tree/context";
+import { useMenuCommands } from "@/platform/tree/context";
 import type { Resource } from "@/platform/tree/types";
 import { useCopy } from "@/platform/tree/useCopy";
 
@@ -29,10 +29,10 @@ export const CopyContextMenuItem = ({
   resources,
 }: CopyContextMenuItemProps): ReactElement | null => {
   const { toClipboard } = useCopy();
-  const command = useCopyCommand();
+  const { copy } = useMenuCommands();
   if (resources.length === 0) return null;
   return (
-    <Menu.Item itemKey="copy" shortcut={command} onClick={() => toClipboard(resources)}>
+    <Menu.Item itemKey="copy" shortcut={copy} onClick={() => toClipboard(resources)}>
       <Icon.Copy />
       Copy
     </Menu.Item>

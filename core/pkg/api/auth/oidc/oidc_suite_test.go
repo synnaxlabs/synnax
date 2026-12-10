@@ -12,6 +12,7 @@ package oidc_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -27,14 +29,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 func TestOIDC(t *testing.T) {
@@ -55,6 +60,8 @@ var (
 	userSvc     *user.Service
 	rackSvc     *rack.Service
 	oidcSvc     *oidc.Service
+	inviteSvc   *invite.Service
+	clock       *timetestutil.Clock
 	provider    *testutil.Provider
 	apiSvc      *apioidc.Service
 	// These handlers run their routes as the API layer binds them.
@@ -63,16 +70,28 @@ var (
 		apioidc.RetrieveRequest,
 		apioidc.RetrieveResponse,
 	]
-	unlinkOIDC freighter.UnaryHandler[apioidc.UnlinkRequest, struct{}]
-	root       user.User
-	creds      = auth.Credentials{Username: "api-oidc-suite-root", Password: "p"}
+	unlinkOIDC   freighter.UnaryHandler[apioidc.UnlinkRequest, struct{}]
+	createInvite freighter.UnaryHandler[
+		apioidc.CreateInviteRequest,
+		apioidc.CreateInviteResponse,
+	]
+	retrieveInvites freighter.UnaryHandler[
+		apioidc.RetrieveInvitesRequest,
+		apioidc.RetrieveInvitesResponse,
+	]
+	deleteInvites freighter.UnaryHandler[apioidc.DeleteInvitesRequest, struct{}]
+	root          user.User
+	creds         = auth.Credentials{Username: "api-oidc-suite-root", Password: "p"}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = disttestutil.NewNode(ctx)
 	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
@@ -95,29 +114,40 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	rbacSvc, rackSvc = fixture.RBAC, fixture.Rack
 	provider = testutil.NewProvider()
 	DeferCleanup(provider.Close)
+	clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
+	inviteSvc = MustOpen(invite.OpenService(ctx, invite.ServiceConfig{
+		DB:    db,
+		Clock: clock,
+	}))
 	oidcSvc = MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
 		DB:          db,
 		User:        userSvc,
 		NewUserRole: rbacSvc.Builtin.ViewerKey,
-		Providers: []oidc.Provider{{
-			Name:     "idp",
-			Issuer:   provider.Issuer(),
-			ClientID: testutil.ClientID,
-		}},
+		Providers: []oidc.Provider{
+			{Name: "idp", Issuer: provider.Issuer(), ClientID: testutil.ClientID},
+			{
+				Name:                 "closed",
+				Issuer:               provider.Issuer(),
+				ClientID:             testutil.ClientID,
+				UserCreationDisabled: true,
+			},
+		},
 	}))
 	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
-			auth.MethodOIDC:     oidcSvc,
+		Authenticators: auth.Authenticators{
+			Password: passwordSvc,
+			APIKey:   apiKeySvc,
+			OIDC:     oidcSvc,
 		},
 	}))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	linkOIDC = bind.WritePrepared(binder, apiSvc.PrepareLink, apiSvc.Link)
 	retrieveOIDCLinks = bind.Read(binder, func(
@@ -128,17 +158,32 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return apiSvc.Retrieve(ctx, snap, req)
 	})
 	unlinkOIDC = bind.Write(binder, apiSvc.Unlink)
+	createInvite = bind.Write(binder, apiSvc.CreateInvite)
+	retrieveInvites = bind.Read(binder, func(
+		ctx context.Context,
+		snap bind.Snapshot,
+		req apioidc.RetrieveInvitesRequest,
+	) (apioidc.RetrieveInvitesResponse, error) {
+		return apiSvc.RetrieveInvites(ctx, snap, req)
+	})
+	deleteInvites = bind.Write(binder, apiSvc.DeleteInvites)
 })
 
 func newService(svc *auth.Service) *apioidc.Service {
 	GinkgoHelper()
 	return MustSucceed(apioidc.NewService(apioidc.ServiceConfig{
-		Auth: svc,
-		OIDC: oidcSvc,
+		Auth:   svc,
+		OIDC:   oidcSvc,
+		Invite: inviteSvc,
+		Session: MustSucceed(session.NewService(session.ServiceConfig{
+			DB:       db,
+			Auth:     svc,
+			Password: passwordSvc,
+			User:     userSvc,
+		})),
 	}))
 }
 
-// logIn opens a session with proof and returns its token.
 func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
 	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
@@ -164,7 +209,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 	return seen
 }
 
-func createUser(ctx context.Context, username, pwd string) user.User {
+func createUser(ctx context.Context, username string) user.User {
 	GinkgoHelper()
 	u := MustSucceed(
 		rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{Name: username}),
@@ -174,7 +219,7 @@ func createUser(ctx context.Context, username, pwd string) user.User {
 			ctx,
 			u.ResourceID(),
 			username,
-			MustSucceed(passwordSvc.Hash(pwd)),
+			MustSucceed(passwordSvc.Hash("p")),
 		)
 	})).To(Succeed())
 	return u

@@ -68,8 +68,8 @@ var _ = Describe("Service", func() {
 			}},
 		})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError("entries.0.messages.0.message: message "+gone.String()+
-				" does not exist in ICD Pump"),
+			MatchError("entries.0.messages.0.message: the ICD Pump does not have "+
+				"the message"),
 		))
 	})
 
@@ -84,8 +84,9 @@ var _ = Describe("Service", func() {
 			}},
 		})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError("targets.0.message: message "+gone.String()+
-				" does not exist in ICD Pump"),
+			MatchError(
+				"targets.0.message.message: the ICD Pump does not have the message",
+			),
 		))
 	})
 })

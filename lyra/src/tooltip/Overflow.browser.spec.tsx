@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialog } from "@/dialog";
 import { Text } from "@/text";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 
 const DELAY = TimeSpan.milliseconds(100);
 const PAST_DELAY = TimeSpan.milliseconds(110);
@@ -35,12 +34,10 @@ const LABEL_RECT = {
 } as DOMRect;
 
 const Wrapper = ({ children }: { children: ReactNode }): ReactElement => (
-  <Triggers.Provider>
-    <Tooltip.Config delay={DELAY}>
-      <Tooltip.Overflow />
-      {children}
-    </Tooltip.Config>
-  </Triggers.Provider>
+  <Tooltip.Config delay={DELAY}>
+    <Tooltip.Overflow />
+    {children}
+  </Tooltip.Config>
 );
 
 const getTooltips = (): HTMLElement[] => [

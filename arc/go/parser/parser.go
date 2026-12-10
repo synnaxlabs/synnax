@@ -142,9 +142,9 @@ func ParseExpressionAt(
 
 // ParseStatement parses a single Arc statement.
 //
-// Useful for line-by-line parsing in interactive environments. Note that
-// some statements (like function declarations) are only valid at the top level
-// of a program and will fail when parsed as standalone statements.
+// Useful for line-by-line parsing in interactive environments. Some statements (like
+// function declarations) are only valid at the top level of a program and fail when
+// parsed as standalone statements.
 //
 // Example:
 //
@@ -199,18 +199,43 @@ func parseWithContext[T any](
 			position:    lexerPosition([]rune(source), position),
 		}
 	}
-	var (
-		stream = antlr.NewCommonTokenStream(tokens, 0)
-		parser = NewArcParser(stream)
-		sllErr = &syntaxErrorFlag{}
-		limit  = &depthLimit{}
-	)
 	lexer.RemoveErrorListeners()
 	lexer.AddErrorListener(lexLis)
+	stream := antlr.NewCommonTokenStream(tokens, 0)
+	stream.Fill()
+	if exceeded := checkNesting(stream); exceeded != nil {
+		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+	}
+	limit := &depthLimit{}
+	result, exceeded, ok := parseFast(stream, limit, parseFn)
+	if !ok {
+		stream.Seek(0)
+		result, exceeded = parseExact(stream, limit, errLis, parseFn)
+	}
+	if exceeded != nil {
+		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
+	}
+	if !diag.Ok() {
+		return zeroT, diag
+	}
+	return result, nil
+}
+
+// parseExact parses stream with SLL prediction. SLL prediction is much faster than LL,
+// and when it reports no syntax error it returns the tree LL would. Only source that
+// fails SLL is parsed again with LL, which reports its syntax errors to errLis.
+func parseExact[T any](
+	stream *antlr.CommonTokenStream,
+	limit *depthLimit,
+	errLis antlr.ErrorListener,
+	parseFn func(*ArcParser) T,
+) (T, *depthExceeded) {
+	var (
+		parser = NewArcParser(stream)
+		sllErr = &syntaxErrorFlag{}
+	)
 	parser.RemoveErrorListeners()
 	parser.AddParseListener(limit)
-	// SLL prediction is much faster than LL, and when it reports no syntax error it
-	// returns the tree LL would. Only source that fails SLL is parsed again with LL.
 	parser.AddErrorListener(sllErr)
 	parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeSLL)
 	result, exceeded := parseWithinLimit(parser, limit, parseFn)
@@ -222,13 +247,7 @@ func parseWithContext[T any](
 		parser.GetInterpreter().SetPredictionMode(antlr.PredictionModeLL)
 		result, exceeded = parseWithinLimit(parser, limit, parseFn)
 	}
-	if exceeded != nil {
-		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
-	}
-	if !diag.Ok() {
-		return zeroT, diag
-	}
-	return result, nil
+	return result, exceeded
 }
 
 // parseWithinLimit runs parseFn, returning the depth limit's panic as exceeded.

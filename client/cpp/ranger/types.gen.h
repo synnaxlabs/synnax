@@ -25,7 +25,9 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_range.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/ranger/pb/ranger.pb.h"
@@ -92,10 +94,10 @@ struct Cursor {
     std::optional<std::string> name;
     /// @brief time_range_start is the time range start of the range at the position,
     /// when the order sorts by it.
-    std::optional<::x::telem::TimeStamp> time_range_start;
+    std::optional<::x::telem::Timestamp> time_range_start;
     /// @brief time_range_end is the time range end of the range at the position, when
     /// the order sorts by it.
-    std::optional<::x::telem::TimeStamp> time_range_end;
+    std::optional<::x::telem::Timestamp> time_range_end;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -196,6 +198,9 @@ struct Order {
 struct RetrieveResponse {
     /// @brief ranges are the ranges the request selects.
     std::vector<Range> ranges;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

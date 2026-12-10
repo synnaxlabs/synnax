@@ -96,6 +96,15 @@ or generator logic and schemas disagree.
   then convert the changed types to full declarations and run `oracle sync`. A version
   is shipped when the shipped release holds its file: the newest stable Core tag
   (`core/vX.Y.Z`) on the X.Y train of the newest stable tag that HEAD descends from.
+- **Removing a stored enum member** is a rule change too: delete it from the current vN
+  file in place and declare `@removed <member> "<migration key>"` on the enum, naming
+  each Core migration that deletes or rewrites the stored values. No version is minted,
+  so no pin goes stale. The `versions` gate passes the shipped file without the member,
+  and fails a key that no non-test Core Go file holds as a string literal. A
+  `@pb legacy_numbers` string enum also declares `@pb reserved <n>` with the member's
+  old position, so later members keep their numbers. The analyzer refuses `@removed` on
+  an enum that a union borrows or that an `@go imex` type reaches through a stored
+  field: no Core migration rewrites an export file, so mint a new version there.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
   live file == merged projection), import placement, stored-pin currency, and delta
   minimality (a redeclaration structurally identical to its resolved predecessor must be
@@ -394,7 +403,7 @@ fields that a document reaches outside a list fails generation.
 ## Filters and sorted indexes
 
 A typed line of a `filter` calls `Match<Line>` in the Go package of its target, with the
-line's value. A typed line of an operator type (`internal filter.Bool`) reads as a bare
+line's value. A typed line of an operator type (`builtin filter.Bool`) reads as a bare
 line in every client, and Go calls `Match<Line>` once per value of the operator.
 `@go match <Func>` on a typed line calls an existing matcher instead, such as
 `nested bool { @go match MatchHasParent }`. A bare line cannot carry it.
@@ -405,6 +414,12 @@ is false by default, with doc as its doc comment.
 `@search secondary` on a field puts its text in a second text function: a match in it
 ranks below the same match in the other `@search` fields, and an empty value indexes
 nothing. A type needs one `@search` field that is not secondary.
+
+`@search` can go on a field below the top-level fields, through struct fields, optional
+structs, and arrays of structs, such as `Message.name` in `ICD.messages`. Its text joins
+the text of the entry. The type still needs a top-level `@search` field, because only
+that gives the retrieve request a search term. A `@search` field below a map, a union,
+or a recursive type fails generation.
 
 `@index sorted` with several values on a struct field declares one sorted index per
 sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStart` and

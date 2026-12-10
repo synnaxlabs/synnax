@@ -51,7 +51,7 @@ var _ = Describe("Service", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(
+		groups := MustOpen(
 			group.OpenService(
 				ctx,
 				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
@@ -74,6 +74,7 @@ var _ = Describe("Service", func() {
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		chassisSvc = MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
 			DB:     db,
@@ -777,7 +778,7 @@ var _ = Describe("Service", func() {
 			mNode := testutil.NewNode(ctx)
 			mDB := mNode.DB
 			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
-			MustOpen(
+			mGroup := MustOpen(
 				group.OpenService(ctx, group.ServiceConfig{
 					DB:        mDB,
 					NameRules: channeltestutil.NameRules(),
@@ -802,6 +803,7 @@ var _ = Describe("Service", func() {
 				DB:      mDB,
 				HostKey: mNode.Identity.HostKey,
 				Status:  mStat,
+				Group:   mGroup,
 			}))
 			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, mDB, mChannel, 2))
 			kept, deleted := keys[0], keys[1]

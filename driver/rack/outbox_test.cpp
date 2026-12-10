@@ -109,13 +109,10 @@ TEST_F(OutboxFailureTest, UnknownFlag) {
 /// @brief it should tell the user to move a damaged outbox aside.
 TEST_F(OutboxFailureTest, Corrupt) {
     ASSERT_NIL_P(outbox::Outbox::open({.dir = this->dir}));
-    ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "offset",
-            outbox::OFFSET_MAGIC,
-            {.segment = 0, .pos = 1 << 30}
-        )
-    );
+    ASSERT_NIL(ASSERT_NIL_P(
+                   journal::OffsetFile::open(this->dir / "offset", outbox::OFFSET_MAGIC)
+    )
+                   ->commit({.segment = 0, .pos = 1 << 30}));
     const auto err = this->open_err();
     ASSERT_OCCURRED_AS(err, journal::CORRUPT);
     const auto failure = outbox_failure(this->dir, err);
@@ -190,11 +187,11 @@ TEST(OutboxStuckTest, Warns) {
     EXPECT_EQ(health.message, OUTBOX_STUCK_MSG);
     EXPECT_EQ(
         health.description,
-        "The Core has not taken an Arc status set for " +
+        "The Core has not taken the first Arc status set or range change for " +
             (5 * x::telem::MINUTE).to_string() +
             ": connection refused. Check that the Driver can reach the Core and that "
-            "the Core is running. The Driver keeps the sets in /data/outbox and sends "
-            "them once the Core takes them."
+            "the Core is running. The Driver keeps them in /data/outbox and sends them "
+            "once the Core takes them."
     );
 }
 }

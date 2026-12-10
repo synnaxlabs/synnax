@@ -54,10 +54,11 @@ lockfile:
 overrides:
   # GHSA-9wv6-86v2-598j. Lift when @vercel/routing-utils ships a fixed version.
   '@vercel/routing-utils>path-to-regexp': 6.3.0
-  # GHSA-g3hv-75wg-m249. glob 13 breaks on minimatch 11, so glob moves to 14 as well.
-  # Lift when eslint, typescript-estree, vsce, and vscode-languageclient move to it.
+  # GHSA-g3hv-75wg-m249 and GHSA-3924-r96c-gp9w. glob 13 breaks on minimatch 11, so glob
+  # moves to 14 as well. Lift when eslint, typescript-estree, vsce, and
+  # vscode-languageclient move to it.
   '@vercel/nft>glob': ^14.0.3
-  minimatch@10: ^11.0.4
+  minimatch@10: ^11.0.10
   # GHSA-72fp-85cc-g945 and others. node-pre-gyp 2.0.3 asks for tar 7, but loads it
   # only in its install and package commands, which @vercel/nft never calls. Lift when
   # node-pre-gyp allows tar 8.
@@ -65,6 +66,10 @@ overrides:
   # CVE-2026-140009. @remotion/renderer pins ws 8.21.0. Lift when Remotion moves to ws
   # 8.23 or later.
   '@remotion/renderer>ws': ^8.23.1
+  # @remotion/bundler pins esbuild 0.28.1. Each package that does not declare esbuild
+  # then resolves Vite, and so Vitest, against it, which loads two copies of Vitest.
+  # Lift when Remotion moves to esbuild 0.28.2 or later.
+  '@remotion/bundler>esbuild': ^0.28.2
   # CVE-2026-144292 and CVE-2026-140391. @codingame/monaco-vscode-api pins dompurify
   # 3.4.17 up to its latest release. Lift when it moves to 3.5 or later.
   '@codingame/monaco-vscode-api>dompurify': ^3.5.1
@@ -172,8 +177,10 @@ catalog:
   drizzle-kit: ^0.31.11
   drizzle-orm: ^0.45.4
   error-stack-parser: ^2.1.4
+  es-check: ^9.8.1
   esbuild: ^0.28.2
   eslint: ^10.15.0
+  eslint-plugin-baseline-js: ^0.7.7
   eslint-plugin-jsdoc: 65.4.12
   eslint-plugin-react-hooks: ^7.1.1
   eslint-plugin-simple-import-sort: ^14.0.0
@@ -228,6 +235,7 @@ catalog:
   turbo: ^2.11.13
   typescript: ^7.0.2
   typescript-eslint: ^8.73.0
+  undici: ^8.14.1
   uuid: ^14.0.3
   vite: ^8.3.4
   vitest: ^5.1.1
@@ -235,7 +243,9 @@ catalog:
   vscode: npm:@codingame/monaco-vscode-extension-api@^39.0.5
   vscode-jsonrpc: ^10.0.0
   vscode-languageclient: ^11.0.0
-  vscode-tmgrammar-test: ^0.1.3
+  vscode-oniguruma: ^2.0.1
+  vscode-textmate: ^9.3.2
+  web-features: ^3.48.0
   webpack: ^5.112.2
   ws: ^8.23.0
   zod: ^4.6.7
@@ -245,9 +255,6 @@ catalog:
 catalogs:
   ts6:
     typescript: ^6.0.3
-  # Undici 8 does not load on Node 22.12, the oldest Node the published packages run on.
-  node22:
-    undici: ^7.30.2
 # Dependencies do not install agent skills into the repository.
 permissions:
   compromise:

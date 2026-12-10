@@ -10,6 +10,7 @@
 package sift_test
 
 import (
+	"context"
 	"fmt"
 	"uuid"
 
@@ -23,6 +24,37 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// createDevice creates a legacy Sift device with props on the embedded rack, and
+// deletes it after the spec.
+func createDevice(ctx context.Context, props sift.Properties) device.Device {
+	GinkgoHelper()
+	dev := device.Device{
+		Key:        uuid.New().String(),
+		Rack:       rackSvc.EmbeddedKey,
+		Location:   "sift",
+		Make:       sift.Make,
+		Model:      "sift",
+		Name:       "sift-" + uuid.New().String()[:8],
+		Configured: true,
+		Properties: toJSON(props),
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+	})).To(Succeed())
+	deleteDeviceAfterSpec(dev)
+	return dev
+}
+
+// deleteDeviceAfterSpec deletes dev when the spec ends, unless the spec deleted it.
+func deleteDeviceAfterSpec(dev device.Device) {
+	GinkgoHelper()
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return deviceSvc.NewWriter(tx).Delete(ctx, dev.Key)
+		})).To(Succeed())
+	})
+}
 
 var _ = Describe("APIKeyReference", func() {
 	It("Should list each Sift device as a use of its API key", func(ctx SpecContext) {
@@ -67,7 +99,7 @@ var _ = Describe("APIKeyReference", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return deviceSvc.NewWriter(tx).Create(ctx, &dev)
 			})).To(Succeed())
-			deleteAfterSpec(dev)
+			deleteDeviceAfterSpec(dev)
 			Expect(secretSvc.Uses(ctx, db, key)).To(BeEmpty())
 		})
 
@@ -114,7 +146,7 @@ var _ = Describe("APIKeyReference", func() {
 			GinkgoHelper()
 			s := secret.Secret{Variant: secret.FileSecret{
 				Base:     secret.Base{Name: "API key file"},
-				FileName: "sift.key",
+				Filename: "sift.key",
 				Rack:     r,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

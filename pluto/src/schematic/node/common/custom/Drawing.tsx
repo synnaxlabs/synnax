@@ -34,7 +34,7 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
    * Marks a drawing that ships with Pluto. Its markup mounts without the sanitizer, and
    * shapes with no stroke of their own take the symbol color.
    */
-  builtIn?: boolean;
+  builtin?: boolean;
   /** paints are the paints of the spec's looks, from usePaints. */
   paints?: Paint[];
   /**
@@ -69,7 +69,7 @@ const NO_CLICKS: Record<string, () => void> = {};
 export const Drawing = ({
   spec,
   paints,
-  builtIn = false,
+  builtin = false,
   orientation = "left",
   scale = 1,
   strokeColor,
@@ -88,7 +88,7 @@ export const Drawing = ({
     spec,
     paints,
     strokeColor,
-    builtIn,
+    builtin,
     motion,
     mirrored,
   });
@@ -111,7 +111,7 @@ export const Drawing = ({
         orientation={orientation}
         scale={svgScale}
         strokeColor={strokeColor}
-        className={CSS.cls(DRAWING_CLASS, !builtIn && CSS.B("custom-drawing"))}
+        className={CSS.cls(DRAWING_CLASS, !builtin && CSS.B("custom-drawing"))}
       >
         <g transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}>
           <g ref={hostRef} {...parts} />

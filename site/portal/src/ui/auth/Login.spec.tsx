@@ -9,12 +9,12 @@
 
 // @vitest-environment jsdom
 
-import { ResizeObserver } from "@juggle/resize-observer";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Invited } from "@/server/invitation";
 import { Auth } from "@/ui/auth";
+import { stubBackground } from "@/ui/testutil";
 
 // Clerk is the external service the portal signs in through. Its stores hand Login a
 // client that answers each sign-in step as the test asks.
@@ -52,24 +52,7 @@ const email = (): HTMLInputElement =>
   screen.getByDisplayValue<HTMLInputElement>("ada@acme.co");
 
 describe("Login", () => {
-  // jsdom lacks the ResizeObserver, matchMedia, and canvas that Lyra's background uses.
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
-
-  afterAll(() => {
-    vi.unstubAllGlobals();
-  });
+  stubBackground();
 
   afterEach(() => {
     cleanup();

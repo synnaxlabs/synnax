@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -64,17 +64,20 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:   layer.RBAC,
-			Impact: layer.Impact,
-			Tree:   layer.Tree,
+			RBAC:    layer.RBAC,
+			Impact:  layer.Impact,
+			Tree:    layer.Tree,
+			Channel: layer.Channel,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			DB:      db,
-			RBAC:    layer.RBAC,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           layer.TaskHolders,
+			DB:                db,
+			RBAC:              layer.RBAC,
+			Held:              apiauth.HeldTables(),
+			Mirrors:           channel.MirrorTables(),
 		}))
 		plan = ungroupPlanOf(bind.Read(binder, svc.Plan))
 		apply = ungroupPlanOf(svc.ApplyHandler(binder))

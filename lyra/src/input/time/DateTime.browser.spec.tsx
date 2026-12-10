@@ -15,7 +15,6 @@ import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
 import { preloadTimeLanguage } from "@/testutil";
-import { Triggers } from "@/triggers";
 
 const local = (...args: [number, number, number, number, number]): number =>
   new TimeStamp(new Date(...args)).nanoseconds;
@@ -75,9 +74,7 @@ describe("Input.DateTime", () => {
     const onChange = vi.fn();
     const { container } = render(
       <Shortcut.Provider>
-        <Triggers.Provider>
-          <Input.DateTime value={VALUE} onChange={onChange} />
-        </Triggers.Provider>
+        <Input.DateTime value={VALUE} onChange={onChange} />
       </Shortcut.Provider>,
     );
     const field = open(container);

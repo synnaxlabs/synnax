@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 from enum import StrEnum
-from typing import Any, ClassVar, TypeAlias, override
+from typing import Any, ClassVar, Final, TypeAlias, override
 
 import numpy as np
 from numpy.typing import DTypeLike
@@ -19,7 +19,7 @@ from pydantic import GetCoreSchemaHandler
 from pydantic_core import core_schema
 
 from x.telem.density import Density
-from x.telem.timestamp import TimeStamp
+from x.telem.timestamp import Timestamp
 from x.telem.types_gen import (
     DATA_TYPE_NAME_BOOLEAN,
     DATA_TYPE_NAME_BYTES,
@@ -38,6 +38,9 @@ from x.telem.types_gen import (
     DATA_TYPE_NAME_UINT64,
     DATA_TYPE_NAME_UUID,
 )
+
+JSON_SAMPLE_TYPES: Final[tuple[type, ...]] = (list, dict, str, int, float, type(None))
+"""The types of a decoded JSON sample. None is JSON null."""
 
 
 class DataType(StrEnum):
@@ -81,6 +84,16 @@ class DataType(StrEnum):
         if isinstance(value, list):
             if len(value) == 0:
                 raise ValueError("Cannot extract a data type from an empty list")
+            # Lists and dicts have no scalar type, so samples that include them are
+            # JSON. A mix of plain scalars stays an error.
+            kinds = set(map(type, value))
+            if any(issubclass(k, (list, dict)) for k in kinds) and all(
+                issubclass(k, JSON_SAMPLE_TYPES) for k in kinds
+            ):
+                return DataType.JSON
+            # The type of a sample alone sets its data type.
+            if len(kinds) == 1:
+                return DataType._from_sample(value[0])
 
             types = {DataType._from_sample(v) for v in value}
             if len(types) == 1:
@@ -108,7 +121,7 @@ class DataType(StrEnum):
             return DataType.BYTES
         if isinstance(value, dict):
             return DataType.JSON
-        if isinstance(value, TimeStamp):
+        if isinstance(value, Timestamp):
             return DataType.TIMESTAMP
         if isinstance(value, (bool, np.bool_)):
             return DataType.BOOLEAN
@@ -146,24 +159,20 @@ class DataType(StrEnum):
     def __get_pydantic_core_schema__(
         cls, source_type: Any, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        """Implemented for pydantic validation. Should not be used externally."""
         return core_schema.no_info_after_validator_function(cls, handler(str))
 
     @classmethod
     def validate(cls, v: Any, *args: Any, **kwargs: Any) -> DataType:
-        """Implemented for pydantic validation. Should not be used externally."""
         return cls(v)
 
     @classmethod
     def __modify_schema__(cls, field_schema: dict[str, Any]) -> None:
-        """Implemented for pydantic validation. Should not be used externally."""
         field_schema.update(type="string")
 
     @classmethod
     def __get_pydantic_json_schema__(
         cls, _schema_generator: Any, _field_schema: Any
     ) -> dict[str, str]:
-        """Implemented for pydantic validation. Should not be used externally."""
         return {"type": "string"}
 
     @property

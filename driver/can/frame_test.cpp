@@ -1,0 +1,270 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+#include "client/cpp/can/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/testutil/testutil.h"
+
+#include "driver/bus/device.h"
+#include "driver/can/frame.h"
+#include "driver/can/testutil.h"
+#include "driver/errors/errors.h"
+
+namespace driver::can {
+namespace {
+/// @returns a binary message with the CAN identifier can.
+synnax::icd::Message message(const synnax::icd::CANIdentifier &can) {
+    synnax::icd::Message m;
+    m.name = "cmd";
+    m.payload = synnax::icd::BinaryPayload{.identifier = can};
+    return m;
+}
+
+/// @returns an ICD named "valves".
+synnax::icd::ICD valves() {
+    synnax::icd::ICD ic;
+    ic.name = "valves";
+    return ic;
+}
+
+/// @returns a device named "bus", with CAN FD when fd is true.
+bus::Device<synnax::can::Properties> device(const bool fd) {
+    bus::Device<synnax::can::Properties> dev;
+    dev.name = "bus";
+    if (fd) dev.props.fd = synnax::can::FD{};
+    return dev;
+}
+
+/// @returns the bytes that the header of a message with can gives for payload.
+std::vector<std::uint8_t> encode(
+    const synnax::icd::CANIdentifier &can,
+    const std::vector<std::uint8_t> &payload
+) {
+    const auto enc = ASSERT_NIL_P(header(valves(), message(can)));
+    std::vector<std::uint8_t> out;
+    EXPECT_NIL(enc(payload, out));
+    return out;
+}
+
+/// @returns the first word of the frame in bytes.
+std::uint32_t word(const std::vector<std::uint8_t> &bytes) {
+    std::uint32_t w = 0;
+    std::memcpy(&w, bytes.data(), sizeof(w));
+    return w;
+}
+}
+
+/// @brief it should parse a classic data frame.
+TEST(Frame, ParsesClassicDataFrame) {
+    const auto bytes = testutil::frame(0x123, {1, 2});
+    const auto f = ASSERT_NIL_P(parse(bytes));
+    ASSERT_EQ(f.id, 0x123U);
+    ASSERT_FALSE(f.extended);
+    ASSERT_FALSE(f.remote);
+    ASSERT_EQ(
+        std::vector(f.data.begin(), f.data.end()),
+        (std::vector<std::uint8_t>{1, 2})
+    );
+}
+
+/// @brief it should parse the 29-bit identifier of an extended frame.
+TEST(Frame, ParsesExtendedFrame) {
+    const auto bytes = testutil::frame(0x18FF50E5, {1}, true);
+    const auto f = ASSERT_NIL_P(parse(bytes));
+    ASSERT_EQ(f.id, 0x18FF50E5U);
+    ASSERT_TRUE(f.extended);
+}
+
+/// @brief it should parse a remote frame with no payload.
+TEST(Frame, ParsesRemoteFrame) {
+    auto bytes = testutil::frame(0x123, {});
+    bytes[LENGTH_OFFSET] = 2;
+    const std::uint32_t w = 0x123 | REMOTE_FLAG;
+    std::memcpy(bytes.data(), &w, sizeof(w));
+    const auto f = ASSERT_NIL_P(parse(bytes));
+    ASSERT_TRUE(f.remote);
+    ASSERT_TRUE(f.data.empty());
+}
+
+/// @brief it should parse the payload of a CAN FD frame.
+TEST(Frame, ParsesFDFrame) {
+    std::vector<std::uint8_t> bytes(FD_SIZE, 0);
+    const std::uint32_t w = 0x10;
+    std::memcpy(bytes.data(), &w, sizeof(w));
+    bytes[LENGTH_OFFSET] = 12;
+    bytes[DATA_OFFSET + 11] = 9;
+    const auto f = ASSERT_NIL_P(parse(bytes));
+    ASSERT_EQ(f.data.size(), 12U);
+    ASSERT_EQ(f.data[11], 9);
+}
+
+/// @brief it should refuse bytes that are not the size of a frame.
+TEST(Frame, RefusesBytesOfOtherSize) {
+    const std::vector<std::uint8_t> bytes(10, 0);
+    ASSERT_OCCURRED_AS_P(parse(bytes), x::errors::VALIDATION);
+}
+
+/// @brief it should refuse a length that the frame cannot hold.
+TEST(Frame, RefusesLengthOverSize) {
+    auto bytes = testutil::frame(0x123, {});
+    bytes[LENGTH_OFFSET] = 9;
+    ASSERT_OCCURRED_AS_P(parse(bytes), x::errors::VALIDATION);
+}
+
+/// @brief it should refuse a message with no CAN identifier, and name the message and
+/// its ICD.
+TEST(Frame, RefusesHeaderOfMessageWithNoCANIdentifier) {
+    synnax::icd::Message m;
+    m.name = "cmd";
+    m.payload = synnax::icd::BinaryPayload{};
+    const auto err = header(valves(), m).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message cmd of ICD valves has no CAN identifier, so a CAN task cannot match "
+        "or send its frames"
+    );
+    m.payload = synnax::icd::TextPayload{};
+    ASSERT_OCCURRED_AS_P(header(valves(), m), driver::errors::CONFIGURATION_ERROR);
+}
+
+/// @brief it should give the filter of the CAN identifier of a message.
+TEST(Frame, FiltersMessageByItsCANIdentifier) {
+    const synnax::icd::CANIdentifier can{.id = 0x18FF0000, .extended = true};
+    const auto f = ASSERT_NIL_P(filter(valves(), message(can)));
+    ASSERT_EQ(f, filter(can));
+}
+
+/// @brief it should refuse the filter of a message with no CAN identifier, with the
+/// text that header gives, since an empty filter would take every frame.
+TEST(Frame, RefusesFilterOfMessageWithNoCANIdentifier) {
+    synnax::icd::Message m;
+    m.name = "cmd";
+    m.payload = synnax::icd::BinaryPayload{};
+    const auto [f, err] = filter(valves(), m);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(err.data(), header(valves(), m).second.data());
+    ASSERT_EQ(f, Filter{});
+}
+
+/// @brief it should refuse a CAN FD message on a device with no CAN FD, and name the
+/// message, its ICD, and the device.
+TEST(Frame, RefusesFDMessageOnDeviceWithNoFD) {
+    const auto err = check_fd(device(false), valves(), message({.id = 1, .fd = true}));
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message cmd of ICD valves is a CAN FD frame, but device bus has no CAN FD"
+    );
+}
+
+/// @brief it should pass a CAN FD message on a device with CAN FD, and a classic
+/// message or a message with no CAN identifier on any device.
+TEST(Frame, PassesMessagesThatTheDeviceCarries) {
+    ASSERT_NIL(check_fd(device(true), valves(), message({.id = 1, .fd = true})));
+    ASSERT_NIL(check_fd(device(false), valves(), message({.id = 1})));
+    ASSERT_NIL(check_fd(device(false), valves(), synnax::icd::Message{}));
+}
+
+/// @brief it should encode a classic frame with the identifier and the payload.
+TEST(Frame, EncodesClassicFrame) {
+    const auto out = encode({.id = 0x123}, {1, 2});
+    ASSERT_EQ(out, testutil::frame(0x123, {1, 2}));
+}
+
+/// @brief it should mark the identifier of an extended frame.
+TEST(Frame, EncodesExtendedFrame) {
+    const auto out = encode({.id = 0x18FF50E5, .extended = true}, {1});
+    ASSERT_EQ(word(out), 0x18FF50E5U | EXTENDED_FLAG);
+}
+
+/// @brief it should keep only the bits of the identifier that its width holds.
+TEST(Frame, MasksIdentifierToItsWidth) {
+    ASSERT_EQ(word(encode({.id = 0xFFFF}, {1})), STANDARD_MASK);
+}
+
+/// @brief it should pad the payload of a CAN FD frame to the next length it can hold.
+TEST(Frame, EncodesFDFrameWithPaddedLength) {
+    const std::vector<std::uint8_t> payload(9, 7);
+    const auto out = encode(
+        {.id = 0x10, .fd = true, .bitrate_switched = true},
+        payload
+    );
+    ASSERT_EQ(out.size(), FD_SIZE);
+    ASSERT_EQ(out[LENGTH_OFFSET], 12);
+    ASSERT_EQ(out[FLAGS_OFFSET], FD_FLAG | BITRATE_SWITCH_FLAG);
+    ASSERT_EQ(out[DATA_OFFSET + 8], 7);
+    ASSERT_EQ(out[DATA_OFFSET + 9], 0);
+}
+
+/// @brief it should switch the bitrate only for a CAN FD frame.
+TEST(Frame, IgnoresBitrateSwitchOfClassicFrame) {
+    const auto out = encode({.id = 0x10, .bitrate_switched = true}, {1});
+    ASSERT_EQ(out.size(), CLASSIC_SIZE);
+    ASSERT_EQ(out[FLAGS_OFFSET], 0);
+}
+
+/// @brief it should append each frame after the bytes that out holds.
+TEST(Frame, AppendsToOut) {
+    const auto enc = ASSERT_NIL_P(header(valves(), message({.id = 1})));
+    std::vector<std::uint8_t> out{9};
+    ASSERT_NIL(enc(std::vector<std::uint8_t>{1}, out));
+    ASSERT_EQ(out.size(), 1 + CLASSIC_SIZE);
+    ASSERT_EQ(out[0], 9);
+}
+
+/// @brief it should refuse a payload larger than a classic frame holds.
+TEST(Frame, RefusesPayloadOverClassicSize) {
+    const auto enc = ASSERT_NIL_P(header(valves(), message({.id = 1})));
+    std::vector<std::uint8_t> out;
+    const auto err = enc(std::vector<std::uint8_t>(9, 0), out);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_EQ(
+        err.data(),
+        "a payload of 9 bytes does not fit in a classic CAN frame, which holds at most 8"
+    );
+    ASSERT_TRUE(out.empty());
+}
+
+/// @brief it should refuse a payload larger than a CAN FD frame holds.
+TEST(Frame, RefusesPayloadOverFDSize) {
+    const auto enc = ASSERT_NIL_P(header(valves(), message({.id = 1, .fd = true})));
+    std::vector<std::uint8_t> out;
+    ASSERT_OCCURRED_AS(
+        enc(std::vector<std::uint8_t>(65, 0), out),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should match the exact identifier of a data frame with no mask.
+TEST(Frame, FiltersExactStandardIdentifier) {
+    ASSERT_EQ(
+        filter({.id = 0x123}),
+        (Filter{.id = 0x123, .mask = STANDARD_MASK | EXTENDED_FLAG | REMOTE_FLAG})
+    );
+}
+
+/// @brief it should match the bits of the mask of an extended identifier.
+TEST(Frame, FiltersMaskedExtendedIdentifier) {
+    ASSERT_EQ(
+        filter({.id = 0x18FF50E5, .extended = true, .mask = 0x00FFFF00}),
+        (Filter{
+            .id = 0x18FF50E5 | EXTENDED_FLAG,
+            .mask = 0x00FFFF00 | EXTENDED_FLAG | REMOTE_FLAG,
+        })
+    );
+}
+}

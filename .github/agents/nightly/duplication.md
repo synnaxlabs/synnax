@@ -1,10 +1,10 @@
 # Theme: duplication
 
-Remove duplicated code at its cause. The goal is thousands of removed lines each night,
-across many small PRs. At the end of this prompt is a ranked list of clone groups that
-jscpd found on `main`, with the config in `.github/agents/nightly/jscpd.json`. The list
-is your candidate list: work it from the top. Skip a group that an open PR already
-covers.
+Remove duplicated code at its cause. The goal is the most removed lines that the PR cap
+allows, so fill each PR to about 200 changed lines. At the end of this prompt is a
+ranked list of clone groups that jscpd found on `main`, with the config in
+`.github/agents/nightly/jscpd.json`. The list is your candidate list: work it from the
+top. Skip a group that an open PR already covers.
 
 For each clone group:
 
@@ -30,6 +30,10 @@ For each clone group:
    the change is to the tests themselves.
 7. Count the lines before and after with `git diff --shortstat main`.
 
-One clone group per PR. Put the line count in the description, as in
-`Removes 240 lines (312 deleted, 72 added)`. Keep each PR under about 200 changed lines.
-Split a large group by package into several PRs.
+Batch the clone groups of one package in one PR ("Batches" above), and list each group
+in the body. Put the line count in the description, as in
+`Removes 240 lines (312 deleted, 72 added)`. A group that spans packages is one batch:
+the shared code and every copy that calls it. Its PR is the one PR of each area it
+changes. A group of over 400 changed lines opens no PR ("Batches" above). Before you fix
+a group, add up the lines of its copies and of its longest copy again, since the shared
+code adds about one copy. Skip the group as too large when the sum passes 400.

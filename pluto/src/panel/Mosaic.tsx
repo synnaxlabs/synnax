@@ -20,7 +20,6 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { direction } from "@synnaxlabs/x";
 import { type DragEventHandler, memo, type ReactElement, type ReactNode } from "react";
 
@@ -29,6 +28,7 @@ import { Errors } from "@/errors";
 import { Mosaic as Base } from "@/mosaic";
 import { createTabDragPayload, parseTabDragPayload } from "@/panel/haul";
 import {
+  landedTabKey,
   useCanEdit,
   useLeafNode,
   useMoveTabToPanel,
@@ -116,7 +116,9 @@ export const CREATE_TAB_COMMAND = "panel_create_tab";
 
 const CREATE_TAB_TOOLTIP = <Shortcut.Text command={CREATE_TAB_COMMAND} level="small" />;
 
-const EXIT_FOCUS_TOOLTIP = <Triggers.Text trigger={Triggers.ESCAPE} level="small" />;
+const EXIT_FOCUS_TOOLTIP = (
+  <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />
+);
 
 interface CreateTabProps {
   /** The leaf's own selected tab, absent when the leaf holds none. */
@@ -390,14 +392,25 @@ export const Mosaic = ({
 
   const handleClose = (key: string) => dispatch(panel.removeTab({ key }));
 
+  // The insert skips a tab whose resource is already open, so the last tab that landed
+  // is read back from the document.
+  const insertAndSelect = (payload: Parameters<typeof panel.insertTabs>[0]) => {
+    const action = panel.insertTabs(payload);
+    dispatch(action);
+    if (action.type !== "insert_tabs") return;
+    const cached = client?.panels.watch(key).getCached();
+    if (!query.isLive(cached)) return;
+    const landed = action.insertTabs.tabs
+      .map((tab) => landedTabKey(cached.root, tab))
+      .filter((tabKey) => tabKey != null)
+      .at(-1);
+    if (landed != null) onSelect?.(landed);
+  };
+
   const handleAdd = (path: number) => {
     const tab = onCreateTab?.();
     if (tab == null) return;
-    const action = panel.insertTabs({ tabs: [tab], targetLeaf: path });
-    dispatch(action);
-    const inserted =
-      action.type === "insert_tabs" ? action.insertTabs.tabs[0] : undefined;
-    if (inserted != null) onSelect?.(inserted.key);
+    insertAndSelect({ tabs: [tab], targetLeaf: path });
   };
 
   const handleCreate = ({ nodeKey, location, tabKeys, index }: Base.OnCreateProps) => {
@@ -405,11 +418,7 @@ export const Mosaic = ({
       .map((tabKey) => resolveDroppedTab?.(tabKey))
       .filter((tab): tab is panel.NewTab => tab != null);
     if (tabs.length === 0) return;
-    const action = panel.insertTabs({ tabs, targetLeaf: nodeKey, location, index });
-    dispatch(action);
-    const last =
-      action.type === "insert_tabs" ? action.insertTabs.tabs.at(-1) : undefined;
-    if (last != null) onSelect?.(last.key);
+    insertAndSelect({ tabs, targetLeaf: nodeKey, location, index });
   };
 
   const menuProps = Menu.useContextMenu();
@@ -423,7 +432,7 @@ export const Mosaic = ({
   return (
     <Portal.Context>
       <PortaledContents>{children}</PortaledContents>
-      <Select.Context value={selected} onSelect={onSelect}>
+      <Select.Context value={selected} onSelect={onSelect} reselectNoop>
         <Menu.ContextMenu menu={renderMenu} {...menuProps}>
           <Base.Frame
             onDrop={handleDrop}

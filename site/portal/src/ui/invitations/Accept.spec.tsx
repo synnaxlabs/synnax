@@ -9,13 +9,13 @@
 
 // @vitest-environment jsdom
 
-import { ResizeObserver } from "@juggle/resize-observer";
 import { runtime } from "@synnaxlabs/x";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Invited } from "@/server/invitation";
 import { Invitations } from "@/ui/invitations";
+import { stubBackground } from "@/ui/testutil";
 
 const NOW = new Date("2026-12-01T00:00:00Z");
 
@@ -32,24 +32,7 @@ const INVITED = {
 const MOD = runtime.getOS() === "macOS" ? { metaKey: true } : { ctrlKey: true };
 
 describe("Invitations.Accept", () => {
-  // jsdom lacks the ResizeObserver, matchMedia, and canvas that Lyra's background uses.
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
-
-  afterAll(() => {
-    vi.unstubAllGlobals();
-  });
+  stubBackground();
 
   afterEach(() => {
     cleanup();

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
-	"go.lsp.dev/protocol"
 	"go.uber.org/zap"
 )
 
@@ -157,11 +156,9 @@ func checkMinusSpacing(ctx context.Context[parser.IAdditiveExpressionContext]) {
 		}
 		if left.GetStop().GetStop()+1 == op.GetStart() ||
 			op.GetStop()+1 == right.GetStart().GetStart() {
-			col := op.GetColumn()
-			line, end := uint32(op.GetLine()-1), uint32(col+len(op.GetText()))
 			ctx.Diagnostics.Add(codes.SubtractionSpacing.At(nil).WithRange(
-				protocol.Position{Line: line, Character: uint32(col)},
-				protocol.Position{Line: line, Character: end},
+				diagnostics.TokenStart(op),
+				diagnostics.TokenEnd(op),
 			))
 		}
 	}
@@ -349,7 +346,6 @@ func inferPrimaryType(
 	return types.Type{}
 }
 
-// inferNameType infers the type of a primary expression that is the name n.
 func inferNameType(
 	ctx context.Context[parser.IPrimaryExpressionContext],
 	n parser.Name,
@@ -513,9 +509,10 @@ func seriesElementCompatible(t1, t2 types.Type) bool {
 		if t1.Constraint == nil || t2.Constraint == nil {
 			return true
 		}
-		// Check if constraints are compatible. IntegerConstraint and FloatConstraint
-		// are NOT compatible with each other - mixing inferred int and float variables
-		// should be rejected, just like mixing explicit i32 and f64.
+		// Check if constraints are compatible. KindIntegerConstant and
+		// KindFloatConstant are NOT compatible with each other - mixing inferred int
+		// and float variables should be rejected, just like mixing explicit i32 and
+		// f64.
 		return numericConstraintsCompatible(t1.Constraint.Kind, t2.Constraint.Kind)
 	}
 	if t1.Kind == types.KindVariable {
@@ -558,10 +555,10 @@ func isNumericConstraint(kind types.Kind) bool {
 }
 
 // numericConstraintsCompatible checks if two constraint kinds are compatible for series
-// elements. IntegerConstraint and FloatConstraint are NOT compatible - you cannot mix
-// inferred int and float variables in a series literal, consistent with how explicit
-// i32 and f64 are rejected. NumericConstant and ExactIntegerFloatConstant are
-// compatible with both since they can adapt.
+// elements. KindIntegerConstant and KindFloatConstant are NOT compatible - you cannot
+// mix inferred int and float variables in a series literal, consistent with how
+// explicit i32 and f64 are rejected. KindNumericConstant and
+// KindExactIntegerFloatConstant are compatible with both since they can adapt.
 func numericConstraintsCompatible(k1, k2 types.Kind) bool {
 	// Same constraint kind is always compatible
 	if k1 == k2 {
@@ -575,7 +572,7 @@ func numericConstraintsCompatible(k1, k2 types.Kind) bool {
 		k2 == types.KindExactIntegerFloatConstant {
 		return isNumericConstraint(k1) && isNumericConstraint(k2)
 	}
-	// IntegerConstraint and FloatConstraint are NOT compatible with each other
+	// KindIntegerConstant and KindFloatConstant are NOT compatible with each other
 	if isNumericConstraint(k1) && isNumericConstraint(k2) {
 		return false
 	}

@@ -30,10 +30,18 @@ export interface Command extends FC<CommandProps> {
    */
   useVisible: () => boolean;
   /**
-   * Provides the command to the window while it is visible, so its keys run it. Mount
-   * it once per window. Undefined when the command has no keys or an area provides it.
+   * Provides the command to the window while it is visible and a key or a menu runs it.
+   * Mount it once per window. Undefined when an area provides the command.
    */
-  Handler?: FC;
+  Handler?: FC<HandlerProps>;
+}
+
+export interface HandlerProps {
+  /**
+   * Whether a menu or a button runs the command, so the window provides it with no
+   * keys.
+   */
+  inMenu?: boolean;
 }
 
 export interface ListItemProps extends Omit<Palette.ListItemProps, "children"> {
@@ -73,29 +81,59 @@ const NO_KEYS: string[] = [];
 
 const NO_RESERVED: string[] = [];
 
+const NO_SET_KEYS: Record<string, string[]> = {};
+
 const normalize = (text: string): string => Shortcut.format(Shortcut.parse(text));
 
 /**
- * Returns the keys of each command, for a Shortcut.Provider. A command whose keys are
- * all reserved gets no entry.
- * @param reserved - Bindings, such as "Mod+W", that no command may take.
+ * @returns whether the binding starts with a key that types a character with no
+ * modifier but Shift, such as "R" or "?". WCAG 2.1.4 lets a person turn these off.
+ */
+export const isSingleKey = (text: string): boolean => {
+  const [first] = Shortcut.parse(text);
+  if (first == null || first.mod || first.control || first.alt) return false;
+  return first.key.length === 1 || first.key === "Space" || first.key === "Plus";
+};
+
+export interface BindingsParams {
+  /** Bindings, such as "Mod+W", that no command may take. */
+  reserved?: string[];
+  /** The keys a person set, by command. They replace the command's default keys. */
+  keys?: Record<string, string[]>;
+  /** Drops each binding that starts with a key that types a character alone. */
+  singleKeysDisabled?: boolean;
+}
+
+/**
+ * Returns the keys of each command, for a Shortcut.Provider. A command that has keys by
+ * default or by a person's choice gets an entry, which is empty when none remain, so
+ * the entry also turns off the provider's default keys for the command.
  */
 export const createBindings = (
   commands: Command[],
-  reserved: string[] = NO_RESERVED,
+  {
+    reserved = NO_RESERVED,
+    keys: setKeys = NO_SET_KEYS,
+    singleKeysDisabled = false,
+  }: BindingsParams = {},
 ): Record<string, string[]> => {
   const blocked = new Set(reserved.map(normalize));
   return Object.fromEntries(
     commands
+      .filter(({ key, keys }) => keys.length > 0 || setKeys[key] != null)
       .map(({ key, keys }): [string, string[]] => [
         key,
-        keys.filter((text) => !blocked.has(normalize(text))),
-      ])
-      .filter(([, keys]) => keys.length > 0),
+        (setKeys[key] ?? keys).filter(
+          (text) =>
+            !blocked.has(normalize(text)) && !(singleKeysDisabled && isSingleKey(text)),
+        ),
+      ]),
   );
 };
 
 const useAlwaysVisible = (): boolean => true;
+
+const useNoKey = (): undefined => undefined;
 
 /**
  * Keeps a command that an area provides out of the palette, while its keys still run
@@ -136,10 +174,6 @@ export const create = ({
   useVisible = useAlwaysVisible,
   keys = NO_KEYS,
 }: CreateParams): Command => {
-  const endContent =
-    keys.length > 0 ? (
-      <Shortcut.Text command={key} level="small" color={9} />
-    ) : undefined;
   const useRun = (): (() => void) => {
     const { run } = Shortcut.useContext();
     return () => {
@@ -161,7 +195,11 @@ export const create = ({
         name={name}
         icon={icon}
         onSelect={onSelect}
-        endContent={runs == null || runs === key ? endContent : undefined}
+        endContent={
+          binding != null && (runs == null || runs === key) ? (
+            <Shortcut.Text binding={binding} level="small" color={9} />
+          ) : undefined
+        }
       />
     );
   };
@@ -178,14 +216,22 @@ export const create = ({
     return Cmd;
   }
   Cmd.useVisible = useVisible;
-  if (keys.length === 0) return Cmd;
-  const useKey = useOnKey ?? useOnSelect;
+  const useKey = useOnKey ?? useNoKey;
+  // A menu runs the palette's action, and a key runs its own.
   const Active = (): null => {
-    const handle = useKey();
-    Shortcut.useCommand(key, () => handle());
+    const handleSelect = useOnSelect();
+    const handleKey = useKey();
+    Shortcut.useCommand(key, handleSelect, { onKey: handleKey });
     return null;
   };
-  const Handler = (): ReactElement | null => (useVisible() ? <Active /> : null);
+  const Visible = (): ReactElement | null => (useVisible() ? <Active /> : null);
+  // A person can give keys to a command that has none by default, so every command the
+  // window provides gets a handler. It mounts only while a key, a menu, or a button
+  // runs the command.
+  const Handler = ({ inMenu = false }: HandlerProps): ReactElement | null => {
+    const { bindings } = Shortcut.useContext();
+    return inMenu || bindings(key).length > 0 ? <Visible /> : null;
+  };
   Cmd.Handler = Handler;
   return Cmd;
 };

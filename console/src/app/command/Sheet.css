@@ -1,0 +1,62 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-shortcut-sheet__dialog {
+    --pluto-dialog-min-width: 0;
+    --pluto-dialog-max-width: 880px;
+    --pluto-dialog-overflow: visible;
+
+    width: 92vw;
+    border-color: var(--pluto-gray-l8);
+}
+
+.console-shortcut-sheet__header {
+    padding: 0 1rem;
+    border-bottom: var(--pluto-border-width) solid var(--pluto-gray-l6);
+}
+
+.console-shortcut-sheet__body {
+    overflow-y: auto;
+    height: min(60dvh, 640px);
+    padding: 1.25rem 1.5rem 0.5rem;
+}
+
+.console-shortcut-sheet__columns {
+    column-gap: 2.5rem;
+    columns: 2 300px;
+}
+
+.console-shortcut-sheet__section {
+    margin-bottom: 1.25rem;
+}
+
+.console-shortcut-sheet__heading {
+    break-after: avoid;
+    padding-bottom: 0.25rem;
+}
+
+.console-shortcut-sheet__entry {
+    break-inside: avoid;
+    min-height: var(--pluto-height-small);
+}
+
+.console-shortcut-sheet__name {
+    min-width: 0;
+}
+
+.console-shortcut-sheet__keys {
+    flex-shrink: 0;
+}
+
+.console-shortcut-sheet__footer {
+    padding: 0.5rem 1rem;
+    border-top: var(--pluto-border-width) solid var(--pluto-gray-l6);
+}

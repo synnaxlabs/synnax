@@ -23,7 +23,7 @@ You need:
 - [Synnax Desktop](/reference/get-started/install-desktop) open on your computer. You
   can also use a Core in [Synnax Enterprise](/reference/enterprise) that your computer
   can reach, with a username and password for it.
-- Python 3.13 or later, or Node.js 22.12 or later.
+- Python 3.13 or later, or Node.js 22.20, 24.5, or later.
 
 <Divider.Divider x />
 
@@ -108,6 +108,9 @@ client = sy.Synnax(
 )
 ```
 
+The client connects with TLS. For a Core that runs with `--insecure`, add
+`insecure=True`.
+
   </Fragment>
 
   <Fragment slot="typescript">
@@ -132,7 +135,7 @@ const client = new Synnax({
 ```
 
 The client connects with TLS. For a Core that runs with `--insecure`, add
-`secure: false`.
+`insecure: true`.
 
   </Fragment>
 
@@ -197,7 +200,7 @@ Write one sample every 100 milliseconds, starting now:
   <Fragment slot="python">
 
 ```python
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 client.write(
     start,
     {
@@ -287,7 +290,10 @@ npx tsx quick_start.ts
 ```
 
 With Bun, run `bun quick_start.ts`. With Deno, run
-`deno run --allow-net quick_start.ts`.
+`deno run --allow-net --allow-sys=homedir --allow-read --allow-run --allow-env quick_start.ts`.
+The client needs these flags to find Synnax Desktop. To limit `--allow-read` to the
+folders that it reads, see
+[connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop).
 
 The script prints the five samples that it wrote:
 

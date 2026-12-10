@@ -63,7 +63,7 @@ constexpr auto MISMATCH_DESCRIPTION = "Install the Driver release that matches t
                                       "Core, then restart the Driver.";
 
 std::string mismatch_message(const std::string &core_version) {
-    return "Driver " + std::string(SYNNAX_DRIVER_VERSION) + " cannot work with Core " +
+    return "Driver " + std::string(driver::version::get()) + " cannot work with Core " +
            core_version;
 }
 
@@ -77,14 +77,18 @@ void configure_state(const Config &config, FactoryList &factories) {
                 .message = OUTBOX_FAILURE_MSG,
                 .description =
                     config.outbox_err.data() +
-                    " Until then, Arc tasks that set statuses fail to start.",
+                    " Until then, Arc tasks that set statuses or use ranges fail to "
+                    "start.",
             })
         );
         return;
     }
     if (!config.incompatible_core_version) {
         factories.push_back(
-            std::make_unique<status::Factory>(status::Health{}, config.outbox_alert)
+            std::make_unique<status::Factory>(
+                status::Health{},
+                std::vector{config.outbox_alert, config.keys_alert}
+            )
         );
         return;
     }
@@ -155,9 +159,18 @@ void configure_arc(
     FactoryList &factories,
     const std::shared_ptr<x::thread::rt::Manager> &rt_manager
 ) {
-    configure_integration(config, factories, arc::INTEGRATION_NAME, [&rt_manager]() {
-        return std::make_unique<arc::Factory>(rt_manager);
-    });
+    configure_integration(
+        config,
+        factories,
+        arc::INTEGRATION_NAME,
+        [&config, &rt_manager]() {
+            return std::make_unique<arc::Factory>(
+                rt_manager,
+                config.status_keys_store,
+                config.arc
+            );
+        }
+    );
 }
 
 void configure_ethercat(
@@ -191,9 +204,13 @@ void configure_file(const Config &config, FactoryList &factories) {
     });
 }
 
-void configure_http(const Config &config, FactoryList &factories) {
-    configure_integration(config, factories, http::INTEGRATION_NAME, []() {
-        return std::make_unique<http::Factory>();
+void configure_http(
+    const Config &config,
+    FactoryList &factories,
+    const std::shared_ptr<secret::Reader> &reader
+) {
+    configure_integration(config, factories, http::INTEGRATION_NAME, [&reader]() {
+        return std::make_unique<http::Factory>(reader);
     });
 }
 
@@ -226,16 +243,17 @@ std::unique_ptr<task::Factory> Config::new_factory(
     );
     configure_state(*this, factories);
     configure_opcua(*this, factories, reader);
-    configure_ni(*this, factories);
+    configure_ni(*this, factories, rt_manager);
     configure_labjack(*this, factories);
     configure_arc(*this, factories, rt_manager);
     configure_ethercat(*this, factories, client, rt_manager);
-    configure_http(*this, factories);
+    configure_http(*this, factories, reader);
     configure_file(*this, factories);
     configure_modbus(*this, factories);
     configure_serial(*this, factories);
     configure_tcp(*this, factories);
     configure_udp(*this, factories);
+    configure_can(*this, factories);
     return std::make_unique<task::MultiFactory>(std::move(factories));
 }
 }

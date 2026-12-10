@@ -10,13 +10,7 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Valve
-from console.schematic.symbol import box_center_x, box_center_y
 from x import random_name
-
-
-def _center(symbol: Symbol) -> tuple[float, float]:
-    box = symbol.position
-    return box_center_x(box), box_center_y(box)
 
 
 class SelectionMenus(ConsoleCase):
@@ -73,7 +67,7 @@ class SelectionMenus(ConsoleCase):
     ) -> None:
         """Test that a right-click on a symbol in the box keeps the selection."""
         self.log("Testing a right-click on a symbol in the selection box")
-        menu = schematic.ctx_menu.open_at(*_center(symbol))
+        menu = schematic.ctx_menu.open_at(*symbol.center)
         schematic.wait_for_selection(keys)
         assert menu.has_option("Group"), "Expected the menu of the selection"
         menu.close()
@@ -83,7 +77,7 @@ class SelectionMenus(ConsoleCase):
     ) -> None:
         """Test that a right-click on empty space in the box keeps the selection."""
         self.log("Testing a right-click on empty space in the selection box")
-        (ax, ay), (bx, by) = _center(between[0]), _center(between[1])
+        (ax, ay), (bx, by) = between[0].center, between[1].center
         menu = schematic.ctx_menu.open_at((ax + bx) / 2, (ay + by) / 2)
         schematic.wait_for_selection(keys)
         assert menu.has_option("Group"), "Expected the menu of the selection"

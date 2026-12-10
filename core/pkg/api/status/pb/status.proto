@@ -57,4 +57,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // statuses are the statuses the request selects.
   repeated .service.status.pb.Status statuses = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

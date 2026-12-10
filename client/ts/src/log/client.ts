@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor, filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
@@ -42,6 +42,7 @@ import {
 } from "@/log/where.gen";
 import { project } from "@/project";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_log_set";
 export const DELETE_CHANNEL_NAME = "sy_log_delete";
@@ -103,6 +104,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      onMissed: (callback) => cache.onMissed(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/log/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
@@ -219,36 +222,27 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/log/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/log/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every log delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Log[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Log>> {
     const res = await this.cfg.unary.send(
       "/log/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.logs;
+    return { records: res.logs, seq: res.seq };
   }
 }

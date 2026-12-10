@@ -138,6 +138,7 @@ func BenchmarkOpenService(b *testing.B) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 		TS:      node.Storage.TS,
 		Framer:  node.Framer,
 	}

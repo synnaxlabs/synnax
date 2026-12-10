@@ -34,7 +34,7 @@ import {
   Task,
 } from "@synnaxlabs/pluto";
 import { compare, strings } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, startTransition, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { ConnectFrame } from "@/platform/device/ConnectFrame";
@@ -459,7 +459,14 @@ const FindModal = ({
 }: Session.Modals.ContentProps<FindModalParams, device.Key>): ReactElement => {
   const [configuring, setConfiguring] = useState<device.Key | null>(null);
   if (configuring == null)
-    return <Find hardware={hardware} filter={filter} onConfigure={setConfiguring} />;
+    return (
+      <Find
+        hardware={hardware}
+        filter={filter}
+        // A form that suspends would hide the list and so close its native dialog.
+        onConfigure={(key) => startTransition(() => setConfiguring(key))}
+      />
+    );
   const { Configure } = hardware;
   return (
     <Configure

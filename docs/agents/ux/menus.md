@@ -13,6 +13,9 @@
 - A submenu opens with its first item level with its parent item, and laps 4 px over the
   edge of the menu on either side. It fades in when it opens first, and it replaces
   another submenu with no animation.
+- A menu goes at most one submenu deep, as the Apple HIG asks of context menus. A
+  submenu in a submenu makes the pointer cross two edges without a slip. When a group of
+  items needs its own submenu, put it in the menu, not in another submenu.
 - The item whose submenu is open stays lit (l4). Only one item is lit at a time. A
   highlight follows the pointer with no fade.
 - The search of a menu or a submenu looks like the search of a select: the l3 fill and
@@ -115,6 +118,7 @@
 - An outlined group, such as a select in a form, keeps its outline at every step.
 - A field in a list item uses the `shadow` variant: no box at rest, a border on hover,
   and a box while open. Fields in forms and detail panes keep their box.
+- A field that asks for a decision before a confirm keeps its box, even in a list item.
 - A `shadow` select hides its caret at rest and shows it on hover, on focus, and while
   open. The caret keeps its space while hidden, so the value never moves. A select that
   shows only its icon has no caret.

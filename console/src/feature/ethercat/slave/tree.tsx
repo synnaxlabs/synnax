@@ -16,7 +16,9 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
 
-import { ADAPTER, HARDWARE } from "@/feature/ethercat/slave/hardware";
+import { ContextMenuItems } from "@/feature/ethercat/ContextMenuItems";
+import { HARDWARE } from "@/feature/ethercat/device/hardware";
+import { ADAPTER } from "@/feature/ethercat/slave/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/ethercat/slave/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -24,6 +26,7 @@ import { Tree } from "@/platform/tree";
 
 const useDeleteSlave = Tree.createUseDelete({
   type: "EtherCAT slave",
+  icon: "Logo.EtherCAT",
   useUpdate: useDelete,
   convertKey: String,
 });
@@ -33,8 +36,6 @@ const useRenameSlave = Tree.createUseRename({
   resourceID: ethercat.slave.resourceID,
   convertKey: String,
 });
-
-const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(ADAPTER);
 
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
   adapter: ADAPTER,
@@ -55,12 +56,12 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
+      <ContextMenuItems
+        {...props}
+        onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
+      />
       {ids.length === 1 && (
         <>
-          <ConfigureMenuItem
-            {...props}
-            onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
-          />
           <ChangeIdentifierMenuItem {...props} />
           <Menu.Divider />
         </>
@@ -68,7 +69,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && ids.length === 1 && (
         <ContextMenu.RenameItem
           onClick={() => rename(resources[0])}
-          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
       <Menu.Divider />

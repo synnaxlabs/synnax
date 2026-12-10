@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -126,14 +127,10 @@ var _ = Describe("Tombstone", Ordered, func() {
 		ctx SpecContext,
 	) {
 		g := createFolder(ctx)
-		before := telem.Now()
 		ch := deleteHeld(ctx, channel.Channel{Group: &g.Key})
 		t := MustBeOk(tombstoneOf(ctx, ch.Key()))
 		Expect(t.Name).To(Equal(ch.Name))
 		Expect(t.Group).To(Equal(&g.Key))
-		Expect(t.Rewires).To(HaveLen(1))
-		Expect(t.Rewires[0].From).To(BeZero())
-		Expect(t.Rewires[0].At).To(BeNumerically(">=", before))
 	})
 
 	It("Should keep no path of a deleted channel that nothing holds", func(
@@ -143,33 +140,6 @@ var _ = Describe("Tombstone", Ordered, func() {
 		del(ctx, ch.Key())
 		_, ok := tombstoneOf(ctx, ch.Key())
 		Expect(ok).To(BeFalse())
-	})
-
-	It("Should keep no path of a channel that only a rewires list holds", func(
-		ctx SpecContext,
-	) {
-		past := create(ctx, channel.Channel{})
-		create(ctx, channel.Channel{
-			Rewires: []channel.Rewire{{From: past.Key(), At: telem.Now()}},
-		})
-		del(ctx, past.Key())
-		_, ok := tombstoneOf(ctx, past.Key())
-		Expect(ok).To(BeFalse())
-	})
-
-	It("Should end the list in one gap after a gap, later than the last one", func(
-		ctx SpecContext,
-	) {
-		past := create(ctx, channel.Channel{})
-		late := telem.Now() + telem.TimeStamp(telem.Hour)
-		ch := deleteHeld(ctx, channel.Channel{Rewires: []channel.Rewire{
-			{From: past.Key(), At: telem.Now()},
-			{At: late},
-		}})
-		t := MustBeOk(tombstoneOf(ctx, ch.Key()))
-		Expect(t.Rewires).To(HaveLen(2))
-		Expect(t.Rewires[0].From).To(Equal(past.Key()))
-		Expect(t.Rewires[1]).To(Equal(channel.Rewire{At: late + 1}))
 	})
 
 	Describe("A channel that takes the path of a tombstone", func() {
@@ -212,8 +182,6 @@ var _ = Describe("Tombstone", Ordered, func() {
 				t := MustBeOk(tombstoneOf(ctx, live.Key()))
 				Expect(t.Name).To(Equal(dead.Name))
 				Expect(t.Group).To(Equal(&g.Key))
-				Expect(t.Rewires).To(HaveLen(1))
-				Expect(t.Rewires[0].From).To(BeZero())
 			},
 		)
 
@@ -226,39 +194,6 @@ var _ = Describe("Tombstone", Ordered, func() {
 			MustBeOk(tombstoneOf(ctx, dead.Key()))
 			_, ok := tombstoneOf(ctx, live.Key())
 			Expect(ok).To(BeFalse())
-		})
-
-		It("Should keep the entries of the waiting tombstone that end before", func(
-			ctx SpecContext,
-		) {
-			past := create(ctx, channel.Channel{})
-			at := telem.Now()
-			dead := deleteHeld(ctx, channel.Channel{
-				Rewires: []channel.Rewire{{From: past.Key(), At: at}},
-			})
-			live := deleteHeld(ctx, channel.Channel{Name: dead.Name})
-			t := MustBeOk(tombstoneOf(ctx, live.Key()))
-			Expect(t.Rewires).To(HaveLen(2))
-			Expect(t.Rewires[0]).To(Equal(channel.Rewire{From: past.Key(), At: at}))
-			Expect(t.Rewires[1].From).To(BeZero())
-			Expect(t.Rewires[1].At).To(BeNumerically(">", at))
-		})
-
-		It("Should drop the entries of the waiting tombstone that end after", func(
-			ctx SpecContext,
-		) {
-			past := create(ctx, channel.Channel{})
-			late := telem.Now() + telem.TimeStamp(telem.Hour)
-			dead := deleteHeld(ctx, channel.Channel{
-				Rewires: []channel.Rewire{{From: past.Key(), At: late}},
-			})
-			before := telem.Now()
-			live := deleteHeld(ctx, channel.Channel{Name: dead.Name})
-			t := MustBeOk(tombstoneOf(ctx, live.Key()))
-			Expect(t.Rewires).To(HaveLen(1))
-			Expect(t.Rewires[0].From).To(BeZero())
-			Expect(t.Rewires[0].At).To(BeNumerically(">=", before))
-			Expect(t.Rewires[0].At).To(BeNumerically("<", late))
 		})
 	})
 
@@ -296,6 +231,27 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(MustSucceed(svc.Tombstones(ctx, db, g.Key))).To(ConsistOf(
 				HaveField("Key", dead.Key()),
 			))
+		})
+	})
+
+	Describe("TombstonesOf", func() {
+		It("Should return the tombstones of the named deleted channels only", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead := deleteHeld(ctx, channel.Channel{Group: &g.Key})
+			deleteHeld(ctx, channel.Channel{Group: &g.Key})
+			Expect(MustSucceed(svc.TombstonesOf(ctx, db, dead.Key()))).To(ConsistOf(
+				SatisfyAll(HaveField("Key", dead.Key()), HaveField("Group", &g.Key)),
+			))
+		})
+
+		It("Should fail with not found for a channel with no tombstone", func(
+			ctx SpecContext,
+		) {
+			live := create(ctx, channel.Channel{})
+			Expect(svc.TombstonesOf(ctx, db, live.Key())).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 
@@ -436,9 +392,9 @@ var _ = Describe("Tombstone", Ordered, func() {
 			name := UniqueChannelName()
 			dead := deleteHeld(ctx, channel.Channel{Name: name + "_2"})
 			user := create(ctx, channel.Channel{Name: name})
-			builtIn := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
+			builtin := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			var renamed channel.Channel
 			Expect(svc.NewRetrieve().
@@ -456,9 +412,9 @@ var _ = Describe("Tombstone", Ordered, func() {
 			name := UniqueChannelName()
 			deleteHeld(ctx, channel.Channel{Name: name + "_2"})
 			user := create(ctx, channel.Channel{Name: name, Group: &g.Key})
-			builtIn := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
+			builtin := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			var renamed channel.Channel
 			Expect(svc.NewRetrieve().

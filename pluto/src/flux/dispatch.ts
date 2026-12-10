@@ -25,6 +25,7 @@ const INERT_TX: actions.Transaction<unknown> = {
   add: () => {},
   commit: async () => false,
   abort: () => {},
+  settled: async () => {},
 };
 
 /** Params for {@link createDispatch}. */

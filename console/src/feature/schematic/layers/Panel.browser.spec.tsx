@@ -44,8 +44,6 @@ import {
   getIconButton,
   HaulProvider,
   type TestStore,
-  withControlHeld,
-  withShiftHeld,
 } from "@/testutil";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
@@ -191,7 +189,7 @@ describe("Layers.Panel", () => {
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["bc", "cd"]));
       expect(isSelected(LINES)).toBe(true);
       expect(isOpen(LINES)).toBe(true);
-      withControlHeld(() => fireEvent.click(getLayer("cd")));
+      fireEvent.click(getLayer("cd"), { ctrlKey: true });
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["bc"]));
       expect(isSelected(LINES)).toBe(false);
     });
@@ -200,11 +198,11 @@ describe("Layers.Panel", () => {
       const { key, store } = await renderLayers();
       fireEvent.click(getLayer(LINES));
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["bc", "cd"]));
-      withControlHeld(() => fireEvent.click(getLayer("g")));
+      fireEvent.click(getLayer("g"), { ctrlKey: true });
       await waitFor(() =>
         expect(selectedIn(store, key)).toEqual(["a", "ab", "b", "bc", "cd", "g"]),
       );
-      withControlHeld(() => fireEvent.click(getLayer("g")));
+      fireEvent.click(getLayer("g"), { ctrlKey: true });
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["bc", "cd"]));
     });
 
@@ -212,7 +210,7 @@ describe("Layers.Panel", () => {
       const { key, store } = await renderLayers();
       fireEvent.click(getLayer("d"));
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["d"]));
-      withShiftHeld(() => fireEvent.click(getLayer("g"), { shiftKey: true }));
+      fireEvent.click(getLayer("g"), { shiftKey: true });
       await waitFor(() =>
         expect(selectedIn(store, key)).toEqual(["a", "ab", "b", "c", "d", "g"]),
       );

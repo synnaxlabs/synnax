@@ -28,4 +28,4 @@ Look for:
 
 Change only tests. When a stronger assertion fails, the test found a bug: revert your
 change to that test, and put the bug in the report. Run each changed test five times
-before you push. One PR per package.
+before you push. Batch the fixes of one package in one PR ("Batches" above).

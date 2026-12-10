@@ -37,7 +37,8 @@ change.
 
 1. Open a schematic and turn on editing.
 2. Press **V** to open the component toolbar, then select the **Symbols** tab.
-3. Click **Create symbol group**.
+3. Click **Create symbol group**. The buttons next to the groups show only icons. Hover
+   over a button to see its name.
 4. Enter a name, then click **Save**.
 
 <Video
@@ -51,8 +52,8 @@ change.
 
 1. In the **Symbols** tab, select your symbol group.
 2. Click **Create symbol**.
-3. Drop an SVG file on the dialog, or click it to select a file. The filename becomes
-   the symbol name.
+3. Drop an SVG file on the dialog, or click **Select file**. The filename becomes the
+   symbol name.
 4. Under **Parts**, select a part. Then set its **Fill**, **Stroke**, **Visible**,
    **Blink**, and **Motion** in the inspector on the right of the dialog.
 5. Optional: to make the symbol clickable, add commands and clicks. See
@@ -81,14 +82,15 @@ symbol editor. It keeps the states, commands, clicks, and looks of the built-in 
 A click sends a command, or toggles between two commands. A command writes one value, to
 the channel of a state or to a channel of its own.
 
-1. In the symbol editor, click <Icon.Add /> next to **Commands**.
+1. In the symbol editor, open the **Data** tab and click <Icon.Add /> next to
+   **Commands**.
 2. In the inspector, select the **State** that the command writes, or **No state**.
 3. Under **Value**, select **Fixed** and set the value, or select **Ask**.
-4. Click <Icon.Add /> next to **Clicks**.
-5. In the inspector, select the **Target**: **Whole drawing** or a part.
-6. Under **Kind**, select **Send**, then select the **Command**. For a toggle, select
-   **Toggle**, then select the **First command** and the **Second command**.
-7. Click **Create** or **Save**.
+4. Open the **Drawing** tab and select a part, or **Whole drawing**.
+5. In the inspector, under **Click**, set **On click** to **Send**, then select the
+   **Command**. For a toggle, select **Toggle**, then select the two commands under
+   **Between**.
+6. Click **Create** or **Save**.
 
 Each part, and the whole drawing, can have one click. A toggle needs two commands on one
 state that send different fixed values. Double-click the name of a state or command to
@@ -104,10 +106,11 @@ value: a menu of the entries of its enumeration, or a number field.
 1. In the symbol editor, select a part, or **Whole drawing**.
 2. Click the button next to **Fill** or **Stroke**, then select a paint, such as
    **Color** or **Node color**.
-3. To give each state its own paint, click <Icon.Enumeration /> next to the field. Then
-   set the paint for each value.
-4. Use the **Preview** bar under the drawing to show each value.
-5. Click **Create** or **Save**.
+3. To give a value its own paint, select the value in the bar above the drawing, then
+   set the paint. If the symbol has more than one state, first select the state in the
+   menu at the start of the bar. Select **All states** to set the paint for every value.
+   The drawing shows the selected value.
+4. Click **Create** or **Save**.
 
 A look on a part wins over a look on the whole drawing. On the same part, a look for one
 value wins over a look for all values. See [paints](#paints) for each paint.
@@ -121,8 +124,9 @@ value wins over a look for all values. See [paints](#paints) for each paint.
 3. Select the new node, then open the **Telemetry** tab of its properties.
 4. For each state, set the **Source**. Select **Channel**, then select the channel that
    the state reads.
-5. If the symbol has commands, open the **Control** tab. Under **Commands**, select the
-   channel that each command writes.
+5. If the symbol has commands, open the **Control** tab. Under **Command**, or
+   **Commands** when it has more than one target, select the channel that each state or
+   command writes.
 
 To send a command, turn off editing and click the node. A node with no channel for a
 command does nothing when you click it.
@@ -193,12 +197,14 @@ state. See [node properties](#node-properties).
 
 ### Clicks
 
-| Field                         | Description                                                       |
-| ----------------------------- | ----------------------------------------------------------------- |
-| Target                        | **Whole drawing** or a part.                                      |
-| Kind                          | **Send** sends one command. **Toggle** sends one of two commands. |
-| Command                       | With **Send**, the command that a click sends.                    |
-| First command, Second command | With **Toggle**, the two commands.                                |
+The **Click** section of the inspector sets the click of the selected part, or of the
+whole drawing.
+
+| Field    | Description                                                                                     |
+| -------- | ----------------------------------------------------------------------------------------------- |
+| On click | **Nothing** sends no command. **Send** sends one command. **Toggle** sends one of two commands. |
+| Command  | With **Send**, the command that a click sends.                                                  |
+| Between  | With **Toggle**, the two commands.                                                              |
 
 A toggle sends the command whose value differs from the value of the state. It shows a
 menu of the two commands when the channel of the state has no data, when the value
@@ -269,8 +275,9 @@ Select **Whole drawing** to show these fields in the inspector:
 
 ### Preview
 
-A drawing with no saved zoom fits the preview when the editor opens. Press **=** to zoom
-in, **-** to zoom out, and **0** to fit the drawing. You can also scroll to zoom, and
+A drawing with no saved zoom fits the preview when the editor opens. Press **Ctrl+=**
+(**Cmd+=** on macOS) to zoom in, **Ctrl+-** (**Cmd+-** on macOS) to zoom out, and
+**Shift+1** to fit the drawing, as in a schematic. You can also scroll to zoom, and
 **Shift**+drag or middle-drag to pan. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to
 save.
 

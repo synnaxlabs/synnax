@@ -10,7 +10,6 @@
 package server_test
 
 import (
-	"bytes"
 	"slices"
 	"uuid"
 
@@ -371,25 +370,12 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				prefix = uuid.New().String()
-				named := func(name string) server.Key {
-					GinkgoHelper()
+				byName = testutil.CreateNameOrder(prefix, func(name string) server.Key {
 					return createServer(
 						ctx,
-						func(s *server.Server) { s.Name = prefix + name },
+						func(s *server.Server) { s.Name = name },
 					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []server.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b server.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
 				})
-				byName = []server.Key{tie[0], tie[1], beta, gamma}
 				grantRetrieve(ctx)
 			})
 			page := func(ctx SpecContext, order apiserver.Order) []server.Key {
@@ -403,12 +389,7 @@ var _ = Describe("Service", func() {
 						testutil.AuthedCtx(ctx, u),
 						apiserver.RetrieveRequest{
 							Where: &server.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
+								In: testutil.OrderNames(prefix),
 							}},
 							Order: &order,
 							After: after,

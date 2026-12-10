@@ -13,7 +13,6 @@ import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "@/dialog";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
-import { Triggers } from "@/triggers";
 
 const ESCAPE = { key: "Escape", code: "Escape" };
 
@@ -26,13 +25,11 @@ describe("Search", () => {
   it("should close the enclosing dialog on Escape", () => {
     const c = render(
       <Shortcut.Provider>
-        <Triggers.Provider>
-          <Dialog.Frame initialVisible>
-            <Dialog.Dialog>
-              <Input.Search value="" onChange={vi.fn()} />
-            </Dialog.Dialog>
-          </Dialog.Frame>
-        </Triggers.Provider>
+        <Dialog.Frame initialVisible>
+          <Dialog.Dialog>
+            <Input.Search value="" onChange={vi.fn()} />
+          </Dialog.Dialog>
+        </Dialog.Frame>
       </Shortcut.Provider>,
     );
     fireEvent.keyDown(c.getByRole("textbox"), ESCAPE);
@@ -42,18 +39,16 @@ describe("Search", () => {
   it("should close only the innermost dialog", () => {
     const c = render(
       <Shortcut.Provider>
-        <Triggers.Provider>
-          <Dialog.Frame initialVisible>
-            <Dialog.Dialog>
-              <p>Outer</p>
-              <Dialog.Frame initialVisible>
-                <Dialog.Dialog>
-                  <Input.Search value="" onChange={vi.fn()} />
-                </Dialog.Dialog>
-              </Dialog.Frame>
-            </Dialog.Dialog>
-          </Dialog.Frame>
-        </Triggers.Provider>
+        <Dialog.Frame initialVisible>
+          <Dialog.Dialog>
+            <p>Outer</p>
+            <Dialog.Frame initialVisible>
+              <Dialog.Dialog>
+                <Input.Search value="" onChange={vi.fn()} />
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          </Dialog.Dialog>
+        </Dialog.Frame>
       </Shortcut.Provider>,
     );
     fireEvent.keyDown(c.getByRole("textbox"), ESCAPE);
@@ -64,18 +59,16 @@ describe("Search", () => {
   it("should close a dialog open inside its dialog first", () => {
     const c = render(
       <Shortcut.Provider>
-        <Triggers.Provider>
-          <Dialog.Frame initialVisible>
-            <Dialog.Dialog>
-              <Input.Search value="" onChange={vi.fn()} />
-              <Dialog.Frame initialVisible>
-                <Dialog.Dialog>
-                  <p>Child</p>
-                </Dialog.Dialog>
-              </Dialog.Frame>
-            </Dialog.Dialog>
-          </Dialog.Frame>
-        </Triggers.Provider>
+        <Dialog.Frame initialVisible>
+          <Dialog.Dialog>
+            <Input.Search value="" onChange={vi.fn()} />
+            <Dialog.Frame initialVisible>
+              <Dialog.Dialog>
+                <p>Child</p>
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          </Dialog.Dialog>
+        </Dialog.Frame>
       </Shortcut.Provider>,
     );
     fireEvent.keyDown(c.getByRole("textbox"), ESCAPE);

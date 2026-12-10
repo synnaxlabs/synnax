@@ -56,6 +56,13 @@ var _ = Describe("Built-in channels", func() {
 		})).To(Succeed())
 	}
 
+	createFolder := func(ctx SpecContext, g *group.Group) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, g)
+		})).To(Succeed())
+	}
+
 	retrieve := func(ctx SpecContext, name string) []channel.Channel {
 		GinkgoHelper()
 		var res []channel.Channel
@@ -84,7 +91,7 @@ var _ = Describe("Built-in channels", func() {
 		ch := command()
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(ch.Key()).ToNot(BeZero())
-		Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+		Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		Expect(retrieve(ctx, ch.Name)).To(HaveLen(1))
 	})
 
@@ -110,10 +117,10 @@ var _ = Describe("Built-in channels", func() {
 		Expect(free.Free()).To(BeTrue())
 		Expect(leased.Free()).To(BeFalse())
 		for _, ch := range []channel.Channel{free, leased} {
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		}
 		for _, ch := range []channel.Channel{before, beforeIndex, after, afterIndex} {
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeFalse())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeFalse())
 		}
 	})
 
@@ -126,7 +133,7 @@ var _ = Describe("Built-in channels", func() {
 		ch.Name = held.Name
 		Expect(declare(ctx, &ch)).To(Succeed())
 		Expect(ch.Key()).To(Equal(held.Key()))
-		Expect(svc.IsBuiltIn(held.Key())).To(BeTrue())
+		Expect(svc.IsBuiltin(held.Key())).To(BeTrue())
 	})
 
 	It("Should take an adopted channel out of the license count", func(
@@ -174,7 +181,9 @@ var _ = Describe("Built-in channels", func() {
 		Expect(warnings[0].Message).To(Equal("Renamed channel"))
 		Expect(warnings[0].Description).To(Equal(
 			"The Core needs the name " + held.Name + " for a built-in channel, so " +
-				"the channel " + held.Name + " is now " + held.Name + "_3.",
+				"the channel " + held.Name + " is now " + held.Name + "_3. Update " +
+				"each calculation, Arc program, and script that names " +
+				held.Name + ".",
 		))
 	})
 
@@ -243,6 +252,115 @@ var _ = Describe("Built-in channels", func() {
 			})).To(Succeed())
 		},
 	)
+
+	It("Should skip a suffix that a folder beside the renamed channel holds", func(
+		ctx SpecContext,
+	) {
+		parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
+		createFolder(ctx, &parent)
+		held := command()
+		held.Group = &parent.Key
+		create(ctx, &held)
+		beside := group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel}
+		beside.Parent = new(group.ResourceID(parent.Key))
+		createFolder(ctx, &beside)
+		// A folder at the top holds no name in parent.
+		createFolder(
+			ctx,
+			&group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel},
+		)
+		ch := command()
+		ch.Name = held.Name
+		Expect(declare(ctx, &ch)).To(Succeed())
+		renamed := retrieve(ctx, held.Name+"_3")
+		Expect(renamed).To(HaveLen(1))
+		Expect(renamed[0].Key()).To(Equal(held.Key()))
+	})
+
+	Describe("A folder that holds the name", func() {
+		retrieveFolder := func(ctx SpecContext, key group.Key) group.Group {
+			GinkgoHelper()
+			var g group.Group
+			Expect(groupSvc.NewRetrieve().
+				Where(group.MatchKeys(key)).
+				Entry(&g).
+				Exec(ctx, db)).To(Succeed())
+			return g
+		}
+
+		DescribeTable("Should rename a folder at the root with the first free suffix",
+			func(ctx SpecContext, take func(SpecContext, string), suffix string) {
+				ch := command()
+				held := group.Group{Name: ch.Name, Scope: resource.TypeChannel}
+				createFolder(ctx, &held)
+				member := command()
+				member.Group = &held.Key
+				create(ctx, &member)
+				take(ctx, ch.Name+"_2")
+				Expect(declare(ctx, &ch)).To(Succeed())
+				Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
+				Expect(ch.Group).To(BeNil())
+				Expect(retrieveFolder(ctx, held.Key).Name).To(Equal(ch.Name + suffix))
+				members := retrieve(ctx, member.Name)
+				Expect(members).To(HaveLen(1))
+				Expect(members[0].Group).To(HaveValue(Equal(held.Key)))
+				var warnings []status.Status[any]
+				Expect(statusSvc.NewRetrieve[any]().
+					Where(status.MatchNames[any](ch.Name+suffix)).
+					Entries(&warnings).
+					Exec(ctx, db)).To(Succeed())
+				Expect(warnings).To(HaveLen(1))
+				Expect(warnings[0].Variant).To(Equal(status.VariantWarning))
+				Expect(warnings[0].Message).To(Equal("Renamed folder"))
+				Expect(warnings[0].Description).To(Equal(
+					"The Core needs the name " + ch.Name + " for a built-in " +
+						"channel, so the folder " + ch.Name + " is now " + ch.Name +
+						suffix + ". Update each calculation, Arc program, and script " +
+						"that names a channel in the folder by its path.",
+				))
+			},
+			Entry(
+				"when no record holds the first suffix",
+				func(SpecContext, string) {},
+				"_2",
+			),
+			Entry(
+				"past a channel that holds the first suffix",
+				func(ctx SpecContext, name string) {
+					GinkgoHelper()
+					taken := command()
+					taken.Name = name
+					create(ctx, &taken)
+				},
+				"_3",
+			),
+			Entry(
+				"past a folder at the root that holds the first suffix",
+				func(ctx SpecContext, name string) {
+					GinkgoHelper()
+					createFolder(
+						ctx,
+						&group.Group{Name: name, Scope: resource.TypeChannel},
+					)
+				},
+				"_3",
+			),
+		)
+
+		It("Should leave a folder of the name inside another folder", func(
+			ctx SpecContext,
+		) {
+			ch := command()
+			parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
+			createFolder(ctx, &parent)
+			inner := group.Group{Name: ch.Name, Scope: resource.TypeChannel}
+			inner.Parent = new(group.ResourceID(parent.Key))
+			createFolder(ctx, &inner)
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
+			Expect(retrieveFolder(ctx, inner.Key).Name).To(Equal(ch.Name))
+		})
+	})
 
 	It("Should refuse a calculated channel", func(ctx SpecContext) {
 		ch := command()
@@ -314,7 +432,7 @@ var _ = Describe("Built-in channels", func() {
 					create(ctx, &held)
 				}
 				rollBack(ctx, &ch, end)
-				Expect(svc.IsBuiltIn(ch.Key())).To(BeFalse())
+				Expect(svc.IsBuiltin(ch.Key())).To(BeFalse())
 			},
 			Entry(
 				"a new channel whose transaction returns an error",
@@ -350,7 +468,7 @@ var _ = Describe("Built-in channels", func() {
 			again.Name = ch.Name
 			rollBack(ctx, &again, laterHookFails)
 			Expect(again.Key()).To(Equal(ch.Key()))
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 		})
 	})
 
@@ -419,6 +537,7 @@ var _ = Describe("Built-in channels across restarts", func() {
 				Framer:  node.Framer,
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
+				Group:   groupSvc,
 			}))
 			defer func() { Expect(svc.Close()).To(Succeed()) }()
 			ch := channel.Channel{
@@ -429,7 +548,7 @@ var _ = Describe("Built-in channels across restarts", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &ch)
 			})).To(Succeed())
-			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			return ch.Key()
 		}
 		first := declare()

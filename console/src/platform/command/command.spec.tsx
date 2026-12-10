@@ -41,8 +41,11 @@ const renderCommand = async (
   );
 };
 
-const renderHandler = async (Cmd: Command.Command): Promise<void> => {
-  const { wrapper } = await createConsoleWrapper({ client: null, bindings: BINDINGS });
+const renderHandler = async (
+  Cmd: Command.Command,
+  bindings: Record<string, string[]> = BINDINGS,
+): Promise<void> => {
+  const { wrapper } = await createConsoleWrapper({ client: null, bindings });
   const { Handler } = Cmd;
   if (Handler == null) throw new Error("the command has no handler");
   render(<Handler />, { wrapper });
@@ -60,6 +63,12 @@ interface ProvidesProps {
 const Provides = ({ handler }: ProvidesProps): null => {
   Shortcut.useCommand("cc", handler);
   return null;
+};
+
+// Runs a command the way the menu bar does.
+const RunsFromMenu = ({ command }: { command: string }): ReactElement => {
+  const { run } = Shortcut.useContext();
+  return <button onClick={() => run(command)}>Menu item</button>;
 };
 
 const ProvidesOther = (): null => {
@@ -156,6 +165,31 @@ describe("Command.create", () => {
     expect(onKey).toHaveBeenCalledTimes(1);
   });
 
+  it("should run the palette's action when a menu runs the command", async () => {
+    const onSelect = vi.fn();
+    const onKey = vi.fn();
+    const Cmd = Command.create({
+      key: "cc",
+      name: "Hook Command",
+      icon: <Icon.Close />,
+      useOnSelect: () => onSelect,
+      useOnKey: () => onKey,
+    });
+    const { wrapper } = await createConsoleWrapper({ client: null, bindings: {} });
+    const { Handler } = Cmd;
+    if (Handler == null) throw new Error("the command has no handler");
+    render(
+      <>
+        <Handler inMenu />
+        <RunsFromMenu command="cc" />
+      </>,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByText("Menu item"));
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(onKey).not.toHaveBeenCalled();
+  });
+
   it("should not run the action while the command is not visible", async () => {
     const onSelect = vi.fn();
     const Cmd = Command.create({
@@ -203,9 +237,49 @@ describe("Command.create", () => {
       icon: <Icon.Close />,
       useOnSelect: () => vi.fn(),
     });
-    await renderCommand(Cmd);
+    await renderCommand(Cmd, undefined, {});
     expect(screen.getByText("Hook Command")).toBeTruthy();
     expect(document.querySelector(".lyra-text--keyboard")).toBeNull();
+  });
+
+  it("should show the keys a person gave a command with none by default", async () => {
+    const Cmd = Command.create({
+      key: "cc",
+      name: "Hook Command",
+      icon: <Icon.Close />,
+      useOnSelect: () => vi.fn(),
+    });
+    await renderCommand(Cmd);
+    expect(screen.getByText("Ctrl")).toBeTruthy();
+    expect(screen.getByText("O")).toBeTruthy();
+  });
+
+  it("should run a command with no default keys once a person gives it keys", async () => {
+    const onSelect = vi.fn();
+    const Cmd = Command.create({
+      key: "cc",
+      name: "Hook Command",
+      icon: <Icon.Close />,
+      useOnSelect: () => onSelect,
+    });
+    await renderHandler(Cmd);
+    pressModO();
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("should not call the command's hooks while no key runs it", async () => {
+    const useOnSelect = vi.fn(() => vi.fn());
+    const useVisible = vi.fn(() => true);
+    const Cmd = Command.create({
+      key: "cc",
+      name: "Hook Command",
+      icon: <Icon.Close />,
+      useOnSelect,
+      useVisible,
+    });
+    await renderHandler(Cmd, {});
+    expect(useOnSelect).not.toHaveBeenCalled();
+    expect(useVisible).not.toHaveBeenCalled();
   });
 
   describe("icon", () => {
@@ -228,5 +302,63 @@ describe("Command.create", () => {
     it("should draw a Synnax icon in the text color", async () => {
       expect(await renderIcon(<Icon.Device />)).toEqual("");
     });
+  });
+});
+
+describe("Command.createBindings", () => {
+  const create = (key: string, keys?: string[]): Command.Command =>
+    Command.create({ key, name: key, icon: <Icon.Close />, keys });
+
+  it("should give each command its default keys", () => {
+    expect(Command.createBindings([create("a", ["Mod+O"]), create("b")])).toEqual({
+      a: ["Mod+O"],
+    });
+  });
+
+  it("should drop the keys the runtime keeps for itself", () => {
+    const bindings = Command.createBindings([create("a", ["Mod+Shift+W", "Mod+O"])], {
+      reserved: ["Shift+Mod+W"],
+    });
+    expect(bindings).toEqual({ a: ["Mod+O"] });
+  });
+
+  it("should replace the default keys with the keys a person set", () => {
+    const bindings = Command.createBindings([create("a", ["Mod+O"])], {
+      keys: { a: ["Alt+O"] },
+    });
+    expect(bindings).toEqual({ a: ["Alt+O"] });
+  });
+
+  it("should keep an empty entry for a command whose keys a person removed", () => {
+    const bindings = Command.createBindings([create("a", ["Mod+O"])], {
+      keys: { a: [] },
+    });
+    expect(bindings).toEqual({ a: [] });
+  });
+
+  it("should give keys to a command with none by default", () => {
+    const bindings = Command.createBindings([create("a")], { keys: { a: ["Mod+O"] } });
+    expect(bindings).toEqual({ a: ["Mod+O"] });
+  });
+
+  it("should ignore the keys a person set for a command that does not exist", () => {
+    const bindings = Command.createBindings([create("a")], { keys: { b: ["Mod+O"] } });
+    expect(bindings).toEqual({});
+  });
+
+  it("should drop the keys that type a character while single keys are off", () => {
+    const keys = ["R", "Shift+R", "Shift+/", "Space", "Mod+R", "Alt+H", "F2", "Escape"];
+    const bindings = Command.createBindings([create("a", keys)], {
+      singleKeysDisabled: true,
+    });
+    expect(bindings).toEqual({ a: ["Mod+R", "Alt+H", "F2", "Escape"] });
+  });
+
+  it("should drop the + key while single keys are off, since it types a character", () => {
+    const keys = ["Plus", "Shift+Plus", "Mod+Plus"];
+    const bindings = Command.createBindings([create("a", keys)], {
+      singleKeysDisabled: true,
+    });
+    expect(bindings).toEqual({ a: ["Mod+Plus"] });
   });
 });

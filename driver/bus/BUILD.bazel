@@ -29,9 +29,11 @@ cc_library(
     deps = [
         ":device",
         ":holders",
+        ":sender",
         ":tasks",
         "//client/cpp/bus",
         "//client/cpp/device",
+        "//client/cpp/icd",
         "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",
@@ -41,6 +43,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/telem",
+        "//x/cpp/uuid",
     ],
 )
 
@@ -50,13 +53,29 @@ cc_test(
     srcs = ["device_test.cpp"],
     deps = [
         ":device",
-        "//client/cpp/tcp",
         "//client/cpp/udp",
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/net",
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "factory_test",
+    srcs = ["factory_test.cpp"],
+    deps = [
+        ":factory",
+        "//client/cpp/bus",
+        "//client/cpp/testutil",
+        "//client/cpp/udp",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )
@@ -67,8 +86,8 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         ":device",
-        "//client/cpp/serial",
         "//client/cpp/testutil",
+        "//client/cpp/udp",
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/testutil",

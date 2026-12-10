@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
@@ -96,6 +98,7 @@ func createCertificate(ctx SpecContext) certificate.Certificate {
 var _ = Describe("ServiceConfig", func() {
 	full := func() apisecret.ServiceConfig {
 		return apisecret.ServiceConfig{
+			Holders:     taskconfig.NewHolders(arc.DriftTable),
 			Secret:      &secret.Service{},
 			RBAC:        &rbac.Service{},
 			Task:        &task.Service{},
@@ -122,6 +125,11 @@ var _ = Describe("ServiceConfig", func() {
 			"certificate: must be non-nil"),
 		Entry("db", func(c *apisecret.ServiceConfig) { c.DB = nil },
 			"db: must be non-nil"),
+		Entry(
+			"holders",
+			func(c *apisecret.ServiceConfig) { c.Holders = nil },
+			"holders: must be non-nil",
+		),
 	)
 	It("Should take the other config's services when set", func() {
 		cfg := full()
@@ -133,6 +141,7 @@ var _ = Describe("ServiceConfig", func() {
 		Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
 		Expect(merged.Certificate).To(BeIdenticalTo(cfg.Certificate))
 		Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
+		Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 	})
 })
 
@@ -173,7 +182,7 @@ var _ = Describe("Service", func() {
 				file, ok := retrieveSecret(ctx, res.Secrets[0].Base().Key).
 					Variant.(secret.FileSecret)
 				Expect(ok).To(BeTrue())
-				Expect(file.FileName).To(Equal("k.pem"))
+				Expect(file.Filename).To(Equal("k.pem"))
 			},
 		)
 		It("Should create stored and file secrets and never return a value",
@@ -588,10 +597,10 @@ var _ = Describe("Service", func() {
 		createFileCertificate := func(ctx SpecContext, r rack.Key) certificate.Key {
 			GinkgoHelper()
 			c := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: "Client"},
-				CertificatePath: "/pki/client.pem",
-				PrivateKeyFile:  new("client.key"),
-				Rack:            r,
+				Base:           certificate.Base{Name: "Client"},
+				Path:           "/pki/client.pem",
+				PrivateKeyFile: new("client.key"),
+				Rack:           r,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)

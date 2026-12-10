@@ -34,7 +34,6 @@ import (
 	"github.com/synnaxlabs/arc/stl/wasm"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
@@ -241,16 +240,13 @@ func newTextHarness(
 	channelDigests ...channels.Digest,
 ) *testHarness {
 	GinkgoHelper()
-	parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 	root := symbol.NewRoot(nil, stl.NewSymbols())
 	for i := range chans {
 		s := chans[i]
 		root.Parent.AddChild(&s)
 	}
-	analyzed, diagnostics := text.Analyze(ctx, parsedText, root)
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	prog := MustSucceed(text.Compile(ctx, analyzed))
-	s := MustSucceed(node.New(analyzed))
+	prog := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: source}, root))
+	s := MustSucceed(node.New(prog.IR))
 
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
@@ -281,7 +277,7 @@ func newTextHarness(
 	return &testHarness{
 		module:       module,
 		prog:         prog,
-		analyzed:     analyzed,
+		analyzed:     prog.IR,
 		state:        s,
 		wasmRT:       wasmRT,
 		guest:        guest,
@@ -1255,6 +1251,9 @@ trigger_ch -> emit_period(period=1s)
 sequence main {
 	r := count_ch + 1
 	r = count_ch + 2
+}
+inline stage {
+    inline main
 }`
 			h := newTextHarness(ctx, source, chans,
 				channels.Digest{Key: 100, DataType: telem.Int64T},
@@ -1329,6 +1328,54 @@ sequence main {
 				Expect(result.Alignment).To(Equal(telem.Alignment(150)))
 				Expect(result.TimeRange.Start).To(Equal(5 * telem.SecondTS))
 				Expect(result.TimeRange.End).To(Equal(30 * telem.SecondTS))
+			},
+		)
+
+		It(
+			"Should give the outputs the bounds of the input at stamps when the "+
+				"inputs are joined",
+			func(ctx SpecContext) {
+				g := binaryOpGraph(
+					"add",
+					"lhs",
+					"rhs",
+					types.I64(),
+					types.I64(),
+					`{ return lhs + rhs }`,
+				)
+				h := newHarness(ctx, g, nil)
+				DeferCleanup(h.Close)
+				h.module.InputsJoined = true
+				lhsSeries := telem.NewSeriesV[int64](1, 2, 3)
+				lhsSeries.Alignment = 100
+				lhsSeries.TimeRange = telem.TimeRange{
+					Start: 10 * telem.SecondTS,
+					End:   30 * telem.SecondTS,
+				}
+				h.SetInput("lhs", 0, lhsSeries, telem.NewSeriesSecondsTSV(10, 20, 30))
+				rhsSeries := telem.NewSeriesV[int64](10, 20, 30, 40)
+				rhsSeries.Alignment = 40
+				rhsSeries.TimeRange = telem.TimeRange{
+					Start: 12 * telem.SecondTS,
+					End:   25 * telem.SecondTS,
+				}
+				h.SetInput(
+					"rhs",
+					0,
+					rhsSeries,
+					telem.NewSeriesSecondsTSV(12, 15, 20, 25),
+				)
+				h.Execute(ctx, "add")
+				want := telem.TimeRange{
+					Start: 12 * telem.SecondTS,
+					End:   25 * telem.SecondTS,
+				}
+				result := h.Output("add", 0)
+				Expect(result.Alignment).To(Equal(telem.Alignment(40)))
+				Expect(result.TimeRange).To(Equal(want))
+				resultTime := h.OutputTime("add", 0)
+				Expect(resultTime.Alignment).To(Equal(telem.Alignment(40)))
+				Expect(resultTime.TimeRange).To(Equal(want))
 			},
 		)
 

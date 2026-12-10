@@ -7,48 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box } from "@synnaxlabs/x";
+import { box, scheduler } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
 import { type ReactElement, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Cursor } from "@/cursor";
-
-// useVirtualDrag drives the gesture through pointer capture (el.onpointermove, plus a
-// once-only pointerup listener on the element). The shared setup file stubs the capture
-// APIs with no-ops, so install a faithful per-element implementation and restore the
-// stubs afterwards.
-const installPointerCapture = () => {
-  const captured = new WeakMap<HTMLElement, Set<number>>();
-  const setPointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    const ids = captured.get(this) ?? new Set<number>();
-    ids.add(id);
-    captured.set(this, ids);
-  });
-  const releasePointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    captured.get(this)?.delete(id);
-  });
-  const hasPointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    return captured.get(this)?.has(id) ?? false;
-  });
-  HTMLElement.prototype.setPointerCapture = setPointerCapture;
-  HTMLElement.prototype.releasePointerCapture = releasePointerCapture;
-  HTMLElement.prototype.hasPointerCapture = hasPointerCapture;
-  return { setPointerCapture, releasePointerCapture, hasPointerCapture };
-};
-
-const restorePointerCapture = () => {
-  HTMLElement.prototype.setPointerCapture = () => {};
-  HTMLElement.prototype.releasePointerCapture = () => {};
-  HTMLElement.prototype.hasPointerCapture = () => false;
-};
+import { installPointerCapture, restorePointerCapture } from "@/cursor/testutil";
 
 type VirtualProps = Omit<Cursor.UseVirtualDragProps, "ref">;
 
 const Harness = (props: VirtualProps): ReactElement => {
   const ref = useRef<HTMLDivElement>(null);
   Cursor.useVirtualDrag({ ...props, ref });
-  return <div data-testid="target" ref={ref} />;
+  return (
+    <div data-testid="target" ref={ref}>
+      <span data-testid="child" />
+    </div>
+  );
 };
 
 const DEFAULT_POINTER = { pointerId: 1, button: 0, isPrimary: true };
@@ -75,12 +51,14 @@ describe("Cursor.useVirtualDrag", () => {
     props: VirtualProps,
   ): {
     el: HTMLElement;
+    child: HTMLElement;
     unmount: () => void;
     rerender: (props: VirtualProps) => void;
   } => {
     const c = render(<Harness {...props} />);
     return {
       el: c.getByTestId("target"),
+      child: c.getByTestId("child"),
       unmount: c.unmount,
       rerender: (next) => c.rerender(<Harness {...next} />),
     };
@@ -99,8 +77,12 @@ describe("Cursor.useVirtualDrag", () => {
   it("should activate immediately on press with no threshold", () => {
     const onStart = vi.fn();
     const { el } = renderTarget({ onStart });
-    down(el, 10, 20);
-    expect(onStart).toHaveBeenCalledWith({ x: 10, y: 20 }, "MouseLeft", el);
+    down(el, 10, 20, { shiftKey: true });
+    expect(onStart).toHaveBeenCalledWith(
+      { x: 10, y: 20 },
+      el,
+      expect.objectContaining({ shiftKey: true }),
+    );
   });
 
   describe("activation guards", () => {
@@ -117,6 +99,34 @@ describe("Cursor.useVirtualDrag", () => {
       const { el } = renderTarget({ onStart });
       down(el, 0, 0, { isPrimary: false });
       expect(onStart).not.toHaveBeenCalled();
+    });
+
+    it("should start on a press on a child", () => {
+      const onStart = vi.fn();
+      const { el, child } = renderTarget({ onStart });
+      down(child, 0, 0);
+      expect(onStart).toHaveBeenCalledOnce();
+      expect(el.hasPointerCapture(1)).toBe(true);
+    });
+
+    it("should leave a press on a child alone when targetMustBeElement is set", () => {
+      const onStart = vi.fn();
+      const { el, child } = renderTarget({ onStart, targetMustBeElement: true });
+      down(child, 0, 0);
+      expect(onStart).not.toHaveBeenCalled();
+      expect(pointerCapture.setPointerCapture).not.toHaveBeenCalled();
+      down(el, 0, 0);
+      expect(onStart).toHaveBeenCalledOnce();
+    });
+
+    it("should start on each button listed in buttons", () => {
+      const onStart = vi.fn();
+      const { el } = renderTarget({ onStart, buttons: [1, 2] });
+      down(el, 0, 0, { button: 0 });
+      expect(onStart).not.toHaveBeenCalled();
+      down(el, 0, 0, { button: 2 });
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(onStart.mock.lastCall?.[2]).toMatchObject({ button: 2 });
     });
   });
 
@@ -149,16 +159,69 @@ describe("Cursor.useVirtualDrag", () => {
     expect(el.hasPointerCapture(9)).toBe(true);
   });
 
-  it("should report a box spanning the press to the current location on move", () => {
+  it("should report a box spanning the press to the current location on move", async () => {
     const onMove = vi.fn();
     const { el } = renderTarget({ onMove });
     down(el, 100, 100);
     move(el, 160, 140);
+    await scheduler.nextFrame();
     const b = onMove.mock.lastCall?.[0] as box.Box;
     expect(box.left(b)).toEqual(100);
     expect(box.top(b)).toEqual(100);
     expect(box.width(b)).toEqual(60);
     expect(box.height(b)).toEqual(40);
+  });
+
+  describe("merging moves", () => {
+    it("should call onMove once per frame with the latest move", async () => {
+      const onMove = vi.fn();
+      const { el } = renderTarget({ onMove });
+      down(el, 0, 0);
+      for (let x = 1; x <= 10; x++) move(el, x * 10, 0);
+      expect(onMove).not.toHaveBeenCalled();
+      await scheduler.nextFrame();
+      expect(onMove).toHaveBeenCalledTimes(1);
+      expect(box.width(onMove.mock.lastCall?.[0] as box.Box)).toEqual(100);
+      move(el, 120, 0);
+      await scheduler.nextFrame();
+      expect(onMove).toHaveBeenCalledTimes(2);
+    });
+
+    it("should call onMove with the pending move before onEnd on up", async () => {
+      const calls: string[] = [];
+      const onMove = vi.fn((b: box.Box) => calls.push(`move ${box.width(b)}`));
+      const onEnd = vi.fn((b: box.Box) => calls.push(`end ${box.width(b)}`));
+      const { el } = renderTarget({ onMove, onEnd });
+      down(el, 0, 0);
+      move(el, 40, 0);
+      up(el, 50, 0);
+      expect(calls).toEqual(["move 40", "end 50"]);
+      await scheduler.nextFrame();
+      expect(onMove).toHaveBeenCalledTimes(1);
+    });
+
+    it("should call onMove with the pending move before onEnd on cancel", async () => {
+      const calls: string[] = [];
+      const onMove = vi.fn((b: box.Box) => calls.push(`move ${box.width(b)}`));
+      const onEnd = vi.fn((b: box.Box) => calls.push(`end ${box.width(b)}`));
+      const { el } = renderTarget({ onMove, onEnd });
+      down(el, 0, 0);
+      move(el, 40, 0);
+      fireEvent.pointerCancel(el, pointerInit(0, 0));
+      expect(calls).toEqual(["move 40", "end 40"]);
+      await scheduler.nextFrame();
+      expect(onMove).toHaveBeenCalledTimes(1);
+    });
+
+    it("should drop a pending move when the element unmounts", async () => {
+      const onMove = vi.fn();
+      const { el, unmount } = renderTarget({ onMove });
+      down(el, 0, 0);
+      move(el, 40, 0);
+      unmount();
+      await scheduler.nextFrame();
+      expect(onMove).not.toHaveBeenCalled();
+    });
   });
 
   it("should report the final box to onEnd on pointer up", () => {
@@ -212,7 +275,6 @@ describe("Cursor.useVirtualDrag", () => {
     fireEvent.pointerCancel(el, pointerInit(0, 0));
     expect(onEnd).toHaveBeenCalledWith(
       box.construct({ x: 10, y: 5 }, { x: 30, y: 25 }),
-      "MouseLeft",
       expect.anything(),
     );
   });
@@ -224,7 +286,6 @@ describe("Cursor.useVirtualDrag", () => {
     fireEvent.pointerCancel(el, pointerInit(0, 0));
     expect(onEnd).toHaveBeenCalledWith(
       box.construct({ x: 10, y: 5 }, { x: 10, y: 5 }),
-      "MouseLeft",
       expect.anything(),
     );
   });

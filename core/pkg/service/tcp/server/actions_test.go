@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -61,6 +62,50 @@ var _ = Describe("Actions", func() {
 	It("Should move the server to another rack", func() {
 		res := MustSucceed(server.Reduce(base, set([]string{"rack"}, 2)))
 		Expect(res.Rack).To(BeEquivalentTo(2))
+	})
+
+	It("Should replace the channels that read deploys made", func() {
+		res := MustSucceed(server.Reduce(base, set(
+			[]string{"reads"},
+			map[string]any{
+				"a#m": map[string]any{"index": 3, "channels": map[string]any{"/y": 4}},
+			},
+		)))
+		Expect(res.Reads).To(Equal(map[string]server.ReadChannels{
+			"a#m": {Index: 3, Channels: map[string]channel.Key{"/y": 4}},
+		}))
+		Expect(res.Address).To(Equal(base.Address))
+	})
+
+	It("Should replace the command channels that write deploys made", func() {
+		res := MustSucceed(server.Reduce(
+			base,
+			set(
+				[]string{"writes"},
+				map[string]any{"t#f": map[string]any{"channel": 9}},
+			),
+		))
+		Expect(
+			res.Writes,
+		).To(Equal(map[string]server.WriteChannel{"t#f": {Channel: 9}}))
+	})
+
+	It("Should set one read and keep the others", func() {
+		base.Reads = map[string]server.ReadChannels{"a#m": {Index: 3}}
+		res := MustSucceed(server.Reduce(base, set(
+			[]string{"reads", "b#m"},
+			map[string]any{"index": 5, "channels": map[string]any{"/y": 6}},
+		)))
+		Expect(res.Reads).To(Equal(map[string]server.ReadChannels{
+			"a#m": {Index: 3},
+			"b#m": {Index: 5, Channels: map[string]channel.Key{"/y": 6}},
+		}))
+	})
+
+	It("Should refuse a set into one read", func() {
+		base.Reads = map[string]server.ReadChannels{"a#m": {Index: 3}}
+		Expect(server.Reduce(base, set([]string{"reads", "a#m", "index"}, 4))).
+			Error().To(MatchError(ContainSubstring("takes only a whole set")))
 	})
 
 	DescribeTable("Should reject an edit the server cannot take",

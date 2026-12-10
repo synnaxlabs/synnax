@@ -62,6 +62,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 })
@@ -182,6 +183,18 @@ func deleteDep(ctx context.Context, depName string) {
 func batchWrites(r graph.Changes, name string) bool {
 	for c := range r {
 		if c.Kind != gorp.ChangeDelete && c.Value.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// batchRestores reports whether the change batch creates or updates a channel with the
+// name of prev under a different key.
+func batchRestores(r graph.Changes, prev channel.Channel) bool {
+	for c := range r {
+		if c.Kind != gorp.ChangeDelete && c.Value.Name == prev.Name &&
+			c.Key != prev.Key() {
 			return true
 		}
 	}
@@ -1628,14 +1641,20 @@ var _ = Describe("Graph", func() {
 			"Should keep a report made from an Observe subscriber on the same batch",
 			func(ctx SpecContext) {
 				g := openGraph(ctx)
-				calc := createBrokenCalc(ctx, "rt_keep", "rt_keep_dep")
+				broken := createDep(ctx, "rt_keep_dep")
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: "rt_keep", DataType: telem.Int64T,
+					Expression: "return rt_keep_dep + 1",
+				}))
+				deleteDep(ctx, "rt_keep_dep")
 				expectStatus(ctx, calc.Key())
 				reports := make(chan error, 16)
-				// The graph observable lags the writer, so the batches that built the
-				// broken channel can still arrive here. Only the batch that restores
-				// the dependency carries the clear this spec must outlive.
+				// The graph observable lags the writer, so the batch that created the
+				// first dependency can still arrive here, after the graph marked the
+				// channel invalid. Only the batch that restores the dependency carries
+				// the clear this spec must outlive.
 				g.Observe().OnChange(func(ctx context.Context, r graph.Changes) {
-					if !batchWrites(r, "rt_keep_dep") {
+					if !batchRestores(r, broken) {
 						return
 					}
 					reports <- g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{

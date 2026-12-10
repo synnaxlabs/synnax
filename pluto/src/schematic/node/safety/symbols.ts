@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtIns";
+import type { Names } from "@/schematic/node/builtins";
 import { SYMBOL as BURST_DISC } from "@/schematic/node/safety/BurstDisc";
 import { SYMBOL as FLAME_ARRESTOR } from "@/schematic/node/safety/FlameArrestor";
 import { SYMBOL as FLAME_ARRESTOR_DETONATION } from "@/schematic/node/safety/FlameArrestorDetonation";
@@ -18,8 +18,8 @@ import { SYMBOL as FLAME_ARRESTOR_FIRE_RES } from "@/schematic/node/safety/Flame
 import { SYMBOL as FLAME_ARRESTOR_FIRE_RES_DETONATION } from "@/schematic/node/safety/FlameArrestorFireResDetonation";
 import { SYMBOL as ISO_BURST_DISC } from "@/schematic/node/safety/IsoBurstDisc";
 
-/** BUILT_INS maps the name of each built-in symbol to its spec. */
-export const BUILT_INS = {
+/** BUILTINS maps the name of each built-in symbol to its spec. */
+export const BUILTINS = {
   burst_disc: BURST_DISC,
   flame_arrestor: FLAME_ARRESTOR,
   flame_arrestor_detonation: FLAME_ARRESTOR_DETONATION,
@@ -50,4 +50,4 @@ export const NAMES = {
     label: "Flame arrestor (fire resistant and detonation-proof)",
   },
   iso_burst_disc: { name: "ISO", label: "ISO burst disc" },
-} as const satisfies Record<keyof typeof BUILT_INS, Names>;
+} as const satisfies Record<keyof typeof BUILTINS, Names>;

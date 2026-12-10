@@ -285,54 +285,54 @@ func (saes *SignAndEncryptSecurity) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (st *ServerTrust) Patch(c patch.Cursor) error {
-	switch v := st.Variant.(type) {
-	case FirstUseServerTrust:
+func (t *Trust) Patch(c patch.Cursor) error {
+	switch v := t.Variant.(type) {
+	case FirstUseTrust:
 		c, ok := c.Guard("type", "first_use")
 		if !ok {
 			return nil
 		}
 		if c.Segment() == "type" {
-			return patch.Discriminator(st, c)
+			return patch.Discriminator(t, c)
 		}
 		if err := v.Patch(c); err != nil {
 			return err
 		}
-		st.Variant = v
+		t.Variant = v
 		return nil
-	case PinnedServerTrust:
+	case PinnedTrust:
 		c, ok := c.Guard("type", "pinned")
 		if !ok {
 			return nil
 		}
 		if c.Segment() == "type" {
-			return patch.Discriminator(st, c)
+			return patch.Discriminator(t, c)
 		}
 		if err := v.Patch(c); err != nil {
 			return err
 		}
-		st.Variant = v
+		t.Variant = v
 		return nil
-	case ValidationDisabledServerTrust:
+	case ValidationDisabledTrust:
 		c, ok := c.Guard("type", "validation_disabled")
 		if !ok {
 			return nil
 		}
 		if c.Segment() == "type" {
-			return patch.Discriminator(st, c)
+			return patch.Discriminator(t, c)
 		}
 		if err := v.Patch(c); err != nil {
 			return err
 		}
-		st.Variant = v
+		t.Variant = v
 		return nil
 	default:
-		return patch.Absent(st, c, "type")
+		return patch.Absent(t, c, "type")
 	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (fust *FirstUseServerTrust) Patch(c patch.Cursor) error {
+func (fut *FirstUseTrust) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	default:
 		return c.UnknownField()
@@ -340,17 +340,17 @@ func (fust *FirstUseServerTrust) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (pst *PinnedServerTrust) Patch(c patch.Cursor) error {
+func (pt *PinnedTrust) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "certificate":
-		return patch.Value(&pst.Certificate, c.Next())
+		return patch.Value(&pt.Certificate, c.Next())
 	default:
 		return c.UnknownField()
 	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (vdst *ValidationDisabledServerTrust) Patch(c patch.Cursor) error {
+func (vdt *ValidationDisabledTrust) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	default:
 		return c.UnknownField()

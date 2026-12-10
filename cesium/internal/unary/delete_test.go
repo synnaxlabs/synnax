@@ -1356,26 +1356,12 @@ var _ = Describe("Delete", func() {
 					"Should work when the index is split into two domains",
 					func(ctx SpecContext) {
 						indexDB2, db2 := openSplitPair(ctx, 40*telem.Byte)
-						w := MustSucceed(
-							indexDB2.OpenWriter(ctx, unary.WriterConfig{
-								Start: 10 * telem.SecondTS,
-							}),
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+							telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20),
 						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
 						Expect(unary.Write(
 							ctx,
 							db2,
@@ -1407,62 +1393,25 @@ var _ = Describe("Delete", func() {
 					},
 				)
 
-				// This test addresses a bug of the same origin as the previous one: it
-				// is important to realize that the start of the domain used to find the
-				// offset in delete is NOT necessarily the start of the domain in the
-				// index channel as well. Previously in the codebase we checked that the
-				// ensuing Stamp operation must be exact since we made that assumption,
-				// as a result, the codebase DPanic'ed when it did not need to.
+				// The start of the domain that delete uses to find the offset is not
+				// always the start of the index domain. So the Stamp that follows is
+				// not always exact, and delete must not DPanic when it is not.
 				It(
 					"Should work when the index approximation is not exact",
 					func(ctx SpecContext) {
 						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
-						w := MustSucceed(
-							indexDB2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
+							telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
 						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
-								nil,
-							),
+						writeCommits(
+							ctx,
+							db2,
+							telem.NewSeriesV[int64](10, 12, 14, 16, 18),
+							telem.NewSeriesV[int64](20, 22, 24, 26, 28, 30),
 						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
-						w = MustSucceed(
-							db2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
-						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](10, 12, 14, 16, 18),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](20, 22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
 						Expect(
 							deleteRange(
 								ctx,
@@ -1491,52 +1440,18 @@ var _ = Describe("Delete", func() {
 					"Should work when we delete before the first element in a cut-off domain",
 					func(ctx SpecContext) {
 						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
-						w := MustSucceed(
-							indexDB2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
+							telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
 						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
-								nil,
-							),
+						writeCommits(
+							ctx,
+							db2,
+							telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
+							telem.NewSeriesV[int64](22, 24, 26, 28, 30),
 						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
-						w = MustSucceed(
-							db2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
-						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
 						Expect(
 							deleteRange(
 								ctx,
@@ -1562,52 +1477,18 @@ var _ = Describe("Delete", func() {
 					"Should work when we delete at the first element in a cut-off domain",
 					func(ctx SpecContext) {
 						indexDB2, db2 := openSplitPair(ctx, 17*telem.Byte)
-						w := MustSucceed(
-							indexDB2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
+						writeCommits(
+							ctx,
+							indexDB2,
+							telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
+							telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
 						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18, 20),
-								nil,
-							),
+						writeCommits(
+							ctx,
+							db2,
+							telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
+							telem.NewSeriesV[int64](22, 24, 26, 28, 30),
 						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesSecondsTSV(22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
-						w = MustSucceed(
-							db2.OpenWriter(
-								ctx,
-								unary.WriterConfig{
-									Start: 10 * telem.SecondTS,
-								},
-							),
-						)
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](10, 12, 14, 16, 18, 20),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						MustSucceed2(
-							w.WriteUnless(
-								telem.NewSeriesV[int64](22, 24, 26, 28, 30),
-								nil,
-							),
-						)
-						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
 						Expect(
 							deleteRange(
 								ctx,
@@ -1920,8 +1801,7 @@ func writeStandardData(ctx context.Context, indexDB, dataDB *unary.DB) {
 	)).To(Succeed())
 }
 
-// writeTenToNineteen writes the timestamps of seconds 10 through 19 to db, starting at
-// second 10.
+// writeTenToNineteen writes the timestamps of seconds 10 through 19 to db.
 func writeTenToNineteen(ctx context.Context, db *unary.DB) {
 	GinkgoHelper()
 	Expect(unary.Write(
@@ -1930,4 +1810,16 @@ func writeTenToNineteen(ctx context.Context, db *unary.DB) {
 		10*telem.SecondTS,
 		telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
 	)).To(Succeed())
+}
+
+// writeCommits opens a writer on db at second 10 and commits each series in turn. Each
+// series is its own domain only when db's file size is smaller than a series.
+func writeCommits(ctx context.Context, db *unary.DB, series ...telem.Series) {
+	GinkgoHelper()
+	w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{Start: 10 * telem.SecondTS}))
+	for _, s := range series {
+		MustSucceed2(w.WriteUnless(s, nil))
+		MustSucceed(w.Commit(ctx))
+	}
+	Expect(w.Close()).To(Succeed())
 }

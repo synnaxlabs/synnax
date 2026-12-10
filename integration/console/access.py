@@ -41,10 +41,6 @@ class AccessClient(ResourceClient):
         # active project, so log_in() re-selects it to return to the app.
         self.bootstrap_project: str | None = None
 
-    # -------------------------------------------------------------------------
-    # Login/Logout
-    # -------------------------------------------------------------------------
-
     def log_out(self) -> None:
         """Log out the current user via command palette.
 
@@ -177,10 +173,6 @@ class AccessClient(ResourceClient):
         finally:
             self.layout.press_escape()
 
-    # -------------------------------------------------------------------------
-    # Permission probes
-    # -------------------------------------------------------------------------
-
     def users_page_visible(self) -> bool:
         """Report whether Settings shows the Users page to the current user.
 
@@ -196,10 +188,6 @@ class AccessClient(ResourceClient):
             return False
         finally:
             self.layout.close_tab("Settings")
-
-    # -------------------------------------------------------------------------
-    # User Registration (with role selection)
-    # -------------------------------------------------------------------------
 
     def register_user(
         self,
@@ -248,10 +236,6 @@ class AccessClient(ResourceClient):
 
         self.layout.page.get_by_text("No API keys").wait_for(state="visible")
         self.layout.close_modal(self.layout.MODAL_SELECTOR)
-
-    # -------------------------------------------------------------------------
-    # Users page of Settings
-    # -------------------------------------------------------------------------
 
     def assign_role_to_user(self, *, username: str, role_name: str) -> None:
         """Change a user's role with the role picker on their line.
@@ -306,10 +290,6 @@ class AccessClient(ResourceClient):
         except PlaywrightTimeoutError:
             return None
         return item
-
-    # -------------------------------------------------------------------------
-    # Helper methods
-    # -------------------------------------------------------------------------
 
     def _open_settings(self) -> Locator:
         """Open the Settings tab, or show it if it is already open."""

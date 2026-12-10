@@ -12,6 +12,7 @@ import { deep, verbs } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 
 const RESOURCE_NAME = "ICD";
 const PLURAL_RESOURCE_NAME = "ICDs";
@@ -22,17 +23,15 @@ const IMPORT_VERBS: verbs.Verbs = {
   past: "imported",
 };
 
-export type RetrieveQuery = {
-  key: icd.Key;
-};
+export type RetrieveQuery = icd.RetrieveSingleParams;
 
 export const { use, useResult, useEnsure, useTombstone, createSelector } =
   Flux.createRetrieve<RetrieveQuery, icd.ICD>({
     name: RESOURCE_NAME,
-    retrieve: async ({ client, query }) => await client.icds.retrieve(query.key),
+    retrieve: async ({ client, query }) => await client.icds.retrieve(query),
     onChange: ({ client, query }, handler) =>
-      client.icds.watch(query.key).onChange(handler),
-    getCached: ({ client, query }) => client.icds.watch(query.key).getCached(),
+      client.icds.watch(query).onChange(handler),
+    getCached: ({ client, query }) => client.icds.watch(query).getCached(),
     awaitCreation: true,
   });
 
@@ -54,6 +53,12 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
 export const useName = createSelector(({ name }) => name);
 
 export type ListQuery = icd.RetrieveMultipleParams;
+
+/** Every ICD that the query matches, kept live. */
+export const { useResult: useResultList } = Flux.createRetrieve<ListQuery, icd.ICD[]>({
+  name: PLURAL_RESOURCE_NAME,
+  ...flux.listReads(({ client, query }) => client.icds.watch(query)),
+});
 
 export const useList = (
   params: Omit<Flux.UseListParams<ListQuery, icd.ICD>, "itemQuery" | "name"> = {},

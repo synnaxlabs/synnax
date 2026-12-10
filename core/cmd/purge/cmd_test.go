@@ -45,12 +45,26 @@ func createKept(ctx SpecContext) string {
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	})).To(Succeed())
-	Expect(l.TS.Write(ctx, telem.SecondTS, telem.UnaryFrame(
+	write(ctx, l, telem.SecondTS, telem.UnaryFrame(
 		cesium.ChannelKey(12),
 		telem.NewSeriesSecondsTSV(1, 2, 3),
-	))).To(Succeed())
+	))
 	Expect(l.Close(ctx)).To(Succeed())
 	return dir
+}
+
+// write writes fr to the Cesium DB of l from start through one writer on the clock of
+// channel 12, and commits it.
+func write(ctx SpecContext, l *storage.Layer, start telem.TimeStamp, fr cesium.Frame) {
+	GinkgoHelper()
+	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: fr.KeysSlice(),
+		Clock:    12,
+		Start:    start,
+	}))
+	MustSucceed2(w.Write(ctx, fr, nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close()).To(Succeed())
 }
 
 // holdInDrop writes a pending drop of key to the data directory dir, as a channel
@@ -178,13 +192,13 @@ var _ = Describe("Purge", func() {
 			Index:    12,
 			DataType: telem.Float64T,
 		})).To(Succeed())
-		Expect(l.TS.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+		write(ctx, l, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{12, 13},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 				telem.NewSeriesV(1.0, 2.0, 3.0),
 			},
-		))).To(Succeed())
+		))
 		Expect(l.Close(ctx)).To(Succeed())
 		Expect(MustSucceed(run("12", "13"))).
 			To(Equal("Removed the data of channels 12 and 13.\n"))

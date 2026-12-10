@@ -16,7 +16,14 @@ from uuid import UUID, uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from synnax import channel as channel_, rack as rack_, secret, status as status_, tls
+from synnax import (
+    channel as channel_,
+    icd,
+    rack as rack_,
+    secret,
+    status as status_,
+    tls,
+)
 from synnax.resource import ID
 from x import filter, http, net, payload, telem, validate
 
@@ -227,11 +234,13 @@ class Write(BaseModel):
         key: Uniquely identifies the binding within the server.
         request: Is the request that commands send.
         channel: Is the channel whose commands send the request.
+        field: Is the ICD field whose values the commands of the channel set, if any.
     """
 
     key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: Request
     channel: channel_.Key = Field(gt=0, le=4294967295)
+    field: icd.FieldKey | None = None
 
 
 class Read(BaseModel):
@@ -355,9 +364,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         servers: Are the servers the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     servers: list[Server] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

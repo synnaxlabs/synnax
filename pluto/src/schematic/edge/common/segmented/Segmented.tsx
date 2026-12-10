@@ -45,9 +45,9 @@ import { Form } from "@/schematic/edge/common/segmented/Form";
 import type { Draw, Edge, Spec } from "@/schematic/edge/spec";
 import { Diagram } from "@/vis/diagram";
 
-/** ZONE holds the narrowest the press zone of a line gets. Segmented.css sets the zone
- * to 18 screen pixels, the size of the tee grip, so near a junction the grip takes the
- * press, not the zone of a line that crosses there. */
+/** ZONE is the press zone of a line, from its width. Segmented.css keeps the zone at
+ * least the size of the tee grip, so near a junction the grip takes the press, not the
+ * zone of a line that crosses there. */
 const ZONE = CSS.variable("diagram-edge-zone");
 
 /** SET_BACK is how far, in screen pixels, the end grip of a line at a tee sits back
@@ -200,7 +200,7 @@ const Edge: Edge = ({
   };
 
   const slideStart = Cursor.useDrag({
-    onStart: (start: xy.XY, _: unknown, el: HTMLElement) => {
+    onStart: (start: xy.XY, el: HTMLElement) => {
       const copy = line?.labels[Number(el.getAttribute(LABEL_ATTRIBUTE))];
       if (line == null || copy == null) return;
       const from = flow.screenToFlowPosition(start);
@@ -290,7 +290,7 @@ const Edge: Edge = ({
   };
 
   const dragStart = Cursor.useDrag({
-    onStart: (start: xy.XY, _: unknown, el: HTMLElement) => {
+    onStart: (start: xy.XY, el: HTMLElement) => {
       if (line == null) return;
       const corner = el.getAttribute(CORNER_ATTRIBUTE);
       const part = el.getAttribute(PART_ATTRIBUTE);
@@ -331,8 +331,8 @@ const Edge: Edge = ({
 
   if (line == null || line.points.length < 2) return null;
   const { points } = line;
-  // A drag on the body slides the part under the pointer. A press that stays still is
-  // a click, and an ⌥-press draws a branch through the pen.
+  // A drag on the body slides the part under the pointer. A press that stays still is a
+  // click, and an ⌥-press draws a branch through the pen.
   const handleBodyPointerDown = (e: PointerEvent<SVGGElement>): void => {
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     dragStart(e);

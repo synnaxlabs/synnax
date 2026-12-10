@@ -142,16 +142,17 @@ struct Config {
 
     [[nodiscard]] std::pair<Sender, x::errors::Error> create(
         const bool datagram = false,
-        transport::Clock now = std::chrono::steady_clock::now
+        transport::Clock now = std::chrono::steady_clock::now,
+        const Header &header = nullptr
     ) const {
         return Sender::create(
             {this->target},
-            {0},
             {this->ic},
             this->channels,
             this->enumerations,
             datagram,
-            std::move(now)
+            std::move(now),
+            header
         );
     }
 };
@@ -228,7 +229,6 @@ TEST(Sender, IsPeriodicWhenATargetHasAPeriod) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {once.target, every.target},
-            {0, 1},
             {once.ic, every.ic},
             {{2, once.channels.at(2)}, {3, once.channels.at(3)}},
             {},
@@ -438,14 +438,7 @@ TEST(Sender, ReturnsTransportErrorOfCommand) {
     const auto a = setpoints();
     const auto b = setpoints();
     auto s = ASSERT_NIL_P(
-        Sender::create(
-            {a.target, b.target},
-            {0, 1},
-            {a.ic, b.ic},
-            a.channels,
-            {},
-            false
-        )
+        Sender::create({a.target, b.target}, {a.ic, b.ic}, a.channels, {}, false)
     );
     Wire t;
     t.err = CLOSED;
@@ -468,7 +461,6 @@ TEST(Sender, StopsSendAtTransportError) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {a.target, b.target},
-            {0, 1},
             {a.ic, b.ic},
             a.channels,
             {},
@@ -502,7 +494,6 @@ TEST(Sender, AdvancesTargetThatFails) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {a.target, b.target},
-            {0, 1},
             {a.ic, b.ic},
             b.channels,
             {},
@@ -535,7 +526,7 @@ TEST(Sender, WritesOtherTargetsAfterSizeRefusal) {
     auto channels = a.channels;
     channels.insert(b.channels.begin(), b.channels.end());
     auto s = ASSERT_NIL_P(
-        Sender::create({a.target, b.target}, {0, 1}, {a.ic, b.ic}, channels, {}, false)
+        Sender::create({a.target, b.target}, {a.ic, b.ic}, channels, {}, false)
     );
     Wire t;
     t.limit = 5;
@@ -557,7 +548,6 @@ TEST(Sender, SendsOtherTargetsAfterSizeRefusal) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {a.target, b.target},
-            {0, 1},
             {a.ic, b.ic},
             b.channels,
             {},
@@ -576,19 +566,76 @@ TEST(Sender, RefusesMissingICD) {
     auto cfg = setpoints();
     const auto key = x::uuid::create();
     cfg.target.icd = key;
-    assert_refuses(cfg, "target 0: ICD " + key.to_string() + " does not exist");
+    assert_refuses(cfg, "ICD " + key.to_string() + " does not exist");
 }
 
 /// @brief it should refuse an ICD with no framing on a stream.
 TEST(Sender, RefusesStreamICDWithNoFraming) {
     auto cfg = setpoints();
     cfg.ic.framing = std::nullopt;
-    assert_refuses(cfg, "target 0: ICD valves has no framing to split the stream with");
+    assert_refuses(cfg, "ICD valves has no framing to split the stream with");
 }
 
-/// @brief it should name the target of a message that the Writer refuses.
-TEST(Sender, NamesTargetOfRefusedMessage) {
+/// @brief it should refuse an ICD whose framing fails to create, and name the ICD.
+TEST(Sender, RefusesICDWhoseFramingFailsToCreate) {
+    auto cfg = setpoints();
+    cfg.ic.framing = synnax::icd::SyncFraming{.length_size = "three"};
+    assert_refuses(cfg, "ICD valves: unknown length size three");
+}
+
+/// @brief it should refuse a target whose message the Writer refuses, with the error
+/// of the Writer.
+TEST(Sender, RefusesMessageThatWriterRefuses) {
     const Config cfg;
-    assert_refuses(cfg, "target 0: message cmd: binds no channels");
+    assert_refuses(cfg, "message \"cmd\" has no fields");
+}
+
+/// @brief it should give the header the ICD and message of the target, and send each
+/// payload through the Encode of the header in place of the framing of the ICD.
+TEST(Sender, SendsThroughHeader) {
+    std::vector<std::string> named;
+    const Header header = [&named](
+                              const synnax::icd::ICD &ic,
+                              const synnax::icd::Message &msg
+                          ) -> std::pair<Encode, x::errors::Error> {
+        named.push_back(ic.name + "/" + msg.name);
+        return {
+            [](const std::span<const std::uint8_t> payload,
+               std::vector<std::uint8_t> &out) {
+                out.push_back('<');
+                out.insert(out.end(), payload.begin(), payload.end());
+                out.push_back('>');
+                return x::errors::NIL;
+            },
+            x::errors::NIL,
+        };
+    };
+    auto s = ASSERT_NIL_P(
+        setpoints().create(false, std::chrono::steady_clock::now, header)
+    );
+    ASSERT_EQ(named, (std::vector<std::string>{"valves/cmd"}));
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(std::vector<double>{1}))));
+    ASSERT_EQ(t.writes, (Writes{"<1,5>"}));
+}
+
+/// @brief it should refuse a target whose header refuses its message, with the error
+/// of the header as it is.
+TEST(Sender, RefusesTargetThatHeaderRefuses) {
+    const Header header =
+        [](const synnax::icd::ICD &ic,
+           const synnax::icd::Message &msg) -> std::pair<Encode, x::errors::Error> {
+        return {
+            nullptr,
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                "message " + msg.name + " of ICD " + ic.name + " has no header"
+            ),
+        };
+    };
+    const auto
+        err = setpoints().create(false, std::chrono::steady_clock::now, header).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(err.data(), "message cmd of ICD valves has no header");
 }
 }

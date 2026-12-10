@@ -62,14 +62,6 @@ type Operation = v1.Operation
 // CommandStatePair is the pair of channels that writes to one port.
 type CommandStatePair = v1.CommandStatePair
 
-// Rewire is one past holder of a channel's path.
-type Rewire struct {
-	// From is the channel that held the path, or 0 for a span that no channel held.
-	From Key `json:"from" msgpack:"from"`
-	// At is the time at which the holder stopped holding the path.
-	At telem.TimeStamp `json:"at" msgpack:"at"`
-}
-
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
@@ -102,8 +94,6 @@ type Channel struct {
 	Expression string `json:"expression" msgpack:"expression"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Rewires are the channels that held the path before this one, oldest first.
-	Rewires []Rewire `json:"rewires,omitzero" msgpack:"rewires,omitempty"`
 	// Description is free text that says what the channel holds.
 	Description string `json:"description" msgpack:"description"`
 }
@@ -131,9 +121,6 @@ type Tombstone struct {
 	Name Name `json:"name" msgpack:"name"`
 	// Group is the group of the deleted channel, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Rewires are the channels that held the path before, oldest first, ending in the
-	// span of the deleted channel.
-	Rewires []Rewire `json:"rewires,omitzero" msgpack:"rewires,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

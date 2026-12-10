@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { Device } from "@/feature/udp/device";
+import { Bus } from "@/platform/bus";
 
 /** What the bus task forms need from the UDP device module. */
 export const DEVICE = {
-  SCHEMAS: Device.SCHEMAS,
+  channels: Bus.createDeviceChannels(Device.SCHEMAS),
   use: Device.use,
   useConnectModal: Device.useConnectModal,
   useNoneSelected: Device.useNoneSelected,

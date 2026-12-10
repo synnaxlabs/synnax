@@ -141,14 +141,11 @@ const after = (cursor: Cursor | undefined, soonest: boolean): SQL | undefined =>
 };
 
 /**
- * listPage reads a page of every organization's licenses with their organizations and
- * seats in use. Licenses are newest first, or soonest to expire first under the
- * expiring status. Staff only.
+ * selectOwnedHeld starts a query of licenses with their organizations and the seats in
+ * use. The caller groups the rows by license and organization.
  */
-export const listPage = async (db: Reader, query: Query, now: Date): Promise<Page> => {
-  const where = matches(query, now);
-  const soonest = query.status === "expiring";
-  const rows = await db
+const selectOwnedHeld = (db: Reader) =>
+  db
     .select({
       license: schema.license,
       organization: schema.organization,
@@ -165,7 +162,17 @@ export const listPage = async (db: Reader, query: Query, now: Date): Promise<Pag
         eq(schema.activation.license, schema.license.key),
         isNull(schema.activation.releasedAt),
       ),
-    )
+    );
+
+/**
+ * listPage reads a page of every organization's licenses with their organizations and
+ * seats in use. Licenses are newest first, or soonest to expire first under the
+ * expiring status. Staff only.
+ */
+export const listPage = async (db: Reader, query: Query, now: Date): Promise<Page> => {
+  const where = matches(query, now);
+  const soonest = query.status === "expiring";
+  const rows = await selectOwnedHeld(db)
     .where(and(where, after(query.after, soonest)))
     .groupBy(schema.license.key, schema.organization.key)
     .orderBy(
@@ -195,24 +202,7 @@ const listActivatableWhere = async (
   where: SQL,
   now: Date,
 ): Promise<(Owned & Held)[]> => {
-  const rows = await db
-    .select({
-      license: schema.license,
-      organization: schema.organization,
-      seats: count(schema.activation.key),
-    })
-    .from(schema.license)
-    .innerJoin(
-      schema.organization,
-      eq(schema.license.organization, schema.organization.key),
-    )
-    .leftJoin(
-      schema.activation,
-      and(
-        eq(schema.activation.license, schema.license.key),
-        isNull(schema.activation.releasedAt),
-      ),
-    )
+  const rows = await selectOwnedHeld(db)
     .where(
       and(
         where,

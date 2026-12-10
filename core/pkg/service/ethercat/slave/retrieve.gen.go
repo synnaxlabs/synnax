@@ -41,7 +41,7 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 	name                 *gorp.SortedIndex[Key, Slave, string]
-	serial               *gorp.LookupIndex[Key, Slave, uint32]
+	serial               *gorp.LookupIndex[Key, Slave, uint64]
 	rack                 *gorp.KeyReference[Key, Slave, rack.Key]
 	master               *gorp.KeyReference[Key, Slave, master.Key]
 	readIndex            *gorp.KeyReference[Key, Slave, channel.Key]
@@ -61,9 +61,9 @@ func newIndexes() indexes {
 			"name",
 			func(e *Slave) string { return compare.TextKey(string(e.Name)) },
 		),
-		serial: gorp.NewLookupIndex[Key, Slave, uint32](
+		serial: gorp.NewLookupIndex[Key, Slave, uint64](
 			"serial",
-			func(e *Slave) uint32 { return e.Serial },
+			func(e *Slave) uint64 { return e.Serial },
 		),
 		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, rack.Key]{
 			Name:     "rack",
@@ -189,6 +189,14 @@ func newIndexes() indexes {
 					return false
 				})
 			},
+			Drop: func(e *Slave, t channel.Key) {
+				e.ReadBindings = slices.DeleteFunc(e.ReadBindings, func(v6 ReadBinding) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -230,6 +238,14 @@ func newIndexes() indexes {
 			Detach: func(e *Slave, t channel.Key) {
 				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v2 WriteBinding) bool {
 					if v2.Command == t {
+						return true
+					}
+					return false
+				})
+			},
+			Drop: func(e *Slave, t channel.Key) {
+				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v6 WriteBinding) bool {
+					if v6.Command == t {
 						return true
 					}
 					return false
@@ -281,6 +297,14 @@ func newIndexes() indexes {
 						e.WriteBindings[i2].State = nil
 					}
 				}
+			},
+			Drop: func(e *Slave, t channel.Key) {
+				e.WriteBindings = slices.DeleteFunc(e.WriteBindings, func(v6 WriteBinding) bool {
+					if v6.State != nil && *v6.State == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -453,7 +477,7 @@ func MatchNames(vals ...string) Filter {
 // MatchSerials returns a filter for
 // slaves whose Serial matches any of the
 // provided values.
-func MatchSerials(vals ...uint32) Filter {
+func MatchSerials(vals ...uint64) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Slave] {
 		return r.indexes.serial.Filter(vals...)
 	}

@@ -32,7 +32,7 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
@@ -83,7 +83,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 	dist = node.Layer
 	db = node.DB
-	svc = svctestutil.StartLayer(ctx, node, service.LayerConfig{
+	svc = layer.Start(ctx, node, service.LayerConfig{
 		Storage: store,
 		RootCredentials: auth.Credentials{
 			Username: rootUsername,
@@ -102,18 +102,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:    svc.RBAC,
 	}))
 	apiSvc = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		Namer:      namer,
-		DB:         db,
-		Framer:     svc.Framer,
-		Channel:    svc.Channel,
-		RBAC:       svc.RBAC,
-		Records:    svc.Signals.Records(),
-		References: svc.Signals.ReferenceChanges(),
-		Errors:     errors.NewCodec(),
-		User:       svc.User,
-		APIKey:     svc.APIKey,
-		Password:   svc.Password,
-		Rack:       svc.Rack,
+		Namer:    namer,
+		DB:       db,
+		Framer:   svc.Framer,
+		Channel:  svc.Channel,
+		RBAC:     svc.RBAC,
+		Records:  svc.Signals.Records(),
+		Errors:   errors.NewCodec(),
+		User:     svc.User,
+		APIKey:   svc.APIKey,
+		Password: svc.Password,
+		Rack:     svc.Rack,
 	}))
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).

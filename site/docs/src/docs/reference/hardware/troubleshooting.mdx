@@ -186,9 +186,10 @@ hardware** under it. Click it to connect the device and select it.
 </Problem.Cause>
 <Problem.Fix>
 
-- **NI device** -> the Driver skips a device that has no name in NI MAX. Give the device
-  a name in NI MAX. The Driver also skips CompactRIO controllers, but it finds the
-  modules in them.
+- **NI device** -> the Driver finds only the devices that NI-DAQmx or NI PXI Platform
+  Services lists, and skips a device that has no name in NI MAX. Add a network device in
+  NI MAX, and give each device a name there. The Driver also skips CompactRIO
+  controllers, but it finds the modules in them.
 - **Vendor software** -> NI devices need NI-DAQmx, LabJack devices need LJM, and
   EtherCAT on Windows needs Npcap. See the setup page of the integration. NI and LabJack
   devices show after the next scan. After you install Npcap,
@@ -225,14 +226,16 @@ The Driver no longer finds a device that it found before.
 <Problem.Body>
 <Problem.Cause>
 
-The Driver cannot connect to a Modbus, OPC UA, or HTTP device.
+The Driver cannot connect to a Modbus, OPC UA, HTTP, TCP, or serial device.
 
 </Problem.Cause>
 <Problem.Fix>
 
-1. Make sure that the device is on and on the same network as the Driver.
+1. Make sure that the device is on and on the same network as the Driver. For a serial
+   device, check the cable, and close any other program that holds the port.
 2. Right-click the device in the devices toolbar and select **Edit connection**.
-3. Check the address and port, then click **Connect**.
+3. Check the address and port, or the **Port** of a serial device, then click
+   **Connect**.
 
 </Problem.Fix>
 </Problem.Body>

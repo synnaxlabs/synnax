@@ -55,7 +55,13 @@ order_field_from_pb(::api::http_server::pb::OrderField pb) {
         case ::api::http_server::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -303,6 +309,7 @@ Write::to_proto() const {
         *pb.mutable_request() = v;
     }
     pb.set_channel(this->channel);
+    if (this->field.has_value()) pb.set_field(this->field->to_string());
     return {pb, x::errors::NIL};
 }
 
@@ -316,6 +323,11 @@ Write::from_proto(const ::service::http_server::pb::Write &pb) {
         cpp.request = v;
     }
     cpp.channel = pb.channel();
+    if (pb.has_field()) {
+        auto [v, err] = x::uuid::UUID::parse(pb.field());
+        if (err) return {{}, err};
+        cpp.field = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -611,6 +623,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_servers() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -619,6 +632,7 @@ RetrieveResponse::from_proto(const ::api::http_server::pb::RetrieveResponse &pb)
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Server>(cpp.servers, pb.servers()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 
@@ -827,10 +841,7 @@ auth_from_proto(const ::service::http_server::pb::Auth &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Auth: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Auth: no variant set")};
     }
 }
 
@@ -908,7 +919,7 @@ response_from_proto(const ::service::http_server::pb::Response &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Response: no variant set")
+                x::errors::Error(x::errors::DECODE, "Response: no variant set")
             };
     }
 }

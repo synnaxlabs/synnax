@@ -406,8 +406,7 @@ const (
 
 // shape is the form of the Go value of a type reference.
 type shape struct {
-	kind shapeKind
-	// primitive is the Oracle primitive of a primitive.
+	kind      shapeKind
 	primitive string
 	// converted reports that the Go type is not the Go type of the primitive, so a
 	// write converts it.
@@ -657,6 +656,7 @@ const (
 	kindList           kind = "list"
 	kindEntryFields    kind = "entryFields"
 	kindValues         kind = "values"
+	kindMap            kind = "map"
 	kindAny            kind = "any"
 	kindOptionalAny    kind = "optionalAny"
 )
@@ -833,6 +833,9 @@ func fieldKind(f resolution.Field, table *resolution.Table) kind {
 	if stringList(f.Type, table) {
 		return kindValues
 	}
+	if stringKeyed(f.Type, table) {
+		return kindMap
+	}
 	if f.Optional {
 		return kindOptionalValue
 	}
@@ -851,6 +854,16 @@ func stringList(ref resolution.TypeRef, table *resolution.Table) bool {
 	}
 	return (sh.kind == shapePrimitive && stringPrimitives.Contains(sh.primitive)) ||
 		(sh.kind == shapeEnum && !sh.intEnum)
+}
+
+// stringKeyed reports whether ref is a map whose keys are strings in Go, so paths name
+// an entry by its key.
+func stringKeyed(ref resolution.TypeRef, table *resolution.Table) bool {
+	if ref.Name != "Map" || len(ref.TypeArgs) != 2 {
+		return false
+	}
+	sh, err := shapeOf(ref.TypeArgs[0], table)
+	return err == nil && sh.kind == shapePrimitive && sh.primitive == "string"
 }
 
 // stringPrimitives is the set of primitives whose JSON form is a string.
@@ -1252,6 +1265,17 @@ func ({{$r}} *{{$t}}) Patch(c patch.Cursor) error {
 		return patch.List(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "entryFields"}}
 		return patch.EntryFields(&{{$r}}.{{.Selector}}, c.Next())
+{{- else if eq .Kind "map"}}
+		if c = c.Next(); c.Done() {
+{{- if .Defaulted}}
+			return patch.Defaulted(&{{$r}}.{{.Selector}}, c, func(def *{{$t}}) {
+				{{$r}}.{{.Selector}} = def.{{.Selector}}
+			})
+{{- else}}
+			return patch.Value(&{{$r}}.{{.Selector}}, c)
+{{- end}}
+		}
+		return patch.Map(&{{$r}}.{{.Selector}}, c)
 {{- else if eq .Kind "values"}}
 		return patch.Values(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "any"}}

@@ -26,7 +26,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 
 #include "core/pkg/api/status/pb/status.pb.h"
 #include "core/pkg/service/status/pb/status.pb.h"
@@ -74,7 +74,7 @@ struct Status {
     /// enough.
     std::string description = "";
     /// @brief time is the timestamp when the status was created.
-    ::x::telem::TimeStamp time = x::telem::TimeStamp::now();
+    ::x::telem::Timestamp time = x::telem::Timestamp::now();
     /// @brief details contains optional component-specific custom details for the
     /// status.
     Details details;
@@ -188,6 +188,9 @@ struct Order {
 struct RetrieveResponse {
     /// @brief statuses are the statuses the request selects.
     std::vector<Status<x::json::json>> statuses;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

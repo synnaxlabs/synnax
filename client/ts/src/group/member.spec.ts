@@ -9,7 +9,7 @@
 
 import { destructor, observe, type patch } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { batch } from "@/batch";
@@ -71,7 +71,7 @@ describe("createMoveRequest", () => {
   });
 
   it("should not revert a later move when the echo of an earlier one arrives", async () => {
-    const docs = new query.Table<string, Doc>({ onError: () => {} });
+    const docs = new query.Table<string, Doc>({ name: "documents", onError: () => {} });
     docs.set([{ key: "a", name: "A" }]);
     const epochs = new observe.Observer<number>();
     const controller = new actions.Controller<string, Doc, patch.Action>({
@@ -79,6 +79,8 @@ describe("createMoveRequest", () => {
       onError: () => {},
       onEpoch: (callback) => epochs.onChange(callback),
       onStreamDown: () => destructor.NOOP,
+      onMissed: () => destructor.NOOP,
+      applied: async () => {},
       send: async () => [],
       reduce: (doc, acts) => ({
         next: acts.reduce(

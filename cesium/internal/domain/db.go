@@ -43,9 +43,8 @@ import (
 // A DB is safe for concurrent use, and multiple writers and iterators can access the DB
 // at once.
 //
-// It's important to note that a DB is heavily optimized for large (several megabytes to
-// gigabytes), append only writes. While small, out-of-order writes are valid, the user
-// will see a heavy performance hit.
+// A DB is optimized for large (several megabytes to gigabytes), append-only writes.
+// Small, out-of-order writes are valid but much slower.
 //
 // A DB must be closed after use to avoid leaking any underlying resources/locks.
 type DB struct {
@@ -74,24 +73,21 @@ type Config struct {
 	// [REQUIRED]
 	FS fs.FS
 	alamos.Instrumentation
-	// FileSize is the maximum size, in bytes, for a writer to be created on a file.
-	// Note while that a file's size may still exceed this value, it is not likely to
-	// exceed by much with frequent commits.
+	// FileSize is the maximum size, in bytes, of a file that a writer opens on. A file
+	// can grow past this size. With frequent commits, it grows past it by little.
 	//
 	// [OPTIONAL] Default: 800 MB
 	FileSize telem.Size
 	// MaxDescriptors is the maximum number of file descriptors that the DB will use for
 	// domain files. An open waits for a descriptor when the DB is at this limit. A
-	// higher value will allow more concurrent reads and writes. It's important to note
-	// that the exact performance impact of changing this value is still relatively
-	// unknown.
+	// higher value allows more concurrent reads and writes. The exact performance
+	// impact of changing this value is not yet measured.
 	//
 	// [OPTIONAL] Default: 100
 	MaxDescriptors int
 	// GCThreshold is the minimum tombstone proportion of the FileSize to trigger a GC.
-	// Must be in (0, 1].
-	// Note: Setting this value to 0 will have NO EFFECT as it is the default value.
-	// instead, set it to a very small number greater than 0.
+	// Must be in (0, 1]. A value of 0 has no effect, because 0 selects the default. For
+	// a very low threshold, use a small number greater than 0.
 	//
 	// [OPTIONAL] Default: 0.2
 	GCThreshold float32

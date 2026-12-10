@@ -21,11 +21,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -38,23 +35,21 @@ import (
 
 var _ = Describe("Reporter", func() {
 	var (
-		node     testutil.Node
-		layer    *service.Layer
+		store    statusStore
 		reporter *fault.Reporter
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node = testutil.NewNode(ctx)
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		store = openStore(ctx)
 		reporter = fault.New(fault.Config{})
 		DeferCleanup(StartRun(reporter.Run))
 	})
 	// raised returns the status of key.
 	raised := func(ctx context.Context, key string) (status.Status[any], error) {
 		var st status.Status[any]
-		err := layer.Status.NewRetrieve[any]().
+		err := store.statuses.NewRetrieve[any]().
 			Where(status.MatchKeys[any](key)).
 			Entry(&st).
-			Exec(ctx, node.DB)
+			Exec(ctx, store.db)
 		return st, err
 	}
 
@@ -66,7 +61,7 @@ var _ = Describe("Reporter", func() {
 			_, err := raised(ctx, "storage_fault/other")
 			return err
 		}).Should(MatchError(query.ErrNotFound))
-		reporter.Bind(node.DB, layer.Status)
+		reporter.Bind(store.db, store.statuses)
 		Eventually(raised).WithArguments(ctx, "storage_fault/other").Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Storage fault"),
@@ -77,16 +72,16 @@ var _ = Describe("Reporter", func() {
 	It("Should update the status of a kind in place on a repeat", func(
 		ctx SpecContext,
 	) {
-		reporter.Bind(node.DB, layer.Status)
+		reporter.Bind(store.db, store.statuses)
 		for i := range 100 {
 			reporter.Handle(errors.Wrapf(cesium.ErrDeletesDamaged, "try %d", i))
 		}
 		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
 			Should(HaveField("Description", ContainSubstring("try 99")))
 		var found []status.Status[any]
-		Expect(layer.Status.NewRetrieve[any]().
+		Expect(store.statuses.NewRetrieve[any]().
 			Entries(&found).
-			Exec(ctx, node.DB)).To(Succeed())
+			Exec(ctx, store.db)).To(Succeed())
 		Expect(lo.Filter(found, func(st status.Status[any], _ int) bool {
 			return strings.HasPrefix(st.Key, "storage_fault")
 		})).To(HaveLen(1))
@@ -94,12 +89,14 @@ var _ = Describe("Reporter", func() {
 
 	It("Should delete in its first pass each condition status that this start did not "+
 		"report, and keep the rest", func(ctx SpecContext) {
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			w := layer.Status.NewWriter(tx)
+		Expect(store.db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := store.statuses.NewWriter(tx)
 			for _, key := range []string{
 				"storage_fault/remove",
+				"storage_fault/clean",
 				"storage_fault/metadata/7",
 				"storage_fault/torn/9",
+				"storage_fault/log_sync",
 				"storage_fault/other",
 				"channel_kept_data",
 			} {
@@ -118,15 +115,19 @@ var _ = Describe("Reporter", func() {
 			Key: 7,
 			Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
 		})
-		reporter.Bind(node.DB, layer.Status)
+		reporter.Bind(store.db, store.statuses)
 		Eventually(func() error {
 			_, err := raised(ctx, "storage_fault/remove")
 			return err
 		}).Should(MatchError(query.ErrNotFound))
+		Expect(raised(ctx, "storage_fault/clean")).Error().
+			To(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
 		Expect(raised(ctx, "storage_fault/torn/9")).
+			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/log_sync")).
 			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/other")).
 			To(HaveField("Message", "From an earlier run"))
@@ -136,15 +137,37 @@ var _ = Describe("Reporter", func() {
 		MustSucceed(raised(ctx, "storage_fault/metadata/7"))
 	})
 
+	It("Should raise one status for each channel whose truncation failed, and delete "+
+		"them at a start that reports none", func(ctx SpecContext) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(truncateFailed(7))
+		reporter.Handle(truncateFailed(9))
+		Eventually(raised).WithArguments(ctx, "storage_fault/truncate/7").
+			Should(HaveField("Description", ContainSubstring("channel 7")))
+		Eventually(raised).WithArguments(ctx, "storage_fault/truncate/9").
+			Should(HaveField("Description", ContainSubstring("channel 9")))
+		next := fault.New(fault.Config{})
+		DeferCleanup(StartRun(next.Run))
+		next.Bind(store.db, store.statuses)
+		gone := func(ctx context.Context, key string) error {
+			_, err := raised(ctx, key)
+			return err
+		}
+		Eventually(gone).WithArguments(ctx, "storage_fault/truncate/7").
+			Should(MatchError(query.ErrNotFound))
+		Eventually(gone).WithArguments(ctx, "storage_fault/truncate/9").
+			Should(MatchError(query.ErrNotFound))
+	})
+
 	It("Should raise the statuses of a pass whose write failed at a later pass", func(
 		ctx SpecContext,
 	) {
-		flaky := &failingKV{DB: node.Storage.KV}
+		flaky := &failingKV{DB: store.kv}
 		flaky.fail.Store(true)
 		reporter.Bind(gorp.Wrap(
 			flaky,
 			gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
-		), layer.Status)
+		), store.statuses)
 		reporter.Handle(cesium.ChannelError{
 			Key: 7,
 			Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
@@ -163,7 +186,7 @@ var _ = Describe("Reporter", func() {
 		key, message string,
 		description types.GomegaMatcher,
 	) {
-		reporter.Bind(node.DB, layer.Status)
+		reporter.Bind(store.db, store.statuses)
 		reporter.Handle(err)
 		Eventually(raised).WithArguments(ctx, key).Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
@@ -177,6 +200,18 @@ var _ = Describe("Reporter", func() {
 			"storage_fault/remove",
 			"Failed to delete the data of deleted channels",
 			Equal("disk failed"),
+		),
+		Entry(
+			"a failed clean of files that hold no data",
+			cleanFailed(),
+			"storage_fault/clean",
+			"Failed to clean unused storage files",
+			SatisfyAll(
+				ContainSubstring("clean the files, or the ends of files, that"),
+				ContainSubstring("or for old logs a later log switch"),
+				ContainSubstring("clears at the next start that does not report"),
+				ContainSubstring("disk failed a removal"),
+			),
 		),
 		Entry(
 			"damaged records of deletes",
@@ -216,6 +251,28 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
+			"a failed truncation of a channel to its index",
+			truncateFailed(7),
+			"storage_fault/truncate/7",
+			"Failed to truncate a channel to its index",
+			SatisfyAll(
+				ContainSubstring("cut channel 7 to the samples"),
+				ContainSubstring("tries again at each start"),
+				ContainSubstring("disk failed a copy"),
+			),
+		),
+		Entry(
+			"a failed sync of the storage log",
+			errors.Wrap(cesium.ErrLogSyncFailed, "the log failed a sync"),
+			"storage_fault/log_sync",
+			"Failed to sync the storage log",
+			SatisfyAll(
+				ContainSubstring("Storage failed to sync its log"),
+				ContainSubstring("until the next restart of the Core"),
+				ContainSubstring("the log failed a sync"),
+			),
+		),
+		Entry(
 			"any other fault",
 			errors.New("disk failed a write"),
 			"storage_fault/other",
@@ -224,6 +281,30 @@ var _ = Describe("Reporter", func() {
 		),
 	)
 })
+
+// truncateFailed returns the error that Cesium's Open hands to its error handler when
+// it fails to truncate channel key to its index.
+func truncateFailed(key cesium.ChannelKey) error {
+	return errors.Mark(
+		errors.Wrap(
+			cesium.ChannelError{Key: key, Err: errors.New("disk failed a copy")},
+			"failed to truncate a channel to the samples its index has stamps for",
+		),
+		cesium.ErrTruncateFailed,
+	)
+}
+
+// cleanFailed returns the error that Cesium hands to its error handler when it fails to
+// remove the file of a segment with no live data.
+func cleanFailed() error {
+	return errors.Mark(
+		errors.Wrap(
+			errors.New("disk failed a removal"),
+			"failed to unlink the file of a dead segment",
+		),
+		cesium.ErrCleanFailed,
+	)
+}
 
 // failingKV fails the commit of each transaction while fail is set, and counts the
 // commits that it fails.

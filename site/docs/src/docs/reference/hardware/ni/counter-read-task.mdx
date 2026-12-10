@@ -59,7 +59,7 @@ limit only when they share an index channel.
    **Port** grid.
 5. In **Signal**, select the **Channel type**, then set its fields. See the
    [channel reference](#channel-reference).
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, counter 0
 gives `dev1_ctr_0`, with the index channel `dev1_ctr_time`.
@@ -468,6 +468,20 @@ Click a counter in the **Port** grid of the channel.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"Must be between ... and ..."}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"ctr0 does not take ... channels"}>
 <Problem.Cause>
 
@@ -494,7 +508,7 @@ Set `device` on each channel.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Cannot create task with channels from multiple racks"}>
+<Problem.Item message={"the devices of task ... must be on one rack, but they are on racks ..."}>
 <Problem.Cause>
 
 The channels use devices on two Drivers.

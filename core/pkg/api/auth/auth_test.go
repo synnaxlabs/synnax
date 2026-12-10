@@ -17,14 +17,17 @@ import (
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega/gstruct"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -68,6 +71,7 @@ var _ = Describe("HeldTables", func() {
 			},
 		),
 		)
+		MustSucceed2(inviteSvc.NewWriter(tx).Create(ctx, root.Key))
 		tables := lo.Map(gorp.ChangesOf(tx), func(c gorp.Change, _ int) string {
 			return c.Record.Table
 		})
@@ -81,31 +85,28 @@ var _ = Describe("Methods", func() {
 	) {
 		Eventually(func() (apiauth.MethodsResponse, error) {
 			return apiSvc.Methods(ctx, struct{}{})
-		}).Should(Equal(apiauth.MethodsResponse{
-			Methods: []auth.Method{
+		}).Should(MatchFields(IgnoreExtras, Fields{
+			"Methods": Equal([]auth.Method{
 				auth.MethodAPIKey,
 				auth.MethodOIDC,
 				auth.MethodPassword,
-			},
-			Providers: []apiauth.OIDCLogin{{
+			}),
+			"Providers": Equal([]apiauth.OIDCLogin{{
 				Provider:              "idp",
 				Issuer:                provider.Issuer(),
 				AuthorizationEndpoint: provider.Issuer() + "/authorize",
 				ClientID:              testutil.ClientID,
-			}},
+			}}),
 		}))
 	})
 })
 
 var _ = Describe("Disabled methods", func() {
-	disabled := func(ctx SpecContext, method auth.Method) *apiauth.Service {
+	accepting := func(
+		ctx SpecContext,
+		authenticators auth.Authenticators,
+	) *apiauth.Service {
 		GinkgoHelper()
-		authenticators := map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
-			auth.MethodOIDC:     oidcSvc,
-		}
-		delete(authenticators, method)
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
 		svc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
@@ -113,17 +114,47 @@ var _ = Describe("Disabled methods", func() {
 			Authenticators: authenticators,
 		}))
 		return MustSucceed(apiauth.NewService(apiauth.ServiceConfig{
-			Auth: svc,
-			OIDC: oidcSvc,
+			Auth:   svc,
+			OIDC:   oidcSvc,
+			APIKey: apiKeySvc,
 		}))
 	}
 	It("Should leave a disabled method out of the list", func(ctx SpecContext) {
-		Expect(disabled(ctx, auth.MethodPassword).Methods(ctx, struct{}{})).
+		Expect(
+			accepting(
+				ctx,
+				auth.Authenticators{APIKey: apiKeySvc, OIDC: oidcSvc},
+			).Methods(ctx, struct{}{}),
+		).
 			To(HaveField("Methods", []auth.Method{auth.MethodAPIKey, auth.MethodOIDC}))
 	})
 	It("Should list no providers while oidc is off", func(ctx SpecContext) {
-		Expect(disabled(ctx, auth.MethodOIDC).Methods(ctx, struct{}{})).
+		Expect(
+			accepting(
+				ctx,
+				auth.Authenticators{Password: passwordSvc, APIKey: apiKeySvc},
+			).Methods(ctx, struct{}{}),
+		).
 			To(HaveField("Providers", BeEmpty()))
+	})
+	It("Should report no maximum API key lifetime by default", func(ctx SpecContext) {
+		Expect(apiSvc.Methods(ctx, struct{}{})).
+			To(HaveField("APIKeyMaxLifetime", telem.TimeSpan(0)))
+	})
+	It("Should report the maximum API key lifetime", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		capped := MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+			DB:          db,
+			MaxLifetime: telem.Day * 30,
+		}))
+		svc := MustSucceed(apiauth.NewService(apiauth.ServiceConfig{
+			Auth:   authSvc,
+			OIDC:   oidcSvc,
+			APIKey: capped,
+		}))
+		Expect(svc.Methods(ctx, struct{}{})).
+			To(HaveField("APIKeyMaxLifetime", telem.Day*30))
 	})
 })
 
@@ -232,8 +263,8 @@ var _ = Describe("Deliver", func() {
 		StartRun(other.Run)
 		svc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodPassword: passwordSvc,
+			Authenticators: auth.Authenticators{
+				Password: passwordSvc,
 			},
 			IdleTimeout: time.Hour,
 		}))

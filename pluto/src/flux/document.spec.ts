@@ -28,7 +28,7 @@ import {
   type Mock,
   vi,
 } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
@@ -375,6 +375,23 @@ describe("createDocumentForm", () => {
         OTHER_ROUTING_KEY,
       ),
     );
+  });
+
+  it("should leave each held value out of the savable values", async () => {
+    const t = await createTask();
+    const { result } = await renderHookSuspended(
+      () => useEntryForm({ query: { key: t.key } }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.form.set(path.config.alerts.a.status, "");
+      result.current.form.set(path.config.routingKey, OTHER_ROUTING_KEY);
+    });
+    expect(result.current.form.get(path.config.alerts.a.status).value).toBe("");
+    expect(result.current.savable().config).toMatchObject({
+      routingKey: OTHER_ROUTING_KEY,
+      alerts: [{ key: "a", status: "st-a" }],
+    });
   });
 
   describe("a held value inside a list entry", () => {
@@ -774,6 +791,23 @@ describe("createDocumentForm", () => {
       result.current.form.set(path.name, "renamed");
     });
     await act(async () => expect(await flushed).toBe(true));
+  });
+
+  describe("settled", () => {
+    it("should resolve while another form holds an edit that fails its schema", async () => {
+      const t = await createTask();
+      const { result: holding } = await renderForm(t.key);
+      const { result } = await renderForm(t.key);
+      act(() => holding.current.form.set(path.config.routingKey, ""));
+      act(() => result.current.form.set(path.name, "settled"));
+      await act(async () => expect(await result.current.flush()).toBe(true));
+      await act(async () => await result.current.settled());
+      expect(holding.current.form.get(path.config.routingKey).value).toBe("");
+      expect(await fetchStored(t.key)).toMatchObject({
+        name: "settled",
+        config: { routingKey: ROUTING_KEY },
+      });
+    });
   });
 
   describe("beforeSend", () => {

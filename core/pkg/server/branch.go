@@ -20,7 +20,7 @@ import (
 // BranchContext is the context for operating a Branch.
 type BranchContext struct {
 	alamos.Instrumentation
-	// List is the listener the branch should listen for incoming requests on.
+	// Lis is the listener that the branch accepts requests on.
 	Lis net.Listener
 	// Security contains the security configuration for the Server.
 	Security SecurityConfig

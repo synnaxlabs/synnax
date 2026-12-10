@@ -38,7 +38,7 @@ const redeployTooltip = (
   rackChanged: boolean,
 ): string | undefined => {
   const reasons = changes.map(describeChange);
-  if (rackChanged) reasons.push("Rack changed");
+  if (rackChanged) reasons.push("Driver changed");
   if (reasons.length === 0) return undefined;
   return `${reasons.join(". ")}. Redeploy to apply.`;
 };

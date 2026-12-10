@@ -9,7 +9,6 @@
 
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { deep, id } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
@@ -42,11 +41,9 @@ describe("Form.EnumerationField", () => {
     const Base = await createAsyncSynnaxWrapper({ client });
     wrapper = ({ children }) => (
       <Base>
-        <Triggers.Provider>
-          <Enumeration.CreatePromptProvider value={(params) => prompt(params)}>
-            {children}
-          </Enumeration.CreatePromptProvider>
-        </Triggers.Provider>
+        <Enumeration.CreatePromptProvider value={(params) => prompt(params)}>
+          {children}
+        </Enumeration.CreatePromptProvider>
       </Base>
     );
   });

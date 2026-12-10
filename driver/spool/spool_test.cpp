@@ -141,7 +141,7 @@ Header header_of(const std::uint32_t channel) {
         .subject = {.key = "writer", .name = "Writer", .group = 3},
         .task = x::uuid::create(),
         .rack = 5,
-        .created = x::telem::TimeStamp(42),
+        .created = x::telem::Timestamp(42),
         .version = "0.62.0",
     };
 }
@@ -156,7 +156,7 @@ Header v1_header() {
         .subject = {.key = "writer", .name = "Writer", .group = 3},
         .task = uuid_of(0x11),
         .rack = 65537,
-        .created = x::telem::TimeStamp(1700000000000000000),
+        .created = x::telem::Timestamp(1700000000000000000),
         .version = "0.62.0",
     };
 }
@@ -199,8 +199,8 @@ void expect_v1_frame(const x::telem::Frame &frame) {
     EXPECT_EQ(values.data_type(), x::telem::FLOAT32_T);
     EXPECT_EQ(values.values<float>(), (std::vector<float>{1.5, 2.5}));
     EXPECT_EQ(values.alignment, x::telem::Alignment(2, 5));
-    EXPECT_EQ(values.time_range.start, x::telem::TimeStamp(10));
-    EXPECT_EQ(values.time_range.end, x::telem::TimeStamp(21));
+    EXPECT_EQ(values.time_range.start, x::telem::Timestamp(10));
+    EXPECT_EQ(values.time_range.end, x::telem::Timestamp(21));
     const auto &strings = frame.series->at(2);
     EXPECT_EQ(strings.data_type(), x::telem::STRING_T);
     EXPECT_EQ(strings.strings(), (std::vector<std::string>{"a", "bc"}));
@@ -809,19 +809,57 @@ TEST_F(SpoolTest, ResumesFromCommittedOffset) {
     ASSERT_EQ(value_of(frame.value()), 1);
 }
 
+/// @brief it should keep the last commit of any reader of a segment.
+TEST_F(SpoolTest, KeepsLastCommitOfTwoReaders) {
+    {
+        const auto spool = this->open_spool();
+        this->write_frames(*spool, header_of(1), 3);
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        ASSERT_NIL_P(reader->read());
+        ASSERT_NIL(reader->commit());
+    }
+    {
+        const auto spool = this->open_spool();
+        const auto ahead = ASSERT_NIL_P(spool->open_reader(0));
+        const auto behind = ASSERT_NIL_P(spool->open_reader(0));
+        for (int i = 0; i < 2; i++) {
+            ASSERT_NIL_P(ahead->read());
+            ASSERT_NIL(ahead->commit());
+        }
+        ASSERT_NIL(behind->commit());
+    }
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    const auto frame = ASSERT_NIL_P(reader->read());
+    ASSERT_EQ(value_of(frame.value()), 1);
+}
+
+#ifndef _WIN32
+/// @brief it should commit from an open reader after a remove of its segment fails.
+/// Windows cannot put a directory at the name of a removed file that a reader holds.
+TEST_F(SpoolTest, CommitsAfterFailedRemove) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 2);
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_NIL_P(reader->read());
+    std::filesystem::remove(this->dir / "0.seg");
+    std::filesystem::create_directories(this->dir / "0.seg" / "child");
+    ASSERT_OCCURRED_AS(spool->remove(0), x::fs::FS_ERROR);
+    ASSERT_NIL(reader->commit());
+    std::filesystem::remove_all(this->dir / "0.seg");
+}
+#endif
+
 /// @brief it should read a segment as fully read when its offset is at or past the
 /// close record that recover writes.
 TEST_F(SpoolTest, ReadsOffsetAtCloseRecordAsFullyRead) {
     for (const std::uint64_t past: {0, 1}) {
         const auto path = this->write_segment();
         const auto close = std::filesystem::file_size(path) - CLOSE_RECORD_SIZE;
-        ASSERT_NIL(
-            journal::commit_offset(
-                this->dir / "0.offset",
-                OFFSET_MAGIC,
-                {.segment = 0, .pos = close + past}
-            )
-        );
+        ASSERT_NIL(ASSERT_NIL_P(
+                       journal::OffsetFile::open(this->dir / "0.offset", OFFSET_MAGIC)
+        )
+                       ->commit({.segment = 0, .pos = close + past}));
         ASSERT_TRUE(unseal(path));
         const auto spool = this->open_spool();
         const auto reader = ASSERT_NIL_P(spool->open_reader(0));
@@ -834,11 +872,8 @@ TEST_F(SpoolTest, ReadsOffsetAtCloseRecordAsFullyRead) {
 TEST_F(SpoolTest, RejectsOffsetOfOtherSegment) {
     const auto path = this->write_segment();
     ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "0.offset",
-            OFFSET_MAGIC,
-            {.segment = 1, .pos = std::filesystem::file_size(path)}
-        )
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "0.offset", OFFSET_MAGIC))
+            ->commit({.segment = 1, .pos = std::filesystem::file_size(path)})
     );
     const auto spool = this->open_spool();
     ASSERT_OCCURRED_AS_P(spool->open_reader(0), CORRUPT);
@@ -848,11 +883,8 @@ TEST_F(SpoolTest, RejectsOffsetOfOtherSegment) {
 TEST_F(SpoolTest, RejectsOffsetInHeader) {
     static_cast<void>(this->write_segment());
     ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "0.offset",
-            OFFSET_MAGIC,
-            {.segment = 0, .pos = journal::HEADER_SIZE}
-        )
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "0.offset", OFFSET_MAGIC))
+            ->commit({.segment = 0, .pos = journal::HEADER_SIZE})
     );
     const auto spool = this->open_spool();
     ASSERT_OCCURRED_AS_P(spool->open_reader(0), CORRUPT);
@@ -1504,7 +1536,8 @@ TEST_F(SpoolTest, RemovesSegmentWithCutOffFileStart) {
 TEST_F(SpoolTest, RemovesOrphanOffset) {
     std::filesystem::create_directories(this->dir);
     ASSERT_NIL(
-        journal::commit_offset(this->dir / "2.offset", OFFSET_MAGIC, {.segment = 2})
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "2.offset", OFFSET_MAGIC))
+            ->commit({.segment = 2})
     );
     ASSERT_NIL_P(Spool::open(Config{.dir = this->dir, .cap = DEFAULT_CAP}));
     ASSERT_FALSE(std::filesystem::exists(this->dir / "2.offset"));
@@ -1530,7 +1563,8 @@ TEST_F(SpoolTest, SetsAsideToNextFreeName) {
     std::filesystem::create_directories(this->dir);
     append_record(this->dir / "0.seg", {.type = 2, .payload = ""});
     ASSERT_NIL(
-        journal::commit_offset(this->dir / "0.offset", OFFSET_MAGIC, {.segment = 0})
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "0.offset", OFFSET_MAGIC))
+            ->commit({.segment = 0})
     );
     append_file(this->dir / "0.seg.bad", "");
     append_file(this->dir / "0.offset.bad", "");

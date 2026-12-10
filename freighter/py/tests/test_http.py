@@ -137,11 +137,14 @@ class TestReadFailure:
 
 
 @pytest.fixture
-def interrupting_server() -> Generator[tuple[URL, list[int]]]:
+def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
     """A server that answers each request with an interrupted error. The list counts
     the requests it receives."""
-    listener = socket.create_server(("localhost", 0))
-    listener.settimeout(0.5)
+    listener = socket.create_server((host, 0))
+    # A close does not wake a blocked accept on every OS, so the server polls a stop
+    # flag between accepts.
+    listener.settimeout(0.1)
+    stopped = threading.Event()
     received: list[int] = []
     body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
     res = (
@@ -151,11 +154,11 @@ def interrupting_server() -> Generator[tuple[URL, list[int]]]:
     )
 
     def serve() -> None:
-        while True:
+        while not stopped.is_set():
             try:
                 conn, _ = listener.accept()
-            except OSError:
-                return
+            except TimeoutError:
+                continue
             with conn:
                 conn.recv(1 << 16)
                 received.append(1)
@@ -163,9 +166,10 @@ def interrupting_server() -> Generator[tuple[URL, list[int]]]:
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
-    yield URL(host="localhost", port=listener.getsockname()[1]), received
-    listener.close()
+    yield URL(host=host, port=listener.getsockname()[1]), received
+    stopped.set()
     thread.join(5)
+    listener.close()
 
 
 class TestInterrupted:
@@ -199,6 +203,16 @@ class TestSend:
         assert res.id == 2
         assert res.message == "hello"
         assert dct["called"]
+
+    def test_params(self, client: HTTPClient) -> None:
+        """Should send the params of the call as headers, ahead of any middleware."""
+        res = client.send(
+            "/middlewareCheck",
+            Message(id=1, message="hello"),
+            Message,
+            params={"Test": "test"},
+        )
+        assert res.id == 2
 
 
 @pytest.mark.http

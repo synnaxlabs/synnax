@@ -62,18 +62,19 @@ type compiledFunction struct {
 // Compile translates an Arc program from intermediate representation (IR) to
 // WebAssembly bytecode.
 //
-// The function processes each function and stage in the IR, allocating memory for
-// multi-output stages, compiling expressions and statements into WASM instructions, and
-// generating a complete WASM module with type signatures, imports, functions, and
+// The function processes each function in the IR, allocating memory for the outputs of
+// multi-output functions, compiling expressions and statements into WASM instructions,
+// and generating a complete WASM module with type signatures, imports, functions, and
 // exports.
 //
 // Parameters:
-//   - ctx_: Go context for cancellation
-//   - program: Arc IR containing functions, stages, symbol table, and type information
-//   - opts: Optional compiler configuration (e.g., DisableHostImport())
+//   - ctx: Go context for cancellation
+//   - program: Arc IR containing functions, the symbol table, and type information
+//   - opts: Optional compiler configuration (e.g., WithConfig(cfg))
 //
 // Returns:
-//   - Output: Contains WASM bytecode and memory base addresses for multi-output stages
+//   - Output: Contains WASM bytecode and memory base addresses for multi-output
+//     functions
 //   - error: Compilation errors (type mismatches, undefined symbols,
 //     invalid operations)
 //
@@ -212,10 +213,18 @@ func outputMemorySize(fn ir.Function) (uint32, error) {
 				fn.Key, oParam.Name,
 			)
 		}
-		if oParam.Type.Kind == types.KindString {
+		switch {
+		case oParam.Type.Kind == types.KindString:
 			size += 4
-		} else {
+		case oParam.Type.IsFixedWidth():
 			size += xmath.MustNarrow[uint32](oParam.Type.Density())
+		default:
+			return 0, errors.Newf(
+				"function %s has output %q of type %s, which a named output cannot hold",
+				fn.Key,
+				oParam.Name,
+				oParam.Type,
+			)
 		}
 	}
 	return size, nil

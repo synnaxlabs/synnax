@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { map, xy } from "@synnaxlabs/x";
 import {
   type Node as RFNode,
@@ -24,10 +24,6 @@ import type { diagram } from "@/vis/diagram/aether";
 import { snap } from "@/vis/diagram/snap";
 import { resolveEndpoint, snapHandlesOf } from "@/vis/diagram/util";
 
-// Held during a drag, inverts snapping for that drag.
-const INVERT_TRIGGERS: Triggers.Trigger[] = [["Control"]];
-// Held with an arrow key, makes the move fine when snapping is on and coarse when off.
-const FINE_TRIGGERS: Triggers.Trigger[] = [["Shift"]];
 const NO_GUIDES: snap.Guide[] = [];
 // The keys that React Flow moves the selection on.
 const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
@@ -78,13 +74,14 @@ export interface UseSnapReturn {
  * 1 px and Shift with an arrow key moves one grid step. Use it inside React Flow.
  */
 export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn => {
-  const invertRef = Triggers.useHeldRef({ triggers: INVERT_TRIGGERS, loose: true });
-  const fineRef = Triggers.useHeldRef({ triggers: FINE_TRIGGERS, loose: true });
+  const modifiers = Cursor.useModifiersRef();
   const { nodesStore } = useReactFlowStoreApi();
   const { screenToFlowPosition } = useReactFlow();
   const [guides, setGuides] = useState(NO_GUIDES);
   const draggingRef = useRef(false);
-  const arrowRef = useRef(false);
+  // The arrow key press that React Flow moves the selection on, and whether Shift made
+  // it fine.
+  const arrowRef = useRef<{ fine: boolean } | null>(null);
   const grabRef = useRef<Grab | null>(null);
   const nodesRef = useSyncedRef(nodes);
   const edgesRef = useSyncedRef(edges);
@@ -130,8 +127,8 @@ export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn =>
   };
 
   const snapDrag = ({ disabled, mode }: snap.State, moves: Move[]): snap.DragResult => {
-    if (disabled !== invertRef.current.held)
-      return { delta: xy.ZERO, guides: NO_GUIDES };
+    const { ctrlKey, metaKey } = modifiers.current;
+    if (disabled !== (ctrlKey || metaKey)) return { delta: xy.ZERO, guides: NO_GUIDES };
     const grab = grabRef.current;
     const grabbed = moves.find(({ id }) => id === grab?.node) ?? moves[0];
     const point = grab?.node === grabbed.id ? grab.point : xy.ZERO;
@@ -161,7 +158,7 @@ export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn =>
     if (from == null) return changes;
     const raw = xy.sub(first.position, from);
     const dir = { x: Math.sign(raw.x), y: Math.sign(raw.y) };
-    const fine = fineRef.current.held;
+    const fine = arrowRef.current?.fine === true;
     const delta =
       !disabled && !fine
         ? snap.nudge({
@@ -194,15 +191,15 @@ export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn =>
       return shift(changes, delta);
     }
     // A resize from the top or left and a moved line end also move a node.
-    return arrowRef.current ? nudge(state, changes, moves) : changes;
+    return arrowRef.current != null ? nudge(state, changes, moves) : changes;
   };
 
   const onKeyDownCapture = (e: KeyboardEvent): void => {
-    arrowRef.current = ARROW_KEYS.has(e.key);
+    arrowRef.current = ARROW_KEYS.has(e.key) ? { fine: e.shiftKey } : null;
   };
 
   const onKeyDown = (): void => {
-    arrowRef.current = false;
+    arrowRef.current = null;
   };
 
   const onDragStart = (e: MouseEvent | TouchEvent, node: RFNode): void => {

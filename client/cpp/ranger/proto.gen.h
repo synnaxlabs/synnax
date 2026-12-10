@@ -24,7 +24,7 @@
 #include "x/cpp/filter/proto.gen.h"
 #include "x/cpp/pb/pb.h"
 #include "x/cpp/telem/proto.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_range.h"
 
 #include "core/pkg/api/ranger/pb/ranger.pb.h"
 #include "core/pkg/service/ranger/pb/ranger.pb.h"
@@ -54,7 +54,10 @@ stage_from_pb(::service::ranger::pb::Stage pb) {
         case ::service::ranger::pb::STAGE_COMPLETED:
             return {STAGE_COMPLETED, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Stage protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Stage protobuf value")
+            };
     }
 }
 
@@ -81,7 +84,13 @@ order_field_from_pb(::api::ranger::pb::OrderField pb) {
         case ::api::ranger::pb::ORDER_FIELD_TIME_RANGE_END:
             return {ORDER_FIELD_TIME_RANGE_END, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -343,9 +352,9 @@ Cursor::from_proto(const ::api::ranger::pb::Cursor &pb) {
     }
     if (pb.has_name()) cpp.name = pb.name();
     if (pb.has_time_range_start())
-        cpp.time_range_start = ::x::telem::TimeStamp::from_proto(pb.time_range_start());
+        cpp.time_range_start = ::x::telem::Timestamp::from_proto(pb.time_range_start());
     if (pb.has_time_range_end())
-        cpp.time_range_end = ::x::telem::TimeStamp::from_proto(pb.time_range_end());
+        cpp.time_range_end = ::x::telem::Timestamp::from_proto(pb.time_range_end());
     return {cpp, x::errors::NIL};
 }
 
@@ -426,6 +435,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_ranges() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -434,6 +444,7 @@ RetrieveResponse::from_proto(const ::api::ranger::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Range>(cpp.ranges, pb.ranges()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

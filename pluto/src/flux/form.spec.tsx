@@ -16,7 +16,7 @@ import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";
@@ -1328,7 +1328,8 @@ describe("useForm", () => {
   });
 
   describe("listeners", () => {
-    it("should correctly update the form data when the listener receives changes", async () => {
+    // Renders a form whose listener sets the name of a label, then renames the label.
+    const renderRenamed = async () => {
       const lbl = await client.labels.create({
         name: "Initial Name",
         color: { type: "fixed", value: color.construct("#000000") },
@@ -1375,7 +1376,11 @@ describe("useForm", () => {
           label.set({ path: ["name"], value: "Updated Label Name" }),
         );
       });
+      return result;
+    };
 
+    it("should correctly update the form data when the listener receives changes", async () => {
+      const result = await renderRenamed();
       await waitFor(() => {
         expect(result.current.form.value().name).toEqual("Updated Label Name");
         expect(result.current.variant).toEqual("success");
@@ -1383,53 +1388,7 @@ describe("useForm", () => {
     });
 
     it("should not mark form fields as touched when setting them view the listener", async () => {
-      const lbl = await client.labels.create({
-        name: "Initial Name",
-        color: { type: "fixed", value: color.construct("#000000") },
-      });
-
-      const initialValues = {
-        key: lbl.key.toString(),
-        name: "Initial Name",
-        age: 25,
-      };
-
-      const retrieve = async () => initialValues;
-      const update = vi.fn();
-
-      const useForm = Flux.createForm<Params, typeof formSchema>({
-        initialValues: {
-          key: lbl.key.toString(),
-          name: "",
-          age: 0,
-        },
-        schema: formSchema,
-        name: "test",
-        retrieve,
-        update,
-        mountListeners: ({ client, set }) =>
-          client.labels.watch(lbl.key).onChange((result) => {
-            if (query.isLive(result)) set(path.name, result.name);
-          }),
-      });
-
-      const { result } = await renderHookSuspended(
-        () => useForm({ query: { key: lbl.key } }),
-        { wrapper: Wrapper },
-      );
-
-      await waitFor(() => {
-        expect(result.current.form.value()).toEqual(initialValues);
-        expect(result.current.variant).toEqual("success");
-      });
-
-      await act(async () => {
-        await client.labels.dispatch(
-          lbl.key,
-          label.set({ path: ["name"], value: "Updated Label Name" }),
-        );
-      });
-
+      const result = await renderRenamed();
       await waitFor(() => {
         expect(result.current.form.value().name).toEqual("Updated Label Name");
         expect(result.current.variant).toEqual("success");

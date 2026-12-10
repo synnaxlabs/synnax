@@ -131,8 +131,8 @@ describe("result", () => {
       const result = Flux.nullClientResult<TestState>("start service");
       expect(result.variant).toBe("disabled");
       expect(result.data).toBeUndefined();
-      expect(result.status.message).toBeDefined();
-      expect(result.status.description).toBeDefined();
+      expect(result.status.message).toBe("Failed to start service");
+      expect(result.status.description).toBe("No Core is connected.");
     });
   });
 });

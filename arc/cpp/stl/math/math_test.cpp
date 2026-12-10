@@ -68,6 +68,14 @@ struct TestSetup {
         return ASSERT_NIL_P(this->state->node("target"));
     }
 
+    /// @returns the node that the math module creates for the target of the program.
+    std::unique_ptr<runtime::node::Node> create_node() {
+        Module module;
+        return ASSERT_NIL_P(module.create(
+            runtime::node::Config(this->ir, this->ir.nodes[1], this->make_target_node())
+        ));
+    }
+
     runtime::state::Node make_source_node() {
         return ASSERT_NIL_P(this->state->node("source"));
     }
@@ -236,10 +244,7 @@ TEST(MathModuleTest, ReturnsNotFoundForWrongType) {
 
 TEST(MathAvgTest, ComputesRunningAverage) {
     TestSetup setup(types::Kind::F64, "avg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -260,10 +265,7 @@ TEST(MathAvgTest, ComputesRunningAverage) {
 /// @brief reset() keeps a consumed edge-fed input on stage re-entry.
 TEST(MathAvgTest, ResetKeepsConsumedEdgeFedInput) {
     TestSetup setup(types::Kind::F64, "avg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -295,10 +297,7 @@ TEST(MathAvgTest, ResetKeepsConsumedEdgeFedInput) {
 
 TEST(MathAvgTest, AccumulatesAcrossBatches) {
     TestSetup setup(types::Kind::F64, "avg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -316,10 +315,7 @@ TEST(MathAvgTest, AccumulatesAcrossBatches) {
 
 TEST(MathAvgTest, WeightedAverageWithUnequalBatchSizes) {
     TestSetup setup(types::Kind::F64, "avg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     // Batch 1: [10, 20] -> avg=15, count=2
@@ -346,10 +342,7 @@ TEST(MathAvgTest, ResetsWithCountInput) {
     count_param.value = static_cast<int64_t>(3);
 
     TestSetup setup(types::Kind::F64, "avg", {count_param});
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -375,10 +368,7 @@ TEST(MathAvgTest, ResetsWithDurationInput) {
     duration_param.value = 5 * x::telem::SECOND.nanoseconds();
 
     TestSetup setup(types::Kind::F64, "avg", {duration_param});
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -407,10 +397,7 @@ TEST(MathAvgTest, ReadsAVariableBoundCountOnEachBatch) {
         types::Kind::Invalid,
         {var_node(types::Kind::I64)}
     );
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -436,10 +423,7 @@ TEST(MathAvgTest, ReadsAVariableBoundDurationOnEachBatch) {
         types::Kind::Invalid,
         {var_node(types::Kind::I64)}
     );
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -457,10 +441,7 @@ TEST(MathAvgTest, ReadsAVariableBoundDurationOnEachBatch) {
 
 TEST(MathAvgTest, ResetsWithSignal) {
     TestSetup setup(types::Kind::F64, "avg", {}, true);
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -485,10 +466,7 @@ TEST(MathAvgTest, ResetsWithSignal) {
 
 TEST(MathAvgTest, StampsFromTheDataInputWhenTheResetBatchIsLonger) {
     TestSetup setup(types::Kind::F64, "avg", {}, true);
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -515,10 +493,7 @@ TEST(MathAvgTest, StampsFromTheDataInputWhenTheResetBatchIsLonger) {
 
 TEST(MathMinTest, ComputesRunningMinimum) {
     TestSetup setup(types::Kind::I32, "min");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -537,10 +512,7 @@ TEST(MathMinTest, ComputesRunningMinimum) {
 
 TEST(MathMinTest, MaintainsMinAcrossBatches) {
     TestSetup setup(types::Kind::I32, "min");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -563,10 +535,7 @@ TEST(MathMinTest, ResetsWithDurationInput) {
     duration_param.value = 5 * x::telem::SECOND.nanoseconds();
 
     TestSetup setup(types::Kind::I32, "min", {duration_param});
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
 
@@ -598,10 +567,7 @@ TEST(MathMinTest, ResetsWithCountInput) {
     count_param.value = static_cast<int64_t>(3);
 
     TestSetup setup(types::Kind::F64, "min", {count_param});
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -622,10 +588,7 @@ TEST(MathMinTest, ResetsWithCountInput) {
 
 TEST(MathMinTest, ResetsWithSignal) {
     TestSetup setup(types::Kind::I32, "min", {}, true);
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -650,10 +613,7 @@ TEST(MathMinTest, ResetsWithSignal) {
 
 TEST(MathMinTest, DoesNotUpdateWhenNewValuesLarger) {
     TestSetup setup(types::Kind::F64, "min");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -671,10 +631,7 @@ TEST(MathMinTest, DoesNotUpdateWhenNewValuesLarger) {
 
 TEST(MathMaxTest, ComputesRunningMaximum) {
     TestSetup setup(types::Kind::F64, "max");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -693,10 +650,7 @@ TEST(MathMaxTest, ComputesRunningMaximum) {
 
 TEST(MathMaxTest, MaintainsMaxAcrossBatches) {
     TestSetup setup(types::Kind::F64, "max");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -719,10 +673,7 @@ TEST(MathMaxTest, ResetsWithDurationInput) {
     duration_param.value = 5 * x::telem::SECOND.nanoseconds();
 
     TestSetup setup(types::Kind::F64, "max", {duration_param});
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -748,10 +699,7 @@ TEST(MathMaxTest, ResetsWithCountInput) {
     count_param.value = static_cast<int64_t>(2);
 
     TestSetup setup(types::Kind::I32, "max", {count_param});
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -772,10 +720,7 @@ TEST(MathMaxTest, ResetsWithCountInput) {
 
 TEST(MathMaxTest, ResetsWithSignal) {
     TestSetup setup(types::Kind::F64, "max", {}, true);
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -800,18 +745,15 @@ TEST(MathMaxTest, ResetsWithSignal) {
 
 TEST(MathMaxTest, SumsAlignmentFromResetSignal) {
     TestSetup setup(types::Kind::F64, "max", {}, true);
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
     auto data_series = x::telem::Series(std::vector<double>{10.0, 20.0, 30.0});
     data_series.alignment = x::telem::Alignment(100);
     data_series.time_range = x::telem::TimeRange(
-        x::telem::TimeStamp(50 * sec),
-        x::telem::TimeStamp(150 * sec)
+        x::telem::Timestamp(50 * sec),
+        x::telem::Timestamp(150 * sec)
     );
     source.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(data_series)
@@ -825,8 +767,8 @@ TEST(MathMaxTest, SumsAlignmentFromResetSignal) {
     auto reset_series = x::telem::Series(false);
     reset_series.alignment = x::telem::Alignment(75);
     reset_series.time_range = x::telem::TimeRange(
-        x::telem::TimeStamp(25 * sec),
-        x::telem::TimeStamp(175 * sec)
+        x::telem::Timestamp(25 * sec),
+        x::telem::Timestamp(175 * sec)
     );
     reset.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(reset_series)
@@ -841,19 +783,16 @@ TEST(MathMaxTest, SumsAlignmentFromResetSignal) {
 
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(175));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(25 * sec));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(175 * sec));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(25 * sec));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(175 * sec));
     EXPECT_EQ(checker.output_time(0)->alignment, x::telem::Alignment(175));
-    EXPECT_EQ(checker.output_time(0)->time_range.start, x::telem::TimeStamp(25 * sec));
-    EXPECT_EQ(checker.output_time(0)->time_range.end, x::telem::TimeStamp(175 * sec));
+    EXPECT_EQ(checker.output_time(0)->time_range.start, x::telem::Timestamp(25 * sec));
+    EXPECT_EQ(checker.output_time(0)->time_range.end, x::telem::Timestamp(175 * sec));
 }
 
 TEST(MathMaxTest, ExecutesBeforeResetSignalSendsData) {
     TestSetup setup(types::Kind::F64, "max", {}, true);
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -871,18 +810,15 @@ TEST(MathMaxTest, ExecutesBeforeResetSignalSendsData) {
 
 TEST(MathDerivativeTest, ComputesPointwiseDerivative) {
     TestSetup setup(types::Kind::F64, "derivative");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
     auto data_series = x::telem::Series(std::vector<double>{10.0, 20.0, 40.0});
     data_series.alignment = x::telem::Alignment(250);
     data_series.time_range = x::telem::TimeRange(
-        x::telem::TimeStamp(sec),
-        x::telem::TimeStamp(4 * sec)
+        x::telem::Timestamp(sec),
+        x::telem::Timestamp(4 * sec)
     );
     source.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(data_series)
@@ -903,17 +839,14 @@ TEST(MathDerivativeTest, ComputesPointwiseDerivative) {
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(1), 10.0);
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(2), 10.0);
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(250));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(sec));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(4 * sec));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(sec));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(4 * sec));
     EXPECT_EQ(checker.output_time(0)->alignment, x::telem::Alignment(250));
 }
 
 TEST(MathDerivativeTest, MaintainsStateAcrossBatches) {
     TestSetup setup(types::Kind::F64, "derivative");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -932,10 +865,7 @@ TEST(MathDerivativeTest, MaintainsStateAcrossBatches) {
 
 TEST(MathDerivativeTest, FirstSampleOutputsZero) {
     TestSetup setup(types::Kind::F64, "derivative");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -949,10 +879,7 @@ TEST(MathDerivativeTest, FirstSampleOutputsZero) {
 
 TEST(MathDerivativeTest, ResetClearsState) {
     TestSetup setup(types::Kind::F64, "derivative");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source1 = setup.make_source_node();
@@ -972,10 +899,7 @@ TEST(MathDerivativeTest, ResetClearsState) {
 
 TEST(MathDerivativeTest, ZeroDtOutputsZero) {
     TestSetup setup(types::Kind::F64, "derivative");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -990,10 +914,7 @@ TEST(MathDerivativeTest, ZeroDtOutputsZero) {
 
 TEST(MathDerivativeTest, NegativeDerivative) {
     TestSetup setup(types::Kind::F64, "derivative");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -1009,10 +930,7 @@ TEST(MathDerivativeTest, NegativeDerivative) {
 
 TEST(MathDerivativeTest, I32InputOutputsFloat64) {
     TestSetup setup(types::Kind::I32, "derivative", {}, false, types::Kind::F64);
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -1029,10 +947,7 @@ TEST(MathDerivativeTest, I32InputOutputsFloat64) {
 
 TEST(MathDerivativeTest, U8InputNegativeDerivativeOutputsFloat64) {
     TestSetup setup(types::Kind::U8, "derivative", {}, false, types::Kind::F64);
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -1055,10 +970,7 @@ TEST(MathDerivativeTest, U8InputNegativeDerivativeOutputsFloat64) {
 
 TEST(MathAvgTest, HandlesEmptyInput) {
     TestSetup setup(types::Kind::F64, "avg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     bool changed = false;
     auto ctx = make_context();
@@ -1069,10 +981,7 @@ TEST(MathAvgTest, HandlesEmptyInput) {
 
 TEST(MathMinTest, HandlesEmptyInput) {
     TestSetup setup(types::Kind::I32, "min");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     bool changed = false;
     auto ctx = make_context();
@@ -1083,10 +992,7 @@ TEST(MathMinTest, HandlesEmptyInput) {
 
 TEST(MathMaxTest, HandlesEmptyInput) {
     TestSetup setup(types::Kind::F64, "max");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     bool changed = false;
     auto ctx = make_context();
@@ -1097,10 +1003,7 @@ TEST(MathMaxTest, HandlesEmptyInput) {
 
 TEST(MathAvgTest, WorksWithI32) {
     TestSetup setup(types::Kind::I32, "avg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -1115,10 +1018,7 @@ TEST(MathAvgTest, WorksWithI32) {
 /// @brief it should not drift on a running integer average.
 TEST(MathAvgTest, DoesNotDriftOnARunningIntegerAverage) {
     TestSetup setup(types::Kind::I32, "avg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
@@ -1140,10 +1040,7 @@ TEST(MathAvgTest, ClearsTheRunningSumAfterACountReset) {
     count_param.value = static_cast<int64_t>(3);
 
     TestSetup setup(types::Kind::I32, "avg", {count_param});
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
@@ -1161,10 +1058,7 @@ TEST(MathAvgTest, ClearsTheRunningSumAfterACountReset) {
 /// @brief it should clear the running sum when the node resets.
 TEST(MathAvgTest, ClearsTheRunningSumAfterANodeReset) {
     TestSetup setup(types::Kind::I32, "avg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
@@ -1187,10 +1081,7 @@ TEST(MathAvgTest, ClearsTheRunningSumAfterANodeReset) {
 /// @brief it should drop the old minimum when the node resets.
 TEST(MathMinTest, DropsTheOldMinimumAfterANodeReset) {
     TestSetup setup(types::Kind::I32, "min");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
@@ -1211,10 +1102,7 @@ TEST(MathMinTest, DropsTheOldMinimumAfterANodeReset) {
 /// @brief it should drop the old maximum when the node resets.
 TEST(MathMaxTest, DropsTheOldMaximumAfterANodeReset) {
     TestSetup setup(types::Kind::I32, "max");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
@@ -1234,10 +1122,7 @@ TEST(MathMaxTest, DropsTheOldMaximumAfterANodeReset) {
 
 TEST(MathMaxTest, WorksWithI32) {
     TestSetup setup(types::Kind::I32, "max");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
@@ -1276,6 +1161,14 @@ struct BinaryTestSetup {
 
     runtime::state::Node make_target_node() {
         return ASSERT_NIL_P(this->state->node("target"));
+    }
+
+    /// @returns the node that the math module creates for the target of the program.
+    std::unique_ptr<runtime::node::Node> create_node() {
+        Module module;
+        return ASSERT_NIL_P(module.create(
+            runtime::node::Config(this->ir, this->ir.nodes[2], this->make_target_node())
+        ));
     }
 
     runtime::state::Node make_lhs_node() {
@@ -1391,10 +1284,7 @@ void write_rhs_i32(
 
 TEST(MathAddTest, AddsF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1414,10 +1304,7 @@ TEST(MathAddTest, AddsF64ElementWise) {
 
 TEST(MathAddTest, AddsI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1435,10 +1322,7 @@ TEST(MathAddTest, AddsI32ElementWise) {
 
 TEST(MathSubtractTest, SubtractsF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "subtract");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1454,10 +1338,7 @@ TEST(MathSubtractTest, SubtractsF64ElementWise) {
 
 TEST(MathSubtractTest, SubtractsI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "subtract");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1475,10 +1356,7 @@ TEST(MathSubtractTest, SubtractsI32ElementWise) {
 
 TEST(MathMultiplyTest, MultipliesF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "multiply");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1493,10 +1371,7 @@ TEST(MathMultiplyTest, MultipliesF64ElementWise) {
 
 TEST(MathMultiplyTest, MultipliesI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "multiply");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1513,10 +1388,7 @@ TEST(MathMultiplyTest, MultipliesI32ElementWise) {
 
 TEST(MathDivideTest, DividesF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "divide");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1531,10 +1403,7 @@ TEST(MathDivideTest, DividesF64ElementWise) {
 
 TEST(MathDivideTest, DividesI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "divide");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1551,10 +1420,7 @@ TEST(MathDivideTest, DividesI32ElementWise) {
 
 TEST(MathModTest, ModsF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "mod");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1569,10 +1435,7 @@ TEST(MathModTest, ModsF64ElementWise) {
 
 TEST(MathModTest, ModsI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "mod");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1591,10 +1454,7 @@ TEST(MathDivideTest, ReportsAZeroIntegerDivisor) {
     for (const auto *node_type: {"divide", "mod"}) {
         SCOPED_TRACE(node_type);
         BinaryTestSetup setup(types::Kind::I32, node_type);
-        Module module;
-        auto node = ASSERT_NIL_P(module.create(
-            runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-        ));
+        auto node = setup.create_node();
         const auto sec = x::telem::SECOND.nanoseconds();
         auto lhs = setup.make_lhs_node();
         auto rhs = setup.make_rhs_node();
@@ -1622,10 +1482,7 @@ void expect_min_by_negative_one(const types::Kind kind) {
          {std::pair{"divide", std::numeric_limits<T>::min()}, std::pair{"mod", T{0}}}) {
         SCOPED_TRACE(node_type);
         BinaryTestSetup setup(kind, node_type);
-        Module module;
-        auto node = ASSERT_NIL_P(module.create(
-            runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-        ));
+        auto node = setup.create_node();
         const std::vector<int64_t> ts{x::telem::SECOND.nanoseconds()};
         auto lhs = setup.make_lhs_node();
         auto rhs = setup.make_rhs_node();
@@ -1653,10 +1510,7 @@ TEST(MathDivideTest, WrapsSignedMinimumByNegativeOne) {
 
 TEST(MathNegTest, NegatesF64ElementWise) {
     TestSetup setup(types::Kind::F64, "neg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
     write_source_f64(source, {1.5, -2.5, 3.5}, {sec, 2 * sec, 3 * sec});
@@ -1674,10 +1528,7 @@ TEST(MathNegTest, NegatesF64ElementWise) {
 
 TEST(MathNegTest, NegatesI32ElementWise) {
     TestSetup setup(types::Kind::I32, "neg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto source = setup.make_source_node();
     write_source_i32(source, {10, -20, 30}, {sec, 2 * sec, 3 * sec});
@@ -1693,10 +1544,7 @@ TEST(MathNegTest, NegatesI32ElementWise) {
 
 TEST(MathArithmeticTest, HandlesMismatchedSeriesLengths) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1774,7 +1622,7 @@ TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
     auto lhs = ASSERT_NIL_P(state->node("lhs"));
     write_lhs_f64(lhs, {1.0}, {777 * sec});
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(1234 * sec);
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
@@ -1796,7 +1644,7 @@ TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
     );
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(1234 * sec);
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
@@ -1843,7 +1691,7 @@ TEST_P(MathLiteralInputTest, StampsTheCycleWhenTheInputIsALiteral) {
     );
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(1234 * sec);
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
@@ -1858,10 +1706,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST(MathArithmeticTest, TakesTimeFromTheLongerInput) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1878,10 +1723,7 @@ TEST(MathArithmeticTest, TakesTimeFromTheLongerInput) {
 
 TEST(MathArithmeticTest, KeepsLhsTimeWhenLengthsMatch) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1897,10 +1739,7 @@ TEST(MathArithmeticTest, KeepsLhsTimeWhenLengthsMatch) {
 
 TEST(MathArithmeticTest, NoChangeWhenInputsNotRefreshed) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     auto ctx = make_context();
     bool changed = false;
     ctx.mark_changed = [&](size_t) { changed = true; };
@@ -1910,10 +1749,7 @@ TEST(MathArithmeticTest, NoChangeWhenInputsNotRefreshed) {
 
 TEST(MathArithmeticTest, PropagatesAlignmentFromBothInputs) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
     auto lhs_data = x::mem::make_local_shared<x::telem::Series>(
@@ -1940,17 +1776,14 @@ TEST(MathArithmeticTest, PropagatesAlignmentFromBothInputs) {
     ASSERT_NIL(node->next(ctx));
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(150));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(5000));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(30000));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(5000));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(30000));
     EXPECT_EQ(checker.output_time(0)->alignment, x::telem::Alignment(150));
 }
 
 TEST(MathArithmeticTest, DoesNotMutateTheInputTimeSeries) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1969,10 +1802,7 @@ TEST(MathArithmeticTest, DoesNotMutateTheInputTimeSeries) {
 
 TEST(MathArithmeticTest, NegPropagatesAlignmentFromInput) {
     TestSetup setup(types::Kind::F64, "neg");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     auto source = setup.make_source_node();
     auto src_data = x::mem::make_local_shared<x::telem::Series>(
         std::vector<double>{10.0, 20.0}
@@ -1988,8 +1818,8 @@ TEST(MathArithmeticTest, NegPropagatesAlignmentFromInput) {
     ASSERT_NIL(node->next(ctx));
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(200));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(100000));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(300000));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(100000));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(300000));
 }
 
 // ───────────────── MultiFactory Qualified Routing ─────────────────
@@ -2098,6 +1928,17 @@ TEST(MathIntPowTest, RaisesToAPower) {
     EXPECT_EQ(int_pow<uint8_t>(3, 5), 243);
     EXPECT_EQ(int_pow<int8_t>(-3, 3), -27);
     EXPECT_EQ(int_pow<int64_t>(7, 0), 1);
+}
+
+/// @brief it should truncate a power with a negative exponent toward zero.
+TEST(MathIntPowTest, TruncatesANegativeExponent) {
+    EXPECT_EQ(int_pow<int32_t>(2, -1), 0);
+    EXPECT_EQ(int_pow<int32_t>(-3, -2), 0);
+    EXPECT_EQ(int_pow<int8_t>(5, -1), 0);
+    EXPECT_EQ(int_pow<int64_t>(0, -1), 0);
+    EXPECT_EQ(int_pow<int32_t>(1, -5), 1);
+    EXPECT_EQ(int_pow<int16_t>(-1, -3), -1);
+    EXPECT_EQ(int_pow<int64_t>(-1, -2), 1);
 }
 
 /// @brief it should finish at once for an exponent near the maximum of its type.

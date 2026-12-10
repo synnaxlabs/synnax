@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // Writer creates, updates, and deletes UDP sockets in the transaction given to
@@ -30,8 +31,8 @@ type Writer struct {
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
-// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
-// actions it broadcasts, so the client that sent them recognizes its own echo.
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the actions
+// it broadcasts, so the client that sent them recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
 	return w
@@ -44,13 +45,27 @@ func (w Writer) setStatus(ctx context.Context, s Socket) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = status.Pending(s.ResourceID(), StatusDetails{Socket: s.Key})
+		st = unmonitored(s)
 	} else if err != nil {
 		return err
 	}
 	st.Name = s.Name
 	st.Details.Rack = s.Rack
 	return w.status.Set(ctx, &st)
+}
+
+// unmonitored returns the status of a new socket. UDP has no connection, so no Driver
+// reports whether it reaches the socket.
+func unmonitored(s Socket) Status {
+	owner := s.ResourceID()
+	return Status{
+		Owner:       &owner,
+		Time:        telem.Now(),
+		Variant:     status.VariantDisabled,
+		Message:     "Connection not monitored",
+		Description: "UDP has no connection, so nothing checks whether the Driver reaches the device.",
+		Details:     StatusDetails{Socket: s.Key},
+	}
 }
 
 func validateSocket(s Socket) error {
@@ -60,11 +75,11 @@ func validateSocket(s Socket) error {
 	return s.ValidateLocal()
 }
 
-// Create stores s and writes a pending status when it has none. An existing status
-// takes the name and rack of s. A socket with a nil key gets a new one. It returns a
-// validation error when s is invalid, its local side does not validate, or its rack
-// does not exist. After the transaction commits, Create broadcasts a create action that
-// carries the stored socket.
+// Create stores s and writes a disabled status when it has none, since nothing monitors
+// a UDP socket. An existing status takes the name and rack of s. A socket with a nil
+// key gets a new one. It returns a validation error when s is invalid, its local side
+// does not validate, or its rack does not exist. After the transaction commits, Create
+// broadcasts a create action that carries the stored socket.
 func (w Writer) Create(ctx context.Context, s *Socket) error {
 	if err := validateSocket(*s); err != nil {
 		return err

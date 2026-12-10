@@ -25,6 +25,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import {
   awaitCommand,
   clickRedeploy,
+  expectRedeployTooltip,
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import {
@@ -62,14 +63,6 @@ const renderControls = async (
   );
 };
 
-// The Core rewrites the task on its resync debounce, so the button takes a moment.
-const hoverRedeploy = async (): Promise<void> => {
-  const button = await waitFor(() => screen.getByRole("button", { name: "Redeploy" }), {
-    timeout: 5000,
-  });
-  fireEvent.pointerOver(button, { pointerType: "mouse" });
-};
-
 describe("TaskControls", () => {
   it("should bind the rack when one is picked", async () => {
     const rck = await createArcRack();
@@ -85,7 +78,7 @@ describe("TaskControls", () => {
       ),
     );
     fireEvent.click(await findDialogTrigger());
-    await pickOption(rck.name, "Search drivers...");
+    await pickOption(rck.name, "Search Drivers...");
     await waitFor(async () => {
       const tsk = await client.arcs.task.retrieve(a.key);
       expect(tsk).not.toBeNull();
@@ -187,12 +180,7 @@ describe("TaskControls", () => {
       gen.insert(0, "a -> b").map((op) => arc.insertChar(op)),
     );
     await renderControls(a.key);
-    await hoverRedeploy();
-    await waitFor(async () =>
-      expect((await screen.findByRole("tooltip")).textContent).toBe(
-        "Automation edited. Redeploy to apply.",
-      ),
-    );
+    await expectRedeployTooltip("Automation edited. Redeploy to apply.");
   });
 
   it("should name the module that changed in the redeploy tooltip", async () => {
@@ -235,12 +223,7 @@ describe("TaskControls", () => {
       .poll(async () => await client.arcs.retrieveChanges(a.key), { timeout: 5000 })
       .toEqual([{ type: "module", path: moduleName, kind: "changed" }]);
     await renderControls(a.key);
-    await hoverRedeploy();
-    await waitFor(async () =>
-      expect((await screen.findByRole("tooltip")).textContent).toBe(
-        `Module ${moduleName} changed. Redeploy to apply.`,
-      ),
-    );
+    await expectRedeployTooltip(`Module ${moduleName} changed. Redeploy to apply.`);
   });
 
   it("should show a module's compile status and no actions", async () => {

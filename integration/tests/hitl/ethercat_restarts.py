@@ -17,17 +17,15 @@ import re
 import psutil
 
 import synnax as sy
-from framework.test_case import TestCase
 from tests.driver.task import (
     StatusWatch,
-    delete_channels,
-    expect_status,
     is_running,
     status_text,
 )
 from tests.hitl.ethercat import (
     START_TIMEOUT,
     STGS,
+    TasksCase,
     create_read_task,
     prepare_bus,
 )
@@ -54,28 +52,16 @@ _BOOT = 10 * sy.TimeSpan.SECOND
 """How long the Driver takes to deploy its tasks after its first status."""
 
 
-class _Restart(TestCase):
+class _Restart(TasksCase):
     """Kills the Driver of the Core under test."""
 
     rack: sy.Rack
-    slaves: dict[int, sy.Device]
-    tasks: list[sy.ethercat.ReadTask]
+    slaves: dict[int, sy.ethercat.slave.Slave]
 
     def setup(self) -> None:
-        self.tasks = []
+        super().setup()
         self.rack = self.client.racks.retrieve_embedded_rack()
         self.slaves = prepare_bus(self)
-
-    def teardown(self) -> None:
-        for tsk in self.tasks:
-            with self._try_to(f"delete task {tsk.name}"):
-                self.client.tasks.delete(tsk.key)
-        with self._try_to("delete the task channels"):
-            delete_channels(
-                self.client,
-                [ch.channel for tsk in self.tasks for ch in tsk.config.channels],
-            )
-        super().teardown()
 
     def _create_task(
         self, label: str, *, auto_start: bool = False
@@ -200,18 +186,7 @@ class EtherCATCrashWithAutoStart(_Restart):
         tsk.start(timeout=START_TIMEOUT)
         with StatusWatch(self.client, [tsk.key]) as watch:
             self._wait_for_driver(self._kill_driver())
-            started = watch.wait(
-                lambda s: s.message == "Started task",
-                timeout=_RESTART_TIMEOUT,
-                expected='"Started task"',
-            )
-            expect_status(
-                started,
-                variant="success",
-                message="Started task",
-                description="",
-                running=True,
-            )
+            watch.wait_started(timeout=_RESTART_TIMEOUT)
             watch.collect(_QUIET)
             if any(s.message == "Task stopped" for s in watch.seen):
                 raise AssertionError(
@@ -233,7 +208,7 @@ class EtherCATCrashWithScanTasks(_Restart):
                 f"{[t.type for t in scans]}"
             )
         with StatusWatch(self.client, [t.key for t in scans]) as watch:
-            killed = sy.TimeStamp.now()
+            killed = sy.Timestamp.now()
             self._wait_for_driver(self._kill_driver())
             owner = sy.task.resource_id(ethercat.key)
             watch.wait(

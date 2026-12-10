@@ -36,7 +36,7 @@ inline x::errors::Error no_create_hook(const std::filesystem::path &) {
     return x::errors::NIL;
 }
 
-/// @brief a file opened for appending or for reading.
+/// @brief a file opened for appending, for reading, or for writing in place.
 class File {
     std::intptr_t handle;
     explicit File(std::intptr_t handle);
@@ -55,6 +55,17 @@ public:
     static std::pair<std::unique_ptr<File>, x::errors::Error>
     open_read(const std::filesystem::path &path);
 
+    /// @brief opens the existing file at path for reading and for write_at. Other
+    /// handles can rename, replace, or remove the file while it is open.
+    static std::pair<std::unique_ptr<File>, x::errors::Error>
+    open_rw(const std::filesystem::path &path);
+
+    /// @brief creates a file at path, as open_rw opens it, when no file is at path. On
+    /// POSIX, the file gets mode 0644 less the umask.
+    /// @returns EXISTS when a file is at path.
+    static std::pair<std::unique_ptr<File>, x::errors::Error>
+    create_rw(const std::filesystem::path &path);
+
     /// @brief reads up to size bytes at pos into dst.
     /// @returns the number of bytes read, which is less than size only at the end of
     /// the file.
@@ -69,6 +80,10 @@ public:
 
     /// @brief writes all of data at the end of the file.
     [[nodiscard]] x::errors::Error write(std::string_view data) const;
+
+    /// @brief writes all of data at pos. Only for a file from open_rw.
+    [[nodiscard]] x::errors::Error
+    write_at(std::uint64_t pos, std::string_view data) const;
 
     /// @brief cuts the file to size bytes.
     [[nodiscard]] x::errors::Error truncate(std::uint64_t size) const;
@@ -85,6 +100,17 @@ public:
 /// @brief returns after the entries of dir are on the disk. Windows has no directory
 /// sync, so there it does nothing.
 x::errors::Error sync_dir(const std::filesystem::path &dir);
+
+/// @brief writes files and the entries of directories to the disk.
+struct Disk {
+    /// @brief returns after the data of a file is on the disk.
+    std::function<x::errors::Error(const File &)> sync = [](const File &file) {
+        return file.sync();
+    };
+    /// @brief returns after the entries of a directory are on the disk.
+    std::function<x::errors::Error(const std::filesystem::path &)> sync_dir =
+        [](const std::filesystem::path &dir) { return fs::sync_dir(dir); };
+};
 
 /// @brief renames from to to, and replaces a file at to, also one that other handles
 /// hold open. On Windows, returns after the rename is on the disk, and on a volume with

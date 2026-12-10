@@ -59,4 +59,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // chassis are the chassis the request selects.
   repeated .service.ni_chassis.pb.Chassis chassis = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

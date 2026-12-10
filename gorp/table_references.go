@@ -250,12 +250,32 @@ func (t *Table[K, E]) detach(
 	}
 	for _, op := range ops {
 		ref := t.references[op.ref]
-		if ref.onDeletePolicy() != Inline {
-			ref.detachTarget(&e, op.target)
+		var call string
+		switch {
+		case op.drop:
+			ref.dropTarget(&e, op.target)
+			call = "Drop"
+		case ref.onDeletePolicy() == Inline:
+			if err = ref.inlineTarget(ctx, tx, &e, op.target); err != nil {
+				return err
+			}
 			continue
+		default:
+			ref.detachTarget(&e, op.target)
+			call = "Detach"
 		}
-		if err = ref.inlineTarget(ctx, tx, &e, op.target); err != nil {
-			return err
+		// An earlier op can remove the target too, so this checks the link, not a
+		// change.
+		if slices.Contains(ref.targets(&e), op.target) {
+			return errors.Newf(
+				"[gorp] - %s %s still holds %s %s through %s after its %s",
+				t.name,
+				k,
+				op.target.Table,
+				op.target.Key,
+				ref.referenceName(),
+				call,
+			)
 		}
 	}
 	// A detach moves the values of e, so it checks them.
@@ -305,13 +325,13 @@ func (t *Table[K, E]) applyOnDelete(
 		err  error
 	)
 	weak := held != nil
+	formatted := make([]string, len(keys))
+	for i, k := range keys {
+		formatted[i] = FormatKey(k)
+	}
 	if planned != nil && current(*planned, tx, t.db.registry, t.name, keys) {
-		plan, err = t.db.registry.planned(tx, t.name, *planned, weak)
+		plan, err = t.db.registry.planned(tx, t.name, formatted, *planned, weak)
 	} else {
-		formatted := make([]string, len(keys))
-		for i, k := range keys {
-			formatted[i] = FormatKey(k)
-		}
 		plan, err = t.db.registry.plan(
 			ctx,
 			tx,

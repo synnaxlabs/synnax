@@ -21,20 +21,15 @@ import { Device } from "@/platform/device";
 import {
   CreateGrantProbe,
   createTestDevice,
+  RackProbe,
   renderWithDeviceForm,
 } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
 import { createTestClientWithGrants, findDialogTrigger } from "@/testutil";
 
-const path = deep.path<{ rack: number }>();
+const devicePath = deep.path<{ config: { device: string } }>().config.device;
 
 const client = createTestClient();
-
-const RackProbe = (): ReactElement => {
-  const value = Form.useFieldValue(path.rack, { optional: true });
-  return <div>{`rack:${value ?? "none"}`}</div>;
-};
-RackProbe.displayName = "RackProbe";
 
 const DEVICE_ICON = <Icon.Device />;
 
@@ -194,6 +189,77 @@ describe("Device.Select", () => {
     expect(trigger.className).toContain("--shadow");
     await openAndClick(dev.name);
     await waitFor(() => expect(screen.getByText(`rack:${dev.rack}`)).toBeTruthy());
+  });
+
+  it("should keep the rack of the last selected device when an earlier read ends later", async () => {
+    type Retrieve = Device.SelectSource["retrieve"];
+    type Selected = Awaited<ReturnType<Retrieve>>;
+    const pending = new Map<string, (selected: Selected) => void>();
+    const List = ({ onChange }: Device.SelectListProps): ReactElement => (
+      <>
+        <button onClick={() => onChange("first", { clicked: "first" })}>
+          pick first
+        </button>
+        <button onClick={() => onChange("second", { clicked: "second" })}>
+          pick second
+        </button>
+      </>
+    );
+    const retrieve: Retrieve = async (_, key) =>
+      await new Promise((resolve) => pending.set(key, resolve));
+    const onConfigure = vi.fn();
+    await renderSelect({
+      make: uniqueName("make"),
+      onConfigure,
+      source: { List, retrieve },
+    });
+    fireEvent.click(await screen.findByText("pick first"));
+    fireEvent.click(screen.getByText("pick second"));
+    await waitFor(() => expect(pending.size).toBe(2));
+    pending.get("second")?.({ rack: 2, configured: true });
+    await screen.findByText("rack:2");
+    pending.get("first")?.({ rack: 1, configured: false });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText("rack:2")).toBeTruthy();
+    expect(onConfigure).not.toHaveBeenCalled();
+  });
+
+  it("should drop a read when the form's device changes outside the select", async () => {
+    type Retrieve = Device.SelectSource["retrieve"];
+    type Selected = Awaited<ReturnType<Retrieve>>;
+    const pending = new Map<string, (selected: Selected) => void>();
+    const List = ({ onChange }: Device.SelectListProps): ReactElement => (
+      <button onClick={() => onChange("first", { clicked: "first" })}>
+        pick first
+      </button>
+    );
+    const SetDevice = (): ReactElement => {
+      const { set } = Form.useContext();
+      return <button onClick={() => set(devicePath, "second")}>set second</button>;
+    };
+    const retrieve: Retrieve = async (_, key) =>
+      await new Promise((resolve) => pending.set(key, resolve));
+    const onConfigure = vi.fn();
+    await renderWithDeviceForm(
+      <>
+        <Device.Select
+          icon={DEVICE_ICON}
+          make={uniqueName("make")}
+          onConfigure={onConfigure}
+          source={{ List, retrieve }}
+        />
+        <SetDevice />
+        <RackProbe />
+      </>,
+      { deviceKey: "", client },
+    );
+    fireEvent.click(await screen.findByText("pick first"));
+    await waitFor(() => expect(pending.size).toBe(1));
+    fireEvent.click(screen.getByText("set second"));
+    pending.get("first")?.({ rack: 1, configured: false });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("rack:1")).toBeNull();
+    expect(onConfigure).not.toHaveBeenCalled();
   });
 
   it("should show the empty content when no devices match the make", async () => {

@@ -9,7 +9,7 @@
 
 import type { patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
@@ -22,7 +22,7 @@ import {
   connectionZ,
   readZ,
   type Server,
-  type ServerTrust,
+  type Trust,
   unresolvedZ,
   writeZ,
 } from "@/opcua/server/types.gen";
@@ -42,7 +42,7 @@ const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>
   actions.applyField(state, action, documentZ);
 
 // The Core refuses a trust action on a connection without security.
-const setTrust = (state: Draft<Server>, trust: ServerTrust): HandlerResult => {
+const setTrust = (state: Draft<Server>, trust: Trust): HandlerResult => {
   const { security } = state.connection;
   if (security.mode === "none") return actions.NO_OP_RESULT;
   security.serverTrust = trust;

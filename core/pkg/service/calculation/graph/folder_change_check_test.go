@@ -55,6 +55,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 				DB:      db,
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
+				Group:   groups,
 			}))
 			MustOpen(graph.Open(ctx, graph.Config{
 				DB:      db,

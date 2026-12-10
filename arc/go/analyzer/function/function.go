@@ -50,7 +50,7 @@ func CollectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 
 			// Inputs come first, then triggers. The first trigger is the Trigger.
 			var inputs, outputs types.Params
-			collectInputs(ctx, fn.InputList(), &inputs)
+			CollectInputs(ctx, fn.InputList(), &inputs)
 			triggerStart := len(inputs)
 			collectTriggers(ctx.Child(fn.TriggerList()), &inputs)
 			collectOutputs(ctx, fn.OutputType(), &outputs)
@@ -77,8 +77,8 @@ func CollectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 	}
 }
 
-// collectInputs extracts input parameter types without adding them to scope.
-func collectInputs[T antlr.ParserRuleContext](
+// CollectInputs extracts input parameter types without adding them to scope.
+func CollectInputs[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	inputList parser.IInputListContext,
 	inputs *types.Params,
@@ -101,7 +101,8 @@ func collectInputs[T antlr.ParserRuleContext](
 				ctx.Diagnostics.Add(
 					invalidDefault(err, "input parameter", inputName, lit),
 				)
-				continue
+				// The zero value keeps the parameter optional, so a call has no error.
+				value.Value = types.Zero(inputType)
 			}
 			defaultValue = value.Value
 			seenOptional = true
@@ -111,7 +112,6 @@ func collectInputs[T antlr.ParserRuleContext](
 				"required input parameter %s cannot follow optional input parameters",
 				inputName,
 			))
-			continue
 		}
 
 		*inputs = append(*inputs, types.Param{
@@ -155,7 +155,8 @@ func collectTriggers(
 			value, err := literal.Parse(ctx.Child(lit).AST, triggerType)
 			if err != nil {
 				ctx.Diagnostics.Add(invalidDefault(err, "parameter", triggerName, lit))
-				continue
+				// The zero value keeps the parameter optional, so a call has no error.
+				value.Value = types.Zero(triggerType)
 			}
 			defaultValue = value.Value
 			seenOptional = true
@@ -165,7 +166,6 @@ func collectTriggers(
 				"required parameter %s cannot follow optional parameters",
 				triggerName,
 			))
-			continue
 		}
 
 		*inputs = append(*inputs, types.Param{
@@ -236,14 +236,14 @@ func Analyze(ctx acontext.Context[parser.IFunctionDeclarationContext]) {
 
 	// Add inputs and outputs to the function's scope
 	// (types are already populated by CollectDeclarations)
-	addInputsToScope(ctx, ctx.AST.InputList(), fn)
+	AddInputsToScope(ctx, ctx.AST.InputList(), fn)
 	addTriggersToScope(ctx.Child(ctx.AST.TriggerList()).WithScope(fn))
 	addOutputsToScope(ctx, ctx.AST.OutputType(), fn)
 
 	if block := ctx.AST.Block(); block != nil {
 		statement.AnalyzeBlock(ctx.Child(block).WithScope(fn))
 		oParam, hasOutput := fn.Type.Outputs.Get(ir.DefaultOutputParam)
-		if hasOutput && !BlockAlwaysReturns(block) {
+		if hasOutput && !blockAlwaysReturns(block) {
 			ctx.Diagnostics.Add(codes.ReturnValue.Atf(ctx.AST,
 				"function '%s' must return a value of type %s on all paths",
 				name,
@@ -329,6 +329,10 @@ func checkOutputAssignedInBlock(block parser.IBlockContext, outputName string) b
 			checkOutputAssignedInIfStmt(ifStmt, outputName) {
 			return true
 		}
+		if forStmt := stmt.ForStatement(); forStmt != nil &&
+			checkOutputAssignedInBlock(forStmt.Block(), outputName) {
+			return true
+		}
 	}
 	return false
 }
@@ -389,7 +393,7 @@ func addTriggersToScope(
 	}
 }
 
-func BlockAlwaysReturns(block parser.IBlockContext) bool {
+func blockAlwaysReturns(block parser.IBlockContext) bool {
 	if block == nil {
 		return false
 	}
@@ -399,28 +403,27 @@ func BlockAlwaysReturns(block parser.IBlockContext) bool {
 			return true
 		}
 		if ifStmt := statement.IfStatement(); ifStmt != nil &&
-			IfStmtAlwaysReturns(ifStmt) {
+			ifStmtAlwaysReturns(ifStmt) {
 			return true
 		}
 	}
 	return false
 }
 
-func IfStmtAlwaysReturns(ifStmt parser.IIfStatementContext) bool {
-	if ifStmt.ElseClause() == nil || !BlockAlwaysReturns(ifStmt.Block()) {
+func ifStmtAlwaysReturns(ifStmt parser.IIfStatementContext) bool {
+	if ifStmt.ElseClause() == nil || !blockAlwaysReturns(ifStmt.Block()) {
 		return false
 	}
 	for _, elseIf := range ifStmt.AllElseIfClause() {
-		if !BlockAlwaysReturns(elseIf.Block()) {
+		if !blockAlwaysReturns(elseIf.Block()) {
 			return false
 		}
 	}
-	return BlockAlwaysReturns(ifStmt.ElseClause().Block())
+	return blockAlwaysReturns(ifStmt.ElseClause().Block())
 }
 
-// addInputsToScope adds input parameters to the function's scope.
-// The input types are already collected in fn.Type.Inputs by CollectDeclarations.
-func addInputsToScope[T antlr.ParserRuleContext](
+// AddInputsToScope adds each input of inputList to scope as an input symbol.
+func AddInputsToScope[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	inputList parser.IInputListContext,
 	scope *symbol.Symbol,

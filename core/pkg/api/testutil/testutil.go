@@ -15,6 +15,8 @@ import (
 	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -60,4 +62,42 @@ func Grant(
 	testutil.MustSucceed(
 		rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, u.Key, actions, objects...),
 	)
+}
+
+// Denied matches an error that denies u the action on object.
+func Denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
+	return gomega.SatisfyAll(
+		gomega.MatchError(access.ErrDenied),
+		gomega.MatchError(gomega.ContainSubstring(
+			"%s cannot %s %s",
+			u.ResourceID(),
+			action,
+			object,
+		)),
+	)
+}
+
+// GrantFunc grants the action on the objects to subject, the resource of a user.
+type GrantFunc func(
+	ctx context.Context,
+	action access.Action,
+	subject resource.ID,
+	objects ...resource.ID,
+)
+
+// NewGrant returns a GrantFunc that grants through the RBAC and user services of svc.
+func NewGrant(db *gorp.DB, svc *service.Layer) GrantFunc {
+	return func(
+		ctx context.Context,
+		action access.Action,
+		subject resource.ID,
+		objects ...resource.ID,
+	) {
+		ginkgo.GinkgoHelper()
+		key := testutil.MustSucceed(user.KeyFromResourceID(subject))
+		actions := []access.Action{action}
+		testutil.MustSucceed(
+			rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, key, actions, objects...),
+		)
+	}
 }

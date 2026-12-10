@@ -36,13 +36,20 @@ export interface Node {
   focus: RefObject<Element | null> | null;
   /** Rises with each mount, so the area mounted last holds the highest. */
   mounted: RefObject<number>;
+  /** The name of the area, such as the type of a tab. */
+  name: RefObject<string | undefined>;
 }
 
-/** Registers a handler for a command in an area, returning the unregister. */
+/**
+ * Registers a handler for a command in an area, the handler a key runs, and whether a
+ * held key runs it again, returning the unregister.
+ */
 export type Provide = (
   command: string,
   node: Node,
   handler: RefObject<() => void>,
+  onKey: RefObject<() => void>,
+  repeat: RefObject<boolean>,
 ) => destructor.Destructor;
 
 export interface AreaContextValue {
@@ -62,6 +69,7 @@ const INERT: AreaContextValue = {
     overlay: false,
     focus: null,
     mounted: { current: 0 },
+    name: { current: undefined },
   },
   provide: () => () => {},
   next: () => 0,
@@ -120,25 +128,32 @@ export interface AreaProps extends PropsWithChildren {
    * inside the area shows.
    */
   focus?: RefObject<Element | null>;
+  /**
+   * The name of the area, such as "Schematic". A list of keys, such as a shortcut
+   * sheet, groups the commands of the area under it.
+   */
+  name?: string;
 }
 
 /**
- * Provides the commands of its subtree while active is true and every area around it
- * is active. A key runs the command of the deepest active area that provides one for
- * it. At equal depth, the area mounted last wins. An overlay wins over the page and
- * over each overlay opened before it. Then an area that holds the focus wins over the
- * areas outside it.
+ * Provides the commands of its subtree while active is true and every area around it is
+ * active. A key runs the command of the active area that ranks highest among those that
+ * provide one for it. An overlay wins over the page and over each overlay opened before
+ * it. Under the same overlay, an area that holds the focus wins, then the deeper area,
+ * then the area mounted last.
  */
 export const Area = ({
   active,
   keysActive = true,
   overlay = false,
   focus,
+  name,
   children,
 }: AreaProps): ReactElement => {
   const parent = useAreaContext();
   const activeRef = useSyncedRef(active);
   const keysActiveRef = useSyncedRef(keysActive);
+  const nameRef = useSyncedRef(name);
   const mounted = useRef(0);
   const [value] = useState<AreaContextValue>(() => ({
     node: {
@@ -149,6 +164,7 @@ export const Area = ({
       overlay,
       focus: focus ?? null,
       mounted,
+      name: nameRef,
     },
     provide: parent.provide,
     next: parent.next,
@@ -160,11 +176,46 @@ export const Area = ({
 };
 
 /**
+ * @returns a getter for whether keys reach the caller: the enclosing area and every
+ * area around it are active and take keys. Outside a provider, no area holds them back.
+ * It suits a part that reads keys itself, such as a list cursor that listens on the
+ * window.
+ */
+export const useKeysActive = (): (() => boolean) => {
+  const { node } = useAreaContext();
+  return () => node === INERT.node || isActive(node, true);
+};
+
+/** Options for {@link useCommand}. */
+export interface UseCommandOptions {
+  /**
+   * Runs in place of the handler for a key, such as a key that acts only while a person
+   * holds it. Defaults to the handler.
+   */
+  onKey?: () => void;
+  /**
+   * Runs onKey again on each repeat of a held key, as a held arrow key scrolls. It
+   * suits a command that steps, such as a zoom. Defaults to false, so a held key runs
+   * the command once.
+   */
+  repeat?: boolean;
+}
+
+/**
  * Runs handler when a key bound to the command is pressed, or when the command runs
  * from {@link useContext}, while the enclosing area is the one that wins it.
  */
-export const useCommand = (command: string, handler: () => void): void => {
+export const useCommand = (
+  command: string,
+  handler: () => void,
+  { onKey = handler, repeat = false }: UseCommandOptions = {},
+): void => {
   const { node, provide } = useAreaContext();
   const handlerRef = useSyncedRef(handler);
-  useEffect(() => provide(command, node, handlerRef), [command, node, provide]);
+  const onKeyRef = useSyncedRef(onKey);
+  const repeatRef = useSyncedRef(repeat);
+  useEffect(
+    () => provide(command, node, handlerRef, onKeyRef, repeatRef),
+    [command, node, provide],
+  );
 };

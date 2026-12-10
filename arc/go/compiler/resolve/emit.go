@@ -95,7 +95,14 @@ func (r *Resolver) EmitStateLoadSeries(w *wasm.Writer, wID int, elemType types.T
 		Inputs:  types.Params{{Type: types.I32()}, {Type: types.I32()}},
 		Outputs: types.Params{{Type: types.I32()}},
 	})
-	r.emitImportCallWithSuffix(w, wID, "stateful", "load_series", ct, elemType.String())
+	r.emitImportCallWithSuffix(
+		w,
+		wID,
+		"stateful",
+		"load_series",
+		ct,
+		suffixForType(elemType),
+	)
 }
 
 // EmitStateStoreSeries emits a call to stateful.store_series. The
@@ -110,7 +117,33 @@ func (r *Resolver) EmitStateStoreSeries(w *wasm.Writer, wID int, elemType types.
 		"stateful",
 		"store_series",
 		ct,
-		elemType.String(),
+		suffixForType(elemType),
+	)
+}
+
+// EmitStateSetSeriesElement emits a call to stateful.set_series_element, which sets an
+// element of a series handle and of the stateful series it was loaded from.
+func (r *Resolver) EmitStateSetSeriesElement(
+	w *wasm.Writer,
+	wID int,
+	elemType types.Type,
+) {
+	ct := types.Function(types.FunctionProperties{
+		Inputs: types.Params{
+			{Type: types.I32()},
+			{Type: types.I32()},
+			{Type: types.I32()},
+			{Type: elemType},
+		},
+		Outputs: types.Params{{Type: types.I32()}},
+	})
+	r.emitImportCallWithSuffix(
+		w,
+		wID,
+		"stateful",
+		"set_series_element",
+		ct,
+		suffixForType(elemType),
 	)
 }
 

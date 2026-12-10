@@ -26,7 +26,7 @@ import {
   user,
 } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
@@ -46,8 +46,8 @@ import {
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
-  createIdentifier,
-  createSlaveDevice,
+  createBusSlave,
+  createMaster,
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
 import { NI } from "@/feature/ni";
@@ -154,7 +154,7 @@ const isTaskType = ({ type, key }: resource.ID): boolean =>
 // The toolbar lists every task its user can read, and other spec files leave tasks on
 // the Core. The policies of a built-in role, with the reading of tasks narrowed to the
 // tasks of the test, show the same rows on any Core.
-const createTestTasksClient = async (roleName: BuiltInRole): Promise<Client> => {
+const createTestTasksClient = async (roleName: BuiltinRole): Promise<Client> => {
   const roles = await client.access.roles.retrieve({});
   const role = roles.find((r) => r.name === roleName);
   assertDefined(role, `no built-in role named ${roleName}`);
@@ -185,7 +185,7 @@ const createTestTasksClient = async (roleName: BuiltInRole): Promise<Client> => 
 };
 
 interface RenderToolbarOptions {
-  as?: Client | BuiltInRole;
+  as?: Client | BuiltinRole;
   analytics?: Analytics.Sink;
   onStatuses?: CaptureStatusesProps["onStatuses"];
 }
@@ -245,9 +245,9 @@ const selectRow = async (name: string, control: boolean): Promise<void> => {
     const row = screen.getByText(name).closest(".lyra-list__item");
     assertDefined(row, `no list item for ${name}`);
     if (row.getAttribute("aria-selected") !== "true") {
-      if (control) fireEvent.keyDown(document.body, { code: "Control" });
-      fireEvent.click(screen.getByText(name));
-      if (control) fireEvent.keyUp(document.body, { code: "Control" });
+      if (control) fireEvent.keyDown(document.body, { key: "Control", ctrlKey: true });
+      fireEvent.click(screen.getByText(name), { ctrlKey: control });
+      if (control) fireEvent.keyUp(document.body, { key: "Control" });
     }
     expect(row.getAttribute("aria-selected")).toBe("true");
   });
@@ -941,12 +941,7 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
   };
 
   const createSlave = async (): Promise<string> =>
-    (
-      await createSlaveDevice(client, slaveRack.key, {
-        identifier: createIdentifier(),
-        network: "eth0",
-      })
-    ).key;
+    (await createBusSlave(client, await createMaster(client, slaveRack.key))).key;
 
   const createReadTask = async (channels: channel.Channel[]) => {
     const slave = await createSlave();

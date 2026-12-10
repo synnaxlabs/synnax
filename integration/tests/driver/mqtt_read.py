@@ -16,7 +16,12 @@ from examples.mqtt_sim.server import (
 import synnax as sy
 from synnax import mqtt
 from tests.driver.mqtt_task import MQTTReadTaskCase, create_plain_entry
-from tests.driver.task import create_channel, create_index, create_states
+from tests.driver.task import (
+    create_channel,
+    create_index,
+    create_scalar_and_timed,
+    create_sensor_bindings,
+)
 
 
 class MQTTReadJSON(MQTTReadTaskCase):
@@ -26,48 +31,11 @@ class MQTTReadJSON(MQTTReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[mqtt.ReadEntry]:
-        idx = create_index(client, "mqtt_sensors_time")
-        temperature = create_channel(
-            client,
-            name="mqtt_sensors_temperature",
-            data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
-        count = create_channel(
-            client,
-            name="mqtt_sensors_count",
-            data_type=sy.DataType.INT64,
-            index=idx.key,
-        )
-        running = create_channel(
-            client,
-            name="mqtt_sensors_running",
-            data_type=sy.DataType.UINT8,
-            index=idx.key,
-        )
         return [
             create_plain_entry(
                 client,
                 topic="plant/sensors",
-                bindings=[
-                    (
-                        sy.icd.FloatJSONField(
-                            name="temperature", pointer="/temperature"
-                        ),
-                        temperature,
-                    ),
-                    (sy.icd.IntegerJSONField(name="count", pointer="/count"), count),
-                    (
-                        sy.icd.UnsignedJSONField(
-                            name="state",
-                            pointer="/state",
-                            states=create_states(
-                                client, "MQTT Sensor State", ["idle", "running"]
-                            ),
-                        ),
-                        running,
-                    ),
-                ],
+                bindings=create_sensor_bindings(client, "mqtt", "MQTT Sensor State"),
             ),
         ]
 
@@ -80,38 +48,19 @@ class MQTTReadMultipleTopics(MQTTReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[mqtt.ReadEntry]:
-        scalar_idx = create_index(client, "mqtt_scalar_time")
-        scalar = create_channel(
-            client,
-            name="mqtt_scalar_value",
-            data_type=sy.DataType.FLOAT32,
-            index=scalar_idx.key,
-        )
-        timed_idx = create_index(client, "mqtt_timed_time")
-        timed = create_channel(
-            client,
-            name="mqtt_timed_value",
-            data_type=sy.DataType.FLOAT64,
-            index=timed_idx.key,
-        )
-        stamp = sy.icd.TimestampJSONField(
-            name="timestamp", pointer="/timestamp", time_format="unix_ns"
-        )
+        created = create_scalar_and_timed(client, "mqtt")
         return [
             create_plain_entry(
                 client,
                 topic="plant/scalar",
                 qos="at_least_once",
-                bindings=[(sy.icd.FloatJSONField(name="value", pointer=""), scalar)],
+                bindings=created.scalar,
             ),
             create_plain_entry(
                 client,
                 topic="plant/timed",
-                index=stamp,
-                bindings=[
-                    (stamp, timed_idx.key),
-                    (sy.icd.FloatJSONField(name="value", pointer="/value"), timed),
-                ],
+                index=created.stamp,
+                bindings=created.timed,
             ),
         ]
 

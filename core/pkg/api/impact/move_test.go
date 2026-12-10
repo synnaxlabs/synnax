@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,26 +46,32 @@ var _ = Describe("Channel moves", Ordered, func() {
 		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
 		// answer plans with the route's own response.
 		answer freighter.UnaryHandler[apiimpact.PlanRequest, apiimpact.Response]
+		// applyAnswer applies with the route's own response.
+		applyAnswer freighter.UnaryHandler[apiimpact.ApplyRequest, apiimpact.Response]
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:   layer.RBAC,
-			Impact: layer.Impact,
-			Tree:   layer.Tree,
+			RBAC:    layer.RBAC,
+			Impact:  layer.Impact,
+			Tree:    layer.Tree,
+			Channel: layer.Channel,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			DB:      db,
-			RBAC:    layer.RBAC,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           layer.TaskHolders,
+			DB:                db,
+			RBAC:              layer.RBAC,
+			Held:              apiauth.HeldTables(),
+			Mirrors:           channel.MirrorTables(),
 		}))
 		answer = bind.Read(binder, svc.Plan)
 		plan = movePlanOf(answer)
-		apply = movePlanOf(svc.ApplyHandler(binder))
+		applyAnswer = svc.ApplyHandler(binder)
+		apply = movePlanOf(applyAnswer)
 		proj = project.Project{Name: "moves"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
@@ -289,6 +295,88 @@ var _ = Describe("Channel moves", Ordered, func() {
 			AuthedCtx(ctx, u),
 			apiimpact.PlanRequest{Change: moveChannels(g, live.Key())},
 		)).Error().To(MatchError(access.ErrDenied))
+	})
+
+	Describe("Rename", func() {
+		renameChannel := func(k channel.Key, name string) apiimpact.Change {
+			return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+				Channel: k,
+				Name:    name,
+			}}
+		}
+		nameOf := func(ctx SpecContext, k channel.Key) string {
+			GinkgoHelper()
+			var ch channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(k)).
+				Entry(&ch).
+				Exec(ctx, db)).To(Succeed())
+			return ch.Name
+		}
+
+		It("Should plan and apply a rename that heals, under its own type", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead, s := deleteShown(ctx, g)
+			live := createChannel(ctx, UniqueChannelName(), &g.Key)
+			u := createUser(
+				ctx,
+				all,
+				g.ResourceID(),
+				channel.ResourceID(dead.Key()),
+				channel.ResourceID(live.Key()),
+				schematic.ResourceID(s),
+			)
+			change := renameChannel(live.Key(), dead.Name)
+			res := MustSucceed(answer(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: change},
+			))
+			renamed, ok := res.Variant.(apiimpact.RenameChannelResponse)
+			Expect(ok).To(BeTrue())
+			Expect(renamed.Plan.Records).To(Equal([]resource.ID{
+				channel.ResourceID(live.Key()),
+			}))
+			Expect(renamed.Plan.Entries).To(HaveLen(2))
+			Expect(renamed.Plan.Entries[1].Record).To(Equal(schematic.ResourceID(s)))
+			Expect(renamed.Plan.Entries[1].Effect).To(Equal(impact.EffectRetarget))
+			applied := MustSucceed(applyAnswer(
+				AuthedCtx(ctx, u),
+				apiimpact.ApplyRequest{Change: change, Token: renamed.Plan.Token},
+			))
+			Expect(applied).To(Equal(res))
+			Expect(nameOf(ctx, live.Key())).To(Equal(dead.Name))
+			Expect(shown(ctx, s)).To(Equal(live.Key()))
+		})
+
+		It("Should refuse to plan the rename of a channel the subject cannot retrieve",
+			func(ctx SpecContext) {
+				live := createChannel(ctx, UniqueChannelName(), nil)
+				u := createUser(ctx, all, createFolder(ctx).ResourceID())
+				Expect(answer(
+					AuthedCtx(ctx, u),
+					apiimpact.PlanRequest{
+						Change: renameChannel(live.Key(), UniqueChannelName()),
+					},
+				)).Error().To(MatchError(access.ErrDenied))
+			},
+		)
+
+		It("Should refuse a rename of a channel the subject may only retrieve", func(
+			ctx SpecContext,
+		) {
+			live := createChannel(ctx, UniqueChannelName(), nil)
+			u := createUser(
+				ctx,
+				[]access.Action{access.ActionRetrieve},
+				channel.ResourceID(live.Key()),
+			)
+			Expect(applyAnswer(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: renameChannel(live.Key(), UniqueChannelName()),
+			})).Error().To(MatchError(access.ErrDenied))
+			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
+		})
 	})
 
 	It("Should answer a move under its own type", func(ctx SpecContext) {

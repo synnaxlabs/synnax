@@ -10,26 +10,14 @@
 // @vitest-environment node
 
 import { stubImageSize } from "@synnaxlabs/site-common/testutil/image";
-import type { Element, Root } from "hast";
+import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import Blog from "@/layouts/Blog.astro";
 import { createContainer } from "@/testutil/container";
+import { elements, text } from "@/testutil/hast";
 import { type Release, Releases } from "@/util/releases";
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("")
-    .trim();
 
 const RELEASES: Release[] = [
   { tag_name: "core/v0.60.0", prerelease: false, draft: false, published_at: null },
@@ -43,9 +31,12 @@ beforeEach(() => {
   stubImageSize(3840, 2400);
 });
 
+const IMAGE = "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/a-post/og.png";
+
 const renderPost = async (
   path: string,
   fetch: typeof globalThis.fetch = listing,
+  image?: string,
 ): Promise<Element[]> => {
   const container = await createContainer("https://docs.synnaxlabs.com");
   const releases = new Releases({ fetch });
@@ -58,11 +49,18 @@ const renderPost = async (
         title: "A post",
         description: "A post.",
         published: new Date("2024-10-15"),
+        image,
       },
     },
   });
   return elements(fromHtml(html, { fragment: true }));
 };
+
+const previewImage = (nodes: Element[], key: string): unknown =>
+  nodes.find(
+    ({ tagName, properties }) =>
+      tagName === "meta" && (properties.property === key || properties.name === key),
+  )?.properties.content;
 
 const segmentHrefs = async (path: string): Promise<unknown[]> =>
   (await renderPost(path))
@@ -96,6 +94,12 @@ describe("Blog", () => {
       "blog",
       "blog",
     ]);
+  });
+
+  it("should give link previews the image of the post", async () => {
+    const post = await renderPost("/blog/a-post", listing, IMAGE);
+    expect(previewImage(post, "og:image")).toBe(IMAGE);
+    expect(previewImage(post, "twitter:image")).toBe(IMAGE);
   });
 
   it("should give the outline no heading for the download", async () => {

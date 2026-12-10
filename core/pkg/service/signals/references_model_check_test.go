@@ -10,7 +10,6 @@
 package signals_test
 
 import (
-	"context"
 	"maps"
 	"math/rand/v2"
 	"slices"
@@ -29,7 +28,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// oddKeys start the keys of holders, to stress the text of their resource IDs.
+// oddKeys start the keys of holders, to stress how the feed keys their links.
 var oddKeys = []string{
 	":", "::", "12:schematic:7", "ключ✓\x00\n", "9:9:9:", " ", "a\nb", "😀", "-1", "+3:",
 }
@@ -60,34 +59,22 @@ func linksOf(h refHolder) set.Set[link] {
 	return links
 }
 
-// modelOf returns, for each target that a link of a touched holder starts or stops
-// pointing at, the holders whose links to it changed, sorted.
-func modelOf(
-	before, after map[string]refHolder,
-	touched []string,
-) map[string][]string {
-	out := make(map[string][]string)
-	add := func(target, holder string) {
-		if !slices.Contains(out[target], holder) {
-			out[target] = append(out[target], holder)
-		}
-	}
+// modelOf returns each target that a link of a touched holder starts or stops pointing
+// at.
+func modelOf(before, after map[string]refHolder, touched []string) set.Set[string] {
+	out := make(set.Set[string])
 	for _, key := range touched {
-		holder := holderOf(gorp.Target{Table: "signals_test_holder", Key: key}).String()
 		old, next := linksOf(before[key]), linksOf(after[key])
 		for l := range old {
 			if !next.Contains(l) {
-				add(l.target, holder)
+				out.Add(l.target)
 			}
 		}
 		for l := range next {
 			if !old.Contains(l) {
-				add(l.target, holder)
+				out.Add(l.target)
 			}
 		}
-	}
-	for _, holders := range out {
-		slices.Sort(holders)
 	}
 	return out
 }
@@ -139,7 +126,7 @@ var _ = Describe("Reference changes over random commits", Ordered, func() {
 		return h
 	}
 
-	It("Should deliver and stream the targets that each commit changes", func(
+	It("Should stream the targets that each commit changes", func(
 		ctx SpecContext,
 	) {
 		sigs := MustSucceed(signals.New(signals.Config{
@@ -147,18 +134,10 @@ var _ = Describe("Reference changes over random commits", Ordered, func() {
 			Channel: channelSvc,
 			Framer:  nodeFramer,
 		}))
-		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
+		Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
 		StartRun(sigs.Run)
-		hook := make(chan []signals.ReferenceChange, 1)
-		DeferCleanup(sigs.ReferenceChanges().OnChange(
-			func(_ context.Context, changes []signals.ReferenceChange) {
-				select {
-				case hook <- changes:
-				default:
-				}
-			},
-		))
-		responses := openStreamer(ctx, sigs.ReferenceChanges().Key)
+		references := retrieveChannel(ctx, "sy_reference_change")
+		responses := openStreamer(ctx, references.Key())
 		state := make(map[string]refHolder)
 		created := 0
 		for seed := range uint64(4) {
@@ -209,24 +188,13 @@ var _ = Describe("Reference changes over random commits", Ordered, func() {
 				if len(want) == 0 {
 					continue
 				}
-				var changes []signals.ReferenceChange
-				Eventually(hook).
-					Should(Receive(&changes), "seed %d step %d", seed, step)
-				got := make(map[string][]string, len(changes))
-				targets := make([]string, len(changes))
-				for i, c := range changes {
-					targets[i] = c.Target.String()
-					for _, h := range c.Holders {
-						got[targets[i]] = append(got[targets[i]], h.String())
-					}
-					slices.Sort(got[targets[i]])
-				}
-				Expect(got).To(Equal(want), "seed %d step %d", seed, step)
-				streamed := make([]string, 0, len(targets))
-				for _, s := range receiveSamples(responses) {
+				samples := receiveSamples(responses)
+				streamed := make([]string, 0, len(samples))
+				for _, s := range samples {
 					streamed = append(streamed, string(s))
 				}
-				Expect(streamed).To(Equal(targets), "seed %d step %d", seed, step)
+				Expect(streamed).
+					To(ConsistOf(want.Slice()), "seed %d step %d", seed, step)
 			}
 		}
 	})

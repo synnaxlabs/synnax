@@ -39,14 +39,14 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	pb := &Channel{
 		Key:         uint32(r.Key),
 		Name:        r.Name,
-		Leaseholder: uint32(r.Leaseholder),
 		DataType:    string(r.DataType),
 		IsIndex:     r.IsIndex,
 		Index:       uint32(r.Index),
 		Virtual:     r.Virtual,
-		BuiltIn:     r.BuiltIn,
+		Builtin:     r.Builtin,
 		Expression:  r.Expression,
 		Description: r.Description,
+		Leaseholder: uint32(r.Leaseholder),
 		Operations:  operationsVal,
 		Concurrency: concurrencyVal,
 	}
@@ -78,6 +78,10 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	defaults.Prefill(&r)
 	var err error
+	r.Leaseholder, err = xpb.Narrow[node.Key](pb.Leaseholder)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.Operations, err = channelpb.OperationsFromPB(pb.Operations)
 	if err != nil {
 		return channel.Channel{}, err
@@ -88,12 +92,11 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	r.Key = servicechannel.Key(pb.Key)
 	r.Name = pb.Name
-	r.Leaseholder = node.Key(pb.Leaseholder)
 	r.DataType = telem.DataType(pb.DataType)
 	r.IsIndex = pb.IsIndex
 	r.Index = servicechannel.Key(pb.Index)
 	r.Virtual = pb.Virtual
-	r.BuiltIn = pb.BuiltIn
+	r.Builtin = pb.Builtin
 	r.Expression = pb.Expression
 	r.Description = pb.Description
 	if pb.Status != nil {
@@ -362,22 +365,29 @@ func RetrieveResponseToPB(r channel.RetrieveResponse) (*RetrieveResponse, error)
 		return nil, err
 	}
 	pb := &RetrieveResponse{
+		Seq:      r.Seq,
 		Channels: channelsVal,
 	}
 	return pb, nil
 }
 
 // RetrieveResponseFromPB converts RetrieveResponse to RetrieveResponse.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func RetrieveResponseFromPB(pb *RetrieveResponse) (channel.RetrieveResponse, error) {
 	var r channel.RetrieveResponse
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Channels, err = ChannelsFromPB(pb.Channels)
 	if err != nil {
 		return channel.RetrieveResponse{}, err
 	}
+	r.Seq = pb.Seq
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

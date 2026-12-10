@@ -1767,14 +1767,17 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								MustSucceed2(dw.WriteAtUnless(
 									telem.NewSeriesV[int64](0, 1, 2, 3, 4),
 									align,
+									0,
 									nil,
 								))
-								Expect(dw.CommitWithEndUnless(
+								left, skipped := MustSucceed2(dw.CommitHeldUnless(
 									ctx,
 									12*telem.SecondTS+1,
 									nil,
 									nil,
-								)).To(BeFalse())
+								))
+								Expect(left).To(BeFalse())
+								Expect(skipped).To(BeFalse())
 								Expect(dw.Close()).To(Succeed())
 								iter := MustSucceed(
 									db.OpenIterator(unary.IteratorConfig{
@@ -2152,27 +2155,25 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						),
 					)
 
-					// This spec was added due to a bug in the line plotting mechanics
-					// due to misalignment between actually-related domains. Let's say
-					// you create an index and write a domain to it
+					// A data domain must take the alignment of the index domain that it
+					// aligns with. Write a domain to an index:
 					//
 					// idx [1, 2, 3, 4]
 					//
-					// this domain will have alignment (0d0p - 0d3p). Now, if you write
-					// another domain to the index
+					// this domain has alignment (0d0p - 0d3p). Write another domain to
+					// the index:
 					//
 					// idx [1, 2, 3, 4] [5, 6, 7, 8]
 					//
-					// the new domain will have alignment (1d0p - 1d3p). Then, we write
-					// to a data channel aligned at the second domain
+					// the new domain has alignment (1d0p - 1d3p). Then write to a data
+					// channel aligned at the second domain:
 					//
 					// idx  [1, 2, 3, 4] [5, 6, 7, 8]
 					// data              [8, 9, 10, 11]
 					//
-					// the data domain will have alignment (0d0p - 0d3p), but it
-					// actually aligns with the index domain at (1d0p - 1d3p). This spec
-					// tests a fix made to ensure that the data domain has the alignment
-					// (1d0p - 1d3p)
+					// The data domain is the first domain of its channel, but it must
+					// have the alignment of the index domain, (1d0p - 1d3p), not
+					// (0d0p - 0d3p).
 					It(
 						"Should correctly define the alignment of a series when a domain has already been written to the index channel",
 						func(ctx SpecContext) {

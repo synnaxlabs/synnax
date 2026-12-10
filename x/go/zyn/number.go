@@ -30,30 +30,18 @@ var _ Schema = (*NumberZ)(nil)
 // Number is a schema that validates numeric values.
 func Number() NumberZ {
 	n := NumberZ{dataType: NumberT, expectedType: reflect.TypeFor[int]()}
-	n.wrapper = n
 	return n
 }
 
 // Optional marks the number field as optional. Optional fields can be nil or omitted.
 func (n NumberZ) Optional() NumberZ { n.optional = true; return n }
 
-// Coerce enables type coercion for the number field. When enabled, the schema will
-// attempt to convert values to the expected type. This allows for more flexible type
-// conversion but may result in precision loss.
+// Coerce enables type coercion for the number field: the schema converts values to the
+// expected type, which can lose precision.
 func (n NumberZ) Coerce() NumberZ { n.coerce = true; return n }
 
 // Shape returns the base shape of the number schema.
 func (n NumberZ) Shape() Shape { return n.baseZ }
-
-// Validate checks that the data is a valid number without parsing into a destination.
-func (n NumberZ) Validate(data any) error {
-	if n.expectedType != nil {
-		dest := reflect.New(n.expectedType).Interface()
-		return n.Parse(data, dest)
-	}
-	var dest any
-	return n.Parse(data, &dest)
-}
 
 // validateDestination validates that the destination is compatible with numeric data.
 func (n NumberZ) validateDestination(dest reflect.Value) error {
@@ -75,48 +63,42 @@ func (n NumberZ) validateDestination(dest reflect.Value) error {
 	return NewInvalidDestinationTypeError(string(n.dataType), dest)
 }
 
-// Float64 marks the number field as a float64. This enables float64-specific validation
-// and conversion.
+// Float64 marks the number field as a float64.
 func (n NumberZ) Float64() NumberZ {
 	n.expectedType = reflect.TypeFor[float64]()
 	n.dataType = Float64T
 	return n
 }
 
-// Int64 marks the number field as an int64. This enables int64-specific validation and
-// conversion.
+// Int64 marks the number field as an int64.
 func (n NumberZ) Int64() NumberZ {
 	n.expectedType = reflect.TypeFor[int64]()
 	n.dataType = Int64T
 	return n
 }
 
-// Uint8 marks the number field as a uint8. This enables uint8-specific validation and
-// conversion.
+// Uint8 marks the number field as a uint8.
 func (n NumberZ) Uint8() NumberZ {
 	n.expectedType = reflect.TypeFor[uint8]()
 	n.dataType = Uint8T
 	return n
 }
 
-// Uint16 marks the number field as a uint16. This enables uint16-specific validation
-// and conversion.
+// Uint16 marks the number field as a uint16.
 func (n NumberZ) Uint16() NumberZ {
 	n.expectedType = reflect.TypeFor[uint16]()
 	n.dataType = Uint16T
 	return n
 }
 
-// Uint32 marks the number field as a uint32. This enables uint32-specific validation
-// and conversion.
+// Uint32 marks the number field as a uint32.
 func (n NumberZ) Uint32() NumberZ {
 	n.expectedType = reflect.TypeFor[uint32]()
 	n.dataType = Uint32T
 	return n
 }
 
-// Uint64 marks the number field as a uint64. This enables uint64-specific validation
-// and conversion.
+// Uint64 marks the number field as a uint64.
 func (n NumberZ) Uint64() NumberZ {
 	n.expectedType = reflect.TypeFor[uint64]()
 	n.dataType = Uint64T

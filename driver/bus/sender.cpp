@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <utility>
@@ -32,46 +32,66 @@
 #include "driver/transport/transport.h"
 
 namespace driver::bus {
+namespace {
+x::errors::Error refuse(const std::string &text) {
+    return {driver::errors::CONFIGURATION_ERROR, text};
+}
+}
+
 std::pair<Sender, x::errors::Error> Sender::create(
     const std::vector<synnax::bus::WriteTarget> &targets,
-    const std::vector<std::size_t> &positions,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const codec::Enumerations &enumerations,
     const bool datagram,
-    transport::Clock now
+    transport::Clock now,
+    const Header &header
 ) {
     Sender s;
     s.now = std::move(now);
-    for (std::size_t i = 0; i < targets.size(); i++) {
-        const auto &target = targets[i];
-        const auto context = "target " + std::to_string(positions[i]) + ": ";
-        const auto refuse = [&context](const x::errors::Error &err) {
-            return std::pair{Sender{}, x::errors::Error(err, context + err.data())};
-        };
+    for (const auto &target: targets) {
         const auto ic = std::ranges::find(icds, target.icd, &synnax::icd::ICD::key);
         if (ic == icds.end())
-            return refuse(
-                {driver::errors::CONFIGURATION_ERROR,
-                 "ICD " + target.icd.to_string() + " does not exist"}
-            );
+            return {
+                Sender{},
+                refuse("ICD " + target.icd.to_string() + " does not exist"),
+            };
         if (!datagram && !ic->framing.has_value())
-            return refuse(
-                {driver::errors::CONFIGURATION_ERROR,
-                 "ICD " + ic->name + " has no framing to split the stream with"}
-            );
+            return {
+                Sender{},
+                refuse("ICD " + ic->name + " has no framing to split the stream with"),
+            };
         auto [writer, err] = icd::Writer::create(
             target.message,
             *ic,
             channels,
             enumerations
         );
-        if (err) return refuse(err);
+        if (err) return {Sender{}, err};
         Delivery d{.writer = std::move(writer), .period = target.period};
-        if (ic->framing.has_value()) {
+        if (header != nullptr) {
+            const auto msg = std::ranges::find(
+                ic->messages,
+                target.message.message,
+                &synnax::icd::Message::key
+            );
+            auto [encode, header_err] = header(*ic, *msg);
+            if (header_err) return {Sender{}, header_err};
+            d.encode = std::move(encode);
+        } else if (ic->framing.has_value()) {
             auto [framer, framer_err] = codec::framing::create(*ic->framing);
-            if (framer_err) return refuse(framer_err);
-            d.framer = std::move(framer);
+            if (framer_err)
+                return {
+                    Sender{},
+                    x::errors::Error(
+                        framer_err,
+                        "ICD " + ic->name + ": " + framer_err.data()
+                    ),
+                };
+            d.encode = [framer = std::shared_ptr(std::move(framer))](
+                           const std::span<const std::uint8_t> payload,
+                           std::vector<std::uint8_t> &out
+                       ) { return framer->encode(payload, out); };
         }
         s.deliveries.push_back(std::move(d));
     }
@@ -80,9 +100,9 @@ std::pair<Sender, x::errors::Error> Sender::create(
 
 std::pair<std::span<const std::uint8_t>, x::errors::Error>
 Sender::frame(const Delivery &d, const std::span<const std::uint8_t> payload) {
-    if (d.framer == nullptr) return {payload, x::errors::NIL};
+    if (!d.encode) return {payload, x::errors::NIL};
     this->framed.clear();
-    if (auto err = d.framer->encode(payload, this->framed)) return {{}, err};
+    if (auto err = d.encode(payload, this->framed)) return {{}, err};
     return {this->framed, x::errors::NIL};
 }
 

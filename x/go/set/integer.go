@@ -120,7 +120,6 @@ func (s *Integer[T]) delete(i int) {
 	*s = slices.Delete(*s, i, i+1)
 }
 
-// insert inserts r into s.
 func (s *Integer[T]) insert(r intRange[T]) {
 	if r.size() == 0 {
 		return
@@ -138,8 +137,7 @@ func (s *Integer[T]) insert(r intRange[T]) {
 		return -1
 	})
 
-	// Check if the intRange to the left overlaps with r. If so, we remove the overlap
-	// from r and insert it again.
+	// Remove the overlap with the intRange to the left from r, then insert r again.
 	if i != 0 {
 		endOfBefore := (*s)[i-1].end
 		if endOfBefore > r.start {
@@ -152,8 +150,7 @@ func (s *Integer[T]) insert(r intRange[T]) {
 		}
 	}
 
-	// Check if the intRange to the right overlaps with r. If so, remove overlap from r
-	// and insert it again.
+	// Remove the overlap with the intRange to the right from r, then insert r again.
 	if i != len(*s) {
 		startOfNext := (*s)[i].start
 		if r.end > startOfNext {
@@ -172,7 +169,6 @@ func (s *Integer[T]) insert(r intRange[T]) {
 
 	// At this point, r does not overlap at all with any of the intRanges in c.
 
-	// Check if we need to compress c.
 	if i != 0 && (*s)[i-1].end == r.start {
 		// Compress on the left.
 		(*s)[i-1].end = r.end
@@ -191,7 +187,6 @@ func (s *Integer[T]) insert(r intRange[T]) {
 	*s = slices.Insert(*s, i, r)
 }
 
-// remove removes the intRange r from s.
 func (s *Integer[T]) remove(r intRange[T]) {
 	if len(*s) == 0 || r.size() == 0 {
 		return
@@ -237,8 +232,8 @@ func (s *Integer[T]) remove(r intRange[T]) {
 		return
 	}
 
-	// r is in the middle of s, so we need to split s. s[i] will be to the left of r,
-	// newintRange will be to the right of r.
+	// r is in the middle of s, so split s: s[i] goes to the left of r, and newRange to
+	// the right.
 	newRange := intRange[T]{
 		start: r.end,
 		end:   (*s)[i].end,

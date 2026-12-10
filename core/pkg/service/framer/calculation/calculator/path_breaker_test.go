@@ -60,6 +60,7 @@ var _ = Describe(
 				DB:      pdb,
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
+				Group:   groups,
 			}))
 			g := group.Group{Name: dir, Scope: resource.TypeChannel}
 			Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {

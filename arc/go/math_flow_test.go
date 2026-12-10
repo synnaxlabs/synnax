@@ -49,9 +49,7 @@ func runAbs[T telem.NumericSample](
 	)
 	defer h.Close(ctx)
 	for _, v := range values {
-		h.Ingest(absSensorKey, telem.NewSeriesV(v))
-		h.Tick(ctx, telem.Millisecond)
-		h.channelState.ClearReads()
+		h.Step(ctx, absSensorKey, telem.NewSeriesV(v))
 	}
 	h.Tick(ctx, telem.Millisecond)
 	fr, _ := h.Flush()
@@ -60,6 +58,54 @@ func runAbs[T telem.NumericSample](
 		written = append(written, s.Unmarshal[T]()...)
 	}
 	return written
+}
+
+// avgStepper runs program from sensor to avg_out and returns a function that sends one
+// sample in its own cycle and returns the latest average.
+func avgStepper(ctx SpecContext, program string) func(float64) float64 {
+	GinkgoHelper()
+	resolver := channelSymbols(map[string]channelDef{
+		"sensor":  {types.F64(), 100},
+		"avg_out": {types.F64(), 200},
+	})
+	h := newRuntimeHarness(ctx, program, resolver,
+		channels.Digest{Key: 100, DataType: telem.Float64T},
+		channels.Digest{Key: 200, DataType: telem.Float64T},
+	)
+	DeferCleanup(h.Close)
+	return func(v float64) float64 {
+		GinkgoHelper()
+		h.Step(ctx, 100, telem.NewSeriesV(v))
+		out, _ := h.Flush()
+		series := out.Get(200).Series
+		Expect(series).ToNot(BeEmpty(), "avg_out should have been written")
+		return series[len(series)-1].Unmarshal[float64]()[0]
+	}
+}
+
+// runDerivative sends three indexed samples from my_sensor through program in one
+// cycle.
+func runDerivative(ctx SpecContext, program string) *runtimeHarness {
+	GinkgoHelper()
+	resolver := channelSymbols(map[string]channelDef{
+		"my_sensor": {types.F64(), 100},
+		"rate_out":  {types.F64(), 200},
+	})
+	h := newRuntimeHarness(ctx, program, resolver,
+		channels.Digest{Key: 99, DataType: telem.TimestampT},
+		channels.Digest{Key: 100, DataType: telem.Float64T, Index: 99},
+		channels.Digest{Key: 200, DataType: telem.Float64T},
+	)
+	DeferCleanup(h.Close)
+	h.IngestIndexed(
+		99,
+		telem.NewSeriesSecondsTSV(1, 2, 4),
+		100,
+		telem.NewSeriesV(10.0, 20.0, 40.0),
+	)
+	h.Tick(ctx, telem.Millisecond)
+	h.channelState.ClearReads()
+	return h
 }
 
 func absTypeEntry[T telem.NumericSample](
@@ -86,9 +132,7 @@ var _ = Describe("Math Flow Chains", func() {
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(10.0, 20.0, 30.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(10.0, 20.0, 30.0))
 
 			result := h.Output("avg_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -118,9 +162,7 @@ var _ = Describe("Math Flow Chains", func() {
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV[int32](10, 20, 30))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV[int32](10, 20, 30))
 
 			result := h.Output("avg_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -149,9 +191,7 @@ my_sensor -> math.avg() -> output_sensor`, resolver,
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(10.0, 20.0, 30.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(10.0, 20.0, 30.0))
 
 				result := h.Output("math.avg_0", 0)
 				Expect(result.Len()).To(Equal(int64(1)))
@@ -164,35 +204,7 @@ my_sensor -> math.avg() -> output_sensor`, resolver,
 		It(
 			"avg(count=N) resets the window when sampleCount reaches N",
 			func(ctx SpecContext) {
-				resolver := channelSymbols(map[string]channelDef{
-					"sensor":  {types.F64(), 100},
-					"avg_out": {types.F64(), 200},
-				})
-				h := newRuntimeHarness(
-					ctx,
-					`sensor -> avg(count=3) -> avg_out`,
-					resolver,
-					channels.Digest{Key: 100, DataType: telem.Float64T},
-					channels.Digest{Key: 200, DataType: telem.Float64T},
-				)
-				defer h.Close(ctx)
-
-				readAvg := func() float64 {
-					GinkgoHelper()
-					out, _ := h.Flush()
-					series := out.Get(200).Series
-					Expect(series).ToNot(BeEmpty(), "avg_out should have been written")
-					return series[len(series)-1].Unmarshal[float64]()[0]
-				}
-
-				step := func(v float64) float64 {
-					GinkgoHelper()
-					h.Ingest(100, telem.NewSeriesV(v))
-					h.Tick(ctx, telem.Millisecond)
-					h.channelState.ClearReads()
-					return readAvg()
-				}
-
+				step := avgStepper(ctx, `sensor -> avg(count=3) -> avg_out`)
 				Expect(
 					step(10.0),
 				).To(BeNumerically("~", 10.0, 0.001), "first sample; window has 1 sample")
@@ -211,32 +223,7 @@ my_sensor -> math.avg() -> output_sensor`, resolver,
 		It(
 			"avg() with no window input accumulates indefinitely",
 			func(ctx SpecContext) {
-				resolver := channelSymbols(map[string]channelDef{
-					"sensor":  {types.F64(), 100},
-					"avg_out": {types.F64(), 200},
-				})
-				h := newRuntimeHarness(ctx, `sensor -> avg() -> avg_out`, resolver,
-					channels.Digest{Key: 100, DataType: telem.Float64T},
-					channels.Digest{Key: 200, DataType: telem.Float64T},
-				)
-				defer h.Close(ctx)
-
-				readAvg := func() float64 {
-					GinkgoHelper()
-					out, _ := h.Flush()
-					series := out.Get(200).Series
-					Expect(series).ToNot(BeEmpty(), "avg_out should have been written")
-					return series[len(series)-1].Unmarshal[float64]()[0]
-				}
-
-				step := func(v float64) float64 {
-					GinkgoHelper()
-					h.Ingest(100, telem.NewSeriesV(v))
-					h.Tick(ctx, telem.Millisecond)
-					h.channelState.ClearReads()
-					return readAvg()
-				}
-
+				step := avgStepper(ctx, `sensor -> avg() -> avg_out`)
 				Expect(step(10.0)).To(BeNumerically("~", 10.0, 0.001))
 				Expect(step(20.0)).To(BeNumerically("~", 15.0, 0.001))
 				Expect(step(30.0)).To(BeNumerically("~", 20.0, 0.001))
@@ -259,9 +246,7 @@ my_sensor -> math.avg() -> output_sensor`, resolver,
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(50.0, 10.0, 30.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(50.0, 10.0, 30.0))
 
 			result := h.Output("min_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -291,9 +276,7 @@ my_sensor -> math.min() -> output_sensor`, resolver,
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(50.0, 10.0, 30.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(50.0, 10.0, 30.0))
 
 				result := h.Output("math.min_0", 0)
 				Expect(result.Len()).To(Equal(int64(1)))
@@ -316,9 +299,7 @@ my_sensor -> math.min() -> output_sensor`, resolver,
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(10.0, 50.0, 30.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(10.0, 50.0, 30.0))
 
 			result := h.Output("max_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -348,9 +329,7 @@ my_sensor -> math.max() -> output_sensor`, resolver,
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(10.0, 50.0, 30.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(10.0, 50.0, 30.0))
 
 				result := h.Output("math.max_0", 0)
 				Expect(result.Len()).To(Equal(int64(1)))
@@ -365,29 +344,7 @@ my_sensor -> math.max() -> output_sensor`, resolver,
 		It(
 			"Should compute pointwise derivative through a flow chain",
 			func(ctx SpecContext) {
-				resolver := channelSymbols(map[string]channelDef{
-					"my_sensor": {types.F64(), 100},
-					"rate_out":  {types.F64(), 200},
-				})
-				h := newRuntimeHarness(
-					ctx,
-					`my_sensor -> derivative() -> rate_out`,
-					resolver,
-					channels.Digest{Key: 99, DataType: telem.TimestampT},
-					channels.Digest{Key: 100, DataType: telem.Float64T, Index: 99},
-					channels.Digest{Key: 200, DataType: telem.Float64T},
-				)
-				defer h.Close(ctx)
-
-				h.IngestIndexed(
-					99,
-					telem.NewSeriesSecondsTSV(1, 2, 4),
-					100,
-					telem.NewSeriesV(10.0, 20.0, 40.0),
-				)
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
-
+				h := runDerivative(ctx, `my_sensor -> derivative() -> rate_out`)
 				result := h.Output("derivative_0", 0)
 				Expect(result.Len()).To(Equal(int64(3)))
 				Expect(h.OutputTime("derivative_0", 0).Len()).To(Equal(int64(3)))
@@ -405,27 +362,8 @@ my_sensor -> math.max() -> output_sensor`, resolver,
 		It(
 			"Should compute derivative using qualified math.derivative name",
 			func(ctx SpecContext) {
-				resolver := channelSymbols(map[string]channelDef{
-					"my_sensor": {types.F64(), 100},
-					"rate_out":  {types.F64(), 200},
-				})
-				h := newRuntimeHarness(ctx, `import math
-my_sensor -> math.derivative() -> rate_out`, resolver,
-					channels.Digest{Key: 99, DataType: telem.TimestampT},
-					channels.Digest{Key: 100, DataType: telem.Float64T, Index: 99},
-					channels.Digest{Key: 200, DataType: telem.Float64T},
-				)
-				defer h.Close(ctx)
-
-				h.IngestIndexed(
-					99,
-					telem.NewSeriesSecondsTSV(1, 2, 4),
-					100,
-					telem.NewSeriesV(10.0, 20.0, 40.0),
-				)
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
-
+				h := runDerivative(ctx, `import math
+my_sensor -> math.derivative() -> rate_out`)
 				result := h.Output("math.derivative_0", 0)
 				Expect(result.Len()).To(Equal(int64(3)))
 

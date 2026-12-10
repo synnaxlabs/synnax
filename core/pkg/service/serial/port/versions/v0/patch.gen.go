@@ -57,6 +57,20 @@ func (p *Port) Patch(c patch.Cursor) error {
 			})
 		}
 		return p.Line.Patch(c)
+	case "reads":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&p.Reads, c, func(def *Port) {
+				p.Reads = def.Reads
+			})
+		}
+		return patch.Map(&p.Reads, c)
+	case "writes":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&p.Writes, c, func(def *Port) {
+				p.Writes = def.Writes
+			})
+		}
+		return patch.Map(&p.Writes, c)
 	default:
 		return c.UnknownField()
 	}

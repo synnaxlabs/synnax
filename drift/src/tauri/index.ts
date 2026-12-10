@@ -29,7 +29,7 @@ import {
   type PhysicalPosition,
   type PhysicalSize,
 } from "@tauri-apps/api/window";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Event, Runtime } from "@/runtime";
 import { decode, encode } from "@/serialization";
@@ -68,7 +68,6 @@ const capWindowDimensions = (
   return { ...props, maxSize: clampDims(maxSize), size: clampDims(size) };
 };
 
-/** @returns the bounding boxes for all available monitors. */
 const monitorBoxes = async (): Promise<box.Box[]> => {
   const monitors = await availableMonitors();
   return monitors.map((monitor) => {

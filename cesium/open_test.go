@@ -64,6 +64,7 @@ var _ = Describe("Close", func() {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Start:    10 * telem.SecondTS,
 				Channels: []cesium.ChannelKey{idx, data},
+				Clock:    idx,
 			}))
 			mustWrite(ctx, w, telem.MultiFrame(
 				[]cesium.ChannelKey{idx, data},
@@ -413,7 +414,7 @@ var _ = Describe("Open", func() {
 						Expect(ch.Key).To(Equal(key))
 						Expect(ch.IsIndex).To(BeTrue())
 
-						Expect(db.Write(ctx, 1*telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{key},
 							[]telem.Series{telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)},
 						))).To(Succeed())
@@ -445,7 +446,7 @@ var _ = Describe("Open", func() {
 							Index:    indexKey,
 							DataType: telem.Int64T,
 						})).To(Succeed())
-						Expect(db.Write(ctx, 1*telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{indexKey, key},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
@@ -471,7 +472,7 @@ var _ = Describe("Open", func() {
 						Expect(ch.DataType).To(Equal(telem.TimestampT))
 
 						By("Asserting that writes to the db still occurs normally")
-						Expect(db.Write(ctx, 11*telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, db, 11*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{key, indexKey},
 							[]telem.Series{
 								telem.NewSeriesV[int64](11, 12, 13, 14, 15),
@@ -539,7 +540,7 @@ var _ = Describe("Open after a crash", func() {
 						Index:    idx,
 					},
 				)).To(Succeed())
-				Expect(db.Write(ctx, 1*telem.SecondTS, telem.MultiFrame(
+				Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
 					keys,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2),
@@ -549,7 +550,7 @@ var _ = Describe("Open after a crash", func() {
 				w := DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Start:    10 * telem.SecondTS,
-					Mode:     cesium.WriterModePersistStream,
+					Clock:    idx,
 				})))
 				mustWrite(ctx, w, telem.MultiFrame(
 					keys,
@@ -692,7 +693,7 @@ var _ = Describe("Open with a skipped channel that names a deleted index", func(
 		GinkgoHelper()
 		idx, data = createIndexed(ctx, disk)
 		db := openDBOnFS(ctx, disk)
-		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, data},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11),
@@ -743,7 +744,7 @@ var _ = Describe("Open after a torn index", func() {
 			disk := fs.NewMem()
 			idx, data := createIndexed(ctx, disk)
 			db := openDBOnFS(ctx, disk)
-			Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{idx, data},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(10, 11),
@@ -818,11 +819,7 @@ func createIndexed(ctx SpecContext, s fs.FS) (idx, data cesium.ChannelKey) {
 	GinkgoHelper()
 	db := openDBOnFS(ctx, s)
 	idx, data = GenerateChannelKey(), GenerateChannelKey()
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-	)).To(Succeed())
+	createWithIndex(ctx, db, idx, data, telem.Int64T)
 	Expect(db.Close()).To(Succeed())
 	return idx, data
 }
@@ -850,3 +847,59 @@ func openReporting(ctx SpecContext, s fs.FS) (*cesium.DB, <-chan error) {
 	db := openDBOnFS(ctx, s, cesium.WithErrorHandler(func(err error) { errs <- err }))
 	return db, errs
 }
+
+// failExists is an FS whose Exists fails on one path.
+type failExists struct {
+	fs.FS
+	name string
+}
+
+func (f failExists) Exists(name string) (bool, error) {
+	if name == f.name {
+		return false, ErrFault
+	}
+	return f.FS.Exists(name)
+}
+
+func (f failExists) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil || name != "" {
+		return sub, err
+	}
+	return failExists{FS: sub, name: f.name}, nil
+}
+
+var _ = Describe("Open that fails after a channel opens", func() {
+	It("Should close the files of the channels that it opened", func(ctx SpecContext) {
+		faulty := WrapFaultyFS(fs.NewMem())
+		db := openDBOnFS(ctx, faulty)
+		var (
+			first  cesium.ChannelKey = 1001
+			second cesium.ChannelKey = 1002
+		)
+		for _, key := range []cesium.ChannelKey{first, second} {
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      key,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start:    10 * telem.SecondTS,
+				Channels: []cesium.ChannelKey{key},
+				Clock:    key,
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{key},
+				[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
+			))
+			mustCommit(ctx, w)
+			Expect(w.Close()).To(Succeed())
+		}
+		Expect(db.Close()).To(Succeed())
+		Expect(faulty.OpenFiles()).To(BeZero())
+		broken := failExists{FS: faulty, name: channelKeyToPath(second) + "/meta.json"}
+		Expect(cesium.Open(ctx, "", cesium.WithFS(broken))).Error().
+			To(MatchError(ErrFault))
+		Expect(faulty.OpenFiles()).To(BeZero())
+	})
+})

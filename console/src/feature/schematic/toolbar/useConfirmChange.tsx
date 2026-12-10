@@ -64,11 +64,11 @@ const Loss = ({ config, lost, settingsLost, spec }: LossProps): ReactElement => 
   const custom = Schematic.Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   const before =
     ref.type === "builtin"
-      ? Schematic.Node.BUILT_INS.get(ref.name)
+      ? Schematic.Node.BUILTINS.get(ref.name)
       : custom.symbol?.data;
   const name =
     ref.type === "builtin"
-      ? Schematic.Node.builtInLabel(ref.name)
+      ? Schematic.Node.builtinLabel(ref.name)
       : custom.symbol?.name;
   const names = [
     ...Symbol.losses(lost, before ?? NO_SPEC, spec),

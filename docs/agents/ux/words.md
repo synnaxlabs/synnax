@@ -20,14 +20,15 @@
   - The channel kind is "Data", and the channel is a "data channel", never "Stored".
   - The UI will say "Enum". SY-6981 tracks the change; until it lands, new UI text may
     keep "Enumeration", and the rename never goes into another PR. Code, PR titles,
-    prose, Oracle schemas, the ontology type, and the Gorp table say "enumeration".
+    prose, Oracle schemas, the resource type, and the Gorp table say "enumeration".
   - Never add an "untested" note, or a "Tested models" section, for hardware support in
     the Console or the docs, unless a silent mismatch is found on real hardware.
   - Say "equipment drawing", not "picture symbol". The parts of a drawing are parts,
     looks, interactions, and handles, never "ports". A "component" is a group of
     schematic items, never a piece of a drawing.
   - The panel pill menu item is "Change icon".
-  - To users a rack is the Driver, while the UI says Rack.
+  - To users a rack is a Driver, and the UI says "Driver". Code, schemas, routes, and
+    the resource type say "rack".
   - A range stage names which times exist: To do has no start (or a planned start
     ahead), In progress has a start and no end, and Completed has both. Never say
     "Ongoing".

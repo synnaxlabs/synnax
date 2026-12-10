@@ -21,7 +21,7 @@ const createChannel = (
   isIndex = false,
 ): Drop.Channel => ({ key: next++, name, dataType, isIndex });
 
-const VALVE = Node.BUILT_INS.get("valve");
+const VALVE = Node.BUILTINS.get("valve");
 
 const binding = (key: number, command?: number): schematic.StateBinding =>
   schematic.stateBindingZ.parse({
@@ -219,6 +219,6 @@ describe("Drop.fill", () => {
       spec: { type: "builtin", name: "light" },
     });
     const cmd = createChannel("lamp_cmd", DataType.UINT8);
-    expect(Drop.fill(light, [cmd], Node.BUILT_INS.get("light"))).toBeNull();
+    expect(Drop.fill(light, [cmd], Node.BUILTINS.get("light"))).toBeNull();
   });
 });

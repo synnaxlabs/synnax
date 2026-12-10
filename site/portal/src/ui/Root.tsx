@@ -9,7 +9,6 @@
 
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { PropsWithChildren, ReactElement } from "react";
 
 /**
@@ -18,11 +17,9 @@ import type { PropsWithChildren, ReactElement } from "react";
  */
 export const Root = ({ children }: PropsWithChildren): ReactElement => (
   <Shortcut.Provider>
-    <Triggers.Provider>
-      <Tooltip.Config>
-        <Tooltip.Overflow />
-        {children}
-      </Tooltip.Config>
-    </Triggers.Provider>
+    <Tooltip.Config>
+      <Tooltip.Overflow />
+      {children}
+    </Tooltip.Config>
   </Shortcut.Provider>
 );

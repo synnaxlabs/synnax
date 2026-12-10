@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -77,6 +78,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		User:   userSvc,
 		Status: statusSvc,
 	})).RBAC
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        dist.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: dist.Channel,
 		TS:      dist.Storage.TS,
@@ -84,10 +89,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      dist.DB,
 		HostKey: dist.Identity.HostKey,
 		Status:  statusSvc,
-	}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        dist.DB,
-		NameRules: channeltestutil.NameRules(),
+		Group:   groups,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      dist.DB,
@@ -115,9 +117,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
-			DB:   dist.DB,
-			RBAC: rbacSvc,
-			Held: apiauth.HeldTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           taskconfig.NewHolders(),
+			DB:                dist.DB,
+			RBAC:              rbacSvc,
+			Held:              apiauth.HeldTables(),
 		}),
 	)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

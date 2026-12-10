@@ -12,14 +12,14 @@ real-time performance.
   - **Distribution** — turns storage into the data plane: the Core's identity, channels
     with node-aware keys, and the framer (reads, writes, and streams).
   - **Service** — business logic: resource search and names across types, groups, auth,
-    access control, users, ranges, hardware (task/rack/device), arc automations,
-    workspace items (schematic, lineplot, log, table).
+    access control, users, ranges, rack, task, integration devices (ni, labjack, ...),
+    arc automations, project items (schematic, lineplot, log, table).
   - **API** — transport-agnostic client interface: request/response types, validation,
     Freighter-compatible service definitions.
   - Alongside the stack: **transport** (concrete gRPC/HTTP bindings), **server**
     (multiplexes both protocols on one port), **security** (TLS/cert provider).
 - **Cesium** (`/cesium/`, Go) — embedded time-series DB: columnar storage, domain-based
-  indexing, transactional writers with conflict detection, streaming iterators. Built
+  indexing, transactional writers with conflict detection, time-ordered iterators. Built
   for >1kHz sensor data at microsecond precision.
 - **Freighter** (`/freighter/`, multi-language) — protocol-agnostic transport: unary +
   streaming over gRPC/HTTP/WebSockets, middleware, consistent across Go/TS/Python/C++.
@@ -50,7 +50,7 @@ lower, never the reverse.
   `oracle` uses only `x` + `alamos`.
 - **TS**: `x` → `alamos` → `freighter` → `client` → `pluto` → `console`. `lyra` depends
   only on `x` and feeds `pluto`, `console`, and `site/docs`. `drift` depends only on
-  `x`; `arc` is consumed by `pluto` and `console`.
+  `x`; `arc` is consumed by `pluto` and the sites.
 - **Python**: `x` → `alamos` → `freighter` → `client` (synnax) → `integration`.
 - **C++**: `x` → `freighter` → `client` → `driver`.
 
@@ -146,8 +146,8 @@ one-way**
 - Generalizes to: user interfaces as much as code. Not to:
   - showing every internal choice: hide what the system chose, and show it when it
     changes what the user should do or believe;
-  - placement: a deep module can still hold logic that belongs elsewhere, as Cesium
-    holds control logic today;
+  - placement: a deep module can still hold logic that belongs elsewhere, as Cesium held
+    control logic until it moved to the framer;
   - you MAY also exclude a module with one implementation modeled on `io.Reader` whose
     contract pushes work onto callers, a hardware limit that is the user's concern, and
     the forwarding methods a composed type needs to show its parts' behavior.
@@ -262,7 +262,7 @@ one-way**
     widening: remove the seam, move it, or generalize it on purpose.
 - Why: seams can make great software, and misplaced seams make bad software. The Pluto
   log source widened the telemetry seam one optional member at a time, and Cesium, a
-  storage engine, holds control logic.
+  storage engine, held control logic until it moved to the framer.
 - Deviate when: a general-purpose seam has a clear shape and a second user planned in
   the current program.
 - Generalizes to: any shared extension point. Not to removing a seam with many
@@ -373,7 +373,8 @@ library or build our own**
 
 ## Data flow
 
-- Ingestion: Hardware → Driver → Server → Cesium → Distribution → Clients.
+- Ingestion: Hardware → Driver → Core framer → Cesium (history) and relay (live) →
+  Clients.
 - Control: Client → Server (validation) → Distribution → Driver → Hardware.
 
 ## Development guidelines

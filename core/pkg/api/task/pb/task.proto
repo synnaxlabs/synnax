@@ -59,4 +59,7 @@ message RetrieveRequest {
 message RetrieveResponse {
   // tasks are the tasks the request selects.
   repeated .service.task.pb.Task tasks = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

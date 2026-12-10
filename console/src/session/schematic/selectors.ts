@@ -133,7 +133,7 @@ const selectLegendVisible = (params: KeyedSelectorParams): boolean =>
 
 export const useSelectLegendVisible = createSelector(selectLegendVisible);
 
-const selectEditable = (params: KeyedSelectorParams): boolean =>
+export const selectEditable = (params: KeyedSelectorParams): boolean =>
   selectState(params).editable;
 
 const useSelectEditableBase = createSelector(selectEditable);
@@ -158,7 +158,7 @@ const selectLayers = (params: KeyedSelectorParams): LayersState =>
 
 export const useSelectLayers = createSelector(selectLayers);
 
-const selectViewport = (params: KeyedSelectorParams): Viewport =>
+export const selectViewport = (params: KeyedSelectorParams): Viewport =>
   selectState(params).viewport;
 
 export const useSelectViewport = createSelector(selectViewport);

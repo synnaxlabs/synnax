@@ -35,6 +35,7 @@ const NODE_SPECS = [
   "src/channel/builtins.spec.ts",
   "src/channel/channel.spec.ts",
   "src/connection/downtime.spec.ts",
+  "src/schematic/lateFrames.spec.ts",
   "src/task/task.spec.ts",
   "src/testutil/client.spec.ts",
   "src/transport/keepAlive.spec.ts",
@@ -109,6 +110,8 @@ export default defineConfig({
       entry: {
         index: path.resolve(".", "src/index.ts"),
         testutil: path.resolve(".", "src/testutil/index.ts"),
+        // The synthetic Core alone loads outside Vitest, as in a bench page.
+        "testutil/core": path.resolve(".", "src/testutil/core.ts"),
       },
     },
     rolldownOptions: {

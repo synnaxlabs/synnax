@@ -813,25 +813,16 @@ describe("TimeStamp", () => {
     });
 
     test("setLocalHour edge cases", () => {
-      // Test setting hour to 0 (midnight)
       const ts1 = new TimeStamp([2022, 12, 15]).add(TimeSpan.hours(12));
       const midnight = ts1.setLocalHour(0);
       expect(midnight.localHour).toEqual(0);
 
-      // Test setting hour to 23 (11 PM)
       const ts2 = new TimeStamp([2022, 12, 15]).add(TimeSpan.hours(12));
       const elevenPM = ts2.setLocalHour(23);
       expect(elevenPM.localHour).toEqual(23);
-
-      // Test that setting local hour might change the day in UTC
-      const ts3 = new TimeStamp([2022, 12, 15]);
-      const updated = ts3.setLocalHour(23);
-      // Depending on timezone, this might be a different day in UTC
-      expect(updated.localHour).toEqual(23);
     });
 
     test("localHour and setLocalHour round trip", () => {
-      // Test that getting and setting local hour is consistent
       const ts = new TimeStamp([2022, 12, 15])
         .add(TimeSpan.hours(10))
         .add(TimeSpan.minutes(30));
@@ -1051,6 +1042,15 @@ describe("TimeStamp", () => {
         "2026-08-23 14:60",
         "2026-08-23 14:05:60",
         "2026-08-23 13:00 pm",
+      ];
+      for (const text of invalid) expect(TimeStamp.parse(text), text).toBeNull();
+    });
+
+    it("should return null for a day that does not exist in text with a zone", () => {
+      const invalid = [
+        "2026-02-29T00:00:00Z",
+        "2026-02-31T12:00:00+02:00",
+        "2026-04-31 10:00Z",
       ];
       for (const text of invalid) expect(TimeStamp.parse(text), text).toBeNull();
     });

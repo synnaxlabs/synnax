@@ -73,13 +73,13 @@ to compile. See [`math`](/reference/control/arc/standard-library/math#float-cons
 
 Write the type name and the value in parentheses: `f64(x)`.
 
-| From    | To      | Result                                                                       |
-| ------- | ------- | ---------------------------------------------------------------------------- |
-| Integer | Float   | The same number                                                              |
-| Float   | Integer | Truncated toward zero. Out of range or NaN fails at runtime.                 |
-| `bool`  | `u8`    | `1` or `0`                                                                   |
-| Number  | `str`   | Shortest form: `str(1.0)` is `"1"`, and `"NaN"`, `"Infinity"`, `"-Infinity"` |
-| `bool`  | `str`   | `"true"` or `"false"`                                                        |
+| From    | To      | Result                                                                                           |
+| ------- | ------- | ------------------------------------------------------------------------------------------------ |
+| Integer | Float   | The same number                                                                                  |
+| Float   | Integer | Truncated toward zero. Out of range gives the minimum or maximum of the type, and NaN gives `0`. |
+| `bool`  | `u8`    | `1` or `0`                                                                                       |
+| Number  | `str`   | Shortest form: `str(1.0)` is `"1"`, and `"NaN"`, `"Infinity"`, `"-Infinity"`                     |
+| `bool`  | `str`   | `"true"` or `"false"`                                                                            |
 
 A nonzero float whose magnitude is below `1e-6` or at least `1e21` uses exponent
 notation, such as `"1.5e-7"` and `"1e+21"`.
@@ -114,6 +114,18 @@ of a channel is `chan T`, where `T` is its data type, such as `chan f64`.
 
 The zero value is `0` for numbers and `false` for `bool`. For when each part runs, see
 the [execution model](/reference/control/arc/execution-model).
+
+To refer to a channel in a folder by its path, join the folder names and the channel
+name with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works in each
+place that a channel name works. A path that no channel has fails with `E4011`:
+`stand.pt_02 does not exist`.
+
+A dotted name that a call follows, such as `math.avg()`, is always a module member. A
+dotted name that is both a member of an imported module and the path of a channel, such
+as `math.inf`, fails with `E4010`. Import the module with `as`, or rename the channel.
+Each part of a path must be an
+[identifier](/reference/control/arc/reference/syntax#identifiers), so Arc cannot read a
+path through a folder whose name has a space or starts with a digit.
 
 In a function body, write to a channel with `=`. A function can also take a channel as
 an input of type `chan T`:
@@ -177,8 +189,8 @@ func peak() f64 {
   `type mismatch: bool is not compatible with numeric`.
 - `w series f64 := e` with an untyped empty `e` fails. Give the literal its type:
   `e series f64 := []`.
-- Put a series literal in a variable before you use it in an operation.
-  `data + [1.0, 2.0]` fails with `series literal requires series type hint`.
+- A series literal in an operation takes its element type from the other series:
+  `data + [1.0, 2.0]` and `data += [v]` work.
 - A slice is a series. `sub := data[1:3]` gives `series f64`, and `x f64 := data[1:3]`
   fails with `type mismatch: cannot assign series f64 to 'x' (type f64)`.
 - A slice is a copy. A write to `sub` does not change `data`.

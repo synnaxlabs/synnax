@@ -49,6 +49,25 @@ import { createAetherProvider, createSynnaxWrapper } from "@/testutil";
 const client = createTestClient();
 const Wrapper = createSynnaxWrapper({ client });
 
+/**
+ * Renders the children in a suspense boundary that shows the loading text while they
+ * suspend, and the message of an error they throw under the test ID "error".
+ */
+const renderInBoundary = (children: ReactElement, loading: string) =>
+  render(
+    <Wrapper>
+      <Errors.SuspenseBoundary
+        loading={<div>{loading}</div>}
+        FallbackComponent={({ error }) => (
+          <div data-testid="error">{error.message}</div>
+        )}
+      >
+        {children}
+      </Errors.SuspenseBoundary>
+    </Wrapper>,
+    { onCaughtError: quiet },
+  );
+
 // The client brings its change stream up in the background, and the connection epoch
 // advance that lands with it discards every settled failure a test is holding. Let the
 // advance land before the first test rather than under one.
@@ -197,19 +216,7 @@ describe("use", () => {
 
     let utils!: ReturnType<typeof render>;
     await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary
-            loading={<div>loading-3</div>}
-            FallbackComponent={({ error }) => (
-              <div data-testid="error">{error.message}</div>
-            )}
-          >
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-        { onCaughtError: quiet },
-      );
+      utils = renderInBoundary(<Display />, "loading-3");
     });
 
     // Drain microtasks so the rejected promise propagates to the error boundary.
@@ -237,19 +244,7 @@ describe("use", () => {
 
     let utils!: ReturnType<typeof render>;
     await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary
-            loading={<div>loading-cached-error</div>}
-            FallbackComponent={({ error }) => (
-              <div data-testid="error">{error.message}</div>
-            )}
-          >
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-        { onCaughtError: quiet },
-      );
+      utils = renderInBoundary(<Display />, "loading-cached-error");
     });
 
     await act(async () => {
@@ -419,19 +414,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>loading</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "loading");
       });
       await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("1"));
 
@@ -915,19 +898,7 @@ describe("use", () => {
       };
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
       return { utils, retrieve };
     };
@@ -1207,19 +1178,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
 
       await waitFor(() =>
@@ -1246,19 +1205,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
 
       await act(async () => {
@@ -1289,19 +1236,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
 
       await act(async () => {
@@ -1368,6 +1303,65 @@ describe("use", () => {
       await proxy.close();
     }
   }, 30000);
+
+  describe("a settled failure that the cache serves later", () => {
+    it("fetches again at a gap in the cache that filled with no reader mounted", async () => {
+      let cached: number | undefined;
+      let fail = true;
+      const handlers = new Set<query.ChangeHandler<number>>();
+      const retrieve = vi.fn(async (): Promise<number> => {
+        if (fail) throw new Error("boom");
+        return 9;
+      });
+      const { use } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve,
+        onChange: (_, h) => {
+          handlers.add(h);
+          return () => handlers.delete(h);
+        },
+        getCached: () => cached,
+      });
+      const push = (next: number | undefined): void => {
+        cached = next;
+        handlers.forEach((h) => h(next));
+      };
+      const Display = (): ReactElement => (
+        <div data-testid="value">{use({ key: "served-after-failure" })}</div>
+      );
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = render(
+          <Wrapper>
+            <Errors.SuspenseBoundary
+              loading={<div>loading</div>}
+              FallbackComponent={({ error, resetErrorBoundary }) => (
+                <>
+                  <div data-testid="error">{error.message}</div>
+                  <button data-testid="reset" onClick={resetErrorBoundary}>
+                    reset
+                  </button>
+                </>
+              )}
+            >
+              <Display />
+            </Errors.SuspenseBoundary>
+          </Wrapper>,
+          { onCaughtError: quiet },
+        );
+      });
+      await waitFor(() => expect(utils.queryByTestId("error")).toBeTruthy());
+      expect(handlers.size).toBe(0);
+      fail = false;
+      push(5);
+      await act(async () => fireEvent.click(utils.getByTestId("reset")));
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("5"));
+      await act(async () => push(undefined));
+      expect(utils.queryByTestId("error")).toBeNull();
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("9"));
+      expect(retrieve).toHaveBeenCalledTimes(2);
+    });
+  });
 });
 
 describe("useEnsure", () => {
@@ -1417,19 +1411,7 @@ describe("useEnsure", () => {
 
     let utils!: ReturnType<typeof render>;
     await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary
-            loading={<div>loading-ensure-error</div>}
-            FallbackComponent={({ error }) => (
-              <div data-testid="error">{error.message}</div>
-            )}
-          >
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-        { onCaughtError: quiet },
-      );
+      utils = renderInBoundary(<Display />, "loading-ensure-error");
     });
 
     await act(async () => {
@@ -1579,7 +1561,7 @@ describe("createSelector", () => {
 
   interface Harness {
     retrieve: ReturnType<typeof vi.fn<() => Promise<Data>>>;
-    set: (next: query.Cached<Data> | undefined) => void;
+    set: (next: query.Cached<Data> | undefined, error?: Error) => void;
     createSelector: Flux.CreateSelector<{ key: string }, Data>;
   }
 
@@ -1599,9 +1581,9 @@ describe("createSelector", () => {
     return {
       retrieve,
       createSelector,
-      set: (next) => {
+      set: (next, error) => {
         cached = next;
-        handler?.(next);
+        handler?.(next, error);
       },
     };
   };
@@ -1719,6 +1701,31 @@ describe("createSelector", () => {
     expect(result.current).toEqual("live");
     act(() => harness.set(undefined));
     expect(result.current).toEqual("live");
+  });
+
+  it("throws the Core's NotFoundError when a push says nothing matches", async () => {
+    const harness = createHarness({ name: "live", value: 1 });
+    const useName = harness.createSelector((data) => data.name);
+    const Display = (): ReactElement => <div>{useName({ key: "a" })}</div>;
+    let utils!: ReturnType<typeof render>;
+    await act(async () => {
+      utils = render(
+        <Wrapper>
+          <Errors.SuspenseBoundary
+            loading={null}
+            FallbackComponent={({ error }) => (
+              <div data-testid="error">{error.message}</div>
+            )}
+          >
+            <Display />
+          </Errors.SuspenseBoundary>
+        </Wrapper>,
+        { onCaughtError: quiet },
+      );
+    });
+    expect(utils.getByText("live")).toBeTruthy();
+    act(() => harness.set(undefined, new NotFoundError("resource not found")));
+    expect(utils.queryByTestId("error")?.textContent).toEqual("resource not found");
   });
 
   it("memoizes the selection on the raw answer's reference", () => {
@@ -1895,6 +1902,24 @@ describe("createResultSelector", () => {
     expect(harness.retrieve).toHaveBeenCalledTimes(2);
     expect(second.result.current.variant).toEqual("success");
     expect(second.result.current.data).toEqual("recovered");
+  });
+
+  it("refetches an invalidated slice that a push served after a failed fetch", async () => {
+    let fail = true;
+    const harness = createHarness(undefined, async () => {
+      if (fail) throw new Error("boom");
+      return { name: "fetched", value: 6 };
+    });
+    const useName = harness.createResultSelector((data) => data.name);
+    const { result } = renderHook(() => useName({ key: "a" }), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.variant).toEqual("error"));
+    fail = false;
+    act(() => harness.set({ name: "pushed", value: 1 }));
+    expect(result.current.data).toEqual("pushed");
+    act(() => harness.set(undefined));
+    expect(result.current.variant).not.toEqual("error");
+    await waitFor(() => expect(result.current.data).toEqual("fetched"));
+    expect(harness.retrieve).toHaveBeenCalledTimes(2);
   });
 
   it("serves the selected slice from the cache without fetching", () => {
@@ -2351,6 +2376,87 @@ describe("useResult", () => {
       expect(result.current.data).toEqual({ name: "off-cache", value: 5 }),
     );
     expect(harness.retrieve).toHaveBeenCalledTimes(1);
+  });
+
+  it("refetches an invalidated answer that a push served after a failed fetch", async () => {
+    let fail = true;
+    const harness = createHarness(undefined, async () => {
+      if (fail) throw new Error("boom");
+      return { name: "fetched", value: 6 };
+    });
+    const { result } = renderHook(() => harness.useResult({ key: "a" }), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => expect(result.current.variant).toEqual("error"));
+    fail = false;
+    act(() => harness.set({ name: "pushed", value: 1 }));
+    expect(result.current.data).toEqual({ name: "pushed", value: 1 });
+    act(() => harness.set(undefined));
+    expect(result.current.variant).not.toEqual("error");
+    await waitFor(() =>
+      expect(result.current.data).toEqual({ name: "fetched", value: 6 }),
+    );
+    expect(harness.retrieve).toHaveBeenCalledTimes(2);
+  });
+
+  it("refetches an invalidated answer that a push served while a fetch failed", async () => {
+    let fail = true;
+    let reject: (error: Error) => void = () => {};
+    const harness = createHarness(undefined, async () => {
+      if (!fail) return { name: "fetched", value: 6 };
+      return await new Promise<Data>((_, rej) => {
+        reject = rej;
+      });
+    });
+    const { result } = renderHook(() => harness.useResult({ key: "a" }), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => expect(harness.retrieve).toHaveBeenCalledTimes(1));
+    act(() => harness.set({ name: "pushed", value: 1 }));
+    fail = false;
+    await act(async () => reject(new Error("boom")));
+    expect(result.current.data).toEqual({ name: "pushed", value: 1 });
+    act(() => harness.set(undefined));
+    expect(result.current.variant).not.toEqual("error");
+    await waitFor(() =>
+      expect(result.current.data).toEqual({ name: "fetched", value: 6 }),
+    );
+    expect(harness.retrieve).toHaveBeenCalledTimes(2);
+  });
+
+  it("refetches an invalidated answer that a refresh put in the cache", async () => {
+    let fail = true;
+    let cached: Data | undefined;
+    const handlers = new Set<query.ChangeHandler<Data>>();
+    const retrieve = vi.fn(async (): Promise<Data> => {
+      if (fail) throw new Error("boom");
+      cached = { name: "fetched", value: 7 };
+      return cached;
+    });
+    const { useResult, useRefresh } = Flux.createRetrieve<{ key: string }, Data>({
+      name: "Resource",
+      retrieve,
+      onChange: (_, h) => {
+        handlers.add(h);
+        return () => handlers.delete(h);
+      },
+      getCached: () => cached,
+    });
+    const { result } = renderHook(
+      () => ({ read: useResult({ key: "a" }), refresh: useRefresh() }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(result.current.read.variant).toEqual("error"));
+    fail = false;
+    act(() => result.current.refresh({ key: "a" }));
+    await waitFor(() => expect(result.current.read.variant).toEqual("success"));
+    act(() => {
+      cached = undefined;
+      handlers.forEach((h) => h(undefined));
+    });
+    expect(result.current.read.variant).not.toEqual("error");
+    await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(result.current.read.variant).toEqual("success"));
   });
 
   describe("identity stability", () => {

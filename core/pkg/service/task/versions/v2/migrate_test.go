@@ -24,9 +24,11 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -208,6 +210,10 @@ var _ = Describe("Migrations", func() {
 			})
 			Expect(targets.CreateDevice(ctx, "dev-ni")).To(Succeed())
 			Expect(targets.CreateDevice(ctx, "dev-lj")).To(Succeed())
+			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+				DB:        db,
+				NameRules: channeltestutil.NameRules(),
+			}))
 			channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 				Channel: node.Channel,
 				TS:      node.Storage.TS,
@@ -215,6 +221,7 @@ var _ = Describe("Migrations", func() {
 				DB:      db,
 				HostKey: node.Identity.HostKey,
 				Status:  stat,
+				Group:   groupSvc,
 			}))
 			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
 			cmdKey, stateKey, tcKey, freqKey := keys[0], keys[1], keys[2], keys[3]
@@ -360,8 +367,19 @@ var _ = Describe("Migrations", func() {
 			lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 				DB:     db,
 				Status: stat,
-				Device: devices,
 			}))
+			ljDev := ljdevice.Device{
+				Key:        device.TypedKey("dev-lj"),
+				Rack:       testRack.Key,
+				Name:       "dev-lj",
+				Serial:     470010001,
+				Connection: ljdevice.ConnectionUSB,
+				Model:      ljdevice.ModelT7,
+				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return lj.Devices.NewWriter(tx).Create(ctx, &ljDev)
+			})).To(Succeed())
 			niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 				DB:     db,
 				Status: stat,
@@ -430,7 +448,8 @@ var _ = Describe("Migrations", func() {
 				Where(task.MatchNames("Stored LabJack Write Task")).
 				Entry(&migratedLJ).
 				Exec(ctx, db)).To(Succeed())
-			Expect(migratedLJ.Config).To(HaveKeyWithValue("device", "dev-lj"))
+			Expect(migratedLJ.Config).
+				To(HaveKeyWithValue("device", ljDev.Key.String()))
 			Expect(migratedLJ.Config).To(
 				HaveKeyWithValue("data_saving_disabled", false),
 			)

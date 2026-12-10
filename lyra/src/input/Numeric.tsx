@@ -15,7 +15,6 @@ import { useCombinedStateAndRef, useSyncedRef } from "@/hooks";
 import { DragButton, type DragButtonExtraProps } from "@/input/DragButton";
 import { Text, type TextProps } from "@/input/Text";
 import type { Control } from "@/input/types";
-import { Triggers } from "@/triggers";
 
 const parseNumber = (raw: string): number | null => {
   const n = Number(raw);
@@ -129,9 +128,7 @@ export const Numeric = ({
 }: NumericProps): ReactElement => {
   // An absent value renders empty, so the placeholder reads as the unset state.
   const isEmpty = value == null || Object.is(value, emptyValue);
-  // We need to keep the actual value as a valid number, but we need to let the user
-  // input an invalid value that may eventually be valid, so we need to keep the
-  // internal value as a string in state.
+  // The text in the field can be an invalid number while the user types it.
   const [internalValue, setInternalValue, internalValueRef] = useCombinedStateAndRef(
     isEmpty ? "" : value.toString(),
   );
@@ -143,7 +140,7 @@ export const Numeric = ({
   const evaluation = useRef(0);
 
   const updateActualValue = () => {
-    // This just means we never actually modified the input
+    // The input was not edited.
     if (isValueValidRef.current) return;
     setIsValueValid(true);
     const id = ++evaluation.current;
@@ -181,8 +178,7 @@ export const Numeric = ({
     updateActualValue();
   };
 
-  // Sometimes we don't blur the component before it unmounts, so this makes
-  // sure we try to update the actual value on unmount.
+  // An unmount can come without a blur, so it commits too.
   useEffect(() => () => updateActualValueRef.current?.(), []);
 
   const handleChange = (v: string) => {
@@ -190,7 +186,6 @@ export const Numeric = ({
     setInternalValue(v);
   };
 
-  // If the value is valid, use the actual value, otherwise use the internal value.
   const value_ = isValueValid ? (isEmpty ? "" : value.toString()) : internalValue;
 
   const onDragChange = (value: number) => {
@@ -236,7 +231,7 @@ export const Numeric = ({
           evaluation.current++;
           return setIsValueValid(true);
         }
-        if (Triggers.eventKey(e) !== "Enter") return;
+        if (e.key !== "Enter") return;
         updateActualValue();
         onBlur?.();
       }}

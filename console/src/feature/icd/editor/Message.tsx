@@ -16,6 +16,7 @@ import { ICD as PICD, Panel } from "@synnaxlabs/pluto";
 import { array, deep, type payload } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { useUses } from "@/feature/icd/editor/useUses";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
 
@@ -34,15 +35,21 @@ const FORMAT_NAMES: Record<payload.Format, string> = {
   json: "JSON",
 };
 
-const formatChangeDescription = (count: number): string =>
-  count === 1
-    ? "This removes its field. Tasks that bind it lose that channel."
-    : `This removes its ${count} fields. Tasks that bind them lose those channels.`;
+const USED_DESCRIPTION =
+  "A task that uses the message shows an error until someone changes it.";
+
+const formatChangeDescription = (fields: number, used: boolean): string => {
+  const sentences: string[] = [];
+  if (fields === 1) sentences.push("This removes its field.");
+  else if (fields > 1) sentences.push(`This removes its ${fields} fields.`);
+  if (used) sentences.push(USED_DESCRIPTION);
+  return sentences.join(" ");
+};
 
 /**
  * Edits a message: its format, its cycle time, how frames match it, and its fields. A
  * format switch replaces the payload with an empty one of the new format. When the
- * message has fields, the switch asks first.
+ * message has fields or tasks use the ICD, the switch asks first.
  */
 export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement => {
   const payloadPath = path.payload;
@@ -53,18 +60,20 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
   const format = Form.useFieldValue(payloadPath.format);
   const { key } = Panel.useTabResource();
   const confirm = ICD.useConfirm();
+  // Uses that did not load can hold tasks, so the switch asks then too.
+  const used = useUses(key)?.length !== 0;
   const handleFormatChange = async (next: payload.Format): Promise<void> => {
     const current = get<icd.Payload>(payloadPath, { optional: true })?.value;
     if (current == null || current.format === next) return;
     const { fields } = current;
-    if (fields.length > 0) {
+    if (fields.length > 0 || used) {
       const name = get<string>(path.name).value;
       const shown = name.trim() === "" ? "this message" : name;
       const confirmed = await confirm({
         icd: { key, name: get<string>(PICD.formPath.name).value },
         title: "ICD.Change format",
         message: `Change ${shown} to ${FORMAT_NAMES[next]}?`,
-        description: formatChangeDescription(fields.length),
+        description: formatChangeDescription(fields.length, used),
         confirm: { label: "Change format" },
       });
       if (confirmed !== true) return;

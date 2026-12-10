@@ -36,7 +36,12 @@ import { Clipboard } from "@/platform/clipboard";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import type { Source } from "@/platform/tree/children";
-import { CopyCommandContext, useContextMenus, useItems } from "@/platform/tree/context";
+import {
+  type MenuCommands,
+  MenuCommandsContext,
+  useContextMenus,
+  useItems,
+} from "@/platform/tree/context";
 import { LIMIT } from "@/platform/tree/createSearch";
 import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
 import { DefaultItem, type Item } from "@/platform/tree/item";
@@ -158,6 +163,11 @@ const TreeItem = (props: Base.ItemProps<string>) =>
   );
 
 const itemRenderProp = Component.renderProp(TreeItem);
+
+const MENU_COMMANDS: MenuCommands = {
+  copy: Shortcut.COPY_COMMAND,
+  rename: ContextMenu.RENAME_COMMAND,
+};
 
 interface RenameCommandProps {
   /** Renames the selected item. Without it, the command renames nothing. */
@@ -360,9 +370,9 @@ const Internal = ({
 
   return (
     <Context value={{ store, ...dragAndDrop }}>
-      <CopyCommandContext value={Shortcut.COPY_COMMAND}>
+      <MenuCommandsContext value={MENU_COMMANDS}>
         <Menu.ContextMenu menu={renderMenu} {...menuProps} />
-      </CopyCommandContext>
+      </MenuCommandsContext>
       {renameID != null && RenameItem?.renamable === true ? (
         <RenameItem.OnRename>
           {(onRename) => (

@@ -18,6 +18,8 @@ Usage: agent_progress.py fetch <artifact> <dir>
        agent_progress.py plan --areas <areas.json> --date <YYYY-MM-DD>
        [--previous <dir>] [--run <id>] [--out <plan.json>] [--max-lines <n>]
        [--root <dir>]
+       agent_progress.py summary --dir <dir> --prs <prs.json> --jobs <jobs.json>
+       --run-url <url>
 
 A progress file is the JSON object `{"done": [...], "not_reached": [...]}`. Each entry
 is a path from the repository root. An entry `<dir>/*` means the files directly in
@@ -54,11 +56,18 @@ first adds the slices the last run left, then the units of each slice of the las
 that its attempts did not finish, and then the slices of the days after the last run's
 date that no run planned. It prints at most `--limit` slices, saves the rest in the plan
 for the next run, and fails when the limit is over the 256 jobs of a matrix.
+
+`summary` prints the Slack text of a bug hunt run from the directory of its plan and
+progress (laid out as for `plan --previous`), its PRs (`gh pr list --json
+number,title,url,labels`), and its jobs (the `jobs` of the GitHub API). It names the
+slices that left units for the next run and, apart from them, the jobs that failed
+and the step that failed in each.
 """
 
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -438,6 +447,123 @@ def _load_json(path: Path) -> dict[str, Any] | None:
     return raw if isinstance(raw, dict) else None
 
 
+def read_run(
+    directory: Path,
+) -> tuple[dict[str, Any] | None, dict[str, Progress | None]]:
+    """Returns the plan of a bug hunt run in the directory, and the progress of each of
+    its slices by ID."""
+    saved = _load_json(directory / "bug-hunt-plan/plan.json")
+    progress = {}
+    for s in saved.get("slices", []) if saved else []:
+        name = f"progress-bug-hunt-{s['id']}/progress.json"
+        progress[s["id"]] = load(directory / name)
+    return saved, progress
+
+
+# The step of an agent job that runs the agent.
+AGENT_STEP = "Run the agent"
+_PASSED = {None, "success", "skipped", "neutral"}
+_SLICE_JOB = re.compile(r"^Agent \((.+?)\)")
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def _esc(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def failed_jobs(jobs: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """Returns the failed jobs, each as its slice ID (or job name) and the step that
+    failed, grouped by where that step is relative to the agent step. A job that is
+    still running has no conclusion, so it is not failed."""
+    groups: dict[str, list[str]] = {}
+    for job in jobs:
+        if job.get("conclusion") in _PASSED:
+            continue
+        name = str(job.get("name", ""))
+        match = _SLICE_JOB.match(name)
+        label = match.group(1) if match else name
+        steps = job.get("steps") or []
+        failed = next((s for s in steps if s.get("conclusion") not in _PASSED), None)
+        if failed is None:
+            failed = next((s for s in steps if s.get("status") != "completed"), None)
+        agent = next((s for s in steps if s.get("name") == AGENT_STEP), None)
+        if failed is None:
+            where, step = "", str(job.get("conclusion"))
+        else:
+            step = str(failed.get("name"))
+            if agent is None:
+                where = ""
+            elif failed["number"] < agent["number"]:
+                where = "before the agent step"
+            elif failed["number"] == agent["number"]:
+                where = "in the agent step"
+            else:
+                where = "after the agent step"
+        groups.setdefault(where, []).append(f"{label} ({step})")
+    return groups
+
+
+def summary(
+    saved: dict[str, Any] | None,
+    progress: Mapping[str, Progress | None],
+    prs: list[dict[str, Any]],
+    jobs: list[dict[str, Any]],
+    run_url: str,
+) -> str:
+    """Returns the Slack text of a bug hunt run: what it left for the next run, the
+    jobs that failed, and one line per PR it opened, by review tier."""
+    notes = (
+        []
+        if saved is not None
+        else ["The plan and progress of the run could not be read."]
+    )
+    left = unfinished(saved, progress)
+    if left:
+        units = sum(len(s["units"]) for s in left)
+        ids = ", ".join(s["id"] for s in left)
+        notes.append(
+            f"{_plural(len(left), 'slice')} left {_plural(units, 'unit')} "
+            f"for the next run: {ids}."
+        )
+    waiting = (saved or {}).get("left", [])
+    if waiting:
+        verb = "waits" if len(waiting) == 1 else "wait"
+        notes.append(f"{_plural(len(waiting), 'more slice')} {verb} for the next run.")
+    order = ["before the agent step", "in the agent step", "after the agent step", ""]
+    groups = failed_jobs(jobs)
+    for where in sorted(groups, key=order.index):
+        named = groups[where]
+        text = f"{_plural(len(named), 'job')} failed"
+        notes.append(f"{text} {where}: " if where else f"{text}: ")
+        notes[-1] += ", ".join(named) + "."
+    status = " ".join(notes) if notes else "Every slice finished."
+
+    def line(pr: dict[str, Any]) -> str:
+        return f"• <{pr['url']}|#{pr['number']}> {_esc(pr['title'])}"
+
+    def tiers(pr: dict[str, Any]) -> set[str]:
+        return {lb["name"] for lb in pr.get("labels", [])}
+
+    human = [p for p in prs if "review/human" in tiers(p)]
+    bot = [p for p in prs if "review/bot" in tiers(p)]
+    none = [p for p in prs if not any(t.startswith("review/") for t in tiers(p))]
+    out = [
+        f"*Bug hunt*: {_plural(len(prs), 'PR')} opened. {status} <{run_url}|Run>",
+        "Label - Classify can still raise a tier and request a review.",
+    ]
+    for title, group in (
+        ("*Needs your review*", human),
+        ("*No tier label*", none),
+        ("*review/bot, merging on their own*", bot),
+    ):
+        if group:
+            out += ["", title, *map(line, group)]
+    return "\n".join(out)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -466,7 +592,18 @@ def main() -> None:
     plan_parser.add_argument("--max-lines", type=int, default=5_000)
     plan_parser.add_argument("--limit", type=int, default=70)
     plan_parser.add_argument("--root", type=Path, default=Path("."))
+    summary_parser = commands.add_parser("summary")
+    summary_parser.add_argument("--dir", type=Path, required=True)
+    summary_parser.add_argument("--prs", type=Path, required=True)
+    summary_parser.add_argument("--jobs", type=Path, required=True)
+    summary_parser.add_argument("--run-url", required=True)
     args = parser.parse_args()
+    if args.command == "summary":
+        saved, progress = read_run(args.dir)
+        prs = json.loads(args.prs.read_text())
+        jobs = json.loads(args.jobs.read_text())
+        print(summary(saved, progress, prs, jobs, args.run_url))
+        return
     if args.command == "plan":
         tracked = _count_lines(args.root, _tracked(args.root, []))
         areas = {}
@@ -476,10 +613,7 @@ def main() -> None:
             areas[area] = slices(lines, args.max_lines, tracked)
         previous, progress = None, {}
         if args.previous is not None:
-            previous = _load_json(args.previous / "bug-hunt-plan/plan.json")
-            for s in previous.get("slices", []) if previous else []:
-                name = f"progress-bug-hunt-{s['id']}/progress.json"
-                progress[s["id"]] = load(args.previous / name)
+            previous, progress = read_run(args.previous)
         waiting = [*(previous or {}).get("left", []), *unfinished(previous, progress)]
         last = None
         if previous is not None:

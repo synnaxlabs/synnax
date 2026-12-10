@@ -62,6 +62,12 @@ describe("Shortcut", () => {
       ]);
     });
 
+    it("should parse Click as the key of a mouse gesture", () => {
+      expect(Shortcut.parse("Shift+Click")).toEqual([
+        { key: "Click", mod: false, control: false, alt: false, shift: true },
+      ]);
+    });
+
     it("should parse a sequence of chords", () => {
       expect(Shortcut.parse("G G").map((c) => c.key)).toEqual(["G", "G"]);
     });
@@ -219,6 +225,60 @@ describe("Shortcut", () => {
       expect(press({ key: "o", code: "KeyO", ctrlKey: true, repeat: true })).toBe(true);
     });
 
+    describe("repeat", () => {
+      const HOLD: KeyboardEventInit = { key: "=", code: "Equal", ctrlKey: true };
+
+      const renderZoom = (repeat?: boolean) => {
+        const handler = vi.fn();
+        const Zoom = ({ shown }: { shown: boolean }): ReactElement => (
+          <Shortcut.Provider bindings={{ zoom: ["Mod+="] }} os="Windows">
+            {shown && (
+              <Shortcut.Handler command="zoom" onRun={handler} repeat={repeat} />
+            )}
+          </Shortcut.Provider>
+        );
+        const { rerender } = render(<Zoom shown />);
+        return { handler, hide: () => rerender(<Zoom shown={false} />) };
+      };
+
+      it("should run a handler that opts in again on each repeat of its key", () => {
+        const { handler } = renderZoom(true);
+        expect(press(HOLD)).toBe(false);
+        expect(press({ ...HOLD, repeat: true })).toBe(false);
+        expect(press({ ...HOLD, repeat: true })).toBe(false);
+        expect(handler).toHaveBeenCalledTimes(3);
+      });
+
+      it("should run a handler once on a held key by default", () => {
+        const { handler } = renderZoom();
+        press(HOLD);
+        expect(press({ ...HOLD, repeat: true })).toBe(false);
+        expect(handler).toHaveBeenCalledOnce();
+      });
+
+      it("should run nothing on a repeat once the handler is gone", () => {
+        const { handler, hide } = renderZoom(true);
+        press(HOLD);
+        hide();
+        press({ ...HOLD, repeat: true });
+        expect(handler).toHaveBeenCalledOnce();
+      });
+
+      it("should run nothing on a repeat of a chord that starts a sequence", () => {
+        const handler = vi.fn();
+        render(
+          <Shortcut.Provider bindings={{ save: ["Mod+K Mod+S"] }} os="Windows">
+            <Shortcut.Handler command="save" onRun={handler} repeat />
+          </Shortcut.Provider>,
+        );
+        press({ key: "k", code: "KeyK", ctrlKey: true });
+        expect(press({ key: "k", code: "KeyK", ctrlKey: true, repeat: true })).toBe(
+          false,
+        );
+        expect(handler).not.toHaveBeenCalled();
+      });
+    });
+
     it("should skip a character typed with AltGr", () => {
       const handler = bind({ select: ["Mod+Alt+Q"] });
       press({
@@ -229,6 +289,57 @@ describe("Shortcut", () => {
         modifierAltGraph: true,
       });
       expect(handler).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("preventDefaultOn", () => {
+    const block = (os: runtime.OS = "Windows"): void => {
+      render(<Shortcut.Provider preventDefaultOn={["Mod+G", "Mod+Shift+G"]} os={os} />);
+    };
+
+    it("should prevent the default of a listed chord that runs no command", () => {
+      block();
+      expect(press({ key: "g", code: "KeyG", ctrlKey: true })).toBe(false);
+      expect(press({ key: "G", code: "KeyG", ctrlKey: true, shiftKey: true })).toBe(
+        false,
+      );
+    });
+
+    it("should prevent the default of a held listed chord", () => {
+      block();
+      press({ key: "g", code: "KeyG", ctrlKey: true });
+      expect(press({ key: "g", code: "KeyG", ctrlKey: true, repeat: true })).toBe(
+        false,
+      );
+    });
+
+    it("should leave the default of a chord it does not list", () => {
+      block();
+      expect(press({ key: "j", code: "KeyJ", ctrlKey: true })).toBe(true);
+      expect(press({ key: "g", code: "KeyG" })).toBe(true);
+    });
+
+    it("should let a listed chord reach the window", () => {
+      block();
+      const reached = vi.fn();
+      window.addEventListener("keydown", reached);
+      onTestFinished(() => window.removeEventListener("keydown", reached));
+      press({ key: "g", code: "KeyG", ctrlKey: true });
+      expect(reached).toHaveBeenCalledOnce();
+    });
+
+    it("should read Mod as Command on macOS", () => {
+      block("macOS");
+      expect(press({ key: "g", code: "KeyG", metaKey: true })).toBe(false);
+      expect(press({ key: "g", code: "KeyG", ctrlKey: true })).toBe(true);
+    });
+
+    it("should block a listed chord typed in a text field", () => {
+      block();
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      onTestFinished(() => input.remove());
+      expect(press({ key: "g", code: "KeyG", ctrlKey: true }, input)).toBe(false);
     });
   });
 
@@ -271,11 +382,51 @@ describe("Shortcut", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it("should keep Alt with an arrow or Space in the field", () => {
+      const handler = bind({ back: ["Alt+ArrowLeft"], space: ["Alt+Space"] }, "macOS");
+      press({ key: "ArrowLeft", code: "ArrowLeft", altKey: true }, input);
+      press({ key: " ", code: "Space", altKey: true }, input);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("should pass Alt with a key that types nothing to commands", () => {
+      const handler = bind({ "result.plot": ["Alt+Enter"], rename: ["Alt+F2"] });
+      press({ key: "Enter", code: "Enter", altKey: true }, input);
+      press({ key: "F2", code: "F2", altKey: true }, input);
+      expect(handler.mock.calls).toEqual([["result.plot"], ["rename"]]);
+    });
+
     it("should pass other Mod chords and Escape to commands", () => {
       const handler = bind({ "palette.open": ["Mod+P"], close: ["Escape"] });
       press({ key: "p", code: "KeyP", ctrlKey: true }, input);
       press({ key: "Escape", code: "Escape" }, input);
       expect(handler.mock.calls).toEqual([["palette.open"], ["close"]]);
+    });
+  });
+
+  describe("reachesCommandsInField", () => {
+    it.each(["Mod+P", "Mod+Shift+P", "Escape", "Alt+Enter", "Alt+F2", "Mod+K Mod+S"])(
+      "should pass %s to the commands",
+      (text) => {
+        expect(Shortcut.reachesCommandsInField(Shortcut.parse(text))).toBe(true);
+      },
+    );
+
+    it.each([
+      "K",
+      "Shift+N",
+      "F13",
+      "Control+K",
+      "Alt+K",
+      "Alt+ArrowLeft",
+      "Mod+A",
+      "Mod+C",
+      "Mod+Shift+Z",
+      "Mod+ArrowLeft",
+      "Mod+Backspace",
+      "Mod+K S",
+    ])("should keep %s in the field", (text) => {
+      expect(Shortcut.reachesCommandsInField(Shortcut.parse(text))).toBe(false);
     });
   });
 
@@ -785,6 +936,49 @@ describe("Shortcut", () => {
     });
   });
 
+  describe("useKeysActive", () => {
+    const keysActive = (wrapper?: (props: PropsWithChildren) => ReactElement) =>
+      renderHook(() => Shortcut.useKeysActive(), { wrapper }).result.current();
+
+    it("should let keys through outside a provider", () => {
+      expect(keysActive()).toBe(true);
+    });
+
+    it("should let keys through inside active areas", () => {
+      expect(
+        keysActive(({ children }) => (
+          <Shortcut.Provider>
+            <Shortcut.Area active>{children}</Shortcut.Area>
+          </Shortcut.Provider>
+        )),
+      ).toBe(true);
+    });
+
+    it("should hold keys back inside an inactive area around the caller", () => {
+      expect(
+        keysActive(({ children }) => (
+          <Shortcut.Provider>
+            <Shortcut.Area active={false}>
+              <Shortcut.Area active>{children}</Shortcut.Area>
+            </Shortcut.Area>
+          </Shortcut.Provider>
+        )),
+      ).toBe(false);
+    });
+
+    it("should hold keys back inside an area that takes no keys", () => {
+      expect(
+        keysActive(({ children }) => (
+          <Shortcut.Provider>
+            <Shortcut.Area active keysActive={false}>
+              {children}
+            </Shortcut.Area>
+          </Shortcut.Provider>
+        )),
+      ).toBe(false);
+    });
+  });
+
   describe("useContext", () => {
     const setup = (active: boolean) => {
       const handler = vi.fn();
@@ -838,6 +1032,29 @@ describe("Shortcut", () => {
       expect(handler).toHaveBeenCalledOnce();
     });
 
+    it("should run the key handler for a key, and the handler from the context", () => {
+      const handler = vi.fn();
+      const onKey = vi.fn();
+      const ProvidesOnKey = (): null => {
+        Shortcut.useCommand("palette.open", handler, { onKey });
+        return null;
+      };
+      const { result } = renderHook(Shortcut.useContext, {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider bindings={{ "palette.open": ["Mod+P"] }} os="Windows">
+            <ProvidesOnKey />
+            {children}
+          </Shortcut.Provider>
+        ),
+      });
+      expect(press({ key: "p", code: "KeyP", ctrlKey: true })).toBe(false);
+      expect(onKey).toHaveBeenCalledOnce();
+      expect(handler).not.toHaveBeenCalled();
+      expect(result.current.run("palette.open")).toBe(true);
+      expect(handler).toHaveBeenCalledOnce();
+      expect(onKey).toHaveBeenCalledOnce();
+    });
+
     it("should return the bindings of a command", () => {
       const { context } = setup(true);
       expect(context.bindings("palette.open").map(Shortcut.format)).toEqual([
@@ -845,6 +1062,38 @@ describe("Shortcut", () => {
         "F1",
       ]);
       expect(context.bindings("palette.close")).toEqual([]);
+    });
+
+    it("should return the bindings of every command, the defaults included", () => {
+      const all = setup(true).context.allBindings();
+      expect(all.get("palette.open")?.map(Shortcut.format)).toEqual(["Mod+P", "F1"]);
+      expect(all.get(Shortcut.CANCEL_COMMAND)?.map(Shortcut.format)).toEqual([
+        "Escape",
+      ]);
+      expect(all.has("palette.close")).toBe(false);
+    });
+
+    it("should return the same bindings until they change", () => {
+      let context: Shortcut.ContextValue | undefined;
+      const Capture = (): null => {
+        context = Shortcut.useContext();
+        return null;
+      };
+      const withBindings = (bindings: Record<string, string[]>) => (
+        <Shortcut.Provider bindings={bindings} os="Windows">
+          <Capture />
+        </Shortcut.Provider>
+      );
+      const bindings = { "palette.open": ["Mod+P"] };
+      const { rerender } = render(withBindings(bindings));
+      const first = context?.allBindings();
+      rerender(withBindings(bindings));
+      expect(context?.allBindings()).toBe(first);
+      rerender(withBindings({ "palette.open": ["Mod+J"] }));
+      expect(context?.allBindings()).not.toBe(first);
+      expect(context?.allBindings().get("palette.open")?.map(Shortcut.format)).toEqual([
+        "Mod+J",
+      ]);
     });
 
     it("should name the command that a binding runs now", () => {
@@ -887,10 +1136,71 @@ describe("Shortcut", () => {
       expect(result.current.commandOf(Shortcut.parse("Mod+W"))).toBe("window.close");
     });
 
+    it("should call a change handler when an area starts or stops providing", () => {
+      const onChange = vi.fn();
+      let stop: (() => void) | undefined;
+      const Probe = (): null => {
+        const { onChange: subscribe } = Shortcut.useContext();
+        stop ??= subscribe(onChange);
+        return null;
+      };
+      const tree = (provides: boolean): ReactElement => (
+        <Shortcut.Provider bindings={{ "palette.open": ["Mod+P"] }} os="Windows">
+          <Probe />
+          {provides && <Provides command="palette.open" handler={vi.fn()} />}
+        </Shortcut.Provider>
+      );
+      const { rerender } = render(tree(false));
+      expect(onChange).not.toHaveBeenCalled();
+      rerender(tree(true));
+      expect(onChange).toHaveBeenCalledOnce();
+      rerender(tree(false));
+      expect(onChange).toHaveBeenCalledTimes(2);
+      stop?.();
+      rerender(tree(true));
+      expect(onChange).toHaveBeenCalledTimes(2);
+    });
+
     it("should name no command for a binding that no active area provides", () => {
       const { context } = setup(false);
       expect(context.commandOf(Shortcut.parse("Mod+P"))).toBeUndefined();
       expect(context.commandOf(Shortcut.parse("Mod+Q"))).toBeUndefined();
+    });
+
+    it("should name the nearest named area around the handler a key runs", () => {
+      const { result } = renderHook(Shortcut.useContext, {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider
+            bindings={{
+              "window.close": ["Mod+W"],
+              "tab.close": ["Mod+W"],
+              "plot.zoom": ["Z"],
+            }}
+            os="Windows"
+          >
+            <Shortcut.Area active name="Window">
+              <Provides command="window.close" handler={vi.fn()} />
+              <Shortcut.Area active name="Schematic">
+                <Shortcut.Area active>
+                  <Provides command="tab.close" handler={vi.fn()} />
+                </Shortcut.Area>
+              </Shortcut.Area>
+            </Shortcut.Area>
+            <Shortcut.Area active>
+              <Provides command="plot.zoom" handler={vi.fn()} />
+            </Shortcut.Area>
+            {children}
+          </Shortcut.Provider>
+        ),
+      });
+      expect(result.current.areaOf("tab.close")).toBe("Schematic");
+      expect(result.current.areaOf("window.close")).toBe("Window");
+      expect(result.current.areaOf("plot.zoom")).toBeUndefined();
+    });
+
+    it("should name no area for a command that no active area provides", () => {
+      const { context } = setup(false);
+      expect(context.areaOf("palette.open")).toBeUndefined();
     });
   });
 
@@ -966,6 +1276,32 @@ describe("Shortcut", () => {
       const bare = renderText({}, <Shortcut.Text command="close" />);
       expect(bare.innerHTML).toBe("");
     });
+
+    it("should print the keys of the platform it is given", () => {
+      const keys = { find: ["Mod+Shift+K"] };
+      const mac = renderText(keys, <Shortcut.Text command="find" os="macOS" />);
+      expect(capsOf(mac)).toEqual(["shift", "command", "K"]);
+      const windows = renderText(
+        keys,
+        <Shortcut.Text command="find" os="Windows" />,
+        "macOS",
+      );
+      expect(capsOf(windows)).toEqual(["Ctrl", "Shift", "K"]);
+    });
+
+    it("should print a given binding, with Click as a mouse glyph", () => {
+      const click: Shortcut.Chord = {
+        key: "Click",
+        mod: true,
+        control: false,
+        alt: false,
+        shift: false,
+      };
+      const mac = renderText({}, <Shortcut.Text binding={[click]} />, "macOS");
+      expect(capsOf(mac)).toEqual(["command", "click"]);
+      const windows = renderText({}, <Shortcut.Text binding={[click]} />, "Windows");
+      expect(capsOf(windows)).toEqual(["Ctrl", "click"]);
+    });
   });
 
   describe("defaults", () => {
@@ -1000,15 +1336,23 @@ describe("Shortcut", () => {
       input.remove();
     });
 
-    it("should leave Mod+C to a native copy when no area provides copy", () => {
-      const { result } = renderHook(() => Shortcut.useContext(), {
-        wrapper: ({ children }) => (
-          <Shortcut.Provider os="Windows">{children}</Shortcut.Provider>
-        ),
-      });
-      expect(result.current.bindings(Shortcut.COPY_COMMAND)).toHaveLength(1);
-      expect(press({ key: "c", code: "KeyC", ctrlKey: true })).toBe(true);
-    });
+    it.each([
+      { command: Shortcut.COPY_COMMAND, key: "c" },
+      { command: Shortcut.CUT_COMMAND, key: "x" },
+      { command: Shortcut.PASTE_COMMAND, key: "v" },
+    ])(
+      "should leave Mod+$key to the page when no area provides $command",
+      ({ command, key }) => {
+        const { result } = renderHook(() => Shortcut.useContext(), {
+          wrapper: ({ children }) => (
+            <Shortcut.Provider os="Windows">{children}</Shortcut.Provider>
+          ),
+        });
+        expect(result.current.bindings(command)).toHaveLength(1);
+        const code = `Key${key.toUpperCase()}`;
+        expect(press({ key, code, ctrlKey: true })).toBe(true);
+      },
+    );
 
     it("should let the host replace the keys of cancel", () => {
       const handler = renderCancel({ [Shortcut.CANCEL_COMMAND]: ["Mod+."] });
@@ -1026,6 +1370,7 @@ describe("Shortcut", () => {
       });
       expect(result.current.run("close")).toBe(false);
       expect(result.current.bindings("close")).toEqual([]);
+      expect(result.current.allBindings().size).toBe(0);
       press({ key: "Escape", code: "Escape" });
       expect(handler).not.toHaveBeenCalled();
     });

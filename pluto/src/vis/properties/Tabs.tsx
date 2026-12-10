@@ -12,7 +12,7 @@ import "@/vis/properties/Tabs.css";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs as Base } from "@synnaxlabs/lyra/tabs";
 import type { ReactElement, ReactNode } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CSS } from "@/css";
 
@@ -35,7 +35,7 @@ const TABS: Record<TabKey, { name: string; icon: ReactElement }> = {
   options: { name: "Options", icon: <Icon.Menu /> },
   redline: { name: "Redline", icon: <Icon.Redline /> },
   fill: { name: "Fill", icon: <Icon.Tank /> },
-  arrange: { name: "Arrange", icon: <Icon.Align.Left /> },
+  arrange: { name: "Arrange", icon: <Icon.Arrange /> },
   label: { name: "Label", icon: <Icon.Text /> },
 };
 

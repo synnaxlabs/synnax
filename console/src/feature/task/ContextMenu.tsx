@@ -12,7 +12,6 @@ import "@/feature/task/ContextMenu.css";
 import { arc, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
@@ -41,8 +40,6 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the task or of its Arc. Without it, Rename is absent. */
   onRename?: (record: task.Task) => void;
-  /** The key that renames on this surface. Rename shows it and binds nothing. */
-  renameTrigger?: Triggers.Trigger;
   /** Items the surface adds among the export and link items. */
   extraMenuItems?: ReactNode;
 }
@@ -97,7 +94,6 @@ const TaskMenu = ({
   primaryMenuItems,
   replacedItems,
   onRename,
-  renameTrigger,
   extraMenuItems,
 }: TaskMenuProps): ReactElement => {
   const plot = PlatformTask.usePlot();
@@ -185,10 +181,7 @@ const TaskMenu = ({
         </Menu.Item>
       )}
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem
-          onClick={() => onRename(single)}
-          triggerIndicator={renameTrigger}
-        />
+        <Base.RenameItem onClick={() => onRename(single)} />
       )}
       <Menu.Divider />
       {canUpdate && (

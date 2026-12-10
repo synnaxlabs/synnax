@@ -38,7 +38,7 @@ P2 = 4
 # lines.
 [[context]]
 path = "CONTRIBUTING.md"
-description = "Review tiers, pull request rules, and the dark-launch lane"
+description = "Review tiers and pull request rules"
 on_demand = true
 
 [[context]]

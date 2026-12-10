@@ -9,6 +9,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ni/chassis/chassis.h"
+#include "client/cpp/ni/chassis/proto.gen.h"
 
 namespace synnax::ni::chassis {
 Client::Client(
@@ -78,18 +79,9 @@ std::pair<Chassis, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Chassis{}, errors::paged_one_error()};
-    auto [chassis, err] = this->retrieve(where, options);
-    if (err) return {Chassis{}, err};
-    if (const auto one_err = errors::check_one(
-            "chassis",
-            where.to_json(),
-            options.search_term,
-            chassis.size()
-        ))
-        return {Chassis{}, one_err};
-    return {std::move(chassis[0]), x::errors::NIL};
+    return errors::retrieve_one("chassis", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 
 x::errors::Error Client::del(const std::vector<Key> &keys) const {

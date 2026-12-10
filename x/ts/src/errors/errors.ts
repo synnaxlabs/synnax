@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { singleton } from "@/singleton";
 
@@ -72,7 +72,7 @@ export interface TypedClass extends Matchable {
    * creates a new subclass of the error that extends its type. So if the type of this
    * class is `dog` and subType is `labrador`, the type of the new class will be
    * `dog.labrador`.
-   * @returns a new TypedErrorClass.
+   * @returns a new TypedClass.
    */
   sub: (subType: string) => TypedClass;
 }
@@ -107,12 +107,12 @@ const createExactMatcher =
     e.type === type;
 
 /**
- * Creates a new class definition that implements the TypedErrorClass interface.
+ * Creates a new class definition that implements the TypedClass interface.
  * @param type - the type of the error.
- * @returns a new TypedErrorClass.
+ * @returns a new TypedClass.
  * @example
  * ```ts
- * class MyError extends createTypedError("my_error") {}
+ * class MyError extends createTyped("my_error") {}
  * ```
  */
 export const createTyped = (type: string): TypedClass =>

@@ -14,7 +14,6 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { ContextMenu } from "@/platform/context-menu";
@@ -30,34 +29,22 @@ export interface Action {
   onClick: () => void;
 }
 
-const TRIGGERS: Record<Slot, Triggers.Trigger> = {
-  enter: ["Enter"],
-  beside: ["Control", "Enter"],
-  alt: ["Alt", "Enter"],
-  rename: ContextMenu.RENAME_TRIGGER,
+/** Runs the second action of the highlighted result. The action bar provides it. */
+export const SECOND_ACTION_COMMAND = "palette_run_second_action";
+
+/** Runs the third action of the highlighted result. The action bar provides it. */
+export const THIRD_ACTION_COMMAND = "palette_run_third_action";
+
+/** Opens the menu of the highlighted result. The action bar provides it. */
+export const MORE_ACTIONS_COMMAND = "palette_show_more_actions";
+
+// Enter is the click of the highlighted result, which the list cursor runs.
+const SHORTCUTS: Record<Slot, string | Shortcut.Binding> = {
+  enter: Shortcut.parse("Enter"),
+  beside: SECOND_ACTION_COMMAND,
+  alt: THIRD_ACTION_COMMAND,
+  rename: ContextMenu.RENAME_COMMAND,
 };
-
-/** Opens the full menu of the highlighted result. */
-const MORE_TRIGGER: Triggers.Trigger = ["Control", "K"];
-
-type Mode = Exclude<Slot, "enter" | "rename"> | "more" | "none";
-
-// Enter is not here: it is the click of the highlighted row. Rename is a command.
-const CONFIG: Triggers.ModeConfig<Mode> = {
-  defaultMode: "none",
-  modes: {
-    none: [],
-    beside: [TRIGGERS.beside],
-    alt: [TRIGGERS.alt],
-    more: [MORE_TRIGGER],
-  },
-};
-
-const FLATTENED = Triggers.flattenConfig(CONFIG);
-
-// Above the select cursor, which takes a modified Enter as Enter at the default
-// priority.
-const PRIORITY = 1;
 
 /** @returns a ref for the bar, and how many actions fit on it from the left. */
 const useFit = (labels: string): [(el: HTMLDivElement | null) => void, number] => {
@@ -97,11 +84,11 @@ export interface ActionBarProps {
 }
 
 /**
- * The actions of the highlighted result, each with its key. It binds the keys of the
- * actions and of More while it is mounted, and stops them from reaching the select
- * cursor or the workspace, even when the result has no action for a key. Actions that
- * do not fit fold into More, which opens the menu of the result. Render it at the foot
- * of a palette pane, inside the palette's list.
+ * The actions of the highlighted result, each with its key. It provides the commands of
+ * the actions and of More while it is mounted, so their keys never reach the workspace,
+ * even when the result has no action for a key. Actions that do not fit fold into More,
+ * which opens the menu of the result. Render it at the foot of a palette pane, inside
+ * the palette's list.
  */
 export const ActionBar = ({ actions }: ActionBarProps): ReactElement => {
   const { close } = Dialog.useContext();
@@ -122,22 +109,14 @@ export const ActionBar = ({ actions }: ActionBarProps): ReactElement => {
       more == null ? undefined : { x: more.left, y: more.top },
     );
   };
-  Triggers.use({
-    triggers: FLATTENED,
-    priority: PRIORITY,
-    callback: ({ triggers, stage, stopPropagation }) => {
-      stopPropagation();
-      if (stage !== "start") return;
-      const mode = Triggers.determineMode(CONFIG, triggers);
-      if (mode === "more") return openMenu();
-      const action = actions.find(({ slot }) => slot === mode);
-      if (action != null) run(action);
-    },
-  });
-  Shortcut.useCommand(ContextMenu.RENAME_COMMAND, () => {
-    const action = actions.find(({ slot }) => slot === "rename");
+  const runSlot = (slot: Slot): void => {
+    const action = actions.find((a) => a.slot === slot);
     if (action != null) run(action);
-  });
+  };
+  Shortcut.useCommand(SECOND_ACTION_COMMAND, () => runSlot("beside"));
+  Shortcut.useCommand(THIRD_ACTION_COMMAND, () => runSlot("alt"));
+  Shortcut.useCommand(ContextMenu.RENAME_COMMAND, () => runSlot("rename"));
+  Shortcut.useCommand(MORE_ACTIONS_COMMAND, openMenu);
   return (
     <Flex.Box
       x
@@ -154,7 +133,7 @@ export const ActionBar = ({ actions }: ActionBarProps): ReactElement => {
             variant="text"
             // Enter is the action a person takes without reading the list.
             textColor={action.slot === "enter" ? 11 : 9}
-            triggerIndicator={TRIGGERS[action.slot]}
+            shortcut={SHORTCUTS[action.slot]}
             onClick={() => run(action)}
             className={CSS.cls(i >= fits && CSS.BEM("palette", "action", "folded"))}
           >
@@ -166,7 +145,7 @@ export const ActionBar = ({ actions }: ActionBarProps): ReactElement => {
         ref={moreRef}
         variant="text"
         textColor={9}
-        triggerIndicator={MORE_TRIGGER}
+        shortcut={MORE_ACTIONS_COMMAND}
         onClick={openMenu}
       >
         More
@@ -180,8 +159,8 @@ export interface ActionItemsProps {
 }
 
 /**
- * The actions as menu items with their keys, to lead the menu of the result. They are
- * a group of their own, since they show no icons.
+ * The actions as menu items with their keys, to lead the menu of the result. They are a
+ * group of their own, since they show no icons.
  */
 export const ActionItems = ({ actions }: ActionItemsProps): ReactElement => (
   <>
@@ -190,7 +169,7 @@ export const ActionItems = ({ actions }: ActionItemsProps): ReactElement => (
         key={slot}
         itemKey={`palette-${slot}`}
         onClick={onClick}
-        triggerIndicator={TRIGGERS[slot]}
+        shortcut={SHORTCUTS[slot]}
       >
         {label}
       </Menu.Item>

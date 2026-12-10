@@ -51,7 +51,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         )
       }
       onRename={(record) => rename(toResource(record))}
-      renameTrigger={ContextMenu.RENAME_TRIGGER}
     />
   );
 };
@@ -139,7 +138,7 @@ const DirectoryContextMenu: Tree.ContextMenu = (props) => {
       {isSingle && hasUpdatePermission && (
         <ContextMenu.RenameItem
           onClick={() => rename(resources[0])}
-          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
       <Menu.Divider />

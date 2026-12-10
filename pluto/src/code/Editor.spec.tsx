@@ -25,6 +25,7 @@ const { useMonacoMock, useLanguageMock } = vi.hoisted(() => ({
 vi.mock("@/code/Provider", () => ({
   useMonaco: useMonacoMock,
   useLanguage: useLanguageMock,
+  useRetry: () => () => {},
 }));
 
 // useRenameAvailable dynamically imports this module to reach the LSP rename providers.
@@ -234,14 +235,11 @@ const createFakeMonaco = () => {
       return lastCreatedModel;
     }),
     setTheme: vi.fn(),
-    addKeybindingRule: vi.fn(() => ({ dispose: vi.fn() })),
     InjectedTextCursorStops: { Both: 0, Right: 1, Left: 2, None: 3 },
   };
   return {
     editor,
     Uri: { parse: vi.fn((raw: string) => ({ raw, toString: () => raw })) },
-    KeyMod: { CtrlCmd: 2048, Shift: 1024 },
-    KeyCode: { KeyP: 46 },
     MarkerSeverity: { ...SEVERITY, 1: "Hint", 2: "Info", 4: "Warning", 8: "Error" },
     setMarkers: (next: Marker[]) => {
       markers = next;
@@ -585,6 +583,64 @@ describe("Editor", () => {
       const { unmount } = renderEditor({ autoFocus: true });
       unmount();
       expect(cancel).toHaveBeenCalledWith(7);
+    });
+  });
+
+  describe("commands", () => {
+    let context: Shortcut.ContextValue | undefined;
+    const Bench = () => {
+      context = Shortcut.useContext();
+      return <Code.Editor language="arc" />;
+    };
+    const renderWithShortcuts = () =>
+      render(
+        <Shortcut.Provider>
+          <Bench />
+        </Shortcut.Provider>,
+      );
+
+    // Accepts a rename only at the start of the line.
+    const RENAME_AT_START = {
+      resolveRenameLocation: (_: unknown, position: { column: number }) =>
+        position.column === 1
+          ? { range: {}, text: "a" }
+          : { rejectReason: "not a symbol" },
+    };
+
+    it("should format the code when the format command runs", () => {
+      renderWithShortcuts();
+      expect(context?.run(Code.FORMAT_COMMAND)).toBe(true);
+      expect(monaco.editorInstance.trigger).toHaveBeenCalledWith(
+        "contextMenu",
+        "editor.action.formatDocument",
+        null,
+      );
+    });
+
+    it("should rename the symbol under the cursor when the rename command runs", async () => {
+      setRenameProviders([RENAME_AT_START]);
+      renderWithShortcuts();
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      expect(context?.run(Code.RENAME_COMMAND)).toBe(true);
+      expect(monaco.editorInstance.trigger).toHaveBeenCalledWith(
+        "contextMenu",
+        "editor.action.rename",
+        null,
+      );
+    });
+
+    it("should not provide rename while the cursor is not on a renameable symbol", async () => {
+      setRenameProviders([RENAME_AT_START]);
+      renderWithShortcuts();
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      const editor = monaco.editorInstance;
+      act(() => {
+        editor.setPosition({ lineNumber: 1, column: 3 });
+        editor.emitCursor({});
+      });
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(false));
+      expect(context?.run(Code.RENAME_COMMAND)).toBe(false);
+      expect(editor.trigger).not.toHaveBeenCalled();
     });
   });
 

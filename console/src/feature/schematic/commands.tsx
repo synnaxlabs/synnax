@@ -15,7 +15,7 @@ import { Command } from "@/platform/command";
 import { Schematic } from "@/platform/schematic";
 
 const CreateCommand = Command.create({
-  key: "create_schematic",
+  key: "schematic_create",
   name: "Create schematic",
   icon: <PSchematic.CreateIcon />,
   useOnSelect: Schematic.useCreate,
@@ -25,7 +25,7 @@ const CreateCommand = Command.create({
 /**
  * The commands that move, turn, flip, or reorder the selected symbols. A schematic in
  * edit mode provides them, their keys act only while the canvas has the focus, and the
- * Arrange menu shows their keys.
+ * Align and Arrange menus show their keys.
  */
 export const ARRANGE_COMMANDS = {
   alignLeft: Command.create({
@@ -126,4 +126,28 @@ export const ARRANGE_COMMANDS = {
   }),
 };
 
-export const COMMANDS = [CreateCommand, ...Object.values(ARRANGE_COMMANDS)];
+/**
+ * The commands that copy the properties of the one selected element and paste them onto
+ * the selection. A schematic in edit mode provides them, their keys act only while the
+ * canvas has the focus, and the context menu shows their keys.
+ */
+export const PROPERTIES_COMMANDS = {
+  copy: Command.create({
+    key: "schematic_copy_properties",
+    name: "Copy properties",
+    icon: <Icon.Copy />,
+    keys: ["Mod+Alt+C"],
+  }),
+  paste: Command.create({
+    key: "schematic_paste_properties",
+    name: "Paste properties",
+    icon: <Icon.Paste />,
+    keys: ["Mod+Alt+V"],
+  }),
+};
+
+export const COMMANDS = [
+  CreateCommand,
+  ...Object.values(ARRANGE_COMMANDS),
+  ...Object.values(PROPERTIES_COMMANDS),
+];

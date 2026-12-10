@@ -166,12 +166,14 @@ inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .chassis = parser
                        .field<std::vector<Chassis>>("chassis", std::vector<Chassis>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["chassis"] = x::json::to_array(this->chassis);
+    j["seq"] = this->seq;
     return j;
 }
 

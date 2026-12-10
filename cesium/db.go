@@ -18,8 +18,10 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -51,6 +53,21 @@ var (
 	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
 	// deleted channel failed, and the next Open removes them.
 	ErrRemoveFailed = errors.New("failed to remove the files of a deleted channel")
+	// ErrCleanFailed marks an error of the error handler: storage failed to clean the
+	// files, or the ends of files, that no data needs, such as a segment file with no
+	// live data or an old log. The next Open tries again, and so does each later log
+	// switch for an old log.
+	ErrCleanFailed = checkpoint.ErrCleanFailed
+	// ErrHandoffRefused marks an error of Handoff that refused its writer before the
+	// open of the next writer: on the old layout, or when the writer failed, failed to
+	// close, or held uncommitted samples. Handoff closed the writer and did not try the
+	// open, so the caller can open the next writer itself.
+	ErrHandoffRefused = errors.New("refused to hand off the writer")
+	// ErrTruncateFailed marks an error of the error handler: Open failed to truncate a
+	// channel to the samples its index has stamps for, and the next Open tries again.
+	ErrTruncateFailed = errors.New(
+		"failed to truncate a channel to the samples its index has stamps for",
+	)
 	// ErrDeletesDamaged marks an error of the error handler: Open found damaged records
 	// of deletes, and the channels that they deleted keep their data.
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
@@ -61,6 +78,10 @@ var (
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.
 	ErrTornDomains = domain.ErrTorn
+	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync,
+	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
+	// write is durable until the next Open.
+	ErrLogSyncFailed = log.ErrSyncFailed
 )
 
 // HeldError is the refusal of a writer open, a commit, or a delete that reaches the
@@ -84,14 +105,18 @@ type DB struct {
 	// waits for, since they write files with no lock held.
 	creates sync.WaitGroup
 	*options
-	// intents makes each delete durable until the files of its channels are gone.
+	// intents makes each delete durable until the files of its channels are gone. It is
+	// nil on the pointer log layout, whose log keeps the intents.
 	intents        *intents
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
 	// guard catches a skip predicate of a writer that calls into the DB.
 	guard skipGuard
-	// run orders the start of Run against Close.
-	run lifetime.Guard
+	// engine is the pointer log layout of the DB, and nil on the old layout.
+	engine *engine
+	// run orders the start of Run against Close, and started is true once Run began.
+	run     lifetime.Guard
+	started atomic.Bool
 	// drops holds the dropped channels whose files have not gone yet. Its lock orders
 	// the start of a removal against Close.
 	drops struct {
@@ -105,6 +130,19 @@ type DB struct {
 	}
 	mu struct {
 		dbs channelDBs
+		// channels is the channel list of the pointer log layout.
+		channels map[ChannelKey]logChannel
+		// torn holds the keys of the pointer log layout whose directory holds no
+		// segment that the state names and no channel file that passes its check: a
+		// directory that Open finds with a file other than a segment or check file,
+		// such as the channel file of a create that a crash cut short, or one that a
+		// removal left when it failed or stopped after its Drop. A Delete removes its
+		// files. A create writes over them, but a failed removal of the directory
+		// refuses a create until a Delete or the next Open removes the directory.
+		torn set.Set[ChannelKey]
+		// deleting holds the keys of the pointer log layout whose delete Run has not
+		// finished.
+		deleting set.Set[ChannelKey]
 		// indexRetains holds the release of the retain that each open data channel
 		// takes on its index, so that the files of an index go only after the files of
 		// each channel that names it.
@@ -125,42 +163,8 @@ type DB struct {
 	}
 }
 
-// channelDBs holds the unary DB of each channel.
 type channelDBs struct {
 	unary map[ChannelKey]unary.DB
-}
-
-// Write writes the frame to database at the specified start time. It commits each
-// index group of the frame right after it writes the group, in index key order, so a
-// group that fails, for example on a validation error, leaves the groups before it
-// committed.
-func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
-	db.guard.check()
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
-	_, span := db.T.Bench(ctx, "write")
-	defer span.End()
-	w, err := db.OpenWriter(ctx, WriterConfig{
-		Start:            start,
-		Channels:         frame.KeysSlice(),
-		EnableAutoCommit: new(true),
-	})
-	if err != nil {
-		return span.Error(err)
-	}
-	_, _, err = w.Write(ctx, frame, nil)
-	return span.Error(errors.Combine(err, w.Close()))
-}
-
-// WriteSeries writes a series into the specified channel at the specified start time.
-func (db *DB) WriteSeries(
-	ctx context.Context,
-	key channel.Key,
-	start telem.TimeStamp,
-	series telem.Series,
-) error {
-	return db.Write(ctx, start, telem.UnaryFrame(key, series))
 }
 
 // Read reads from the database at the specified time range and outputs a frame.
@@ -195,6 +199,12 @@ func (db *DB) Metrics() Metrics {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var size telem.Size
+	if db.engine != nil {
+		for key := range db.mu.channels {
+			size += storedSize(db.engine.state.Channel(key))
+		}
+		return Metrics{DiskSize: size}
+	}
 	for _, u := range db.mu.dbs.unary {
 		size += u.Size()
 	}
@@ -213,11 +223,15 @@ func (db *DB) Run(ctx context.Context) error {
 		return err
 	}
 	defer db.run.End()
+	db.started.Store(true)
 	sCtx, cancel := signal.WithCancel(
 		ctx,
 		signal.WithInstrumentation(db.Instrumentation),
 	)
 	defer cancel()
+	if db.engine != nil {
+		return db.engine.run(ctx, db.removeDeleted)
+	}
 	db.startGC(sCtx, db.options)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
 }
@@ -228,13 +242,16 @@ func (db *DB) Run(ctx context.Context) error {
 // ErrDBClosed and creates nothing. Close is not safe to call concurrently with any
 // other DB method.
 //
-// Close marks the database closed, so that it refuses new operations, and closes each
-// channel with no open writer, iterator, or delete. While a channel, open or deleted,
-// refuses, Close returns an error wrapping ErrOpen. Call it again after closing what
-// holds the channel: it closes the channels still open, and returns nil once all are
-// closed. Close waits for the removals of deleted channels. It starts none, except the
-// removal of an index that a removal it waits for frees, so the next Open removes the
-// files of a deleted channel that is open when Close starts.
+// Close marks the database closed, so that it refuses new operations. On the old
+// layout, it closes each channel with no open writer, iterator, or delete. While a
+// channel, open or deleted, refuses, Close returns an error wrapping ErrOpen. Call it
+// again after closing what holds the channel: it closes the channels still open, and
+// returns nil once all are closed. Close waits for the removals of deleted channels. It
+// starts none, except the removal of an index that a removal it waits for frees, so the
+// next Open removes the files of a deleted channel that is open when Close starts. On
+// the pointer log layout, neither Run's return nor Close waits for open writers and
+// iterators. After Run returns, make no call on them but Close: the Close of a writer
+// then returns ErrDBClosed at once, and only closes its own files.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()
@@ -245,12 +262,26 @@ func (db *DB) Close() error {
 	db.closed.Store(true)
 	db.mu.Unlock()
 	db.creates.Wait()
-	db.mu.Lock()
-	defer db.mu.Unlock()
+	if db.engine != nil {
+		if !first {
+			return nil
+		}
+		if db.started.Load() {
+			return db.engine.close()
+		}
+		// The owners close only while they run, so a DB that never ran runs them with a
+		// done context, which closes them in order.
+		done, cancel := context.WithCancel(context.Background())
+		cancel()
+		return db.engine.run(done, db.removeDeleted)
+	}
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. The releases below then find no removal running, so each keeps
-	// the files of its index for the next Open.
+	// the files of its index for the next Open. The wait holds no lock, so a call that
+	// passed the closed check before Close does not wait for the removals.
 	db.removals.Wait()
+	db.mu.Lock()
+	defer db.mu.Unlock()
 	// A data channel releases its retain on its index once it closes, so the data
 	// channels close before the indexes.
 	for key, u := range db.mu.dbs.unary {

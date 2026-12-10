@@ -159,7 +159,6 @@ var _ = Describe("help", func() {
 	)
 })
 
-// errWrite is the error of every write to failWriter.
 var errWrite = errors.New("write failed")
 
 type failWriter struct{}

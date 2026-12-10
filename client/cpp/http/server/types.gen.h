@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/secret/types.gen.h"
@@ -32,7 +33,7 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
 #include "x/cpp/payload/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/http/server/pb/http_server.pb.h"
@@ -389,6 +390,9 @@ struct Write {
     Request request;
     /// @brief channel is the channel whose commands send the request.
     ::synnax::channel::Key channel = 0;
+    /// @brief field is the ICD field whose values the commands of the channel set, if
+    /// any.
+    std::optional<::synnax::icd::FieldKey> field;
 
     static Write parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -570,6 +574,9 @@ struct Server {
 struct RetrieveResponse {
     /// @brief servers are the servers the request selects.
     std::vector<Server> servers;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

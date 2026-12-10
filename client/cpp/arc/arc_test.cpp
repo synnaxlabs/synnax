@@ -71,6 +71,33 @@ TEST(TestArc, testCreateMany) {
     ASSERT_TRUE(base(arcs[2]).name.starts_with("arc3_"));
 }
 
+/// @brief it should create an Arc from a record that holds channel lists, as the Core
+/// sets them.
+TEST(TestArc, testCreateDropsChannelLists) {
+    const auto client = new_test_client();
+    const auto name = random_arc_name("listed_arc");
+    Arc arc = AutomationArc{{.name = name, .reads = {1}, .writes = {2}}};
+    ASSERT_NIL(client.arcs.create(arc));
+    ASSERT_EQ(base(arc).name, name);
+    ASSERT_TRUE(base(arc).reads.empty());
+    ASSERT_TRUE(base(arc).writes.empty());
+}
+
+/// @brief it should create many Arcs from records that hold channel lists, as the Core
+/// sets them.
+TEST(TestArc, testCreateManyDropsChannelLists) {
+    const auto client = new_test_client();
+    auto arcs = std::vector<Arc>{
+        AutomationArc{{.name = random_arc_name("listed_arc"), .reads = {1}}},
+        ModuleArc{{.name = random_arc_name("listed_module"), .writes = {2}}},
+    };
+    ASSERT_NIL(client.arcs.create(arcs));
+    for (const auto &arc: arcs) {
+        ASSERT_TRUE(base(arc).reads.empty());
+        ASSERT_TRUE(base(arc).writes.empty());
+    }
+}
+
 /// @brief it should create a module and retrieve it as a module.
 TEST(TestArc, testModule) {
     const auto client = new_test_client();
@@ -316,6 +343,8 @@ sequence main {
     stage end {
     }
 }
+
+true => main
 )"}};
 
     ASSERT_NIL(client.arcs.create(arc));
@@ -342,16 +371,12 @@ sequence main {
     }
     ASSERT_TRUE(found_interval);
 
-    // The compiled scope tree should contain a sequential "main" scope
-    // with two member stages ("initial" and "end"). After the IR-refactor
-    // that replaced flat sequences/stages with the composable Scope tree,
-    // sequences and stages are no longer top-level struct fields; they
-    // live as nested Scopes under program->root.
+    // The copy of main is a sequential scope with two stages.
     const ::arc::ir::Scope *main_scope = nullptr;
     std::function<void(const ::arc::ir::Scope &)> find_main;
     find_main = [&](const ::arc::ir::Scope &scope) {
         if (main_scope != nullptr) return;
-        if (scope.key == "main" && scope.mode == ::arc::ir::ScopeMode::Sequential) {
+        if (scope.key == "$main_0" && scope.mode == ::arc::ir::ScopeMode::Sequential) {
             main_scope = &scope;
             return;
         }

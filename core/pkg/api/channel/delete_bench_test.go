@@ -15,7 +15,7 @@ import (
 	"github.com/onsi/gomega"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -26,7 +26,7 @@ func BenchmarkDelete(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	node := disttestutil.OpenNode(ctx)
-	layer, err := svctestutil.OpenLayer(ctx, node)
+	layer, err := svclayer.Open(ctx, node)
 	if err != nil {
 		b.Fatalf("failed to open the layer: %v", err)
 	}
@@ -36,6 +36,7 @@ func BenchmarkDelete(b *testing.B) {
 		}
 	}()
 	svc, err := apichannel.NewService(apichannel.ServiceConfig{
+		Holders: layer.TaskHolders,
 		DB:      node.DB,
 		RBAC:    layer.RBAC,
 		Channel: layer.Channel,

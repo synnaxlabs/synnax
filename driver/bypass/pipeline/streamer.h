@@ -12,9 +12,12 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
+#include <vector>
 
 #include "absl/log/log.h"
 
@@ -39,21 +42,26 @@ inline bool reopens(const x::errors::Error &err) {
 /// authority filtering is applied here; the bypass Writer filters unauthorized channels
 /// before it publishes to the bus.
 ///
-/// After a Core error for which reopens() holds, the Core half reopens with backoff
-/// and no retry limit, and read() keeps returning bus frames. Any other Core
-/// error ends read() with that error.
+/// After a Core error for which reopens() holds, the Core half reopens with backoff and
+/// no retry limit, and read() keeps returning bus frames. Any other Core error ends
+/// read() with that error.
 class Streamer final : public ::driver::pipeline::Streamer {
     std::shared_ptr<::driver::pipeline::StreamerFactory> factory;
     synnax::framer::StreamerConfig config;
     std::shared_ptr<Subscription> subscription;
     std::shared_ptr<Bus> bus;
     x::breaker::Breaker breaker;
+    /// @brief ends a reopen of the Core half that waits on the Core.
+    std::shared_ptr<freighter::Canceler>
+        reopen_canceler = std::make_shared<freighter::Canceler>();
     std::thread core_thread;
 
     std::mutex core_mu;
     /// @brief the open Core streamer, if any. Guarded by core_mu, and changed only on
     /// core_thread after construction.
     std::unique_ptr<::driver::pipeline::Streamer> core;
+    /// @brief the channels of the next Core open. Guarded by core_mu.
+    std::vector<synnax::channel::Key> channels;
 
     std::mutex server_mu;
     std::deque<x::telem::Frame> server_frames;
@@ -63,6 +71,19 @@ class Streamer final : public ::driver::pipeline::Streamer {
 
     std::mutex notify_mu;
     std::condition_variable notify_cv;
+
+    /// @brief guards on_core_change and last_core_change.
+    std::mutex watch_mu;
+    std::function<void(const x::errors::Error &)> on_core_change;
+    /// @brief the last change of the Core half, which watch_core replays, since the
+    /// core thread can report one before the watcher is set.
+    std::optional<x::errors::Error> last_core_change;
+
+    void core_changed(const x::errors::Error &err) {
+        std::lock_guard lock(this->watch_mu);
+        this->last_core_change = err;
+        if (this->on_core_change) this->on_core_change(err);
+    }
 
 public:
     /// @param core the Core streamer, or nullptr if its first open failed with a
@@ -82,7 +103,8 @@ public:
         subscription(std::move(subscription)),
         bus(std::move(bus)),
         breaker(breaker_config),
-        core(std::move(core)) {
+        core(std::move(core)),
+        channels(this->config.channels) {
         this->breaker.start();
         this->subscription->set_on_push([this] { this->notify_cv.notify_one(); });
         this->core_thread = std::thread([this, open_err] { this->run_core(open_err); });
@@ -130,20 +152,49 @@ public:
         return this->server_err.skip({freighter::ERR_EOF, freighter::STREAM_CLOSED});
     }
 
+    void watch_core(
+        const std::function<void(const x::errors::Error &)> &on_change
+    ) override {
+        std::lock_guard lock(this->watch_mu);
+        this->on_core_change = on_change;
+        if (this->last_core_change.has_value())
+            this->on_core_change(*this->last_core_change);
+    }
+
     void close_send() override {
         std::lock_guard lock(this->core_mu);
         this->breaker.stop();
+        this->reopen_canceler->cancel();
         if (this->core != nullptr) this->core->close_send();
+    }
+
+    /// @brief subscribes to the new channels on the bus, then sets them on the Core
+    /// half. If the Core half rejects them, the streamer keeps the channels it had.
+    x::errors::Error
+    set_channels(const std::vector<synnax::channel::Key> &channels) override {
+        std::lock_guard lock(this->core_mu);
+        this->subscription->set_keys(channels);
+        if (this->core != nullptr)
+            if (const auto err = this->core->set_channels(channels)) {
+                this->subscription->set_keys(this->channels);
+                return err;
+            }
+        this->channels = channels;
+        return x::errors::NIL;
     }
 
 private:
     void run_core(x::errors::Error err) {
         if (this->core != nullptr) err = this->read_core();
-        while (reopens(err) && this->breaker.running() &&
-               this->breaker.wait_unlimited(err))
+        while (reopens(err) && this->breaker.running()) {
+            this->core_changed(err);
+            if (!this->breaker.wait_unlimited(err)) break;
             err = this->stream_core();
+        }
         // A close_send() that ends the wait for the Core is not a Core failure.
-        if (!this->breaker.running() && reopens(err)) err = freighter::STREAM_CLOSED;
+        if (!this->breaker.running() &&
+            (reopens(err) || err.matches(x::errors::CANCELLED)))
+            err = freighter::STREAM_CLOSED;
         {
             std::lock_guard lock(this->server_mu);
             this->server_err = err;
@@ -154,13 +205,32 @@ private:
 
     /// @returns the error that ended this session with the Core.
     x::errors::Error stream_core() {
-        auto [opened, open_err] = this->factory->open_streamer(this->config);
+        auto config = this->config;
+        {
+            std::lock_guard lock(this->core_mu);
+            config.channels = this->channels;
+        }
+        auto [opened, open_err] = this->factory->open_streamer(
+            config,
+            this->reopen_canceler
+        );
         if (open_err) return open_err;
+        x::errors::Error set_err;
+        std::unique_ptr<::driver::pipeline::Streamer> rejected;
         {
             std::lock_guard lock(this->core_mu);
             this->core = std::move(opened);
             if (!this->breaker.running()) this->core->close_send();
+            // A set_channels that ran during the open missed this streamer.
+            else if (this->channels != config.channels)
+                set_err = this->core->set_channels(this->channels);
+            if (set_err) rejected = std::move(this->core);
         }
+        if (set_err) {
+            if (const auto close_err = rejected->close()) return close_err;
+            return set_err;
+        }
+        this->core_changed(x::errors::NIL);
         return this->read_core();
     }
 
@@ -216,10 +286,13 @@ public:
     /// reach the sink. Core frames reach it once the Core half opens.
     /// @returns any Core open error that is not transient.
     std::pair<std::unique_ptr<::driver::pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config) override {
+    open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
         if (this->subject.group != 0)
             config.exclude_groups.push_back(this->subject.group);
-        auto [core, open_err] = this->server->open_streamer(config);
+        auto [core, open_err] = this->server->open_streamer(config, canceler);
         if (open_err && !reopens(open_err)) return {nullptr, open_err};
         auto subscription = this->bus->subscribe(config.channels);
         VLOG(1) << "[bus.streamer_factory] opened streamer for "

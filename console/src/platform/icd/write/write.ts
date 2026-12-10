@@ -7,17 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DisconnectedError, icd, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  type device,
+  DisconnectedError,
+  icd,
+  type Synnax,
+  type task,
+} from "@synnaxlabs/client";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
 import { DataType, deep } from "@synnaxlabs/x";
+import type { z } from "zod";
 
-import { bindingDataType, encodes, valueKind } from "@/platform/icd/dataType";
+import { bindingDataType, encodes } from "@/platform/icd/dataType";
 import { ZERO_DEFAULTS } from "@/platform/icd/default";
 import {
   appendFields,
   editable,
   type EditParams,
+  formatOf,
   type Formats,
   type Inserter,
   useFormats,
@@ -27,6 +37,7 @@ import { createMessage } from "@/platform/icd/inferred";
 import {
   type Field,
   jsonFields,
+  type Messages,
   retrieveMessages,
   writeFields,
 } from "@/platform/icd/read";
@@ -43,10 +54,6 @@ const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
 /** @returns the name that deploying gives the command channel of field after prefix. */
 export const commandName = (prefix: string, { name }: Pick<Field, "name">): string =>
   `${prefix}_${channel.escapeInvalidName(name)}_cmd`;
-
-/** Tells the user what to do when the ICD no longer has the message of a write. */
-export const MISSING_DESCRIPTION =
-  "The ICD no longer has this message. Pick another message format.";
 
 /**
  * @returns message with no command channels, so deploying gives each field the channel
@@ -91,39 +98,96 @@ export const unselected = (
   return new Set(fields.filter(never).map(({ key }) => key));
 };
 
+/** @returns the fields of message that a fixed multiplexor never selects, by key. */
+const unsentOf = (
+  message: icd.Message,
+  bindings: icd.WriteBinding[],
+): Set<icd.FieldKey> =>
+  message.payload.format === "binary"
+    ? unselected(message.payload, bindings)
+    : new Set<icd.FieldKey>();
+
 /**
- * @returns bindings, changed to suit the fields that a write binds of message: no
- * binding of a field that is gone, no fixed value of another kind, and no data type
- * that its field does not take. A field that a fixed multiplexor never selects takes no
- * channel. Each other field with no default and no binding takes a channel. When no
- * field takes one, the first field does, because the Core refuses a message that binds
- * no channels.
+ * @returns bindings with no channel on a field in never, and a new channel on each
+ * other field of fields that has no default and no binding.
  */
-export const suit = (
+const complete = (
+  bindings: icd.WriteBinding[],
+  fields: Field[],
+  never: Set<icd.FieldKey>,
+): icd.WriteBinding[] => {
+  const bound = new Set(bindings.map(({ field }) => field));
+  return [
+    ...bindings.filter((b) => b.type !== "channel" || !never.has(b.field)),
+    ...fields
+      .filter((f) => !never.has(f.key) && f.default == null && !bound.has(f.key))
+      .map((f) => channelBinding(f.key)),
+  ];
+};
+
+/**
+ * @returns bindings, changed to suit the fields that the multiplexors of message
+ * select: no channel on a field that a fixed multiplexor never selects, and a new
+ * channel on each selected field with no default and no binding. An edit of a
+ * multiplexor applies it, so the edit leaves a write that the Core accepts.
+ */
+export const select = (
+  message: icd.Message,
+  bindings: icd.WriteBinding[],
+): icd.WriteBinding[] =>
+  complete(bindings, writeFields(message), unsentOf(message, bindings));
+
+/**
+ * @returns whether bindings put a field that message has and sends on a channel. The
+ * Core refuses a message that binds no channels, and a channel on a field that it never
+ * sends. A save drops the binding of a field that message lacks.
+ */
+export const channeled = (
+  message: icd.Message,
+  bindings: icd.WriteBinding[],
+): boolean => {
+  const keys = new Set(writeFields(message).map(({ key }) => key));
+  const never = unsentOf(message, bindings);
+  return bindings.some(
+    ({ type, field }) => type === "channel" && keys.has(field) && !never.has(field),
+  );
+};
+
+/**
+ * @returns the field of message that takes a channel when no field that it sends with
+ * bindings has one: the first field that it sends and that selects no other field, else
+ * the first field that it sends. A multiplexor on a channel can select each of its
+ * fields, so each would need a channel or a default.
+ */
+export const channelField = (
+  message: icd.Message,
+  bindings: icd.WriteBinding[],
+): Field | undefined => {
+  const never = unsentOf(message, bindings);
+  const sent = writeFields(message).filter(({ key }) => !never.has(key));
+  const multiplexors = new Set(
+    message.payload.format === "binary"
+      ? message.payload.fields.map(({ multiplexor }) => multiplexor)
+      : [],
+  );
+  return sent.find(({ key }) => !multiplexors.has(key)) ?? sent[0];
+};
+
+/**
+ * @returns bindings, without the binding of a field that message lacks. A field that a
+ * fixed multiplexor never selects takes no channel. Each other field with no default
+ * and no binding takes a channel. When no field takes one, the field of channelField
+ * does, because the Core refuses a message that binds no channels.
+ */
+const suit = (
   bindings: icd.WriteBinding[],
   message: icd.Message,
 ): icd.WriteBinding[] => {
   const fields = writeFields(message);
-  const byKey = new Map(fields.map((f) => [f.key, f]));
-  const kept = bindings.flatMap((b): icd.WriteBinding[] => {
-    const field = byKey.get(b.field);
-    if (field == null) return [];
-    if (b.type === "value") return b.value.type === valueKind(field) ? [b] : [];
-    if (b.dataType == null || encodes(field, b.dataType)) return [b];
-    return [{ type: "channel", field: b.field, channel: b.channel }];
-  });
-  const { payload } = message;
-  const never =
-    payload.format === "binary" ? unselected(payload, kept) : new Set<icd.FieldKey>();
-  const selected = fields.filter(({ key }) => !never.has(key));
-  const bound = new Set(kept.map(({ field }) => field));
-  const suited = [
-    ...kept.filter((b) => b.type !== "channel" || !never.has(b.field)),
-    ...selected
-      .filter((f) => f.default == null && !bound.has(f.key))
-      .map((f) => channelBinding(f.key)),
-  ];
-  const first = selected.at(0);
+  const keys = new Set(fields.map(({ key }) => key));
+  const kept = bindings.filter(({ field }) => keys.has(field));
+  const suited = complete(kept, fields, unsentOf(message, kept));
+  const first = channelField(message, kept);
   if (first == null || suited.some(({ type }) => type === "channel")) return suited;
   return [channelBinding(first.key), ...suited.filter((b) => b.field !== first.key)];
 };
@@ -179,7 +243,7 @@ export const create = (
  * sends it.
  * @returns the fields it appends.
  */
-export const append = (
+const append = (
   to: Inserter,
   message: icd.Message,
   fields: icd.JSONField[],
@@ -266,6 +330,45 @@ export const send = async ({
   return write;
 };
 
+export interface ReuseParams {
+  client: Synnax;
+  /** The open forms of the ICDs. */
+  formats: Formats;
+  /** The held message to send. Its ICD must have an open form. */
+  fit: Reuse.HeldFit;
+  /** The fields that the target sends, as a sample of its topic infers them. */
+  fields: icd.JSONField[];
+}
+
+/**
+ * @returns the write of the held message of fit, as send gives it. The message gains
+ * each of fields that it lacks. Each field of the message at a pointer of fields takes
+ * a channel, but a timestamp sends the time of each write.
+ */
+export const reuse = async ({
+  client,
+  formats,
+  fit,
+  fields,
+}: ReuseParams): Promise<icd.WriteMessage> => {
+  const form = formatOf(formats, fit.icd);
+  const messageOf = (): icd.Message => {
+    const message = form.value().messages.find(({ key }) => key === fit.message.key);
+    if (message == null) throw new Error(`The ICD no longer has ${fit.message.name}`);
+    return message;
+  };
+  append(form, messageOf(), fields);
+  const message = messageOf();
+  const bound = jsonFields(message)
+    .filter(
+      (f) =>
+        f.type !== "timestamp" &&
+        fields.some(({ pointer }) => Reuse.covers(f, pointer)),
+    )
+    .map(({ key }) => key);
+  return await send({ client, formats, icd: fit.icd, message, bound });
+};
+
 /**
  * @returns a function that sends the message of a format pick, as send does, then
  * calls onSent with its write. A failure shows an error status.
@@ -320,81 +423,230 @@ export const addMessages = async ({
 
 /** Keys and names the command channel of each field of a write. */
 export interface ChannelNaming {
-  /** @returns the key of the field's channel in the write record of the device. */
-  key: (field: Pick<Field, "key">) => string;
+  /** Where the write sends its message, such as a topic. */
+  address: string;
   /** @returns the name of a new command channel for the field. */
   name: (field: Pick<Field, "name">) => string;
 }
 
-/**
- * @returns each channel binding of write whose field is in fields, with what its
- * command channel needs. A new channel takes the data type of the binding, or the
- * default of its field when the binding names none or one that the field no longer
- * takes.
- */
-const commandChannels = (
-  fields: Field[],
-  write: icd.WriteMessage,
-  naming: ChannelNaming,
-): [icd.ChannelWriteBinding, Task.CommandChannelSpec][] =>
-  write.bindings.flatMap(
-    (binding): [icd.ChannelWriteBinding, Task.CommandChannelSpec][] => {
-      if (binding.type !== "channel") return [];
-      const field = fields.find(({ key }) => key === binding.field);
-      // The Core rejects a binding to a field that the message lacks.
-      if (field == null) return [];
-      const { dataType = "" } = binding;
-      const suited = dataType !== "" && encodes(field, dataType);
-      return [
-        [
-          binding,
-          {
-            propertiesKey: naming.key(field),
-            channel: binding.channel,
-            name: naming.name(field),
-            dataType: bindingDataType(suited ? binding : {}, field),
-            dataTypes: DataType.ALL.map((dt) => dt.toString()).filter((dt) =>
-              encodes(field, dt),
-            ),
-          },
-        ],
-      ];
-    },
+/** @returns the key of the field's channel in the write record of the device. */
+export const propertiesKey = (
+  { address }: ChannelNaming,
+  { key }: Pick<Field, "key">,
+): string => `${address}#${key}`;
+
+/** A write of a task, with how it keys and names the command channels of its fields. */
+export interface CommandTarget {
+  icd: icd.Key;
+  message: icd.WriteMessage;
+  naming: ChannelNaming;
+  /** A disabled target holds its channels, but gets none. */
+  disabled?: boolean;
+}
+
+const boundChannels = ({ bindings }: icd.WriteMessage): channel.Key[] =>
+  bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : []));
+
+/** @returns the keys in the write record of the device that the bindings read. */
+const boundKeys = ({ naming, message }: CommandTarget): string[] =>
+  message.bindings.flatMap((b) =>
+    b.type === "channel" ? [propertiesKey(naming, { key: b.field })] : [],
   );
 
 /**
- * @returns a function that gives what the command channel of each channel binding of a
- * write needs, from the fields of the open ICDs, current with each edit.
+ * @returns a function that gives the channels that record holds at an address for
+ * fields that no target has. A channel that a field or a binding of a target holds is
+ * never one, and nor is one that a binding of another task on the device holds or reads
+ * at its key.
+ */
+const formerChannels = (
+  record: Record<string, channel.Key>,
+  targets: { target: CommandTarget; fields: Field[] }[],
+  others: CommandTarget[],
+): ((address: string) => channel.Key[]) => {
+  const live = new Set([
+    ...targets.flatMap(({ target, fields }) =>
+      fields.map((field) => propertiesKey(target.naming, field)),
+    ),
+    ...others.flatMap(boundKeys),
+  ]);
+  const held = new Set([
+    ...Object.entries(record)
+      .filter(([key]) => live.has(key))
+      .map(([, ch]) => ch),
+    ...[...targets.map(({ target }) => target), ...others].flatMap(({ message }) =>
+      boundChannels(message),
+    ),
+  ]);
+  return (address) => {
+    const prefix = `${address}#`;
+    // A field key holds no #, so a key of another address never passes.
+    return Object.entries(record)
+      .filter(
+        ([key, ch]) =>
+          key.startsWith(prefix) &&
+          !key.slice(prefix.length).includes("#") &&
+          !live.has(key) &&
+          !held.has(ch),
+      )
+      .map(([, ch]) => ch);
+  };
+};
+
+const fieldsOf = (messages: Messages, { icd: key, message }: CommandTarget): Field[] =>
+  writeFields(messages.get(key)?.find((m) => m.key === message.message));
+
+/**
+ * @returns each channel binding of each enabled target whose field is in its message,
+ * with what its command channel needs, in the order of targets. A new channel takes the
+ * data type of the binding, or the default of its field when the binding names none or
+ * one that the field no longer takes. A field that is removed and added again keeps the
+ * channel that record holds for it, when that channel has the name of a new one.
+ */
+const commandChannels = (
+  targets: CommandTarget[],
+  messages: Messages,
+  record: Record<string, channel.Key>,
+  others: CommandTarget[],
+): [icd.ChannelWriteBinding, Task.CommandChannelSpec][] => {
+  const withFields = targets.map((target) => ({
+    target,
+    fields: fieldsOf(messages, target),
+  }));
+  const formerAt = formerChannels(record, withFields, others);
+  return withFields.flatMap(({ target, fields }) => {
+    if (target.disabled === true) return [];
+    const { naming, message } = target;
+    const former = formerAt(naming.address);
+    return message.bindings.flatMap(
+      (binding): [icd.ChannelWriteBinding, Task.CommandChannelSpec][] => {
+        if (binding.type !== "channel") return [];
+        const field = fields.find(({ key }) => key === binding.field);
+        // The Core rejects a binding to a field that the message lacks.
+        if (field == null) return [];
+        const { dataType = "" } = binding;
+        const suited = dataType !== "" && encodes(field, dataType);
+        return [
+          [
+            binding,
+            {
+              propertiesKey: propertiesKey(naming, field),
+              channel: binding.channel,
+              name: naming.name(field),
+              dataType: bindingDataType(suited ? binding : {}, field),
+              dataTypes: DataType.ALL.map((dt) => dt.toString()).filter((dt) =>
+                encodes(field, dt),
+              ),
+              former,
+            },
+          ],
+        ];
+      },
+    );
+  });
+};
+
+/** The config of a task that writes to one device, or to none yet. */
+interface DeviceConfig {
+  device?: device.Key | null;
+}
+
+/** Reads the writes of the tasks of one type. */
+export interface OthersParams<C extends DeviceConfig> {
+  /** Parses the config of a task of the type. */
+  config: z.ZodType<C>;
+  /** @returns the writes of a config, keyed and named as its task deploys them. */
+  targetsOf: (config: C) => CommandTarget[];
+}
+
+interface OthersOfParams {
+  /** The task to leave out, or null for none. */
+  task: task.Key | null;
+  device: device.Key;
+}
+
+const othersOf = <C extends DeviceConfig>(
+  tasks: task.Task[],
+  { task: key, device }: OthersOfParams,
+  { config, targetsOf }: OthersParams<C>,
+): CommandTarget[] =>
+  tasks.flatMap((t) =>
+    t.key === key || t.config.device !== device
+      ? []
+      : targetsOf(config.parse(t.config)),
+  );
+
+/**
+ * @returns the writes of the other tasks on device of the type of the enclosing task
+ * form, current with each change. Suspends until the tasks load.
+ * @throws {ZodError} if the config of such a task does not parse.
+ */
+export const useOthers = <C extends DeviceConfig>(
+  device: device.Key,
+  params: OthersParams<C>,
+): CommandTarget[] => {
+  const key = Task.useKey();
+  const type = Form.useFieldValue(Task.formPath.type);
+  const tasks = PTask.useMultiple({ where: { type: { eq: type } } });
+  return othersOf(tasks, { task: key, device }, params);
+};
+
+export interface RetrieveOthersParams extends OthersOfParams {
+  type: string;
+}
+
+/**
+ * @returns the writes of the tasks of type on device, other than task.
+ * @throws {ZodError} if the config of such a task does not parse.
+ */
+export const retrieveOthers = async <C extends DeviceConfig>(
+  client: Synnax,
+  { type, ...rest }: RetrieveOthersParams,
+  params: OthersParams<C>,
+): Promise<CommandTarget[]> =>
+  othersOf(await client.tasks.retrieve({ type }), rest, params);
+
+/**
+ * @returns a function that gives what the command channel of each channel binding of
+ * the enabled targets of a task needs, in order, from the fields of the open ICDs,
+ * current with each edit, the write record of the device, and the writes of the other
+ * tasks on the device.
  */
 export const useCommandChannels = (): ((
-  write: { icd: icd.Key; message: icd.WriteMessage },
-  naming: ChannelNaming,
+  targets: CommandTarget[],
+  record: Record<string, channel.Key>,
+  others: CommandTarget[],
 ) => Task.CommandChannelSpec[]) => {
   const messages = useMessages();
-  return ({ icd: key, message }, naming) =>
-    commandChannels(
-      writeFields(messages.get(key)?.find((m) => m.key === message.message)),
-      message,
-      naming,
-    ).map(([, spec]) => spec);
+  return (targets, record, others) =>
+    commandChannels(targets, messages, record, others).map(([, spec]) => spec);
 };
 
 /**
- * Gives each channel binding of write a command channel that its field takes: the one
- * it has, the one that record holds at its key, or a new one. Changes the bindings of
- * write and the channels of record in place.
+ * Gives each channel binding of each enabled target a command channel that its field
+ * takes, in order: the one it has, the one that record holds at its key, the one that
+ * record holds at its address for a field of its name that no target has and no other
+ * task uses, or a new one. Changes the bindings of targets and the channels of record
+ * in place, each as it gets its channel, so a failure keeps the channels given before
+ * it.
+ * @param others - The writes of the other tasks on the device.
  */
 export const configureChannels = async (
   client: Synnax,
   record: Record<string, channel.Key>,
-  write: { icd: icd.Key; message: icd.WriteMessage },
-  naming: ChannelNaming,
+  targets: CommandTarget[],
+  others: CommandTarget[],
 ): Promise<void> => {
-  if (!write.message.bindings.some(({ type }) => type === "channel")) return;
-  const messages = await retrieveMessages(client, [write.icd]);
-  const fields = writeFields(
-    messages.get(write.icd)?.find(({ key }) => key === write.message.message),
+  if (!targets.some(({ message }) => boundChannels(message).length > 0)) return;
+  const messages = await retrieveMessages(
+    client,
+    targets.map(({ icd }) => icd),
   );
-  for (const [binding, spec] of commandChannels(fields, write.message, naming))
-    binding.channel = await Task.configureCommandChannel(client, record, spec);
+  const channels = commandChannels(targets, messages, record, others);
+  await Task.configureCommandChannels(
+    client,
+    record,
+    channels.map(([, spec]) => spec),
+    (i, key) => (channels[i][0].channel = key),
+  );
 };

@@ -18,8 +18,8 @@ import (
 
 // skipGuard catches a skip predicate that calls into Cesium, which can deadlock on a
 // claim lock. In a test build, enter marks the goroutine that runs a predicate, and
-// check panics on a Cesium call from a marked goroutine. A release build never marks
-// a goroutine, and check returns at once.
+// check panics on a Cesium call from a marked goroutine. A release build never marks a
+// goroutine, and check returns at once.
 type skipGuard struct {
 	mu     sync.Mutex
 	marked set.Set[uint64]
@@ -37,7 +37,6 @@ func (g *skipGuard) enter() uint64 {
 	return id
 }
 
-// leave unmarks the goroutine with id.
 func (g *skipGuard) leave(id uint64) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

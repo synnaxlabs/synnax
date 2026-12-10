@@ -121,12 +121,11 @@ func (c Config) distribution() framer.StreamerConfig {
 
 // ServiceConfig is the configuration for opening a new streamer service.
 type ServiceConfig struct {
-	// Calculation is used to update the calculation request manager with the provided
-	// keys.
+	// Calculation updates the calculation request manager with the requested keys.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
-	// Channel is used to retrieve channel information.
+	// Channel retrieves channels.
 	//
 	// [REQUIRED]
 	Channel *channel.Service

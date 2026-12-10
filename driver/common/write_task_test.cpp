@@ -9,8 +9,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <future>
 #include <iterator>
+#include <stdexcept>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -26,7 +28,21 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::common {
+namespace {
+/// @brief creates a mock task context with no client and an open outbox.
+std::shared_ptr<task::MockContext> create_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+}
+
+/// @brief a sink that records the commands of each write as its outputs take them.
 class MockSink final : public Sink, public pipeline::testutil::Sink {
+    /// @brief the outputs of the sink.
+    std::vector<Output> outs;
+
 public:
     /// @brief number of times start() was called.
     size_t start_count = 0;
@@ -45,7 +61,8 @@ public:
         const std::shared_ptr<std::vector<x::errors::Error>> &errors
     ):
         common::Sink(state_rate, outputs, data_saving_disabled),
-        driver::pipeline::testutil::Sink(writes, errors) {}
+        driver::pipeline::testutil::Sink(writes, errors),
+        outs(outputs) {}
 
     x::errors::Error
     start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
@@ -60,9 +77,17 @@ public:
         return x::errors::NIL;
     }
 
+    /// @brief records a frame of the command of each output, as the data type of the
+    /// output. Records nothing when no output has a command.
     x::errors::Error write(x::telem::Frame &frame) override {
-        auto err = pipeline::testutil::Sink::write(frame);
-        this->set_state(frame);
+        const auto &commands = this->convert(frame);
+        x::telem::Frame taken;
+        for (const auto &out: this->outs)
+            if (const auto *value = commands.find(out.command, out.data_type))
+                taken.emplace(out.command, x::telem::Series(*value, out.data_type));
+        if (taken.empty()) return x::errors::NIL;
+        auto err = pipeline::testutil::Sink::write(taken);
+        this->set_state();
         return err;
     }
 };
@@ -93,6 +118,23 @@ public:
     }
 };
 
+/// @brief holds the opens of a test factory until release.
+class Gate {
+    std::promise<void> promise;
+    bool released = false;
+
+public:
+    /// @brief the future that the factory waits on before each open.
+    std::shared_future<void> future = this->promise.get_future().share();
+
+    /// @brief lets the opens through. Later calls do nothing.
+    void release() {
+        if (this->released) return;
+        this->released = true;
+        this->promise.set_value();
+    }
+};
+
 /// @brief set_state should use the last sample from a multi-sample series.
 TEST(TestCommonWriteTask, testSetStateUsesLastSample) {
     x::breaker::Breaker cancel;
@@ -116,7 +158,7 @@ TEST(TestCommonWriteTask, testSetStateUsesLastSample) {
 
     auto sink = std::make_unique<MockSink>(
         x::telem::HERTZ * 10,
-        std::vector<Sink::Output>{{1, state}},
+        std::vector<Sink::Output>{{1, state, x::telem::UINT8_T, "cmd"}},
         false,
         writes,
         errors
@@ -136,10 +178,7 @@ TEST(TestCommonWriteTask, testSetStateUsesLastSample) {
 
     synnax::task::Task task;
     task.key = x::uuid::create();
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
 
     WriteTask write_task(
         task,
@@ -180,7 +219,7 @@ TEST(TestCommonWriteTask, ReadWakesForCommandSetBeforeWait) {
         SCOPED_TRACE(std::to_string(hz) + " Hz");
         MockSink sink(
             rate,
-            {{1, state}},
+            {{1, state, x::telem::UINT8_T, "cmd"}},
             false,
             std::make_shared<x::sync::List<x::telem::Frame>>(),
             std::make_shared<std::vector<x::errors::Error>>()
@@ -210,7 +249,7 @@ TEST(TestCommonWriteTask, ReadWaitsForNextCommandAfterReport) {
     const auto half_period = rate.period().chrono() / 2;
     MockSink sink(
         rate,
-        {{1, state}},
+        {{1, state, x::telem::UINT8_T, "cmd"}},
         false,
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::make_shared<std::vector<x::errors::Error>>()
@@ -236,6 +275,47 @@ TEST(TestCommonWriteTask, ReadWaitsForNextCommandAfterReport) {
     EXPECT_EQ(fr.at<uint8_t>(3, 0), 0);
 }
 
+/// @brief it should echo the command of a channel that two outputs share to the state
+/// channel of each output, as the data type of each output, and skip only the state of
+/// the output whose data type cannot hold the command.
+TEST(TestCommonWriteTask, SharedCommandChannelEchoesEachState) {
+    synnax::channel::Channel precise;
+    precise.key = 3;
+    precise.data_type = x::telem::FLOAT64_T;
+    precise.index = 2;
+    synnax::channel::Channel coarse;
+    coarse.key = 5;
+    coarse.data_type = x::telem::UINT8_T;
+    coarse.index = 2;
+    MockSink sink(
+        x::telem::HERTZ * 10,
+        {{1, precise, x::telem::FLOAT64_T, "cmd"},
+         {1, coarse, x::telem::UINT8_T, "cmd"}},
+        false,
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    EXPECT_EQ(sink.streamer_config().channels, (std::vector<synnax::channel::Key>{1}));
+    EXPECT_EQ(
+        sink.writer_config().channels,
+        (std::vector<synnax::channel::Key>{3, 5, 2})
+    );
+    x::telem::Frame fr(1, x::telem::Series(2.5));
+    ASSERT_NIL(sink.write(fr));
+    EXPECT_EQ(std::get<double>(sink.chan_state.at(3)), 2.5);
+    EXPECT_EQ(std::get<uint8_t>(sink.chan_state.at(5)), 2);
+    x::telem::Frame wide(1, x::telem::Series(300.0));
+    ASSERT_NIL(sink.write(wide));
+    EXPECT_EQ(std::get<double>(sink.chan_state.at(3)), 300.0);
+    EXPECT_EQ(std::get<uint8_t>(sink.chan_state.at(5)), 2);
+    const auto warning = sink.take_warning();
+    EXPECT_EQ(warning.message, "Skipped invalid command");
+    EXPECT_EQ(
+        warning.description,
+        "channel cmd: value 300 of a float64 series is out of range of uint8."
+    );
+}
+
 /// @brief it should stream every command channel but report state only for the outputs
 /// that have a state channel.
 TEST(TestCommonWriteTask, OutputWithoutStateChannelReportsNoState) {
@@ -245,7 +325,8 @@ TEST(TestCommonWriteTask, OutputWithoutStateChannelReportsNoState) {
     state.index = 2;
     MockSink sink(
         x::telem::HERTZ * 10,
-        {{1, std::nullopt}, {4, state}},
+        {{1, std::nullopt, x::telem::UINT8_T, "one"},
+         {4, state, x::telem::UINT8_T, "four"}},
         false,
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::make_shared<std::vector<x::errors::Error>>()
@@ -296,7 +377,7 @@ TEST(TestCommonWriteTask, testBasicOperation) {
 
     auto sink = std::make_unique<MockSink>(
         x::telem::HERTZ * 10,
-        std::vector<Sink::Output>{{1, state}},
+        std::vector<Sink::Output>{{1, state, x::telem::UINT8_T, "cmd"}},
         false,
         writes,
         errors
@@ -305,10 +386,7 @@ TEST(TestCommonWriteTask, testBasicOperation) {
     synnax::task::Task task;
     task.key = x::uuid::create();
 
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
 
     WriteTask write_task(
         task,
@@ -319,7 +397,7 @@ TEST(TestCommonWriteTask, testBasicOperation) {
         mock_streamer_factory
     );
 
-    auto start_ts = x::telem::TimeStamp::now();
+    auto start_ts = x::telem::Timestamp::now();
 
     std::string cmd_key = "cmd";
     ASSERT_TRUE(write_task.start(cmd_key, cancel));
@@ -379,7 +457,7 @@ TEST(TestCommonWriteTask, testBasicOperation) {
     ASSERT_EQ(state_fr.contains(2), true);
     ASSERT_EQ(state_fr.contains(3), true);
     ASSERT_EQ(state_fr.at<uint8_t>(3, 0), 1);
-    ASSERT_GE(state_fr.at<x::telem::TimeStamp>(2, 0), start_ts);
+    ASSERT_GE(state_fr.at<x::telem::Timestamp>(2, 0), start_ts);
 }
 
 /// @brief a start on a running task should ack the command without reopening
@@ -400,17 +478,14 @@ TEST(TestCommonWriteTask, testStartWhileRunningAcks) {
     auto errors = std::make_shared<std::vector<x::errors::Error>>();
     auto sink = std::make_unique<MockSink>(
         x::telem::HERTZ * 10,
-        std::vector<Sink::Output>{{1, state}},
+        std::vector<Sink::Output>{{1, state, x::telem::UINT8_T, "cmd"}},
         false,
         writes,
         errors
     );
     synnax::task::Task task;
     task.key = x::uuid::create();
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
     WriteTask write_task(
         task,
         ctx,
@@ -448,7 +523,7 @@ std::unique_ptr<WriteTask> create_write_task(
 ) {
     auto s = std::make_unique<MockSink>(
         x::telem::Rate(0),
-        std::vector<Sink::Output>{{1, std::nullopt}},
+        std::vector<Sink::Output>{{1, std::nullopt, x::telem::UINT8_T, "cmd"}},
         false,
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::make_shared<std::vector<x::errors::Error>>()
@@ -475,29 +550,20 @@ TEST(TestCommonWriteTask, StartAnsweredAfterStreamerOpens) {
         std::vector<synnax::channel::Key>{1},
         std::make_shared<std::vector<x::telem::Frame>>()
     );
-    std::promise<void> open;
-    streamer_factory->open_gate = open.get_future().share();
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    Gate open;
+    streamer_factory->open_gate = open.future;
+    auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("", false);
     });
     ASSERT_FALSE(write_task->start("start_cmd_2", cancel));
     EXPECT_TRUE(ctx->snapshot().empty());
-    release();
+    open.release();
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto statuses = ctx->snapshot();
     EXPECT_EQ(statuses[0].details.cmd, "start_cmd");
@@ -517,10 +583,7 @@ TEST(TestCommonWriteTask, MissedCommandsWarningHolds) {
         std::vector<synnax::channel::Key>{1},
         std::make_shared<std::vector<x::telem::Frame>>()
     );
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
@@ -593,6 +656,9 @@ public:
         std::lock_guard lock(this->queue->mu);
         this->queue->closed = true;
     }
+    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+        return x::errors::NIL;
+    }
 };
 
 /// @brief opens QueueStreamers on one queue and keeps the config of the last open.
@@ -607,8 +673,10 @@ public:
     explicit QueueStreamerFactory(std::shared_ptr<CommandQueue> queue):
         queue(std::move(queue)) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(const synnax::framer::StreamerConfig cfg) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        const synnax::framer::StreamerConfig cfg,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         {
             std::lock_guard lock(this->mu);
             this->config = cfg;
@@ -629,10 +697,7 @@ TEST(TestCommonWriteTask, WriteErrorAfterMissClearsOnACleanWrite) {
     x::breaker::Breaker cancel;
     const auto queue = std::make_shared<CommandQueue>();
     const auto streamer_factory = std::make_shared<QueueStreamerFactory>(queue);
-    const auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     const auto errors = std::make_shared<std::vector<x::errors::Error>>(std::vector{
         x::errors::Error(driver::errors::TEMPORARY_HARDWARE_ERROR, "busy"),
         x::errors::NIL,
@@ -645,7 +710,7 @@ TEST(TestCommonWriteTask, WriteErrorAfterMissClearsOnACleanWrite) {
         x::breaker::Config{.name = "test", .base_interval = x::telem::MILLISECOND},
         std::make_unique<MockSink>(
             x::telem::Rate(0),
-            std::vector<Sink::Output>{{1, std::nullopt}},
+            std::vector<Sink::Output>{{1, std::nullopt, x::telem::UINT8_T, "cmd"}},
             false,
             std::make_shared<x::sync::List<x::telem::Frame>>(),
             errors
@@ -707,10 +772,7 @@ TEST(TestCommonWriteTask, StreamerOpenErrorFailsStart) {
         std::vector{x::errors::UNKNOWN},
         std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>()
     );
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
@@ -737,10 +799,7 @@ TEST(TestCommonWriteTask, StartAfterFailureRestarts) {
         std::make_shared<std::vector<x::telem::Frame>>()
     );
     streamer_factory->open_errors = {x::errors::UNKNOWN};
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
@@ -775,10 +834,7 @@ TEST(TestCommonWriteTask, StartAfterCleanExitStopsSink) {
             }}
         )
     );
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
@@ -815,7 +871,7 @@ std::unique_ptr<WriteTask> create_state_write_task(
         x::breaker::Config{.name = "cat", .base_interval = x::telem::MILLISECOND},
         std::make_unique<MockSink>(
             x::telem::HERTZ * 100,
-            std::vector<Sink::Output>{{1, state}},
+            std::vector<Sink::Output>{{1, state, x::telem::UINT8_T, "cmd"}},
             false,
             writes,
             write_errors
@@ -833,16 +889,13 @@ std::unique_ptr<WriteTask> create_state_write_task(
 /// the command streamer opens.
 TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
     x::breaker::Breaker cancel;
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
-    std::promise<void> open;
+    auto ctx = create_context();
+    Gate open;
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector{OPEN_ERR}
     );
-    writer_factory->open_gate = open.get_future().share();
+    writer_factory->open_gate = open.future;
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -851,20 +904,14 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("stop_cmd", true);
     });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    release();
+    open.release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -875,16 +922,13 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
 /// @brief it should report a failed command while the state writer is still opening.
 TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
     x::breaker::Breaker cancel;
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
-    std::promise<void> open;
+    auto ctx = create_context();
+    Gate open;
     const auto cmd_reads = std::make_shared<std::vector<x::telem::Frame>>();
     cmd_reads->emplace_back(1, x::telem::Series(static_cast<uint8_t>(1)));
     const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    writer_factory->open_gate = open.get_future().share();
+    writer_factory->open_gate = open.future;
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -895,20 +939,14 @@ TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
         )
     );
 
-    bool released = false;
-    const auto release = [&] {
-        if (released) return;
-        released = true;
-        open.set_value();
-    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
     x::defer::defer stop([&] {
-        release();
+        open.release();
         write_task->stop("stop_cmd", true);
     });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     // The failed command stops the task, which waits for the state writer to open.
-    release();
+    open.release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -920,10 +958,7 @@ TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
 /// after it opened.
 TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
     x::breaker::Breaker cancel;
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
     // The second state write fails, the writer closes as unreachable, and the reopen
     // fails.
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>(
@@ -932,6 +967,10 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
         std::vector{freighter::UNREACHABLE},
         std::vector{1}
     );
+    // A writer error before the command streamer opens fails the start, so the writer
+    // opens only after the start answer.
+    Gate open;
+    writer_factory->open_gate = open.future;
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -941,7 +980,13 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
     );
 
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
-    x::defer::defer stop([&] { write_task->stop("stop_cmd", true); });
+    x::defer::defer stop([&] {
+        open.release();
+        write_task->stop("stop_cmd", true);
+    });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
+    open.release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -953,10 +998,7 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
 /// unreachable.
 TEST(TestCommonWriteTask, CoreOutageStopsBothPipelines) {
     x::breaker::Breaker cancel;
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
     const std::vector unreachable(10, freighter::UNREACHABLE);
     synnax::channel::Channel state;
     state.key = 2;
@@ -974,7 +1016,7 @@ TEST(TestCommonWriteTask, CoreOutageStopsBothPipelines) {
         },
         std::make_unique<MockSink>(
             x::telem::HERTZ * 100,
-            std::vector<Sink::Output>{{1, state}},
+            std::vector<Sink::Output>{{1, state, x::telem::UINT8_T, "cmd"}},
             false,
             std::make_shared<x::sync::List<x::telem::Frame>>(),
             std::make_shared<std::vector<x::errors::Error>>()
@@ -1013,7 +1055,7 @@ TEST(TestCommonWriteTask, testStopReleasesSinkWithoutStateChannels) {
     );
     auto sink = std::make_unique<MockSink>(
         x::telem::Rate(0),
-        std::vector<Sink::Output>{{1, std::nullopt}},
+        std::vector<Sink::Output>{{1, std::nullopt, x::telem::UINT8_T, "cmd"}},
         false,
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::make_shared<std::vector<x::errors::Error>>()
@@ -1021,10 +1063,7 @@ TEST(TestCommonWriteTask, testStopReleasesSinkWithoutStateChannels) {
     auto *raw_sink = sink.get();
     synnax::task::Task task;
     task.key = x::uuid::create();
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
     WriteTask write_task(
         task,
         ctx,
@@ -1052,6 +1091,21 @@ TEST(TestCommonWriteTask, testStopReleasesSinkWithoutStateChannels) {
     EXPECT_EQ(raw_sink->stop_count, 2);
 }
 
+/// @brief it should refuse to build a sink with an output that has no data type, so
+/// that an integration that leaves it out fails its first spec.
+TEST(TestCommonWriteTask, OutputWithoutDataTypeThrows) {
+    EXPECT_THROW(
+        (void) std::make_unique<MockSink>(
+            x::telem::Rate(0),
+            std::vector<Sink::Output>{{.command = 1, .name = "cmd"}},
+            false,
+            std::make_shared<x::sync::List<x::telem::Frame>>(),
+            std::make_shared<std::vector<x::errors::Error>>()
+        ),
+        std::invalid_argument
+    );
+}
+
 /// @brief it should run a sink with no outputs from start to stop with no streamer or
 /// writer, and release its hardware exactly once.
 TEST(TestCommonWriteTask, testRunsWithoutCommandChannels) {
@@ -1071,10 +1125,7 @@ TEST(TestCommonWriteTask, testRunsWithoutCommandChannels) {
     auto *raw_sink = sink.get();
     synnax::task::Task task;
     task.key = x::uuid::create();
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = create_context();
     WriteTask write_task(
         task,
         ctx,
@@ -1116,10 +1167,7 @@ TEST(TestCommonWriteTask, ExecGivesTheSinkTheStartCommand) {
     const auto *raw_sink = sink.get();
     WriteTask write_task(
         synnax::task::Task{.key = x::uuid::create()},
-        std::make_shared<driver::task::MockContext>(
-            nullptr,
-            ::driver::outbox::testutil::open({})
-        ),
+        create_context(),
         x::breaker::default_config("cat"),
         std::move(sink),
         std::make_shared<pipeline::testutil::WriterFactory>(),
@@ -1145,10 +1193,7 @@ TEST(TestCommonWriteTask, SkippedCommandWarnsWithoutBreaker) {
     const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     synnax::task::Task task;
     task.key = x::uuid::create();
-    const auto ctx = std::make_shared<driver::task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = create_context();
     // A breaker wait would outlast the timeout below.
     WriteTask write_task(
         task,
@@ -1189,12 +1234,126 @@ TEST(TestCommonWriteTask, SkippedCommandWarnsWithoutBreaker) {
     ASSERT_TRUE(write_task.stop("stop", true));
 }
 
+/// @brief it should convert each command to the data type of its output, and skip a
+/// command out of the range of that type with a warning that names its channel and
+/// value, while it writes the other commands of the frame and keeps running.
+TEST(TestCommonWriteTask, ConvertsCommandsAndSkipsOutOfRange) {
+    x::breaker::Breaker cancel;
+    synnax::channel::Channel state;
+    state.key = 3;
+    state.data_type = x::telem::UINT8_T;
+    state.index = 2;
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    x::telem::Frame mixed(2);
+    mixed.emplace(1, x::telem::Series(300.0));
+    mixed.emplace(4, x::telem::Series(static_cast<std::int64_t>(7)));
+    reads->push_back(std::move(mixed));
+    reads->emplace_back(4, x::telem::Series(8.0F));
+    reads->emplace_back(1, x::telem::Series(static_cast<std::int64_t>(1)));
+    const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    auto sink = std::make_unique<MockSink>(
+        x::telem::HERTZ * 10,
+        std::vector<Sink::Output>{
+            {1, state, x::telem::UINT8_T, "valve_cmd"},
+            {4, std::nullopt, x::telem::FLOAT64_T, "setpoint_cmd"},
+        },
+        false,
+        writes,
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    auto *raw = sink.get();
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    const auto ctx = create_context();
+    WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{.name = "test", .base_interval = 30 * x::telem::SECOND},
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({1, 4}, reads)
+    );
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(writes->size(), 3);
+    const auto &first = writes->at(0);
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_FALSE(first.contains(1));
+    EXPECT_EQ(first.series->at(0).data_type(), x::telem::FLOAT64_T);
+    EXPECT_EQ(first.at<double>(4, -1), 7.0);
+    EXPECT_EQ(writes->at(1).at<double>(4, -1), 8.0);
+    EXPECT_EQ(writes->at(2).series->at(0).data_type(), x::telem::UINT8_T);
+    EXPECT_EQ(writes->at(2).at<std::uint8_t>(1, -1), 1);
+    ASSERT_EVENTUALLY_EQ_F(
+        [&] {
+            std::lock_guard lock(raw->chan_state_lock);
+            return std::get<std::uint8_t>(raw->chan_state.at(3));
+        },
+        1
+    );
+    const auto statuses = ctx->snapshot();
+    std::vector<synnax::task::Status> warnings;
+    std::ranges::copy_if(statuses, std::back_inserter(warnings), [](const auto &s) {
+        return s.variant == synnax::status::VARIANT_WARNING;
+    });
+    ASSERT_EQ(warnings.size(), 1);
+    EXPECT_EQ(warnings[0].message, "Skipped invalid command");
+    EXPECT_EQ(
+        warnings[0].description,
+        "channel valve_cmd: value 300 of a float64 series is out of range of uint8."
+    );
+    EXPECT_TRUE(warnings[0].details.running);
+    EXPECT_TRUE(statuses.back().details.running);
+    ASSERT_TRUE(write_task.stop("stop", true));
+}
+
+/// @brief it should skip the state of a command that does not convert to the data type
+/// of its output.
+TEST(TestCommonWriteTask, SkipsStateOfRefusedCommand) {
+    x::breaker::Breaker cancel;
+    synnax::channel::Channel state;
+    state.key = 3;
+    state.data_type = x::telem::UINT8_T;
+    state.index = 2;
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(1, x::telem::Series(static_cast<std::int64_t>(5)));
+    reads->emplace_back(1, x::telem::Series(-1.0));
+    reads->emplace_back(4, x::telem::Series(1.0));
+    const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    auto sink = std::make_unique<MockSink>(
+        x::telem::HERTZ * 10,
+        std::vector<Sink::Output>{
+            {1, state, x::telem::UINT8_T, "valve_cmd"},
+            {4, std::nullopt, x::telem::FLOAT64_T, "setpoint_cmd"},
+        },
+        false,
+        writes,
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    auto *raw = sink.get();
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    WriteTask write_task(
+        task,
+        create_context(),
+        x::breaker::Config{.name = "test", .base_interval = 30 * x::telem::SECOND},
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({1, 4}, reads)
+    );
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(writes->size(), 2);
+    EXPECT_FALSE(writes->at(1).contains(1));
+    std::lock_guard lock(raw->chan_state_lock);
+    EXPECT_EQ(std::get<std::uint8_t>(raw->chan_state.at(3)), 5);
+}
+
 /// @brief a write task that runs a SkippingSink on the given commands.
 struct SkippingWrite {
     std::shared_ptr<x::sync::List<x::telem::Frame>>
         writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    std::shared_ptr<driver::task::MockContext> ctx = std::make_shared<
-        driver::task::MockContext>(nullptr, ::driver::outbox::testutil::open({}));
+    std::shared_ptr<driver::task::MockContext> ctx = create_context();
     std::unique_ptr<WriteTask> task;
 
     explicit SkippingWrite(const std::vector<uint8_t> &commands) {
@@ -1303,8 +1462,7 @@ public:
 /// @brief a write task that runs a HoldingSink on the given commands to channel 1, or
 /// with no command channels when commanded is false.
 struct HoldingWrite {
-    std::shared_ptr<driver::task::MockContext> ctx = std::make_shared<
-        driver::task::MockContext>(nullptr, ::driver::outbox::testutil::open({}));
+    std::shared_ptr<driver::task::MockContext> ctx = create_context();
     HoldingSink *sink;
     x::breaker::Breaker cancel;
     std::unique_ptr<WriteTask> task;
@@ -1487,5 +1645,215 @@ TEST(BaseWriteTaskConfigTest, testEmptyDevice) {
     auto p = x::json::Parser(j);
     [[maybe_unused]] auto _ = BaseWriteTaskConfig(p);
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should show a license warning while its state writer waits for a license,
+/// and clear it once the writer has stayed open for the warning delay.
+TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
+    x::breaker::Breaker cancel;
+    synnax::channel::Channel state_index;
+    state_index.key = 2;
+    state_index.data_type = x::telem::TIMESTAMP_T;
+    state_index.index = 2;
+    synnax::channel::Channel state;
+    state.key = 3;
+    state.data_type = x::telem::UINT8_T;
+    state.index = 2;
+    auto sink = std::make_unique<MockSink>(
+        x::telem::HERTZ * 100,
+        std::vector<Sink::Output>{{1, state, x::telem::UINT8_T, "cmd"}},
+        false,
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    // Enough failed opens that the wait outlasts the status flusher.
+    writer_factory->open_errors = std::vector(300, synnax::errors::LICENSE_MISSING);
+    auto streamer_factory = pipeline::testutil::simple_streamer_factory(
+        std::vector<synnax::channel::Key>{1},
+        std::make_shared<std::vector<x::telem::Frame>>()
+    );
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    ctx->warning_delay = x::telem::MILLISECOND * 50;
+    WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{
+            .name = "license",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::move(sink),
+        writer_factory,
+        streamer_factory
+    );
+    ASSERT_TRUE(write_task.start("cmd", cancel));
+    x::defer::defer stop([&] { write_task.stop("stop", true); });
+    const auto showed = [&] {
+        return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+            return s.message == "Waiting for a license";
+        });
+    };
+    const auto shows = [&] {
+        const auto statuses = ctx->snapshot();
+        return !statuses.empty() && statuses.back().message == "Waiting for a license";
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        showed(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    // A status that answers no command goes out at most once per second.
+    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
+        shows(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+}
+
+/// @brief it should show a license warning while its command streamer reopens into a
+/// Core with no license, and clear it when the streamer opens, since no state loop
+/// runs.
+TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
+    x::breaker::Breaker cancel;
+    auto sink = std::make_unique<MockSink>(
+        x::telem::HERTZ * 100,
+        std::vector<Sink::Output>{{1, std::nullopt, x::telem::UINT8_T, "cmd"}},
+        false,
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    // The first streamer loses the Core after the start, and the reopens then wait
+    // for a license. The start answer waits for the first open, so a wait before it
+    // shows nothing.
+    const auto lost = std::make_shared<std::vector<x::telem::Frame>>();
+    lost->emplace_back();
+    auto streamer_factory = std::make_shared<pipeline::testutil::StreamerFactory>(
+        // Enough failed reopens that the wait outlasts the status flusher.
+        [] {
+            std::vector<x::errors::Error> errs(301, synnax::errors::LICENSE_MISSING);
+            errs[0] = x::errors::NIL;
+            return errs;
+        }(),
+        std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
+            std::vector<pipeline::testutil::StreamerConfig>{
+                {lost,
+                 std::make_shared<std::vector<x::errors::Error>>(
+                     std::vector{freighter::UNREACHABLE}
+                 ),
+                 freighter::UNREACHABLE},
+                {std::make_shared<std::vector<x::telem::Frame>>(),
+                 nullptr,
+                 x::errors::NIL},
+                {std::make_shared<std::vector<x::telem::Frame>>(),
+                 nullptr,
+                 x::errors::NIL},
+                {std::make_shared<std::vector<x::telem::Frame>>(),
+                 nullptr,
+                 x::errors::NIL},
+            }
+        )
+    );
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{
+            .name = "license",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        streamer_factory
+    );
+    ASSERT_TRUE(write_task.start("cmd", cancel));
+    x::defer::defer stop([&] { write_task.stop("stop", true); });
+    const auto showed = [&] {
+        return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+            return s.message == "Waiting for a license";
+        });
+    };
+    const auto shows = [&] {
+        const auto statuses = ctx->snapshot();
+        return !statuses.empty() && statuses.back().message == "Waiting for a license";
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        showed(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
+        shows(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+}
+
+/// @brief it should keep the Core warning of a task with no state channels while its
+/// command streamer opens and then fails again before the delay.
+TEST(TestCommonWriteTask, KeepsCoreWarningThroughShortOpens) {
+    x::breaker::Breaker cancel;
+    auto sink = std::make_unique<MockSink>(
+        x::telem::HERTZ * 100,
+        std::vector<Sink::Output>{{1, std::nullopt, x::telem::UINT8_T, "cmd"}},
+        false,
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>()
+    );
+    // Each streamer opens, then loses the Core at its first read.
+    auto streamer_factory = std::make_shared<pipeline::testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
+            std::vector<pipeline::testutil::StreamerConfig>{
+                {std::make_shared<std::vector<x::telem::Frame>>(),
+                 std::make_shared<std::vector<x::errors::Error>>(
+                     std::vector{freighter::UNREACHABLE}
+                 ),
+                 freighter::UNREACHABLE},
+            }
+        )
+    );
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    ctx->warning_delay = x::telem::MILLISECOND * 50;
+    WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{
+            .name = "flap",
+            .base_interval = x::telem::MILLISECOND * 5,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        streamer_factory
+    );
+    ASSERT_TRUE(write_task.start("cmd", cancel));
+    const auto first_warning = [&]() -> std::optional<size_t> {
+        const auto statuses = ctx->snapshot();
+        for (size_t i = 0; i < statuses.size(); i++)
+            if (statuses[i].message == "Failed to reach the Core") return i;
+        return std::nullopt;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        first_warning().has_value(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    // Longer than the status window, so a cleared warning would go out.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    const auto statuses = ctx->snapshot();
+    for (auto i = first_warning().value_or(statuses.size()); i < statuses.size(); i++)
+        ASSERT_EQ(statuses[i].message, "Failed to reach the Core");
+    ASSERT_TRUE(write_task.stop("stop", true));
 }
 }

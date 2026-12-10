@@ -7,20 +7,35 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { runtime } from "@synnaxlabs/x";
 import { Fragment, type ReactElement } from "react";
 
 import type { Generic } from "@/generic";
 import { Icon } from "@/icon";
-import { type Chord, isMac } from "@/shortcut/chord";
+import { type Binding, type Chord, isMac } from "@/shortcut/chord";
 import { Keys } from "@/shortcut/Keys";
 import { useContext } from "@/shortcut/Provider";
 import { Text as Base } from "@/text";
 
 /** Props for {@link Text}. */
 export type TextProps<E extends Generic.ElementType = "p"> = Base.TextProps<E> & {
-  /** The command whose first binding prints. */
-  command: string;
-};
+  /** The platform whose modifier symbols print. Defaults to the provider's. */
+  os?: runtime.OS;
+} & (
+    | {
+        /** The command whose first binding prints. */
+        command: string;
+        binding?: never;
+      }
+    | {
+        /**
+         * A binding to print that no command owns, such as a mouse gesture. Its key may
+         * be Click.
+         */
+        binding: Binding;
+        command?: never;
+      }
+  );
 
 const KEY_TEXT: Record<string, ReactElement | string> = {
   Enter: <Icon.Keyboard.Return />,
@@ -32,6 +47,7 @@ const KEY_TEXT: Record<string, ReactElement | string> = {
   Plus: "+",
   PageUp: "Page Up",
   PageDown: "Page Down",
+  Click: <Icon.Click />,
 };
 
 // Apple menus show the backspace key as the delete glyph.
@@ -45,8 +61,8 @@ const OPTION = <Icon.Keyboard.Option />;
 const SHIFT = <Icon.Keyboard.Shift />;
 const COMMAND = <Icon.Keyboard.Command />;
 
-// macOS prints modifiers in Apple's order, ⌃ ⌥ ⇧ ⌘. Other platforms spell them out,
-// and Control is the same key as Mod there.
+// macOS prints modifiers in Apple's order, ⌃ ⌥ ⇧ ⌘. Other platforms spell them out, and
+// Control is the same key as Mod there.
 const symbols = (chord: Chord, mac: boolean): (ReactElement | string)[] => {
   const out: (ReactElement | string)[] = [];
   if (mac) {
@@ -65,20 +81,24 @@ const symbols = (chord: Chord, mac: boolean): (ReactElement | string)[] => {
 };
 
 /**
- * Renders a label followed by the first binding of a command, one chip of keys for
- * each chord, with the modifier symbols of the provider's platform. A command with no
- * binding shows only its label, or nothing.
+ * Renders a label followed by the first binding of a command, or by a given binding,
+ * one chip of keys for each chord, with the modifier symbols of the provider's
+ * platform. A command with no binding shows only its label, or nothing.
  *
- * @example <Shortcut.Text command="palette_search">Search</Shortcut.Text>
+ * @example <Shortcut.Text command="save">Save</Shortcut.Text>
  */
 export const Text = <E extends Generic.ElementType = "p">({
   command,
+  binding: given,
   children,
   level,
+  os: givenOS,
   ...rest
 }: TextProps<E>): ReactElement | null => {
-  const { bindings, os } = useContext();
-  const [binding] = bindings(command);
+  const { bindings, os: providerOS } = useContext();
+  const os = givenOS ?? providerOS;
+  let binding = given;
+  if (binding == null && command != null) [binding] = bindings(command);
   if (binding == null && children == null) return null;
   const mac = isMac(os);
   return (

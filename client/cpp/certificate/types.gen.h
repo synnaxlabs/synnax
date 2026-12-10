@@ -26,7 +26,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/certificate/pb/certificate.pb.h"
@@ -53,9 +53,9 @@ struct Details {
     /// @brief issuer is the distinguished name of the certificate's issuer.
     std::string issuer;
     /// @brief not_before is when the certificate becomes valid.
-    ::x::telem::TimeStamp not_before = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp not_before = x::telem::Timestamp(0);
     /// @brief not_after is when the certificate expires.
-    ::x::telem::TimeStamp not_after = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp not_after = x::telem::Timestamp(0);
     /// @brief sha1 is the SHA-1 hash of the DER bytes as hex, the OPC UA thumbprint.
     std::string sha1;
     /// @brief sha256 is the SHA-256 hash of the DER bytes as hex.
@@ -207,9 +207,6 @@ struct StoredCertificate : public Base {
 /// @brief FileCertificate is a certificate in files on the computer that uses it.
 struct FileCertificate : public Base {
     std::string source = ::synnax::secret::SOURCE_FILE;
-    /// @brief certificate_path is the path of the certificate on the computer that uses
-    /// it.
-    std::string certificate_path;
     /// @brief private_key_file is the name of the private key file in the secrets
     /// folder of the rack, when there is one.
     std::optional<std::string> private_key_file;
@@ -217,6 +214,8 @@ struct FileCertificate : public Base {
     std::optional<Details> details;
     /// @brief rack is the rack that reads the files.
     ::synnax::rack::Key rack = 0;
+    /// @brief path is the path of the certificate on the computer that uses it.
+    std::string path;
 
     static FileCertificate parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -305,6 +304,9 @@ struct RetrieveRequest {
 struct RetrieveResponse {
     /// @brief certificates are the certificates the request selects.
     std::vector<Certificate> certificates;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

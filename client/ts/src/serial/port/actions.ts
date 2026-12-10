@@ -9,7 +9,7 @@
 
 import type { patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { rack } from "@/rack";
@@ -19,13 +19,15 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/serial/port/actions.gen";
-import { lineZ, type Port } from "@/serial/port/types.gen";
+import { lineZ, type Port, portZ } from "@/serial/port/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   path: z.string(),
   line: lineZ,
+  reads: portZ.shape.reads,
+  writes: portZ.shape.writes,
 });
 
 const applyPath = (state: Draft<Port>, action: patch.Action): HandlerResult =>

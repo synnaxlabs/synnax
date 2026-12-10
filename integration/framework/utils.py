@@ -109,6 +109,15 @@ def resolve_channel_placeholders(client: sy.Synnax, text: str) -> str:
     )
 
 
+def escape_role_name(text: str) -> str:
+    """Escape text for a regex that matches a role name in get_by_role.
+
+    Playwright writes a role name pattern between slashes and does not escape a "/"
+    in it, so an unescaped "/" ends the pattern and makes the selector invalid.
+    """
+    return re.escape(text).replace("/", r"\/")
+
+
 def get_fixture_path(filename: str) -> str:
     """Get the full path for a test fixture file.
 
@@ -155,7 +164,7 @@ def read_latest_value(client: sy.Synnax, channel_name: str) -> float | None:
             latest = client.read_latest(channel_name)
             if len(latest) > 0:
                 return to_float(latest[-1])
-            now = sy.TimeStamp.now()
+            now = sy.Timestamp.now()
             recent_range = sy.TimeRange(now - sy.TimeSpan.SECOND * 3, now)
             frame = client.read(recent_range, channel_name)
             if len(frame) > 0:

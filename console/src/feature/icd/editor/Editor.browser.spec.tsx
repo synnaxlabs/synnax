@@ -11,8 +11,10 @@ import { type enumeration, icd, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  failRequests,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
+import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
@@ -27,6 +29,7 @@ import {
   client,
   createICD,
   createUsedICD,
+  createWriteTask,
   ENGINE_CSV,
   failTaskLookup,
 } from "@/feature/icd/testutil";
@@ -45,6 +48,8 @@ import { createActiveState } from "@/platform/project/testutil";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
+  awaitTextEditing,
+  commitTextEdit,
   createConsoleWrapper,
   fakePickedFile,
   getBySelector,
@@ -63,6 +68,7 @@ const renderEditor = async (
   selected: icd.MessageKey[] = [],
   focused?: icd.FieldKey,
   created = false,
+  usesLoaded = true,
 ) => {
   // A task opens from a confirm into the active project.
   const proj = await client.projects.create({ name: uniqueName("project") });
@@ -72,6 +78,8 @@ const renderEditor = async (
   });
   store.dispatch(Session.ICD.setSelected({ key: ic.key, selected, focused }));
   if (created) store.dispatch(Session.ICD.setCreated({ key: ic.key, created }));
+  // Until the editor knows which tasks use the ICD, a remove or a format change asks.
+  if (usesLoaded) await as.icds.retrieve({ key: ic.key, includeUses: true });
   const { panelKey, tabKey } = await createResourceTab(client, icd.resourceID(ic.key));
   await primePanel(wrapper, panelKey);
   const ui = (
@@ -101,6 +109,28 @@ const renderEditor = async (
   };
   const host = async (hosted: boolean) => await act(async () => rerender(tree(hosted)));
   return { store, reopen, host };
+};
+
+/**
+ * Renders the editor for a client whose reads of the tasks that use an ICD fail until
+ * the test finishes. Returns once the editor logged the failed read.
+ */
+const renderWithoutUses = async (ic: icd.ICD): Promise<void> => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const failed = new Error("uses lookup failed");
+  const c = createTestClient();
+  failRequests(
+    c,
+    (target, req) =>
+      target === "/icd/retrieve" &&
+      icd.retrieveRequestZ.parse(req).includeUses === true,
+    failed,
+  );
+  await renderEditor(ic, c, [], undefined, false, false);
+  await screen.findByRole("button", { name: "Import" });
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ cause: failed })),
+  );
 };
 
 const cell = (column: string, row: number): HTMLInputElement =>
@@ -168,29 +198,23 @@ const retrieveMessage = async (key: icd.Key): Promise<icd.Message> => {
 };
 
 /** Reads the ICD through a new client, so the result is what the Core stored. */
-const retrieveStoredMessage = async (key: icd.Key): Promise<icd.Message> => {
+const retrieveStored = async (key: icd.Key): Promise<icd.ICD> => {
   const core = createTestClient();
   try {
-    return (await core.icds.retrieve({ key })).messages[0];
+    return await core.icds.retrieve({ key });
   } finally {
     await core.close();
   }
 };
+
+const retrieveStoredMessage = async (key: icd.Key): Promise<icd.Message> =>
+  (await retrieveStored(key)).messages[0];
 
 const createFramedICD = async (framing?: icd.Framing): Promise<icd.ICD> =>
   await client.icds.create({ name: uniqueName("icd"), framing });
 
-/** Reads the framing through a new client, so the result is what the Core stored. */
-const retrieveStoredFraming = async (
-  key: icd.Key,
-): Promise<icd.Framing | undefined> => {
-  const core = createTestClient();
-  try {
-    return (await core.icds.retrieve({ key })).framing;
-  } finally {
-    await core.close();
-  }
-};
+const retrieveStoredFraming = async (key: icd.Key): Promise<icd.Framing | undefined> =>
+  (await retrieveStored(key)).framing;
 
 const SYNC: icd.SyncFraming = {
   type: "sync",
@@ -236,11 +260,26 @@ const findMessageItem = async (name: string): Promise<HTMLElement> => {
   return item;
 };
 
-const removeFromContextMenu = async (item: HTMLElement): Promise<void> => {
+const openContextMenu = async (item: HTMLElement): Promise<void> =>
   await act(async () => {
     fireEvent.contextMenu(item);
   });
-  fireEvent.click(await screen.findByText("Remove"));
+
+const chooseFromContextMenu = async (
+  item: HTMLElement,
+  label: string,
+): Promise<void> => {
+  await openContextMenu(item);
+  fireEvent.click(await screen.findByText(label));
+};
+
+const removeFromContextMenu = async (item: HTMLElement): Promise<void> =>
+  await chooseFromContextMenu(item, "Remove");
+
+const selectAlso = (item: HTMLElement): void => {
+  fireEvent.keyDown(document.body, { key: "Control", ctrlKey: true });
+  fireEvent.click(item, { ctrlKey: true });
+  fireEvent.keyUp(document.body, { key: "Control" });
 };
 
 const paste = (target: HTMLElement, text: string): void => {
@@ -403,13 +442,220 @@ describe("ICD editor", () => {
     await renderEditor(ic);
     await findMessageItem("A");
     const c = await findMessageItem("C");
-    fireEvent.keyDown(document.body, { code: "Control" });
-    fireEvent.click(c);
-    fireEvent.keyUp(document.body, { code: "Control" });
+    selectAlso(c);
     await removeFromContextMenu(c);
     await waitFor(() => expect(screen.queryByText("A")).toBeNull());
     expect(screen.queryByText("C")).toBeNull();
     await waitFor(async () => expect(await retrieveNames(ic.key)).toEqual(["B"]));
+  });
+
+  describe("tasks that use the ICD", () => {
+    it("should count them in the header and list them on a click", async () => {
+      const { ic, used } = await createUsedICD();
+      await renderEditor(ic);
+      const count = await screen.findByRole("button", { name: "Used by 1" });
+      await act(async () => {
+        fireEvent.click(count);
+      });
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(used.name);
+    });
+
+    it("should count a task that comes to use the ICD while it is open", async () => {
+      const ic = await createICD([createMessage([], "A")]);
+      await renderEditor(ic);
+      await findMessageItem("A");
+      expect(screen.queryByRole("button", { name: /^Used by/ })).toBeNull();
+      await createWriteTask(ic.key, ic.messages[0].key);
+      await screen.findByRole("button", { name: "Used by 1" });
+    });
+
+    it("should ask before it removes a message, and keep it on cancel", async () => {
+      const { ic, used } = await createUsedICD([createMessage([], "A")]);
+      await renderEditor(ic);
+      const a = await findMessageItem("A");
+      fireEvent.click(a);
+      await removeFromContextMenu(a);
+      await screen.findByText("Remove A?");
+      screen.getByText(
+        "A task that uses it shows an error until someone changes the task.",
+      );
+      await screen.findByText(used.name);
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText("Remove A?")).toBeNull());
+      expect(await retrieveNames(ic.key)).toEqual(["Command", "A"]);
+    });
+
+    it("should ask before it removes a message while the tasks cannot load", async () => {
+      const ic = await createICD([createMessage([], "A"), createMessage([], "B")]);
+      await renderWithoutUses(ic);
+      const a = await findMessageItem("A");
+      fireEvent.click(a);
+      await removeFromContextMenu(a);
+      await screen.findByText("Remove A?");
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText("Remove A?")).toBeNull());
+      expect(await retrieveNames(ic.key)).toEqual(["A", "B"]);
+    });
+
+    it("should ask before it changes a format while the tasks cannot load", async () => {
+      const ic = await createICD([createMessage([], "A")]);
+      await renderWithoutUses(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText("Change A to JSON?");
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText("Change A to JSON?")).toBeNull());
+      expect((await retrieveMessage(ic.key)).payload.format).toBe("binary");
+    });
+
+    it("should remove the messages once the user confirms", async () => {
+      const { ic } = await createUsedICD([
+        createMessage([], "A"),
+        createMessage([], "B"),
+      ]);
+      await renderEditor(ic);
+      fireEvent.click(await findMessageItem("A"));
+      const b = await findMessageItem("B");
+      selectAlso(b);
+      await removeFromContextMenu(b);
+      await screen.findByText("Remove 2 messages?");
+      screen.getByText(
+        "A task that uses one of them shows an error until someone changes the task.",
+      );
+      fireEvent.click(findLastButton("Remove"));
+      await waitFor(async () =>
+        expect(await retrieveNames(ic.key)).toEqual(["Command"]),
+      );
+    });
+  });
+
+  it("should rename a message in the list from the context menu", async () => {
+    const b = createMessage([], "B");
+    const ic = await createICD([createMessage([], "A"), b]);
+    await renderEditor(ic);
+    await chooseFromContextMenu(await findMessageItem("B"), "Rename");
+    commitTextEdit(await awaitTextEditing(List.itemNameID(b.key)), "Renamed");
+    await waitFor(async () =>
+      expect(await retrieveNames(ic.key)).toEqual(["A", "Renamed"]),
+    );
+  });
+
+  it("should offer Rename for one message, and Duplicate for several", async () => {
+    const ic = await createICD([createMessage([], "A"), createMessage([], "B")]);
+    await renderEditor(ic);
+    await findMessageItem("A");
+    const b = await findMessageItem("B");
+    selectAlso(b);
+    await openContextMenu(b);
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
+  });
+
+  it("should offer a viewer no item that edits the messages", async () => {
+    const ic = await createICD([createMessage([], "A")]);
+    await renderEditor(ic, await createTestClientWithRole(client, "Viewer"));
+    await openContextMenu(await findMessageItem("A"));
+    await screen.findByRole("menuitem", { name: "Reload Console" });
+    for (const name of ["Rename", "Duplicate", "Remove"])
+      expect(screen.queryByRole("menuitem", { name })).toBeNull();
+  });
+
+  it("should put a copy of each selected message after it and select the copies", async () => {
+    const fields = [createBinaryField("Rpm", 0), createBinaryField("Temp", 8)];
+    const a = createMessage(fields, "A");
+    const c = createMessage([], "C");
+    const ic = await createICD([a, createMessage([], "B"), c]);
+    await renderEditor(ic);
+    await findMessageItem("A");
+    const item = await findMessageItem("C");
+    selectAlso(item);
+    const send = spyOnSend(client);
+    await chooseFromContextMenu(item, "Duplicate");
+    await waitFor(async () =>
+      expect(await retrieveNames(ic.key)).toEqual(["A", "A copy", "B", "C", "C copy"]),
+    );
+    await waitFor(() =>
+      expect(
+        send.mock.calls.find(([target]) => target === "/icd/dispatch")?.[1],
+      ).toMatchObject({
+        actions: [
+          { type: "insert", insert: { path: ["messages"], after: a.key } },
+          { type: "insert", insert: { path: ["messages"], after: c.key } },
+        ],
+      }),
+    );
+    const { messages } = await client.icds.retrieve({ key: ic.key });
+    const [copyOfA, copyOfC] = [messages[1], messages[4]];
+    expect(copyOfA.key).not.toBe(a.key);
+    expect(copyOfC.key).not.toBe(c.key);
+    expect(copyOfA.payload).toEqual(a.payload);
+    await screen.findByDisplayValue("A copy");
+  });
+
+  it("should copy a field as the Core holds it while the field holds an edit that fails", async () => {
+    const fields = [createBinaryField("Rpm", 0), createBinaryField("Temp", 8)];
+    const a = createMessage(fields, "A");
+    const ic = await createICD([a, createMessage([], "B")]);
+    await renderEditor(ic);
+    // A field needs a name, so the form holds the edit unsent.
+    await commit("Name", 1, "");
+    const b = await findMessageItem("B");
+    selectAlso(b);
+    await chooseFromContextMenu(b, "Duplicate");
+    await waitFor(async () =>
+      expect((await retrieveStored(ic.key)).messages.map(({ name }) => name)).toEqual([
+        "A",
+        "A copy",
+        "B",
+        "B copy",
+      ]),
+    );
+    const { messages } = await retrieveStored(ic.key);
+    expect(messages[1].payload).toEqual(a.payload);
+    const [held] = (await retrieveMessage(ic.key)).payload.fields;
+    expect(held.name).toBe("");
+  });
+
+  it("should show a problem on a message and its copy until their CAN IDs differ", async () => {
+    const ic = await createICD([
+      {
+        ...createMessage([], "A"),
+        payload: {
+          format: "binary",
+          fields: [createBinaryField("Rpm", 0)],
+          identifier: {
+            type: "can",
+            id: 0x100,
+            extended: false,
+            fd: false,
+            bitrateSwitched: false,
+          },
+        },
+      },
+    ]);
+    await renderEditor(ic);
+    await chooseFromContextMenu(await findMessageItem("A"), "Duplicate");
+    await screen.findByDisplayValue("A copy");
+    const problem = (other: string): string =>
+      `message "${other}" matches the same CAN ID 0x100, so a task cannot read both ` +
+      "from one source";
+    await expectRefused(await screen.findByLabelText(/^ID/), "0x100", problem("A"));
+    await userEvent.click(await findMessageItem("A"));
+    await screen.findByDisplayValue("A");
+    const id = await screen.findByLabelText<HTMLInputElement>(/^ID/);
+    await expectRefused(id, "0x100", problem("A copy"));
+    await typeText(/^ID/, "0x101");
+    await waitFor(() => expect(id.getAttribute("aria-invalid")).toBeNull());
+  });
+
+  it("should number the copy of a message when its copy name is taken", async () => {
+    const ic = await createICD([createMessage([], "A"), createMessage([], "A copy")]);
+    await renderEditor(ic);
+    await findMessageItem("A copy");
+    await chooseFromContextMenu(await findMessageItem("A"), "Duplicate");
+    await waitFor(async () =>
+      expect(await retrieveNames(ic.key)).toEqual(["A", "A copy 2", "A copy"]),
+    );
   });
 
   it("should keep field keys when a field is edited", async () => {
@@ -706,7 +952,7 @@ describe("ICD editor", () => {
       await renderEditor(ic);
       fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
       await screen.findByText(CONFIRM);
-      screen.getByText("This removes its field. Tasks that bind it lose that channel.");
+      screen.getByText("This removes its field.");
       fireEvent.click(findLastButton("Cancel"));
       await waitFor(() => expect(screen.queryByText(CONFIRM)).toBeNull());
       expect((await retrieveMessage(ic.key)).payload).toMatchObject({
@@ -720,9 +966,7 @@ describe("ICD editor", () => {
       const ic = await createICD([createMessage(fields)]);
       await renderEditor(ic);
       fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
-      await screen.findByText(
-        "This removes its 2 fields. Tasks that bind them lose those channels.",
-      );
+      await screen.findByText("This removes its 2 fields.");
     });
 
     it("should change the format of a message with no fields without asking", async () => {
@@ -735,13 +979,35 @@ describe("ICD editor", () => {
       expect(screen.queryByText(CONFIRM)).toBeNull();
     });
 
-    it("should list the tasks that use the ICD", async () => {
+    it("should list the tasks that use the ICD and say what they show", async () => {
       const engine = createMessage([createBinaryField("Rpm", 0)]);
       const { ic, used } = await createUsedICD([engine]);
       await renderEditor(ic, client, [engine.key]);
       fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
       await screen.findByText(`Tasks that use ${ic.name}`);
       await screen.findByText(used.name);
+      screen.getByText(
+        "This removes its field. A task that uses the message shows an error " +
+          "until someone changes it.",
+      );
+    });
+
+    it("should ask before it changes a message with no fields of an ICD that tasks use", async () => {
+      const engine = createMessage([]);
+      const { ic } = await createUsedICD([engine]);
+      await renderEditor(ic, client, [engine.key]);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(CONFIRM);
+      screen.getByText(
+        "A task that uses the message shows an error until someone changes it.",
+      );
+      fireEvent.click(findLastButton("Change format"));
+      await waitFor(async () => {
+        const { messages } = await client.icds.retrieve({ key: ic.key });
+        expect(messages.find(({ key }) => key === engine.key)?.payload.format).toBe(
+          "json",
+        );
+      });
     });
 
     it("should open a task from it, close, and keep the format", async () => {
@@ -778,9 +1044,7 @@ describe("ICD editor", () => {
       );
       await screen.findByLabelText("Name 2");
       fireEvent.click(findLastButton("Change format"));
-      await screen.findByText(
-        "This removes its 2 fields. Tasks that bind them lose those channels.",
-      );
+      await screen.findByText("This removes its 2 fields.");
       expect((await retrieveMessage(ic.key)).payload.format).toBe("binary");
       fireEvent.click(findLastButton("Change format"));
       await waitFor(async () =>
@@ -903,7 +1167,7 @@ describe("ICD editor", () => {
     await renderEditor(ic);
     fireEvent.click(await screen.findByRole("button", { name: /^Match/ }));
     fireEvent.click(await screen.findByText("String"));
-    const pointer = await screen.findByPlaceholderText("/type");
+    const pointer = await screen.findByPlaceholderText("Whole document");
     fireEvent.change(pointer, { target: { value: "/kind" } });
     fireEvent.blur(pointer);
     const value = await screen.findByLabelText(/^Value/);
@@ -958,7 +1222,7 @@ describe("ICD editor", () => {
         match: { type: "present", pointer: "/fault" },
       }),
     );
-    expect(screen.getByDisplayValue("/fault")).toBeTruthy();
+    expect(screen.getByDisplayValue("/fault")).toHaveProperty("placeholder", "");
     expect(screen.queryByLabelText(/^Value/)).toBeNull();
   });
 
@@ -982,7 +1246,7 @@ describe("ICD editor", () => {
         fields: [],
       }),
     );
-    expect(screen.queryByPlaceholderText("/type")).toBeNull();
+    expect(screen.queryByPlaceholderText("Whole document")).toBeNull();
   });
 
   it("should add the JSON fields a paste adds as numbers", async () => {

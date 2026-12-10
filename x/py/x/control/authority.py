@@ -25,7 +25,6 @@ class Authority(int):
     def __get_pydantic_core_schema__(
         cls, source_type: Any, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        """Implemented for pydantic validation. Should not be used externally."""
         return core_schema.no_info_after_validator_function(
             cls, core_schema.int_schema(ge=0, le=255)
         )

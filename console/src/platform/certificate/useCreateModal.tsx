@@ -22,7 +22,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Certificate, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { readCertificate, readPrivateKey } from "@/platform/certificate/pem";
 import { PEMInput } from "@/platform/certificate/PEMInput";
@@ -82,7 +82,15 @@ const FOCUSED_NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
 
-const StoredFields = ({ named }: { named: boolean }): ReactElement => (
+interface StoredFieldsProps {
+  named: boolean;
+  privateKeyRequired: boolean;
+}
+
+const StoredFields = ({
+  named,
+  privateKeyRequired,
+}: StoredFieldsProps): ReactElement => (
   <>
     <Form.Field<string> path={path.pem} label="Certificate" emptiable>
       {({ value, onChange }) => (
@@ -92,7 +100,6 @@ const StoredFields = ({ named }: { named: boolean }): ReactElement => (
           title="Select certificate"
           extensions={CERTIFICATE_EXTENSIONS}
           read={readCertificate}
-          placeholder="-----BEGIN CERTIFICATE-----"
           autoFocus={named}
         />
       )}
@@ -105,7 +112,7 @@ const StoredFields = ({ named }: { named: boolean }): ReactElement => (
           title="Select private key"
           extensions={KEY_EXTENSIONS}
           read={readPrivateKey}
-          placeholder="-----BEGIN PRIVATE KEY-----"
+          placeholder={privateKeyRequired ? undefined : "None"}
         />
       )}
     </Form.Field>
@@ -151,7 +158,6 @@ const FileFields = ({
                 <Input.Text
                   value={value}
                   onChange={onChange}
-                  placeholder="/etc/ssl/certs/client.crt"
                   spellCheck={false}
                   autoComplete="off"
                   grow
@@ -242,7 +248,7 @@ const Create = ({
     update({
       name,
       source: "file",
-      certificatePath,
+      path: certificatePath,
       privateKeyFile: values.privateKeyFile === "" ? undefined : values.privateKeyFile,
       details: picked?.path === certificatePath ? picked.certificate : undefined,
       rack,
@@ -285,7 +291,7 @@ const Create = ({
               privateKeyRequired={privateKeyRequired}
             />
           ) : (
-            <StoredFields named={named} />
+            <StoredFields named={named} privateKeyRequired={privateKeyRequired} />
           )}
         </Form.Form>
       </Modal.Body>

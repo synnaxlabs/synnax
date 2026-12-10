@@ -684,6 +684,160 @@ func (w WriteBinding) Validate() error {
 	return v.Error()
 }
 
+// Address is the address of a CoE object of a slave.
+type Address struct {
+	// Index is the CoE object dictionary index of the object.
+	Index uint16 `json:"index" msgpack:"index"`
+	// SubIndex is the CoE object dictionary sub-index of the object.
+	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+}
+
+// Condition is a test of the value of a setting.
+type Condition struct {
+	Address
+	// Values holds when the object holds one of these values.
+	Values []float64 `json:"values,omitzero" msgpack:"values,omitempty"`
+	// Above holds when the object holds a value above this one.
+	Above *float64 `json:"above,omitzero" msgpack:"above,omitempty"`
+}
+
+// Option is a value that a setting takes.
+type Option struct {
+	// Value is the value of the option.
+	Value float64 `json:"value" msgpack:"value"`
+	// Name is the name of the option, for display.
+	Name string `json:"name" msgpack:"name"`
+}
+
+// Setting is a CoE object of a slave that the user sets by name.
+type Setting struct {
+	Address
+	// Name is the name of the setting, for display.
+	Name string `json:"name" msgpack:"name"`
+	// DataType is the data type of the object.
+	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	// Default is the value the slave holds by default.
+	Default float64 `json:"default" msgpack:"default"`
+	// Value is the value the slave held at the scan.
+	Value *float64 `json:"value,omitzero" msgpack:"value,omitempty"`
+	// Unit is the unit of the value, for display.
+	Unit string `json:"unit" msgpack:"unit"`
+	// Options are the values the setting takes. Absent allows any value.
+	Options []Option `json:"options,omitzero" msgpack:"options,omitempty"`
+	// Min is the least value of the setting.
+	Min *float64 `json:"min,omitzero" msgpack:"min,omitempty"`
+	// Max is the greatest value of the setting.
+	Max *float64 `json:"max,omitzero" msgpack:"max,omitempty"`
+	// VisibleWhen shows the setting only when each condition holds.
+	VisibleWhen []Condition `json:"visible_when" msgpack:"visible_when"`
+}
+
+// Requirement is a rule that rejects a set of setting values.
+type Requirement struct {
+	// When are the conditions that make the rule apply.
+	When []Condition `json:"when" msgpack:"when"`
+	// Then must hold when each condition in when holds.
+	Then Condition `json:"then" msgpack:"then"`
+	// Message tells the user why the rule rejects a value.
+	Message string `json:"message" msgpack:"message"`
+}
+
+// Calibration is how the Driver turns the raw counts of an entry into physical values.
+type Calibration struct {
+	// DataType is the data type of the gain and offset.
+	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	// Index is the CoE object dictionary index of the gain and offset.
+	Index uint16 `json:"index" msgpack:"index"`
+	// GainSubIndex is the CoE object dictionary sub-index of the gain.
+	GainSubIndex uint8 `json:"gain_sub_index" msgpack:"gain_sub_index"`
+	// OffsetSubIndex is the CoE object dictionary sub-index of the offset.
+	OffsetSubIndex uint8 `json:"offset_sub_index" msgpack:"offset_sub_index"`
+	// Divisor divides the gain.
+	Divisor float64 `json:"divisor" msgpack:"divisor"`
+	// RawOffset is true when the offset adds to raw counts, before the gain.
+	RawOffset bool `json:"raw_offset" msgpack:"raw_offset"`
+}
+
+// CatalogEntry is an input entry that the catalog of a slave describes.
+type CatalogEntry struct {
+	Address
+	// OnlyReadBy is the one program that reads the entry, if any.
+	OnlyReadBy *string `json:"only_read_by,omitzero" msgpack:"only_read_by,omitempty"`
+	// Calibration is the calibration of the entry, if any.
+	Calibration *Calibration `json:"calibration,omitzero" msgpack:"calibration,omitempty"`
+}
+
+// CatalogInput is an input of a slave and its settings.
+type CatalogInput struct {
+	// Entries are the entries that read the input, in every PDO layout.
+	Entries []CatalogEntry `json:"entries" msgpack:"entries"`
+	// Settings are the settings of the input.
+	Settings []Setting `json:"settings" msgpack:"settings"`
+	// Requires are the rules on the settings of the input.
+	Requires []Requirement `json:"requires" msgpack:"requires"`
+}
+
+// CatalogMode is the mode of a slave at the scan, as its catalog describes it.
+type CatalogMode struct {
+	Address
+	// Value is the value the slave held at the scan.
+	Value float64 `json:"value" msgpack:"value"`
+	// Unlisted is true when the catalog lists no mode for the value.
+	Unlisted bool `json:"unlisted" msgpack:"unlisted"`
+	// Shared is true when other software also sets up the slave.
+	Shared bool `json:"shared" msgpack:"shared"`
+	// SharedWith is the software that sets up the slave while Synnax reads it.
+	SharedWith *string `json:"shared_with,omitzero" msgpack:"shared_with,omitempty"`
+	// OnlyReadBy is the software that sets up the slave and alone reads it.
+	OnlyReadBy *string `json:"only_read_by,omitzero" msgpack:"only_read_by,omitempty"`
+	// Bus is the EtherCAT bus of the slave that Synnax is on.
+	Bus *uint8 `json:"bus,omitzero" msgpack:"bus,omitempty"`
+	// OpMode is the synchronization mode that the mode needs.
+	OpMode *OpModeChoice `json:"op_mode,omitzero" msgpack:"op_mode,omitempty"`
+	// UnlistedAssignActivate is the AssignActivate of a needed mode that op_modes does
+	// not list.
+	UnlistedAssignActivate *uint16 `json:"unlisted_assign_activate,omitzero" msgpack:"unlisted_assign_activate,omitempty"`
+	// Switch are the writes that make the slave standalone. Empty when it is.
+	Switch []StartupParameter `json:"switch" msgpack:"switch"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CatalogMode) Validate() error {
+	v := validate.New("CatalogMode")
+	if c.Bus != nil {
+		v.GreaterThanEq("bus", *c.Bus, 1)
+		v.LessThanEq("bus", *c.Bus, 2)
+	}
+	if c.OpMode != nil {
+		v.Exec(func() error { return validate.PathedError(c.OpMode.Validate(), "op_mode") })
+	}
+	for i := range c.Switch {
+		v.Exec(func() error { return validate.PathedError(c.Switch[i].Validate(), "switch", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// Settings are the settings that the catalog of a slave describes.
+type Settings struct {
+	// Device are the settings of the whole slave.
+	Device []Setting `json:"device" msgpack:"device"`
+	// Channels are the inputs of the slave and their settings.
+	Channels []CatalogInput `json:"channels" msgpack:"channels"`
+	// Mode is the mode of the slave, if its catalog describes one.
+	Mode *CatalogMode `json:"mode,omitzero" msgpack:"mode,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s Settings) Validate() error {
+	v := validate.New("Settings")
+	if s.Mode != nil {
+		v.Exec(func() error { return validate.PathedError(s.Mode.Validate(), "mode") })
+	}
+	return v.Error()
+}
+
 // Slave is an EtherCAT slave: one module on the bus of a master.
 type Slave struct {
 	// Key uniquely identifies the slave.
@@ -692,8 +846,9 @@ type Slave struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the slave.
 	Name string `json:"name" msgpack:"name"`
-	// Serial is the serial number of the slave. 0 when the slave reports none.
-	Serial uint32 `json:"serial" msgpack:"serial"`
+	// Serial is the serial number of the slave. 0 when the slave reports none. At most
+	// 2^53 - 1, so that TypeScript reads it exactly.
+	Serial uint64 `json:"serial" msgpack:"serial"`
 	// VendorID is the EtherCAT vendor ID of the slave.
 	VendorID uint32 `json:"vendor_id" msgpack:"vendor_id"`
 	// ProductCode is the product code of the slave.
@@ -709,6 +864,8 @@ type Slave struct {
 	// SwitchedAt is when the Driver last switched the slave to Synnax only. Absent when
 	// it never has.
 	SwitchedAt *telem.TimeStamp `json:"switched_at,omitzero" msgpack:"switched_at,omitempty"`
+	// Settings are the settings that the catalog describes, read at the last scan.
+	Settings *Settings `json:"settings,omitzero" msgpack:"settings,omitempty"`
 	// Identifier is the prefix of the slave's channel names. The slave is unconfigured
 	// while it is empty.
 	Identifier string `json:"identifier" msgpack:"identifier"`
@@ -737,8 +894,12 @@ type Slave struct {
 func (s Slave) Validate() error {
 	v := validate.New("Slave")
 	v.NotEmptyString("name", s.Name)
+	v.LessThanEq("serial", s.Serial, 9007199254740991)
 	v.Ternary("identifier", !validatePattern0.MatchString(string(s.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	v.Exec(func() error { return validate.PathedError(s.PDOs.Validate(), "pdos") })
+	if s.Settings != nil {
+		v.Exec(func() error { return validate.PathedError(s.Settings.Validate(), "settings") })
+	}
 	if s.OpMode != nil {
 		v.Exec(func() error { return validate.PathedError(s.OpMode.Validate(), "op_mode") })
 	}

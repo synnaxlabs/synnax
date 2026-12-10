@@ -39,4 +39,16 @@ describe("Input.Checkbox", () => {
     rerender(<Input.Checkbox value onChange={onChange} />);
     expect(box.indeterminate).toBe(false);
   });
+
+  it("should keep a partly made choice mixed after a preview", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <Input.Checkbox value={false} indeterminate onChange={onChange} />,
+    );
+    rerender(
+      <Input.Checkbox value={false} indeterminate preview onChange={onChange} />,
+    );
+    rerender(<Input.Checkbox value={false} indeterminate onChange={onChange} />);
+    expect(screen.getByRole<HTMLInputElement>("checkbox").indeterminate).toBe(true);
+  });
 });

@@ -526,7 +526,7 @@ var _ = Describe("Writer", func() {
 			)
 
 			It("Should clear the stroke color", func(ctx SpecContext) {
-				Expect(retrieve(ctx).StrokeColor).ToNot(BeNil())
+				Expect(retrieve(ctx).StrokeColor).To(Equal(fixedColor("#ff0000")))
 				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
 					schematic.NewSetAction(schematic.SetPayload{
 						Path: []string{"edges", "e1", "config", "stroke_color"},

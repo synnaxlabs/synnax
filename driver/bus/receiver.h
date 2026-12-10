@@ -85,9 +85,9 @@ class Receiver {
     /// @brief reply holds back the next poll query, and is empty when no reply is due.
     std::optional<Reply> reply;
     /// @brief received is the time at which the bytes in the framer arrived.
-    x::telem::TimeStamp received;
+    x::telem::Timestamp received;
     /// @brief stamp is the arrival time given to the last frame.
-    x::telem::TimeStamp stamp;
+    x::telem::Timestamp stamp;
     /// @brief quiet is how long reads have waited with no bytes since the last bytes or
     /// the last drop of a partial frame.
     x::telem::TimeSpan quiet;
@@ -123,7 +123,6 @@ class Receiver {
 public:
     /// @brief creates a Receiver.
     /// @param entries the entries to read, in task order.
-    /// @param positions the position of each of entries in its task, which errors name.
     /// @param icds the ICDs of entries, which must share one framing.
     /// @param channels the channels of the bindings of entries.
     /// @param enumerations the enumerations that the fields of icds link.
@@ -136,7 +135,6 @@ public:
     /// create.
     static std::pair<Receiver, x::errors::Error> create(
         const std::vector<synnax::bus::ReadEntry> &entries,
-        const std::vector<std::size_t> &positions,
         const std::vector<synnax::icd::ICD> &icds,
         const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
         const codec::Enumerations &enumerations,

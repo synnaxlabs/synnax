@@ -11,114 +11,114 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
+import "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v4"
 
 // RegisterValue interprets one or more 16-bit registers as a single typed value.
-type RegisterValue = v3.RegisterValue
+type RegisterValue = v4.RegisterValue
 
 // BaseReadChannel carries the fields every Modbus read channel shares.
-type BaseReadChannel = v3.BaseReadChannel
+type BaseReadChannel = v4.BaseReadChannel
 
 // ReadChannel is a single Modbus read channel. The type field selects the register
 // space the channel reads from and the fields that accompany it.
-type ReadChannel = v3.ReadChannel
+type ReadChannel = v4.ReadChannel
 
 // ReadChannelVariant is implemented by every ReadChannel variant.
-type ReadChannelVariant = v3.ReadChannelVariant
+type ReadChannelVariant = v4.ReadChannelVariant
 
 // ReadChannelType is the "type" value that selects a variant of ReadChannel.
-type ReadChannelType = v3.ReadChannelType
+type ReadChannelType = v4.ReadChannelType
 
 const (
 	// CoilReadChannelType reads a single bit from a coil.
-	CoilReadChannelType ReadChannelType = v3.CoilReadChannelType
+	CoilReadChannelType ReadChannelType = v4.CoilReadChannelType
 	// DiscreteInputReadChannelType reads a single bit from a discrete input.
-	DiscreteInputReadChannelType ReadChannelType = v3.DiscreteInputReadChannelType
+	DiscreteInputReadChannelType ReadChannelType = v4.DiscreteInputReadChannelType
 	// HoldingRegisterReadChannelType reads a typed value from one or more holding
 	// registers.
-	HoldingRegisterReadChannelType ReadChannelType = v3.HoldingRegisterReadChannelType
+	HoldingRegisterReadChannelType ReadChannelType = v4.HoldingRegisterReadChannelType
 	// InputRegisterReadChannelType reads a typed value from one or more input
 	// registers.
-	InputRegisterReadChannelType ReadChannelType = v3.InputRegisterReadChannelType
+	InputRegisterReadChannelType ReadChannelType = v4.InputRegisterReadChannelType
 	// HoldingRegisterStringReadChannelType reads a string from consecutive holding
 	// registers.
-	HoldingRegisterStringReadChannelType ReadChannelType = v3.HoldingRegisterStringReadChannelType
+	HoldingRegisterStringReadChannelType ReadChannelType = v4.HoldingRegisterStringReadChannelType
 	// InputRegisterStringReadChannelType reads a string from consecutive input
 	// registers.
-	InputRegisterStringReadChannelType ReadChannelType = v3.InputRegisterStringReadChannelType
+	InputRegisterStringReadChannelType ReadChannelType = v4.InputRegisterStringReadChannelType
 	// HoldingRegisterBitReadChannelType reads one bit of a holding register.
-	HoldingRegisterBitReadChannelType ReadChannelType = v3.HoldingRegisterBitReadChannelType
+	HoldingRegisterBitReadChannelType ReadChannelType = v4.HoldingRegisterBitReadChannelType
 	// InputRegisterBitReadChannelType reads one bit of an input register.
-	InputRegisterBitReadChannelType ReadChannelType = v3.InputRegisterBitReadChannelType
+	InputRegisterBitReadChannelType ReadChannelType = v4.InputRegisterBitReadChannelType
 )
 
 // CoilReadChannel reads a single bit from a coil.
-type CoilReadChannel = v3.CoilReadChannel
+type CoilReadChannel = v4.CoilReadChannel
 
 // DiscreteInputReadChannel reads a single bit from a discrete input.
-type DiscreteInputReadChannel = v3.DiscreteInputReadChannel
+type DiscreteInputReadChannel = v4.DiscreteInputReadChannel
 
 // HoldingRegisterReadChannel reads a typed value from one or more holding registers.
-type HoldingRegisterReadChannel = v3.HoldingRegisterReadChannel
+type HoldingRegisterReadChannel = v4.HoldingRegisterReadChannel
 
 // InputRegisterReadChannel reads a typed value from one or more input registers.
-type InputRegisterReadChannel = v3.InputRegisterReadChannel
+type InputRegisterReadChannel = v4.InputRegisterReadChannel
 
 // HoldingRegisterStringReadChannel reads a string from consecutive holding registers.
-type HoldingRegisterStringReadChannel = v3.HoldingRegisterStringReadChannel
+type HoldingRegisterStringReadChannel = v4.HoldingRegisterStringReadChannel
 
 // InputRegisterStringReadChannel reads a string from consecutive input registers.
-type InputRegisterStringReadChannel = v3.InputRegisterStringReadChannel
+type InputRegisterStringReadChannel = v4.InputRegisterStringReadChannel
 
 // HoldingRegisterBitReadChannel reads one bit of a holding register.
-type HoldingRegisterBitReadChannel = v3.HoldingRegisterBitReadChannel
+type HoldingRegisterBitReadChannel = v4.HoldingRegisterBitReadChannel
 
 // InputRegisterBitReadChannel reads one bit of an input register.
-type InputRegisterBitReadChannel = v3.InputRegisterBitReadChannel
+type InputRegisterBitReadChannel = v4.InputRegisterBitReadChannel
 
 // BaseWriteChannel carries the fields every Modbus write channel shares.
-type BaseWriteChannel = v3.BaseWriteChannel
+type BaseWriteChannel = v4.BaseWriteChannel
 
 // WriteChannel is a single Modbus write channel. The type field selects the register
 // space the channel writes to and the fields that accompany it.
-type WriteChannel = v3.WriteChannel
+type WriteChannel = v4.WriteChannel
 
 // WriteChannelVariant is implemented by every WriteChannel variant.
-type WriteChannelVariant = v3.WriteChannelVariant
+type WriteChannelVariant = v4.WriteChannelVariant
 
 // WriteChannelType is the "type" value that selects a variant of WriteChannel.
-type WriteChannelType = v3.WriteChannelType
+type WriteChannelType = v4.WriteChannelType
 
 const (
 	// CoilWriteChannelType writes a single bit to a coil.
-	CoilWriteChannelType WriteChannelType = v3.CoilWriteChannelType
+	CoilWriteChannelType WriteChannelType = v4.CoilWriteChannelType
 	// HoldingRegisterWriteChannelType writes a typed value to one or more holding
 	// registers.
-	HoldingRegisterWriteChannelType WriteChannelType = v3.HoldingRegisterWriteChannelType
+	HoldingRegisterWriteChannelType WriteChannelType = v4.HoldingRegisterWriteChannelType
 	// HoldingRegisterBitWriteChannelType writes one bit of a holding register.
-	HoldingRegisterBitWriteChannelType WriteChannelType = v3.HoldingRegisterBitWriteChannelType
+	HoldingRegisterBitWriteChannelType WriteChannelType = v4.HoldingRegisterBitWriteChannelType
 )
 
 // CoilWriteChannel writes a single bit to a coil.
-type CoilWriteChannel = v3.CoilWriteChannel
+type CoilWriteChannel = v4.CoilWriteChannel
 
 // HoldingRegisterWriteChannel writes a typed value to one or more holding registers.
-type HoldingRegisterWriteChannel = v3.HoldingRegisterWriteChannel
+type HoldingRegisterWriteChannel = v4.HoldingRegisterWriteChannel
 
 // HoldingRegisterBitWriteChannel writes one bit of a holding register.
-type HoldingRegisterBitWriteChannel = v3.HoldingRegisterBitWriteChannel
+type HoldingRegisterBitWriteChannel = v4.HoldingRegisterBitWriteChannel
 
 // ReadConfig configures a Modbus read task.
-type ReadConfig = v3.ReadConfig
+type ReadConfig = v4.ReadConfig
 
 // WriteConfig configures a Modbus write task.
-type WriteConfig = v3.WriteConfig
+type WriteConfig = v4.WriteConfig
 
 // ScanConfig configures a Modbus scan task.
-type ScanConfig = v3.ScanConfig
+type ScanConfig = v4.ScanConfig
 
 // RegisterBit addresses one bit of a 16-bit register.
-type RegisterBit = v3.RegisterBit
+type RegisterBit = v4.RegisterBit
 
 // RegisterString interprets consecutive 16-bit registers as a fixed-length string.
-type RegisterString = v3.RegisterString
+type RegisterString = v4.RegisterString

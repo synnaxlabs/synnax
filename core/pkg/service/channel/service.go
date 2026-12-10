@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -77,6 +78,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Group is the service of the channel folders. Declare renames a folder that holds
+	// the name of a built-in channel through it.
+	//
+	// [REQUIRED]
+	Group *group.Service
 	// ValidateNames sets whether to validate channel names during creation and
 	// renaming. A Core that does not still refuses a name that holds a '.' or invalid
 	// UTF-8.
@@ -102,6 +108,7 @@ func (c ServiceConfig) Validate() error {
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("limit", c.Limit)
 	v.NotNil("status", c.Status)
+	v.NotNil("group", c.Group)
 	v.NotNil("validate_names", c.ValidateNames)
 	return v.Error()
 }
@@ -116,6 +123,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.Limit = override.Nil(c.Limit, other.Limit)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Group = override.Nil(c.Group, other.Group)
 	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	return c
@@ -137,12 +145,12 @@ type Service struct {
 	names        *gorp.UniqueIndex[Key, Channel, string]
 	index        *gorp.KeyReference[Key, Channel, Key]
 	state        *actions.State[Key, Action]
-	// builtIns holds the keys that Writer.Declare declared. A Declare adds its key
+	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
-	builtIns atomic.Pointer[builtInSet]
-	// builtInFilters holds the filters of MatchBuiltIn.
-	builtInFilters builtInFilters
+	builtins atomic.Pointer[builtinSet]
+	// builtinFilters holds the filters of MatchBuiltin.
+	builtinFilters builtinFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
@@ -179,8 +187,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
-	s.builtIns.Store(&builtInSet{})
-	s.builtInFilters = newBuiltInFilters(&s.builtIns)
+	s.builtins.Store(&builtinSet{})
+	s.builtinFilters = newBuiltinFilters(&s.builtins)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
@@ -253,7 +261,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
 		folders: &folderAccess{},
-		builtIn: &s.builtInFilters,
+		builtin: &s.builtinFilters,
 	}
 }
 

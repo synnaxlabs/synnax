@@ -460,7 +460,7 @@ and **Position**, the side of the symbol that the label is on.
 | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100. The stored data does not change. |
 | Range     | Range            | On a gauge or a scale, the values at its start and its end.                           |
 | Format    | Notation         | Standard, scientific, or engineering.                                                 |
-| Format    | Precision        | The number of decimal places, from 0 to 10. Default 2.                                |
+| Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                |
 | Format    | Units            | The text after the value, such as `psi`.                                              |
 | Staleness | Timeout          | The time with no new sample before the symbol is stale, such as `5s` or `1min 30s`.   |
 
@@ -600,10 +600,11 @@ also work while editing is off.
 
 Right-click a symbol, a line, or the empty schematic for a menu of the actions that
 apply to it. A symbol that reads a numeric channel has **Open line plot** at the top, in
-view mode too. **Duplicate** copies the selected symbols to their right. **Arrange**
-holds the align, space evenly, and rotate actions. On a symbol or a line, **Select
-connected** adds the line joined to it, and a second click adds every symbol and line
-joined to that. **Select same kind** adds each symbol and line of the same kind.
+view mode too. **Duplicate** copies the selected symbols to their right. **Align** holds
+the align and space evenly actions. **Arrange** holds **Straighten lines** and the
+rotate, flip, and order actions. On a symbol or a line, **Select connected** adds the
+line joined to it, and a second click adds every symbol and line joined to that.
+**Select same kind** adds each symbol and line of the same kind.
 
 **Arrange** > **Straighten lines** straightens each selected line and each line that
 leaves the selection. It moves a selected symbol to the symbol at the other end of the

@@ -25,11 +25,13 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/json/types.gen.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/payload/number.h"
 #include "x/cpp/payload/types.gen.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/icd/pb/icd.pb.h"
@@ -39,12 +41,15 @@ namespace synnax::icd {
 
 struct JSONBaseMatch;
 struct Word;
+struct Sample;
+struct ShapesRequest;
 struct Where;
 struct Cursor;
 struct BaseField;
 struct ReadBinding;
 struct WriteBaseBinding;
 struct States;
+struct ShapesResponse;
 struct Checksum;
 struct Order;
 struct TextBaseField;
@@ -113,11 +118,46 @@ struct Word {
     from_proto(const ::service::icd::pb::Word &pb);
 };
 
+/// @brief Sample is a document that a sample read, as a person reads it.
+struct Sample {
+    /// @brief format is the format of the whole document.
+    std::string format;
+    /// @brief payload is the start of the document, from at most 16 KiB: text when the
+    /// format is json or text, and hex digits otherwise.
+    std::string payload;
+    /// @brief truncated is true when the Core cut the document at the sample limit.
+    bool truncated = false;
+
+    static Sample parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::Sample;
+    [[nodiscard]] std::pair<::api::icd::pb::Sample, x::errors::Error> to_proto() const;
+    static std::pair<Sample, x::errors::Error>
+    from_proto(const ::api::icd::pb::Sample &pb);
+};
+
+/// @brief ShapesRequest asks for the shapes of documents that a client read from a
+/// device.
+struct ShapesRequest {
+    /// @brief documents are the documents, such as the bodies of responses, in order.
+    std::vector<std::vector<std::uint8_t>> documents;
+
+    static ShapesRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::ShapesRequest;
+    [[nodiscard]] std::pair<::api::icd::pb::ShapesRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<ShapesRequest, x::errors::Error>
+    from_proto(const ::api::icd::pb::ShapesRequest &pb);
+};
+
 /// @brief ConstantTimestampDefault is one fixed timestamp.
 struct ConstantTimestampDefault {
     std::string type = "constant";
     /// @brief value is the timestamp that the default gives.
-    ::x::telem::TimeStamp value = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp value = x::telem::Timestamp(0);
 
     static ConstantTimestampDefault parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -251,7 +291,7 @@ struct BooleanWriteValue {
 struct TimestampWriteValue {
     std::string type = ::x::payload::KIND_TIMESTAMP;
     /// @brief value is the timestamp.
-    ::x::telem::TimeStamp value = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp value = x::telem::Timestamp(0);
 
     static TimestampWriteValue parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -603,6 +643,25 @@ struct States {
     from_proto(const ::service::icd::pb::States &pb);
 };
 
+/// @brief ShapesResponse holds the documents of a request and the shapes of its JSON
+/// documents.
+struct ShapesResponse {
+    /// @brief samples are the documents as a person reads them, in the order of the
+    /// request.
+    std::vector<Sample> samples;
+    /// @brief shapes are the shapes of the JSON documents.
+    std::vector<::x::json::Shape> shapes;
+
+    static ShapesResponse parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::ShapesResponse;
+    [[nodiscard]] std::pair<::api::icd::pb::ShapesResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<ShapesResponse, x::errors::Error>
+    from_proto(const ::api::icd::pb::ShapesResponse &pb);
+};
+
 /// @brief Checksum is the CRC that ends a sync frame and covers every byte before it.
 struct Checksum {
     /// @brief algorithm is the CRC that the checksum holds.
@@ -924,6 +983,8 @@ struct RetrieveOptions {
     std::optional<Cursor> after;
     /// @brief limit is the most icds to return.
     std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
 };
 
 /// @brief RetrieveRequest is a request to retrieve icds.
@@ -938,6 +999,8 @@ struct RetrieveRequest {
     std::optional<Cursor> after;
     /// @brief limit is the most icds to return.
     std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
 
     /// @brief returns a request for the records that where selects.
     static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
@@ -947,6 +1010,7 @@ struct RetrieveRequest {
             .order = options.order,
             .after = options.after,
             .limit = options.limit,
+            .include_uses = options.include_uses,
         };
     }
 
@@ -1397,6 +1461,9 @@ struct ICD {
     /// @brief framing is how a byte stream splits into the ICD's messages, or absent
     /// when each message arrives whole.
     std::optional<Framing> framing;
+    /// @brief uses are the tasks that use the ICD and that the caller can read, filled
+    /// only when a retrieve request asks for them.
+    std::optional<std::vector<::synnax::resource::ID>> uses;
 
     static ICD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1411,6 +1478,9 @@ struct ICD {
 struct RetrieveResponse {
     /// @brief icds are the icds the request selects.
     std::vector<ICD> icds;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -42,7 +42,8 @@ merge_identity(MasterResource stored, const MasterResource &found) {
 }
 
 /// @brief returns stored with the identity group of found. It keeps the stored
-/// switched_at when found holds none, as only a switch sets it.
+/// switched_at when found holds none, as only a switch sets it, and the stored settings
+/// when found holds none, as a failed read gives none.
 inline SlaveResource merge_identity(SlaveResource stored, const SlaveResource &found) {
     stored.rack = found.rack;
     stored.serial = found.serial;
@@ -52,6 +53,7 @@ inline SlaveResource merge_identity(SlaveResource stored, const SlaveResource &f
     stored.master = found.master;
     stored.pdos = found.pdos;
     stored.op_modes = found.op_modes;
+    if (found.settings.has_value()) stored.settings = found.settings;
     if (found.switched_at.has_value()) stored.switched_at = found.switched_at;
     return stored;
 }
@@ -77,6 +79,7 @@ inline synnax::ethercat::slave::Identity identity(const SlaveResource &s) {
         .master = s.master,
         .pdos = s.pdos,
         .op_modes = s.op_modes,
+        .settings = s.settings,
         .switched_at = s.switched_at,
     };
 }
@@ -210,7 +213,7 @@ inline void keep_bound_pdos(
 template<typename D>
 D pick(std::vector<D> matches) {
     const auto reported = [](const D &d) {
-        return d.status.has_value() ? d.status->time : x::telem::TimeStamp(0);
+        return d.status.has_value() ? d.status->time : x::telem::Timestamp(0);
     };
     const auto it = std::ranges::max_element(matches, [&](const D &a, const D &b) {
         return reported(a) < reported(b);
@@ -372,7 +375,8 @@ public:
         for (const auto &s: present) {
             auto &st = statuses.emplace_back(s.status.value());
             st.owner = synnax::ethercat::slave::resource_id(s.key);
-            st.details = {.rack = s.rack, .slave = s.key};
+            st.details.rack = s.rack;
+            st.details.slave = s.key;
         }
         return this->client->statuses.set(statuses);
     }

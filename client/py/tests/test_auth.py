@@ -26,6 +26,15 @@ from tests.proxy import Proxy
 from tests.user import create_user
 
 
+def _log_in(
+    login_info: tuple[str, int, str, str], username: str, password: str
+) -> sy.Synnax:
+    host, port, _, _ = login_info
+    return sy.Synnax(
+        host=host, port=port, username=username, password=password, insecure=True
+    )
+
+
 @pytest.mark.auth
 class TestClusterAuth:
     def test_invalid_credentials(self, login_info: tuple[str, int, str, str]) -> None:
@@ -39,7 +48,7 @@ class TestClusterAuth:
                 port=port,
                 username=username,
                 password="wrong",
-                secure=False,
+                insecure=True,
             )
 
     def test_no_password_provided(self, login_info: tuple[str, int, str, str]) -> None:
@@ -52,7 +61,7 @@ class TestClusterAuth:
                 host=host,
                 port=port,
                 username=username,
-                secure=False,
+                insecure=True,
             )
 
 
@@ -69,7 +78,7 @@ class TestAuthRetry:
                 key=uuid4(),
                 subject=sy.resource.ID(key=str(user_key), type="user"),
                 credential=uuid4(),
-                last_active=sy.TimeStamp(0),
+                last_active=sy.Timestamp(0),
             ),
             user=sy.User(key=user_key, name="Synnax Labs", role=uuid4()),
         )
@@ -77,13 +86,11 @@ class TestAuthRetry:
             responses=[res, res], response_errors=[None, None]
         )
 
-        # Create auth client
         auth = sy.auth.Client(
             transport=mock_login_client,
             proof=sy.auth.PasswordProof(username="synnax", password="seldon"),
         )
 
-        # Create base mock client
         mock_client = MockUnaryClient(responses=[Empty(), Empty()])
         mock_client.use(auth.middleware())
 
@@ -132,7 +139,7 @@ class TestAuthRetry:
             key=uuid4(),
             subject=sy.resource.ID(key=str(uuid4()), type="user"),
             credential=uuid4(),
-            last_active=sy.TimeStamp(0),
+            last_active=sy.Timestamp(0),
         )
         login = MockUnaryClient(
             responses=[
@@ -169,7 +176,7 @@ def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
         key=uuid4(),
         subject=sy.resource.ID(key=str(uuid4()), type="user"),
         credential=uuid4(),
-        last_active=sy.TimeStamp(0),
+        last_active=sy.Timestamp(0),
     )
     login = MockUnaryClient(
         responses=[_SessionCreateResponse(token="abc", session=session)] * count
@@ -246,82 +253,55 @@ class TestAuthRenewal:
 
 @pytest.mark.auth
 class TestMethods:
-    def test_retrieve_methods(self, login_info: tuple[str, int, str, str]) -> None:
+    def test_retrieve_methods(self, fresh_client: sy.Synnax) -> None:
         """Should list the login methods the Core accepts."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
-        assert sorted(client.auth.retrieve_methods()) == ["api_key", "password"]
-        client.close()
+        assert sorted(fresh_client.auth.retrieve_methods()) == ["api_key", "password"]
 
-    def test_retrieve_methods_logged_out(
-        self, login_info: tuple[str, int, str, str]
-    ) -> None:
+    def test_retrieve_methods_logged_out(self, fresh_client: sy.Synnax) -> None:
         """Should list the methods after logout without logging in again."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
-        client.auth.log_out()
-        assert sorted(client.auth.retrieve_methods()) == ["api_key", "password"]
-        assert not client.auth.authenticated
-        client.close()
+        fresh_client.auth.log_out()
+        assert sorted(fresh_client.auth.retrieve_methods()) == ["api_key", "password"]
+        assert not fresh_client.auth.authenticated
 
-    def test_deprecated_logout(self, login_info: tuple[str, int, str, str]) -> None:
+    def test_deprecated_logout(self, fresh_client: sy.Synnax) -> None:
         """Should log out and warn through the deprecated logout alias."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
         with pytest.warns(DeprecationWarning, match="Use log_out"):
-            client.auth.logout()
-        assert not client.auth.authenticated
-        client.close()
+            fresh_client.auth.logout()
+        assert not fresh_client.auth.authenticated
 
 
 @pytest.mark.auth
 class TestSessions:
-    def test_session_lifecycle(self, login_info: tuple[str, int, str, str]) -> None:
+    def test_session_lifecycle(self, fresh_client: sy.Synnax) -> None:
         """Should open a session on login, renew it, list it, and end it on logout."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
-        session = client.auth.session
+        session = fresh_client.auth.session
         assert session is not None
-        assert client.auth.subject is not None
-        assert client.auth.subject.type == "user"
-        assert client.auth.renew().key == session.key
-        keys = [s.key for s in client.auth.sessions.retrieve()]
+        assert fresh_client.auth.subject is not None
+        assert fresh_client.auth.subject.type == "user"
+        assert fresh_client.auth.renew().key == session.key
+        keys = [s.key for s in fresh_client.auth.sessions.retrieve()]
         assert session.key in keys
-        client.auth.log_out()
-        assert not client.auth.authenticated
+        fresh_client.auth.log_out()
+        assert not fresh_client.auth.authenticated
         # The next request logs in again with a fresh session.
-        keys = [s.key for s in client.auth.sessions.retrieve()]
+        keys = [s.key for s in fresh_client.auth.sessions.retrieve()]
         assert session.key not in keys
-        assert client.auth.session is not None
-        assert client.auth.session.key in keys
-        client.close()
+        assert fresh_client.auth.session is not None
+        assert fresh_client.auth.session.key in keys
 
     def test_logout_after_session_ended(
-        self, login_info: tuple[str, int, str, str], empty_role: sy.Role
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
     ) -> None:
         """Should not open a new session when logging out of a session the Core
         already ended.
         """
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
         user_name = str(uuid4())
-        create_user(admin, user_name, "seldon", empty_role.key)
-        ending = sy.Synnax(
-            host=host, port=port, username=user_name, password="seldon", secure=False
-        )
-        other = sy.Synnax(
-            host=host, port=port, username=user_name, password="seldon", secure=False
-        )
+        create_user(fresh_client, user_name, "seldon", empty_role.key)
+        ending = _log_in(login_info, user_name, "seldon")
+        other = _log_in(login_info, user_name, "seldon")
         assert ending.auth.session is not None
         assert other.auth.session is not None
         other.auth.sessions.delete(ending.auth.session.key)
@@ -331,26 +311,20 @@ class TestSessions:
         assert keys == [other.auth.session.key]
         ending.close()
         other.close()
-        admin.close()
 
     def test_close_leaves_no_session(
-        self, login_info: tuple[str, int, str, str], empty_role: sy.Role
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
     ) -> None:
         """Should end the client's only session on close, so none stays open behind
         the connectivity thread.
         """
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
         user_name = str(uuid4())
-        create_user(admin, user_name, "seldon", empty_role.key)
-        closing = sy.Synnax(
-            host=host, port=port, username=user_name, password="seldon", secure=False
-        )
-        other = sy.Synnax(
-            host=host, port=port, username=user_name, password="seldon", secure=False
-        )
+        create_user(fresh_client, user_name, "seldon", empty_role.key)
+        closing = _log_in(login_info, user_name, "seldon")
+        other = _log_in(login_info, user_name, "seldon")
         assert other.auth.session is not None
         assert len(other.auth.sessions.retrieve()) == 2
         closing.close()
@@ -358,7 +332,6 @@ class TestSessions:
         keys = [s.key for s in other.auth.sessions.retrieve()]
         assert keys == [other.auth.session.key]
         other.close()
-        admin.close()
 
     def test_close_stops_connectivity_when_unreachable(
         self, proxied_client: sy.Synnax, proxy: Proxy
@@ -381,7 +354,7 @@ class TestSessions:
             username=username,
             password=password,
             read_timeout=0.5,
-            secure=False,
+            insecure=True,
         )
         assert proxy.blackhole() > 0
         client.close()
@@ -399,27 +372,25 @@ class TestAPIKeys:
                 username=username,
                 password=password,
                 api_key="syk_key",
-                secure=False,
+                insecure=True,
             )
 
     def test_lifecycle(
-        self, login_info: tuple[str, int, str, str], empty_role: sy.Role
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
     ) -> None:
         """Should create a key, log in with it, list it, and delete it."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
+        host, port, _, _ = login_info
         new_username = str(uuid4())
-        create_user(admin, new_username, "seldon", empty_role.key)
-        owner = sy.Synnax(
-            host=host, port=port, username=new_username, password="seldon", secure=False
-        )
+        create_user(fresh_client, new_username, "seldon", empty_role.key)
+        owner = _log_in(login_info, new_username, "seldon")
         token, key = owner.auth.api_keys.create("script")
         assert token.startswith("syk_")
         assert key.name == "script"
         assert key.subject == owner.auth.subject
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         assert keyed.auth.subject == owner.auth.subject
         assert keyed.auth.session is not None
         assert keyed.auth.session.credential == key.key
@@ -428,149 +399,131 @@ class TestAPIKeys:
         assert owner.auth.api_keys.retrieve() == []
         keyed.close()
         owner.close()
-        admin.close()
 
-    def test_deleted_key(self, login_info: tuple[str, int, str, str]) -> None:
+    def test_deleted_key(
+        self, login_info: tuple[str, int, str, str], fresh_client: sy.Synnax
+    ) -> None:
         """Should fail the next request of a client whose key was deleted."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
-        token, key = admin.auth.api_keys.create("deleted")
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
-        admin.auth.api_keys.delete(key.key)
+        host, port, _, _ = login_info
+        token, key = fresh_client.auth.api_keys.create("deleted")
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
+        fresh_client.auth.api_keys.delete(key.key)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
         keyed.close()
-        admin.close()
 
-    def test_key_expiry(self, login_info: tuple[str, int, str, str]) -> None:
+    def test_key_expiry(
+        self, login_info: tuple[str, int, str, str], fresh_client: sy.Synnax
+    ) -> None:
         """Should store a key's expiry and fail requests once it passes."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
-        _, never = admin.auth.api_keys.create("never")
-        assert never.expires == sy.TimeStamp.MAX
-        expires = sy.TimeStamp.now() + sy.TimeSpan.SECOND
-        token, key = admin.auth.api_keys.create("short", expires=expires)
+        host, port, _, _ = login_info
+        _, never = fresh_client.auth.api_keys.create("never")
+        assert never.expires == sy.Timestamp.MAX
+        expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
+        token, key = fresh_client.auth.api_keys.create("short", expiry=expires)
         assert key.expires == expires
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        before = sy.Timestamp.now()
+        _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
+        assert before + sy.TimeSpan.DAY <= day.expires
+        assert day.expires <= sy.Timestamp.now() + sy.TimeSpan.DAY
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
         with pytest.raises(sy.ValidationError):
-            admin.auth.api_keys.create(
-                "past", expires=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+            fresh_client.auth.api_keys.create(
+                "past",
+                expiry=sy.auth.apikey.AtExpiry(
+                    value=sy.Timestamp.now() - sy.TimeSpan.SECOND
+                ),
             )
-        admin.auth.api_keys.delete(never.key, key.key)
+        fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
-        admin.close()
 
     def test_wrong_key(self, login_info: tuple[str, int, str, str]) -> None:
         """Should reject a key the Core never issued."""
         host, port, _, _ = login_info
         with pytest.raises(sy.AuthError):
             sy.Synnax(
-                host=host, port=port, api_key=f"syk_{uuid4()}secret", secure=False
+                host=host, port=port, api_key=f"syk_{uuid4()}secret", insecure=True
             )
 
 
 @pytest.mark.auth
 class TestPasswords:
-    def test_create_existing(self, login_info: tuple[str, int, str, str]) -> None:
+    def test_create_existing(self, fresh_client: sy.Synnax) -> None:
         """Should refuse a first password for a user that already has one."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
         with pytest.raises(sy.ValidationError):
-            admin.auth.passwords.create(str(uuid4()), "p")
-        admin.close()
+            fresh_client.auth.passwords.create(str(uuid4()), "p")
 
     def test_create_for_new_user(
-        self, login_info: tuple[str, int, str, str], empty_role: sy.Role
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
     ) -> None:
         """Should let an owner give a new user its first password, and let a client
         log in with it.
         """
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
-        user = admin.users.create(name="First Password", role=empty_role.key)
+        user = fresh_client.users.create(name="First Password", role=empty_role.key)
         new_username = str(uuid4())
-        admin.auth.passwords.create(
+        fresh_client.auth.passwords.create(
             new_username, "first", subject=sy.user.resource_id(user.key)
         )
-        client = sy.Synnax(
-            host=host, port=port, username=new_username, password="first", secure=False
-        )
+        client = _log_in(login_info, new_username, "first")
         assert client.auth.subject == sy.user.resource_id(user.key)
         client.close()
-        admin.close()
 
     def test_create_repeated_username(
-        self, login_info: tuple[str, int, str, str], empty_role: sy.Role
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
     ) -> None:
         """Should refuse a username another user holds."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
-        user = admin.users.create(name="Repeated Username", role=empty_role.key)
+        _, _, username, _ = login_info
+        user = fresh_client.users.create(name="Repeated Username", role=empty_role.key)
         with pytest.raises(sy.AuthError):
-            admin.auth.passwords.create(
+            fresh_client.auth.passwords.create(
                 username, "p", subject=sy.user.resource_id(user.key)
             )
-        admin.close()
 
     def test_retrieve_own(
-        self, login_info: tuple[str, int, str, str], empty_role: sy.Role
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
     ) -> None:
         """Should retrieve the caller's own password by default."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
         new_username = str(uuid4())
-        user = create_user(admin, new_username, "test", empty_role.key)
-        client = sy.Synnax(
-            host=host, port=port, username=new_username, password="test", secure=False
-        )
+        user = create_user(fresh_client, new_username, "test", empty_role.key)
+        client = _log_in(login_info, new_username, "test")
         [p] = client.auth.passwords.retrieve()
         assert (p.subject, p.username) == (sy.user.resource_id(user.key), new_username)
         client.close()
-        admin.close()
 
     def test_retrieve_by_username(
-        self, login_info: tuple[str, int, str, str], empty_role: sy.Role
+        self, fresh_client: sy.Synnax, empty_role: sy.Role
     ) -> None:
         """Should retrieve a password by its username and ignore unknown ones."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
         new_username = str(uuid4())
-        user = create_user(admin, new_username, "test", empty_role.key)
-        res = admin.auth.passwords.retrieve(usernames=[new_username, str(uuid4())])
+        user = create_user(fresh_client, new_username, "test", empty_role.key)
+        res = fresh_client.auth.passwords.retrieve(
+            usernames=[new_username, str(uuid4())]
+        )
         assert [(p.subject, p.username) for p in res] == [
             (sy.user.resource_id(user.key), new_username)
         ]
-        admin.close()
 
     def test_retrieve_by_subject(
-        self, login_info: tuple[str, int, str, str], empty_role: sy.Role
+        self, fresh_client: sy.Synnax, empty_role: sy.Role
     ) -> None:
         """Should retrieve a password by its subject."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
         new_username = str(uuid4())
-        user = create_user(admin, new_username, "test", empty_role.key)
-        res = admin.auth.passwords.retrieve(subjects=[sy.user.resource_id(user.key)])
+        user = create_user(fresh_client, new_username, "test", empty_role.key)
+        res = fresh_client.auth.passwords.retrieve(
+            subjects=[sy.user.resource_id(user.key)]
+        )
         assert [(p.subject, p.username) for p in res] == [
             (sy.user.resource_id(user.key), new_username)
         ]
-        admin.close()

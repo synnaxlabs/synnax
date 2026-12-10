@@ -12,6 +12,7 @@ package http
 import (
 	"context"
 	"io"
+	nethttp "net/http"
 	"os"
 	"strconv"
 	"sync"
@@ -47,9 +48,9 @@ type additionalCodec struct {
 // stateful codecs whose state lives for the duration of a single WebSocket connection;
 // per-request construction is supported.
 type streamServerOptions struct {
-	// additionalCodecs are codecs registered alongside the defaults. They are matched
-	// by content type before the default registry, with a fresh codec instance
-	// constructed per request via the registered factory.
+	// additionalCodecs are the codecs the server can negotiate, matched by content type
+	// in order. JSON is registered first. Each connection gets a fresh codec from the
+	// registered factory.
 	additionalCodecs []additionalCodec
 }
 
@@ -141,9 +142,8 @@ func (s *streamServer[RQ, RS]) fiberHandler(upgradeCtx fiber.Ctx) error {
 	if !fiberws.IsWebSocketUpgrade(upgradeCtx) {
 		return fiber.ErrUpgradeRequired
 	}
-	// Parse the incoming request context. Used to pull various headers and parameters
-	// from the request (e.g., content-type or authorization). upgradeCtx is only valid
-	// for the lifetime of this function, but its user context outlives it.
+	// upgradeCtx is only valid for the lifetime of this function, but its user context
+	// outlives it.
 	iCtx := parseRequestCtx(
 		upgradeCtx.Context(),
 		upgradeCtx,
@@ -158,17 +158,48 @@ func (s *streamServer[RQ, RS]) fiberHandler(upgradeCtx fiber.Ctx) error {
 	if !ok {
 		return upgradeCtx.SendStatus(fiber.StatusUnsupportedMediaType)
 	}
-	// Upgrade the connection to a WebSocket connection.
 	return fiberws.New(
-		func(c *fiberws.Conn) { s.handleSocket(iCtx, newCodec, c) },
+		func(c *fiberws.Conn) { s.handleSocket(iCtx, newCodec, c.Conn) },
 		fiberws.Config{Subprotocols: []string{subprotocol}},
 	)(upgradeCtx)
+}
+
+// upgrader accepts a WebSocket from any origin. A browser that sends a session cookie
+// from another origin fails the session cookie middleware.
+var upgrader = ws.Upgrader{
+	Subprotocols: []string{subprotocol},
+	CheckOrigin:  func(*nethttp.Request) bool { return true },
+}
+
+// ServeHTTP implements http.Handler. It upgrades the request to a WebSocket and
+// returns when the stream ends.
+func (s *streamServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if !ws.IsWebSocketUpgrade(r) {
+		w.WriteHeader(nethttp.StatusUpgradeRequired)
+		return
+	}
+	iCtx := parseRequest(r, address.Address(s.path), true)
+	// A browser cannot set headers on a WebSocket, so it sends the content type as a
+	// query param.
+	contentType, _ := iCtx.GetDefault(headerContentType, "").(string)
+	newCodec, ok := s.resolveStreamCodec(contentType)
+	if !ok {
+		w.WriteHeader(nethttp.StatusUnsupportedMediaType)
+		return
+	}
+	// Upgrade answers a handshake that it refuses.
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		s.L.Debug("failed to upgrade stream", zap.Error(err))
+		return
+	}
+	s.handleSocket(iCtx, newCodec, conn)
 }
 
 func (s *streamServer[RQ, RS]) handleSocket(
 	ctx freighter.Context,
 	newCodec func(context.Context) encoding.Codec,
-	c *fiberws.Conn,
+	c *ws.Conn,
 ) {
 	var (
 		forced     = make(chan struct{})
@@ -185,7 +216,7 @@ func (s *streamServer[RQ, RS]) handleSocket(
 	stream := &serverStream[RQ, RS]{streamCore: newStreamCore[RQ, RS](
 		streamCoreConfig{
 			writeDeadline: s.writeDeadline,
-			conn:          c.Conn,
+			conn:          c,
 			codec:         codec,
 			errs:          s.errs,
 			forced:        forced,
@@ -221,7 +252,6 @@ func (s *streamServer[RQ, RS]) handleSocket(
 					return oCtx, err
 				}
 			}
-			// Send a confirmation message to the client that the stream is open.
 			if err = stream.send(WSMessage[RS]{Type: WSMessageTypeOpen}); err != nil {
 				return oCtx, err
 			}

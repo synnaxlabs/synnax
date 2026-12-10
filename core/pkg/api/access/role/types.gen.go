@@ -87,6 +87,9 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// Roles are the roles the request selects.
 	Roles []rbacrole.Role `json:"roles" msgpack:"roles"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

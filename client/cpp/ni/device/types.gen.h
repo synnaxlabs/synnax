@@ -29,7 +29,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/spatial/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/ni/device/pb/ni_device.pb.h"
@@ -628,6 +628,9 @@ struct Identity {
 struct RetrieveResponse {
     /// @brief devices are the devices the request selects.
     std::vector<Device> devices;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

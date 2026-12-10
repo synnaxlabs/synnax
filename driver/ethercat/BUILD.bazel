@@ -20,10 +20,13 @@ cc_library(
     hdrs = ["slaves.h"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/ethercat/master",
+        "//client/cpp/ethercat/slave",
         "//driver/common",
         "//driver/ethercat/slave",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/telem",
     ],
 )
 
@@ -33,7 +36,9 @@ cc_test(
     deps = [
         ":slaves",
         "//driver/ethercat/errors",
+        "//x/cpp/telem",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )
@@ -100,8 +105,13 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":slaves",
+        ":store",
         "//client/cpp:synnax",
+        "//client/cpp/channel",
+        "//client/cpp/device",
         "//client/cpp/ethercat",
+        "//client/cpp/ethercat/slave",
+        "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",
         "//driver/errors",
@@ -121,6 +131,7 @@ cc_library(
         "//x/cpp/json",
         "//x/cpp/lib",
         "//x/cpp/telem",
+        "//x/cpp/uuid",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:vlog_is_on",
     ] + select({
@@ -141,14 +152,19 @@ cc_test(
     tags = ["requires-core"],
     visibility = ["//visibility:public"],
     deps = [
+        ":slaves",
+        ":store",
         "//client/cpp/testutil",
         "//driver/ethercat",
         "//driver/ethercat/coe",
         "//driver/ethercat/testutil",
+        "//driver/ethercat/testutil:slave",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",
+        "//x/cpp/filter",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

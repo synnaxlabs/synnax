@@ -51,27 +51,29 @@ Each automation has a performance level. It sets how hard the automation works t
 on time. To change it, see
 [set the performance level](/reference/control/arc/automations#set-the-performance-level).
 
-| Level  | CPU                | Use when                                                   |
-| ------ | ------------------ | ---------------------------------------------------------- |
-| Auto   | Low                | Most automations. Auto is the default.                     |
-| Low    | Least              | The timing of each fire is not important, or CPU is short. |
-| Medium | Some               | Control loops that must hold timing closely.               |
-| High   | Up to one CPU core | Fast loops, or loops that need the most precise timing.    |
+| Level  | CPU                                                                     | Use when                                                   |
+| ------ | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Auto   | Low. More on Linux for a timer under 1 ms with no real-time permission. | Most automations. Auto is the default.                     |
+| Low    | Least                                                                   | The timing of each fire is not important, or CPU is short. |
+| Medium | Some                                                                    | Control loops that must hold timing closely.               |
+| High   | Up to one CPU core                                                      | Fast loops, or loops that need the most precise timing.    |
 
 Each level waits in a different way on each computer:
 
-| Level  | Driver on Linux                                                                                      | Driver on Windows                                | Driver on macOS                                    | Core                                             |
-| ------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------ |
-| Auto   | Sleeps until each deadline.                                                                          | As Medium.                                       | As Medium for timers under 5 ms. Else, as Low.     | As Low. On Windows, as Medium.                   |
-| Low    | Sleeps until each deadline.                                                                          | Sleeps until each deadline.                      | Sleeps until each deadline.                        | Sleeps until each deadline.                      |
-| Medium | Sleeps, then checks the clock for the last 50 µs.                                                    | Sleeps, then checks the clock for the last 1 ms. | Sleeps, then checks the clock for the last 1.5 ms. | Sleeps, then checks the clock for the last 1 ms. |
-| High   | On a real-time thread, as Medium, and keeps all CPU cores out of deep sleep. Else, checks the clock. | Checks the clock the whole time.                 | Checks the clock the whole time.                   | Checks the clock the whole time.                 |
+| Level  | Driver on Linux                                                                                                 | Driver on Windows                                | Driver on macOS                                    | Core                                             |
+| ------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------ |
+| Auto   | Sleeps until each deadline. For a timer under 1 ms with no real-time permission, sleeps, then checks the clock. | As Medium.                                       | As Medium for timers under 5 ms. Else, as Low.     | As Low. On Windows, as Medium.                   |
+| Low    | Sleeps until each deadline.                                                                                     | Sleeps until each deadline.                      | Sleeps until each deadline.                        | Sleeps until each deadline.                      |
+| Medium | Sleeps, then checks the clock for the last 50 µs.                                                               | Sleeps, then checks the clock for the last 1 ms. | Sleeps, then checks the clock for the last 1.5 ms. | Sleeps, then checks the clock for the last 1 ms. |
+| High   | On a real-time thread, as Medium, and keeps all CPU cores out of deep sleep. Else, checks the clock.            | Checks the clock the whole time.                 | Checks the clock the whole time.                   | Checks the clock the whole time.                 |
 
 A thread that checks the clock keeps one CPU core busy for that time. The CPU cost
 depends on the computer:
 
 - **Linux and the Core** -> The checks take at most half of each wait. At 1 kHz, Medium
-  on the Core keeps half a core busy.
+  on the Core keeps half a core busy. On Linux with no real-time permission, Auto at a
+  timer under 1 ms sleeps in steps of about 100 µs and checks the clock for up to one
+  step of each wait, so it can keep most of a core busy.
 - **Windows** -> At about 1 kHz and faster, the checks fill each period, so Auto,
   Medium, and High each keep one core busy. Low uses almost no CPU, but the Windows
   timer fires up to 0.5 ms late. On a busy Windows 11 computer, Auto, Medium, and High
@@ -466,7 +468,8 @@ Use High to keep the cores awake.
 
 At High, a Driver without a real-time thread, a Driver on Windows, and the Core check
 the clock the whole time, which keeps one core busy. On Windows, Auto and Medium do the
-same at about 1 kHz and faster.
+same at about 1 kHz and faster. On Linux with no real-time permission, Auto checks the
+clock in each wait for a timer under 1 ms, which can keep most of a core busy.
 
 </Problem.Cause>
 <Problem.Fix>

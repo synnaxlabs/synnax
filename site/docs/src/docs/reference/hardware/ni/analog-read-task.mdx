@@ -54,7 +54,7 @@ module fails to start with an NI-DAQmx error that says the resource is reserved.
    **Port** grid.
 5. In **Signal**, select the **Channel type**, then set its fields. The list shows only
    the types that the port takes. See the [channel reference](#channel-reference).
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0 gives
 `dev1_ai_0`, and the built-in temperature sensor gives `dev1_ai_temp`. Each device has
@@ -179,10 +179,18 @@ Tare sets the current value of a channel to zero. The task must be running.
 ### Range
 
 NI-DAQmx uses **Range** to select the smallest input range of the device that holds it.
-With a [custom scale](#custom-scaling), the range is in the scaled units. Unless the
-channel has a custom scale, the Console checks the range of **Voltage** channels, and of
-**Current** channels whose shunt is not **External**, against the input ranges that the
-device reports.
+With a [custom scale](#custom-scaling), the range is in the scaled units. The Console
+checks the range of **Voltage** channels, and of **Current** channels whose shunt is not
+**External**, against the input ranges that the device reports. With a custom scale, it
+first converts the range to the prescaled units. It skips the check for a table scale, a
+polynomial scale with no reverse coefficients, a linear scale with a slope of zero, a
+map scale whose scaled min equals its scaled max, or when **Prescaled units** is not
+volts (amps for current).
+
+A **Voltage** or **Current** channel with no custom scale also shows a menu of the input
+ranges that the device reports, such as **±10 V**, beside **Range**. Select a range to
+set the minimum and the maximum to it. The menu shows **Custom** when the range matches
+none of them. A **Current** channel whose shunt is **External** does not show the menu.
 
 ### Terminal configuration
 
@@ -397,7 +405,7 @@ Reads temperature from a thermocouple, with cold-junction compensation (CJC).
 | Range <small>`range`</small>                         | `0` to `1` | In **Temperature units**.                                                                   |
 | Temperature units <small>`units`</small>             | `DegC`     | `DegC`, `DegF`, `Kelvins`, `DegR`.                                                          |
 | Thermocouple type <small>`thermocouple_type`</small> | `J`        | `J`, `K`, `N`, `R`, `S`, `T`, `B`, `E`.                                                     |
-| CJC source <small>`cjc`</small>                      | `built_in` | **Built in** (`built_in`), **Constant value** (`const_val`), or **Channel** (`chan`).       |
+| CJC source <small>`cjc`</small>                      | `builtin`  | **Built in** (`builtin`), **Constant value** (`const_val`), or **Channel** (`chan`).        |
 | CJC value <small>`cjc.val`</small>                   |            | The CJC temperature, for **Constant value**.                                                |
 | CJC port <small>`cjc.port`</small>                   |            | For **Channel**: the position, from 0, of the CJC channel in the task, not a physical port. |
 
@@ -895,7 +903,7 @@ Reads force from an IEPE force sensor.
 | --------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------ |
 | Range <small>`range`</small>                                    | `0` to `1`        | In **Force units**.                                                      |
 | Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default`     | See [terminal configuration](#terminal-configuration).                   |
-| Force units <small>`units`</small>                              | `Newtons`         | `Newtons`, `Pounds`, `KilogramForce`.                                    |
+| Force units <small>`units`</small>                              | `Newtons`         | `Newtons` or `Pounds`.                                                   |
 | Sensitivity <small>`sensitivity`</small>                        | `0`               |                                                                          |
 | Sensitivity units <small>`sensitivity_units`</small>            | `mVoltsPerNewton` | The select next to **Sensitivity**: `mVoltsPerNewton`, `mVoltsPerPound`. |
 | Current excitation source <small>`current_excit_source`</small> | `Internal`        | `Internal`, `External`, `None`.                                          |
@@ -951,15 +959,17 @@ and **Scaled units** (`scaled_units`).
 
 <Problem.List>
 
-<Problem.Item message={"configured sample rate ... is below device minimum ..."}>
+<Problem.Item message={"Device would run at ... Hz"}>
 <Problem.Cause>
 
-The device cannot sample that slowly.
+The device cannot sample at the **Sample rate**. It would run at the rate in the
+message, and Synnax would give the samples wrong timestamps.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Raise the **Sample rate** to at least the minimum in the description.
+Set the **Sample rate** to the rate in the message, or to another rate that the device
+takes.
 
 </Problem.Fix>
 </Problem.Item>
@@ -1005,6 +1015,20 @@ Click a port in the **Port** grid of the channel.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={["Must be between ... and ...", "Must be one of ..."]}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"ai3 does not take ... channels"}>
 <Problem.Cause>
 
@@ -1033,15 +1057,15 @@ Select a terminal configuration that the port takes, or **Default**.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"... samples at most ... Hz"}>
+<Problem.Item message={["... samples at least ... Hz", "... samples at most ... Hz"]}>
 <Problem.Cause>
 
-The **Sample rate** is higher than the maximum rate of the device.
+The **Sample rate** is outside the rates of the device.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Lower the **Sample rate** to the rate in the message.
+Change the **Sample rate** to the rate in the message.
 
 </Problem.Fix>
 </Problem.Item>

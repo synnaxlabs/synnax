@@ -24,8 +24,9 @@ from tests.driver.ni_task import (
     NIAnalogWriteTaskCase,
     retrieve_present_device,
 )
-from tests.driver.task import create_channel, create_index, delete_channels
+from tests.driver.task import create_channel, create_index
 from tests.hitl.crio_case import CRIOCase
+from tests.hitl.loopback import run_loopback
 from x import spatial
 
 # Each level changes both outputs, and no level matches what an earlier test leaves on
@@ -34,7 +35,6 @@ _LEVELS = [(3.0, -1.5), (-2.5, 4.5), (0.5, -0.5)]
 # Wide over the few millivolts that the station measures, and far under the volts
 # between two levels or two channels.
 _LEVEL_TOLERANCE_V = 0.05
-_LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
 _ROOM_C = (10.0, 45.0)
 _TEMPERATURE_SAMPLES = 4
 _TEMPERATURE_TIMEOUT = 15 * sy.TimeSpan.SECOND
@@ -124,55 +124,16 @@ class CRIOAnalogLoopback(CRIOAnalogRead):
             state_rate=self.SAMPLE_RATE,
             channels=outputs,
         )
-        self.client.tasks.configure(write)
-        commands = [ch.cmd_channel for ch in outputs]
-        cmd_index = self.client.channels.retrieve(commands[0]).index
-        try:
-            with (
-                self.tsk.run(timeout=self.COMMAND_TIMEOUT),
-                write.run(timeout=self.COMMAND_TIMEOUT),
-                self.client.open_streamer(inputs) as streamer,
-                self.client.open_writer(
-                    sy.TimeStamp.now(),
-                    [*commands, cmd_index],
-                    enable_auto_commit=True,
-                ) as writer,
-            ):
-                for levels in _LEVELS:
-                    self.log(f"Testing: AO0 and AO1 at {levels} V")
-                    writer.write(
-                        {
-                            **dict(zip(commands, levels, strict=True)),
-                            cmd_index: sy.TimeStamp.now(),
-                        }
-                    )
-                    self._wait_for_levels(streamer, inputs, levels)
-        finally:
-            # The Core refuses to delete a channel that a task uses.
-            self.client.tasks.delete(write.key)
-            delete_channels(
-                self.client,
-                commands + [ch.state_channel for ch in outputs],
-            )
-
-    def _wait_for_levels(
-        self, streamer: sy.Streamer, inputs: list[int], levels: tuple[float, float]
-    ) -> None:
-        """Reads streamer until one frame of each input averages to its level. A frame
-        that spans a change of level averages between the two, so it never matches."""
-        means: list[float] = []
-        timer = sy.Timer()
-        while timer.elapsed() < _LEVEL_TIMEOUT:
-            frame = streamer.read(timeout=_LEVEL_TIMEOUT)
-            if frame is None or any(len(frame[k]) == 0 for k in inputs):
-                continue
-            means = [float(frame[k].to_numpy().mean()) for k in inputs]
-            if all(
-                abs(mean - level) < _LEVEL_TOLERANCE_V
-                for mean, level in zip(means, levels, strict=True)
-            ):
-                return
-        self.fail(f"AI0 and AI1 read {means} V, not {list(levels)} V")
+        run_loopback(
+            self,
+            write,
+            outputs,
+            inputs=inputs,
+            levels=_LEVELS,
+            tolerance=_LEVEL_TOLERANCE_V,
+            input_name="AI0 and AI1",
+            output_name="AO0 and AO1",
+        )
 
 
 class CRIOThermocoupleRead(CRIOCase, NIAnalogReadTaskCase):

@@ -9,7 +9,7 @@
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 
 import pytest
 
@@ -23,17 +23,6 @@ from x.strings import random_name
 TIMEOUT = 5
 # Seconds between writes while the registry opens its streamer.
 POLL = 0.05
-
-
-@pytest.fixture
-def fresh_client(login_info: tuple[str, int, str, str]) -> Iterator[sy.Synnax]:
-    """A client with its own signals registry, so handlers stay in one test."""
-    host, port, username, password = login_info
-    c = sy.Synnax(
-        host=host, port=port, username=username, password=password, secure=False
-    )
-    yield c
-    c.close()
 
 
 @contextlib.asynccontextmanager
@@ -54,7 +43,7 @@ async def write_until(
     in the background, so a single write can arrive before the streamer listens."""
     async with asyncio.timeout(TIMEOUT):
         while not done():
-            with client.open_writer(sy.TimeStamp.now(), ch.key) as w:
+            with client.open_writer(sy.Timestamp.now(), ch.key) as w:
                 w.write({ch.key: [value]})
             await asyncio.sleep(POLL)
 

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
 import { record } from "@/record";
@@ -35,7 +35,7 @@ describe("caseconv", () => {
       ];
       SPECS.forEach(([input, expected]) => {
         it(`should convert ${input} to ${expected}`, () => {
-          expect(caseconv.snakeToCamel(input)).toBe(expected);
+          expect(caseconv.snakeToCamelKey(input)).toBe(expected);
         });
       });
     });
@@ -88,12 +88,12 @@ describe("caseconv", () => {
       ];
       SPECS.forEach(([input, expected]) => {
         it(`should convert ${input} to ${expected}`, () => {
-          expect(caseconv.camelToSnake(input)).toBe(expected);
+          expect(caseconv.camelToSnakeKey(input)).toBe(expected);
         });
       });
       it("should invert snakeToCamel for single-letter segments", () => {
         for (const snake of ["set_x_channel", "foo_x_y", "set_x_y_channel"])
-          expect(caseconv.camelToSnake(caseconv.snakeToCamel(snake))).toBe(snake);
+          expect(caseconv.camelToSnakeKey(caseconv.snakeToCamelKey(snake))).toBe(snake);
       });
     });
     describe("objects", () => {
@@ -124,6 +124,22 @@ describe("caseconv", () => {
           expect(caseconv.camelToSnake(input)).toEqual(expected);
         });
       });
+    });
+  });
+  describe("string values", () => {
+    it("Should leave a string value as it is", () => {
+      expect(caseconv.snakeToCamel("foo_bar")).toBe("foo_bar");
+      expect(caseconv.camelToSnake("fooBar")).toBe("fooBar");
+    });
+    it("Should leave the strings of an array as they are", () => {
+      expect(caseconv.snakeToCamel(["foo_bar", { baz_qux: "a_b" }])).toEqual([
+        "foo_bar",
+        { bazQux: "a_b" },
+      ]);
+      expect(caseconv.camelToSnake(["fooBar", ["bazQux"]])).toEqual([
+        "fooBar",
+        ["bazQux"],
+      ]);
     });
   });
   describe("preserveKeys", () => {
@@ -241,7 +257,7 @@ describe("caseconv", () => {
       const input = { configs: { node_a1: { stroke_width: 2 } } };
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
-      expect(configs.node_a1).toBeDefined();
+      expect(Object.keys(configs)).toEqual(["node_a1"]);
     });
   });
 

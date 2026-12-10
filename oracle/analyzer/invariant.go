@@ -519,7 +519,6 @@ func checkUnitDefaults(c *analysisCtx) {
 // unit names the kind of a unit literal and the telem type that takes it.
 type unit struct{ name, typ string }
 
-// unitOf returns the unit of the unit literal lit.
 func unitOf(lit string) unit {
 	if strings.HasSuffix(lit, "Hz") {
 		return unit{name: "rate", typ: "Rate"}

@@ -30,12 +30,23 @@
 - When the Core refuses to delete an item that something uses, the delete dialog lists
   the users before it asks and disables Delete while any remain, as for an ICD that a
   task uses.
-- A format change of an ICD message that has fields asks first, because it removes them
-  all. A message with no fields changes at once. The confirm lists the tasks that use
-  the ICD under "Tasks that use <ICD>", because the Core lists users only per ICD. The
-  Core never refuses the save, so the confirm stays enabled when the task lookup fails,
-  and shows the error. A blank name reads "this message" or "this ICD". The editor
-  removes a field or a message at once: that is a direct edit of the ICD.
+- A format change of an ICD message asks first when the message has fields, because it
+  removes them all, or when tasks use the ICD. A remove of a message asks first when
+  tasks use the ICD. Each also asks while the uses load or after their read fails, and
+  says that a task that uses the message shows an error until someone changes it.
+  Otherwise the change happens at once. The confirm lists the tasks that use the ICD
+  under "Tasks that use <ICD>", because the Core lists users only per ICD. The Core
+  never refuses the save, so the confirm stays enabled when the task lookup fails, and
+  shows the error. A blank name reads "this message" or "this ICD". The editor removes a
+  field at once: that is a direct edit of the ICD.
+- A save of a task drops each link to a field that an ICD edit removed. It keeps each
+  other break that the stored task has, and the task shows it as an error. The Core
+  refuses a save that adds a new break, and a new task must have none.
+- The message format field of a task names the ICD and counts the tasks that use it, as
+  the ICD icon and "<ICD> · Used by N tasks", and its popover lists them. The icon, not
+  a word after the name, marks it as an ICD, so a name the user wrote shows as written.
+  The count is per ICD, so the text names the ICD and is never false for the message.
+  The ICD list column and the ICD editor header say "Used by N".
 - In a task's ICD tree, the menu of fields says "Delete from ICD", because a field
   belongs to the ICD, so the delete reaches every task that uses it. It asks first, with
   the same confirm. A message or a source keeps Remove, which changes only the task.

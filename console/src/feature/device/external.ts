@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { CAN } from "@/feature/can";
 import { CONNECT_COMMANDS, CREATE_RACK_COMMAND } from "@/feature/device/commands";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -32,13 +33,14 @@ export * from "@/platform/device/external";
 export const COMMANDS: Command.Command[] = [
   ...CONNECT_COMMANDS,
   CREATE_RACK_COMMAND,
-  ...(FLAGS.typedHTTPServers ? HTTP.Server.COMMANDS : HTTP.Device.COMMANDS),
-  ...Kafka.Device.COMMANDS,
-  ...(FLAGS.typedModbusServers ? Modbus.Server.COMMANDS : Modbus.Device.COMMANDS),
-  ...MQTT.Device.COMMANDS,
-  ...(FLAGS.typedOPCUAServers ? OPCUA.Server.COMMANDS : OPCUA.Device.COMMANDS),
-  ...Sift.Device.COMMANDS,
-  ...Serial.Device.COMMANDS,
-  ...TCP.Device.COMMANDS,
-  ...UDP.Device.COMMANDS,
+  ...HTTP.Server.COMMANDS,
+  Kafka.Cluster.CONNECT_COMMAND,
+  ...Modbus.Server.COMMANDS,
+  MQTT.Broker.CONNECT_COMMAND,
+  ...OPCUA.Server.COMMANDS,
+  Sift.Environment.CONNECT_COMMAND,
+  ...Serial.Port.COMMANDS,
+  ...TCP.Server.COMMANDS,
+  ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),
+  ...CAN.Device.COMMANDS,
 ];

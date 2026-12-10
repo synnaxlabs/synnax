@@ -23,6 +23,10 @@
         {
           "case": "arc/bang_bang_authority",
           "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/authority_blocked_writes",
+          "parameters": { "rack_key": [65537, 65538] }
         }
       ]
     },
@@ -100,6 +104,10 @@
         },
         {
           "case": "arc/inline_bodies",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/parameterized_bodies",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {

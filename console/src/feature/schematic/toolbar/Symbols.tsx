@@ -30,7 +30,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Symbol } from "@/feature/schematic/symbol";
 import { ContextMenu } from "@/platform/context-menu";
@@ -74,8 +74,8 @@ interface StaticItem {
 }
 
 const createStaticItem = (key: string): StaticItem => {
-  const name = Schematic.Node.builtInName(key);
-  const label = Schematic.Node.builtInLabel(key);
+  const name = Schematic.Node.builtinName(key);
+  const label = Schematic.Node.builtinLabel(key);
   if (name != null && label != null) return { key, name, label };
   const spec = Schematic.Node.resolveSpec(key);
   return { key, name: spec.name, label: spec.label ?? spec.name };
@@ -97,18 +97,18 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const variant = itemKey as Schematic.Node.Variant;
   const item = List.useItem<string, StaticItem>(itemKey);
   const change = use(ChangeContext);
-  const builtIn = Schematic.Node.BUILT_INS.get(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(builtIn, 0, { builtIn: true });
+  const builtin = Schematic.Node.BUILTINS.get(itemKey);
+  const paints = Schematic.Node.Custom.usePaints(builtin, 0, { builtin: true });
   if (item == null) return null;
   const ref: schematic.symbol.Ref = { type: "builtin", name: itemKey };
   let preview: ReactElement;
   let dragPreview: ReactElement;
-  if (builtIn != null) {
+  if (builtin != null) {
     preview = <SymbolPreview {...createSymbolPreviewConfig(ref)} scale={0.75} />;
     // The drag preview renders once, so it draws the spec with no symbol node.
     dragPreview = (
       <Schematic.Node.Primitive.Div orientation="left">
-        <Schematic.Node.Custom.Drawing spec={builtIn} paints={paints} builtIn />
+        <Schematic.Node.Custom.Drawing spec={builtin} paints={paints} builtin />
       </Schematic.Node.Primitive.Div>
     );
   } else {
@@ -118,7 +118,7 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
     dragPreview = <Preview {...config} scale={1} />;
   }
   const createParams = (): Schematic.AddNodeProps<"symbol"> | Schematic.AddNodeProps =>
-    builtIn != null
+    builtin != null
       ? createSymbolParams(ref, item.label)
       : { key: id.create(), config: { variant } };
   const handleAddNode = () => addNode(createParams());
@@ -141,7 +141,7 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
       onClick={
         change == null
           ? handleAddNode
-          : () => change.onChange(createParams().config, builtIn)
+          : () => change.onChange(createParams().config, builtin)
       }
       y
       {...props}
@@ -258,7 +258,7 @@ const StaticSymbolListContextMenu = ({
 }: StaticSymbolListContextMenuProps): ReactElement => {
   const variant = keys[0];
   const item = List.useItem<string, StaticItem>(variant);
-  const spec = Schematic.Node.BUILT_INS.get(variant);
+  const spec = Schematic.Node.BUILTINS.get(variant);
   const canCreate = Access.useCreateGranted(schematic.symbol.TYPE_RESOURCE_ID);
   return (
     <ContextMenu.Menu>
@@ -601,7 +601,10 @@ const Actions = ({ selectedGroup, onSelectGroup }: ActionsProps): ReactElement =
   );
 };
 
-export interface GroupListProps extends Input.Control<group.Key> {}
+export interface GroupListProps extends Input.Control<group.Key> {
+  /** Called on a click on the group that is already selected. */
+  onReselect?: (key: group.Key) => void;
+}
 
 const GroupListContextMenu = ({
   keys,
@@ -648,7 +651,7 @@ const GroupListContextMenu = ({
 
 const groupListContextMenu = Component.renderProp(GroupListContextMenu);
 
-const GroupList = ({ value, onChange }: GroupListProps): ReactElement => {
+const GroupList = ({ value, onChange, onReselect }: GroupListProps): ReactElement => {
   const staticData = List.useStaticData<group.Key, group.Group>({
     data: Schematic.Node.GROUPS,
   });
@@ -672,6 +675,7 @@ const GroupList = ({ value, onChange }: GroupListProps): ReactElement => {
       {...listProps}
       value={value}
       onChange={onChange}
+      onReselect={onReselect}
       autoSelectOnNone
     >
       <Menu.ContextMenu {...menuProps} menu={groupListContextMenu}>
@@ -763,21 +767,22 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
   const dispatch = Session.useDispatch();
   const key = Schematic.useKey();
   const groupKey = Session.Schematic.useSelectSelectedSymbolGroup({ key });
-  const setGroupKey = (group: group.Key) =>
-    dispatch(Session.Schematic.setSelectedSymbolGroup({ key, group }));
-  const isRemoteGroup = z.validate(group.keyZ, groupKey);
-
   const [searchTerm, setSearchTerm] = useState("");
+  const setGroupKey = (group: group.Key) => {
+    setSearchTerm("");
+    dispatch(Session.Schematic.setSelectedSymbolGroup({ key, group }));
+  };
+  const isRemoteGroup = z.validate(group.keyZ, groupKey);
   const searchMode = searchTerm.length > 0;
   let symbolList = (
     <StaticSymbolList key={groupKey} groupKey={groupKey} onSelectGroup={setGroupKey} />
   );
-  if (isRemoteGroup)
-    symbolList = <RemoteSymbolList key={groupKey} groupKey={groupKey} />;
-  else if (searchMode)
+  if (searchMode)
     symbolList = (
       <SearchSymbolList searchTerm={searchTerm} onSelectGroup={setGroupKey} />
     );
+  else if (isRemoteGroup)
+    symbolList = <RemoteSymbolList key={groupKey} groupKey={groupKey} />;
   return (
     <ChangeContext value={change}>
       <Flex.Box
@@ -797,7 +802,11 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
             flush
             className={CSS.BE("schematic", "symbols", "search")}
           />
-          <GroupList value={groupKey} onChange={setGroupKey} />
+          <GroupList
+            value={groupKey}
+            onChange={setGroupKey}
+            onReselect={() => setSearchTerm("")}
+          />
           <Actions selectedGroup={groupKey} onSelectGroup={setGroupKey} />
         </Flex.Box>
         {symbolList}

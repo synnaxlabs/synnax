@@ -219,12 +219,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				It(
 					"Should check stored data at the start instead of at open",
 					func(ctx SpecContext) {
-						Expect(testutil.WriteDomain(
+						writeDomain(
 							ctx,
 							db,
 							(10 * telem.SecondTS).Range(20*telem.SecondTS),
 							[]byte{1, 2, 3},
-						)).To(Succeed())
+						)
 						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
 						Expect(w.SetStart(15 * telem.SecondTS)).To(And(
 							MatchError(domain.ErrWriteConflict),
@@ -293,7 +293,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							(10 * telem.SecondTS).Range(13 * telem.SecondTS),
 							(20 * telem.SecondTS).Range(22 * telem.SecondTS),
 						}))
-						i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+						i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 						Expect(i.SeekLast(ctx)).To(BeTrue())
 						r := MustSucceed(i.OpenReader(ctx))
 						buf := make([]byte, 2)

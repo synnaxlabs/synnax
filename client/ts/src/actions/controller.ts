@@ -25,7 +25,13 @@ import type { z } from "zod";
 
 import type { DispatchPayload } from "@/actions/actions";
 import type { batch } from "@/batch";
-import { AuthError, isConnectionError, NotCachedError, NotFoundError } from "@/errors";
+import {
+  AuthError,
+  InternalError,
+  isConnectionError,
+  NotCachedError,
+  NotFoundError,
+} from "@/errors";
 import { query } from "@/query";
 
 const DEFAULT_COALESCE_WINDOW = TimeSpan.milliseconds(500);
@@ -176,6 +182,15 @@ export interface Transaction<Action> {
    */
   commit: (opts?: CommitOptions) => Promise<boolean>;
   abort: () => void;
+  /**
+   * Resolves once the Core echoed the dispatch that sent the committed actions, and the
+   * cache applied each change that came with the echo, to any document. It does not
+   * wait for other dispatches or open transactions on the doc. It resolves without the
+   * echo, so the cache can miss those changes, when the change stream goes down or
+   * misses changes, when the epoch changes, or when the echo is 10 seconds late. It
+   * resolves at once when the commit has not resolved, failed, or sent nothing.
+   */
+  settled: () => Promise<void>;
 }
 
 /**
@@ -239,8 +254,8 @@ export interface Domain<Key extends record.Key, State extends query.Data, Action
 /**
  * The canonical wire shape for a broadcast action frame. The consumer's `schema` must
  * produce this shape (use a zod transform if the server emits differently-named
- * fields). `seq` is a per-key monotonic sequence stamped by the originating server node
- * and is used to skip echoes that are stale relative to the high-water mark — see
+ * fields). `seq` is the number of the commit that applied the actions: a frame at or
+ * below the seq of the read that the cached doc holds is in the doc already. See
  * `applyRemote`. `dispatchKey` is the client-generated batch identifier the originator
  * holds as pending before sending, so it recognizes its own echoes.
  */
@@ -270,6 +285,16 @@ export interface ControllerParams<
    * next epoch.
    */
   onStreamDown: (callback: () => void) => destructor.Destructor;
+  /**
+   * Subscribes to the change stream of the cache missing changes. The stream stays
+   * open, but the echoes of the dispatches sent before the miss may never arrive.
+   */
+  onMissed: (callback: () => void) => destructor.Destructor;
+  /**
+   * Resolves once the cache that owns the store has applied each change its stream
+   * received so far, to every document.
+   */
+  applied: () => Promise<void>;
   reduce: Reducer<State, Action>;
   /** Sends dispatches to the Core. Supplied by the caller so the controller stays free
    *  of network concerns. Omit it for documents that take no dispatches. */
@@ -299,19 +324,26 @@ export interface ControllerParams<
   now?: () => TimeStamp;
 }
 
+/** A read that wrote a doc, with the seq of the Core read and the tick of the write. */
+interface Read {
+  seq: number;
+  tick: number;
+}
+
 /** A dispatch applied to the cached doc whose echo has not arrived. */
 interface Pending<Action> {
   dispatchKey: string;
   actions: Action[];
   /** The epoch in which the send started. */
   epoch: number;
+  /** The misses of the change stream before the send started. */
+  misses: number;
   /**
    * The actions the Core broadcasts for the dispatch. Undefined until it applies it.
    */
   echo?: Action[];
   /** Fires when the echo is late. */
   deadline?: ReturnType<typeof setTimeout>;
-  /** Whether the entry is a create. */
   create?: boolean;
 }
 
@@ -360,7 +392,11 @@ interface Made<State, Action> {
 /** A queued edit, and the result that its caller awaits. */
 interface Member<State, Action> {
   edit: Queued<State, Action>;
-  result: PromiseWithResolvers<void>;
+  /**
+   * Resolves to the dispatch key of the entry that sent the edit, or null when nothing
+   * was sent.
+   */
+  result: PromiseWithResolvers<string | null>;
 }
 
 /** Dispatches sent together as one, held as one pending entry. */
@@ -404,27 +440,35 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private readonly params: Required<
     Omit<
       ControllerParams<Key, State, Action>,
-      "store" | "onEpoch" | "onStreamDown" | "encode" | "send"
+      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "encode" | "send"
     >
   > &
     Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
-  // lastAppliedSeq tracks the highest broadcast sequence number applied for each key.
-  // Echoes whose seq does not exceed this are stale and are dropped. A seq of 0 is
-  // "unstamped" and always applies.
-  private readonly lastAppliedSeq = new Map<Key, number>();
-  /** By doc, the dispatch keys of entries settled at their echo deadline. */
-  private readonly expired = new Map<Key, Set<string>>();
+  /** By doc, the reads that wrote it, oldest first, each at a higher seq. */
+  private readonly reads = new Map<Key, Read[]>();
+  /**
+   * By doc, the dispatch keys of entries settled without their echo, each with the
+   * epoch in which it settled.
+   */
+  private readonly unechoed = new Map<Key, Map<string, number>>();
   /** Docs to fetch again once they hold no pending entry. */
   private readonly stale = new Set<Key>();
   private readonly rebases = new Map<Key, Rebase<State, Action>>();
   /** Callers of settled, waiting for a doc to hold no pending entry. */
   private readonly settling = new Map<Key, Array<() => void>>();
   /**
+   * By dispatch key, the callers of a transaction's settled, waiting for the sent entry
+   * to leave the pending entries. A sent entry never merges into another.
+   */
+  private readonly echoing = new Map<string, Array<() => void>>();
+  /**
    * By doc, the transactions that have not committed or aborted, in the order they
    * opened. An open transaction sends after the other pending entries.
    */
   private readonly transactions = new Map<Key, Array<Open<Action>>>();
   private epoch = 0;
+  /** Counts the misses of the change stream. */
+  private misses = 0;
   /** Whether the change stream is live, so echoes can arrive. */
   private live = false;
   /** Whether this controller is writing the table, so its interceptor stays out. */
@@ -444,6 +488,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   constructor(opts: ControllerParams<Key, State, Action>) {
     this.params = {
       onError: opts.onError,
+      applied: opts.applied,
       reduce: opts.reduce,
       send: opts.send,
       encode: opts.encode,
@@ -459,6 +504,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // Undo states are rebuilt objects on every update; comparing them would
     // be pure waste, so equality is disabled.
     this.undos = new query.Table<Key, UndoState<Action>>({
+      name: this.docs.name,
       onError: this.params.onError,
       equal: () => false,
     });
@@ -466,10 +512,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // dispatch bookkeeping goes with it.
     this.docs.subscribe((event) => {
       if (event.variant === "delete") this.drop(event.key);
+      else if (event.origin === "fetch") this.addRead(event.key);
     });
-    // A doc with local edits or undo history must stay cached.
+    // A doc with local edits or undo history must stay cached. A trim drops the others
+    // with no delete event.
     this.docs.hold({
       held: () => [...this.rebases.keys(), ...this.queues.keys(), ...this.undos.keys()],
+      drop: (keys) => keys.forEach((key) => this.reads.delete(key)),
       creating: () => this.creating(),
     });
     this.docs.intercept({
@@ -482,11 +531,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       this.live = false;
       this.settleAnswered();
     });
+    opts.onMissed(() => {
+      this.misses++;
+      this.settleAnswered();
+    });
   }
 
   private drop(key: Key): void {
     this.undos.delete(key);
-    this.lastAppliedSeq.delete(key);
+    this.reads.delete(key);
+    this.unechoed.delete(key);
     this.stale.delete(key);
     this.release(key);
   }
@@ -494,25 +548,41 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private changeEpoch(epoch: number): void {
     this.epoch = epoch;
     this.live = epoch !== 0;
-    // Sequence numbers restart with the Core, and no echo crosses an epoch. A new epoch
-    // fetches or discards every cached doc.
-    this.lastAppliedSeq.clear();
-    this.expired.clear();
+    // A new epoch fetches or discards every cached doc.
     this.stale.clear();
+    // The seqs of the reads can come from an earlier boot of the Core.
+    for (const [key, reads] of this.reads)
+      this.reads.set(key, [{ seq: 0, tick: reads[reads.length - 1].tick }]);
     if (epoch === 0) {
+      this.unechoed.clear();
       [...this.rebases.keys()].forEach((key) => this.release(key));
       this.undos.delete(() => true);
       return;
     }
+    this.ageUnechoed(epoch);
     // The echoes of applied dispatches may have been lost in the gap.
     this.settleAnswered();
+  }
+
+  /**
+   * Forgets the entries settled without their echo before the last epoch. The Core
+   * sends an echo to each stream open at the time, so it arrives in the epoch in which
+   * its entry settled, or in the next one when the stream reopens before the Core sends
+   * it.
+   */
+  private ageUnechoed(epoch: number): void {
+    for (const [key, settled] of this.unechoed) {
+      for (const [dispatchKey, at] of settled)
+        if (at < epoch - 1) settled.delete(dispatchKey);
+      if (settled.size === 0) this.unechoed.delete(key);
+    }
   }
 
   /** Settles each entry that the Core applied, without its echo. */
   private settleAnswered(): void {
     for (const [key, r] of [...this.rebases])
       for (const { dispatchKey, echo } of [...r.pending])
-        if (echo != null) this.settle(key, r, dispatchKey, echo);
+        if (echo != null) this.settleUnechoed(key, r, dispatchKey, echo);
   }
 
   /**
@@ -548,18 +618,21 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   private async enqueue(
     key: Key,
-    add: (queue: Queue<State, Action>, result: PromiseWithResolvers<void>) => void,
-  ): Promise<void> {
+    add: (
+      queue: Queue<State, Action>,
+      result: PromiseWithResolvers<string | null>,
+    ) => void,
+  ): Promise<string | null> {
     let queue = this.queues.get(key);
     const inFlight = queue != null;
     if (queue == null) {
       queue = { next: null };
       this.queues.set(key, queue);
     }
-    const result = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<string | null>();
     add(queue, result);
     if (!inFlight) void this.drain(key, queue);
-    await result.promise;
+    return await result.promise;
   }
 
   private nextBatch(queue: Queue<State, Action>): Batch<State, Action> {
@@ -572,7 +645,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     key: Key,
     queue: Queue<State, Action>,
     { edit, doc }: Made<State, Action>,
-    result: PromiseWithResolvers<void>,
+    result: PromiseWithResolvers<string | null>,
   ): void {
     const batch = this.nextBatch(queue);
     batch.members.push({ edit, result });
@@ -614,15 +687,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       queue.next = null;
       const { entry } = batch;
       try {
+        let sent: string | null = null;
         // A remake after a failed send can leave a batch with nothing to send.
         if (entry.actions.length > 0) {
           entry.epoch = this.epoch;
+          entry.misses = this.misses;
           const { send } = this.params;
           if (send == null) throw new Error("these documents take no dispatches");
           const added = await send(key, entry.actions, entry.dispatchKey);
           this.accept(key, entry.dispatchKey, added);
+          sent = entry.dispatchKey;
         }
-        batch.members.forEach(({ result }) => result.resolve());
+        batch.members.forEach(({ result }) => result.resolve(sent));
       } catch (e) {
         this.fail(key, batch, queue);
         const error = errors.fromUnknown(e);
@@ -660,7 +736,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         result.reject(errors.fromUnknown(e));
         continue;
       }
-      if (made == null) result.resolve();
+      if (made == null) result.resolve(null);
       else this.join(key, queue, made, result);
     }
   }
@@ -759,7 +835,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       applied = this.params.reduce(r.base, actions);
     } catch (exc) {
       this.params.onError(
-        new Error("failed to apply a dispatch that the Core applied", { cause: exc }),
+        new InternalError("documentChange", { cause: exc, records: this.docs.name }),
       );
       this.refetch(key);
     }
@@ -768,7 +844,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const held =
       applied != null && i === 0 && deep.equal(r.pending[0].actions, actions);
     if (applied != null) r.base = applied.next;
-    if (i !== -1) clearTimeout(r.pending.splice(i, 1)[0].deadline);
+    if (i !== -1) this.leave(...r.pending.splice(i, 1));
     if (held) {
       this.markFetch(key);
       this.docs.stampWrite(key);
@@ -787,6 +863,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (r == null) return;
     const kept = r.pending.filter((p) => !dispatchKeys.includes(p.dispatchKey));
     if (kept.length === r.pending.length) return;
+    this.leave(...r.pending.filter((p) => !kept.includes(p)));
     r.pending = kept;
     this.write(key, r);
     if (r.pending.length === 0) this.release(key);
@@ -814,32 +891,30 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         p.actions = sent;
       }
     }
-    // No echo arrives while the stream is down. The echo may also have been lost when
-    // the epoch changed during the send.
-    if (!this.live || p.epoch !== this.epoch) {
-      this.settle(key, r, dispatchKey, echo);
+    // The echo of a send that started in an earlier epoch, or before a miss, or that
+    // the Core answered while the stream was down, can be lost. The go-live after a
+    // drop and the reconcile after a miss fetch every doc again, but such a fetch
+    // during the send can read the doc before the dispatch.
+    if (!this.live || p.epoch !== this.epoch || p.misses !== this.misses) {
+      if (this.live) this.refetch(key);
+      this.settleUnechoed(key, r, dispatchKey, echo);
       return;
     }
-    p.deadline = setTimeout(
-      () => this.expire(key, r, dispatchKey, echo),
-      ECHO_DEADLINE.milliseconds,
-    );
+    p.deadline = setTimeout(() => {
+      // The stream may have lost other changes to the doc.
+      this.refetch(key);
+      this.settleUnechoed(key, r, dispatchKey, echo);
+    }, ECHO_DEADLINE.milliseconds);
   }
 
-  /**
-   * Settles an entry whose echo is late, and fetches the doc again, since the stream
-   * may have lost other changes to it.
-   */
-  private expire(
+  /** Settles an entry without its echo. The echo drops if it arrives later. */
+  private settleUnechoed(
     key: Key,
     r: Rebase<State, Action>,
     dispatchKey: string,
     echo: Action[],
   ): void {
-    const expired = this.expired.get(key) ?? new Set<string>();
-    expired.add(dispatchKey);
-    this.expired.set(key, expired);
-    this.refetch(key);
+    map.getOrInsert(this.unechoed, key, () => new Map()).set(dispatchKey, this.epoch);
     this.settle(key, r, dispatchKey, echo);
   }
 
@@ -853,7 +928,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   private createPending(dispatchKey: string, actions: Action[] = []): Pending<Action> {
-    return { dispatchKey, actions, epoch: this.epoch };
+    return { dispatchKey, actions, epoch: this.epoch, misses: this.misses };
   }
 
   /**
@@ -1250,6 +1325,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         const current = this.docs.get(key);
         if (current == null) return destructor.NOOP;
         entry.epoch = this.epoch;
+        entry.misses = this.misses;
         this.track(key, current, entry, this.params.reduce(current, actions).next);
         return () => {
           applied = false;
@@ -1280,6 +1356,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     map.getOrInsert(this.transactions, key, () => []).push(tx);
     // Set when commit or abort starts, so the caller cannot change a gather that waits.
     let finalized = false;
+    // The dispatch key of the entry that sent the committed actions.
+    let sent: string | null = null;
     const abort = (): void => {
       if (finalized) return;
       finalized = true;
@@ -1295,6 +1373,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           throw this.notCached(key);
         }
         const arr = this.encodeOn(current, array.toArray(actions));
+        if (arr.length === 0) return;
         const { next } = this.params.reduce(current, arr);
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
@@ -1343,12 +1422,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           rollback: commitStack({ processed: actions, inverse, targets }),
           remake: () => this.make(key, () => ({ actions, commitStack })),
         };
-        await this.enqueue(key, (queue, result) =>
+        sent = await this.enqueue(key, (queue, result) =>
           this.adopt(key, queue, entry, { edit, result }),
         );
         return true;
       },
       abort,
+      settled: async () => {
+        if (sent != null) await this.echoed(key, sent);
+        await this.params.applied();
+      },
     };
   }
 
@@ -1382,10 +1465,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   markRemoteTouched(key: Key, targets: readonly string[]): destructor.Destructor {
     // A touch matters only to existing entries, and writing a state would pin the doc.
     if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
-    const tick = ++this.tick;
+    return this.touchRemote(key, targets, ++this.tick);
+  }
+
+  // Marks the targets as touched by another writer at the tick, unless a later touch
+  // marked them.
+  private touchRemote(
+    key: Key,
+    targets: readonly string[],
+    tick: number,
+  ): destructor.Destructor {
     return this.updateUndo(key, (s) => {
       const remoteTouched = { ...s.remoteTouched };
-      for (const t of targets) remoteTouched[t] = tick;
+      for (const t of targets) remoteTouched[t] = Math.max(remoteTouched[t] ?? 0, tick);
       return { ...s, remoteTouched };
     });
   }
@@ -1399,20 +1491,42 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Resolves once the cached doc holds no dispatch that the Core has not echoed. A
-   * dispatch that the Core applied stops waiting for its echo when the change stream
-   * goes down, or when the echo is 10 seconds late. An open transaction that holds
-   * actions is pending until it commits or aborts.
+   * Resolves once the cached doc holds no dispatch that the Core has not echoed, and
+   * the cache applied each change that came with those echoes, to any document. It
+   * stops waiting for the echo of a dispatch that the Core applied when the change
+   * stream goes down or misses changes, when the epoch changes, or when the echo is 10
+   * seconds late, so the cache can miss the changes that came with it. An open
+   * transaction that holds actions is pending until it commits or aborts.
    */
   async settled(key: Key): Promise<void> {
-    if (!this.rebases.has(key)) return;
+    if (this.rebases.has(key))
+      await new Promise<void>((resolve) => {
+        map.getOrInsert(this.settling, key, () => []).push(resolve);
+      });
+    // The frame that carries an echo can change other documents after this one.
+    await this.params.applied();
+  }
+
+  /** Ends the echo wait of each entry, which left the pending entries. */
+  private leave(...entries: Array<Pending<Action>>): void {
+    for (const { dispatchKey, deadline } of entries) {
+      clearTimeout(deadline);
+      this.echoing.get(dispatchKey)?.forEach((resolve) => resolve());
+      this.echoing.delete(dispatchKey);
+    }
+  }
+
+  /** Resolves once the entry with the dispatch key leaves the pending entries. */
+  private async echoed(key: Key, dispatchKey: string): Promise<void> {
+    const r = this.rebases.get(key);
+    if (r?.pending.some((p) => p.dispatchKey === dispatchKey) !== true) return;
     await new Promise<void>((resolve) => {
-      map.getOrInsert(this.settling, key, () => []).push(resolve);
+      map.getOrInsert(this.echoing, dispatchKey, () => []).push(resolve);
     });
   }
 
   private release(key: Key): void {
-    this.rebases.get(key)?.pending.forEach(({ deadline }) => clearTimeout(deadline));
+    this.leave(...(this.rebases.get(key)?.pending ?? []));
     this.rebases.delete(key);
     if (this.stale.delete(key)) void this.fetch(key);
     const waiting = this.settling.get(key);
@@ -1422,37 +1536,92 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Apply a remote frame. The frame is dropped if its seq does not exceed the
-   * high-water mark previously applied for this key. A frame for an uncached doc
+   * Apply a remote frame. A frame at or below the seq of the read that the cached doc
+   * holds is in the doc already: it removes its pending entry, and marks the targets of
+   * another writer at the time the read reached the doc. A frame for an uncached doc
    * applies only when a create heads it. Otherwise the doc is fetched when the frame
    * changes a field that a list reads. A frame whose dispatch key matches a pending
    * entry is that entry's echo: it moves into the base, and the doc changes only if
-   * other frames came first. An echo that comes after its deadline drops. Any other
-   * frame applies to the base, under the pending entries, and marks its targets as
-   * remote-touched. A frame that fails to apply reports the error and fetches the doc
-   * again.
+   * other frames came first. An echo that comes after its entry settled drops. Any
+   * other frame applies to the base, under the pending entries, and marks its targets
+   * as remote-touched. A frame that fails to apply reports the error and fetches the
+   * doc again.
    */
   applyRemote(key: Key, seq: number, dispatchKey: string, actions: Action[]): void {
     this.markFetch(key);
     // Until the fetch caches the doc, there is nothing to apply the frame to.
     if (this.fetching.has(key) && this.docs.get(key) == null) return;
-    if (seq !== 0 && seq <= (this.lastAppliedSeq.get(key) ?? 0)) return;
+    if (seq !== 0) this.dropReads(key, seq);
+    if (seq !== 0 && seq <= this.docs.seqOf(key)) {
+      this.skipFrame(key, dispatchKey, actions);
+      return;
+    }
     try {
       this.applyFrame(key, dispatchKey, actions);
     } catch (exc) {
-      this.params.onError(new Error("failed to apply a remote frame", { cause: exc }));
+      this.params.onError(
+        new InternalError("remoteChange", { cause: exc, records: this.docs.name }),
+      );
       this.refetch(key);
+    }
+  }
+
+  private skipFrame(key: Key, dispatchKey: string, actions: Action[]): void {
+    if (this.forgetUnechoed(key, dispatchKey)) return;
+    const r = this.rebases.get(key);
+    const i = r?.pending.findIndex((p) => p.dispatchKey === dispatchKey) ?? -1;
+    if (r != null && i !== -1) {
+      // The read replaced the base, so the base holds the entry.
+      this.leave(...r.pending.splice(i, 1));
+      this.write(key, r);
+      if (r.pending.length === 0) this.release(key);
       return;
     }
-    if (seq !== 0) this.lastAppliedSeq.set(key, seq);
+    const doc = this.docs.get(key);
+    if (doc == null) return;
+    // A list that skipped the fetch of the doc reads the write of the frame.
+    this.set(key, doc, "stream");
+    // The first read that holds the frame, or the last read when a read that left the
+    // doc as it was holds it.
+    const at = this.reads.get(key)?.[0].tick;
+    if (at == null || !this.undos.has(key)) return;
+    let targets: readonly string[];
+    try {
+      targets = this.params.reduce(doc, actions).targets;
+    } catch {
+      // A later change in the doc can remove what the frame edited.
+      return;
+    }
+    this.touchRemote(key, targets, at);
+  }
+
+  // Records a read that wrote the doc. A read at or below the seq of an earlier read
+  // holds no frame that the earlier read does not.
+  private addRead(key: Key): void {
+    const reads = map.getOrInsert(this.reads, key, () => []);
+    const seq = this.docs.seqOf(key);
+    const tick = ++this.tick;
+    if (reads.length === 0 || seq > reads[reads.length - 1].seq)
+      reads.push({ seq, tick });
+  }
+
+  // Forgets the reads below the seq of a frame, but the last one: later frames have
+  // higher seqs.
+  private dropReads(key: Key, seq: number): void {
+    const reads = this.reads.get(key);
+    while (reads != null && reads.length > 1 && reads[0].seq < seq) reads.shift();
+  }
+
+  // Forgets an entry that settled without its echo, and returns whether one did.
+  private forgetUnechoed(key: Key, dispatchKey: string): boolean {
+    const unechoed = this.unechoed.get(key);
+    if (unechoed?.delete(dispatchKey) !== true) return false;
+    if (unechoed.size === 0) this.unechoed.delete(key);
+    return true;
   }
 
   private applyFrame(key: Key, dispatchKey: string, actions: Action[]): void {
-    const expired = this.expired.get(key);
-    if (expired?.delete(dispatchKey) === true) {
-      if (expired.size === 0) this.expired.delete(key);
-      return;
-    }
+    if (this.forgetUnechoed(key, dispatchKey)) return;
     const doc = this.docs.get(key);
     if (doc == null) {
       // Anything but a create predates our knowledge of the doc, so it drops.
@@ -1508,7 +1677,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         isConnectionError(exc)
       )
         return;
-      this.params.onError(new Error("failed to fetch a document", { cause: exc }));
+      this.params.onError(
+        new InternalError("documentFetch", { cause: exc, records: this.docs.name }),
+      );
     } finally {
       this.fetching.delete(key);
     }
@@ -1538,10 +1709,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): query.Listener<z.ZodType<Frame<Key, Action>>> {
     return {
       channel,
+      records: this.docs.name,
       schema,
       onChange: (frames) => {
-        frames.forEach(({ key, seq, dispatchKey, actions }) =>
-          this.applyRemote(key, seq, dispatchKey, actions),
+        this.docs.batch(() =>
+          frames.forEach(({ key, seq, dispatchKey, actions }) =>
+            this.applyRemote(key, seq, dispatchKey, actions),
+          ),
         );
       },
       onInvalid: (raw) => {

@@ -54,6 +54,10 @@ var _ = Describe("Streamer", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -61,16 +65,13 @@ var _ = Describe("Streamer", Ordered, func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groups,
 		}))
 		creator = calctestutil.Creator{DB: node.DB, Channel: channelSvc}
 		writerSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
 			DB:      node.DB,
 			Framer:  node.Framer,
 			Channel: channelSvc,
-		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: NameRules(),
 		}))
 		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:      node.DB,
@@ -298,21 +299,49 @@ var _ = Describe("Streamer", Ordered, func() {
 		}
 
 		DescribeTable(
-			"Should carry a key update to the first response after it and to no later one",
+			"Should count a key update in every response after it",
 			func(ctx SpecContext, cfg streamer.Config) {
 				key, w, inlet, outlet := open(ctx, cfg)
 				inlet.Inlet() <- streamer.Config{Keys: []channel.Key{key}}
 				res := receive(w, key, outlet)
 				Expect(res.Applied).To(Equal(1))
 				Expect(res.Frame.Get(key).Series).ToNot(BeEmpty())
-				Expect(receive(w, key, outlet).Applied).To(BeZero())
+				Expect(receive(w, key, outlet).Applied).To(Equal(1))
 			},
 			Entry("no throttle", streamer.Config{}),
 			Entry("a throttle", streamer.Config{ThrottleRate: telem.Rate(5)}),
-			// With a factor of 64, the downsampler drops nearly every frame before
-			// the one it sends, so the count rides past the frames it drops.
+			// With a factor of 64, the downsampler drops the 63 frames of one sample
+			// between two that it sends, each with the same total.
 			Entry("a downsampler", streamer.Config{DownsampleFactor: 64}),
 		)
+
+		It("Should merge the frames that carry the same total into one response", func(
+			ctx SpecContext,
+		) {
+			key, w, inlet, outlet := open(
+				ctx,
+				streamer.Config{ThrottleRate: telem.Rate(5)},
+			)
+			inlet.Inlet() <- streamer.Config{Keys: []channel.Key{key}}
+			Expect(receive(w, key, outlet).Applied).To(Equal(1))
+			for range 5 {
+				Expect(w.Write(frame.NewUnary(key, telem.NewSeriesV[float32](1)))).
+					To(BeTrue())
+			}
+			// The five frames reach the throttle well inside one period, so it sends
+			// them in at most a few responses, not one per frame.
+			var responses, samples int
+			Eventually(func(g Gomega) {
+				var res streamer.Response
+				g.Expect(outlet.Outlet()).To(Receive(&res))
+				responses++
+				samples += int(res.Frame.Get(key).Len())
+				g.Expect(res.Applied).To(Equal(1))
+				g.Expect(samples).To(BeNumerically(">=", 5))
+			}).WithTimeout(3 * time.Second).WithPolling(10 * time.Millisecond).
+				Should(Succeed())
+			Expect(responses).To(BeNumerically("<", 5))
+		})
 	})
 
 	Describe("Applied order under a throttle", func() {
@@ -547,8 +576,13 @@ var _ = Describe("Streamer", Ordered, func() {
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
-				inlet.Inlet() <- streamer.Request{Keys: channel.Keys{calculation.Key()}}
-				time.Sleep(500 * time.Millisecond)
+				inlet.Inlet() <- streamer.Request{
+					Keys:         channel.Keys{calculation.Key()},
+					AckRequested: true,
+				}
+				var ack streamer.Response
+				Eventually(outlet.Outlet()).Should(Receive(&ack))
+				Expect(ack.Ack).To(BeTrue())
 				writtenFr := frame.NewMulti(
 					keys,
 					[]telem.Series{
@@ -743,6 +777,8 @@ var _ = Describe("Streamer", Ordered, func() {
 			Expect(
 				res.Frame.Get(ch.Key()).Series[0],
 			).To(MatchSeriesData(writtenFr.Get(ch.Key()).Series[0].Downsample(2)))
+			Expect(res.Frame.Get(ch.Key()).Series[0].AlignmentMultiple).
+				To(Equal(uint32(2)))
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})

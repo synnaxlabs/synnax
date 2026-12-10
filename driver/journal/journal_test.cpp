@@ -12,14 +12,25 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <random>
 #include <string>
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <csignal>
+
+#include <sys/resource.h>
+#endif
+
 #include "absl/crc/crc32c.h"
 #include "gtest/gtest.h"
 
+#include "x/cpp/fs/file.h"
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/journal/journal.h"
@@ -54,6 +65,37 @@ std::string le32(const std::uint32_t value) {
     return buf;
 }
 
+/// @brief returns the little-endian bytes of value.
+std::string le64(const std::uint64_t value) {
+    std::string buf;
+    for (int i = 0; i < 8; i++)
+        buf.push_back(static_cast<char>(value >> (8 * i)));
+    return buf;
+}
+
+/// @brief the byte size of one slot of an offset file.
+constexpr std::uint64_t OFFSET_SLOT_SIZE = RECORD_PREFIX_SIZE + 24;
+/// @brief the byte size of an offset file.
+constexpr std::uint64_t OFFSET_FILE_SIZE = HEADER_SIZE + 2 * OFFSET_SLOT_SIZE;
+
+/// @brief inverts the byte at pos of the file at path.
+void flip_byte(const std::filesystem::path &path, const std::size_t pos) {
+    auto data = read_file(path);
+    data[pos] = static_cast<char>(~data[pos]);
+    write_file(path, data);
+}
+
+/// @returns the sequence number in the slot at index of the offset file at path.
+std::uint64_t slot_seq(const std::filesystem::path &path, const std::uint64_t index) {
+    const auto data = read_file(path);
+    const auto start = HEADER_SIZE + index * OFFSET_SLOT_SIZE + RECORD_PREFIX_SIZE;
+    std::uint64_t seq = 0;
+    for (std::uint64_t i = 0; i < 8; i++)
+        seq |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(data[start + i]))
+            << (8 * i);
+    return seq;
+}
+
 /// @brief returns the checksum salt of the file at path.
 std::uint32_t salt_of(const std::filesystem::path &path) {
     const auto data = read_file(path);
@@ -75,6 +117,36 @@ encode(const std::uint32_t salt, const std::uint8_t type, const std::string &pay
         len + static_cast<char>(type) + payload
     ));
     return len + le32(crc) + static_cast<char>(type) + payload;
+}
+
+/// @brief commits offset through a new OffsetFile at path.
+x::errors::Error commit_offset(
+    const std::filesystem::path &path,
+    const Magic &magic,
+    const Offset &offset,
+    const x::fs::OnCreate &on_create = x::fs::no_create_hook
+) {
+    auto [file, err] = OffsetFile::open(path, magic, on_create);
+    if (err) return err;
+    return file->commit(offset);
+}
+
+/// @returns the offset of a new OffsetFile at path.
+std::pair<std::optional<Offset>, x::errors::Error>
+read_offset(const std::filesystem::path &path, const Magic &magic) {
+    auto [file, err] = OffsetFile::open(path, magic);
+    if (err) return {std::nullopt, err};
+    return {file->offset(), x::errors::NIL};
+}
+
+/// @brief encodes an offset slot with a valid checksum for salt.
+std::string offset_slot(
+    const std::uint32_t salt,
+    const std::uint64_t seq,
+    const std::uint64_t segment,
+    const std::uint64_t pos
+) {
+    return encode(salt, 1, le64(seq) + le64(segment) + le64(pos));
 }
 
 /// @brief writes the file start of the file at path with version and flags, and a valid
@@ -115,6 +187,30 @@ std::vector<Record> read_all(Reader &reader) {
 }
 }
 
+#ifndef _WIN32
+/// @brief makes each write of the process past limit bytes of a file fail with EFBIG
+/// until it is destroyed.
+class FileSizeLimit {
+    rlimit prev{};
+    void (*prev_handler)(int);
+
+public:
+    explicit FileSizeLimit(const rlim_t limit): prev_handler(signal(SIGXFSZ, SIG_IGN)) {
+        getrlimit(RLIMIT_FSIZE, &this->prev);
+        const rlimit next{.rlim_cur = limit, .rlim_max = this->prev.rlim_max};
+        setrlimit(RLIMIT_FSIZE, &next);
+    }
+
+    FileSizeLimit(const FileSizeLimit &) = delete;
+    FileSizeLimit &operator=(const FileSizeLimit &) = delete;
+
+    ~FileSizeLimit() {
+        setrlimit(RLIMIT_FSIZE, &this->prev);
+        signal(SIGXFSZ, this->prev_handler);
+    }
+};
+#endif
+
 class JournalTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -151,6 +247,176 @@ protected:
         );
     }
 };
+
+#ifndef _WIN32
+/// @brief it should drop its buffer when the write of it fails, move pos back to before
+/// it, and not write it again at close.
+TEST_F(JournalTest, DropsTheBufferOfAFailedWrite) {
+    auto writer = ASSERT_NIL_P(
+        Writer::open({.path = this->path, .magic = SEGMENT, .buffer_bytes = 256})
+    );
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(300, 'a')}));
+    const auto flushed = writer->pos();
+    ASSERT_EQ(writer->buffered(), 0);
+    ASSERT_EQ(std::filesystem::file_size(this->path), flushed);
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(100, 'b')}));
+    ASSERT_GT(writer->buffered(), 0);
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(flushed);
+        err = writer->write({.type = 1, .payload = std::string(200, 'c')});
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_EQ(writer->pos(), flushed);
+    EXPECT_EQ(writer->buffered(), 0);
+    ASSERT_OCCURRED_AS(writer->close(), x::fs::FS_ERROR);
+    EXPECT_EQ(std::filesystem::file_size(this->path), flushed);
+    const auto reader = this->open_reader();
+    const auto first = ASSERT_NIL_P(reader->next());
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first.value().payload, std::string(300, 'a'));
+    EXPECT_FALSE(ASSERT_NIL_P(reader->next()).has_value());
+}
+#endif
+
+#ifndef _WIN32
+/// @brief it should cut the file back to before its buffer when the write of the
+/// buffer stores only part of it, so a reopen does not read the dropped records.
+TEST_F(JournalTest, CutsBackAPartWrittenBuffer) {
+    auto writer = ASSERT_NIL_P(
+        Writer::open({.path = this->path, .magic = SEGMENT, .buffer_bytes = 256})
+    );
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(300, 'a')}));
+    const auto flushed = writer->pos();
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(100, 'b')}));
+    const auto buffered = writer->buffered();
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(flushed + buffered + 10);
+        err = writer->write({.type = 1, .payload = std::string(200, 'c')});
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_EQ(writer->pos(), flushed);
+    EXPECT_EQ(std::filesystem::file_size(this->path), flushed);
+    ASSERT_OCCURRED_AS(writer->close(), x::fs::FS_ERROR);
+    const auto records = read_all(*this->open_reader());
+    ASSERT_EQ(records.size(), 1);
+    EXPECT_EQ(records[0].payload, std::string(300, 'a'));
+}
+#endif
+
+/// @brief it should write its buffer at a close.
+TEST_F(JournalTest, WritesItsBufferAtAClose) {
+    auto writer = ASSERT_NIL_P(
+        Writer::open({.path = this->path, .magic = SEGMENT, .buffer_bytes = 256})
+    );
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(10, 'a')}));
+    ASSERT_GT(writer->buffered(), 0);
+    ASSERT_NIL(writer->close());
+    const auto records = read_all(*this->open_reader());
+    ASSERT_EQ(records.size(), 1);
+    EXPECT_EQ(records[0].payload, std::string(10, 'a'));
+}
+
+/// @brief it should write its buffer when a sync is due.
+TEST_F(JournalTest, WritesItsBufferWhenASyncIsDue) {
+    auto writer = ASSERT_NIL_P(
+        Writer::open(
+            {.path = this->path,
+             .magic = SEGMENT,
+             .sync_interval = x::telem::TimeSpan(0),
+             .buffer_bytes = 256}
+        )
+    );
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(10, 'a')}));
+    EXPECT_EQ(writer->buffered(), 0);
+    EXPECT_EQ(std::filesystem::file_size(this->path), writer->pos());
+    EXPECT_EQ(writer->synced_pos(), writer->pos());
+    ASSERT_NIL(writer->close());
+}
+
+/// @brief it should drop the records that a write buffers during a failed sync, as no
+/// later sync writes them.
+TEST_F(JournalTest, DropsTheBufferOfAWriteDuringAFailedSync) {
+    auto during = std::make_shared<Writer *>(nullptr);
+    auto writer = ASSERT_NIL_P(
+        Writer::open(
+            {.path = this->path,
+             .magic = SEGMENT,
+             .buffer_bytes = 256,
+             .on_sync = [during](const x::errors::Error &err) {
+                 if (*during == nullptr) return err;
+                 EXPECT_NIL((*during)->write({.type = 1, .payload = "b"}));
+                 return x::errors::Error("test.disk", "failed");
+             }}
+        )
+    );
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(10, 'a')}));
+    *during = writer.get();
+    ASSERT_OCCURRED_AS(writer->sync(), x::errors::Error("test.disk"));
+    *during = nullptr;
+    EXPECT_EQ(writer->buffered(), 0);
+    EXPECT_EQ(writer->pos(), std::filesystem::file_size(this->path));
+    ASSERT_OCCURRED_AS(writer->close(), x::errors::Error("test.disk"));
+}
+
+/// @brief it should keep records in memory until its buffer fills or a sync, and then
+/// write them in one call.
+TEST_F(JournalTest, WritesItsBufferAtASync) {
+    auto writer = ASSERT_NIL_P(
+        Writer::open({.path = this->path, .magic = SEGMENT, .buffer_bytes = 256})
+    );
+    const auto start = std::filesystem::file_size(this->path);
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(10, 'a')}));
+    ASSERT_NIL(writer->write({.type = 1, .payload = std::string(20, 'b')}));
+    EXPECT_GT(writer->buffered(), 0);
+    EXPECT_GT(writer->pos(), start);
+    EXPECT_EQ(std::filesystem::file_size(this->path), start);
+    ASSERT_NIL(writer->sync());
+    EXPECT_EQ(writer->buffered(), 0);
+    EXPECT_EQ(std::filesystem::file_size(this->path), writer->pos());
+    ASSERT_NIL(writer->close());
+    const auto records = read_all(*this->open_reader());
+    ASSERT_EQ(records.size(), 2);
+    EXPECT_EQ(records[0].payload, std::string(10, 'a'));
+    EXPECT_EQ(records[1].payload, std::string(20, 'b'));
+}
+
+/// @brief it should sync segments and offset files with the disk it gets.
+TEST_F(JournalTest, SyncsWithTheGivenDisk) {
+    auto files = std::make_shared<std::atomic<int>>(0);
+    auto dirs = std::make_shared<std::atomic<int>>(0);
+    const x::fs::Disk disk{
+        .sync =
+            [files](const x::fs::File &) {
+                ++*files;
+                return x::errors::NIL;
+            },
+        .sync_dir =
+            [dirs](const std::filesystem::path &) {
+                ++*dirs;
+                return x::errors::NIL;
+            },
+    };
+    auto writer = ASSERT_NIL_P(
+        Writer::open({.path = this->path, .magic = SEGMENT, .disk = disk})
+    );
+    const auto opened = files->load();
+    ASSERT_NIL(writer->write({.type = 1, .payload = "a"}));
+    ASSERT_NIL(writer->sync());
+    EXPECT_EQ(files->load(), opened + 1);
+    ASSERT_NIL(writer->close());
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(
+        OffsetFile::open(offset_path, OFFSET, x::fs::no_create_hook, disk)
+    );
+    const auto before = files->load();
+    const auto dirs_before = dirs->load();
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 1}));
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 2}));
+    EXPECT_EQ(files->load(), before + 2);
+    EXPECT_EQ(dirs->load(), dirs_before + 1);
+}
 
 /// @brief it should read a v1 segment, which every later Driver must read.
 TEST_F(JournalTest, ReadsV1Segment) {
@@ -268,19 +534,16 @@ TEST_F(JournalTest, WritesV1Offset) {
     EXPECT_EQ(offset.value().pos, 42);
 }
 
-/// @brief it should read an offset record with fields after the offset.
-TEST_F(JournalTest, ReadsLongerOffsetRecord) {
+/// @brief it should read an offset slot with fields after the offset.
+TEST_F(JournalTest, ReadsLongerOffsetSlot) {
     const auto offset_path = this->dir / "0.offset";
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
-    // A later Driver writes a larger max_payload.
+    // A later Driver writes a larger max_payload, and so larger slots.
     auto data = read_file(offset_path).substr(0, HEADER_SIZE);
-    set_max_payload(data, 24);
-    std::string payload;
-    for (const std::uint64_t v:
-         {std::uint64_t{3}, std::uint64_t{30}, std::uint64_t{99}})
-        for (int i = 0; i < 8; i++)
-            payload.push_back(static_cast<char>(v >> (8 * i)));
-    write_file(offset_path, data + encode(salt_of(offset_path), 1, payload));
+    set_max_payload(data, 32);
+    const auto salt = salt_of(offset_path);
+    const auto slot = encode(salt, 1, le64(1) + le64(3) + le64(30) + le64(99));
+    write_file(offset_path, data + slot + std::string(slot.size(), '\0'));
     const auto offset = ASSERT_NIL_P(read_offset(offset_path, OFFSET));
     EXPECT_EQ(offset.value().segment, 3);
     EXPECT_EQ(offset.value().pos, 30);
@@ -935,39 +1198,136 @@ TEST_F(JournalTest, CommitsAndReopensOffset) {
     EXPECT_FALSE(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).has_value());
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 2, .pos = 30}));
-    write_file(this->dir / "0.offset.tmp.9", "partial");
     const auto offset = ASSERT_NIL_P(read_offset(offset_path, OFFSET));
-    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.offset.tmp.9"));
     EXPECT_EQ(offset.value().segment, 2);
     EXPECT_EQ(offset.value().pos, 30);
 }
 
-/// @brief it should return CORRUPT for an offset file with bytes after its record.
-TEST_F(JournalTest, OffsetWithExtraBytesIsCorrupt) {
+/// @brief it should read the slot with the higher sequence number, in either slot.
+TEST_F(JournalTest, NewerOffsetSlotWins) {
     const auto offset_path = this->dir / "0.offset";
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
-    append_file(offset_path, std::string(4, '\0'));
-    ASSERT_OCCURRED_AS_P(read_offset(offset_path, OFFSET), CORRUPT);
+    const auto start = read_file(offset_path).substr(0, HEADER_SIZE);
+    const auto salt = salt_of(offset_path);
+    const auto older = offset_slot(salt, 4, 1, 10);
+    const auto newer = offset_slot(salt, 5, 2, 20);
+    write_file(offset_path, start + newer + older);
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 2);
+    write_file(offset_path, start + older + newer);
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 2);
 }
 
-/// @brief it should return CORRUPT for an offset record with the wrong length.
-TEST_F(JournalTest, OffsetWithWrongLengthIsCorrupt) {
+/// @brief it should read the older slot when a crash tore the newer one, and write
+/// the next commit over the torn slot.
+TEST_F(JournalTest, TornOffsetSlotFallsBackToOlderSlot) {
+    const auto offset_path = this->dir / "0.offset";
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 2, .pos = 30}));
+    flip_byte(offset_path, HEADER_SIZE + OFFSET_SLOT_SIZE + 20);
+    auto offset = ASSERT_NIL_P(read_offset(offset_path, OFFSET));
+    EXPECT_EQ(offset.value().segment, 1);
+    EXPECT_EQ(offset.value().pos, 20);
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 3, .pos = 40}));
+    offset = ASSERT_NIL_P(read_offset(offset_path, OFFSET));
+    EXPECT_EQ(offset.value().segment, 3);
+    EXPECT_EQ(slot_seq(offset_path, 1), 2);
+    EXPECT_EQ(slot_seq(offset_path, 0), 1);
+}
+
+/// @brief it should return CORRUPT to read or commit when no slot is valid.
+TEST_F(JournalTest, OffsetWithNoValidSlotIsCorrupt) {
+    const auto offset_path = this->dir / "0.offset";
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 2, .pos = 30}));
+    flip_byte(offset_path, HEADER_SIZE + 20);
+    flip_byte(offset_path, HEADER_SIZE + OFFSET_SLOT_SIZE + 20);
+    ASSERT_OCCURRED_AS_P(read_offset(offset_path, OFFSET), CORRUPT);
+    ASSERT_OCCURRED_AS(
+        commit_offset(offset_path, OFFSET, {.segment = 3, .pos = 40}),
+        CORRUPT
+    );
+}
+
+/// @brief it should write each commit to the other slot, in place.
+TEST_F(JournalTest, CommitAlternatesOffsetSlots) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    EXPECT_FALSE(file->offset().has_value());
+    for (std::uint64_t seq = 1; seq <= 100; seq++) {
+        ASSERT_NIL(file->commit({.segment = seq, .pos = seq}));
+        EXPECT_EQ(file->offset().value().segment, seq);
+        EXPECT_EQ(slot_seq(offset_path, (seq - 1) % 2), seq);
+        const auto offset = ASSERT_NIL_P(read_offset(offset_path, OFFSET));
+        EXPECT_EQ(offset.value().segment, seq);
+        EXPECT_EQ(std::filesystem::file_size(offset_path), OFFSET_FILE_SIZE);
+    }
+}
+
+/// @brief it should read an empty offset file as no offset, and commit over it.
+TEST_F(JournalTest, EmptyOffsetFileHasNoOffset) {
+    const auto offset_path = this->dir / "0.offset";
+    write_file(offset_path, "");
+    EXPECT_FALSE(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).has_value());
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
+    EXPECT_EQ(std::filesystem::file_size(offset_path), OFFSET_FILE_SIZE);
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 1);
+}
+
+/// @brief it should commit into the larger slots of a later Driver.
+TEST_F(JournalTest, CommitsIntoLongerOffsetSlots) {
     const auto offset_path = this->dir / "0.offset";
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
     auto data = read_file(offset_path).substr(0, HEADER_SIZE);
-    write_file(
-        offset_path,
-        data + encode(salt_of(offset_path), 1, std::string(15, 'a'))
+    set_max_payload(data, 32);
+    const auto salt = salt_of(offset_path);
+    const auto slot = encode(salt, 1, le64(1) + le64(3) + le64(30) + le64(99));
+    write_file(offset_path, data + slot + std::string(slot.size(), '\0'));
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 4, .pos = 40}));
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 4);
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 5, .pos = 50}));
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 5);
+    EXPECT_EQ(std::filesystem::file_size(offset_path), HEADER_SIZE + 2 * slot.size());
+}
+
+/// @brief it should return an error to read or commit an offset at a directory.
+TEST_F(JournalTest, OffsetAtDirectoryIsError) {
+    const auto offset_path = this->dir / "0.offset";
+    std::filesystem::create_directories(offset_path);
+    ASSERT_OCCURRED_AS_P(read_offset(offset_path, OFFSET), x::fs::FS_ERROR);
+    ASSERT_OCCURRED_AS(
+        commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}),
+        x::fs::FS_ERROR
     );
+}
+
+/// @brief it should return CORRUPT for an offset file that is cut off in a slot.
+TEST_F(JournalTest, CutOffOffsetFileIsCorrupt) {
+    const auto offset_path = this->dir / "0.offset";
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
+    std::filesystem::resize_file(offset_path, OFFSET_FILE_SIZE - 1);
+    ASSERT_OCCURRED_AS_P(read_offset(offset_path, OFFSET), CORRUPT);
+    std::filesystem::resize_file(offset_path, HEADER_SIZE - 1);
     ASSERT_OCCURRED_AS_P(read_offset(offset_path, OFFSET), CORRUPT);
 }
 
-/// @brief it should return UNKNOWN_TYPE for an unknown record after the offset.
-TEST_F(JournalTest, OffsetWithUnknownRecordIsUnknownType) {
+/// @brief it should return CORRUPT for an offset file whose slots cannot hold an
+/// offset.
+TEST_F(JournalTest, OffsetWithSmallMaxPayloadIsCorrupt) {
     const auto offset_path = this->dir / "0.offset";
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
-    append_file(offset_path, encode(salt_of(offset_path), 2, "new"));
-    ASSERT_OCCURRED_AS_P(read_offset(offset_path, OFFSET), UNKNOWN_TYPE);
+    auto data = read_file(offset_path);
+    set_max_payload(data, 16);
+    write_file(offset_path, data);
+    ASSERT_OCCURRED_AS_P(read_offset(offset_path, OFFSET), CORRUPT);
+}
+
+/// @brief it should refuse to commit to a file that is not an offset file.
+TEST_F(JournalTest, CommitOffsetToBadMagicIsUnknownMagic) {
+    this->write({});
+    ASSERT_OCCURRED_AS(
+        commit_offset(this->path, OFFSET, {.segment = 1, .pos = 20}),
+        UNKNOWN_MAGIC
+    );
 }
 
 /// @brief it should return UNKNOWN_MAGIC for a file that is not an offset file.
@@ -976,7 +1336,87 @@ TEST_F(JournalTest, OffsetWithBadMagicIsUnknownMagic) {
     ASSERT_OCCURRED_AS_P(read_offset(this->path, OFFSET), UNKNOWN_MAGIC);
 }
 
-/// @brief it should call on_create with the temp file of an offset.
+#ifdef _WIN32
+/// @brief it should commit an offset while another process holds the file with no
+/// delete sharing, as a virus scanner can.
+TEST_F(JournalTest, CommitsOffsetWhileFileIsHeld) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 20}));
+    ASSERT_NIL(file->commit({.segment = 2, .pos = 30}));
+    const HANDLE h = CreateFileW(
+        offset_path.c_str(),
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    ASSERT_NE(h, INVALID_HANDLE_VALUE);
+    auto err = x::errors::NIL;
+    for (std::uint64_t seg = 3; seg <= 10 && !err; seg++)
+        err = file->commit({.segment = seg, .pos = 40});
+    CloseHandle(h);
+    ASSERT_NIL(err);
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 10);
+}
+#endif
+
+/// @brief it should keep committing on its open handle while another handle holds
+/// the file open.
+TEST_F(JournalTest, CommitsOffsetWhileAnotherHandleIsOpen) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 20}));
+    const auto other = ASSERT_NIL_P(x::fs::File::open_read(offset_path));
+    for (std::uint64_t seq = 2; seq <= 10; seq++) {
+        ASSERT_NIL(file->commit({.segment = seq, .pos = 20}));
+        std::string buf(8, '\0');
+        const auto pos = HEADER_SIZE + ((seq - 1) % 2) * OFFSET_SLOT_SIZE +
+                         RECORD_PREFIX_SIZE;
+        ASSERT_EQ(ASSERT_NIL_P(other->read(pos, buf.data(), buf.size())), 8);
+        EXPECT_EQ(buf, le64(seq));
+    }
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 10);
+}
+
+/// @brief it should keep no offset when the first commit fails, and create the file on
+/// a later commit.
+TEST_F(JournalTest, CommitsAfterAFailedCreate) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    std::filesystem::create_directories(offset_path);
+    ASSERT_OCCURRED_AS(file->commit({.segment = 1, .pos = 20}), x::fs::FS_ERROR);
+    EXPECT_FALSE(file->offset().has_value());
+    std::filesystem::remove(offset_path);
+    ASSERT_NIL(file->commit({.segment = 2, .pos = 30}));
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 2);
+}
+
+/// @brief it should commit into an empty file that a failed first commit left.
+TEST_F(JournalTest, CommitsIntoFileOfFailedCommit) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    write_file(offset_path, "");
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 20}));
+    ASSERT_NIL(file->commit({.segment = 2, .pos = 30}));
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 2);
+}
+
+/// @brief it should remove a new offset file when on_create fails.
+TEST_F(JournalTest, CommitRemovesFileWhenOnCreateFails) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(
+        OffsetFile::open(offset_path, OFFSET, [](const std::filesystem::path &) {
+            return x::errors::Error(BASE_ERROR, "no");
+        })
+    );
+    ASSERT_OCCURRED_AS(file->commit({.segment = 1, .pos = 20}), BASE_ERROR);
+    EXPECT_FALSE(std::filesystem::exists(offset_path));
+}
+
+/// @brief it should call on_create with a new offset file only.
 TEST_F(JournalTest, CommitOffsetCallsOnCreate) {
     std::vector<std::filesystem::path> created;
     const auto record = [&](const std::filesystem::path &p) {
@@ -985,14 +1425,15 @@ TEST_F(JournalTest, CommitOffsetCallsOnCreate) {
     };
     const auto offset_path = this->dir / "0.offset";
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}, record));
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 2, .pos = 30}, record));
     ASSERT_EQ(created.size(), 1);
-    EXPECT_TRUE(created[0].filename().string().starts_with("0.offset.tmp."));
+    EXPECT_EQ(created[0], offset_path);
 }
 
 /// @brief it should sync when sync_interval passes or sync_bytes are written.
 TEST_F(JournalTest, SyncsByTimeAndBytes) {
     this->write({});
-    auto now = x::telem::TimeStamp(0);
+    auto now = x::telem::Timestamp(0);
     int syncs = 0;
     auto writer = ASSERT_NIL_P(
         Writer::open({

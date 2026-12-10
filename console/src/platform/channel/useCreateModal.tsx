@@ -150,7 +150,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
               <Select.Buttons<Kind>
                 value={kind}
                 onChange={handleKindChange}
-                enableTriggers={false}
+                keysActive={false}
               >
                 <Select.Item itemKey="data">
                   <Icon.Channel />

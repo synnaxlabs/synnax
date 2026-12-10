@@ -51,6 +51,14 @@ type Iterator struct {
 	// each index lookup once. It is reset before each call and each chunk, because
 	// writes can change the index between them.
 	cache *index.Cache
+	// clocks holds the view and the index of each clock of a read on the pointer log.
+	// Each step loads the views again with the reset of cache. clockArr backs it for a
+	// read on one clock.
+	clocks   []*logClock
+	clockArr [1]*logClock
+	// byClock finds the clocks of a read on more than maxScannedClocks clocks, once the
+	// open of the read builds it.
+	byClock map[ChannelKey]*logClock
 	// limited is true when the read has a limit reduction. A limited read is never
 	// chunked, because a chunk edge would cut its groups.
 	limited   bool
@@ -68,11 +76,10 @@ type Iterator struct {
 // Next reads all data occupying the next span of time, returning true if any channel
 // read data. A channel whose read fails reads nothing more until a seek or SetBounds,
 // and the iterator logs its error once. A failed index lookup stops the iterator until
-// a seek or SetBounds, and Error and Close return its error. Note: If the internal
-// iterators have different views, then they will each read the next span of time,
-// ending at different times. For example, if the iterator on channel 1 has view [00:01,
-// 00:02) while the iterator on channel 2 has view [00:03, 00:04), then they will read
-// [00:02, 00:07) and [00:04, 00:09), respectively, after a call to Next(5).
+// a seek or SetBounds, and Error and Close return its error. When the internal
+// iterators have different views, each reads the next span of time from its own view.
+// For example, if the iterator on channel 1 has view [00:01, 00:02) and the iterator on
+// channel 2 has view [00:03, 00:04), Next(5) reads [00:02, 00:07) and [00:04, 00:09).
 func (i *Iterator) Next(span telem.TimeSpan) bool { return i.move(span, false) }
 
 // Prev reads all data occupying the previous span of time, as Next does forward.
@@ -188,7 +195,22 @@ func (i *Iterator) Close() error {
 	for _, u := range i.internal {
 		err = errors.Join(err, u.Close())
 	}
+	for _, c := range i.clocks {
+		c.release()
+	}
+	clear(i.clocks)
+	i.byClock = nil
 	return err
+}
+
+// reset starts a step of the read: it resets the cache and makes each view load again
+// at its next seek, since writes can change the state between steps.
+func (i *Iterator) reset() {
+	i.cache.Reset()
+	for _, c := range i.clocks {
+		c.live()
+		c.view.stale()
+	}
 }
 
 // seek runs f on the iterator of each channel as each does, and clears the error of the
@@ -205,7 +227,7 @@ func (i *Iterator) each(f func(*unary.Iterator) bool) (ok bool) {
 		return false
 	}
 	i.frame = Frame{}
-	i.cache.Reset()
+	i.reset()
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
@@ -245,7 +267,7 @@ func (i *Iterator) read(
 		return false, ErrIteratorClosed
 	}
 	i.frame = Frame{}
-	i.cache.Reset()
+	i.reset()
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
@@ -293,14 +315,11 @@ func (i *Iterator) readInChunks(
 		probed = make(set.Set[channel.Key], len(i.internal))
 	)
 	for {
-		i.cache.Reset()
+		i.reset()
 		end := last
 		clear(probed)
 		for j, u := range i.internal {
-			idx := u.Channel.Index
-			if u.Channel.IsIndex {
-				idx = u.Channel.Key
-			}
+			idx := u.Channel.Clock()
 			if u.View().End >= ends[j] || probed.Contains(idx) {
 				continue
 			}

@@ -20,7 +20,6 @@ import { Portal } from "@synnaxlabs/lyra/portal";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Errors, Flux, Panel, Synnax } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
@@ -190,9 +189,6 @@ const loading = (
 const LiveContent = (): ReactElement => {
   const tabType = Panel.useTabType({});
   const { Content } = PlatformPanel.useTab();
-  // Background tabs stay mounted, so every tab answers a keystroke unless the ones the
-  // user is not working in are switched off here.
-  const triggersActive = Session.Panel.useGetTabIsFocused();
   return (
     // The box wraps the boundary rather than sitting inside it: the tab's size
     // belongs to the tab, not to whichever of content, loader, or tombstone is
@@ -203,25 +199,28 @@ const LiveContent = (): ReactElement => {
       empty
       className={CSS.cls(CSS.B(strings.toKebab(tabType)), CSS.BE("panel", "tab"))}
     >
-      <Triggers.Scope active={triggersActive}>
-        <Errors.SuspenseBoundary loading={loading} FallbackComponent={ContentFallback}>
-          <Content />
-        </Errors.SuspenseBoundary>
-      </Triggers.Scope>
+      <Errors.SuspenseBoundary loading={loading} FallbackComponent={ContentFallback}>
+        <Content />
+      </Errors.SuspenseBoundary>
     </Flex.Box>
   );
 };
 
 // Only the focused tab mounts its commands, so background tabs run no access queries.
 // The area wraps the guard, so a tab whose resource was deleted still closes by key.
+// The content gets a deeper area, so its commands win a key over the tab's, such as an
+// Escape that clears a selection before it ends the overlay.
 const Content = (): ReactElement => {
   const focused = Session.Panel.useSelectIsTabFocused();
+  const { title } = PlatformPanel.useTab();
   return (
-    <Shortcut.Area active={focused}>
+    <Shortcut.Area active={focused} name={title}>
       {focused && <TabCommands />}
-      <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>
-        <LiveContent />
-      </PlatformPanel.ResourceGuard>
+      <Shortcut.Area active>
+        <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>
+          <LiveContent />
+        </PlatformPanel.ResourceGuard>
+      </Shortcut.Area>
     </Shortcut.Area>
   );
 };

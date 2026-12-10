@@ -11,18 +11,12 @@ package metrics_test
 
 import (
 	"context"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -39,47 +33,8 @@ var _ = Describe("Folder after a user change", func() {
 		db       *gorp.DB
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		groups = MustOpen(
-			group.OpenService(ctx, group.ServiceConfig{
-				DB:        node.DB,
-				NameRules: channeltestutil.NameRules(),
-			}),
-		)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Framer:  node.Framer,
-		}))
-		graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-			DB:      node.DB,
-			Channel: channels,
-			Status:  statuses,
-			Group:   groups,
-		}))
-		framers := MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-			DB:           node.DB,
-			Framer:       node.Framer,
-			Channel:      channels,
-			ChannelGraph: graph,
-		}))
-		cfg = metrics.ServiceConfig{
-			Status:             statuses,
-			Channel:            channels,
-			Group:              groups,
-			Framer:             framers,
-			DB:                 node.DB,
-			HostKey:            node.Identity.HostKey,
-			Storage:            node.Storage,
-			CollectionInterval: 5 * time.Second,
-		}
-		Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+		cfg = openFolder(ctx)
+		groups, channels, db = cfg.Group, cfg.Channel, cfg.DB
 	})
 	folder := func(ctx context.Context) group.Group {
 		var members []channel.Channel

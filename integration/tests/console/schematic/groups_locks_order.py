@@ -11,14 +11,8 @@ from playwright.sync_api import expect
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic, Symbol, Valve
-from console.schematic.symbol import box_center_x, box_center_y
+from console.schematic import Schematic, Symbol, Valve, stored_node
 from x import random_name
-
-
-def _center(symbol: Symbol) -> tuple[float, float]:
-    box = symbol.position
-    return box_center_x(box), box_center_y(box)
 
 
 def _node(stored: sy.Schematic, key: str) -> sy.schematic.Node | None:
@@ -30,9 +24,7 @@ def _groups(stored: sy.Schematic) -> list[sy.schematic.Node]:
 
 
 def _z(stored: sy.Schematic, key: str) -> int:
-    node = _node(stored, key)
-    if node is None:
-        raise AssertionError(f"No node {key}")
+    node = stored_node(stored, key)
     return node.z_index
 
 
@@ -43,16 +35,12 @@ def _drawn_z(schematic: Schematic, key: str) -> int:
 
 
 def _name(stored: sy.Schematic, key: str) -> str | None:
-    node = _node(stored, key)
-    if node is None:
-        raise AssertionError(f"No node {key}")
+    node = stored_node(stored, key)
     return getattr(node.config, "name", None)
 
 
 def _mirrored(stored: sy.Schematic, key: str) -> bool:
-    node = _node(stored, key)
-    if node is None:
-        raise AssertionError(f"No node {key}")
+    node = stored_node(stored, key)
     return bool(getattr(node.config, "mirrored", False))
 
 
@@ -127,7 +115,7 @@ class GroupsLocksOrder(ConsoleCase):
 
         a.click()
         schematic.wait_for_selection(keys | {group})
-        schematic.page.mouse.dblclick(*_center(a))
+        schematic.page.mouse.dblclick(*a.center)
         schematic.wait_for_selection({Schematic.node_key(a)})
         schematic.press("Escape")
         schematic.wait_for_selection(keys | {group})
@@ -182,7 +170,7 @@ class GroupsLocksOrder(ConsoleCase):
         self.log("Testing a drag that starts on a locked symbol")
         key = Schematic.node_key(locked)
         before = _node(schematic.stored(), key)
-        x, y = _center(locked)
+        x, y = locked.center
         box = target.position
         schematic.page.mouse.move(x, y)
         schematic.page.mouse.down()
@@ -218,7 +206,7 @@ class GroupsLocksOrder(ConsoleCase):
         schematic.wait_for_stored(
             lambda s: _z(s, key) < _z(s, other_key), what=f"{symbol.label} behind"
         )
-        schematic.ctx_menu.open_at(*_center(symbol)).click_sub_option(
+        schematic.ctx_menu.open_at(*symbol.center).click_sub_option(
             "Arrange", "Bring to front"
         )
         schematic.wait_for_stored(
@@ -235,7 +223,7 @@ class GroupsLocksOrder(ConsoleCase):
             if how.startswith("Shift"):
                 schematic.press(how)
             else:
-                schematic.ctx_menu.open_at(*_center(symbol)).click_sub_option(
+                schematic.ctx_menu.open_at(*symbol.center).click_sub_option(
                     "Arrange", how
                 )
 
@@ -290,10 +278,12 @@ class GroupsLocksOrder(ConsoleCase):
         expect(layers.item(group)).to_contain_text(group_name)
 
         members = {n.key for n in before.nodes if n.parent == group}
+        # The view fits the symbols on open, so the panel can cover the leftmost one.
+        layers.hide()
         member.click()
         schematic.wait_for_selection(members | {group})
 
-        menu = schematic.ctx_menu.open_at(*_center(locked))
+        menu = schematic.ctx_menu.open_at(*locked.center)
         assert menu.has_option("Unlock"), "Expected the lock after the reload"
         menu.close()
 

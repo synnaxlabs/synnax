@@ -177,12 +177,24 @@ class Base(BaseModel):
         name: Is a human-readable name for the module.
         source: Is the Arc's source code, written as text or drawn as a graph.
         directory: Is the key of the directory that holds the Arc.
+        reads: Are the channels that the Arc reads, as the last compile of its source
+            that succeeded found them. A graph holds only the channels its functions
+            read, since each node config holds its own.
+        writes: Are the channels that the Arc writes, as the last compile of its source
+            that succeeded found them. A graph holds only the channels its functions
+            write, since each node config holds its own.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     source: Source = Field(default_factory=lambda: TextSource(mode="text"))
     directory: UUID | None = None
+    reads: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    writes: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
 
     @_override
     def __hash__(self) -> int:
@@ -245,9 +257,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         arcs: Are the arcs the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     arcs: list[Payload] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

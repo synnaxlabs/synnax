@@ -47,6 +47,7 @@ var _ = Describe("Channel limit", func() {
 			DB:      n.DB,
 			HostKey: n.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 			Limit: func(types.Uint20) error {
 				if refused.Load() {
 					return license.ErrTooMany

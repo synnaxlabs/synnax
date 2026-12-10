@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, mqtt, NotFoundError } from "@synnaxlabs/client";
+import { icd, mqtt, NotFoundError, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   spyOnSend,
@@ -75,6 +75,41 @@ describe("ICD queries", () => {
         expect(result.current).toContainEqual(
           expect.objectContaining({ key: a.key, name }),
         ),
+      );
+    });
+  });
+
+  describe("useResultList", () => {
+    beforeEach(async () => await waitForStreamLive(client.connection));
+
+    it("should list the matched ICDs and the tasks that come to use them", async () => {
+      const ic = await client.icds.create({
+        name: `icd-${id.create()}`,
+        messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+      });
+      const { result } = renderHook(
+        () =>
+          ICD.useResultList({ where: { key: { in: [ic.key] } }, includeUses: true }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.data?.[0]?.uses).toEqual([]));
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const t = await rack.createTask({
+        name: "Setpoints",
+        type: "kafka_write",
+        config: {
+          targets: [
+            {
+              key: "plant",
+              topic: "plant",
+              icd: ic.key,
+              message: { message: ic.messages[0].key },
+            },
+          ],
+        },
+      });
+      await waitFor(() =>
+        expect(result.current.data?.[0]?.uses).toEqual([task.resourceID(t.key)]),
       );
     });
   });

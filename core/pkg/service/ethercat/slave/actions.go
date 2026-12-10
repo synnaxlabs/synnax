@@ -21,28 +21,21 @@ func (CreatePayload) Handle(Slave) (Slave, error) {
 }
 
 // Handle applies the set to the slave.
-func (p SetPayload) Handle(s Slave) (Slave, error) { return apply(s, patch.Set(p)) }
+func (p SetPayload) Handle(s Slave) (Slave, error) {
+	return patch.Apply(s, patch.Set(p))
+}
 
 // Handle applies the remove to the slave.
 func (p RemovePayload) Handle(s Slave) (Slave, error) {
-	return apply(s, patch.Remove(p))
+	return patch.Apply(s, patch.Remove(p))
 }
 
 // Handle applies the insert to the slave.
 func (p InsertPayload) Handle(s Slave) (Slave, error) {
-	return apply(s, patch.Insert(p))
+	return patch.Apply(s, patch.Insert(p))
 }
 
 // Handle applies the move to the slave.
-func (p MovePayload) Handle(s Slave) (Slave, error) { return apply(s, patch.Move(p)) }
-
-func apply[A patch.Action](s Slave, a A) (Slave, error) {
-	p, err := patch.Begin(a)
-	if err == nil {
-		err = s.Patch(p)
-	}
-	if err != nil {
-		return Slave{}, err
-	}
-	return s, nil
+func (p MovePayload) Handle(s Slave) (Slave, error) {
+	return patch.Apply(s, patch.Move(p))
 }

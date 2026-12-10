@@ -17,6 +17,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
+	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -30,6 +32,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // The control specs ran against Cesium writers before control moved to the framer.
@@ -54,13 +58,17 @@ type storageConfig struct {
 	Channels          []cesium.ChannelKey
 	Authorities       []xcontrol.Authority
 	Start             telem.TimeStamp
-	Mode              cesium.WriterMode
+	Mode              writer.Mode
 }
 
 // controlUpdate is a batch of control transfers in Cesium keys.
 type controlUpdate struct {
 	Transfers []xcontrol.Transfer[cesium.ChannelKey]
 }
+
+// logFileSize is the smallest log file of the pointer log. Each open writes the whole
+// file, and the default of 64 MiB takes about 0.35 s under the race detector.
+const logFileSize = 8 << 20
 
 var testKeys atomic.Uint32
 
@@ -69,27 +77,112 @@ func GenerateChannelKey() cesium.ChannelKey {
 	return uint32(channel.NewKey(1, channel.LocalKey(60_000+testKeys.Add(1))))
 }
 
-// mustOpenDBOnFS opens a Cesium DB on fsys with a writer service over it. The DB closes
-// when the spec or container that opens it ends.
-func mustOpenDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
+// mustOpenDBOnFS opens a Cesium DB on fsys with opts, and a writer service over it. The
+// DB closes when the spec or container that opens it ends.
+func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	db := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))))
+	return openTestDB(ctx, fsys, false, alamos.Instrumentation{}, opts...)
+}
+
+// mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
+func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
+	GinkgoHelper()
+	return openTestDB(ctx, fsys, true, alamos.Instrumentation{})
+}
+
+// mustOpenLogDBWithLogs opens a test DB on the pointer log layout in memory, as
+// mustOpenLogDBOnFS does, and returns the warnings that its writers log.
+func mustOpenLogDBWithLogs(ctx context.Context) (*testDB, *observer.ObservedLogs) {
+	GinkgoHelper()
+	ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
+	return openTestDB(ctx, fs.NewMem(), true, ins), logs
+}
+
+func openTestDB(
+	ctx context.Context,
+	fsys fs.FS,
+	pointerLog bool,
+	ins alamos.Instrumentation,
+	extra ...cesium.Option,
+) *testDB {
+	GinkgoHelper()
+	return openTestDBOn(ctx, fsys, pointerLog, ins, newTestRelay(10_000), extra...)
+}
+
+// mustOpenRelayDB opens a test DB in memory whose writes go into a stream of buffer
+// frames through r, which a spec can hook and stop.
+func mustOpenRelayDB(ctx context.Context, pointerLog bool, r *testRelay) *testDB {
+	GinkgoHelper()
+	return openTestDBOn(ctx, fs.NewMem(), pointerLog, alamos.Instrumentation{}, r)
+}
+
+func openTestDBOn(
+	ctx context.Context,
+	fsys fs.FS,
+	pointerLog bool,
+	ins alamos.Instrumentation,
+	r *testRelay,
+	extra ...cesium.Option,
+) *testDB {
+	GinkgoHelper()
+	opts := append([]cesium.Option{cesium.WithFS(fsys)}, extra...)
+	if pointerLog {
+		opts = append(
+			opts,
+			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(logFileSize),
+		)
+	}
+	db := DeferClose(MustSucceed(cesium.Open(ctx, "", opts...)))
 	StartRun(db.Run)
-	writes := confluence.NewStream[relay.Response](10_000)
 	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-		TS:           db,
-		Writes:       writes,
-		RelayStopped: make(chan struct{}),
-		Clock:        xtime.Real,
+		TS:                db,
+		Writes:            r,
+		RelayStopped:      r.stopped,
+		Clock:             xtime.Real,
+		PointerLogEnabled: new(pointerLog),
+		Instrumentation:   ins,
 	}))
 	tdb := &testDB{
 		DB:      db,
 		svc:     svc,
-		writes:  writes,
+		writes:  r.Stream,
 		virtual: make(map[channel.Key]channel.Channel),
 	}
 	svc.SetChannelResolver(tdb)
 	return tdb
+}
+
+// testRelay is the writes inlet of a test DB. Once armed, it runs a hook in the next
+// send of a writer, before the frame goes into its stream. Closing stopped stops it as
+// a relay that stops.
+type testRelay struct {
+	*confluence.Stream[relay.Response]
+	stopped chan struct{}
+	hook    func()
+	armed   atomic.Bool
+}
+
+// newTestRelay returns a relay into a stream of buffer frames.
+func newTestRelay(buffer int) *testRelay {
+	return &testRelay{
+		Stream:  confluence.NewStream[relay.Response](buffer),
+		stopped: make(chan struct{}),
+	}
+}
+
+// Inlet implements confluence.Inlet.
+func (r *testRelay) Inlet() chan<- relay.Response {
+	if r.armed.CompareAndSwap(true, false) {
+		r.hook()
+	}
+	return r.Stream.Inlet()
+}
+
+// onSend runs hook in the next send of a writer, before the frame goes into the stream.
+func (r *testRelay) onSend(hook func()) {
+	r.hook = hook
+	r.armed.Store(true)
 }
 
 // CreateChannel creates the stored channels of chs in Cesium and keeps the records of
@@ -169,13 +262,13 @@ func (db *testDB) OpenWriter(
 	return &storageWriter{
 		w:       w,
 		writes:  db.writes,
-		streams: len(cfg.Channels) > 0 && (cfg.Mode == 0 || cfg.Mode.Stream()),
+		streams: len(cfg.Channels) > 0 && cfg.Mode != writer.ModePersistOnly,
 		virtual: virtual == len(cfg.Channels),
 	}, nil
 }
 
-// Write writes fr through a writer of its own that starts at start, as cesium.DB.Write
-// did before control moved to the framer.
+// Write writes fr through a writer of its own that starts at start, commits it, also
+// after a write refused for no control, and closes the writer.
 func (db *testDB) Write(
 	ctx context.Context,
 	start telem.TimeStamp,

@@ -48,19 +48,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 			createIndexedData := func(ctx SpecContext) {
 				GinkgoHelper()
 				By("Creating channels")
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{
-						Key:      index,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					},
-					cesium.Channel{
-						Key:      basic,
-						DataType: telem.Int64T,
-						Index:    index,
-					},
-				)).To(Succeed())
+				createWithIndex(ctx, db, index, basic, telem.Int64T)
 
 				By("Writing data to the channel")
 				for i := 1; i <= 9; i++ {
@@ -72,8 +60,8 @@ var _ = Describe("Garbage collection", Ordered, func() {
 					}
 
 					Expect(
-						db.Write(
-							ctx,
+						write(
+							ctx, db,
 							telem.TimeStamp(10*i)*telem.SecondTS,
 							telem.MultiFrame(
 								[]cesium.ChannelKey{basic, index},
@@ -302,14 +290,14 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							"Writing more data – they should go to the newly freed files, i.e. file 3 or file 4",
 						)
 						// This should go to file 10.
-						Expect(db.Write(ctx, 200*telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, db, 200*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{basic, index},
 							[]telem.Series{
 								telem.NewSeriesV[int64](2000, 2010, 2020, 2030, 2040),
 								telem.NewSeriesSecondsTSV(200, 201, 202, 203, 204),
 							},
 						))).To(Succeed())
-						Expect(db.Write(ctx, 300*telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, db, 300*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{basic, index},
 							[]telem.Series{
 								telem.NewSeriesV[int64](3000, 3010, 3020),
@@ -394,8 +382,8 @@ var _ = Describe("Garbage collection", Ordered, func() {
 								Index:    index,
 							},
 						)).To(Succeed())
-						Expect(failing.Write(
-							ctx,
+						Expect(write(
+							ctx, failing,
 							10*telem.SecondTS,
 							telem.MultiFrame(
 								[]cesium.ChannelKey{basic, index},
@@ -443,7 +431,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
-			Expect(setup.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+			Expect(write(ctx, setup, 10*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{key},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
@@ -491,7 +479,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 		runCtx, stop := context.WithCancel(ctx)
 		ran := make(chan error, 1)
 		go func() { ran <- db.Run(runCtx) }()
-		Eventually(writing).WithTimeout(5 * time.Second).Should(BeClosed())
+		Eventually(writing).Should(BeClosed())
 		stop()
 		Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 		release()

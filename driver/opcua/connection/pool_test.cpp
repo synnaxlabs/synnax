@@ -37,8 +37,6 @@ protected:
         server_cfg.port = this->server->port();
 
         conn_cfg.endpoint = server->endpoint();
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
     }
 
     void TearDown() override {
@@ -320,7 +318,6 @@ TEST_F(ConnectionPoolTest, ServerStopsDuringAcquire) {
 
     EXPECT_EQ(pool.available_count(conn_cfg.endpoint), 1);
 
-    // Stop server
     this->server->stop();
     this->server.reset();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -335,7 +332,6 @@ TEST_F(ConnectionPoolTest, ServerStopsDuringAcquire) {
 TEST_F(ConnectionPoolTest, ServerRestartRecovery) {
     Pool pool(testutil::create_store());
 
-    // Create and hold connection
     auto conn1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
 
     // Restart server while connection is held
@@ -384,7 +380,6 @@ TEST_F(ConnectionPoolTest, ErrorStatusPropagation) {
 TEST_F(ConnectionPoolTest, ConcurrentRecoveryAfterFailure) {
     Pool pool(testutil::create_store());
 
-    // Create initial connections
     {
         auto conn1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
         auto conn2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
@@ -889,8 +884,6 @@ protected:
         server_cfg.port = this->server->port();
 
         conn_cfg.endpoint = server->endpoint();
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
     }
 
     void TearDown() override {
@@ -970,7 +963,6 @@ TEST_F(SessionLimitPoolTest, ReconnectKeepsSessionCount) {
     // Both should work since we're within the limit
     EXPECT_EQ(pool.size(), 2);
 
-    // Release both
     conn1 = Pool::Connection(nullptr, nullptr, "");
     conn2 = Pool::Connection(nullptr, nullptr, "");
 
@@ -1069,13 +1061,13 @@ TEST_F(SessionLimitPoolTest, TimeoutClosesChannel) {
 /// @brief it should record the time of the last reply from the server.
 TEST_F(SessionLimitPoolTest, LastReply) {
     Pool pool(testutil::create_store());
-    EXPECT_EQ(pool.last_reply(conn_cfg), x::telem::TimeStamp());
-    const auto before = x::telem::TimeStamp::now();
+    EXPECT_EQ(pool.last_reply(conn_cfg), x::telem::Timestamp());
+    const auto before = x::telem::Timestamp::now();
     auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
     EXPECT_GE(pool.last_reply(conn_cfg), before);
     Config other = conn_cfg;
     other.password = "other";
-    EXPECT_EQ(pool.last_reply(other), x::telem::TimeStamp());
+    EXPECT_EQ(pool.last_reply(other), x::telem::Timestamp());
 }
 
 /// @brief it should not send a request on a lost connection, since open62541 would
@@ -1185,7 +1177,6 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerResetsOnSuccess) {
     for (int i = 0; i < 3; ++i)
         ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
 
-    // Verify breaker is tripped
     {
         auto [conn, err] = pool.acquire(conn_cfg, "[test] ");
         ASSERT_OCCURRED_AS(err, errors::NO_CONNECTION);

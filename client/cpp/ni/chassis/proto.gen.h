@@ -47,7 +47,13 @@ order_field_from_pb(::api::ni_chassis::pb::OrderField pb) {
         case ::api::ni_chassis::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -403,6 +409,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_chassis() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -411,6 +418,7 @@ RetrieveResponse::from_proto(const ::api::ni_chassis::pb::RetrieveResponse &pb) 
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Chassis>(cpp.chassis, pb.chassis()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

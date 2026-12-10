@@ -9,6 +9,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <utility>
@@ -25,6 +28,7 @@
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
 #include "driver/ni/ni.h"
+#include "driver/ni/testutil/testutil.h"
 #include "driver/ni/write_task.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -159,7 +163,8 @@ protected:
             x::breaker::default_config(task.name),
             std::make_unique<WriteTaskSink<double>>(
                 std::move(*cfg),
-                std::move(make_hw)
+                std::move(make_hw),
+                nullptr
             ),
             mock_writer_factory,
             mock_streamer_factory
@@ -214,6 +219,9 @@ public:
     x::errors::Error stop() override { return x::errors::NIL; }
     x::errors::Error abort() override { return x::errors::NIL; }
     x::errors::Error write(const std::vector<T> &) override { return x::errors::NIL; }
+    std::pair<bool, x::errors::Error> wait(x::telem::TimeSpan) override {
+        return {false, x::errors::NIL};
+    }
 };
 
 /// @brief a start must never build hardware over a live claim: DAQmx names each task
@@ -230,7 +238,8 @@ TEST_F(SingleChannelAnalogWriteTest, testStartNeverBuildsOverALiveClaim) {
             ++builds;
             live_at_build = std::max(live_at_build, live->load());
             return {std::make_unique<CountingWriter<double>>(live), x::errors::NIL};
-        }
+        },
+        nullptr
     );
 
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
@@ -369,7 +378,7 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     ASSERT_NIL(p.error());
     EXPECT_TRUE(cfg.channels.empty());
     EXPECT_TRUE(cfg.buf_indexes.empty());
-    EXPECT_TRUE(cfg.output_channels().empty());
+    EXPECT_TRUE(cfg.output_channels(x::telem::FLOAT64_T).empty());
 
     auto mock = std::make_shared<daqmx::MockAPI>();
     const auto dmx = std::make_shared<daqmx::SugaredAPI>(mock);
@@ -379,6 +388,47 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     EXPECT_EQ(calls[0]["args"]["physicalChannel"], "dev1/ao0");
     EXPECT_EQ(calls[1]["args"]["physicalChannel"], "dev1/ao1");
 }
+
+/// @brief a write task with a function generator at config index 0 and a commanded
+/// voltage output at index 1.
+class GeneratorWriteTest : public SingleChannelAnalogWriteTest {
+protected:
+    void SetUp() override {
+        client = std::make_shared<synnax::Synnax>(new_test_client());
+        ASSERT_NIL(client->channels.create(state_idx_ch));
+        state_ch_1.index = state_idx_ch.key;
+        ASSERT_NIL(client->channels.create(state_ch_1));
+        ASSERT_NIL(client->channels.create(cmd_ch_1));
+        const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+        auto dev = synnax::ni::device::Device{
+            .rack = rack.key,
+            .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "ELVIS II",
+        };
+        ASSERT_NIL(client->ni.devices.create(dev));
+        const x::json::json j{
+            {"state_rate", 25},
+            {"channels",
+             x::json::json::array(
+                 {func_gen_channel(0, dev),
+                  {{"type", "ao_voltage"},
+                   {"device", dev.key.to_string()},
+                   {"key", "voltage"},
+                   {"port", 1},
+                   {"disabled", false},
+                   {"range", {{"lower", 0}, {"upper", 5}}},
+                   {"state_channel", state_ch_1.key},
+                   {"cmd_channel", cmd_ch_1.key},
+                   {"custom_scale", {{"type", "none"}}}}}
+             )}
+        };
+        auto p = x::json::Parser(j);
+        cfg = std::make_unique<WriteTaskConfig>(client, p, "ni_analog_write");
+        ASSERT_NIL(p.error());
+    }
+};
 
 /// @brief it should address each output on the device of its own channel.
 TEST(WriteTaskConfigTest, testChannelsOnTwoDevices) {
@@ -429,41 +479,8 @@ TEST(WriteTaskConfigTest, testNoDevice) {
 
 /// @brief it should give a function generator beside a commanded output no command or
 /// state channel, and leave its write slot unused after the commanded value.
-TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
-    client = std::make_shared<synnax::Synnax>(new_test_client());
-    ASSERT_NIL(client->channels.create(state_idx_ch));
-    state_ch_1.index = state_idx_ch.key;
-    ASSERT_NIL(client->channels.create(state_ch_1));
-    ASSERT_NIL(client->channels.create(cmd_ch_1));
-    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "ELVIS II",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    const x::json::json j{
-        {"state_rate", 25},
-        {"channels",
-         x::json::json::array(
-             {func_gen_channel(0, dev),
-              {{"type", "ao_voltage"},
-               {"device", dev.key.to_string()},
-               {"key", "voltage"},
-               {"port", 1},
-               {"disabled", false},
-               {"range", {{"lower", 0}, {"upper", 5}}},
-               {"state_channel", state_ch_1.key},
-               {"cmd_channel", cmd_ch_1.key},
-               {"custom_scale", {{"type", "none"}}}}}
-         )}
-    };
-    auto p = x::json::Parser(j);
-    cfg = std::make_unique<WriteTaskConfig>(client, p, "ni_analog_write");
-    ASSERT_NIL(p.error());
-    ASSERT_EQ(cfg->output_channels().size(), 1);
+TEST_F(GeneratorWriteTest, testFunctionGeneratorIsNotCommanded) {
+    ASSERT_EQ(cfg->output_channels(x::telem::FLOAT64_T).size(), 1);
     ASSERT_EQ(cfg->buf_indexes.size(), 1);
     EXPECT_EQ(cfg->buf_indexes.at(cmd_ch_1.key), 0);
 
@@ -489,6 +506,52 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
     wt->stop("stop_cmd", true);
     ASSERT_EQ(written_data->size(), 1);
     EXPECT_EQ(written_data->at(0), (std::vector<double>{3, 0}));
+}
+
+namespace {
+const std::string AO_RANGE_ERROR = "Requested value is not a supported value for this "
+                                   "property.\n\nProperty: DAQmx_AO_Min\nValue Must "
+                                   "Be Greater Than: -10.0\nValue Must Be Less Than: "
+                                   "10.0\n";
+
+/// @brief a DAQmx API that fails Verify with DAQmx error text.
+class RejectingAPI final : public testutil::ErrorTextAPI {
+public:
+    int32 TaskControl(TaskHandle, int32) override {
+        return DAQmxErrorInvalidAttributeValue;
+    }
+};
+}
+
+/// @brief it should put a Verify error on the config index of the output that DAQmx
+/// names, though DAQmx holds the commanded output first.
+TEST_F(GeneratorWriteTest, testApplyPutsVerifyErrorAtConfigIndex) {
+    auto api = std::make_shared<RejectingAPI>();
+    api->error_text = AO_RANGE_ERROR + "Channel Name: channels_1\n";
+    const auto err = cfg->apply(
+        std::make_shared<daqmx::SugaredAPI>(api),
+        nullptr,
+        {0, 1}
+    );
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "channels.1.range.lower");
+    EXPECT_EQ(fields[0]["message"], "Must be between -10 and 10");
+}
+
+/// @brief it should lead a range error on a function generator with its DAQmx channel
+/// name, since a generator has no range field.
+TEST_F(GeneratorWriteTest, testApplyPrefixesGeneratorRangeError) {
+    auto api = std::make_shared<RejectingAPI>();
+    api->error_text = AO_RANGE_ERROR + "Channel Name: channels_0\n";
+    const auto err = cfg->apply(
+        std::make_shared<daqmx::SugaredAPI>(api),
+        nullptr,
+        {0, 1}
+    );
+    EXPECT_FALSE(err.matches(x::errors::VALIDATION));
+    EXPECT_EQ(err.data(), "channels_0: " + api->error_text);
 }
 
 /// @brief Test that an invalid channel type in the configuration is properly detected
@@ -639,7 +702,11 @@ protected:
             task,
             run.ctx,
             x::breaker::default_config(task.name),
-            std::make_unique<WriteTaskSink<double>>(std::move(cfg), std::move(make_hw)),
+            std::make_unique<WriteTaskSink<double>>(
+                std::move(cfg),
+                std::move(make_hw),
+                nullptr
+            ),
             run.writers,
             pipeline::testutil::simple_streamer_factory(
                 {cmd.key},
@@ -702,18 +769,63 @@ TEST_F(SharedIndexWriteTest, testRestartIgnoresReleasedWriter) {
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
 }
 
-/// @brief it should not keep a command that DAQmx rejects as out of bounds in the write
-/// buffer, where it would fail every later command to the other channels.
-TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
+namespace {
+/// @brief returns a config of the task type with two outputs. Output k takes commands
+/// from channel k, named cmd_k, and writes its state to channel k + 10.
+WriteTaskConfig create_two_output_config(
+    const std::string &type,
+    const x::telem::DataType &state_type
+) {
     x::json::Parser p(x::json::json{{"channels", x::json::json::array()}});
-    WriteTaskConfig cfg(nullptr, p, "ni_analog_write");
+    WriteTaskConfig cfg(nullptr, p, type);
     for (const synnax::channel::Key key: {1, 2}) {
         auto out = std::make_unique<channel::Output>();
         out->cmd_ch_key = key;
-        out->state_ch = {.key = key + 10, .data_type = x::telem::FLOAT64_T};
+        out->cmd_ch_name = "cmd_" + std::to_string(key);
+        out->state_ch = {.key = key + 10, .data_type = state_type};
         cfg.buf_indexes[key] = cfg.channels.size();
         cfg.channels[key] = std::move(out);
     }
+    return cfg;
+}
+
+/// @returns a sink of cfg that writes to hw.
+template<typename T>
+std::unique_ptr<WriteTaskSink<T>>
+create_sink(WriteTaskConfig cfg, const std::shared_ptr<hardware::mock::Writer<T>> &hw) {
+    return std::make_unique<WriteTaskSink<T>>(
+        std::move(cfg),
+        [hw](const WriteTaskConfig &)
+            -> std::pair<std::unique_ptr<hardware::Writer<T>>, x::errors::Error> {
+            return {
+                std::make_unique<hardware::mock::SharedWriter<T>>(hw),
+                x::errors::NIL
+            };
+        },
+        nullptr
+    );
+}
+}
+
+/// @brief it should give each output its command channel, the name of the channel, and
+/// the data type that the hardware takes.
+TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
+    parse_config();
+    const auto outs = cfg->output_channels(x::telem::FLOAT64_T);
+    ASSERT_EQ(outs.size(), 2);
+    for (const auto &cmd: {cmd_ch_1, cmd_ch_2}) {
+        const auto out = std::ranges::find_if(outs, [&](const auto &o) {
+            return o.command == cmd.key;
+        });
+        ASSERT_NE(out, outs.end());
+        EXPECT_EQ(out->name, cmd.name);
+        EXPECT_EQ(out->data_type, x::telem::FLOAT64_T);
+    }
+}
+
+/// @brief it should not keep a command that DAQmx rejects as out of bounds in the write
+/// buffer, where it would fail every later command to the other channels.
+TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
     auto written = std::make_shared<std::vector<std::vector<double>>>();
     auto hw = std::make_shared<hardware::mock::Writer<double>>(
         written,
@@ -721,17 +833,11 @@ TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
         std::vector{x::errors::NIL},
         std::vector{daqmx::ANALOG_WRITE_OUT_OF_BOUNDS, x::errors::NIL}
     );
-    WriteTaskSink<double> sink(
-        std::move(cfg),
-        [hw](const WriteTaskConfig &)
-            -> std::pair<std::unique_ptr<hardware::Writer<double>>, x::errors::Error> {
-            return {
-                std::make_unique<hardware::mock::SharedWriter<double>>(hw),
-                x::errors::NIL
-            };
-        }
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        hw
     );
-    common::Sink &s = sink;
+    common::Sink &s = *sink;
     x::breaker::Breaker cancel;
     ASSERT_NIL(s.start("", cancel));
     x::telem::Frame rejected(1, x::telem::Series(5.0));
@@ -742,66 +848,364 @@ TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
     ASSERT_EQ(written->size(), 2);
     EXPECT_EQ(written->at(0), (std::vector<double>{5, 0}));
     EXPECT_EQ(written->at(1), (std::vector<double>{0, 1}));
+    EXPECT_EQ(hw->wait_call_count.load(), 0);
 }
 
 namespace {
-/// @brief returns the arg of each call to fn, grouped by the DAQmx task it follows.
-std::vector<std::vector<std::string>> args_per_task(
-    const daqmx::MockAPI &mock,
-    const std::string &fn,
-    const std::string &arg
-) {
-    std::vector<std::vector<std::string>> tasks;
-    for (const auto &call: mock.calls)
-        if (call["fn"] == "CreateTask")
-            tasks.emplace_back();
-        else if (call["fn"] == fn)
-            tasks.back().push_back(call["args"][arg]);
-    return tasks;
+/// @brief returns the configuration of an analog write task with two outputs, on
+/// devices dev1 and dev2. The outputs take commands on channels 1 and 2, and write
+/// their state to channels 11 and 12.
+WriteTaskConfig two_output_config(const x::telem::Rate execution_rate) {
+    x::json::Parser p(x::json::json{{"channels", x::json::json::array()}});
+    WriteTaskConfig cfg(nullptr, p, "ni_analog_write");
+    cfg.execution_rate = execution_rate;
+    for (const synnax::channel::Key key: {1, 2}) {
+        auto out = std::make_unique<channel::Output>();
+        out->cmd_ch_key = key;
+        out->state_ch = {.key = key + 10, .data_type = x::telem::FLOAT64_T};
+        out->dev_loc = "dev" + std::to_string(key);
+        cfg.buf_indexes[key] = cfg.channels.size();
+        cfg.channels[key] = std::move(out);
+    }
+    return cfg;
 }
 
-/// @brief returns the session name of each DAQmx task, in creation order.
-std::vector<std::string> task_names(const daqmx::MockAPI &mock) {
-    std::vector<std::string> names;
-    for (const auto &call: mock.calls_to("CreateTask"))
-        names.push_back(call["args"]["sessionName"]);
-    return names;
-}
-
-class SplitWriteTest : public ::testing::Test {
-protected:
-    std::shared_ptr<synnax::Synnax> client;
-    synnax::rack::Rack rack;
-    std::shared_ptr<daqmx::MockAPI> mock = std::make_shared<daqmx::MockAPI>();
-    std::shared_ptr<daqmx::SugaredAPI> dmx = std::make_shared<daqmx::SugaredAPI>(
-        this->mock
+/// @brief returns a sink that writes to hw at 1 kHz.
+std::unique_ptr<WriteTaskSink<double>>
+clocked_sink(const std::shared_ptr<hardware::Writer<double>> &hw) {
+    return std::make_unique<WriteTaskSink<double>>(
+        two_output_config(x::telem::Rate(1000)),
+        [hw](const WriteTaskConfig &)
+            -> std::pair<std::unique_ptr<hardware::Writer<double>>, x::errors::Error> {
+            return {
+                std::make_unique<hardware::mock::SharedWriter<double>>(hw),
+                x::errors::NIL
+            };
+        },
+        std::make_shared<x::thread::rt::Manager>()
     );
+}
 
-    void SetUp() override {
-        this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
+/// @brief returns a frame that commands value on the channel with key.
+x::telem::Frame command(const synnax::channel::Key key, const double value) {
+    return {key, x::telem::Series(value)};
+}
+
+/// @brief returns the state the sink reports for the state channel with key.
+double state_of(common::Sink &sink, const synnax::channel::Key key) {
+    std::lock_guard lock(sink.chan_state_lock);
+    return std::get<double>(sink.chan_state.at(key));
+}
+
+/// @brief forwards to a mock writer, and calls during_write inside each write after
+/// the mock takes the values.
+class HookedWriter final : public hardware::Writer<double> {
+    std::shared_ptr<hardware::mock::Writer<double>> mock;
+    std::function<void()> during_write;
+
+public:
+    HookedWriter(
+        std::shared_ptr<hardware::mock::Writer<double>> mock,
+        std::function<void()> during_write
+    ):
+        mock(std::move(mock)), during_write(std::move(during_write)) {}
+
+    x::errors::Error start() override { return this->mock->start(); }
+    x::errors::Error stop() override { return this->mock->stop(); }
+    x::errors::Error abort() override { return this->mock->abort(); }
+    x::errors::Error write(const std::vector<double> &data) override {
+        auto err = this->mock->write(data);
+        this->during_write();
+        return err;
     }
-
-    synnax::ni::device::Device create_device(const std::string &alias) {
-        auto dev = synnax::ni::device::Device{
-            .rack = this->rack.key,
-            .name = alias,
-            .resource_name = x::uuid::create().to_string(),
-            .alias = alias,
-            .model = "PXI-6255",
-        };
-        EXPECT_NIL(this->client->ni.devices.create(dev));
-        return dev;
-    }
-
-    void create_virtual_channel(synnax::channel::Channel &ch) {
-        ch = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("ni_split"),
-            x::telem::FLOAT64_T,
-            true
-        ));
+    std::pair<bool, x::errors::Error> wait(const x::telem::TimeSpan timeout) override {
+        return this->mock->wait(timeout);
     }
 };
+}
+
+/// @brief it should run all the outputs of a clocked task as one DAQmx task, so that
+/// one clock applies them together.
+TEST(WriteTaskConfigTest, testClockedOutputsShareOneDAQmxTask) {
+    EXPECT_EQ(
+        two_output_config(x::telem::Rate(1000)).daqmx_tasks(),
+        (std::vector<std::vector<std::size_t>>{{0, 1}})
+    );
+    EXPECT_EQ(
+        two_output_config(x::telem::Rate(0)).daqmx_tasks(),
+        (std::vector<std::vector<std::size_t>>{{0}, {1}})
+    );
+}
+
+/// @brief it should give a clocked task a hardware timed single point sample clock at
+/// its execution rate.
+TEST(WriteTaskConfigTest, testClockedTaskConfiguresSampleClock) {
+    const auto api = std::make_shared<daqmx::MockAPI>();
+    const auto dmx = std::make_shared<daqmx::SugaredAPI>(api);
+    ASSERT_NIL(two_output_config(x::telem::Rate(1000)).apply(dmx, nullptr, {}));
+    const auto calls = api->calls_to("CfgSampClkTiming");
+    ASSERT_EQ(calls.size(), 1);
+    EXPECT_EQ(calls[0]["args"]["rate"], 1000.0);
+    EXPECT_EQ(calls[0]["args"]["sampleMode"], DAQmx_Val_HWTimedSinglePoint);
+    EXPECT_EQ(calls[0]["args"]["sampsPerChan"], 1);
+    ASSERT_NIL(two_output_config(x::telem::Rate(0)).apply(dmx, nullptr, {}));
+    EXPECT_EQ(api->calls_to("CfgSampClkTiming").size(), 1);
+}
+
+/// @brief it should put a sample clock rate that DAQmx rejects on the execution rate
+/// field of a clocked task.
+TEST(WriteTaskConfigTest, testClockedApplyPutsRateErrorOnExecutionRate) {
+    auto api = std::make_shared<RejectingAPI>();
+    api->error_text = "Requested value is not a supported value for this "
+                      "property.\n\nProperty: DAQmx_SampClk_Rate\nRequested Value: "
+                      "2.0e6\nMaximum Value: 1.0e6\nMinimum Value: 1.0\n";
+    const auto err = two_output_config(x::telem::Rate(2e6))
+                         .apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {});
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "execution_rate");
+    EXPECT_EQ(fields[0]["message"], "Must be between 1 and 1000000");
+}
+
+/// @brief it should write a command to a clocked sink once, wait for the tick that
+/// applies it, and report the commanded state.
+TEST(WriteTaskSinkTest, testClockedWriteWaitsForTickAfterEachWrite) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto fr = command(1, 3);
+    ASSERT_NIL(s.write(fr));
+    EXPECT_EQ(state_of(s, 11), 3);
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
+    ASSERT_NIL(s.stop());
+    EXPECT_EQ(hw->write_call_count.load(), 1);
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{3, 0}));
+}
+
+/// @brief it should write the latest value of each output of a clocked sink once per
+/// tick, so commands that one tick replaces never reach the outputs.
+TEST(WriteTaskSinkTest, testClockedWriteSendsLatestValuesOncePerTick) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
+    hw->wait_responses = {{.blocks = true}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_TRUE(hw->wait_until_waiting(std::chrono::seconds(5)));
+    for (const auto &[key, value]:
+         std::vector<std::pair<synnax::channel::Key, double>>{{1, 2}, {2, 5}, {1, 3}}) {
+        auto fr = command(key, value);
+        ASSERT_NIL(s.write(fr));
+    }
+    hw->tick();
+    ASSERT_EVENTUALLY_EQ(hw->write_call_count.load(), 2);
+    ASSERT_TRUE(hw->wait_until_waiting(std::chrono::seconds(5)));
+    hw->tick();
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 2);
+    EXPECT_EQ(written->at(0), (std::vector<double>{1, 0}));
+    EXPECT_EQ(written->at(1), (std::vector<double>{3, 5}));
+}
+
+/// @brief it should show a failed clocked write at once, put the state back to the
+/// last written values, and return the error from the next write, which it still
+/// stages.
+TEST(WriteTaskSinkTest, testClockedWriteErrorShowsAtOnce) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL, daqmx::DEVICE_DISCONNECTED, x::errors::NIL}
+    );
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto accepted = command(1, 1);
+    ASSERT_NIL(s.write(accepted));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
+    auto refused = command(1, 2);
+    ASSERT_NIL(s.write(refused));
+    ASSERT_EVENTUALLY_EQ(s.held_warning().message, "Failed to write commands");
+    EXPECT_EQ(state_of(s, 11), 1);
+    auto next = command(1, 4);
+    ASSERT_OCCURRED_AS(s.write(next), daqmx::TEMPORARILY_UNREACHABLE);
+    EXPECT_TRUE(s.held_warning().empty());
+    EXPECT_EQ(state_of(s, 11), 4);
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 3);
+    EXPECT_EQ(written->at(2), (std::vector<double>{4, 0}));
+}
+
+/// @brief it should put back the value and state of an output that a clocked write
+/// refused, and write a command staged during that write with the last written values
+/// of the other outputs.
+TEST(WriteTaskSinkTest, testClockedRefusedValueIsNotWrittenAgain) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto mock = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL, daqmx::ANALOG_WRITE_OUT_OF_BOUNDS, x::errors::NIL}
+    );
+    common::Sink *sp = nullptr;
+    const auto hooked = std::make_shared<HookedWriter>(mock, [&sp, &mock] {
+        if (mock->write_call_count.load() != 2) return;
+        auto fr = command(2, 5);
+        EXPECT_NIL(sp->write(fr));
+    });
+    const auto sink = clocked_sink(hooked);
+    common::Sink &s = *sink;
+    sp = &s;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto accepted = command(1, 1);
+    ASSERT_NIL(s.write(accepted));
+    ASSERT_EVENTUALLY_EQ(mock->wait_call_count.load(), 1);
+    auto refused = command(1, 99);
+    ASSERT_NIL(s.write(refused));
+    ASSERT_EVENTUALLY_EQ(mock->wait_call_count.load(), 2);
+    EXPECT_TRUE(s.held_warning().empty());
+    EXPECT_EQ(state_of(s, 11), 1);
+    EXPECT_EQ(state_of(s, 12), 5);
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 3);
+    EXPECT_EQ(written->at(1), (std::vector<double>{99, 0}));
+    EXPECT_EQ(written->at(2), (std::vector<double>{1, 5}));
+}
+
+/// @brief it should show a missed tick of a clocked write that came right after the
+/// last tick until the sink restarts.
+TEST(WriteTaskSinkTest, testClockedLateBackToBackWriteHoldsMissedTicks) {
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
+    hw->wait_responses = {{.blocks = true}, {.late = true}, {}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_TRUE(hw->wait_until_waiting(std::chrono::seconds(5)));
+    auto second = command(1, 2);
+    ASSERT_NIL(s.write(second));
+    hw->tick();
+    ASSERT_EVENTUALLY_EQ(s.held_warning().message, MISSED_CLOCK_TICKS.message);
+    auto third = command(1, 3);
+    ASSERT_NIL(s.write(third));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 3);
+    EXPECT_EQ(s.held_warning(), MISSED_CLOCK_TICKS);
+    ASSERT_NIL(s.stop());
+    ASSERT_NIL(s.start("", cancel));
+    EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_NIL(s.stop());
+}
+
+/// @brief it should keep the values of a clocked write that DAQmx flags as late after
+/// an idle stretch, with no warning, since DAQmx still applies them.
+TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::WRITE_LATE, x::errors::NIL}
+    );
+    hw->wait_responses = {{.late = true}, {}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto fr = command(2, 7);
+    ASSERT_NIL(s.write(fr));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
+    EXPECT_TRUE(s.held_warning().empty());
+    EXPECT_EQ(state_of(s, 12), 7);
+    ASSERT_NIL(s.stop());
+    EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{0, 7}));
+}
+
+/// @brief it should write the pending command of a clocked sink before it stops, and
+/// wait for the tick that applies it.
+TEST(WriteTaskSinkTest, testClockedStopWritesPendingCommand) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
+    hw->wait_responses = {{.blocks = true}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_TRUE(hw->wait_until_waiting(std::chrono::seconds(5)));
+    auto last = command(1, 0);
+    ASSERT_NIL(s.write(last));
+    auto stopped = std::async(std::launch::async, [&s] { return s.stop(); });
+    hw->tick();
+    hw->tick();
+    ASSERT_NIL(stopped.get());
+    EXPECT_EQ(hw->wait_call_count.load(), 2);
+    ASSERT_EQ(written->size(), 2);
+    EXPECT_EQ(written->at(1), (std::vector<double>{0, 0}));
+}
+
+/// @brief it should write the command of an analog output as a float64, with its
+/// fraction.
+TEST(WriteTaskSinkTest, testAnalogSinkTakesFloat64Commands) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        std::make_shared<hardware::mock::Writer<double>>(written)
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame fr(1, x::telem::Series(static_cast<float>(1.5)));
+    ASSERT_NIL(s.write(fr));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{1.5, 0}));
+    EXPECT_EQ(std::get<double>(sink->chan_state.at(11)), 1.5);
+}
+
+/// @brief it should turn a digital line on for any nonzero command and off for zero,
+/// with no warning, and echo 1 or 0 as its state.
+TEST(WriteTaskSinkTest, testDigitalSinkTakesBooleanCommands) {
+    auto written = std::make_shared<std::vector<std::vector<uint8_t>>>();
+    const auto sink = create_sink(
+        create_two_output_config("ni_digital_write", x::telem::UINT8_T),
+        std::make_shared<hardware::mock::Writer<uint8_t>>(written)
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(300.0));
+    fr.emplace(2, x::telem::Series(0.0));
+    ASSERT_NIL(s.write(fr));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<uint8_t>{1, 0}));
+    EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(11)), 1);
+    EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(12)), 0);
+    EXPECT_EQ(s.take_warning().message, "");
+}
+
+namespace {
+using SplitWriteTest = testutil::SplitTest;
+using testutil::args_per_task;
+using testutil::task_names;
 }
 
 /// @brief it should give each device of a write a DAQmx task of its own, and write
@@ -866,5 +1270,61 @@ TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
     );
     ASSERT_NIL(hw->write({0.25, 0.75}));
     EXPECT_EQ(this->mock->calls_to("WriteAnalogF64").size(), 2);
+}
+
+/// @brief it should run the outputs of a clocked write on two devices as one DAQmx
+/// task with one sample clock.
+TEST_F(SplitWriteTest, testClockedWriteRunsOneDAQmxTask) {
+    const std::vector devices{this->create_device("dev1"), this->create_device("dev2")};
+    auto state_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("ni_clocked_state_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(this->client->channels.create(state_idx));
+    auto channels = x::json::json::array();
+    for (int i = 0; i < 2; i++) {
+        auto state = synnax::channel::Channel{
+            .name = make_unique_channel_name("ni_clocked_state"),
+            .data_type = x::telem::FLOAT64_T,
+            .index = state_idx.key,
+        };
+        ASSERT_NIL(this->client->channels.create(state));
+        synnax::channel::Channel cmd;
+        ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(cmd));
+        channels.push_back({
+            {"type", "ao_voltage"},
+            {"key", "ao" + std::to_string(i)},
+            {"port", i},
+            {"disabled", false},
+            {"range", {{"lower", 0}, {"upper", 1}}},
+            {"state_channel", state.key},
+            {"cmd_channel", cmd.key},
+            {"custom_scale", {{"type", "none"}}},
+            {"device", devices[i].key.to_string()},
+        });
+    }
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"state_rate", 25},
+        {"execution_rate", 1000},
+        {"channels", channels},
+    };
+    auto p = x::json::Parser(j);
+    WriteTaskConfig cfg(this->client, p, "ni_analog_write");
+    ASSERT_NIL(p.error());
+    ASSERT_NIL_P((make_hardware<hardware::daqmx::AnalogWriter, WriteTaskSink<double>>(
+        this->dmx,
+        "my_task",
+        cfg
+    )));
+    EXPECT_EQ(task_names(*this->mock), (std::vector<std::string>{"my_task"}));
+    EXPECT_EQ(
+        args_per_task(*this->mock, "CreateAOVoltageChan", "physicalChannel"),
+        (std::vector<std::vector<std::string>>{{"dev1/ao0", "dev2/ao1"}})
+    );
+    const auto clocks = this->mock->calls_to("CfgSampClkTiming");
+    ASSERT_EQ(clocks.size(), 1);
+    EXPECT_EQ(clocks[0]["args"]["sampleMode"], DAQmx_Val_HWTimedSinglePoint);
 }
 }

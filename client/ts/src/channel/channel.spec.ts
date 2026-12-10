@@ -49,16 +49,16 @@ describe("Channel", () => {
       expect(channel.dataType).toEqual(DataType.FLOAT32);
     });
 
-    test("leaves builtIn to the Core", async () => {
+    test("leaves builtin to the Core", async () => {
       const crude: channel.New = {
         name: id.create(),
         dataType: DataType.FLOAT32,
         virtual: true,
-        // @ts-expect-error - only the Core sets builtIn.
-        builtIn: true,
+        // @ts-expect-error - only the Core sets builtin.
+        builtin: true,
       };
       const ch = await client.channels.create(crude);
-      expect(ch.builtIn).toBe(false);
+      expect(ch.builtin).toBe(false);
     });
 
     test("create calculated", async () => {
@@ -505,14 +505,10 @@ describe("Channel", () => {
         dataType: DataType.FLOAT32,
       });
       const rack = await client.racks.create({ name: "test" });
-      const device = await client.devices.create({
-        key: id.create(),
+      const device = await client.modbus.servers.create({
         rack: rack.key,
-        location: "127.0.0.1:502",
         name: "plc",
-        make: "modbus",
-        model: "modbus",
-        properties: {},
+        connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
         name: "read",
@@ -776,6 +772,30 @@ describe("cached reads", () => {
         .poll(async () => (await client.channels.retrieve(ch.key)).name)
         .toBe(renamed);
     });
+
+    it.each([
+      ["without uses", false],
+      ["with uses", true],
+    ])(
+      "holds the seq of the read for the channels that a where query returns %s",
+      async (_, includeUses) => {
+        const created = [await createVirtual(), await createVirtual()];
+        const reader = createTestClient();
+        // A read that starts before the stream opens holds no seq.
+        await reader.connect();
+        await waitForCacheCurrent(reader);
+        const found = await reader.channels.retrieve({
+          where: { name: { in: created.map(({ name }) => name) } },
+          includeUses,
+        });
+        expect(found.map(({ key }) => key).sort()).toEqual(
+          created.map(({ key }) => key).sort(),
+        );
+        created.forEach(({ key }) =>
+          expect(reader.channels.store.seqOf(key)).toBeGreaterThan(0),
+        );
+      },
+    );
 
     it("preserves key order across cached and fetched entries", async () => {
       const a = await createVirtual();

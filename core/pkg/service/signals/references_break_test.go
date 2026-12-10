@@ -10,7 +10,6 @@
 package signals_test
 
 import (
-	"context"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -100,18 +99,12 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 	})
 
 	It("Should name a channel whose uses gain a direction", func(ctx SpecContext) {
-		holderOf := func(t gorp.Target) resource.ID {
-			if t.Table == "signals_test_dir_holder" {
-				return resource.ID{Type: resource.TypeSchematic, Key: t.Key}
-			}
-			return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
-		}
 		sigs := MustSucceed(signals.New(signals.Config{
 			DB:      db,
 			Channel: channelSvc,
 			Framer:  nodeFramer,
 		}))
-		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
+		Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
 		StartRun(sigs.Run)
 		ch := retrieveChannel(ctx, "sy_reference_change")
 		responses := openStreamer(ctx, ch.Key())
@@ -172,32 +165,16 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 		Expect(holders.NewCreate().Entry(&other).Exec(ctx, db)).To(Succeed())
 		Expect(changes()).To(ConsistOf(channelID(a)))
 	})
-	It("Should carry holder keys with colons, digits, and any bytes", func(
-		ctx SpecContext,
-	) {
-		holderOf := func(t gorp.Target) resource.ID {
-			if t.Table == "signals_test_dir_holder" {
-				return resource.ID{Type: resource.TypeSchematic, Key: t.Key}
-			}
-			return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
-		}
+	It("Should send one bare target for holders whose keys hold colons, digits, and "+
+		"any bytes", func(ctx SpecContext) {
 		sigs := MustSucceed(signals.New(signals.Config{
 			DB:      db,
 			Channel: channelSvc,
 			Framer:  nodeFramer,
 		}))
-		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
+		Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
 		StartRun(sigs.Run)
 		ch := retrieveChannel(ctx, "sy_reference_change")
-		hook := make(chan []signals.ReferenceChange, 4)
-		DeferCleanup(sigs.ReferenceChanges().OnChange(
-			func(_ context.Context, changes []signals.ReferenceChange) {
-				select {
-				case hook <- changes:
-				default:
-				}
-			},
-		))
 		responses := openStreamer(ctx, ch.Key())
 		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -207,19 +184,11 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 			"12:schematic:7", "", "ключ✓\x00\n", strings.Repeat("9:", 5000), ":",
 		}
 		hs := make([]dirHolder, len(keys))
-		want := make([]resource.ID, len(keys))
 		for i, k := range keys {
 			hs[i] = dirHolder{Key: k, Reads: []channel.Key{c.Key()}}
-			want[i] = resource.ID{Type: resource.TypeSchematic, Key: k}
 		}
 		Expect(holders.NewCreate().Entries(&hs).Exec(ctx, db)).To(Succeed())
-		// The channel holds the bare target, and only the hook names the holders.
 		Expect(receiveSamples(responses)).
 			To(Equal([][]byte{[]byte(c.ResourceID().String())}))
-		var changes []signals.ReferenceChange
-		Eventually(hook).Should(Receive(&changes))
-		Expect(changes).To(HaveLen(1))
-		Expect(changes[0].Target).To(Equal(c.ResourceID()))
-		Expect(changes[0].Holders).To(ConsistOf(want))
 	})
 })

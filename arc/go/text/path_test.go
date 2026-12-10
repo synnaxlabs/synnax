@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -86,7 +87,7 @@ stand.trig -> f()
 		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
 		Expect(reads(inter, 10)).To(BeTrue())
 		Expect(writes(inter, 20)).To(BeTrue())
-		MustSucceed(text.Compile(ctx, inter))
+		MustSucceed(compiler.Compile(ctx, inter))
 	})
 
 	It("Should set the authority of a bare path", func(ctx SpecContext) {

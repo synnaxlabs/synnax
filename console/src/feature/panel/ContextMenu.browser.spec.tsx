@@ -15,7 +15,7 @@ import {
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
@@ -173,8 +173,7 @@ describe("Panel.TabMenuItems", () => {
       expect(editing.textContent).toEqual("Resolved Name");
     });
 
-    // The focused tab owns the rename key. A menu that bound it too renamed a second
-    // tab on the same press.
+    // The focused tab owns the rename key, so the menu must not bind it.
     it("leaves the rename key to the focused tab", async () => {
       await renderNamedMenu();
 
@@ -224,7 +223,7 @@ describe("Panel.TabMenuItems", () => {
   describe("focus hints", () => {
     const hintOf = (label: string): string => {
       const item = screen.getByText(label).closest("button");
-      const hint = item?.querySelector('[aria-label="trigger-indicator"]');
+      const hint = item?.querySelector('[aria-label="shortcut"]');
       return hint?.textContent?.toLowerCase() ?? "";
     };
 
@@ -441,7 +440,7 @@ describe("Panel.TabMenuItems permissions", () => {
     mocks.engine = "tauri";
   });
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should withhold rename and both moves from a %s",
     async (role) => {
       const tab = await resourceTab();

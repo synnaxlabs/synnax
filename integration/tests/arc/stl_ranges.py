@@ -17,13 +17,15 @@ DONE = "ranges_done"
 FLOW_PARENT_KEY_OUT = "flow_parent_key_out"
 COMPUTED_KEY_OUT = "computed_key_out"
 
-# ranges.end sets the end to now, so end ~= start instead of TimeStampMax.
+# ranges.end sets the end to now, so end ~= start instead of TimestampMax.
 END_NOW_TOLERANCE = 200 * sy.TimeSpan.MILLISECOND
 # Start-time window slack for scheduling and driver/test clock skew.
 START_SLACK = 500 * sy.TimeSpan.MILLISECOND
 # flow_capture_seq waits out two 100ms stages between creating RangeFlow_Parent
 # and ending it.
 FLOW_END_DELAY = 200 * sy.TimeSpan.MILLISECOND
+# How long the Driver may take to send its queued range calls to the Core.
+SENT_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
 ARC_STL_RANGES_SOURCE = """
 import ranges
@@ -98,14 +100,14 @@ sequence flow_capture_seq {
     stage create_parent {
         1 -> ranges.create(name="RangeFlow_Parent") -> fp_key
         fp_key -> flow_parent_key_out // For verification
-        time.wait(100ms) -> next
+        time.wait(100ms) => next
     }
     stage create_children {
         1 -> ranges.create(
             name="RangeFlow_Child", parent=fp_key, color="rgb(10, 20, 30)"
         )
         1 -> ranges.create(name="RangeFlow_Child_NoColor", parent=fp_key)
-        time.wait(100ms) -> next
+        time.wait(100ms) => next
     }
     sequence wrap_up {
         1 -> ranges.end(key=fp_key)
@@ -140,7 +142,7 @@ class Case(NamedTuple):
 
     color is the expected sy.Color or None when the range has no color. ends_now is True
     when ranges.end closed the range (end ~= start), False when the range is left open
-    (end == TimeStampMax). end_delay is the time the program deliberately spends between
+    (end == TimestampMax). end_delay is the time the program deliberately spends between
     the create and the end, and is zero when the end follows the create directly.
     """
 
@@ -225,7 +227,7 @@ class StlRanges(ArcCase):
         leftover = self.client.ranges.retrieve(names=["RangeOneShot"])
         if leftover:
             self.client.ranges.delete([r.key for r in leftover])
-        self._before = sy.TimeStamp.now()
+        self._before = sy.Timestamp.now()
         super().setup()
 
     def teardown(self) -> None:
@@ -239,16 +241,28 @@ class StlRanges(ArcCase):
         super().teardown()
 
     def _retrieve_ranges(self) -> dict[str, sy.Range]:
-        found = {r.name: r for r in self.client.ranges.retrieve(names=NAMES)}
-        missing = [n for n in NAMES if n not in found]
-        if missing:
-            self.fail(f"ranges not created: {missing}")
+        """Waits until the Core holds every range and RangeFlow_Parent has its end,
+        since the Driver sends range calls after the nodes return."""
+        found: dict[str, sy.Range] = {}
+
+        def all_sent() -> dict[str, sy.Range] | None:
+            nonlocal found
+            found = {r.name: r for r in self.client.ranges.retrieve(names=NAMES)}
+            if any(n not in found for n in NAMES):
+                return None
+            if int(found["RangeFlow_Parent"].time_range.end) == int(sy.Timestamp.MAX):
+                return None
+            return found
+
+        if sy.poll(all_sent, timeout=SENT_TIMEOUT, interval=0.1) is None:
+            missing = [n for n in NAMES if n not in found]
+            self.fail(f"ranges not created or ended: missing {missing}")
         return found
 
     def verify_sequence_execution(self) -> None:
         self.log("Waiting for range_test to create every range")
         self.wait_for_eq(DONE, 1)
-        after = sy.TimeStamp.now()
+        after = sy.Timestamp.now()
         found = self._retrieve_ranges()
 
         for case in CASES:
@@ -296,7 +310,7 @@ class StlRanges(ArcCase):
                     )
 
     def _verify_range(
-        self, case: Case, rng: sy.Range, before: sy.TimeStamp, after: sy.TimeStamp
+        self, case: Case, rng: sy.Range, before: sy.Timestamp, after: sy.Timestamp
     ) -> None:
         start = int(rng.time_range.start)
         end = int(rng.time_range.end)
@@ -315,9 +329,9 @@ class StlRanges(ArcCase):
                     f"{case.name}: expected end ~= start + {case.end_delay} (within "
                     f"{END_NOW_TOLERANCE}), got end-start={end - start}ns"
                 )
-        elif end != int(sy.TimeStamp.MAX):
+        elif end != int(sy.Timestamp.MAX):
             self.fail(
-                f"{case.name}: expected open range (end == TimeStampMax), got {end}"
+                f"{case.name}: expected open range (end == TimestampMax), got {end}"
             )
 
         self._verify_color(case, rng)

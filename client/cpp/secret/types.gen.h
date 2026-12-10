@@ -25,7 +25,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/secret/pb/secret.pb.h"
@@ -54,7 +54,7 @@ struct Base {
     /// @brief name is a human-readable name for the secret.
     std::string name;
     /// @brief updated is when the value or file name of the secret last changed.
-    ::x::telem::TimeStamp updated = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp updated = x::telem::Timestamp(0);
     /// @brief uses are the resources that use the secret and that the caller can read,
     /// filled only when a retrieve request asks for them.
     std::optional<std::vector<::synnax::resource::ID>> uses;
@@ -177,8 +177,8 @@ struct StoredSecret : public Base {
 /// admin sets on the rack that uses it.
 struct FileSecret : public Base {
     std::string source = SOURCE_FILE;
-    /// @brief file_name is the name of the file in the secrets folder of the rack.
-    std::string file_name;
+    /// @brief filename is the name of the file in the secrets folder of the rack.
+    std::string filename;
     /// @brief rack is the rack that reads the file.
     ::synnax::rack::Key rack = 0;
 
@@ -265,6 +265,9 @@ struct RetrieveRequest {
 struct RetrieveResponse {
     /// @brief secrets are the secrets the request selects.
     std::vector<Secret> secrets;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

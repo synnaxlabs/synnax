@@ -24,7 +24,7 @@ from synnax.opcua.server.types_gen import (
     WhereInput,
 )
 from synnax.rack import Key as RackKey
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -44,10 +44,6 @@ class _DispatchRequest(BaseModel):
 
 class _DispatchResponse(BaseModel):
     actions: list[actions_gen.Action] | None = None
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -99,7 +95,7 @@ class Client:
         :param keys: The keys of the servers to delete.
         """
         self._client.send(
-            "/opcua/server/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/opcua/server/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     @overload

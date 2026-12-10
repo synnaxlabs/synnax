@@ -38,6 +38,13 @@ const (
 	// MoveChannelsChangeType moves channels to a channel folder, and heals each
 	// tombstone at a new path.
 	MoveChannelsChangeType ChangeType = "move_channels"
+	// RenameChannelChangeType renames a channel, and heals the tombstone at its new
+	// path.
+	RenameChannelChangeType ChangeType = "rename_channel"
+	// RenameGroupChangeType renames a channel folder.
+	RenameGroupChangeType ChangeType = "rename_group"
+	// MoveGroupsChangeType moves channel folders into a channel folder, or to the top.
+	MoveGroupsChangeType ChangeType = "move_groups"
 )
 
 // ChangeVariant is implemented by every Change variant.
@@ -92,6 +99,37 @@ type MoveChannelsChange struct {
 
 func (MoveChannelsChange) isChangeVariant() {}
 
+// RenameChannelChange renames a channel, and heals the tombstone at its new path.
+type RenameChannelChange struct {
+	// Channel is the channel to rename.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Name is the new name of the channel.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (RenameChannelChange) isChangeVariant() {}
+
+// RenameGroupChange renames a channel folder.
+type RenameGroupChange struct {
+	// Group is the channel folder to rename.
+	Group group.Key `json:"group" msgpack:"group"`
+	// Name is the new name of the folder.
+	Name string `json:"name" msgpack:"name"`
+}
+
+func (RenameGroupChange) isChangeVariant() {}
+
+// MoveGroupsChange moves channel folders into a channel folder, or to the top.
+type MoveGroupsChange struct {
+	// Groups are the channel folders to move.
+	Groups []group.Key `json:"groups" msgpack:"groups"`
+	// Parent is the channel folder to move the folders into. Absent moves them to the
+	// top.
+	Parent *group.Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
+}
+
+func (MoveGroupsChange) isChangeVariant() {}
+
 // Change is a change that a plan covers.
 type Change struct {
 	Variant ChangeVariant
@@ -122,6 +160,21 @@ func (u Change) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ChangeType `json:"type"`
 			MoveChannelsChange
 		}{Type: MoveChannelsChangeType, MoveChannelsChange: v})
+	case RenameChannelChange:
+		return json.MarshalEncode(enc, struct {
+			Type ChangeType `json:"type"`
+			RenameChannelChange
+		}{Type: RenameChannelChangeType, RenameChannelChange: v})
+	case RenameGroupChange:
+		return json.MarshalEncode(enc, struct {
+			Type ChangeType `json:"type"`
+			RenameGroupChange
+		}{Type: RenameGroupChangeType, RenameGroupChange: v})
+	case MoveGroupsChange:
+		return json.MarshalEncode(enc, struct {
+			Type ChangeType `json:"type"`
+			MoveGroupsChange
+		}{Type: MoveGroupsChangeType, MoveGroupsChange: v})
 	default:
 		return errors.Newf("Change: unknown variant %T", v)
 	}
@@ -183,6 +236,33 @@ func (u *Change) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveChannelsChange
+	case RenameChannelChangeType:
+		var v struct {
+			Type ChangeType `json:"type"`
+			RenameChannelChange
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RenameChannelChange
+	case RenameGroupChangeType:
+		var v struct {
+			Type ChangeType `json:"type"`
+			RenameGroupChange
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RenameGroupChange
+	case MoveGroupsChangeType:
+		var v struct {
+			Type ChangeType `json:"type"`
+			MoveGroupsChange
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MoveGroupsChange
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -204,6 +284,12 @@ func (u Change) Type() ChangeType {
 		return UngroupGroupsChangeType
 	case MoveChannelsChange:
 		return MoveChannelsChangeType
+	case RenameChannelChange:
+		return RenameChannelChangeType
+	case RenameGroupChange:
+		return RenameGroupChangeType
+	case MoveGroupsChange:
+		return MoveGroupsChangeType
 	}
 	return ""
 }
@@ -232,6 +318,12 @@ const (
 	UngroupGroupsResponseType ResponseType = "ungroup_groups"
 	// MoveChannelsResponseType answers a move of channels.
 	MoveChannelsResponseType ResponseType = "move_channels"
+	// RenameChannelResponseType answers a rename of a channel.
+	RenameChannelResponseType ResponseType = "rename_channel"
+	// RenameGroupResponseType answers a rename of a channel folder.
+	RenameGroupResponseType ResponseType = "rename_group"
+	// MoveGroupsResponseType answers a move of channel folders.
+	MoveGroupsResponseType ResponseType = "move_groups"
 )
 
 // ResponseVariant is implemented by every Response variant.
@@ -303,6 +395,54 @@ func (m MoveChannelsResponse) Validate() error {
 	return v.Error()
 }
 
+// RenameChannelResponse answers a rename of a channel.
+type RenameChannelResponse struct {
+	// Plan is the plan of the rename.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (RenameChannelResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RenameChannelResponse) Validate() error {
+	v := validate.New("RenameChannelResponse")
+	v.Exec(func() error { return validate.PathedError(r.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
+// RenameGroupResponse answers a rename of a channel folder.
+type RenameGroupResponse struct {
+	// Plan is the plan of the rename.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (RenameGroupResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RenameGroupResponse) Validate() error {
+	v := validate.New("RenameGroupResponse")
+	v.Exec(func() error { return validate.PathedError(r.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
+// MoveGroupsResponse answers a move of channel folders.
+type MoveGroupsResponse struct {
+	// Plan is the plan of the move.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (MoveGroupsResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MoveGroupsResponse) Validate() error {
+	v := validate.New("MoveGroupsResponse")
+	v.Exec(func() error { return validate.PathedError(m.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
 // Response is the plan of a change, under the type of the change.
 type Response struct {
 	Variant ResponseVariant
@@ -333,6 +473,21 @@ func (u Response) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ResponseType `json:"type"`
 			MoveChannelsResponse
 		}{Type: MoveChannelsResponseType, MoveChannelsResponse: v})
+	case RenameChannelResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			RenameChannelResponse
+		}{Type: RenameChannelResponseType, RenameChannelResponse: v})
+	case RenameGroupResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			RenameGroupResponse
+		}{Type: RenameGroupResponseType, RenameGroupResponse: v})
+	case MoveGroupsResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			MoveGroupsResponse
+		}{Type: MoveGroupsResponseType, MoveGroupsResponse: v})
 	default:
 		return errors.Newf("Response: unknown variant %T", v)
 	}
@@ -394,6 +549,33 @@ func (u *Response) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveChannelsResponse
+	case RenameChannelResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			RenameChannelResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RenameChannelResponse
+	case RenameGroupResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			RenameGroupResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RenameGroupResponse
+	case MoveGroupsResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			MoveGroupsResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.MoveGroupsResponse
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -415,6 +597,12 @@ func (u Response) Type() ResponseType {
 		return UngroupGroupsResponseType
 	case MoveChannelsResponse:
 		return MoveChannelsResponseType
+	case RenameChannelResponse:
+		return RenameChannelResponseType
+	case RenameGroupResponse:
+		return RenameGroupResponseType
+	case MoveGroupsResponse:
+		return MoveGroupsResponseType
 	}
 	return ""
 }
@@ -433,6 +621,12 @@ func (u Response) Validate() error {
 		v.Exec(variant.Validate)
 	case MoveChannelsResponse:
 		v.Exec(variant.Validate)
+	case RenameChannelResponse:
+		v.Exec(variant.Validate)
+	case RenameGroupResponse:
+		v.Exec(variant.Validate)
+	case MoveGroupsResponse:
+		v.Exec(variant.Validate)
 	}
 	return v.Error()
 }
@@ -441,19 +635,14 @@ func (u Response) Validate() error {
 type PlanRequest struct {
 	// Change is the change to plan.
 	Change Change `json:"change" msgpack:"change"`
-	// Picks maps the text form of the record of a visible entry to the pick for it.
+	// Picks maps the text form of the record of an entry to the pick for it.
 	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
-	// Hidden is the pick for every hidden entry that offers it.
-	Hidden *serviceimpact.Effect `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlanRequest) Validate() error {
 	v := validate.New("PlanRequest")
-	if p.Hidden != nil {
-		v.Ternaryf("hidden", !p.Hidden.IsValid(), "invalid hidden: %v", *p.Hidden)
-	}
 	v.Exec(func() error { return validate.PathedError(p.Change.Validate(), "change") })
 	return v.Error()
 }
@@ -464,19 +653,14 @@ type ApplyRequest struct {
 	Change Change `json:"change" msgpack:"change"`
 	// Token is the token of the plan that the caller saw. Empty skips the check.
 	Token string `json:"token" msgpack:"token"`
-	// Picks maps the text form of the record of a visible entry to the pick for it.
+	// Picks maps the text form of the record of an entry to the pick for it.
 	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
-	// Hidden is the pick for every hidden entry that offers it.
-	Hidden *serviceimpact.Effect `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a ApplyRequest) Validate() error {
 	v := validate.New("ApplyRequest")
-	if a.Hidden != nil {
-		v.Ternaryf("hidden", !a.Hidden.IsValid(), "invalid hidden: %v", *a.Hidden)
-	}
 	v.Exec(func() error { return validate.PathedError(a.Change.Validate(), "change") })
 	return v.Error()
 }

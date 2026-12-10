@@ -59,10 +59,6 @@ on:
         required: false
       SYNNAX_LICENSE_TOKEN:
         required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
-        required: false
       TURBO_TOKEN:
         required: false
 
@@ -152,8 +148,6 @@ jobs:
           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SKIP_BUILD: ${{ github.event.inputs.SKIP_BUILD || 'false' }}
           REF_RUN_ID: ${{ github.event.inputs.REF_RUN_ID || '' }}
-          # Matches flags_enabled of the build job.
-          FLAGS_ENABLED: true
           PLATFORMS:
             ${{ inputs.ubuntu && inputs.windows && 'all' || inputs.windows && 'windows'
             || 'linux' }}
@@ -194,12 +188,10 @@ jobs:
       docker: false
       driver: true
       console: true
-      # The suite tests the work that flags hide in the Console build. Matches
-      # FLAGS_ENABLED of the cache check.
-      flags_enabled: true
       core: true
       use_simple_artifact_names: true
       lto_disabled: true
+      version_skew: true
       driver_ref_run_id: ${{ needs.setup.outputs.DRIVER_REF_RUN_ID }}
       console_ref_run_id: ${{ needs.setup.outputs.CONSOLE_REF_RUN_ID }}
       core_ref_run_id: ${{ needs.setup.outputs.CORE_REF_RUN_ID }}
@@ -216,12 +208,11 @@ jobs:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A free test bot takes the oldest queued job, so in a merge group the Ubuntu test bot
-  # jobs wait here until the groups ahead queued theirs.
+  # jobs wait here until the groups ahead queued theirs. The wait only polls, so it runs
+  # on a control runner and leaves the hosted runners to the tests.
   turn:
     name: Wait for turn
     needs: [setup, build]
@@ -229,7 +220,7 @@ jobs:
       ${{ github.event_name == 'merge_group' && inputs.ubuntu && !cancelled() &&
       needs.setup.result == 'success' && (needs.build.result == 'success' ||
       needs.build.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 60
     permissions:
       actions: read
@@ -333,6 +324,37 @@ jobs:
           path: binaries
           run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
           github-token: ${{ github.token }}
+
+      - name: Download release-stamped Driver artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-driver-release-${{ matrix.os-name }}
+          path: skew-binaries
+          run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      # The outage tests need a Driver that a Core on the next minor refuses.
+      - name: Check skewed versions
+        shell: bash
+        env:
+          EXE: ${{ matrix.executable }}
+          OS_NAME: ${{ matrix.os-name }}
+        run: |
+          chmod +x skew-binaries/* binaries/synnax-v*
+          minor() { grep -oE "$1"'[0-9]+\.[0-9]+' | head -1 | sed -E "s/^$1//"; }
+          driver=$("skew-binaries/synnax-driver-release-$OS_NAME$EXE" version 2>&1 \
+            | minor 'Synnax Driver v')
+          if [ -z "$driver" ] || [ "$driver" = 0.0 ]; then
+            echo "::error::Want a Driver stamped with a release version, got $driver"
+            exit 1
+          fi
+          cores=(binaries/synnax-v*"$EXE")
+          core=$("${cores[0]}" version | minor 'Synnax ')
+          echo "Driver $driver, Core $core"
+          if [ "$core" != "${driver%.*}.$((${driver#*.} + 1))" ]; then
+            echo "::error::Want a Core one minor above the Driver"
+            exit 1
+          fi
 
       - name: Set up binaries
         shell: bash

@@ -10,6 +10,7 @@
 package port_test
 
 import (
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -41,7 +42,7 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newPort := func(overrides ...func(*port.Port)) port.Port {
 		p := port.Port{
@@ -219,6 +220,19 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
+		It("Should answer the seq of the commit that the retrieve reads", func(
+			ctx SpecContext,
+		) {
+			key := createPort(ctx).Key
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiport.RetrieveRequest{Where: byKeys(key)},
+			))
+			Expect(res.Ports).To(HaveLen(1))
+			Expect(res.Seq).To(BeNumerically(">", uint64(0)))
+		})
+
 		It("Should find a port by its name", func(ctx SpecContext) {
 			p := createPort(ctx, func(p *port.Port) { p.Name = "Pump scale" })
 			grantRetrieve(ctx)
@@ -329,6 +343,92 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Ports).To(BeEmpty())
+		})
+
+		Describe("Order", func() {
+			var (
+				prefix string
+				byName []port.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				prefix = uuid.New().String()
+				byName = testutil.CreateNameOrder(prefix, func(name string) port.Key {
+					return createPort(
+						ctx,
+						func(p *port.Port) { p.Name = name },
+					).Key
+				})
+				grantRetrieve(ctx)
+			})
+			page := func(ctx SpecContext, order apiport.Order) []port.Key {
+				GinkgoHelper()
+				var (
+					keys  []port.Key
+					after *apiport.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apiport.RetrieveRequest{
+							Where: &port.Where{Name: &filter.String{
+								In: testutil.OrderNames(prefix),
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Ports) == 0 {
+						return keys
+					}
+					last := res.Ports[len(res.Ports)-1]
+					keys = append(keys, last.Key)
+					after = &apiport.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+
+			It("Should page by name, ignoring case", func(ctx SpecContext) {
+				order := apiport.Order{Field: apiport.OrderFieldName}
+				Expect(page(ctx, order)).To(Equal(byName))
+			})
+
+			It("Should page by name in descending order", func(ctx SpecContext) {
+				order := apiport.Order{Field: apiport.OrderFieldName, Descending: true}
+				desc := slices.Clone(byName)
+				slices.Reverse(desc)
+				Expect(page(ctx, order)).To(Equal(desc))
+			})
+
+			DescribeTable("Should reject a request",
+				func(ctx SpecContext, req apiport.RetrieveRequest, message string) {
+					Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().
+						To(SatisfyAll(
+							BeAssignableToTypeOf(validate.PathError{}),
+							MatchError(message),
+						))
+				},
+				Entry(
+					"that resumes an order without the order's value",
+					apiport.RetrieveRequest{
+						Order: &apiport.Order{Field: apiport.OrderFieldName},
+						After: &apiport.Cursor{Key: uuid.New()},
+					},
+					"after.name: is required to resume an order by name: validation error",
+				),
+				Entry(
+					"that sorts a search",
+					apiport.RetrieveRequest{
+						SearchTerm: "GPS",
+						Order:      &apiport.Order{Field: apiport.OrderFieldName},
+					},
+					"order: a search sorts by relevance: validation error",
+				),
+				Entry(
+					"that sorts by an unknown field",
+					apiport.RetrieveRequest{Order: &apiport.Order{Field: "color"}},
+					`order.field: "color" is not a field to sort by: validation error`,
+				),
+			)
 		})
 	})
 
