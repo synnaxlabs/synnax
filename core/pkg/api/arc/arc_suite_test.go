@@ -130,13 +130,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held:              apiauth.HeldTables(),
 	}))
 	apiSvc = MustSucceed(apiarc.NewService(apiarc.ServiceConfig{
-		DB:              db,
-		Arc:             arcSvc,
-		Status:          statusSvc,
-		Channel:         channelSvc,
-		RBAC:            rbacSvc,
-		DispatchChannel: bind.Write(binder, apiChannelSvc.Dispatch),
-		Stopper:         svc.TaskStopper,
+		DB:      db,
+		Arc:     arcSvc,
+		Status:  statusSvc,
+		Channel: channelSvc,
+		RBAC:    rbacSvc,
+		DispatchChannel: bind.WritePrepared(
+			binder,
+			apiChannelSvc.PrepareDispatch,
+			apiChannelSvc.DispatchPrepared,
+		),
+		Stopper: svc.TaskStopper,
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.WritePrepared(binder, apiSvc.PrepareDelete, apiSvc.Delete)

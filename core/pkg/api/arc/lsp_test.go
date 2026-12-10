@@ -15,12 +15,15 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/arc/text"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -36,8 +39,8 @@ type lspClient struct {
 	id     int
 }
 
-// openLSP serves the Arc LSP to subject and opens a document that holds source.
-func openLSP(subject resource.ID, source string) *lspClient {
+// openLSP serves the Arc LSP to subject and opens a document at uri that holds source.
+func openLSP(subject resource.ID, uri, source string) *lspClient {
 	GinkgoHelper()
 	ctx, cancel := context.WithCancel(context.Background())
 	stream, server := freightertestutil.NewStreams[
@@ -63,7 +66,7 @@ func openLSP(subject resource.ID, source string) *lspClient {
 		"jsonrpc": "2.0",
 		"method":  "textDocument/didOpen",
 		"params": map[string]any{"textDocument": map[string]any{
-			"uri":        lspURI,
+			"uri":        uri,
 			"languageId": "arc",
 			"version":    1,
 			"text":       source,
@@ -101,10 +104,10 @@ func (c *lspClient) call(method string, params any) map[string]any {
 	}
 }
 
-// at returns the params of a request on the document at line and character.
-func at(line, character int) map[string]any {
+// at returns the params of a request on the document at uri, at line and character.
+func at(uri string, line, character int) map[string]any {
 	return map[string]any{
-		"textDocument": map[string]any{"uri": lspURI},
+		"textDocument": map[string]any{"uri": uri},
 		"position":     map[string]any{"line": line, "character": character},
 	}
 }
@@ -138,10 +141,12 @@ var _ = Describe("LSP", func() {
 			user.User{Name: "lsp-reader"},
 		))
 		const source = "func test() {\n\tx := api_lsp_ch\n}"
-		Expect(openLSP(u.ResourceID(), source).call("textDocument/hover", at(1, 8))).
+		Expect(openLSP(u.ResourceID(), lspURI, source).
+			call("textDocument/hover", at(lspURI, 1, 8))).
 			To(HaveKeyWithValue("result", BeNil()))
 		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ch.ResourceID())
-		Expect(openLSP(u.ResourceID(), source).call("textDocument/hover", at(1, 8))).
+		Expect(openLSP(u.ResourceID(), lspURI, source).
+			call("textDocument/hover", at(lspURI, 1, 8))).
 			To(HaveKeyWithValue("result", HaveKeyWithValue(
 				"contents",
 				HaveKeyWithValue("value", ContainSubstring("api_lsp_ch")),
@@ -160,11 +165,12 @@ var _ = Describe("LSP", func() {
 			))
 			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, ch.ResourceID())
 		})
-		rename := func() map[string]any {
+		const source = "func test() {\n\tx := api_lsp_ch\n}"
+		rename := func(uri string) map[string]any {
 			GinkgoHelper()
-			params := at(1, 8)
+			params := at(uri, 1, 8)
 			params["newName"] = "api_lsp_renamed"
-			return openLSP(u.ResourceID(), "func test() {\n\tx := api_lsp_ch\n}").
+			return openLSP(u.ResourceID(), uri, source).
 				call("textDocument/rename", params)
 		}
 		name := func(ctx SpecContext) string {
@@ -185,7 +191,7 @@ var _ = Describe("LSP", func() {
 				access.ActionUpdate,
 				ch.ResourceID(),
 			)
-			Expect(rename()).To(HaveKeyWithValue(
+			Expect(rename(lspURI)).To(HaveKeyWithValue(
 				"error",
 				HaveKeyWithValue("message", ContainSubstring(denied.Error())),
 			))
@@ -198,9 +204,76 @@ var _ = Describe("LSP", func() {
 				ctx SpecContext,
 			) {
 				grantOn(ctx, u.ResourceID(), access.ActionUpdate, ch.ResourceID())
-				Expect(rename()).ToNot(HaveKey("error"))
+				Expect(rename(lspURI)).ToNot(HaveKey("error"))
 				Expect(name(ctx)).To(Equal("api_lsp_renamed"))
 			},
 		)
+
+		DescribeTable(
+			"Should edit the stored text of each Arc that names the channel once, and "+
+				"give edits only to a document that is not stored text",
+			func(ctx SpecContext, uri string, result types.GomegaMatcher) {
+				grantOn(ctx, u.ResourceID(), access.ActionUpdate, ch.ResourceID())
+				open := createText(ctx, "api_lsp_open", source)
+				other := createText(
+					ctx,
+					"api_lsp_other",
+					"func other() {\n\ty := api_lsp_ch * 2\n}",
+				)
+				for _, action := range []access.Action{
+					access.ActionRetrieve,
+					access.ActionUpdate,
+				} {
+					grantOn(
+						ctx,
+						u.ResourceID(),
+						action,
+						open.ResourceID(),
+						other.ResourceID(),
+					)
+				}
+				Expect(rename(uri)).To(HaveKeyWithValue("result", result))
+				stored := func(a arc.Arc) string {
+					GinkgoHelper()
+					src, ok := MustSucceed2(arcSvc.ReadText(ctx, db, a.Base().Key))
+					Expect(ok).To(BeTrue())
+					return src
+				}
+				Expect(
+					stored(open),
+				).To(Equal("func test() {\n\tx := api_lsp_renamed\n}"))
+				Expect(stored(other)).To(Equal(
+					"func other() {\n\ty := api_lsp_renamed * 2\n}",
+				))
+			},
+			Entry(
+				"the stored text of an Arc",
+				"arc://automation/open?stored",
+				Not(HaveKey("changes")),
+			),
+			Entry(
+				"a buffer",
+				lspURI,
+				HaveKeyWithValue("changes", HaveKeyWithValue(lspURI, HaveLen(1))),
+			),
+		)
 	})
 })
+
+// createText creates an automation named name whose text is source.
+func createText(ctx SpecContext, name, source string) arc.Arc {
+	GinkgoHelper()
+	a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+		Name:   name,
+		Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: source}}},
+	}}}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return arcSvc.NewWriter(tx).Create(ctx, &a)
+	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return arcSvc.NewWriter(tx).Delete(ctx, a.Base().Key)
+		})).To(Succeed())
+	})
+	return a
+}
