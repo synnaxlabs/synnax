@@ -1344,6 +1344,35 @@ describe("StreamMultiChannelLog", () => {
       expect(reads).toBe(1);
     });
 
+    it("should be exhausted with no channels", () => {
+      const core = createCore();
+      const log = open(core, connect(core));
+      expect(log.exhausted).toBe(true);
+    });
+
+    it("should be exhausted when a stored channel holds no samples", async () => {
+      const core = createCore({ now: START });
+      const [a] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a] });
+      expect(log.exhausted).toBe(false);
+      log.value();
+      await expect.poll(() => log.exhausted, POLL).toBe(true);
+    });
+
+    it("should be exhausted with no client", () => {
+      const core = createCore();
+      const [a] = core.data.map((c) => c.key);
+      expect(open(core, null, { channels: [a] }).exhausted).toBe(true);
+    });
+
+    it("should be exhausted when a channel fails to resolve for good", async () => {
+      const core = createCore();
+      const log = open(core, connect(core), { channels: [999_999] });
+      expect(log.exhausted).toBe(false);
+      log.value();
+      await expect.poll(() => log.exhausted, POLL).toBe(true);
+    });
+
     it("should be exhausted when no channel stores samples", async () => {
       const core = createCore({ derived: true });
       const { virtual } = core;
@@ -1811,6 +1840,37 @@ describe("StreamMultiChannelLog", () => {
       failed = false;
       await page(log, STORED);
       expect(statuses).toHaveLength(1);
+    });
+
+    it("should notify once a failed page read can run again", async () => {
+      const core = deep();
+      const [a] = core.data.map((c) => c.key);
+      let failed = true;
+      const client = connect(core, {
+        readLatest: async (keys, count, tr) => {
+          if (
+            failed &&
+            keys.includes(a) &&
+            tr.end.valueOf() !== TimeStamp.MAX.valueOf()
+          )
+            throw new Error("page unavailable");
+          return core.readLatest(keys, count, tr);
+        },
+      });
+      const statuses: cstatus.Crude[] = [];
+      const log = open(
+        core,
+        client,
+        { channels: [a] },
+        { onStatusChange: (s) => statuses.push(s) },
+      );
+      await settle(log, PAGE);
+      // A consumer that reads older pages only when the log notifies.
+      closers.push(log.onChange(() => log.loadOlder()));
+      log.loadOlder();
+      await expect.poll(() => statuses.length, POLL).toBe(1);
+      failed = false;
+      await settle(log, PAGE + 999);
     });
 
     it("should wait for a page while its stream is down", async () => {
