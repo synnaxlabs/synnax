@@ -1238,7 +1238,11 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext, expression, primary, next, message string) {
 				inputs := map[string]channel.Channel{
 					"live": createVirtual(ctx, "live"),
-					"fast": stored(ctx, "fast", every(start, 100*telem.Millisecond, 17)),
+					"fast": stored(
+						ctx,
+						"fast",
+						every(start, 100*telem.Millisecond, 17),
+					),
 					"slow": stored(ctx, "slow", every(start, telem.Second, 17)),
 				}
 				out := createVirtual(ctx, "out")
