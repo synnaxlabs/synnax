@@ -499,12 +499,15 @@ var _ = Describe(
 				u := createUser(ctx, channel.ResourceID(ch.Key()))
 				records := []resource.ID{channel.ResourceID(ch.Key())}
 				guess := func(holder resource.ID) string {
-					return impact.Token("delete", records, impact.Plan{
-						Entries: []impact.Entry{{
+					return impact.Token(
+						"delete",
+						records,
+						impact.Plan{Entries: []impact.Entry{{
 							Record: holder,
 							Effect: impact.EffectRestrict,
-						}},
-					})
+						}}},
+						ch.Name,
+					)
 				}
 				right := guess(t.ResourceID())
 				Expect(right).To(Equal(MustSucceed(layer.Impact.Plan(
