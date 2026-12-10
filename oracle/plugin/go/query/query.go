@@ -302,8 +302,8 @@ type retrieveInfo struct {
 	NestedRefs []nestedRef
 	Search     []searchInfo
 	// SearchText is the body of the function that returns the text of an entry, and
-	// SecondaryText of the one that returns its secondary text, or empty when the
-	// type has no @search secondary field.
+	// SecondaryText of the one that returns its secondary text, or empty when the type
+	// has no @search secondary field.
 	SearchText, SecondaryText string
 	// Sibling is the sibling index of a record whose group field is @group namespaced,
 	// or nil.
@@ -424,66 +424,136 @@ func generateRetrieveFile(
 	rt resourceTypes,
 	repoRoot string,
 ) ([]byte, error) {
+	content, conflicts, err := renderRetrieveFile(
+		outputPath, structs, roots, table, rt, repoRoot, nil,
+	)
+	if err != nil || len(conflicts) == 0 {
+		return content, err
+	}
+	// Two packages with one name derive the same alias. Rebind them and render again.
+	var conflicted []string
+	for _, paths := range conflicts {
+		conflicted = append(conflicted, paths...)
+	}
+	overrides := naming.ImportAliases(
+		conflicted,
+		gomod.ResolveImportPath(outputPath, repoRoot, gomod.DefaultModulePrefix),
+	)
+	content, conflicts, err = renderRetrieveFile(
+		outputPath, structs, roots, table, rt, repoRoot, overrides,
+	)
+	if err == nil && len(conflicts) > 0 {
+		return nil, errors.Newf(
+			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
+		)
+	}
+	return content, err
+}
+
+// renderRetrieveFile renders the retrieve file of outputPath, binding each import path
+// in aliasOverrides to its alias. It returns the import paths that requested one alias.
+func renderRetrieveFile(
+	outputPath string,
+	structs []resolution.Type,
+	roots []resolution.Type,
+	table *resolution.Table,
+	rt resourceTypes,
+	repoRoot string,
+	aliasOverrides map[string]string,
+) ([]byte, map[string][]string, error) {
 	pkg := naming.DerivePackageName(outputPath)
 	imps := imports.NewManager()
-
-	namespace := slices.Concat(structs, roots)[0].Namespace
-
 	ctx := &resolver.Context{
 		Table:                         table,
 		OutputPath:                    outputPath,
-		Namespace:                     namespace,
+		Namespace:                     slices.Concat(structs, roots)[0].Namespace,
 		RepoRoot:                      repoRoot,
 		DomainName:                    "go",
 		SubstituteDefaultedTypeParams: true,
 	}
-
 	r := &resolver.Resolver{
 		Formatter: types.GoFormatter(),
 		ImportResolver: &types.GoImportResolver{
 			RepoRoot:       repoRoot,
 			CurrentPackage: pkg,
+			AliasOverrides: aliasOverrides,
 		},
 		ImportAdder:     imps,
 		PrimitiveMapper: goprimitives.Mapper(),
 	}
+	infos, refRoots, err := extractInfos(
+		structs, roots, table, rt, r, ctx, imps, aliasOverrides,
+	)
+	if err != nil || (len(infos) == 0 && len(refRoots) == 0) {
+		return nil, nil, err
+	}
+	addImports(imps, infos, refRoots, repoRoot)
+	data := &templateData{
+		Package:    pkg,
+		Retrieves:  infos,
+		References: refRoots,
+		Manager:    imps,
+	}
+	var buf bytes.Buffer
+	if err := retrieveTemplate.Execute(&buf, data); err != nil {
+		return nil, nil, err
+	}
+	return buf.Bytes(), imps.Conflicts(), nil
+}
 
+// extractInfos returns the retrieves of structs and the references of roots.
+func extractInfos(
+	structs []resolution.Type,
+	roots []resolution.Type,
+	table *resolution.Table,
+	rt resourceTypes,
+	r *resolver.Resolver,
+	ctx *resolver.Context,
+	imps *imports.Manager,
+	aliasOverrides map[string]string,
+) ([]retrieveInfo, []referencesInfo, error) {
 	groups, err := groupdomain.Extract(table)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var infos []retrieveInfo
 	for _, typ := range structs {
 		info, err := extractRetrieveInfo(typ, table, rt, r, ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if info != nil {
 			info.Sibling = newSiblingInfo(
 				typ,
 				groups,
-				outputPath,
-				repoRoot,
+				ctx.OutputPath,
+				ctx.RepoRoot,
 				table,
 				imps,
+				aliasOverrides,
 			)
 			infos = append(infos, *info)
 		}
 	}
-
 	var refRoots []referencesInfo
 	for _, typ := range roots {
 		info, err := extractReferencesInfo(typ, table, rt, r, ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		refRoots = append(refRoots, info)
 	}
+	return infos, refRoots, nil
+}
 
-	if len(infos) == 0 && len(refRoots) == 0 {
-		return nil, nil
-	}
-
+// addImports adds to imps the packages that the retrieves of infos and the references
+// of refRoots call.
+func addImports(
+	imps *imports.Manager,
+	infos []retrieveInfo,
+	refRoots []referencesInfo,
+	repoRoot string,
+) {
 	// Every reference has a Retarget, which takes a context.
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return !i.IndexesOnly || i.HasRefs()
@@ -529,19 +599,6 @@ func generateRetrieveFile(
 			gomod.ResolveImportPath("x/go/set", repoRoot, gomod.DefaultModulePrefix),
 		)
 	}
-
-	data := &templateData{
-		Package:    pkg,
-		Retrieves:  infos,
-		References: refRoots,
-		Manager:    imps,
-	}
-
-	var buf bytes.Buffer
-	if err := retrieveTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }
 
 // checkNamespacedRetrieves returns an error when the record of a @group namespaced
@@ -573,6 +630,7 @@ func newSiblingInfo(
 	outputPath, repoRoot string,
 	table *resolution.Table,
 	imps *imports.Manager,
+	aliasOverrides map[string]string,
 ) *siblingInfo {
 	if groups == nil {
 		return nil
@@ -588,11 +646,12 @@ func newSiblingInfo(
 		if path == outputPath {
 			return ""
 		}
-		alias := naming.DerivePackageName(path)
-		imps.AddInternal(
-			alias,
-			gomod.ResolveImportPath(path, repoRoot, gomod.DefaultModulePrefix),
-		)
+		importPath := gomod.ResolveImportPath(path, repoRoot, gomod.DefaultModulePrefix)
+		alias, ok := aliasOverrides[importPath]
+		if !ok {
+			alias = naming.DerivePackageName(path)
+		}
+		imps.AddInternal(alias, importPath)
 		return alias + "."
 	}
 	enumPath := enum.FindOutputPath(groups.Enum, table, "go")

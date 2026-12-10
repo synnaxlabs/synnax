@@ -24,7 +24,7 @@ import { schema } from "@/server/db";
 import type { Memory } from "@/server/db/testutil";
 import { type Directory, memory as directory, type Records } from "@/server/directory";
 import { local } from "@/server/license/sign";
-import { NOW } from "@/server/license/testutil";
+import { HASH_A, NOW } from "@/server/license/testutil";
 import { type Mailer, memory as mailer, type Message } from "@/server/mail";
 import { resolve } from "@/server/session";
 import { memory as slack, type Note, type Slack } from "@/server/slack";
@@ -250,4 +250,35 @@ export const createActivation = async (
     .values({ firstSeen: NOW, lastSeen: NOW, ...values })
     .returning();
   return row;
+};
+
+/**
+ * createDesktop gives a user a personal organization with a Synnax Desktop license
+ * linked to one machine.
+ */
+export const createDesktop = async (
+  store: Memory,
+  userID: string,
+): Promise<schema.Organization> => {
+  const personal = await createOrganization(store, {
+    kind: "personal",
+    ownerUserID: userID,
+  });
+  const lic = await createLicense(store, {
+    organization: personal.key,
+    edition: "desktop",
+  });
+  const act = await createActivation(store, {
+    license: lic.key,
+    fingerprint: [HASH_A],
+  });
+  await store.query.insert(schema.event).values({
+    at: NOW,
+    kind: "link",
+    actor: userID,
+    organization: personal.key,
+    license: lic.key,
+    activation: act.key,
+  });
+  return personal;
 };

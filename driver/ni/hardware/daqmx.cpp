@@ -34,6 +34,22 @@ x::errors::Error Base::abort() {
     return this->dmx->TaskControl(this->task_handle, DAQmx_Val_Task_Abort);
 }
 
+std::pair<bool, x::errors::Error>
+Base::wait_for_clock(const x::telem::TimeSpan timeout) {
+    bool32 late = 0;
+    const auto err = this->dmx->WaitForNextSampleClock(
+        this->task_handle,
+        timeout.seconds(),
+        &late
+    );
+    // A write that came after its tick also fails the wait that follows it.
+    if (err.matches(ni::daqmx::MISSED_SAMPLE_CLOCK) ||
+        err.matches(ni::daqmx::MISSED_SAMPLE_CLOCKS) ||
+        err.matches(ni::daqmx::WRITE_LATE))
+        return {true, x::errors::NIL};
+    return {late != 0, err};
+}
+
 DigitalWriter::DigitalWriter(
     const std::shared_ptr<ni::daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
@@ -142,8 +158,11 @@ int64 SkewTrackingReader<T>::update_skew(const size_t &n_requested) {
     if (const auto err = this->dmx->GetReadTotalSampPerChanAcquired(
             this->task_handle,
             &next_total_samples_acquired
-        ))
+        )) {
         LOG(WARNING) << "[ni] failed to get total samples acquired: " << err;
+        this->total_samples_requested += n_requested;
+        return 0;
+    }
     if (next_total_samples_acquired < this->total_samples_acquired) {
         LOG(WARNING) << "[ni] hardware reader detected recovery from failure.";
         this->total_samples_requested = 0;

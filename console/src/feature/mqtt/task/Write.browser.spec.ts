@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, icd, mqtt, type Synnax, task } from "@synnaxlabs/client";
+import { channel, icd, mqtt, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -20,7 +20,6 @@ import { describe, expect, it } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import { createBroker, openScanner } from "@/feature/mqtt/testutil";
-import { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 import {
   createICDReaderClient,
@@ -133,7 +132,7 @@ const createWriteConfig = (
 
 interface RenderWriteOptions extends RenderTaskFormTabOptions {
   /** The broker of the task. Absent creates one. */
-  dev?: device.Device;
+  dev?: mqtt.broker.Broker;
 }
 
 // The form body renders against a configured broker only.
@@ -371,10 +370,9 @@ describe("MQTT Write form", () => {
     const [next] = boundChannels(moved.config.targets[0]);
     expect(next).not.toBe(0);
     expect(next).not.toBe(stored);
-    const updated = await client.devices.retrieve({
-      key: first.dev.key,
-      schemas: MQTT.Device.SCHEMAS,
-    });
+    const updated = MQTT.Task.storedBrokerOf(
+      await client.mqtt.brokers.retrieve({ key: first.dev.key }),
+    );
     expect(updated.properties.write).toEqual({
       [`plant/valve/set#${setpoint.key}`]: stored,
       [`plant/valve/speed#${setpoint.key}`]: next,
@@ -2992,10 +2990,9 @@ describe("MQTT Write form", () => {
       const keys = created.config.targets.map((t) =>
         t.type === "sparkplug" ? t.channel : 0,
       );
-      const updated = await client.devices.retrieve({
-        key: dev.key,
-        schemas: MQTT.Device.SCHEMAS,
-      });
+      const updated = MQTT.Task.storedBrokerOf(
+        await client.mqtt.brokers.retrieve({ key: dev.key }),
+      );
       expect(updated.properties.write).toEqual({
         "spBv1.0/plant/line1/ovenA/zone 1/setpoint": keys[0],
         "spBv1.0/plant/line1//running": keys[1],
@@ -3036,22 +3033,14 @@ describe("MQTT Write form", () => {
     });
 
     it("should reuse the command channel of a tag that the device stores", async () => {
-      const dev = await createBroker(client);
       const storedCh = await client.channels.create({
         name: uniqueName("mqtt_cmd"),
         dataType: "float64",
         virtual: true,
       });
-      const properties = {
-        ...MQTT.Device.ZERO_PROPERTIES,
-        write: { "spBv1.0/plant/line1//setpoint": storedCh.key },
-      };
-      await Device.setProperties(
-        client,
-        { key: dev.key, properties },
-        MQTT.Device.ZERO_PROPERTIES,
-        MQTT.Device.SCHEMAS,
-      );
+      const dev = await createBroker(client, {
+        properties: { write: { "spBv1.0/plant/line1//setpoint": storedCh.key } },
+      });
       const config = createWriteConfig(dev.key, [createTagTarget("s1", "setpoint")]);
       const draft = await createDraft(client, config);
       const { container } = await renderTaskFormTab(
@@ -3142,10 +3131,9 @@ describe("MQTT Write form", () => {
         `${prefix}_value_cmd`,
         `${prefix}_open_cmd`,
       ]);
-      const updated = await client.devices.retrieve({
-        key: dev.key,
-        schemas: MQTT.Device.SCHEMAS,
-      });
+      const updated = MQTT.Task.storedBrokerOf(
+        await client.mqtt.brokers.retrieve({ key: dev.key }),
+      );
       expect(updated.properties.write).toEqual({
         [`${topic}#${value.key}`]: keys[0],
         [`${topic}#${open.key}`]: keys[1],
@@ -3179,17 +3167,19 @@ describe("MQTT Write form", () => {
         index: index.key,
       });
       // Configure stores each command channel that it gives a field.
-      await Device.setProperties(
-        client,
-        {
-          key: dev.key,
-          properties: {
-            ...MQTT.Device.ZERO_PROPERTIES,
-            write: { [`plant/valve/set#${count.key}`]: old.key },
-          },
-        },
-        MQTT.Device.ZERO_PROPERTIES,
-        MQTT.Device.SCHEMAS,
+      await client.mqtt.brokers.dispatch(
+        dev.key,
+        mqtt.broker.set({
+          path: ["writes"],
+          value: [
+            {
+              type: "plain",
+              topic: "plant/valve/set",
+              field: count.key,
+              channel: old.key,
+            },
+          ],
+        }),
       );
       const draft = await createDraft(
         client,

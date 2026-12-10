@@ -38,7 +38,7 @@ client = sy.Synnax()
 
 # Retrieve the LabJack device from Synnax
 # Update this with the name you gave the device in the Synnax Console
-dev = client.devices.retrieve(name="My LabJack T7")
+dev = client.labjack.devices.retrieve(name="My LabJack T7")
 
 # Create an index channel that will be used to store the timestamps for the data.
 labjack_tc_time = client.channels.create(

@@ -78,7 +78,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import labjack
 
-dev = client.devices.retrieve(key="<serial number>")
+dev = client.labjack.devices.retrieve(name="T7-8422")
 time = client.channels.create(
     name="lj1_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -114,7 +114,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { labjack } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<serial number>" });
+const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
 const time = await client.channels.create({
   name: "lj1_time",
   isIndex: true,
@@ -159,7 +159,7 @@ Tare sets the current value of an analog channel to zero. The task must be runni
 
 | Console label | Python field           | Default | Notes                                                     |
 | ------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Device        | `device`               |         | The serial number of the device.                          |
+| Device        | `device`               |         | The key of the LabJack device.                            |
 | Sample rate   | `sample_rate`          | 10 Hz   | Up to 50,000 Hz in the Console.                           |
 | Stream rate   | `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
 | Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |

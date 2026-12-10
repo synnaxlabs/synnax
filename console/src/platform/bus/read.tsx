@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { bus, device, icd } from "@synnaxlabs/client";
+import type { bus, icd } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep, type record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -25,7 +25,8 @@ import { ICD } from "@/platform/icd";
 
 /** The config of a task that reads the ICD entries of one device. */
 export interface ReadConfig extends record.Unknown {
-  device: device.Key;
+  /** The device of the task. A typed device can be absent until the user picks one. */
+  device?: string;
   entries: bus.ReadEntry[];
 }
 

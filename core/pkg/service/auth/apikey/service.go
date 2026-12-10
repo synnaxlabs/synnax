@@ -42,6 +42,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the system clock.
 	Clock xtime.Clock
+	// MaxLifetime is the longest lifetime of a key that a client creates.
+	//
+	// [OPTIONAL] - Defaults to zero, which means no limit.
+	MaxLifetime telem.TimeSpan
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -55,6 +59,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Clock = override.Nil(c.Clock, other.Clock)
+	c.MaxLifetime = override.Numeric(c.MaxLifetime, other.MaxLifetime)
 	return c
 }
 
@@ -108,6 +113,53 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 }
 
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
+
+// MaxLifetime returns the longest lifetime of a key that a client creates, or zero when
+// there is no limit.
+func (s *Service) MaxLifetime() telem.TimeSpan { return s.cfg.MaxLifetime }
+
+// Expires returns when a key created now with expiry stops logging in. An expiry with
+// no variant is the longest one. It returns a validation error when a lifetime is not
+// positive, a time is not in the future, or either is past the maximum lifetime.
+func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
+	now := s.now()
+	maxLifetime := s.cfg.MaxLifetime
+	capped := maxLifetime > 0
+	v := validate.New("api_key")
+	switch e := expiry.Variant.(type) {
+	case nil, LongestExpiry:
+		if !capped {
+			return telem.TimeStampMax, nil
+		}
+		return now.Add(maxLifetime), nil
+	case LifetimeExpiry:
+		v.Ternary("expiry.value", e.Value <= 0, "must be positive")
+		v.Ternaryf(
+			"expiry.value",
+			capped && e.Value > maxLifetime,
+			"must be at most %s",
+			maxLifetime,
+		)
+		if err := v.Error(); err != nil {
+			return 0, err
+		}
+		return now.Add(e.Value), nil
+	case AtExpiry:
+		v.Ternary("expiry.value", e.Value <= now, "must be in the future")
+		v.Ternaryf(
+			"expiry.value",
+			capped && e.Value > now.Add(maxLifetime),
+			"must be at most %s from now",
+			maxLifetime,
+		)
+		if err := v.Error(); err != nil {
+			return 0, err
+		}
+		return e.Value, nil
+	default:
+		panic(errors.Newf("api_key: unknown expiry %T", e))
+	}
+}
 
 func (s *Service) expired(k APIKey) bool {
 	return s.now() >= k.Expires

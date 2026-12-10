@@ -31,8 +31,8 @@ type Writer struct {
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
-// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
-// actions it broadcasts, so the client that sent them recognizes its own echo.
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the actions
+// it broadcasts, so the client that sent them recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
 	return w

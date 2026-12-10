@@ -273,7 +273,7 @@ jobs:
     needs: [dismiss, judge]
     if: always() && needs.dismiss.result != 'skipped'
     name: Start Check - Review
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read

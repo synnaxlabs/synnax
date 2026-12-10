@@ -9,6 +9,9 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+# Downloads the Core and Driver of run REF_RUN_ID into $HOME/synnax-binaries. With
+# VERSION_SKEW=true, also downloads the release-stamped Driver as synnax-driver-release.
+
 set -euo pipefail
 
 echo "Setting up artifacts download..."
@@ -70,6 +73,11 @@ download_artifacts() {
         exit 1
     fi
 
+    if [ "${VERSION_SKEW:-}" = "true" ]; then
+        .github/scripts/download_run_artifacts.sh "$run_id" \
+            "synnax-driver-release-${os_suffix}" ./release-binaries
+    fi
+
     echo "✅ Artifacts downloaded successfully"
 }
 
@@ -97,6 +105,13 @@ setup_binaries() {
         "$HOME/synnax-binaries/synnax-driver"
     echo "✅ Driver binary copied successfully"
 
+    if [ "${VERSION_SKEW:-}" = "true" ]; then
+        local os
+        os=$(get_os_suffix)
+        cp "./release-binaries/synnax-driver-release-$os/synnax-driver-release-$os" \
+            "$HOME/synnax-binaries/synnax-driver-release"
+    fi
+
     chmod +x $HOME/synnax-binaries/synnax*
 
     # Verify setup
@@ -118,7 +133,9 @@ main() {
         && [ -f "$HOME/synnax-binaries/.run-id" ] \
         && [ "$(cat "$HOME/synnax-binaries/.run-id")" = "$run_key" ] \
         && [ -f "$HOME/synnax-binaries/synnax" ] \
-        && [ -f "$HOME/synnax-binaries/synnax-driver" ]; then
+        && [ -f "$HOME/synnax-binaries/synnax-driver" ] \
+        && { [ "${VERSION_SKEW:-}" != "true" ] \
+            || [ -f "$HOME/synnax-binaries/synnax-driver-release" ]; }; then
         echo "Binaries for run $REF_RUN_ID already present, skipping download"
         exit 0
     fi

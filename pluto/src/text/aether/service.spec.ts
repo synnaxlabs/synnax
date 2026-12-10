@@ -1,0 +1,173 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { text } from "@/text/aether";
+
+const FONT = "12px mono";
+
+// Every character is 6 wide. Capitals rise 8 above the baseline, and a "g" drops 3
+// below it.
+const measure = (t: string): TextMetrics => ({
+  width: t.length * 6,
+  actualBoundingBoxLeft: 0,
+  actualBoundingBoxRight: t.length * 6,
+  actualBoundingBoxAscent: 8,
+  actualBoundingBoxDescent: t.includes("g") ? 3 : 0,
+  fontBoundingBoxAscent: 10,
+  fontBoundingBoxDescent: 3,
+  emHeightAscent: 10,
+  emHeightDescent: 3,
+  alphabeticBaseline: 0,
+  hangingBaseline: 8,
+  ideographicBaseline: -3,
+});
+
+interface Measured {
+  service: text.Service;
+  /** The font set on the context at each measure. */
+  fonts: string[];
+  /** How many times the service made its measure context. */
+  created: () => number;
+}
+
+const setup = (): Measured => {
+  const fonts: string[] = [];
+  let created = 0;
+  const service = new text.Service(() => {
+    created++;
+    const ctx: text.MeasureContext = {
+      font: "",
+      textBaseline: "alphabetic",
+      measureText: (t: string) => {
+        fonts.push(ctx.font);
+        return measure(t);
+      },
+    };
+    return ctx;
+  });
+  return { service, fonts, created: () => created };
+};
+
+describe("Service", () => {
+  describe("measure context", () => {
+    it("should not make its context until it first measures", () => {
+      const { service, created } = setup();
+      expect(created()).toEqual(0);
+      service.width("a", FONT);
+      service.width("b", FONT);
+      expect(created()).toEqual(1);
+    });
+
+    it("should measure in the font it is given", () => {
+      const { service, fonts } = setup();
+      service.width("a", FONT);
+      service.width("a", "14px serif");
+      expect(fonts).toEqual([FONT, "14px serif"]);
+    });
+  });
+
+  describe("width", () => {
+    it("should return how far the text moves the cursor", () => {
+      expect(setup().service.width("hello", FONT)).toEqual(30);
+    });
+  });
+
+  describe("dimensions", () => {
+    it("should return the ink box of the text", () => {
+      expect(setup().service.dimensions("gap", FONT)).toEqual({
+        width: 18,
+        height: 11,
+      });
+    });
+  });
+
+  describe("capHeight", () => {
+    it("should return the height of a capital above the baseline", () => {
+      expect(setup().service.capHeight(FONT)).toEqual(8);
+    });
+
+    it("should measure each font once", () => {
+      const { service, fonts } = setup();
+      service.capHeight(FONT);
+      service.capHeight(FONT);
+      expect(fonts).toHaveLength(1);
+    });
+  });
+
+  describe("wrap", () => {
+    const wrap = (value: string, width: number): string[] =>
+      setup().service.wrap(value, FONT, width);
+
+    it("should break lines at spaces", () => {
+      expect(wrap("alpha beta gamma", 66)).toEqual(["alpha beta", "gamma"]);
+    });
+
+    it("should break a word wider than the line between letters", () => {
+      expect(wrap("abcdefghijkl", 30)).toEqual(["abcde", "fghij", "kl"]);
+    });
+
+    it("should keep text that fits on one line", () => {
+      expect(wrap("short", 66)).toEqual(["short"]);
+    });
+
+    it("should return one empty line for empty text", () => {
+      expect(wrap("", 66)).toEqual([""]);
+    });
+  });
+
+  describe("atlas", () => {
+    class StubCanvas {
+      constructor(
+        readonly width: number,
+        readonly height: number,
+      ) {}
+      getContext() {
+        return {
+          font: "",
+          textAlign: "left",
+          textBaseline: "alphabetic",
+          fillStyle: "",
+          scale: () => {},
+          clearRect: () => {},
+          fillText: () => {},
+        };
+      }
+    }
+    beforeEach(() => vi.stubGlobal("OffscreenCanvas", StubCanvas));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("should keep one atlas for a font, color, and scale", () => {
+      const { service } = setup();
+      expect(service.atlas(FONT, "#ffffff", 2)).toBe(service.atlas(FONT, "#ffffff", 2));
+    });
+
+    it("should build a new atlas for another color or scale", () => {
+      const { service } = setup();
+      const atlas = service.atlas(FONT, "#ffffff", 2);
+      expect(service.atlas(FONT, "#000000", 2)).not.toBe(atlas);
+      expect(service.atlas(FONT, "#ffffff", 4)).not.toBe(atlas);
+    });
+
+    it("should build a new atlas only after a clear", () => {
+      const { service } = setup();
+      const atlas = service.atlas(FONT, "#ffffff", 2);
+      service.clear();
+      expect(service.atlas(FONT, "#ffffff", 2)).not.toBe(atlas);
+    });
+
+    it("should measure text in an atlas as the sum of its glyphs' advances", () => {
+      expect(setup().service.dimensions("14:05", FONT, { useAtlas: true })).toEqual({
+        width: 30,
+        height: 8,
+      });
+    });
+  });
+});

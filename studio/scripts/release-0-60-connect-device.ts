@@ -39,7 +39,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const rack = capture.treeItem(page, "rack:", "Test stand DAQ");
     await session.waitFor(rack);
     await rack.dispatchEvent("click");
-    await session.waitFor(capture.treeItem(page, "device:", "NI PXIe-6363"));
+    await session.waitFor(capture.treeItem(page, "ni_device:", "NI PXIe-6363"));
     await session.settle(400);
 
     await capture.clickToolbarCreate(session);

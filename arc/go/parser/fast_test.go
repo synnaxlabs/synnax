@@ -18,6 +18,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,9 +44,7 @@ func (c *itemCounter) EnterTopLevelItem(*parser.TopLevelItemContext) { c.count++
 
 func (c *itemCounter) EnterStatement(*parser.StatementContext) { c.count++ }
 
-func (c *itemCounter) EnterStageItem(*parser.StageItemContext) { c.count++ }
-
-func (c *itemCounter) EnterSequenceItem(*parser.SequenceItemContext) { c.count++ }
+func (c *itemCounter) EnterBodyItem(*parser.BodyItemContext) { c.count++ }
 
 func countItems(src string) int {
 	GinkgoHelper()
@@ -106,8 +105,9 @@ var _ = Describe("Fast parse", func() {
 		),
 	)
 
-	// A parse that reads to the end of the chain at each link takes 16 times as long
-	// for 4 times the links. Each length takes its fastest of three runs.
+	// A parse that reads to the end of the chain at each link takes 256 times as long
+	// for 16 times the links, and a linear parse 16 times. The bound of 64 is far from
+	// both. Each length takes its fastest of five runs, each after a GC.
 	DescribeTable(
 		"Should parse in time linear in the length of a chain",
 		func(
@@ -115,15 +115,16 @@ var _ = Describe("Fast parse", func() {
 		) {
 			fastest := func(n int) time.Duration {
 				best := time.Duration(math.MaxInt64)
-				for range 3 {
+				for range 5 {
+					runtime.GC()
 					start := time.Now()
 					parse(n)
 					best = min(best, time.Since(start))
 				}
 				return best
 			}
-			short, long := fastest(1_000), fastest(4_000)
-			Expect(long).To(BeNumerically("<", 8*short))
+			short, long := fastest(1_000), fastest(16_000)
+			Expect(long).To(BeNumerically("<", 64*short))
 		},
 		Entry("'-'", func(n int) { MustSucceed(parser.Parse(chain("x - ")(n))) }),
 		Entry("calls", func(n int) { MustSucceed(parser.Parse(chain("x(1) + ")(n))) }),

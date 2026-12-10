@@ -12,8 +12,8 @@ from console.task.bus import TCPRead
 from synnax import tcp
 from tests.console.task.tcp_case import TCPCase
 
-# The simulator sends a temperature and a pressure on each line: "21.500,101.300".
-# Each maps to the range its values stay in.
+# The simulator sends a temperature and a pressure on each line: "21.500,101.300". Each
+# maps to the range its values stay in.
 FIELDS = {"temperature": (15.0, 25.0), "pressure": (98.0, 102.0)}
 
 

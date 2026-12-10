@@ -70,8 +70,7 @@ class ChannelGroups(ConsoleCase):
         # Verify channel is inside the group.
         self.console.channels.expand_group(METRICS_GROUP)
         group = self.console.channels.tree.get_group(self.group_a)
-        if not self.console.channels.tree.is_expanded(group):
-            self.console.channels.tree.expand(group)
+        self.console.channels.tree.expand(group)
         ch = self.console.channels.tree.find_by_name("channel:", self.channels[2])
         assert ch is not None and ch.is_visible(), (
             f"Channel '{self.channels[2]}' should be inside '{self.group_a}'"
@@ -95,8 +94,7 @@ class ChannelGroups(ConsoleCase):
         self.log("Testing create nested group")
         self.console.channels.expand_group(METRICS_GROUP)
         group_item = self.console.channels.tree.get_group(self.group_a)
-        if not self.console.channels.tree.is_expanded(group_item):
-            self.console.channels.tree.expand(group_item)
+        self.console.channels.tree.expand(group_item)
 
         found = [
             self.console.channels.tree.find_by_name("channel:", n)
@@ -110,8 +108,7 @@ class ChannelGroups(ConsoleCase):
         # Verify nested group is visible.
         self.console.channels.expand_group(METRICS_GROUP)
         group_item = self.console.channels.tree.get_group(self.group_a)
-        if not self.console.channels.tree.is_expanded(group_item):
-            self.console.channels.tree.expand(group_item)
+        self.console.channels.tree.expand(group_item)
         nested = self.console.channels.tree.get_group(self.group_b)
         assert nested.is_visible(), (
             f"Nested group '{self.group_b}' should be visible inside '{self.group_a}'"
@@ -125,13 +122,11 @@ class ChannelGroups(ConsoleCase):
         # Expand to access nested group_b.
         self.console.channels.expand_group(METRICS_GROUP)
         parent = self.console.channels.tree.get_group(self.group_a)
-        if not self.console.channels.tree.is_expanded(parent):
-            self.console.channels.tree.expand(parent)
+        self.console.channels.tree.expand(parent)
 
         # Delete nested group_b first (expand so Ungroup appears).
         nested = self.console.channels.tree.get_group(self.group_b)
-        if not self.console.channels.tree.is_expanded(nested):
-            self.console.channels.tree.expand(nested)
+        self.console.channels.tree.expand(nested)
         self.console.channels.tree.delete_group(nested)
         self.console.channels.hide_channels()
 
@@ -152,8 +147,7 @@ class ChannelGroups(ConsoleCase):
             if not leftover:
                 break
             item = leftover[0]
-            if not tree.is_expanded(item):
-                tree.expand(item)
+            tree.expand(item)
             tree.delete_group(item)
         self.console.channels.hide_channels()
 

@@ -450,13 +450,16 @@ func (w Writer) parentScope(
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus:
+		fallthrough
+	default:
+		return "", validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"must be a group, project, or rack, got %q",
+			parent.Type,
+		), "parent")
 	}
-	return "", validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"must be a group, project, or rack, got %q",
-		parent.Type,
-	), "parent")
 }
 
 func checkScope(g Group, parentScope resource.Type) error {

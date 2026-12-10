@@ -70,6 +70,28 @@ channel::OutputRegisterBit holding_bit(
     return ch;
 }
 
+/// @brief a sink that converts a frame to commands as a write task does.
+class CommandSink final : public common::Sink {
+public:
+    explicit CommandSink(const std::vector<Output> &outputs): Sink(outputs) {}
+
+    /// @returns the commands of fr.
+    const Commands &commands(const x::telem::Frame &fr) { return this->convert(fr); }
+
+    x::errors::Error write(x::telem::Frame &) override { return x::errors::NIL; }
+};
+
+/// @brief writes the commands of fr to dev with writer, each converted to the data type
+/// of its output.
+x::errors::Error write_frame(
+    Writer &writer,
+    const std::shared_ptr<device::Device> &dev,
+    const x::telem::Frame &fr
+) {
+    CommandSink sink(writer.outputs());
+    return writer.write(dev, sink.commands(fr));
+}
+
 testutil::SlaveConfig coils_on(const int port) {
     testutil::SlaveConfig cfg;
     cfg.port = port;
@@ -89,11 +111,11 @@ TEST(CoilWriter, LeavesGapsUntouched) {
 
     x::telem::Frame first(1);
     first.emplace(1, x::telem::Series(static_cast<uint8_t>(0)));
-    ASSERT_NIL(writer.write(dev, first));
+    ASSERT_NIL(write_frame(writer, dev, first));
     slave.set_coil(5, 0);
     x::telem::Frame second(1);
     second.emplace(2, x::telem::Series(static_cast<uint8_t>(0)));
-    ASSERT_NIL(writer.write(dev, second));
+    ASSERT_NIL(write_frame(writer, dev, second));
 
     EXPECT_EQ(slave.get_coil(3), 0);
     EXPECT_EQ(slave.get_coil(4), 1);
@@ -116,7 +138,7 @@ TEST(CoilWriter, WritesWithoutReadingCoils) {
 
     x::telem::Frame fr(1);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(0)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_coil(2), 0);
     EXPECT_EQ(slave.get_coil(5), 1);
     slave.stop();
@@ -133,17 +155,17 @@ TEST(CoilWriter, NonZeroCommandOfAnyType) {
 
     x::telem::Frame on(1);
     on.emplace(1, x::telem::Series(1.0f));
-    ASSERT_NIL(writer.write(dev, on));
+    ASSERT_NIL(write_frame(writer, dev, on));
     EXPECT_EQ(slave.get_coil(0), 1);
 
     x::telem::Frame off(1);
     off.emplace(1, x::telem::Series(0.0));
-    ASSERT_NIL(writer.write(dev, off));
+    ASSERT_NIL(write_frame(writer, dev, off));
     EXPECT_EQ(slave.get_coil(0), 0);
 
     x::telem::Frame wide(1);
     wide.emplace(1, x::telem::Series(static_cast<uint16_t>(256)));
-    ASSERT_NIL(writer.write(dev, wide));
+    ASSERT_NIL(write_frame(writer, dev, wide));
     EXPECT_EQ(slave.get_coil(0), 1);
     slave.stop();
 }
@@ -162,7 +184,7 @@ TEST(CoilWriter, MergesAdjacentCoils) {
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
     fr.emplace(2, x::telem::Series(static_cast<uint8_t>(1)));
     fr.emplace(3, x::telem::Series(static_cast<uint8_t>(1)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_coil(3), 1);
     EXPECT_EQ(slave.get_coil(4), 1);
     EXPECT_EQ(slave.get_coil(5), 0);
@@ -190,7 +212,7 @@ TEST(RegisterWriter, MergesAdjacentRegisters) {
     fr.emplace(1, x::telem::Series(1.5f));
     fr.emplace(2, x::telem::Series(static_cast<uint16_t>(42)));
     fr.emplace(3, x::telem::Series(static_cast<uint16_t>(7)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
 
     uint16_t words[2] = {slave.get_holding_register(0), slave.get_holding_register(1)};
     const auto value = ASSERT_NIL_P(
@@ -217,7 +239,7 @@ TEST(RegisterWriter, IllegalAddressNamesChannel) {
 
     x::telem::Frame fr(1);
     fr.emplace(1, x::telem::Series(static_cast<uint16_t>(1)));
-    const auto err = writer.write(dev, fr);
+    const auto err = write_frame(writer, dev, fr);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
     EXPECT_EQ(err.data(), "setpoint (holding registers 500): Illegal data address");
     slave.stop();
@@ -251,7 +273,7 @@ TEST(RegisterBitWriter, KeepsOtherBits) {
     x::telem::Frame fr(2);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
     fr.emplace(2, x::telem::Series(static_cast<uint8_t>(0)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_holding_register(3), 0b0000'0000'1110'0001);
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 1);
     EXPECT_EQ(slave.requests(MODBUS_FC_WRITE_MULTIPLE_REGISTERS), 1);
@@ -259,7 +281,7 @@ TEST(RegisterBitWriter, KeepsOtherBits) {
     slave.set_holding_register(3, 0b1000'0000'0000'0001);
     x::telem::Frame second(1);
     second.emplace(2, x::telem::Series(1.0f));
-    ASSERT_NIL(writer.write(dev, second));
+    ASSERT_NIL(write_frame(writer, dev, second));
     EXPECT_EQ(slave.get_holding_register(3), 0b1000'0000'0001'0001);
     slave.stop();
 }
@@ -284,7 +306,7 @@ TEST(RegisterBitWriter, OneWritePerRegister) {
     x::telem::Frame fr(2);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
     fr.emplace(2, x::telem::Series(static_cast<uint8_t>(1)));
-    ASSERT_NIL(writer.write(dev, fr));
+    ASSERT_NIL(write_frame(writer, dev, fr));
     EXPECT_EQ(slave.get_holding_register(1), 0b100);
     EXPECT_EQ(slave.get_holding_register(2), 0xFFFF);
     EXPECT_EQ(slave.get_holding_register(9), 0x8000);
@@ -304,7 +326,7 @@ TEST(RegisterBitWriter, IllegalAddressNamesChannel) {
 
     x::telem::Frame fr(1);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
-    const auto err = writer.write(dev, fr);
+    const auto err = write_frame(writer, dev, fr);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
     EXPECT_EQ(err.data(), "alarm (holding registers 500): Illegal data address");
     slave.stop();

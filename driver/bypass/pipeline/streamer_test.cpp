@@ -137,9 +137,7 @@ TEST(StreamerTest, DeliversLocalBusFrames) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     auto streamer = open_test_streamer(bus, reads);
-    x::telem::Frame local_frame;
-    local_frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
-    bus->publish(local_frame);
+    bus->publish(float_frame(42));
     auto frame = ASSERT_NIL_P(streamer->read());
     ASSERT_EQ(frame.size(), 1);
     streamer->close_send();
@@ -218,23 +216,8 @@ TEST(StreamerTest, ReopensCoreWithChannelsSetWhileUnreachable) {
 TEST(StreamerTest, DeliversCoreFrames) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame server_frame;
-    server_frame.emplace(1, x::telem::Series(static_cast<float>(99.0)));
-    reads->push_back(std::move(server_frame));
+    reads->push_back(float_frame(99));
     auto streamer = open_test_streamer(bus, reads);
-    auto frame = ASSERT_NIL_P(streamer->read());
-    ASSERT_EQ(frame.size(), 1);
-    streamer->close_send();
-    ASSERT_NIL(streamer->close());
-}
-
-TEST(StreamerTest, DeliversLocalFramesRegardlessOfAuthority) {
-    auto bus = std::make_shared<Bus>();
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto streamer = open_test_streamer(bus, reads);
-    x::telem::Frame local_frame;
-    local_frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
-    bus->publish(local_frame);
     auto frame = ASSERT_NIL_P(streamer->read());
     ASSERT_EQ(frame.size(), 1);
     streamer->close_send();
@@ -362,9 +345,7 @@ TEST(StreamerTest, InjectsExcludeGroupsFromSubjectGroup) {
     auto bus = std::make_shared<Bus>();
     const x::control::Subject grouped_subject{"grouped_writer", "gw-1", 42};
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame server_frame;
-    server_frame.emplace(1, x::telem::Series(static_cast<float>(99.0)));
-    reads->push_back(std::move(server_frame));
+    reads->push_back(float_frame(99));
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
         std::vector{
             ::driver::pipeline::testutil::StreamerConfig{reads, {}, x::errors::NIL}
@@ -382,9 +363,7 @@ TEST(StreamerTest, DoesNotInjectExcludeGroupsWhenGroupIsZero) {
     auto bus = std::make_shared<Bus>();
     const x::control::Subject no_group_subject{"no_group", "ng-1", 0};
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame server_frame;
-    server_frame.emplace(1, x::telem::Series(static_cast<float>(99.0)));
-    reads->push_back(std::move(server_frame));
+    reads->push_back(float_frame(99));
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
         std::vector{
             ::driver::pipeline::testutil::StreamerConfig{reads, {}, x::errors::NIL}
@@ -401,9 +380,7 @@ TEST(StreamerTest, DoesNotInjectExcludeGroupsWhenGroupIsZero) {
 TEST(StreamerTest, NonOutageReadErrorEndsRead) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame valid_frame;
-    valid_frame.emplace(1, x::telem::Series(static_cast<float>(99.0)));
-    reads->push_back(std::move(valid_frame));
+    reads->push_back(float_frame(99));
     reads->emplace_back();
     auto read_errors = std::make_shared<std::vector<x::errors::Error>>();
     read_errors->push_back(x::errors::NIL);
@@ -443,14 +420,10 @@ TEST(StreamerTest, ReadWakesOnLocalPushNotification) {
 TEST(StreamerTest, LocalFramesTakePriorityOverCoreFrames) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame server_frame;
-    server_frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
-    reads->push_back(std::move(server_frame));
+    reads->push_back(float_frame(1));
     auto streamer = open_test_streamer(bus, reads);
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    x::telem::Frame local_frame;
-    local_frame.emplace(1, x::telem::Series(static_cast<float>(2.0)));
-    bus->publish(local_frame);
+    bus->publish(float_frame(2));
     auto first = ASSERT_NIL_P(streamer->read());
     ASSERT_EQ(first.at<float>(1, 0), 2.0f);
     auto second = ASSERT_NIL_P(streamer->read());
@@ -495,9 +468,7 @@ TEST(StreamerTest, ServerFramesAdvanceBusAlignment) {
     // consumes it.
     ASSERT_EQ(handled.wait_for(std::chrono::seconds(5)), std::future_status::ready);
 
-    x::telem::Frame bus_frame;
-    bus_frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
-    bus->publish(bus_frame);
+    bus->publish(float_frame(1));
     auto local = ASSERT_NIL_P(streamer->read());
     auto local_alignment = local.series->at(0).alignment.uint64();
     EXPECT_GT(local_alignment, 5000)

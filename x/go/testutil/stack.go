@@ -19,8 +19,8 @@ import (
 // goroutineInfo is one goroutine of a stack dump.
 type goroutineInfo struct {
 	id uint64
-	// creator is the ID of the goroutine that started this one, or 0 when the dump
-	// does not name one.
+	// creator is the ID of the goroutine that started this one, or 0 when the dump does
+	// not name one.
 	creator uint64
 	state   string
 	top     string

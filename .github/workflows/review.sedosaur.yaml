@@ -76,7 +76,7 @@ jobs:
   start:
     if: ${{ !inputs.restore }}
     name: Prepare the review
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       checks: read
       pull-requests: read
@@ -381,7 +381,7 @@ jobs:
       always() && needs.start.outputs.skip == 'false' && needs.start.outputs.carried !=
       'true' && !inputs.replay
     name: Unwatch the pull request
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     steps:
       - name: Mint the GitHub App token
@@ -413,7 +413,7 @@ jobs:
       always() && needs.start.outputs.check != '' && needs.review.result != 'success' &&
       needs.start.outputs.carried != 'true'
     name: End the check run
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     steps:
       - name: Mint the GitHub App token
@@ -447,7 +447,7 @@ jobs:
   restore:
     if: inputs.restore
     name: Restore the summary
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: read
       checks: read
@@ -546,7 +546,7 @@ jobs:
     needs: [start, review, end]
     if: always() && needs.start.outputs.check != ''
     name: Start Check - Review
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read

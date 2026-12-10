@@ -27,19 +27,14 @@ import { NI } from "@/feature/ni";
 import { Panel } from "@/feature/panel";
 import { Persist } from "@/feature/persist";
 import { Project } from "@/feature/project";
-import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 import { Session } from "@/session";
-
-const useListenForLabJackDevices = FLAGS.typedLabJackDevices
-  ? LabJack.Device.useListenForChanges
-  : () => {};
 
 const SideEffect = (): null => {
   Device.useListenForChanges();
   EtherCAT.Slave.useListenForChanges();
   NI.Device.useListenForChanges();
-  useListenForLabJackDevices();
+  LabJack.Device.useListenForChanges();
   EtherCAT.Device.useListenForReplacements();
   Notifications.useForward();
   Link.useDeep();

@@ -98,17 +98,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	rbacSvc = fixture.RBAC
 	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
+		Authenticators: auth.Authenticators{
+			Password: passwordSvc,
+			APIKey:   apiKeySvc,
 		},
 	}))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
-		DB:      db,
-		RBAC:    rbacSvc,
-		Held:    apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	setPassword = bind.WritePrepared(binder, apiSvc.PrepareSet, apiSvc.Set)
 	createPassword = bind.WritePrepared(binder, apiSvc.PrepareCreate, apiSvc.Create)

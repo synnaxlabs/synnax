@@ -11,6 +11,7 @@ package state
 
 import (
 	"context"
+	"iter"
 	"maps"
 	"runtime"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -54,6 +56,59 @@ type Config struct {
 	// of the state, once it ends, on a step of the owner. It must return at once. A nil
 	// OnDead gets nothing.
 	OnDead func(dead []Dead)
+	// Bounds are the bounds at which an open segment seals. A zero field takes its
+	// default: 1 GiB, 4,096 pointers, or 7 days.
+	//
+	// [OPTIONAL]
+	Bounds Bounds
+	// OpenPointers is the number of durable pointers of the open segments that no
+	// writer holds past which a switch seals the ones with the most pointers. Zero
+	// takes 16 MiB of the 36-byte pointer records of a head.
+	//
+	// [OPTIONAL]
+	OpenPointers int
+	// Now returns the time of the clock of the database. Nil takes telem.Now.
+	//
+	// [OPTIONAL]
+	Now func() telem.TimeStamp
+}
+
+// openPointers is the default of Config.OpenPointers.
+const openPointers = 16 << 20 / 36
+
+// Bounds are the bounds of an open segment.
+type Bounds struct {
+	// Length is the stream length.
+	Length int64
+	// Pointers is the number of pointers.
+	Pointers int
+	// Span is the time from the first stamp.
+	Span telem.TimeSpan
+}
+
+// defaultBounds are the defaults of Config.Bounds.
+var defaultBounds = Bounds{Length: 1 << 30, Pointers: 4096, Span: 7 * telem.Day}
+
+// Reached returns true when s is at a bound of b at the stamp at, which is its last
+// stamp or the first one that a writer would add to it.
+func (b Bounds) Reached(s Segment, at telem.TimeStamp) bool {
+	n := s.Pointers.Len()
+	return int64(s.Length) >= b.Length || n >= b.Pointers ||
+		n > 0 && telem.TimeSpan(at-s.Pointers.At(0).First) >= b.Span
+}
+
+// orDefault returns b with each zero field set to its default.
+func (b Bounds) orDefault() Bounds {
+	if b.Length == 0 {
+		b.Length = defaultBounds.Length
+	}
+	if b.Pointers == 0 {
+		b.Pointers = defaultBounds.Pointers
+	}
+	if b.Span == 0 {
+		b.Span = defaultBounds.Span
+	}
+	return b
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -64,6 +119,12 @@ func (c Config) validate() error {
 	v.NotNil("append", c.Append)
 	v.NotNil("executor", c.Executor)
 	v.NotNil("on_head", c.OnHead)
+	v.Ternary(
+		"bounds",
+		c.Bounds.Length < 0 || c.Bounds.Pointers < 0 || c.Bounds.Span < 0,
+		"must not be negative",
+	)
+	v.Ternary("open_pointers", c.OpenPointers < 0, "must not be negative")
 	return v.Error()
 }
 
@@ -119,6 +180,13 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
+	cfg.Bounds = cfg.Bounds.orDefault()
+	if cfg.OpenPointers == 0 {
+		cfg.OpenPointers = openPointers
+	}
+	if cfg.Now == nil {
+		cfg.Now = telem.Now
+	}
 	s := &State{
 		cfg:     cfg,
 		core:    newCore(cfg.Versions),
@@ -135,6 +203,9 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	return s, nil
 }
 
+// Bounds returns the bounds at which an open segment seals, with each default set.
+func (s *State) Bounds() Bounds { return s.cfg.Bounds }
+
 // Replay applies the records of the durable entry of sequence, in replay mode, before
 // Run. It returns an error that wraps ErrRefused for a record that breaks a rule, or
 // log.ErrUnknown for one this binary does not apply.
@@ -143,6 +214,11 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 	defer s.core.count.end()
 	return s.core.apply(sequence, records)
 }
+
+// Unsealed returns the segments that Replay left created and unsealed, with the key of
+// each, in rising order of segment ID. Each segment has its durable length and tail
+// checksum, and no pointers. Call it only before Run.
+func (s *State) Unsealed() iter.Seq2[uint32, Segment] { return s.core.unsealed() }
 
 // EndReplay ends replay mode and publishes the visible state of every key, so readers
 // see the replayed state before Run. It returns the durable state that replay built.

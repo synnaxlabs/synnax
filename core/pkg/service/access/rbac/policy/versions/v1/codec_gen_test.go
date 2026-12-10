@@ -22,6 +22,7 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -58,6 +59,9 @@ var _ = Describe("Codec", func() {
 				Internal: true,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.Policy]()).To(Equal("Policy"))
+		})
 	})
 })
 

@@ -65,6 +65,25 @@ var _ = Describe("Writer", func() {
 		return idxCh, dataCh
 	}
 
+	// openStreamer streams keys until the spec ends and returns its responses after the
+	// open acknowledgement.
+	openStreamer := func(
+		ctx SpecContext,
+		keys channel.Keys,
+	) confluence.Outlet[framer.StreamerResponse] {
+		GinkgoHelper()
+		streamer := MustSucceed(mockNode.Framer.NewStreamer(framer.StreamerConfig{
+			Keys:        keys,
+			SendOpenAck: new(true),
+		}))
+		_, out := confluencetestutil.Attach(streamer, 10)
+		sCtx, cancel := signal.WithCancel(ctx)
+		DeferCleanup(cancel)
+		streamer.Flow(sCtx)
+		Eventually(out.Outlet()).Should(Receive())
+		return out
+	}
+
 	createVirtual := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
@@ -559,16 +578,8 @@ var _ = Describe("Writer", func() {
 		idxCh, dataCh := createIndexed(ctx, telem.Float32T)
 		virtualCh := createVirtual(ctx)
 		keys := channel.Keys{idxCh.Key(), dataCh.Key(), virtualCh.Key()}
-		streamer := MustSucceed(mockNode.Framer.NewStreamer(framer.StreamerConfig{
-			Keys:        keys,
-			SendOpenAck: new(true),
-		}))
-		_, out := confluencetestutil.Attach(streamer, 10)
-		sCtx, cancel := signal.WithCancel(ctx)
-		defer cancel()
-		streamer.Flow(sCtx)
+		out := openStreamer(ctx, keys)
 		var res framer.StreamerResponse
-		Eventually(out.Outlet()).Should(Receive(&res))
 		w := MustOpen(writerSvc.Open(ctx, writer.Config{
 			ControlSubject: testSubject,
 			Keys:           keys,
@@ -594,16 +605,8 @@ var _ = Describe("Writer", func() {
 		func(ctx SpecContext) {
 			idxCh, dataCh := createIndexed(ctx, telem.Float32T)
 			keys := channel.Keys{idxCh.Key(), dataCh.Key()}
-			streamer := MustSucceed(mockNode.Framer.NewStreamer(framer.StreamerConfig{
-				Keys:        keys,
-				SendOpenAck: new(true),
-			}))
-			_, out := confluencetestutil.Attach(streamer, 10)
-			sCtx, cancel := signal.WithCancel(ctx)
-			defer cancel()
-			streamer.Flow(sCtx)
+			out := openStreamer(ctx, keys)
 			var res framer.StreamerResponse
-			Eventually(out.Outlet()).Should(Receive(&res))
 			w := MustOpen(writerSvc.Open(ctx, writer.Config{
 				ControlSubject: testSubject,
 				Keys:           keys,
@@ -648,18 +651,8 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				keys := channel.Keys{idxCh.Key(), dataCh.Key()}
 
-				streamer := MustSucceed(
-					mockNode.Framer.NewStreamer(framer.StreamerConfig{
-						Keys:        keys,
-						SendOpenAck: new(true),
-					}),
-				)
-				_, out := confluencetestutil.Attach(streamer, 10)
-				sCtx, cancel := signal.WithCancel(ctx)
-				defer cancel()
-				streamer.Flow(sCtx)
+				out := openStreamer(ctx, keys)
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
 
 				w := MustOpen(writerSvc.Open(ctx, writer.Config{
 					ControlSubject: testSubject,

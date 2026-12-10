@@ -589,7 +589,7 @@ TEST(Writer, SendJSONValues) {
     c.fix(b.key, synnax::icd::BooleanWriteValue{.value = true});
     c.fix(
         t.key,
-        synnax::icd::TimestampWriteValue{.value = x::telem::TimeStamp(x::telem::SECOND)}
+        synnax::icd::TimestampWriteValue{.value = x::telem::Timestamp(x::telem::SECOND)}
     );
     c.fix(j.key, synnax::icd::JSONWriteValue{.value = R"({"k":[1]})"});
     c.fix(id.key, synnax::icd::UUIDWriteValue{.value = key});
@@ -844,6 +844,125 @@ TEST(Writer, DropRefusedBinaryCommands) {
     EXPECT_EQ(
         decoded(c, sent(w, frame(3, x::telem::Series(2.0)))),
         (std::vector<std::vector<double>>{{5, 2}})
+    );
+}
+
+/// @brief it should read each text command by the data type of its series, so that a
+/// command of the old type and of a new type after a type change each send its value.
+TEST(Writer, ReadTextCommandsByTheirSeriesType) {
+    auto c = message();
+    c.bind(at("a", 0), 2, x::telem::FLOAT32_T);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(1.5F))),
+        (std::vector<std::string>{"1.5"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(std::int64_t{-7}))),
+        (std::vector<std::string>{"-7"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(std::uint8_t{9}))),
+        (std::vector<std::string>{"9"})
+    );
+}
+
+/// @brief it should read each JSON command by the data type of its series, and convert
+/// a command for a field that is not a number to the data type of its channel.
+TEST(Writer, ReadJSONCommandsByTheirSeriesType) {
+    auto c = json_message();
+    c.bind(field<synnax::icd::FloatJSONField>("a"), 2, x::telem::FLOAT32_T);
+    c.bind(field<synnax::icd::StringJSONField>("s"), 3, x::telem::STRING_T);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        sent(
+            w,
+            frame(2, x::telem::Series(1.5F), 3, x::telem::Series(std::string("on")))
+        ),
+        (std::vector<std::string>{R"({"a":1.5,"s":"on"})"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(std::int64_t{7}))),
+        (std::vector<std::string>{R"({"a":7,"s":"on"})"})
+    );
+    const auto id = x::uuid::create();
+    x::telem::Series ids(x::telem::UUID_T, 1);
+    ids.write(id.data(), 1);
+    EXPECT_EQ(
+        sent(w, frame(3, std::move(ids))),
+        (std::vector<std::string>{R"({"a":7,"s":")" + id.to_string() + R"("})"})
+    );
+}
+
+/// @brief it should read each binary command by the data type of its series, and
+/// refuse a command that its field cannot hold.
+TEST(Writer, ReadBinaryCommandsByTheirSeriesType) {
+    auto c = binary_message();
+    c.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT32_T);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        decoded(c, sent(w, frame(2, x::telem::Series(-3.0F)))),
+        (std::vector<std::vector<double>>{{-3}})
+    );
+    EXPECT_EQ(
+        decoded(c, sent(w, frame(2, x::telem::Series(std::int64_t{-100})))),
+        (std::vector<std::vector<double>>{{-100}})
+    );
+    EXPECT_EQ(
+        decoded(c, sent(w, frame(2, x::telem::Series(std::uint8_t{7})))),
+        (std::vector<std::vector<double>>{{7}})
+    );
+    assert_refuses_command(
+        w,
+        frame(2, x::telem::Series(std::int64_t{200})),
+        {},
+        "message cmd: field a: 200 is out of range for 8 bits"
+    );
+}
+
+/// @brief it should refuse a uuid command for a number field in each format, as after a
+/// type change of its channel to uuid, instead of throwing.
+TEST(Writer, RefuseUUIDCommandsForNumberFields) {
+    const auto id = x::uuid::create();
+    const auto uuids = [&id] {
+        x::telem::Series s(x::telem::UUID_T, 1);
+        s.write(id.data(), 1);
+        return frame(2, std::move(s));
+    };
+    const auto text = "message cmd: field a: \"" + id.to_string() +
+                      "\" is not a number";
+    auto b = binary_message();
+    b.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT32_T);
+    auto bw = ASSERT_NIL_P(b.create());
+    assert_refuses_command(bw, uuids(), {}, text);
+    auto t = message();
+    t.bind(at("a", 0), 2, x::telem::FLOAT32_T);
+    auto tw = ASSERT_NIL_P(t.create());
+    assert_refuses_command(tw, uuids(), {}, text);
+    auto j = json_message();
+    j.bind(field<synnax::icd::FloatJSONField>("a"), 2, x::telem::FLOAT32_T);
+    auto jw = ASSERT_NIL_P(j.create());
+    assert_refuses_command(jw, uuids(), {}, text);
+}
+
+/// @brief it should round a fractional command for an integer field to the nearest
+/// integer in JSON and binary, from a float channel and after a type change.
+TEST(Writer, RoundFractionalCommandsForIntegerFields) {
+    const auto commands = [] {
+        return frame(2, x::telem::Series(1.5), 3, x::telem::Series(1.5));
+    };
+    auto j = json_message();
+    j.bind(field<synnax::icd::IntegerJSONField>("a"), 2, x::telem::FLOAT64_T);
+    j.bind(field<synnax::icd::IntegerJSONField>("b"), 3, x::telem::INT32_T);
+    auto jw = ASSERT_NIL_P(j.create());
+    EXPECT_EQ(sent(jw, commands()), (std::vector<std::string>{R"({"a":2,"b":2})"}));
+    auto b = binary_message();
+    b.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT64_T);
+    b.bind(byte<synnax::icd::IntegerBinaryField>("b", 1), 3, x::telem::INT32_T);
+    auto bw = ASSERT_NIL_P(b.create());
+    EXPECT_EQ(
+        decoded(b, sent(bw, commands())),
+        (std::vector<std::vector<double>>{{2, 2}})
     );
 }
 

@@ -20,6 +20,7 @@ from examples.mqtt_sim import MQTTSim
 from console.task.mqtt import BROKER_FIELD_LABEL, MQTTRead
 from synnax import mqtt
 from tests.console.task.mqtt_case import MQTTCase
+from x import net
 
 TOPIC = "plant/sensors"
 WILDCARD_TOPIC = "plant/+"
@@ -32,7 +33,7 @@ class MQTTInvalidConfig(MQTTCase):
     A new task takes the only configured broker, so a second broker leaves it empty.
 
     Tests (run sequentially on one task page):
-        1. No device selected: the form blocks the deploy.
+        1. No broker selected: the form blocks the deploy.
         2. Wildcard topic: the form blocks the deploy at the topic field.
         3. No enabled entries: the form blocks the deploy, the footer shows the
            failure, and the task does not start.
@@ -40,6 +41,16 @@ class MQTTInvalidConfig(MQTTCase):
         5. Duplicate channel: a second task on the same field is rejected while
            the first one runs.
     """
+
+    second: mqtt.broker.Broker | None = None
+
+    def delete_test_servers(self) -> None:
+        """Delete the second broker too. Its reads keep their channels from deletion,
+        so the teardown deletes it before the channels."""
+        super().delete_test_servers()
+        if self.second is not None:
+            self.client.mqtt.brokers.delete(self.second.key)
+            self.second = None
 
     def run(self) -> None:
         page = self.test_no_device()
@@ -49,15 +60,15 @@ class MQTTInvalidConfig(MQTTCase):
         self.test_duplicate_channel(page)
 
     def test_no_device(self) -> MQTTRead:
-        self.log("Testing: No device selected")
+        self.log("Testing: No broker selected")
         rack = self.client.racks.retrieve(name=self.rack_name)
-        second = mqtt.Device(
-            host=MQTTSim.host,
-            port=MQTTSim.port,
-            name=f"{self.device_name} 2",
-            rack=rack.key,
+        self.second = self.client.mqtt.brokers.create(
+            mqtt.broker.Broker(
+                rack=rack.key,
+                name=f"{self.device_name} 2",
+                address=net.Address(host=MQTTSim.host, port=MQTTSim.port),
+            )
         )
-        self.create_test_devices([second])
         page = self.create_page(MQTTRead, prefix="MQTT Console Invalid")
         self.assert_device_required(page, label=BROKER_FIELD_LABEL)
         return page

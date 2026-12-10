@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -53,9 +54,9 @@ func (s leaveStep) String() string {
 	)
 }
 
-// leaveSteps returns every list of n steps of two writers in which writer 0 calls
-// first and no writer writes again before a write. Only lists with again hold a write
-// again at the last stamp.
+// leaveSteps returns every list of n steps of two writers in which writer 0 calls first
+// and no writer writes again before a write. Only lists with again hold a write again
+// at the last stamp.
 func leaveSteps(n int, again bool) [][]leaveStep {
 	lists := [][]leaveStep{nil}
 	for range n {
@@ -222,65 +223,81 @@ var _ = Describe("Check: a writer commit leaves only the samples that a later co
 		"Should hold every sample of a writer whose commit returned, for every list of "+
 			"steps of two writers",
 		func(ctx SpecContext, n int, again bool, opts ...cesium.Option) {
-			db := open(ctx, opts...)
 			type outcome struct {
 				idx, data cesium.ChannelKey
 				steps     []leaveStep
 				held      []leaveSample
 			}
-			lists := leaveSteps(n, again)
-			outcomes := make([]outcome, 0, len(lists))
-			for _, steps := range lists {
-				idx, data := channels(ctx, db)
-				var ws [2]*cesium.Writer
-				for i := range ws {
-					ws[i] = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{idx, data},
-						Clock:    idx,
-						Start:    telem.SecondTS,
-					}))
+			var db *cesium.DB
+			DeferCleanup(func() {
+				if db != nil {
+					Expect(db.Close()).To(Succeed())
 				}
-				var (
-					wrote    = make([]leaveSample, 0, n)
-					last     [2]int
-					promised int
-					stamp    telem.TimeStamp
-				)
-				for i, s := range steps {
-					desc := fmt.Sprintf("%v at step %d", steps, i)
-					switch s.kind {
-					case leaveNext, leaveAgain:
-						if s.kind == leaveNext {
-							stamp += telem.SecondTS
-						}
-						smp := leaveSample{stamp: stamp, value: int64(len(wrote) + 1)}
-						_, _, err := ws[s.w].Write(ctx, frame(idx, data, smp), nil)
-						Expect(err).ToNot(HaveOccurred(), desc)
-						wrote = append(wrote, smp)
-						last[s.w] = len(wrote)
-					case leaveCommit:
-						_, skipped, err := ws[s.w].Commit(ctx, nil)
-						Expect(err).ToNot(HaveOccurred(), desc)
-						Expect(skipped).To(BeFalse(), desc)
-						promised = max(promised, last[s.w])
-						held := readLeave(ctx, db, idx, data)
-						Expect(len(held)).To(BeNumerically(">=", promised), desc)
-						Expect(held).To(Equal(wrote[:len(held)]), desc)
+			})
+			// Each batch of lists opens on a new file system, which frees the channels
+			// of the batches before it.
+			for batch := range slices.Chunk(leaveSteps(n, again), 1024) {
+				fs = xfs.NewMem()
+				db = openDBOnFS(ctx, fs, opts...)
+				outcomes := make([]outcome, 0, len(batch))
+				for _, steps := range batch {
+					idx, data := channels(ctx, db)
+					var ws [2]*cesium.Writer
+					for i := range ws {
+						ws[i] = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{idx, data},
+							Clock:    idx,
+							Start:    telem.SecondTS,
+						}))
 					}
+					var (
+						wrote    = make([]leaveSample, 0, n)
+						last     [2]int
+						promised int
+						stamp    telem.TimeStamp
+					)
+					for i, s := range steps {
+						desc := fmt.Sprintf("%v at step %d", steps, i)
+						switch s.kind {
+						case leaveNext, leaveAgain:
+							if s.kind == leaveNext {
+								stamp += telem.SecondTS
+							}
+							smp := leaveSample{
+								stamp: stamp,
+								value: int64(len(wrote) + 1),
+							}
+							_, _, err := ws[s.w].Write(ctx, frame(idx, data, smp), nil)
+							Expect(err).ToNot(HaveOccurred(), desc)
+							wrote = append(wrote, smp)
+							last[s.w] = len(wrote)
+						case leaveCommit:
+							_, skipped, err := ws[s.w].Commit(ctx, nil)
+							Expect(err).ToNot(HaveOccurred(), desc)
+							Expect(skipped).To(BeFalse(), desc)
+							promised = max(promised, last[s.w])
+							held := readLeave(ctx, db, idx, data)
+							Expect(len(held)).To(BeNumerically(">=", promised), desc)
+							Expect(held).To(Equal(wrote[:len(held)]), desc)
+						}
+					}
+					for _, w := range ws {
+						Expect(w.Close()).To(Succeed(), fmt.Sprint(steps))
+					}
+					held := readLeave(ctx, db, idx, data)
+					Expect(
+						len(held),
+					).To(BeNumerically(">=", promised), fmt.Sprint(steps))
+					Expect(held).To(Equal(wrote[:len(held)]), fmt.Sprint(steps))
+					outcomes = append(outcomes, outcome{idx, data, steps, held})
 				}
-				for _, w := range ws {
-					Expect(w.Close()).To(Succeed(), fmt.Sprint(steps))
+				Expect(db.Close()).To(Succeed())
+				db = openDBOnFS(ctx, fs, opts...)
+				for _, o := range outcomes {
+					Expect(readLeave(ctx, db, o.idx, o.data)).
+						To(Equal(o.held), fmt.Sprint(o.steps))
 				}
-				held := readLeave(ctx, db, idx, data)
-				Expect(len(held)).To(BeNumerically(">=", promised), fmt.Sprint(steps))
-				Expect(held).To(Equal(wrote[:len(held)]), fmt.Sprint(steps))
-				outcomes = append(outcomes, outcome{idx, data, steps, held})
-			}
-			Expect(db.Close()).To(Succeed())
-			db = open(ctx, opts...)
-			for _, o := range outcomes {
-				Expect(readLeave(ctx, db, o.idx, o.data)).
-					To(Equal(o.held), fmt.Sprint(o.steps))
+				Expect(db.Close()).To(Succeed())
 			}
 		},
 		Entry("in one file", 6, true),

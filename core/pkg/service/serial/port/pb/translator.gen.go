@@ -110,24 +110,31 @@ func LinesFromPB(pbs []*Line) ([]port.Line, error) {
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r port.StatusDetails) (*StatusDetails, error) {
 	pb := &StatusDetails{
-		Rack: uint32(r.Rack),
-		Port: r.Port.String(),
+		Rack:      uint32(r.Rack),
+		Connected: r.Connected,
+		Port:      r.Port.String(),
 	}
 	return pb, nil
 }
 
 // StatusDetailsFromPB converts StatusDetails to StatusDetails.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func StatusDetailsFromPB(pb *StatusDetails) (port.StatusDetails, error) {
 	var r port.StatusDetails
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Port, err = uuid.Parse(pb.Port)
 	if err != nil {
 		return port.StatusDetails{}, err
 	}
 	r.Rack = rack.Key(pb.Rack)
+	r.Connected = pb.Connected
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

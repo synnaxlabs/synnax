@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Command affected prints the first file that differs between two checkouts of the
-// repository and can change the build of the dump command, or nothing when no such
-// file differs. When it prints nothing, the dumps of the two checkouts are the same.
+// repository and can change the build of the dump command, or nothing when no such file
+// differs. When it prints nothing, the dumps of the two checkouts are the same.
 //
 //	go run ./cmd/surface/affected <base-dir> <head-dir>
 package main

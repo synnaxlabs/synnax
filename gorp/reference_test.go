@@ -808,6 +808,63 @@ var _ = Describe("Reference", func() {
 			Expect(deviceRef.rack.Referenced(ctx, db, all, 1, 2)).
 				To(Equal(set.New[uint32](1)))
 		})
+
+		It(
+			"Should count the holders of a commit that applies while it reads",
+			func(ctx SpecContext) {
+				store := &failingCommitDB{DB: memkv.New()}
+				slow := DeferClose(wrapMsgpack(store))
+				StartRun(slow.Run)
+				rackTable := MustOpen(gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[uint32, refRack]{DB: slow, Name: "rack"},
+				))
+				rack := newDeviceRefs().rack
+				deviceTable := MustOpen(gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[string, refDevice]{
+						DB:         slow,
+						Name:       "device",
+						References: []gorp.Reference[string, refDevice]{rack},
+					},
+				))
+				Expect(rackTable.NewCreate().
+					Entries(&[]refRack{{Key: 1}, {Key: 2}}).
+					Exec(ctx, slow)).To(Succeed())
+				tx := DeferClose(slow.OpenTx())
+				Expect(deviceTable.NewCreate().
+					Entries(&[]refDevice{{Key: "a", Rack: 1}, {Key: "b", Rack: 2}}).
+					Exec(ctx, tx)).To(Succeed())
+				var (
+					reading   = make(chan struct{})
+					committed = make(chan struct{})
+					result    = make(chan set.Set[uint32], 1)
+					once      bool
+				)
+				in := func(string) bool {
+					if !once {
+						once = true
+						close(reading)
+						select {
+						case <-committed:
+						case <-ctx.Done():
+						}
+					}
+					return true
+				}
+				store.during = func() {
+					store.during = nil
+					go func() {
+						defer GinkgoRecover()
+						result <- MustSucceed(rack.Referenced(ctx, slow, in, 1, 2))
+					}()
+					Eventually(reading).Should(BeClosed())
+				}
+				Expect(tx.Commit(ctx)).To(Succeed())
+				close(committed)
+				Eventually(result).Should(Receive(Equal(set.New[uint32](1, 2))))
+			},
+		)
 	})
 
 	Describe("FilterHolding", func() {

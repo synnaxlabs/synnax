@@ -261,13 +261,16 @@ func (s *Service) roleOf(
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus:
+		fallthrough
+	default:
+		return uuid.Nil(), errors.Wrapf(
+			validate.ErrValidation,
+			"%s cannot hold roles",
+			subject,
+		)
 	}
-	return uuid.Nil(), errors.Wrapf(
-		validate.ErrValidation,
-		"%s cannot hold roles",
-		subject,
-	)
 }
 
 // NewPolicyRetrieve opens a policy retrieve whose [policy.MatchSubjects] filters read

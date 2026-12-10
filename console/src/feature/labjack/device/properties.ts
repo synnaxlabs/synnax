@@ -9,52 +9,29 @@
 
 import {
   type channel,
-  type device,
   labjack,
+  NotFoundError,
   type rack,
   type Synnax,
 } from "@synnaxlabs/client";
 import { deep, patch, primitive } from "@synnaxlabs/x";
 
-import { useByKey, useRetrieve } from "@/feature/labjack/device/queries";
+import { useRetrieve } from "@/feature/labjack/device/queries";
 import {
   isMux80Port,
   MUX80_ADDRESS_LINES,
   type Properties,
-  SCHEMAS,
 } from "@/feature/labjack/device/types";
-import { FLAGS } from "@/flags";
-import { Device as PlatformDevice } from "@/platform/device";
+import type { Device as PlatformDevice } from "@/platform/device";
 
 /** A LabJack device that a task configures, with its channels as generic properties. */
 export interface Target {
-  key: device.Key;
+  key: labjack.device.Key;
   name: string;
   rack: rack.Key;
   configured: boolean;
   properties: Properties;
 }
-
-const retrieveGeneric = async (client: Synnax, key: device.Key): Promise<Target> => {
-  const { name, rack, configured, properties } = await client.devices.retrieve({
-    key,
-    schemas: SCHEMAS,
-  });
-  return { key, name, rack, configured: configured ?? false, properties };
-};
-
-const writeGeneric = async (
-  client: Synnax,
-  key: device.Key,
-  before: Properties,
-  after: Properties,
-): Promise<void> =>
-  await PlatformDevice.setProperties(
-    client,
-    { key, properties: after },
-    before,
-    SCHEMAS,
-  );
 
 const toPair = ({
   command,
@@ -157,8 +134,8 @@ const pinOf = (model: labjack.device.Model, port: string): string => {
  * Removes from after the ports of other kinds whose pins a port that after newly maps
  * also uses, since the typed table refuses a pin with two roles. The latest configure
  * takes the pin. On a T7, a newly mapped Mux80 port takes the Mux80 address lines that
- * after does not newly map, and a newly mapped address line takes the pins of the
- * Mux80 ports, so the Core refuses only a write that newly maps both.
+ * after does not newly map, and a newly mapped address line takes the pins of the Mux80
+ * ports, so the Core refuses only a write that newly maps both.
  */
 const releasePins = (
   model: labjack.device.Model,
@@ -196,7 +173,15 @@ const releasePins = (
   };
 };
 
-const retrieveTyped = async (client: Synnax, key: device.Key): Promise<Target> => {
+/**
+ * Retrieves the device that a task configures.
+ * @throws {NotFoundError} if the key is absent or the device does not exist.
+ */
+export const retrieveTarget = async (
+  client: Synnax,
+  key: labjack.device.Key | undefined,
+): Promise<Target> => {
+  if (key == null) throw new NotFoundError("The task has no LabJack device");
   const dev = await client.labjack.devices.retrieve({ key });
   const { name, rack, identifier } = dev;
   return {
@@ -245,9 +230,19 @@ const PORT_FIELDS = [
   "digitalOutput",
 ] as const;
 
-const writeTyped = async (
+/**
+ * Writes the properties that changed from before to after, and keeps the channels that
+ * another write stored since before. A port newly mapped takes its pin from a port of
+ * another kind. On a T7, a newly mapped Mux80 port takes the Mux80 address lines DIO20
+ * to DIO22 that the write does not newly map, and a newly mapped address line removes
+ * the Mux80 ports and detaches the Mux80. A write to the same port map that lands
+ * between the retrieve and the set is lost, as the set replaces the whole map.
+ * @throws {ValidationError} if the write newly maps both a Mux80 port and a Mux80
+ * address line on a T7.
+ */
+export const writeProperties = async (
   client: Synnax,
-  key: device.Key,
+  key: labjack.device.Key,
   before: Properties,
   after: Properties,
 ): Promise<void> => {
@@ -279,49 +274,13 @@ const writeTyped = async (
 };
 
 /**
- * Retrieves the device that a task configures. Reads the typed device table when
- * `typedLabJackDevices` is on.
- * @throws {NotFoundError} if the device does not exist.
+ * The channels of the device with the key as generic properties, or undefined until
+ * they resolve or on failure.
  */
-export const retrieveTarget = FLAGS.typedLabJackDevices
-  ? retrieveTyped
-  : retrieveGeneric;
-
-/**
- * Writes the properties that changed from before to after, and keeps the channels that
- * another write stored since before. Writes the typed device table when
- * `typedLabJackDevices` is on. There, a port newly mapped takes its pin from a port of
- * another kind. On a T7, a newly mapped Mux80 port takes the Mux80 address lines DIO20
- * to DIO22 that the write does not newly map, and a newly mapped address line removes
- * the Mux80 ports and detaches the Mux80. A write to the same port map that lands
- * between the retrieve and the set is lost, as the set replaces the whole map.
- * @throws {ValidationError} if the write newly maps both a Mux80 port and a Mux80
- * address line on a T7.
- */
-export const writeProperties = FLAGS.typedLabJackDevices ? writeTyped : writeGeneric;
-
-const useGenericProperties = (key: device.Key): Properties | undefined =>
-  useByKey(key)?.properties;
-
-const useTypedProperties = (key: device.Key): Properties | undefined => {
+export const useProperties = (key: labjack.device.Key): Properties | undefined => {
   const dev = useRetrieve({ key }).data;
   return dev == null ? undefined : toProperties(dev);
 };
-
-/**
- * The channels of the device with the key as generic properties, or undefined until
- * they resolve or on failure. Reads the typed device table when `typedLabJackDevices`
- * is on.
- */
-export const useProperties = FLAGS.typedLabJackDevices
-  ? useTypedProperties
-  : useGenericProperties;
-
-const createGeneric = async (
-  client: Synnax,
-  channels: channel.New[],
-  _: Properties,
-): Promise<channel.Channel[]> => await client.channels.create(channels);
 
 const portKeys = ({ AI, AO, DI, DO }: Properties): Set<channel.Key> =>
   new Set([
@@ -332,9 +291,15 @@ const portKeys = ({ AI, AO, DI, DO }: Properties): Set<channel.Key> =>
     ),
   ]);
 
-// A port that loses its pin or its command on the typed table keeps its channels, so a
-// later configure of the port takes them back by name.
-const createTyped = async (
+/**
+ * Creates the port channels of a task in order. A channel whose name exists with the
+ * same data type and index is taken back, unless a port of properties holds it. A port
+ * that loses its pin or its command keeps its channels, so a later configure of the
+ * port takes them back by name.
+ * @throws {Error} if a name exists with another data type or index, or belongs to
+ * another port.
+ */
+export const createChannels = async (
   client: Synnax,
   channels: channel.New[],
   properties: Properties,
@@ -359,12 +324,3 @@ const createTyped = async (
   });
   return created;
 };
-
-/**
- * Creates the port channels of a task in order. On the typed table, when
- * `typedLabJackDevices` is on, a channel whose name exists with the same data type and
- * index is taken back, unless a port of properties holds it.
- * @throws {Error} if a name exists with another data type or index, or belongs to
- * another port, on the typed table.
- */
-export const createChannels = FLAGS.typedLabJackDevices ? createTyped : createGeneric;

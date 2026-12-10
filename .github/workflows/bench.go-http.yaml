@@ -1,0 +1,139 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Compares the latency of a Freighter unary echo route served from the base and from the
+# head on one runner. Each ref builds its own echo server from the bench/echo package of
+# the module that serves it, so both refs must have that package. A server prints the
+# protocols it serves with -protocols, and the job measures each of them. The load
+# generator and scripts come from the ref the workflow runs on. With the core server,
+# each ref serves TLS through the server package of the Core, and the load generator
+# acts as a browser: it offers h2 and http/1.1, opens at most 6 connections, and runs
+# again at 50 ms RTT with a twentieth of the calls. The job writes the median P50, P99,
+# and P100 of each case to the job summary.
+
+name: Bench - Go HTTP
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The branch to compare the head against
+        required: false
+        type: string
+        default: main
+      head:
+        description: The branch to measure
+        required: true
+        type: string
+      rounds:
+        description: The number of times each server runs, in alternating order
+        required: false
+        type: number
+        default: 8
+      calls:
+        description:
+          The number of measured calls in each case of a round. The 50 ms RTT cases of
+          the core server take a twentieth of them.
+        required: false
+        type: number
+        default: 20000
+      server:
+        description:
+          The server to measure. freighter serves the router alone; core serves it
+          through the server package of the Core over TLS.
+        required: false
+        type: choice
+        options:
+          - freighter
+          - core
+        default: freighter
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Bench
+    runs-on: ubuntu-build-bot
+    timeout-minutes: 90
+    steps:
+      - name: Checkout the bench
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: bench
+          sparse-checkout: |
+            .github/scripts
+            alamos/go
+            freighter/go
+            x/go
+          persist-credentials: false
+
+      # Only people who can push to this repository can create its branches, so the
+      # job never runs code from a fork.
+      - name: Clone the base and the head
+        env:
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        run: |
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          for pair in "base=$BASE" "head=$HEAD"; do
+            side=${pair%%=*}
+            ref=${pair#*=}
+            if ! git ls-remote --exit-code --heads "$remote" "refs/heads/$ref" \
+              >/dev/null; then
+              echo "::error::$side must name a branch of this repository: $ref"
+              exit 1
+            fi
+            rm -rf "$side"
+            git clone --quiet --depth 1 --no-tags --branch "$ref" "$remote" "$side"
+          done
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: head/x/go/go.mod
+          cache: false
+
+      - name: Build
+        env:
+          SERVER: ${{ inputs.server }}
+        run: |
+          out="$RUNNER_TEMP/bench"
+          mkdir -p "$out"
+          for side in base head; do
+            variant=$SERVER
+            module=freighter/go
+            if [ "$SERVER" = core ]; then module=core; fi
+            if [ ! -d "$side/$module/bench/echo" ]; then
+              echo "::error::$side has no $module/bench/echo. Merge main into it."
+              exit 1
+            fi
+            echo "$variant" > "$out/$side-variant"
+            go -C "$side/$module" build -o "$out/$side-server" ./bench/echo
+          done
+          go -C bench/freighter/go build -o "$out/loadgen" ./bench/loadgen
+
+      - name: Run
+        env:
+          ROUNDS: ${{ inputs.rounds }}
+          CALLS: ${{ inputs.calls }}
+        run: |
+          bench/.github/scripts/run_go_http_bench.sh "$RUNNER_TEMP/bench" "$ROUNDS" \
+            "$CALLS"
+
+      - name: Summarize
+        env:
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        run: |
+          {
+            echo "## Go HTTP latency: \`$BASE\` against \`$HEAD\`"
+            echo
+            python3 bench/.github/scripts/summarize_go_http_bench.py "$RUNNER_TEMP/bench/results.txt"
+          } >> "$GITHUB_STEP_SUMMARY"

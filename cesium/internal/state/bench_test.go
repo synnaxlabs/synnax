@@ -32,7 +32,7 @@ func history(n uint32) *state.Snapshot {
 			DataType: 4,
 			Sealed:   true,
 			Length:   8,
-			Pointers: []state.Pointer{pointer(id, 0, at, at, 0, 8, 1)},
+			Pointers: state.NewPointers(pointer(id, 0, at, at, 0, 8, 1)),
 		})
 	}
 	open := uint64(n) + 1

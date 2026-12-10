@@ -219,8 +219,8 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 	return t, nil
 }
 
-// foldI32 returns v as the WASM i32 that holds an N, or nil if v is not an integer
-// that fits in N.
+// foldI32 returns v as the WASM i32 that holds an N, or nil if v is not an integer that
+// fits in N.
 func foldI32[N int8 | int16 | int32 | uint8 | uint16 | uint32](v any) any {
 	n, ok := asInt64(v)
 	if !ok {

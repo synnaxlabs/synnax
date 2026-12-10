@@ -24,12 +24,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -81,7 +80,7 @@ func stampedEntry(topic string, idx, data channel.Channel) map[string]any {
 // as plainEntry builds it, reads them as the one message of a new ICD.
 func readConfig(
 	ctx context.Context,
-	dev device.Device,
+	dev mqttbroker.Broker,
 	entries ...map[string]any,
 ) msgpack.EncodedJSON {
 	GinkgoHelper()
@@ -173,10 +172,12 @@ type burstClient struct {
 func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 	GinkgoHelper()
 	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-		Device:  deviceSvc,
-		Channel: channelSvc,
-		Framer:  framerSvc,
-		DB:      db, Status: statusSvc, ICD: icdSvc,
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
 		QueueSize:         1,
 		ReconnectInterval: testReconnectInterval,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
@@ -218,14 +219,14 @@ var _ = Describe("Read task", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 	)
 
 	BeforeEach(func(ctx SpecContext) {
 		broker = startBroker(0)
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
 	})
 
@@ -630,7 +631,7 @@ var _ = Describe("Read task", func() {
 		It("Should start and stop tasks of two brokers at the same time",
 			func(ctx SpecContext) {
 				other := startBroker(0)
-				otherDev := createBrokerDevice(ctx, rackKey, other.port, nil)
+				otherDev := createBroker(ctx, rackKey, other.port)
 				ch := createVirtual(ctx, telem.Float64T)
 				tasks := []driver.Task{
 					configure(
@@ -841,25 +842,6 @@ var _ = Describe("Read task", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 		}
 
-		It("Should reject a broker whose settings cannot open a client, and say to "+
-			"edit the broker settings", func(ctx SpecContext) {
-			bad := createBrokerDevice(ctx, rackKey, 0, msgpack.EncodedJSON{"port": 0})
-			_, data := createIndexed(ctx, telem.Float64T)
-			t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
-				ctx, bad, plainEntry("plant/x", field("v", data[0], "")),
-			))
-			const description = "The port must be 1 to 65535. Edit the broker settings."
-			Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().To(MatchError(
-				driver.Failure{
-					Message:     "Invalid broker settings",
-					Description: description,
-				},
-			))
-			stat := taskStatus(ctx, t)
-			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(Equal(description))
-		})
-
 		DescribeTable(
 			"Should reject a config that is not valid",
 			func(
@@ -874,25 +856,16 @@ var _ = Describe("Read task", func() {
 			}),
 			Entry("a broker that does not exist",
 				func(context.Context) (msgpack.EncodedJSON, string) {
-					return msgpack.EncodedJSON{"device": "missing"},
-						"broker missing does not exist"
+					missing := uuid.New()
+					return msgpack.EncodedJSON{"device": missing},
+						"device: broker " + missing.String() + " does not exist"
 				},
 			),
-			Entry("a device that is not a broker",
+			Entry("a broker on another rack",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					other := device.Device{
-						Key:      "not-a-broker",
-						Rack:     rackKey,
-						Location: "here",
-						Name:     "Card",
-						Make:     "ni",
-						Model:    "9205",
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return deviceSvc.NewWriter(tx).Create(ctx, &other)
-					})).To(Succeed())
+					other := createBroker(ctx, createRack(ctx), 0)
 					return msgpack.EncodedJSON{"device": other.Key},
-						"Card is not an MQTT broker"
+						"device: broker Test Broker is on another rack"
 				},
 			),
 			Entry("no enabled entries",

@@ -97,6 +97,8 @@ const (
 	TypeUDPSocket Type = versions.TypeUDPSocket
 	// TypeSerialPort identifies a serial port.
 	TypeSerialPort Type = versions.TypeSerialPort
+	// TypeCANBus identifies a CAN bus.
+	TypeCANBus Type = versions.TypeCANBus
 )
 
 // ID is a unique identifier for a Resource. An example:

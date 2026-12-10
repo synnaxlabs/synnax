@@ -16,13 +16,12 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { collapse } from "@/lineplot/aether/layout";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
-import { Draw2D } from "@/vis/draw2d";
 import { grid } from "@/vis/grid";
 import type { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
@@ -126,7 +125,7 @@ const autoBounds = (
 
 interface InternalState {
   render: render.Context;
-  draw: Draw2D;
+  theme: baseTheme.Theme;
   base: axis.Axis;
   // A hold keeps a snapshot of the segments, so the plot draws in the same place while
   // the data changes.
@@ -147,7 +146,7 @@ export abstract class BaseAxis<
     // A held view in one tick type means nothing in another.
     if (this.state.type !== this.prevState.type) i.segmentSnapshot = undefined;
     const theme = theming.use(ctx);
-    i.draw = new Draw2D(i.render.upper2d, theme);
+    i.theme = theme;
     i.base = axis.newCanvas(location, i.render, {
       color: theme.colors.gray.l10,
       font: baseTheme.fontString(theme, { level: "small", variant: "numeric" }),

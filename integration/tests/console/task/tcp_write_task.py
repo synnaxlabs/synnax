@@ -70,9 +70,9 @@ class TCPWriteTask(TCPCase):
 
     def test_stored_channel(self, page: TCPWrite) -> None:
         """Deploy gave the setpoint a command channel named after the device, the
-        position of the target, and the field. The device stores that channel for the
+        position of the target, and the field. The server stores that channel for the
         field of the target."""
-        self.log("Testing: The device stores the command channel of the setpoint")
+        self.log("Testing: The server stores the command channel of the setpoint")
         [target] = tcp.WriteTask(self.retrieve_task(page.page_name)).config.targets
         [binding] = target.message.bindings
         assert isinstance(binding, sy.icd.ChannelWriteBinding), (
@@ -82,10 +82,15 @@ class TCPWriteTask(TCPCase):
         assert name == COMMAND_CHANNEL, (
             f"The command channel should be {COMMAND_CHANNEL}, got {name}"
         )
-        device = self.client.devices.retrieve(name=self.device_name)
-        stored = device.properties.get("write")
-        expected = {f"{target.key}#{binding.field}": binding.channel}
-        assert stored == expected, f"The device should store {expected}, got {stored}"
+        server = self.client.tcp.servers.retrieve(name=self.device_name)
+        expected = {
+            f"{target.key}#{binding.field}": tcp.server.WriteChannel(
+                channel=binding.channel
+            )
+        }
+        assert server.writes == expected, (
+            f"The server should store {expected}, got {server.writes}"
+        )
 
     def test_send_commands(self, page: TCPWrite) -> None:
         """Each command sends a line of the prefix and the setpoint to the simulator."""

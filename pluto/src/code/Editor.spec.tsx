@@ -25,6 +25,7 @@ const { useMonacoMock, useLanguageMock } = vi.hoisted(() => ({
 vi.mock("@/code/Provider", () => ({
   useMonaco: useMonacoMock,
   useLanguage: useLanguageMock,
+  useRetry: () => () => {},
 }));
 
 // useRenameAvailable dynamically imports this module to reach the LSP rename providers.

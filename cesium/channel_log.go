@@ -67,12 +67,12 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // of each channel directory. A key with a live delete intent in snapshot loads as
 // deleting. A channel file that fails its check twice, or no channel file, is a create
 // or a removal that a stop cut short when the key holds no segment. loadChannels
-// removes such a directory when it holds nothing but segment and check files, and loads
-// the key as torn otherwise. A failed removal goes to the error handler, and the key
-// loads as torn. A failed sync of the removals goes to the error handler, and the next
-// Open removes a directory whose removal did not last. On a key with segments,
-// loadChannels skips the directory, keeps its files, and sends an error that wraps
-// ErrMetaInvalid to the error handler.
+// removes such a directory when it holds nothing but segment, check, and undone files,
+// keeps the undone files, and loads the key as torn otherwise. A failed removal goes to
+// the error handler, and the key loads as torn. A failed sync of the removals goes to
+// the error handler, and the next Open removes a directory whose removal did not last.
+// On a key with segments, loadChannels skips the directory, keeps its files, and sends
+// an error that wraps ErrMetaInvalid to the error handler.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -121,9 +121,11 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	return nil
 }
 
-// removeCutShort removes the directory of key, which has no channel file and no segment
-// or intent in the state, when it holds nothing but segment and check files, and
-// reports whether it went. A failed removal goes to the error handler.
+// removeCutShort removes the directory of key as removeLogDir does, when key has no
+// channel file and no segment or intent in the state, and the directory holds nothing
+// but segment, check, and undone files. It reports whether it did. A failed removal
+// goes to the error handler, and so does a failed sync after the files went, which
+// counts as done.
 func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 	dir := keyToDirName(key)
 	infos, err := db.fs.List(dir)
@@ -131,13 +133,13 @@ func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 		return false, err
 	}
 	for _, info := range infos {
-		if info.IsDir() || !segmentFile(info.Name()) {
+		if info.IsDir() || !segmentFile(info.Name()) && !undoneFile(info.Name()) {
 			return false, nil
 		}
 	}
-	if err = db.fs.Remove(dir); err != nil {
+	if _, err = removeLogDir(db.fs, dir); err != nil {
 		db.errorHandler(removeFailedError(key, err))
-		return false, nil
+		return errors.Is(err, errUnsynced), nil
 	}
 	return true, nil
 }
@@ -210,7 +212,7 @@ func storedSize(ch *state.Channel) telem.Size {
 	}
 	var size telem.Size
 	for seg := range ch.All() {
-		for _, ptr := range seg.Pointers {
+		for _, ptr := range seg.Pointers.All() {
 			size += telem.Size(ptr.Length)
 		}
 	}

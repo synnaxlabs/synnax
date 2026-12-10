@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -62,6 +63,9 @@ var _ = Describe("Codec", func() {
 				APIKey:    uuid.Nil(),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Environment]()).To(Equal("sift_environment"))
+		})
 	})
 	Describe("Transport", func() {
 		DescribeTable("should round-trip encode and decode",

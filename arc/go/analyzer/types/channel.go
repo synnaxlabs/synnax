@@ -45,8 +45,8 @@ func CheckChannel[T antlr.ParserRuleContext](
 }
 
 // KeyOnly reports whether fn uses the channel of its input name only by key. It does
-// when the data type of the channel is a type variable that no other input or output
-// of fn uses, so no value of the channel enters or leaves fn.
+// when the data type of the channel is a type variable that no other input or output of
+// fn uses, so no value of the channel enters or leaves fn.
 func KeyOnly(fn types.Type, name string) bool {
 	param, ok := fn.Inputs.Get(name)
 	elem := param.Type.Unwrap()

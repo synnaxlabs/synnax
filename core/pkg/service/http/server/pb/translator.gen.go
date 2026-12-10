@@ -382,6 +382,10 @@ func WriteToPB(r server.Write) (*Write, error) {
 		Channel: uint32(r.Channel),
 		Request: requestVal,
 	}
+	if r.Field != nil {
+		v := r.Field.String()
+		pb.Field = &v
+	}
 	return pb, nil
 }
 
@@ -404,6 +408,13 @@ func WriteFromPB(pb *Write) (server.Write, error) {
 	}
 	r.Key = pb.Key
 	r.Channel = channel.Key(pb.Channel)
+	if pb.Field != nil {
+		v, err := uuid.Parse(*pb.Field)
+		if err != nil {
+			return server.Write{}, err
+		}
+		r.Field = &v
+	}
 	defaults.FillGroups(&r)
 	return r, nil
 }

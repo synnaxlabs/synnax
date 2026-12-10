@@ -26,7 +26,7 @@ import (
 
 // runLog runs the harness on the pointer log, where a commit is durable once its writer
 // closes, and returns its counts. A refusal is allowed only where the profile allows
-// one, and only with the corruption error.
+// one, and only with the corruption error. NewCorruption allows no refused Open.
 func runLog(
 	ctx context.Context,
 	ack crash.Ack,
@@ -53,6 +53,11 @@ func runLog(
 		Profile:        profile,
 		EntriesOrdered: ordered,
 		Corrupt: func(err error) bool {
+			// A torn tail does not refuse the open: Open hands it to the error handler
+			// and goes on.
+			if profile == crash.NewCorruption && errors.Is(err, errOpenRefused) {
+				return false
+			}
 			return errors.Is(err, place.ErrCorrupt)
 		},
 	}))

@@ -12,7 +12,7 @@ import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, box, type scale, scheduler, xy } from "@synnaxlabs/x";
+import { type border, box, scheduler, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -253,9 +253,12 @@ describe("Table", () => {
     const ORIGIN: xy.XY = { x: Indicator.SIZE, y: Indicator.SIZE };
 
     const drawnAt = (): xy.XY => {
-      const applied = recorder.upper2d.calls.findLast((c) => c.op === "applyScale");
-      if (applied == null) throw new Error("no cell draw was recorded");
-      return (applied.args[0] as scale.XY).pos(box.topLeft(lastCellBox()));
+      const set = recorder.upper2d.raw.calls.findLast((c) => c.op === "setTransform");
+      if (set == null) throw new Error("no cell draw was recorded");
+      // The recorder's device pixel ratio is 1, so the matrix maps drawing units.
+      const [kx, , , ky, tx, ty] = set.args as number[];
+      const { x, y } = box.topLeft(lastCellBox());
+      return { x: kx * x + tx, y: ky * y + ty };
     };
 
     const scrollTo = (scroller: () => HTMLElement, to: xy.XY): void => {

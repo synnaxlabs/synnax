@@ -17,6 +17,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//arc/cpp/types",
+        "//x/cpp/errors",
         "//x/cpp/mem",
         "//x/cpp/telem",
     ],
@@ -50,6 +51,7 @@ cc_test(
         "//x/cpp/mem",
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

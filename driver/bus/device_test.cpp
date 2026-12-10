@@ -14,12 +14,10 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/tcp/json.gen.h"
-#include "client/cpp/tcp/types.gen.h"
-#include "client/cpp/udp/json.gen.h"
-#include "client/cpp/udp/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/net/json.gen.h"
+#include "x/cpp/net/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -77,29 +75,19 @@ void expect_shared_across_read(x::json::json stored) {
 const x::json::json SERVER = {{"host", "localhost"}, {"port", 4000}};
 }
 
-/// @brief it should let two tasks share the connection of a TCP device after a deploy
-/// changes the channels that the device stores.
+/// @brief it should let two tasks share the connection of a TCP server whose stored
+/// address carries other fields.
 TEST(DevicesTest, SharesTCPConnectionAcrossStoredChannels) {
-    expect_shared_across_read<synnax::tcp::Properties>(SERVER);
-}
-
-/// @brief it should let two tasks share the socket of a UDP device after a deploy
-/// changes the channels that the device stores.
-TEST(DevicesTest, SharesUDPSocketAcrossStoredChannels) {
-    expect_shared_across_read<synnax::udp::Properties>(
-        {{"local_address", "127.0.0.1"}, {"local_port", 5032}}
-    );
+    expect_shared_across_read<x::net::Endpoint>(SERVER);
 }
 
 /// @brief it should refuse a second task that opens the device with other settings.
 TEST(DevicesTest, RefusesOtherSettings) {
-    auto devices = idle_devices<synnax::tcp::Properties>();
-    const auto conn = ASSERT_NIL_P(
-        devices.acquire(device<synnax::tcp::Properties>(SERVER))
-    );
+    auto devices = idle_devices<x::net::Endpoint>();
+    const auto conn = ASSERT_NIL_P(devices.acquire(device<x::net::Endpoint>(SERVER)));
     auto moved = SERVER;
     moved["port"] = 4001;
-    const auto [none, err] = devices.acquire(device<synnax::tcp::Properties>(moved));
+    const auto [none, err] = devices.acquire(device<x::net::Endpoint>(moved));
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     ASSERT_EQ(err.data(), "another task has device oven_key open with other settings");
 }

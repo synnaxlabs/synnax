@@ -32,8 +32,8 @@ type storage struct {
 	iter *cesium.Iterator
 	// stamper is nil when no key of the read has a clock to read.
 	stamper *stamper
-	// err is the error of the stamper's last failed read. The storage reads nothing
-	// more while it holds one, and a seek or SetBounds clears it.
+	// err is the error of the last failed read. The storage reads nothing more while
+	// it holds one, and a seek or SetBounds clears it.
 	err error
 	// seqNum is the sequence number of the next request.
 	seqNum int
@@ -116,34 +116,43 @@ func (s *storage) clearErr() {
 }
 
 func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, error) {
+	var sendErr error
 	emit := func(fr cesium.Frame) error {
 		out := frame.NewFromStorage(fr)
 		if s.stamper != nil {
 			var err error
 			if out, err = s.stamper.time(ctx, out); err != nil {
-				s.err = err
 				return err
 			}
 		}
-		return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
+		sendErr = signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
 			Variant: ResponseVariantData,
 			// The wire labels the data of a Prev as CommandNext too.
 			Command: CommandNext,
 			SeqNum:  seqNum,
 			Frame:   out,
 		})
+		return sendErr
+	}
+	// read keeps the error of a failed read, which the chunked reads of the storage
+	// iterator do not keep. A failed send is not a failed read.
+	read := func(ok bool, err error) (bool, error) {
+		if err != nil && sendErr == nil {
+			s.err = err
+		}
+		return ok, err
 	}
 	switch req.Command {
 	case CommandNext:
 		if s.err != nil {
 			return false, s.err
 		}
-		return s.iter.NextChunks(ctx, req.Span, emit)
+		return read(s.iter.NextChunks(ctx, req.Span, emit))
 	case CommandPrev:
 		if s.err != nil {
 			return false, s.err
 		}
-		return s.iter.PrevChunks(ctx, req.Span, emit)
+		return read(s.iter.PrevChunks(ctx, req.Span, emit))
 	case CommandSeekFirst:
 		s.clearErr()
 		return s.iter.SeekFirst(), nil

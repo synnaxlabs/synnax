@@ -50,8 +50,8 @@ var (
 	)
 )
 
-// NewSymbols returns a fresh slice of ambient prelude symbols this package
-// contributes: the program module with its sole program.exit member.
+// NewSymbols returns a fresh slice of ambient prelude symbols this package contributes:
+// the program module with its sole program.exit member.
 func NewSymbols() []*symbol.Symbol {
 	mod := &symbol.Symbol{Name: moduleName, Kind: symbol.KindModule, Doc: moduleDoc}
 	mod.AddChild(&symbol.Symbol{

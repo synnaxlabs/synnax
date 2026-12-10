@@ -420,17 +420,24 @@ class TestAPIKeys:
         _, never = fresh_client.auth.api_keys.create("never")
         assert never.expires == sy.Timestamp.MAX
         expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
-        token, key = fresh_client.auth.api_keys.create("short", expires=expires)
+        token, key = fresh_client.auth.api_keys.create("short", expiry=expires)
         assert key.expires == expires
+        before = sy.Timestamp.now()
+        _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
+        assert before + sy.TimeSpan.DAY <= day.expires
+        assert day.expires <= sy.Timestamp.now() + sy.TimeSpan.DAY
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
         with pytest.raises(sy.ValidationError):
             fresh_client.auth.api_keys.create(
-                "past", expires=sy.Timestamp.now() - sy.TimeSpan.SECOND
+                "past",
+                expiry=sy.auth.apikey.AtExpiry(
+                    value=sy.Timestamp.now() - sy.TimeSpan.SECOND
+                ),
             )
-        fresh_client.auth.api_keys.delete(never.key, key.key)
+        fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
 
     def test_wrong_key(self, login_info: tuple[str, int, str, str]) -> None:

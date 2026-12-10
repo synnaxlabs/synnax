@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
 import "schemas/synnax/http"
 import "schemas/synnax/icd"
+import "schemas/synnax/kafka_cluster"
 import "schemas/synnax/task"
 import "schemas/x/payload"
 import "schemas/x/telem"
@@ -146,8 +146,8 @@ ReadField struct {
 }
 
 ReadConfig struct extends task.PersistConfig {
-    device       device.Key = "" {
-        @doc value     "is the key of the Kafka cluster device to consume from."
+    device       kafka_cluster.Key? {
+        @doc value     "is the key of the Kafka cluster to consume from, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -160,10 +160,10 @@ ReadConfig struct extends task.PersistConfig {
     start_offset StartOffset = latest {
         @doc value "is where the group starts when it has no committed offset."
     }
-    topics       ReadTopic[] {
+    topics       ReadTopic[]        {
         @doc value "contains the topics the task consumes."
     }
-    inline       InlineRead? {
+    inline       InlineRead?        {
         @doc value  """
             holds the records of a config from before ICDs. A write moves their fields
             into a new ICD, adds the records, and clears it.
@@ -247,15 +247,15 @@ Record struct {
 }
 
 WriteConfig struct extends task.StartConfig {
-    device  device.Key = "" {
-        @doc value     "is the key of the Kafka cluster device to produce to."
+    device  kafka_cluster.Key? {
+        @doc value     "is the key of the Kafka cluster to produce to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
-    targets WriteTarget[] {
+    targets WriteTarget[]      {
         @doc value "contains the topics and ICD messages to produce."
     }
-    inline  InlineWrite?  {
+    inline  InlineWrite?       {
         @doc value  """
             holds the channels of a config from before ICDs. A write moves them into a
             new ICD, adds a target for each, and clears it.

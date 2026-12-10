@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/feature/tcp/device";
-import { Bus } from "@/platform/bus";
+import { Server } from "@/feature/tcp/server";
+import type { Bus } from "@/platform/bus";
 
-/** What the bus task forms need from the TCP device module. */
-export const DEVICE = {
-  channels: Bus.createDeviceChannels(Device.SCHEMAS),
-  use: Device.use,
-  useConnectModal: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Select: Device.Select,
+/** What the bus task forms need from the TCP server module. */
+export const DEVICE: Bus.DeviceModule<ReturnType<typeof Server.useConfigured>> = {
+  channels: Server.CHANNELS,
+  use: Server.useConfigured,
+  useConnectModal: Server.useConnectModal,
+  useNoneSelected: Server.useNoneSelected,
+  Select: Server.Select,
 };

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/icd"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
@@ -218,15 +219,20 @@ Write struct {
         @doc value         "uniquely identifies the binding within the server."
         @validate required
     }
-    request Request     {
+    request Request       {
         @doc value "is the request that commands send."
     }
-    channel channel.Key {
+    channel channel.Key   {
         @doc value         "is the channel whose commands send the request."
         @ref direction     read
         @ref kind          use
         @ref on_delete     restrict
         @validate required
+    }
+    field   icd.FieldKey? {
+        @doc value """
+            is the ICD field whose values the commands of the channel set, if any.
+        """
     }
 
     @doc value  "binds a request to the channel whose commands send it."

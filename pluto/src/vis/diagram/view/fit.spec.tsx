@@ -167,8 +167,8 @@ describe("View.useFit", () => {
     });
   });
 
-  // The node and its label span 130x50 in a 1000x500 container, so a fit with no
-  // limit would zoom past 7.
+  // The node and its label span 130x50 in a 1000x500 container, so a fit with no limit
+  // would zoom past 7.
   it.each([
     { bound: "most", props: { maxZoom: 1 }, options: { maxZoom: 2 }, size: 1, zoom: 1 },
     {

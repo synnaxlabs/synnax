@@ -42,7 +42,7 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 	var (
 		out  bytes.Buffer
 		leaf *x509.Certificate
-		rest = []byte(text)
+		rest = trimBOM([]byte(text))
 	)
 	for {
 		var block *pem.Block
@@ -91,8 +91,7 @@ func ParseDetails(data []byte) (Details, error) {
 		}
 		return newDetails(leaf), nil
 	}
-	// A UTF-8 byte order mark hides a block on the first line from pem.Decode.
-	data = bytes.TrimPrefix(data, []byte("\uFEFF"))
+	data = trimBOM(data)
 	var leaf *x509.Certificate
 	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
 		if block.Type != "CERTIFICATE" {
@@ -366,6 +365,10 @@ func readBMP(b []byte) (string, bool) {
 	}
 	return string(utf16.Decode(points)), true
 }
+
+// trimBOM returns data without a leading UTF-8 byte order mark, which hides a block on
+// the first line from pem.Decode.
+func trimBOM(data []byte) []byte { return bytes.TrimPrefix(data, []byte("\uFEFF")) }
 
 // isDER reports whether data starts with a SEQUENCE tag and a long-form length of one
 // to four bytes, as every DER certificate does. No text starts that way, so a DER

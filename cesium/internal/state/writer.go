@@ -324,20 +324,28 @@ func (c *core) liveIntent(keys []uint32) error {
 	return nil
 }
 
-// takeOver gives w, for each key it writes, the first open segment that no writer holds
-// and whose commits are all durable, with the clock, data type, and version of w.
+// takeOver gives w, for each key it writes, the first open segment that no writer
+// holds, whose commits are all durable, and whose last stamp is before the start of w,
+// with the clock, data type, and version of w.
 func (s *State) takeOver(w *Writer) {
 	for key, t := range w.types {
 		for _, seg := range s.core.channels[key].segs {
 			if seg.holder == nil && !seg.vis.Sealed && seg.vis.Clock == w.cfg.Clock &&
 				seg.vis.DataType == t && seg.vis.Version == s.cfg.Version &&
-				seg.dur.created && seg.dur.length == seg.vis.Length {
+				seg.dur.created && seg.dur.length == seg.vis.Length &&
+				endsBefore(seg.vis, w.cfg.Start) {
 				seg.holder = w
 				w.held[key] = seg
 				break
 			}
 		}
 	}
+}
+
+// endsBefore returns true when the last stamp of seg is before at, or seg has none.
+func endsBefore(seg Segment, at telem.TimeStamp) bool {
+	p, ok := seg.Pointers.Last()
+	return !ok || p.Last < at
 }
 
 // Held returns the open segment that w holds for key, and false when it holds none. It
@@ -613,10 +621,10 @@ func (w *Writer) Commit(commits ...*log.Commit) error {
 }
 
 // grown is the visible view of a segment that the records of a commit in check leave.
-// changed is true once a record grows it, and the view then owns its pointers.
+// changed is true once a record grows it.
 type grown struct {
 	seg             *segEntry
-	ptrs            []Pointer
+	ptrs            Pointers
 	span            span
 	length, tailCRC uint32
 	changed         bool
@@ -687,7 +695,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 					first, last, p.First, p.Last)
 			}
 		}
-		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot, g.changed)
+		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot)
 		g.length, g.tailCRC, g.changed = slot.Length, slot.TailCRC, true
 	}
 	return nil
@@ -731,7 +739,7 @@ func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
 	}
 	for _, g := range s.grown {
 		seg := g.seg
-		n := len(seg.vis.Pointers)
+		n := seg.vis.Pointers.Len()
 		seg.vis.Pointers, seg.visSpan = g.ptrs, g.span
 		seg.vis.Length, seg.vis.TailCRC = g.length, g.tailCRC
 		ch := s.core.channels[seg.key]
@@ -788,6 +796,35 @@ func (w *Writer) Seal(key uint32) (log.Seal, error) {
 		return log.Seal{}, err
 	}
 	return r.seal, nil
+}
+
+type sealEmptyRequest struct {
+	w     *Writer
+	seals []log.Seal
+}
+
+func (r *sealEmptyRequest) fail(err error) { r.w.done <- err }
+
+func (r *sealEmptyRequest) run(s *State) {
+	for _, seg := range r.w.held {
+		if seg.vis.Length > 0 && seg.vis.Pointers.Len() == 0 {
+			r.seals = append(r.seals, s.sealVisible(r.w, seg))
+			s.core.channels[seg.key].publish()
+		}
+	}
+	sortSeals(r.seals)
+	r.w.done <- nil
+}
+
+// SealEmpty seals each open segment that w holds with committed bytes but no visible
+// pointer, as a delete that empties the segment leaves it, and returns their Seals,
+// which the caller logs.
+func (w *Writer) SealEmpty() ([]log.Seal, error) {
+	r := &sealEmptyRequest{w: w}
+	if err := w.call(r); err != nil {
+		return nil, err
+	}
+	return r.seals, nil
 }
 
 // Taken is the time range of the samples of a key that a take back took out of the
@@ -865,13 +902,12 @@ func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
 // covers, and false when there are none. Only a commit can extend the last durable
 // pointer, with later stamps.
 func undurable(seg *segEntry) (telem.TimeRange, bool) {
-	sp, n := noSpan(), len(seg.dur.pointers)
-	for i, p := range seg.vis.Pointers {
-		switch {
-		case i >= n:
+	sp, n := noSpan(), seg.dur.pointers.Len()
+	for i, p := range seg.vis.Pointers.All() {
+		if i >= n {
 			sp = sp.cover(p)
-		case p.Last != seg.dur.pointers[i].Last:
-			sp = sp.cover(Pointer{First: seg.dur.pointers[i].Last + 1, Last: p.Last})
+		} else if d := seg.dur.pointers.At(i); p.Last != d.Last {
+			sp = sp.cover(Pointer{First: d.Last + 1, Last: p.Last})
 		}
 	}
 	if sp.first > sp.last {
@@ -897,8 +933,8 @@ func (s *State) takeBackSegment(
 		delete(w.held, seg.key)
 		s.discard(seg)
 	} else {
-		ch.cut(seg, len(seg.dur.pointers))
-		seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
+		ch.cut(seg, seg.dur.pointers.Len())
+		seg.vis.Pointers, seg.visSpan = seg.dur.pointers.clip(), seg.dur.span
 		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
 		ch.respan()
 		seals = append(seals, s.sealVisible(w, seg))
@@ -921,37 +957,52 @@ func sortSeals(seals []log.Seal) {
 
 type switchRequest struct{ generation uint64 }
 
-// run takes the durable snapshot that the head of the new log holds, seals each open
-// segment that no writer holds, appends the Seals with each Seal that the log refused,
-// and hands the snapshot over. An unheld open segment that no durable Create made has
-// no durable byte, so it leaves the state for the database to unlink.
+// run takes the durable snapshot that the head of the new log holds. It then seals each
+// unheld open segment that is at a bound, then, while the durable pointers of the rest
+// pass the OpenPointers of s, the ones with the most pointers. It appends the Seals
+// with each Seal that the log refused, and hands the snapshot over. An unheld open
+// segment that no durable Create made has no durable byte, so it leaves the state for
+// the database to unlink.
 func (r *switchRequest) run(s *State) {
 	snap := s.core.snapshot()
-	var seals []log.Seal
-	for id, seg := range s.core.segments {
-		if seg.sealDue {
+	var (
+		seals []log.Seal
+		kept  []*segEntry
+		total int
+	)
+	now := s.cfg.Now()
+	for _, seg := range s.core.segments {
+		switch {
+		case seg.sealDue:
 			seg.sealDue = false
 			seals = append(seals, log.Seal{
-				Segment: id,
+				Segment: seg.vis.ID,
 				Length:  seg.vis.Length,
 				TailCRC: seg.vis.TailCRC,
 			})
-			continue
-		}
-		if seg.holder != nil || seg.vis.Sealed {
-			continue
-		}
-		if seg.dur.created {
-			s.core.channels[seg.key].seal(seg)
-			seals = append(seals, log.Seal{
-				Segment: id,
-				Length:  seg.vis.Length,
-				TailCRC: seg.vis.TailCRC,
-			})
-		} else {
+		case seg.holder != nil || seg.vis.Sealed:
+		case !seg.dur.created:
 			s.discard(seg)
+			s.core.channels[seg.key].publish()
+		case s.atBound(seg.vis, now):
+			seals = append(seals, s.sealUnheld(seg))
+		default:
+			kept = append(kept, seg)
+			total += seg.dur.pointers.Len()
 		}
-		s.core.channels[seg.key].publish()
+	}
+	slices.SortFunc(kept, func(a, b *segEntry) int {
+		return cmp.Or(
+			cmp.Compare(b.dur.pointers.Len(), a.dur.pointers.Len()),
+			cmp.Compare(a.vis.ID, b.vis.ID),
+		)
+	})
+	for _, seg := range kept {
+		if total <= s.cfg.OpenPointers {
+			break
+		}
+		seals = append(seals, s.sealUnheld(seg))
+		total -= seg.dur.pointers.Len()
 	}
 	sortSeals(seals)
 	if len(seals) > 0 {
@@ -966,6 +1017,31 @@ func (r *switchRequest) run(s *State) {
 
 func (*switchRequest) fail(error) {}
 
+// atBound returns true when seg, which no writer holds, is at a bound of s, or when its
+// first stamp is more than the span bound from now, before or after it. A segment with
+// no pointer is at a bound: it holds no sample for a later writer to go on from.
+func (s *State) atBound(seg Segment, now telem.TimeStamp) bool {
+	last, ok := seg.Pointers.Last()
+	if !ok {
+		return true
+	}
+	away := telem.TimeSpan(now - seg.Pointers.At(0).First)
+	return s.cfg.Bounds.Reached(seg, last.Last) || max(away, -away) > s.cfg.Bounds.Span
+}
+
+// sealUnheld seals seg, which no writer holds, in the visible view, and returns its
+// Seal.
+func (s *State) sealUnheld(seg *segEntry) log.Seal {
+	ch := s.core.channels[seg.key]
+	ch.seal(seg)
+	ch.publish()
+	return log.Seal{
+		Segment: seg.vis.ID,
+		Length:  seg.vis.Length,
+		TailCRC: seg.vis.TailCRC,
+	}
+}
+
 // discard takes seg, which has no durable byte, out of the state, for the database to
 // unlink its file. The caller publishes the channel of seg.
 func (s *State) discard(seg *segEntry) {
@@ -977,9 +1053,10 @@ func (s *State) discard(seg *segEntry) {
 // Switch queues the switch of the state to the log of generation, which the log owner
 // asks for right after the last entry of the log before it went to Durable. The owner
 // takes the durable snapshot there, so it covers exactly the entries before the switch,
-// and hands it to the OnHead hook. It seals every open segment that no writer holds,
-// and appends their Seals to the new log with each Seal that the log refused. Switch
-// returns at once.
+// and hands it to the OnHead hook. It seals the open segments that no writer holds and
+// that are at a bound, or past the OpenPointers of s, and appends their Seals to the
+// new log with each Seal that the log refused. Every other open segment stays open for
+// a later writer to take over. Switch returns at once.
 func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }

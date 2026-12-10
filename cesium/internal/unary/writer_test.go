@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -1802,16 +1803,22 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(15*telem.SecondTS + 1))
+							calls := 0
 							left, skipped := MustSucceed2(
 								w1.CommitIndexHeldUnless(
 									ctx,
 									10*telem.SecondTS+1,
 									nil,
 									nil,
+									func() error {
+										calls++
+										return nil
+									},
 								),
 							)
 							Expect(left).To(BeTrue())
 							Expect(skipped).To(BeFalse())
+							Expect(calls).To(Equal(1))
 							Expect(w2.Close()).To(Succeed())
 							Expect(w1.Close()).To(Succeed())
 						},
@@ -1931,6 +1938,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								MustSucceed(w2.Commit(ctx)),
 							).To(Equal(11*telem.SecondTS + 1))
 							skipCalls := 0
+							called := false
 							gotLeft, gotSkipped := MustSucceed2(
 								w1.CommitIndexHeldUnless(
 									ctx,
@@ -1940,11 +1948,16 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 										skipCalls++
 										return held
 									},
+									func() error {
+										called = true
+										return nil
+									},
 								),
 							)
 							Expect(gotLeft).To(Equal(left))
 							Expect(gotSkipped).To(Equal(skipped))
 							Expect(skipCalls).To(Equal(calls))
+							Expect(called).To(Equal(!skipped))
 							Expect(w2.Close()).To(Succeed())
 							Expect(w1.Close()).To(Succeed())
 						},
@@ -1999,16 +2012,22 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
+							called := false
 							left, skipped := MustSucceed2(
 								w.CommitIndexHeldUnless(
 									ctx,
 									11*telem.SecondTS+1,
 									nil,
 									func(channel.Key) bool { return held },
+									func() error {
+										called = true
+										return nil
+									},
 								),
 							)
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(Equal(held))
+							Expect(called).To(Equal(!held))
 							Expect(w.Close()).To(Succeed())
 							Expect(MustSucceed(hasDataFor(
 								ctx,
@@ -2018,6 +2037,70 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						},
 						Entry("when skip does not hold the channel", false),
 						Entry("when skip holds the channel", true),
+					)
+					Specify(
+						"Index held commit that holds the claim until then returns",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							wrote := make(chan struct{})
+							left, skipped := MustSucceed2(w1.CommitIndexHeldUnless(
+								ctx,
+								10*telem.SecondTS+1,
+								nil,
+								nil,
+								func() error {
+									go func() {
+										defer GinkgoRecover()
+										MustSucceed2(w2.WriteUnless(
+											telem.NewSeriesSecondsTSV(11),
+											nil,
+										))
+										close(wrote)
+									}()
+									Consistently(wrote, 50*time.Millisecond).
+										ShouldNot(BeClosed())
+									return nil
+								},
+							))
+							Eventually(wrote).Should(BeClosed())
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					Specify(
+						"Index held commit whose then fails",
+						func(ctx SpecContext) {
+							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							thenErr := errors.New("then failed")
+							Expect(w.CommitIndexHeldUnless(
+								ctx,
+								10*telem.SecondTS+1,
+								nil,
+								nil,
+								func() error { return thenErr },
+							)).Error().To(MatchError(thenErr.Error()))
+							Expect(w.Close()).To(Succeed())
+							Expect(MustSucceed(hasDataFor(
+								ctx,
+								db,
+								(10 * telem.SecondTS).Range(11*telem.SecondTS),
+							))).To(BeTrue())
+						},
 					)
 					Specify(
 						"Held commit of a series written after a commit at the "+
@@ -2202,10 +2285,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Error().To(MatchError(unary.ErrWriterClosed))
 						Expect(w.Persist()).To(MatchError(unary.ErrWriterClosed))
 						Expect(
-							w.CommitIndexHeldUnless(ctx, 10*telem.SecondTS, nil, nil),
-						).
-							Error().
-							To(MatchError(unary.ErrWriterClosed))
+							w.CommitIndexHeldUnless(
+								ctx,
+								10*telem.SecondTS,
+								nil,
+								nil,
+								nil,
+							),
+						).Error().To(MatchError(unary.ErrWriterClosed))
 						Expect(w.Close()).To(Succeed())
 					},
 				)

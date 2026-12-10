@@ -183,11 +183,6 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
-// Observe returns an observable that notifies callers of changes to devices.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Device]] {
-	return s.table.Observe()
-}
-
 func (s *Service) onSuspectRack(ctx context.Context, rackStat rack.Outage) error {
 	rackKey, err := rack.KeyFromResourceID(*rackStat.Owner)
 	if err != nil {

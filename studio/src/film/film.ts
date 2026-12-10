@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 /** A film's output frame: portrait is 4:5, landscape is 16:9. */
 export const formatZ = z.enum(["portrait", "landscape"]).default("portrait");

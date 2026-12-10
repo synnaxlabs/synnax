@@ -48,13 +48,14 @@ and it runs MQTT tasks wherever the Core runs, Docker included.
 3. In **Host**, enter the address of the broker, such as `broker.example.com`. Leave
    **Port** empty for the default.
 4. In **Connect from**, keep **Node 1**. The Console selects it for you.
-5. Under **Authentication**, enter a **Username** and **Password** if the broker needs
-   them.
-6. Under **Security**, turn on **TLS** if the broker uses it. See [TLS](#tls).
+5. Under **Security**, set the [transport](#tls) and the
+   [authentication](#authentication) that the broker uses.
+6. Under **Sparkplug B**, keep **Passive** unless your edge nodes need a
+   [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id).
 7. Click **Connect**.
 
-The Console tests the connection before it saves the broker. The test waits up to 10
-seconds. If the test fails, the dialog shows the error and keeps your entries.
+The Console saves the broker. The Core checks the connection within 5 seconds, and the
+status of the broker shows the result.
 
 <Video
   id="hardware/mqtt/connect-broker"
@@ -66,20 +67,20 @@ seconds. If the test fails, the dialog shows the error and keeps your entries.
 
 ```python
 import synnax as sy
+from synnax import mqtt
+from x import net
 
 rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION, one=True)
-broker = client.devices.create(
-    sy.mqtt.Device(
+broker = client.mqtt.brokers.create(
+    mqtt.broker.Broker(
         name="Plant broker",
-        host="broker.example.com",
-        username="synnax",
-        password="my-password",
         rack=rack.key,
+        address=net.Address(host="broker.example.com", port=1883),
     )
 )
 ```
 
-Python does not test the connection. The Core checks it within 5 seconds, and the device
+Python does not test the connection. The Core checks it within 5 seconds, and the broker
 status shows the result.
 
   </Fragment>
@@ -89,49 +90,60 @@ status shows the result.
 
 ## TLS
 
-Turn on **TLS** when the broker uses TLS. The default port then changes from 1883
-to 8883.
+Set **Transport** to **TLS** when the broker uses TLS. The default port then changes
+from 1883 to 8883. Then set **Server trust**:
 
-- **CA file** -> the certificates of the authority that signed the certificate of the
-  broker. Empty uses the system roots.
-- **Client certificate** and **Client key** -> a client certificate, for a broker that
-  asks for one.
-- **Skip verification** -> accepts any certificate from the broker.
+- **System roots** -> the default. The Core checks the certificate of the broker against
+  the system roots.
+- **Certificate authority** -> for a broker with a certificate from a private
+  certificate authority. Select the certificate of the authority, or create one.
+- **No validation** -> the Core accepts any certificate.
 
-Each file is a path on the computer that runs the Core, not on the computer that runs
-the Console. In code, the fields are `ca_file`, `cert_file`, and `key_file`.
+When the broker requires a client certificate, turn on **Client certificate** and select
+a certificate that has a private key.
+
+In code, `transport` is `sy.tls.TLSTransport()`, which trusts the system roots. To trust
+one authority, pass
+`server_trust=sy.tls.CertificateAuthorityServerTrust(certificate=ca.key)`, where `ca` is
+a certificate that Synnax keeps.
 
 <Note.Note variant="warning">
-  Turn on **Skip verification** only for a broker with a self-signed certificate on a
-  network that you trust. A **CA file** with the certificate of your own authority is
-  safer.
+  Use **No validation** only for a broker with a self-signed certificate on a network
+  that you trust. A **Certificate authority** with the certificate of your own authority
+  is safer.
 </Note.Note>
+
+<Divider.Divider x />
+
+## Authentication
+
+Set **Authentication** to **Username** when the broker needs a login, then enter the
+**Username** and select or create the **Password**. **None** connects with no user.
+
+Synnax keeps the password as a secret, and the broker holds the key of the secret. In
+code, create the secret first, then set `auth`:
+
+```python
+password = client.secrets.create(name="Plant broker password", value="secret")
+mqtt.broker.UsernameAuth(username="synnax", password=password.key)
+```
 
 <Divider.Divider x />
 
 ## Connection settings
 
-| Setting                                                 | Default | Notes                                                                              |
-| ------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------- |
-| Host <small>`host`</small>                              |         | Address of the broker. Stored as the device `location`.                            |
-| Port <small>`port`</small>                              | 1883    | 1 to 65535. 8883 when **TLS** is on.                                               |
-| Client ID <small>`client_id`</small>                    | Empty   | Empty uses an ID made from the device. See below.                                  |
-| Keep alive <small>`keep_alive`</small>                  | 30 s    | 1 to 65535 seconds.                                                                |
-| Connect from <small>`rack`</small>                      | Node 1  | The rack of the Core.                                                              |
-| Username <small>`username`</small>                      | Empty   | Empty connects with no user.                                                       |
-| Password <small>`password`</small>                      | Empty   |                                                                                    |
-| TLS <small>`secure`</small>                             | Off     | See [TLS](#tls).                                                                   |
-| Skip verification <small>`verification_skipped`</small> | Off     | Shows when **TLS** is on.                                                          |
-| CA file <small>`ca_file`</small>                        | Empty   | A path on the computer of the Core.                                                |
-| Client certificate <small>`cert_file`</small>           | Empty   | A path on the computer of the Core.                                                |
-| Client key <small>`key_file`</small>                    | Empty   | A path on the computer of the Core.                                                |
-| Host ID <small>`host_id`</small>                        | Empty   | See [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id). |
-| Groups <small>`groups`</small>                          | All     | Sparkplug B groups to browse, separated by commas.                                 |
+| Setting                                        | Default   | Notes                                                                              |
+| ---------------------------------------------- | --------- | ---------------------------------------------------------------------------------- |
+| Host and Port <small>`address`</small>         |           | Port 1 to 65535. Empty uses 1883, or 8883 with TLS.                                |
+| Connect from <small>`rack`</small>             | Node 1    | The rack of the Core.                                                              |
+| Transport <small>`transport`</small>           | Plaintext | See [TLS](#tls).                                                                   |
+| Authentication <small>`auth`</small>           | None      | See [authentication](#authentication).                                             |
+| Sparkplug mode <small>`sparkplug.mode`</small> | Passive   | See [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id). |
+| <small>`client_id`</small>                     | Empty     | Code only. Empty uses an ID made from the key of the broker.                       |
+| <small>`keep_alive`</small>                    | 30 s      | Code only. 1 to 65535 seconds.                                                     |
+| <small>`sparkplug.groups`</small>              | All       | Code only. The Sparkplug B groups that the **Add data** dialog searches.           |
 
-The device stores the Sparkplug B settings as `sparkplug.host_id` and
-`sparkplug.groups`.
-
-A broker allows one connection for each client ID. If you set **Client ID**, make sure
+A broker allows one connection for each client ID. If you set `client_id`, make sure
 that no other client uses the same value, or the two clients disconnect each other.
 
 <Divider.Divider x />
@@ -151,7 +163,7 @@ own and subscribes to each topic again. While the connection is down, the tasks 
 broker keep running and show a warning.
 
 To change the settings of a broker, right-click it and select **Edit connection**. The
-Console tests the connection again before it saves.
+Core checks the new settings within 5 seconds.
 
 <Divider.Divider x />
 
@@ -168,7 +180,7 @@ The Core cannot connect to the broker. The description gives the reason.
 <Problem.Fix>
 
 1. Check **Host** and **Port**.
-2. Match **TLS** to the broker. A TLS broker often listens on port 8883.
+2. Match **Transport** to the broker. A TLS broker often listens on port 8883.
 3. Check the **Username** and **Password**, and the access rules of the broker.
 
 </Problem.Fix>
@@ -186,12 +198,12 @@ own, and the warning clears when the connection returns.
 <Problem.Item symptom={"The connection to the broker drops again and again."}>
 <Problem.Cause>
 
-Two clients use the same **Client ID**.
+Two clients use the same client ID.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Clear **Client ID**, or give each client its own ID.
+Clear `client_id`, or give each client its own ID.
 
 </Problem.Fix>
 </Problem.Item>

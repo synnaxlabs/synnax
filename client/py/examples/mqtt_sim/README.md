@@ -20,7 +20,7 @@ Run all commands from the `client/py` directory.
    uv run python examples/mqtt_sim/server.py
    ```
 
-2. Register the broker as a device.
+2. Connect the broker to Synnax.
 
    ```bash
    uv run python examples/mqtt_sim/connect_broker.py

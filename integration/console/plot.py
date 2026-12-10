@@ -110,12 +110,9 @@ class Plot(ConsolePage):
         download_button = self.page.get_by_role("button", name="Download").last
         download_button.wait_for(state="visible", timeout=5000)
 
-        with self.page.expect_download(timeout=20000) as download_info:
-            download_button.click()
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{self.page_name}.csv")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            download_button.click, f"{self.page_name}.csv", timeout=20000
+        )
         with open(save_path, encoding="utf-8") as f:
             return f.read()
 

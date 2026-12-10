@@ -12,7 +12,7 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import type { PropsWithChildren, ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Form } from "@/form";
 import { createLocalStore } from "@/form/testutil";
@@ -1008,6 +1008,14 @@ describe("Form", () => {
   });
 
   describe("useFieldListUtils", () => {
+    const renderListUtils = () =>
+      renderHook(
+        () => ({
+          utils: Form.useFieldListUtils(path.array),
+          field: Form.useFieldValue(path.array),
+        }),
+        { wrapper },
+      );
     it("should return current array values", () => {
       const { result } = renderHook(() => Form.useFieldListUtils(path.array), {
         wrapper,
@@ -1015,28 +1023,14 @@ describe("Form", () => {
       expect(result.current.value()).toEqual([{ key: "key1", name: "John Doe" }]);
     });
     it("should push items to array", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => result.current.utils.push({ key: "key2", name: "Jane Doe" }));
       rerender();
       expect(result.current.field).toHaveLength(2);
       expect(result.current.field?.[1]).toEqual({ key: "key2", name: "Jane Doe" });
     });
     it("should add items at specific index", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => {
         result.current.utils.push({ key: "key2", name: "Jane Doe" });
         result.current.utils.add({ key: "key3", name: "Bob Smith" }, 1);
@@ -1046,14 +1040,7 @@ describe("Form", () => {
       expect(result.current.field?.[1]).toEqual({ key: "key3", name: "Bob Smith" });
     });
     it("should remove items by key", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => {
         result.current.utils.push([
           { key: "key2", name: "Jane Doe" },
@@ -1069,14 +1056,7 @@ describe("Form", () => {
       expect(result.current.field?.[0]).toEqual({ key: "key2", name: "Jane Doe" });
     });
     it("should keep only specified items", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => {
         result.current.utils.push([
           { key: "key2", name: "Jane Doe" },
@@ -1092,14 +1072,7 @@ describe("Form", () => {
       expect(result.current.field?.[0]).toEqual({ key: "key2", name: "Jane Doe" });
     });
     it("should sort array items", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => {
         result.current.utils.push([
           { key: "key2", name: "Zara" },

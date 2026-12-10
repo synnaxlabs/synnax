@@ -20,7 +20,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import {
   AccessDeniedError,
@@ -179,8 +179,8 @@ export interface TableParams<
   Value extends state.State = state.State,
 > {
   /**
-   * The records of the table, in the plural words the Console uses, such as "ranges"
-   * or "NI devices". Statuses and diagnostics name the table by it.
+   * The records of the table, in the plural words the Console uses, such as "ranges" or
+   * "NI devices". Statuses and diagnostics name the table by it.
    */
   name: string;
   /** Receives subscriber and fetch errors that have no caller to throw to. */
@@ -243,8 +243,8 @@ export const fetchSurvivors = async <Key extends record.Key, Value extends state
     fetchSurvivors(fetch, keys.slice(0, mid)),
     fetchSurvivors(fetch, keys.slice(mid)),
   ]);
-  // Each half read the Core at its own seq, and the oldest holds the frames that all
-  // of them hold.
+  // Each half read the Core at its own seq, and the oldest holds the frames that all of
+  // them hold.
   const seqs = halves.filter(({ found }) => found.length > 0).map(({ seq }) => seq);
   return {
     found: halves.flatMap(({ found }) => found),

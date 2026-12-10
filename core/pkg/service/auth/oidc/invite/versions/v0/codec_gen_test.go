@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -48,6 +49,9 @@ var _ = Describe("Codec", func() {
 				Expiry: telem.TimeStamp(0),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Invite]()).To(Equal("Invite"))
+		})
 	})
 })
 

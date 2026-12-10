@@ -314,8 +314,8 @@ export const {
   domain: (client) => client.schematics,
   // Group fan-out runs before the edge paths so member moves also get edge path
   // updates, and heal runs last so it sees every pipe the batch removes. Still moves
-  // drop after the fan-out, so a member that the batch holds in place stays there,
-  // and box refits run after them, so a still frame refits nothing.
+  // drop after the fan-out, so a member that the batch holds in place stays there, and
+  // box refits run after them, so a still frame refits nothing.
   preprocess: (current, actions) =>
     tee.heal(
       current,

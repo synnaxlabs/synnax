@@ -50,9 +50,8 @@ interface Landed {
  * Placer lands each node that the views of the schematic add with no position. A node
  * lands to the right of the node landed before it while that node stays where it
  * landed. When the node does not fit in the view there, it starts a new row below,
- * under the first node of the row. Else it lands at the center of the view. It snaps
- * as a drag does. The add and the move are one undo step. Render it inside the
- * diagram.
+ * under the first node of the row. Else it lands at the center of the view. It snaps as
+ * a drag does. The add and the move are one undo step. Render it inside the diagram.
  */
 export const Placer = ({ ref, onLand }: PlacerProps): null => {
   const key = Scope.use();

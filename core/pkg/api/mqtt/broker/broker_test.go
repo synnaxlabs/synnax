@@ -540,13 +540,14 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the broker and keep its bindings", func(ctx SpecContext) {
+			ch := createChannels(ctx, 2)
 			s := createBroker(ctx, func(s *broker.Broker) {
 				s.Reads = []broker.Read{{Variant: broker.SparkplugRead{
 					Group:    "Plant",
 					EdgeNode: "Line1",
 					Tag:      "Pressure",
-					Index:    1,
-					Channel:  2,
+					Index:    ch[0],
+					Channel:  ch[1],
 				}}}
 			})
 			grantWrites(ctx, s.Rack)

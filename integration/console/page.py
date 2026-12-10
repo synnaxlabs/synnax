@@ -330,12 +330,9 @@ class ConsolePage:
             "button", name="Export layout", exact=True
         )
 
-        with self.page.expect_download(timeout=5000) as download_info:
-            click_past(export_button)
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{self.page_name}.json")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            lambda: click_past(export_button), f"{self.page_name}.json"
+        )
         return read_json_object(save_path)
 
     def get_value(self, channel_name: str) -> float | None:

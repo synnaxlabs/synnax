@@ -9,17 +9,15 @@
 
 import type { device, labjack, rack } from "@synnaxlabs/client";
 
-import { use, useSuspended } from "@/feature/labjack/device/queries";
+import { useSuspended } from "@/feature/labjack/device/queries";
 import {
-  type Device,
   type Model,
   T4_MODEL,
   T7_MODEL,
   T8_MODEL,
 } from "@/feature/labjack/device/types";
-import { FLAGS } from "@/flags";
 
-/** The fields of a LabJack device that task forms read, from either device table. */
+/** The fields of a LabJack device that task forms read. */
 export interface View {
   key: device.Key;
   rack: rack.Key;
@@ -29,23 +27,14 @@ export interface View {
   configured: boolean;
 }
 
-const toView = ({
-  key,
-  rack,
-  name,
-  model,
-  configured,
-  properties: { identifier },
-}: Device): View => ({ key, rack, name, model, identifier, configured });
-
 const MODELS: Record<labjack.device.Model, Model> = {
   t4: T4_MODEL,
   t7: T7_MODEL,
   t8: T8_MODEL,
 };
 
-// A typed device is configured once it has an identifier.
-const fromTyped = ({
+// A device is configured once it has an identifier.
+const toView = ({
   key,
   rack,
   name,
@@ -60,13 +49,6 @@ const fromTyped = ({
   configured: identifier !== "",
 });
 
-const useGenericView = (query: { key: device.Key }): View => toView(use(query));
-
-const useTypedView = (query: { key: device.Key }): View =>
-  fromTyped(useSuspended(query));
-
-/**
- * The view of the device with the key. Suspends until the device resolves. Reads the
- * typed device table when `typedLabJackDevices` is on.
- */
-export const useView = FLAGS.typedLabJackDevices ? useTypedView : useGenericView;
+/** The view of the device with the key. Suspends until the device resolves. */
+export const useView = (query: { key: device.Key }): View =>
+  toView(useSuspended(query));

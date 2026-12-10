@@ -217,6 +217,8 @@ type Log struct {
 		// asked is true while the log waits for the answer to a Prepare that it asked
 		// again after a failure.
 		asked bool
+		// switchAsked is true from a Switch until the next switch.
+		switchAsked bool
 		// sealRefused is true once the log refused an entry that holds a Seal.
 		sealRefused bool
 	}
@@ -231,6 +233,8 @@ type Log struct {
 	prevEnd int64
 	lastEnd int64
 	markDue bool
+	// written is true once a frame with entries went to the live log.
+	written bool
 	// fencedFull is true once a fenced entry did not fit in this log file. The log then
 	// refuses every later fenced entry in this file, so the durable entries stay a
 	// prefix of the queue. The rule holds within one file only.
@@ -344,7 +348,7 @@ func (l *Log) open(generation uint64) error {
 		return errors.Join(err, file.Close())
 	}
 	l.file, l.size, l.gen = file, size, generation
-	l.fencedFull = false
+	l.fencedFull, l.written = false, false
 	l.prevCRC = h.CRC()
 	l.prevEnd, l.lastEnd = FramesStart, FramesStart
 	return nil
@@ -459,15 +463,18 @@ func (l *Log) Run(ctx context.Context) error {
 	}
 }
 
-// run is one step of the owner: it writes the queued entries, then a mark when the log
-// is idle, or the mark of Close.
+// run is one step of the owner: it writes the queued entries, then a switch that a
+// Switch asked for and a mark when the log is idle, or the mark of Close.
 func (l *Log) run() {
 	queue, closing := l.take()
 	l.write(queue)
 	if closing {
 		l.mark(l.clean())
-	} else if l.markDue && l.idle() {
-		l.mark(false)
+	} else {
+		l.switchIfAsked()
+		if l.markDue && l.idle() {
+			l.mark(false)
+		}
 	}
 	l.stepped <- closing
 }
@@ -616,6 +623,7 @@ func (l *Log) writeFrame(start int64) error {
 	}
 	l.lastSeq = l.frame.Sequence
 	l.seq += uint64(l.frame.Count)
+	l.written = l.written || l.frame.Count > 0
 	l.prevCRC = l.frame.CRC
 	l.prevEnd, l.lastEnd = l.lastEnd, start+int64(len(b))
 	if l.cfg.OnCovered != nil {

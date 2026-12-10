@@ -198,8 +198,8 @@ var _ = Describe("Restore crashes", func() {
 		GinkgoHelper()
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Len()
 	}
-	// restoredDir reports whether fs holds the directory of key with its metadata
-	// file and no data file, as a restore leaves it.
+	// restoredDir reports whether fs holds the directory of key with its metadata file
+	// and no data file, as a restore leaves it.
 	restoredDir := func(fs xfs.FS, key cesium.ChannelKey) bool {
 		infos, err := fs.List(channelKeyToPath(key))
 		return err == nil && len(infos) == 1 && infos[0].Name() == meta.File

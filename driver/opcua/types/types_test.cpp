@@ -43,23 +43,7 @@ TEST(TypesTest, NodeIdRAII) {
     UA_NodeId_clear(&string_id);
 }
 
-/// @brief it should properly implement NodeId copy semantics.
 // NOLINTBEGIN(bugprone-use-after-move): the tests check the moved-from state.
-TEST(TypesTest, NodeIdCopySemantics) {
-    UA_NodeId string_id = UA_NODEID_STRING_ALLOC(2, "TestNode");
-    NodeId nodeId1(string_id);
-    UA_NodeId_clear(&string_id);
-
-    NodeId nodeId2(std::move(nodeId1));
-    EXPECT_FALSE(nodeId2.is_null());
-    EXPECT_TRUE(nodeId1.is_null());
-
-    NodeId nodeId3;
-    nodeId3 = std::move(nodeId2);
-    EXPECT_FALSE(nodeId3.is_null());
-    EXPECT_TRUE(nodeId2.is_null());
-}
-
 /// @brief it should properly implement NodeId move semantics.
 TEST(TypesTest, NodeIdMoveSemantics) {
     UA_NodeId string_id = UA_NODEID_STRING_ALLOC(2, "TestNode");

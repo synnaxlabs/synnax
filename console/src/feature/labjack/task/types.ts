@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { labjack, type task } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/feature/labjack/device";
 import { Task } from "@/platform/task";
@@ -102,9 +102,11 @@ const deployReadChannelZ = z.discriminatedUnion("type", [
     .check(validateNegativeChannel),
 ]);
 
+const deviceKeyZ = Task.deviceKeyZ.pipe(labjack.device.keyZ);
+
 export const deployReadConfigZ = labjack.readConfigZ
   .extend({
-    device: Task.deviceKeyZ,
+    device: deviceKeyZ,
     channels: z
       .array(deployReadChannelZ)
       .check(Task.validateReadChannels)
@@ -132,7 +134,7 @@ const deployWriteChannelZ = z.union([
 ]);
 
 export const deployWriteConfigZ = labjack.writeConfigZ.extend({
-  device: Task.deviceKeyZ,
+  device: deviceKeyZ,
   channels: z
     .array(deployWriteChannelZ)
     .check(Task.validateWriteChannels)

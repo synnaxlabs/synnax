@@ -24,6 +24,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
+        "//client/cpp/connection:versions",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
@@ -39,7 +40,20 @@ cc_binary(
     srcs = ["codec_bench.cpp"],
     deps = [
         ":framer",
+        "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
+    name = "framer_bench",
+    srcs = ["framer_bench.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark",
     ],
 )
 
@@ -76,6 +90,7 @@ cc_test(
     name = "streamer_stream_test",
     srcs = ["streamer_stream_test.cpp"],
     deps = [
+        "//client/cpp/connection:versions",
         "//client/cpp/framer",
         "//client/cpp/testutil",
         "//freighter/cpp:freighter",

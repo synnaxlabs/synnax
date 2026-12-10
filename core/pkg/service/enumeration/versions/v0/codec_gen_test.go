@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -86,6 +87,9 @@ var _ = Describe("Codec", func() {
 				Entries: []v0.Entry{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Enumeration]()).To(Equal("Enumeration"))
+		})
 	})
 })
 

@@ -22,7 +22,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { COMMANDS } from "@/feature/lineplot/commands";
 import { Command } from "@/platform/command";
@@ -62,7 +62,6 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   tooltip: leafStub("tooltip"),
   measure: leafStub("measure"),
   "range-provider": leafStub("range-provider"),
-  "range-annotation": leafStub("range-annotation"),
   [canvas.Pointer.TYPE]: leafStub(canvas.Pointer.TYPE),
 };
 

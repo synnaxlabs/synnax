@@ -24,6 +24,7 @@ import (
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -87,6 +88,9 @@ var _ = Describe("Codec", func() {
 				Records:            []v0.ReadRecord{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.ReadConfig]()).To(Equal("kafka_read_config"))
+		})
 	})
 	Describe("ReadField", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -235,6 +239,9 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.ScanConfig]()).To(Equal("kafka_scan_config"))
+		})
 	})
 	Describe("WriteChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -345,6 +352,9 @@ var _ = Describe("Codec", func() {
 				Channels: []v0.WriteChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.WriteConfig]()).To(Equal("kafka_write_config"))
+		})
 	})
 })
 

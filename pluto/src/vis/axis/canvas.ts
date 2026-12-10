@@ -25,7 +25,7 @@ import {
   type TickFactory,
   type TickSegment,
 } from "@/vis/axis/ticks";
-import type { FillTextOptions } from "@/vis/draw2d";
+import type { draw2d } from "@/vis/draw2d";
 import type { render } from "@/vis/render";
 
 const TICK_LINE_SIZE = 5;
@@ -52,7 +52,7 @@ const labelBaseline = (position: number, height: number, size: number): number =
     { lower: height + END_PADDING, upper: size - END_PADDING },
     position + height / 2,
   );
-const FILL_TEXT_OPTIONS: FillTextOptions = { useAtlas: true };
+const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 
 const AXES: Record<
   location.Outer,
@@ -270,7 +270,6 @@ export class Bottom extends Base implements Axis {
         tick.label,
         pos.x + tick.position - d.width / 2,
         pos.y + TICK_LINE_SIZE + d.height + TICK_PADDING,
-        undefined,
         FILL_TEXT_OPTIONS,
       );
     });
@@ -306,7 +305,6 @@ export class Top extends Base implements Axis {
         tick.label,
         p.x + tick.position - d.width / 2,
         p.y - TICK_LINE_SIZE - TICK_PADDING,
-        undefined,
         FILL_TEXT_OPTIONS,
       );
     });
@@ -343,7 +341,6 @@ class LeftCanvas extends Base implements Axis {
         tick.label,
         p.x - d.width - TICK_LINE_SIZE * 2,
         p.y + labelBaseline(tick.position, d.height, size),
-        undefined,
         FILL_TEXT_OPTIONS,
       );
     });
@@ -379,7 +376,6 @@ export class Right extends Base implements Axis {
         tick.label,
         pos.x + TICK_LINE_SIZE + TICK_PADDING,
         pos.y + labelBaseline(tick.position, d.height, size),
-        undefined,
         FILL_TEXT_OPTIONS,
       );
     });

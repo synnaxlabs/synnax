@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TYPED_HARDWARE } from "@/feature/labjack/device/hardware";
+import { HARDWARE } from "@/feature/labjack/device/hardware";
 import { Device } from "@/platform/device";
 import type { Link } from "@/platform/link";
 
@@ -16,6 +16,6 @@ export const useLink = (): Link.Handler => {
   const configure = Device.useConfigureModal();
   return async ({ client, key }) => {
     const { key: deviceKey } = await client.labjack.devices.retrieve({ key });
-    configure({ deviceKey, hardware: TYPED_HARDWARE });
+    configure({ deviceKey, hardware: HARDWARE });
   };
 };

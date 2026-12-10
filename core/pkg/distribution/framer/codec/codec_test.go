@@ -980,7 +980,9 @@ var _ = Describe("Codec", func() {
 					}
 				}()
 				mismatches := 0
-				for i := range 200_000 {
+				// In 20 runs of a codec that flags an update before it queues the
+				// update, the first failing pass ranged from 86 to 198,339.
+				for i := range Sweep(50_000, 1_000_000) {
 					keys := only
 					if i%2 == 0 {
 						keys = both

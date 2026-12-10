@@ -27,8 +27,8 @@ type Lookup[S Scope, K, V comparable] struct {
 	overlay    overlay[S, *delta[K, V]]
 }
 
-// NewLookup returns an empty Lookup that waits for its bulk load. retained is as
-// in NewMulti.
+// NewLookup returns an empty Lookup that waits for its bulk load. retained is as in
+// NewMulti.
 func NewLookup[S Scope, K, V comparable](retained int) *Lookup[S, K, V] {
 	l := &Lookup[S, K, V]{
 		population: newPopulation(),

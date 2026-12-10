@@ -91,8 +91,8 @@ func StartRun(
 
 const (
 	stopTimeout = 10 * time.Second
-	// settleWindow is how long a parked run must start no goroutine before it counts
-	// as settled.
+	// settleWindow is how long a parked run must start no goroutine before it counts as
+	// settled.
 	settleWindow = time.Millisecond
 	// minPollInterval is the first wait before the next poll of a run that is not
 	// parked. The wait doubles up to settleWindow.
@@ -105,8 +105,8 @@ const (
 // started, directly or through others, are parked or gone, and no goroutine of that set
 // appears for settleWindow after. A poll that finds the set parked sleeps settleWindow,
 // and needs no second dump when the process starts no goroutine at all in that time.
-// Once ctx ends, the first poll that finds them not settled returns an error with
-// their states.
+// Once ctx ends, the first poll that finds them not settled returns an error with their
+// states.
 func waitUntilSettled(ctx context.Context, root uint64) error {
 	var (
 		start    = time.Now()
@@ -187,8 +187,8 @@ func unsettledError(gs []goroutineInfo, waited time.Duration, cause error) error
 	)
 }
 
-// goroutineStates lists the ID, state, and top function of each goroutine in gs, one
-// to a line.
+// goroutineStates lists the ID, state, and top function of each goroutine in gs, one to
+// a line.
 func goroutineStates(gs []goroutineInfo) string {
 	var b strings.Builder
 	for _, g := range gs {

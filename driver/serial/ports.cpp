@@ -13,7 +13,6 @@
 #include <string>
 #include <utility>
 
-#include "client/cpp/serial/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
@@ -60,7 +59,7 @@ Ports::acquire(const Device &dev, const transport::Report &report) {
         dev.props.to_json(),
         {.open = [devices = this->devices, dev]()
              -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
-             auto [key, key_err] = native::identity(dev.props.port);
+             auto [key, key_err] = native::identity(dev.props.path);
              if (key_err) return {nullptr, key_err};
              auto [claim, holder] = bus::Holders::take(devices, key, dev.key, dev.name);
              if (holder.has_value())
@@ -69,7 +68,7 @@ Ports::acquire(const Device &dev, const transport::Report &report) {
                      x::errors::Error(
                          transport::CONFIG_ERROR,
                          "The device '" + *holder + "' has serial port " +
-                             dev.props.port +
+                             dev.props.path +
                              " open. Two devices cannot share one port. Change the "
                              "port of one of them."
                      ),

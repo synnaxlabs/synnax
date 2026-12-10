@@ -556,7 +556,11 @@ class TestICD:
     def test_retrieve_uses(self, client: sy.Synnax, task_targets: TaskTargets) -> None:
         """Should retrieve the tasks that use an ICD."""
         target = create_write_target(client)
-        task = sy.tcp.WriteTask(name="Write", device="some-server", targets=[target])
+        task = sy.tcp.WriteTask(
+            name="Write",
+            device=task_targets.tcp_server(),
+            targets=[target],
+        )
         task_targets.attach(task.config)
         client.tasks.configure(task)
         res = client.icds.retrieve(keys=[target.icd], include_uses=True)

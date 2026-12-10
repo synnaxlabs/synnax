@@ -64,17 +64,19 @@ logout_client(const x::errors::Error &err = x::errors::NIL) {
 
 /// @brief a login transport whose first login waits for release.
 class HeldCreateClient final : public SessionCreateClient {
-    std::atomic<int> logins = 0;
-
 public:
+    std::atomic<int> logins = 0;
     std::promise<void> entered;
     std::promise<void> released;
     std::shared_future<void> release = released.get_future().share();
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::auth::SessionCreateResponse, x::errors::Error>
-    send(const std::string &, grpc::auth::SessionCreateRequest &) override {
+    std::pair<grpc::auth::SessionCreateResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::auth::SessionCreateRequest &,
+        const freighter::SendOptions &
+    ) override {
         if (this->logins++ == 0) {
             this->entered.set_value();
             this->release.wait();
@@ -159,6 +161,35 @@ TEST(TestAuth, LoginCancelledWhileOtherLoginRuns) {
     ASSERT_OCCURRED_AS(second.get(), x::errors::CANCELLED);
     held->released.set_value();
     ASSERT_NIL(first.get());
+}
+
+/// @brief it should open one session for requests that start while a login runs.
+TEST(TestAuth, ConcurrentRequestsShareLogin) {
+    auto create = std::make_unique<HeldCreateClient>();
+    auto *held = create.get();
+    auto entered = held->entered.get_future();
+    const auto mw = middleware_with(std::move(create));
+    auto first_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    auto second_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    first_client.use(mw);
+    second_client.use(mw);
+    auto first = std::async(std::launch::async, [&] {
+        auto v = 1;
+        return first_client.send("", v);
+    });
+    entered.wait();
+    auto second = std::async(std::launch::async, [&] {
+        auto v = 1;
+        return second_client.send("", v);
+    });
+    EXPECT_EQ(
+        second.wait_for(std::chrono::milliseconds(50)),
+        std::future_status::timeout
+    );
+    held->released.set_value();
+    ASSERT_EQ(ASSERT_NIL_P(first.get()), 1);
+    ASSERT_EQ(ASSERT_NIL_P(second.get()), 1);
+    ASSERT_EQ(held->logins, 1);
 }
 
 /// @brief it should send a password proof when logging in.

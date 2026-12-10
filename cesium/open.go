@@ -33,7 +33,8 @@ import (
 // Open opens a Cesium database on the specified directory. If the directory is not
 // empty, Open attempts to parse its subdirectories into Cesium channels. Open skips a
 // channel directory whose metadata is missing or invalid, reports it to the error
-// handler, and continues. Open finishes each delete that a crash or a Close cut short.
+// handler, and continues. It does not report a directory that holds only files that
+// RestoreMeta renamed. Open finishes each delete that a crash or a Close cut short.
 // Open refuses a root of the other layout with errors.ErrUnsupported, and writes
 // nothing to it. ctx covers only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
@@ -68,11 +69,6 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, in.Close())
-		}
-	}()
 	if corrupt > 0 {
 		o.errorHandler(errors.Wrapf(
 			ErrDeletesDamaged,
@@ -94,7 +90,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
 }
@@ -163,6 +159,15 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			// A crash can leave the directory of a create with no metadata.
 			if !errors.Is(err, meta.ErrInvalid) {
 				return err
+			}
+			// A delete keeps the directory of a key with the files of an undone pointer
+			// log layout, which holds no channel.
+			undone, listErr := undoneOnly(db.fs, i.Name())
+			if listErr != nil {
+				return listErr
+			}
+			if undone {
+				continue
 			}
 			db.mu.skippedDirs.Add(key)
 			db.errorHandler(channel.Wrap(key, errors.Wrap(

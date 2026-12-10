@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strconv"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -49,6 +50,22 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	return db
 }
 
+// createWithIndex creates an index channel with key index and a data channel with key
+// data and type dt on it.
+func createWithIndex(
+	ctx context.Context,
+	db *cesium.DB,
+	index, data cesium.ChannelKey,
+	dt telem.DataType,
+) {
+	GinkgoHelper()
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: data, Index: index, DataType: dt},
+	)).To(Succeed())
+}
+
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
 
 // beMarked matches an error that ref marks.
@@ -74,6 +91,9 @@ func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
 
 func TestCesium(t *testing.T) {
 	RegisterFailHandler(Fail)
+	// Specs wait on work that Run, Close, and unlinks do in the background. The race
+	// build on a loaded CI runner can stall that work past the 1 s default of Gomega.
+	SetDefaultEventuallyTimeout(10 * time.Second)
 	RunSpecs(t, "Cesium Suite", SuiteConfig())
 }
 

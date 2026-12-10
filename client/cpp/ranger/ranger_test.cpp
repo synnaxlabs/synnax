@@ -36,12 +36,12 @@ TEST(RangerTests, testCreate) {
     const auto client = new_test_client();
     const auto range = ASSERT_NIL_P(client.ranges.create(
         "test",
-        x::telem::TimeRange(x::telem::TimeStamp(10), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(10), x::telem::Timestamp(100))
     ));
     ASSERT_EQ(range.name, "test");
     ASSERT_FALSE(range.key.is_nil());
-    ASSERT_EQ(range.time_range.start, x::telem::TimeStamp(10));
-    ASSERT_EQ(range.time_range.end, x::telem::TimeStamp(100));
+    ASSERT_EQ(range.time_range.start, x::telem::Timestamp(10));
+    ASSERT_EQ(range.time_range.end, x::telem::Timestamp(100));
 }
 
 /// @brief it should retrieve a range by its key.
@@ -49,13 +49,13 @@ TEST(RangerTests, testRetrieveByKey) {
     const auto client = new_test_client();
     const auto range = ASSERT_NIL_P(client.ranges.create(
         "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(30), x::telem::Timestamp(100))
     ));
     const auto got = ASSERT_NIL_P(client.ranges.retrieve(range.key));
     ASSERT_EQ(got.name, "test");
     ASSERT_FALSE(got.key.is_nil());
-    ASSERT_EQ(got.time_range.start, x::telem::TimeStamp(30));
-    ASSERT_EQ(got.time_range.end, x::telem::TimeStamp(100));
+    ASSERT_EQ(got.time_range.start, x::telem::Timestamp(30));
+    ASSERT_EQ(got.time_range.end, x::telem::Timestamp(100));
 }
 
 /// @brief it should set the end bound of a range while preserving its other fields.
@@ -63,20 +63,20 @@ TEST(RangerTests, testSetEnd) {
     const auto client = new_test_client();
     const auto range = ASSERT_NIL_P(client.ranges.create(
         "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(30), x::telem::Timestamp(100))
     ));
-    ASSERT_NIL(client.ranges.set_end(range.key, x::telem::TimeStamp(500)));
+    ASSERT_NIL(client.ranges.set_end(range.key, x::telem::Timestamp(500)));
     const auto got = ASSERT_NIL_P(client.ranges.retrieve(range.key));
     ASSERT_EQ(got.name, "test");
-    ASSERT_EQ(got.time_range.start, x::telem::TimeStamp(30));
-    ASSERT_EQ(got.time_range.end, x::telem::TimeStamp(500));
+    ASSERT_EQ(got.time_range.start, x::telem::Timestamp(30));
+    ASSERT_EQ(got.time_range.end, x::telem::Timestamp(500));
 }
 
 /// @brief it should return an error when setting the end of a nonexistent range.
 TEST(RangerTests, testSetEndNotFound) {
     const auto client = new_test_client();
     ASSERT_OCCURRED_AS(
-        client.ranges.set_end(x::uuid::create(), x::telem::TimeStamp(500)),
+        client.ranges.set_end(x::uuid::create(), x::telem::Timestamp(500)),
         x::errors::NOT_FOUND
     );
 }
@@ -86,9 +86,9 @@ TEST(RangerTests, testSetEndExact) {
     const auto client = new_test_client();
     const auto range = ASSERT_NIL_P(client.ranges.create(
         "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(30), x::telem::Timestamp(100))
     ));
-    const auto end = x::telem::TimeStamp(1'700'000'000'000'000'001);
+    const auto end = x::telem::Timestamp(1'700'000'000'000'000'001);
     ASSERT_NIL(client.ranges.set_end(range.key, end));
     const auto got = ASSERT_NIL_P(client.ranges.retrieve(range.key));
     ASSERT_EQ(got.time_range.end, end);
@@ -100,11 +100,11 @@ TEST(RangerTests, testDispatch) {
     const auto client = new_test_client();
     const auto range = ASSERT_NIL_P(client.ranges.create(
         "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(30), x::telem::Timestamp(100))
     ));
     const x::telem::TimeRange tr(
-        x::telem::TimeStamp(1'700'000'000'000'000'001),
-        x::telem::TIME_STAMP_MAX
+        x::telem::Timestamp(1'700'000'000'000'000'001),
+        x::telem::TIMESTAMP_MAX
     );
     ASSERT_NIL(client.ranges.dispatch(
         range.key,
@@ -133,13 +133,13 @@ TEST(RangerTests, testRetrieveByName) {
     const auto rand_name = std::to_string(gen_rand());
     const auto range = ASSERT_NIL_P(client.ranges.create(
         rand_name,
-        x::telem::TimeRange(x::telem::TimeStamp(10), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(10), x::telem::Timestamp(100))
     ));
     const auto got = ASSERT_NIL_P(client.ranges.retrieve(rand_name));
     ASSERT_EQ(got.name, rand_name);
     ASSERT_FALSE(got.key.is_nil());
-    ASSERT_EQ(got.time_range.start, x::telem::TimeStamp(10));
-    ASSERT_EQ(got.time_range.end, x::telem::TimeStamp(100));
+    ASSERT_EQ(got.time_range.start, x::telem::Timestamp(10));
+    ASSERT_EQ(got.time_range.end, x::telem::Timestamp(100));
 }
 
 /// @brief it should return a not found error when retrieving by non-existent name.
@@ -155,7 +155,7 @@ TEST(RangerTests, testRetrieveByNameMultipleFound) {
     for (int i = 0; i < 2; i++)
         ASSERT_NIL_P(client.ranges.create(
             rand_name,
-            x::telem::TimeRange(x::telem::TimeStamp(10), x::telem::TimeStamp(100))
+            x::telem::TimeRange(x::telem::Timestamp(10), x::telem::Timestamp(100))
         ));
     ASSERT_OCCURRED_AS_P(
         client.ranges.retrieve(rand_name),
@@ -169,30 +169,30 @@ TEST(RangerTests, testRetrieveMultipleByName) {
     const auto rand_name = std::to_string(gen_rand());
     const auto range = ASSERT_NIL_P(client.ranges.create(
         rand_name,
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(30), x::telem::Timestamp(100))
     ));
     const auto range2 = ASSERT_NIL_P(client.ranges.create(
         rand_name,
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(30), x::telem::Timestamp(100))
     ));
     const auto got = ASSERT_NIL_P(client.ranges.retrieve(std::vector{rand_name}));
     ASSERT_EQ(got.size(), 2);
     ASSERT_EQ(got[0].name, rand_name);
     ASSERT_FALSE(got[0].key.is_nil());
-    ASSERT_EQ(got[0].time_range.start, x::telem::TimeStamp(30));
-    ASSERT_EQ(got[0].time_range.end, x::telem::TimeStamp(100));
+    ASSERT_EQ(got[0].time_range.start, x::telem::Timestamp(30));
+    ASSERT_EQ(got[0].time_range.end, x::telem::Timestamp(100));
     ASSERT_EQ(got[1].name, rand_name);
     ASSERT_FALSE(got[1].key.is_nil());
-    ASSERT_EQ(got[1].time_range.start, x::telem::TimeStamp(30));
-    ASSERT_EQ(got[1].time_range.end, x::telem::TimeStamp(100));
+    ASSERT_EQ(got[1].time_range.start, x::telem::Timestamp(30));
+    ASSERT_EQ(got[1].time_range.end, x::telem::Timestamp(100));
 }
 
 /// @brief it should retrieve multiple ranges by their keys.
 TEST(RangerTests, testRetrieveMultipleByKey) {
     auto client = new_test_client();
     auto tr = x::telem::TimeRange(
-        x::telem::TimeStamp(10 * x::telem::SECOND),
-        x::telem::TimeStamp(100 * x::telem::SECOND)
+        x::telem::Timestamp(10 * x::telem::SECOND),
+        x::telem::Timestamp(100 * x::telem::SECOND)
     );
     const auto range = ASSERT_NIL_P(client.ranges.create("test", tr));
     const auto range2 = ASSERT_NIL_P(client.ranges.create("test2", tr));
@@ -200,12 +200,12 @@ TEST(RangerTests, testRetrieveMultipleByKey) {
     ASSERT_EQ(got.size(), 2);
     ASSERT_EQ(got[0].name, "test");
     ASSERT_FALSE(got[0].key.is_nil());
-    ASSERT_EQ(got[0].time_range.start, x::telem::TimeStamp(10 * x::telem::SECOND));
-    ASSERT_EQ(got[0].time_range.end, x::telem::TimeStamp(100 * x::telem::SECOND));
+    ASSERT_EQ(got[0].time_range.start, x::telem::Timestamp(10 * x::telem::SECOND));
+    ASSERT_EQ(got[0].time_range.end, x::telem::Timestamp(100 * x::telem::SECOND));
     ASSERT_EQ(got[1].name, "test2");
     ASSERT_FALSE(got[1].key.is_nil());
-    ASSERT_EQ(got[1].time_range.start, x::telem::TimeStamp(10 * x::telem::SECOND));
-    ASSERT_EQ(got[1].time_range.end, x::telem::TimeStamp(100 * x::telem::SECOND));
+    ASSERT_EQ(got[1].time_range.start, x::telem::Timestamp(10 * x::telem::SECOND));
+    ASSERT_EQ(got[1].time_range.end, x::telem::Timestamp(100 * x::telem::SECOND));
 }
 
 /// @brief it should retrieve the ranges that match a tree with an or and a not.
@@ -213,8 +213,8 @@ TEST(RangerTests, testRetrieveWhere) {
     const auto client = new_test_client();
     const auto rand_name = std::to_string(gen_rand());
     const auto tr = x::telem::TimeRange(
-        x::telem::TimeStamp(10),
-        x::telem::TimeStamp(100)
+        x::telem::Timestamp(10),
+        x::telem::Timestamp(100)
     );
     const auto a = ASSERT_NIL_P(client.ranges.create(rand_name + "_a", tr));
     const auto b = ASSERT_NIL_P(client.ranges.create(rand_name + "_b", tr));
@@ -232,7 +232,7 @@ TEST(RangerTests, testRetrieveOneWhere) {
     const auto client = new_test_client();
     const auto range = ASSERT_NIL_P(client.ranges.create(
         std::to_string(gen_rand()),
-        x::telem::TimeRange(x::telem::TimeStamp(10), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(10), x::telem::Timestamp(100))
     ));
     const auto got = ASSERT_NIL_P(
         client.ranges.retrieve({.name = range.name}, x::filter::one)
@@ -272,7 +272,7 @@ TEST(RangerTests, testRetrieveOneWhereMultipleFound) {
     for (int i = 0; i < 2; i++)
         ASSERT_NIL_P(client.ranges.create(
             name,
-            x::telem::TimeRange(x::telem::TimeStamp(10), x::telem::TimeStamp(100))
+            x::telem::TimeRange(x::telem::Timestamp(10), x::telem::Timestamp(100))
         ));
     ASSERT_OCCURRED_AS_P(
         client.ranges.retrieve({.name = name}, x::filter::one),
@@ -303,8 +303,8 @@ TEST(RangerTests, testRetrieveListPage) {
     const auto client = new_test_client();
     const auto name = std::to_string(gen_rand());
     const auto tr = x::telem::TimeRange(
-        x::telem::TimeStamp(10),
-        x::telem::TimeStamp(20)
+        x::telem::Timestamp(10),
+        x::telem::Timestamp(20)
     );
     std::vector<Key> keys;
     keys.reserve(3);
@@ -327,8 +327,8 @@ TEST(RangerTests, testRetrieveSearchTerm) {
     const auto client = new_test_client();
     const auto name = "searchable-range-" + std::to_string(gen_rand());
     const auto tr = x::telem::TimeRange(
-        x::telem::TimeStamp(10),
-        x::telem::TimeStamp(20)
+        x::telem::Timestamp(10),
+        x::telem::Timestamp(20)
     );
     const auto range = ASSERT_NIL_P(client.ranges.create(name, tr));
     const auto other = ASSERT_NIL_P(client.ranges.create("zqxv", tr));
@@ -348,8 +348,8 @@ TEST(RangerTests, testRetrieveSearchTerm) {
 TEST(RangerTests, testHasChildren) {
     const auto client = new_test_client();
     const auto tr = x::telem::TimeRange(
-        x::telem::TimeStamp(10),
-        x::telem::TimeStamp(100)
+        x::telem::Timestamp(10),
+        x::telem::Timestamp(100)
     );
     const auto parent = ASSERT_NIL_P(client.ranges.create("parent", tr));
     auto child = Range{.name = "child", .time_range = tr, .parent = parent.key};
@@ -362,8 +362,8 @@ TEST(RangerTests, testHasChildren) {
 TEST(RangerTests, testRetrieveNested) {
     const auto client = new_test_client();
     const auto tr = x::telem::TimeRange(
-        x::telem::TimeStamp(10),
-        x::telem::TimeStamp(100)
+        x::telem::Timestamp(10),
+        x::telem::Timestamp(100)
     );
     const auto parent = ASSERT_NIL_P(client.ranges.create("parent", tr));
     auto child = Range{.name = "child", .time_range = tr, .parent = parent.key};
@@ -386,7 +386,7 @@ TEST(RangerTests, testRetrieveLabeled) {
     const auto client = new_test_client();
     const auto range = ASSERT_NIL_P(client.ranges.create(
         "unlabeled",
-        x::telem::TimeRange(x::telem::TimeStamp(10), x::telem::TimeStamp(100))
+        x::telem::TimeRange(x::telem::Timestamp(10), x::telem::Timestamp(100))
     ));
     const auto key = Where{.key = range.key};
     ASSERT_TRUE(
@@ -403,7 +403,7 @@ namespace {
 /// @brief creates a range that ended an hour ago, one that is running, and one that
 /// starts in an hour.
 std::vector<Range> create_staged(const Client &ranges) {
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     const auto hour = x::telem::HOUR;
     std::vector<Range> staged{
         {.name = "done", .time_range = {now - hour * 2, now - hour}},
@@ -466,8 +466,8 @@ TEST(RangerTests, testRetrieveByEndCursor) {
         keys.push_back(ASSERT_NIL_P(client.ranges.create(
                                         name,
                                         x::telem::TimeRange(
-                                            x::telem::TimeStamp(10),
-                                            x::telem::TimeStamp(10 + i * 10)
+                                            x::telem::Timestamp(10),
+                                            x::telem::Timestamp(10 + i * 10)
                                         )
                                     ))
                            .key);
@@ -561,7 +561,7 @@ TEST(RangerTimeoutTests, SendsWithDeadline) {
     const auto start = std::chrono::system_clock::now();
     ASSERT_NIL(client.create(range, timeout));
     ASSERT_NIL_P(client.retrieve(range.key, {}, timeout));
-    ASSERT_NIL(client.set_end(range.key, x::telem::TimeStamp(1), timeout));
+    ASSERT_NIL(client.set_end(range.key, x::telem::Timestamp(1), timeout));
     const auto end = std::chrono::system_clock::now();
     for (const auto &deadlines:
          {fakes.creates->deadlines,
@@ -581,7 +581,7 @@ TEST(RangerTimeoutTests, SendsWithoutDeadline) {
     const auto client = fakes.client();
     ASSERT_NIL(client.create(range));
     ASSERT_NIL_P(client.retrieve(range.key));
-    ASSERT_NIL(client.set_end(range.key, x::telem::TimeStamp(1)));
+    ASSERT_NIL(client.set_end(range.key, x::telem::Timestamp(1)));
     for (const auto &deadlines:
          {fakes.creates->deadlines,
           fakes.retrieves->deadlines,

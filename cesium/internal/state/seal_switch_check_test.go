@@ -50,10 +50,7 @@ var _ = Describe("Check: a refused Seal that a delete logs again, at a switch be
 			}
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))
-			Expect(a.seals()).To(HaveExactElements(
-				seal,
-				log.Seal{Segment: 4, Length: 16, TailCRC: 2},
-			))
+			Expect(a.seals()).To(HaveExactElements(seal))
 			a.mu.Lock()
 			entries := slices.Clone(a.entries)
 			a.mu.Unlock()
@@ -108,10 +105,7 @@ var _ = Describe("Check: a refused Seal that goes back to the log at once", func
 			s, a, seal := retried()
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))
-			Expect(a.seals()).To(HaveExactElements(
-				seal,
-				log.Seal{Segment: 4, Length: 16, TailCRC: 2},
-			))
+			Expect(a.seals()).To(HaveExactElements(seal))
 			applied(s, a, 11)
 		})
 

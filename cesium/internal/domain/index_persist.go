@@ -181,17 +181,17 @@ type pointerPersist struct {
 	// rewritten is one more than the ticket of the last write that prepared every
 	// pointer, or zero. Guarded by idx.mu.
 	rewritten uint64
-	// held is the number of pointers that the file holds after the last prepared
-	// write, or after load before any, and heldLast is the start of the last of them.
-	// Guarded by idx.mu.
+	// held is the number of pointers that the file holds after the last prepared write,
+	// or after load before any, and heldLast is the start of the last of them. Guarded
+	// by idx.mu.
 	held     int
 	heldLast telem.TimeStamp
 	fs       fs.FS
 }
 
 // inPlace reports whether a write of ptrs from start can run in place: it appends to
-// the pointers the file holds, or changes only the end and size of the last of them.
-// A torn write in place then cannot give one pointer the range of another.
+// the pointers the file holds, or changes only the end and size of the last of them. A
+// torn write in place then cannot give one pointer the range of another.
 func (p *pointerPersist) inPlace(start int, ptrs []pointer) bool {
 	if start >= p.held {
 		return true

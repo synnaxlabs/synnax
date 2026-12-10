@@ -9,8 +9,8 @@
 
 export * from "@/feature/sift/asset";
 export * from "@/feature/sift/ContextMenuItems";
-export * from "@/feature/sift/device";
 export * from "@/feature/sift/environment";
 export * from "@/feature/sift/notifications";
 export * from "@/feature/sift/range";
 export * from "@/feature/sift/task";
+export * from "@/feature/sift/tree";

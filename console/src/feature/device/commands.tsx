@@ -12,7 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 
 import { useConnectModal } from "@/feature/device/Connect";
-import { HARDWARE } from "@/feature/device/integrations";
+import { FIND_HARDWARE } from "@/feature/device/integrations";
 import { Command } from "@/platform/command";
 import { Rack } from "@/platform/rack";
 
@@ -34,7 +34,7 @@ const createUseConnect = (integration: string) => {
   return useConnect;
 };
 
-const HARDWARE_COMMANDS = HARDWARE.map(({ key, title, icon }) =>
+const HARDWARE_COMMANDS = FIND_HARDWARE.map(({ key, title, icon }) =>
   Command.create({
     key: `device_connect_${key}`,
     name: `Connect ${title}`,

@@ -287,7 +287,9 @@ type StatusDetails struct {
 	// rack is the key of the rack the port belongs to.
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// port is the key of the port.
-	Port          string `protobuf:"bytes,2,opt,name=port,proto3" json:"port,omitempty"`
+	Port string `protobuf:"bytes,2,opt,name=port,proto3" json:"port,omitempty"`
+	// connected is true when a task on the port holds it open.
+	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -334,6 +336,13 @@ func (x *StatusDetails) GetPort() string {
 		return x.Port
 	}
 	return ""
+}
+
+func (x *StatusDetails) GetConnected() bool {
+	if x != nil {
+		return x.Connected
+	}
+	return false
 }
 
 // Port is a serial port that a rack's Driver opens.
@@ -772,10 +781,11 @@ const file_core_pkg_service_serial_port_pb_serial_port_proto_rawDesc = "" +
 	"\tdata_bits\x18\x02 \x01(\rR\bdataBits\x126\n" +
 	"\x06parity\x18\x03 \x01(\x0e2\x1e.service.serial_port.pb.ParityR\x06parity\x12=\n" +
 	"\tstop_bits\x18\x04 \x01(\x0e2 .service.serial_port.pb.StopBitsR\bstopBits\x12F\n" +
-	"\fflow_control\x18\x05 \x01(\x0e2#.service.serial_port.pb.FlowControlR\vflowControl\"7\n" +
+	"\fflow_control\x18\x05 \x01(\x0e2#.service.serial_port.pb.FlowControlR\vflowControl\"U\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04port\x18\x02 \x01(\tR\x04port\"\xd5\x01\n" +
+	"\x04port\x18\x02 \x01(\tR\x04port\x12\x1c\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xd5\x01\n" +
 	"\x04Port\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +

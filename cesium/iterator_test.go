@@ -401,19 +401,7 @@ var _ = Describe("Iterator Behavior", func() {
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
 					idxKey, dataKey = GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idxKey,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      dataKey,
-							Index:    idxKey,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idxKey, dataKey, telem.Int64T)
 					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{idxKey, dataKey},
 						Clock:    idxKey,
@@ -634,19 +622,7 @@ var _ = Describe("Iterator Behavior", func() {
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
 					idxKey, dataKey = GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idxKey,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      dataKey,
-							Index:    idxKey,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idxKey, dataKey, telem.Int64T)
 					write := func(start telem.TimeStamp, ts, vals telem.Series) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -775,19 +751,7 @@ var _ = Describe("Iterator Behavior", func() {
 					ShouldNotLeakGoroutines()
 					idxKey := GenerateChannelKey()
 					dataKey = GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idxKey,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      dataKey,
-							Index:    idxKey,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idxKey, dataKey, telem.Int64T)
 					write := func(start telem.TimeStamp, ts, vals telem.Series) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -851,19 +815,7 @@ var _ = Describe("Iterator Behavior", func() {
 					ShouldNotLeakGoroutines()
 					varIdxKey = GenerateChannelKey()
 					varDataKey = GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      varIdxKey,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      varDataKey,
-							Index:    varIdxKey,
-							DataType: telem.StringT,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, varIdxKey, varDataKey, telem.StringT)
 					Expect(write(ctx, db, 100*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{varIdxKey, varDataKey},
 						[]telem.Series{
@@ -1603,19 +1555,7 @@ var _ = Describe("Iterator Behavior", func() {
 					ctx SpecContext,
 				) {
 					idxKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idxKey,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      dataKey,
-							Index:    idxKey,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idxKey, dataKey, telem.Int64T)
 					Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{idxKey, dataKey},
 						[]telem.Series{
@@ -2164,19 +2104,7 @@ var _ = Describe("Iterator index lookups", func() {
 	It("Should see an index rewritten between commands", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, fs.NewMem())
 		idxKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      idxKey,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      dataKey,
-				Index:    idxKey,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idxKey, dataKey, telem.Int64T)
 		// write fills [0s, 9s] with a sample every step, so each write has the same
 		// domain bounds but a different sample count.
 		write := func(step telem.TimeSpan) {

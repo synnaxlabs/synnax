@@ -41,10 +41,12 @@ class CANWrite(BusWriteCase[can.WriteTask]):
     def line(self, value: float) -> str:
         return f"{CANSim.write_id:x}#{struct.pack('<f', value).hex()}"
 
-    def task(
-        self, *, name: str, device: sy.device.Key, targets: list[sy.bus.WriteTarget]
-    ) -> can.WriteTask:
-        return can.WriteTask(name=name, device=device, targets=targets)
+    def task(self, *, name: str, targets: list[sy.bus.WriteTarget]) -> can.WriteTask:
+        return can.WriteTask(
+            name=name,
+            device=self.retrieve_device().key,
+            targets=targets,
+        )
 
     def received(self) -> list[str]:
         return CANSim.received()

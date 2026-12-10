@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/feature/http/server/bindings";
 export * from "@/feature/http/server/commands";
 export * from "@/feature/http/server/Connect";
 export * from "@/feature/http/server/link";
 export * from "@/feature/http/server/queries";
-export * from "@/feature/http/server/tree";
+export * from "@/feature/http/server/sample";
+export * from "@/feature/http/server/Select";

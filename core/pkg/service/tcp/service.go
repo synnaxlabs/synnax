@@ -30,9 +30,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Make is the make of a device that the Driver reaches over TCP.
-const Make = "tcp"
-
 // ServiceConfig is the configuration for opening the TCP service.
 type ServiceConfig struct {
 	// DB is the database config records are stored in.
@@ -114,7 +111,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:              cfg.DB,
 		Channels:        icd.ReadChannels(cfg.Channel),
 		ICD:             cfg.ICD,
-		Make:            Make,
+		Make:            "tcp",
 		ReadLadder:      versions.ReadConfigLadder,
 		WriteLadder:     versions.WriteConfigLadder,
 		ReadReferences:  readConfigReferences(),

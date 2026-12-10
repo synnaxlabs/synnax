@@ -43,11 +43,7 @@ var _ = Describe("Check: a read that seeks while a delete buries its segments", 
 		}()
 		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 		segments := func() int {
 			GinkgoHelper()
 			n := 0

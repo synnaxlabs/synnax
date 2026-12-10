@@ -154,7 +154,6 @@ class TextEncoder {
         /// delimited field.
         std::string tag;
         bool scaled = false;
-        Number number = Number::FLOAT64;
         /// @brief binding is the index of the field's sample, or nothing for a field
         /// that takes its default.
         std::optional<std::size_t> binding;

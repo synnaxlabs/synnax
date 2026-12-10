@@ -17,7 +17,6 @@ from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError,
 
 from console.base import ResourceClient
 from console.layout import LayoutClient
-from console.notifications import click_past
 
 
 class ProjectClient(ResourceClient):
@@ -120,10 +119,11 @@ class ProjectClient(ResourceClient):
         self.layout.show_resource_toolbar("Projects")
         project_item = self.get_item(name)
         project_item.wait_for(state="visible", timeout=5000)
-        with self.layout.page.expect_download(timeout=10000) as download_info:
-            self.ctx_menu.action(project_item, "Export")
-        zip_path = str(self.layout.results_dir / f"{name}_export.zip")
-        download_info.value.save_as(zip_path)
+        zip_path = self.layout.download(
+            lambda: self.ctx_menu.action(project_item, "Export"),
+            f"{name}_export.zip",
+            timeout=10000,
+        )
 
         if not self.notifications.wait_for("Downloaded file", name=name):
             raise AssertionError(
@@ -255,11 +255,7 @@ class ProjectClient(ResourceClient):
 
         project = self.get_item(name)
         project.wait_for(state="visible", timeout=5000)
-        self.ctx_menu.action(project, "Delete")
-
-        delete_btn = self.layout.page.get_by_role("button", name="Delete", exact=True)
-        delete_btn.wait_for(state="visible", timeout=5000)
-        click_past(delete_btn)
+        self.layout.delete_with_confirmation(project)
         self.wait_for_removed(name)
         if self._active_project == name:
             self._active_project = None

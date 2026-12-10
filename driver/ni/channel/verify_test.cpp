@@ -170,7 +170,7 @@ Result run_verify(
     EXPECT_NIL(dmx->CreateTask("", &task));
     for (const auto &ch: channels)
         if (const auto err = ch->apply(dmx, task)) return {err, api};
-    return {verify(dmx, task, channels), api};
+    return {verify(dmx, task, channels, READ_TASK_FIELDS), api};
 }
 
 /// @brief returns the field errors of a validation error.

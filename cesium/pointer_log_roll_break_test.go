@@ -43,13 +43,7 @@ var _ = Describe("Pointer log roll breaker", func() {
 		}()
 		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Uint8T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Uint8T)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
@@ -129,15 +123,7 @@ var _ = Describe("Pointer log seek breaker", func() {
 			}()
 			idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 			keys := []cesium.ChannelKey{idx, data}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: data, Index: idx, DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,

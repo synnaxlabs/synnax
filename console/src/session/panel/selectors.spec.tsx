@@ -259,6 +259,29 @@ describe("panel selectors", () => {
     return { result, renders: () => renders };
   };
 
+  const expectStableWhenSiblingJoins = async (
+    useTabPredicate: (key: string, tabKey: string) => boolean,
+  ): Promise<void> => {
+    const { Wrapper, store } = await setup();
+    act(() => {
+      selectTab(store, PANEL, TAB);
+      store.dispatch(Panel.select({ key: PANEL }));
+    });
+    const { result, renders } = renderCounted(
+      () => useTabPredicate(PANEL, TAB),
+      Wrapper,
+    );
+    expect(result.current).toBe(true);
+    const before = renders();
+    act(() => {
+      store.dispatch(
+        Panel.reconcileSelection({ key: PANEL, leaves: [[TAB], [OTHER_TAB]] }),
+      );
+    });
+    expect(result.current).toBe(true);
+    expect(renders()).toBe(before);
+  };
+
   describe("useSelectSelectedTabs", () => {
     it("should return a panel's stored tabs in recency order for an explicit key", async () => {
       const { Wrapper, store } = await setup();
@@ -448,27 +471,7 @@ describe("panel selectors", () => {
     });
 
     it("should not re-render when the selection grows behind the focused tab", async () => {
-      const { Wrapper, store } = await setup();
-      act(() => {
-        selectTab(store, PANEL, TAB);
-        store.dispatch(Panel.select({ key: PANEL }));
-      });
-      const { result, renders } = renderCounted(
-        () => Panel.useSelectIsTabFocused(PANEL, TAB),
-        Wrapper,
-      );
-      expect(result.current).toBe(true);
-      const before = renders();
-      act(() => {
-        store.dispatch(
-          Panel.reconcileSelection({
-            key: PANEL,
-            leaves: [[TAB], [OTHER_TAB]],
-          }),
-        );
-      });
-      expect(result.current).toBe(true);
-      expect(renders()).toBe(before);
+      await expectStableWhenSiblingJoins(Panel.useSelectIsTabFocused);
     });
   });
 
@@ -592,27 +595,7 @@ describe("panel selectors", () => {
     });
 
     it("should not re-render a visible tab when a sibling joins the selection", async () => {
-      const { Wrapper, store } = await setup();
-      act(() => {
-        selectTab(store, PANEL, TAB);
-        store.dispatch(Panel.select({ key: PANEL }));
-      });
-      const { result, renders } = renderCounted(
-        () => Panel.useSelectIsTabVisible(PANEL, TAB),
-        Wrapper,
-      );
-      expect(result.current).toBe(true);
-      const before = renders();
-      act(() => {
-        store.dispatch(
-          Panel.reconcileSelection({
-            key: PANEL,
-            leaves: [[TAB], [OTHER_TAB]],
-          }),
-        );
-      });
-      expect(result.current).toBe(true);
-      expect(renders()).toBe(before);
+      await expectStableWhenSiblingJoins(Panel.useSelectIsTabVisible);
     });
 
     // Panels stay mounted across switches, so the tabs of an unselected panel must hide

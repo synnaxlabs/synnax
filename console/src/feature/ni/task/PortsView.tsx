@@ -381,9 +381,9 @@ export interface LinesViewProps<C extends DigitalChannel> extends Task.Views
 }
 
 /**
- * A digital task's channels by line, as a map above its list: each device's ports in
- * a line, eight lines to a row. A click on a used line selects its channel, and a
- * click on a free line adds a channel on it.
+ * A digital task's channels by line, as a map above its list: each device's ports in a
+ * line, eight lines to a row. A click on a used line selects its channel, and a click
+ * on a free line adds a channel on it.
  */
 export const LinesView = <C extends DigitalChannel>({
   path,

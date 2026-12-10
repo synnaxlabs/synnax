@@ -67,7 +67,13 @@ security_policy_from_pb(::service::opcua_server::pb::SecurityPolicy pb) {
         case ::service::opcua_server::pb::SECURITY_POLICY_AES_256_SHA_256_RSA_PSS:
             return {SECURITY_POLICY_AES_256_SHA_256_RSA_PSS, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized SecurityPolicy protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized SecurityPolicy protobuf value"
+                )
+            };
     }
 }
 
@@ -89,7 +95,13 @@ order_field_from_pb(::api::opcua_server::pb::OrderField pb) {
         case ::api::opcua_server::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -836,10 +848,7 @@ auth_from_proto(const ::service::opcua_server::pb::Auth &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Auth: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Auth: no variant set")};
     }
 }
 
@@ -885,10 +894,7 @@ trust_from_proto(const ::service::opcua_server::pb::Trust &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Trust: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Trust: no variant set")};
     }
 }
 
@@ -934,7 +940,7 @@ security_from_proto(const ::service::opcua_server::pb::Security &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Security: no variant set")
+                x::errors::Error(x::errors::DECODE, "Security: no variant set")
             };
     }
 }
@@ -974,7 +980,7 @@ unresolved_from_proto(const ::service::opcua_server::pb::Unresolved &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Unresolved: no variant set")
+                x::errors::Error(x::errors::DECODE, "Unresolved: no variant set")
             };
     }
 }

@@ -11,7 +11,7 @@ import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { ethercat } from "@/ethercat";
-import { namesInOrder } from "@/testutil";
+import { createTestClient, namesInOrder } from "@/testutil";
 import { vectors } from "@/testutil/vectors";
 
 describe("whereZ", () => {
@@ -51,6 +51,7 @@ describe("retrieveRequestZ", () => {
 describe("live list order", () => {
   const listOrder = async (descending: boolean): Promise<string[]> =>
     await namesInOrder(
+      createTestClient(),
       (client) => client.ethercat.slaves,
       async (client, names) => {
         const rack = await client.racks.create({ name: `where-order-${id.create()}` });

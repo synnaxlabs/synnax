@@ -9,9 +9,8 @@
 
 import { type box, id, type location, xy } from "@synnaxlabs/x";
 import type * as rf from "@xyflow/react";
-import { MarkerType } from "@xyflow/react";
 import type React from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 export const viewportZ = z.object({
   position: xy.xyZ,
@@ -56,8 +55,8 @@ export const FIT_VIEW_OPTIONS: FitViewOptions = {
 
 const EMPTY_DATA = {};
 
-const MARKER_END = {
-  type: MarkerType.ArrowClosed,
+const MARKER_END: rf.EdgeMarker = {
+  type: "arrowclosed",
   strokeWidth: 2,
   color: "var(--pluto-gray-l9)",
 };

@@ -26,10 +26,6 @@
     "console/src/feature/auth/ConnectionGuard.css": ["lyra-orbital"],
     "console/src/feature/core/Badge.css": ["lyra-btn"],
     "console/src/feature/embedded/Guard.css": ["lyra-orbital"],
-    "console/src/feature/http/device/Connect.css": [
-      "lyra-tabs__content",
-      "lyra-tabs__selector"
-    ],
     "console/src/feature/lineplot/toolbar/Toolbar.css": ["lyra-list__item"],
     "console/src/feature/opcua/task/Task.css": ["lyra-header"],
     "console/src/feature/panel/Mosaic.css": [

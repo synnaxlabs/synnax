@@ -42,6 +42,13 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
+// The status keys that watched configs name. A config names its status by a cluster
+// key, so each is a UUID.
+const (
+	stWatch  = "00000000-0000-4000-8000-000000000001"
+	stDetach = "00000000-0000-4000-8000-000000000003"
+)
+
 // routingKey1 and routingKey2 are the keys of the secrets that the suite creates for
 // the routing keys of alert configs.
 const (
@@ -941,8 +948,8 @@ var _ = Describe("Driver", func() {
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return statusSvc.NewWriter(tx).Set(ctx, &status.Status[any]{
-						Key:     "st-detach",
-						Name:    "st-detach",
+						Key:     stDetach,
+						Name:    stDetach,
 						Variant: status.VariantInfo,
 						Time:    telem.Now(),
 					})
@@ -951,7 +958,7 @@ var _ = Describe("Driver", func() {
 				t.Config = map[string]any{
 					"routing_key": routingKey1,
 					"alerts": []any{
-						map[string]any{"key": "a", "status": "st-detach"},
+						map[string]any{"key": "a", "status": stDetach},
 					},
 				}
 				taskKey.Store(t.Key)
@@ -965,7 +972,7 @@ var _ = Describe("Driver", func() {
 				Eventually(configCount.Load).Should(Equal(int32(1)))
 
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return statusSvc.NewWriter(tx).Delete(ctx, "st-detach")
+					return statusSvc.NewWriter(tx).Delete(ctx, stDetach)
 				})).To(Succeed())
 				writeCommand(
 					ctx,
@@ -1002,8 +1009,8 @@ var _ = Describe("Driver", func() {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return statusSvc.NewWriter(tx).Set(ctx, &status.Status[any]{
-							Key:     "st-watch",
-							Name:    "st-watch",
+							Key:     stWatch,
+							Name:    stWatch,
 							Message: message,
 							Variant: status.VariantInfo,
 							Time:    telem.Now(),
@@ -1013,7 +1020,7 @@ var _ = Describe("Driver", func() {
 				setWatched("a")
 				t := newTask(embeddedRackKey(ctx))
 				t.Type = watchedType
-				t.Config = map[string]any{"device": "st-watch"}
+				t.Config = map[string]any{"device": stWatch}
 				taskKey.Store(t.Key)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return taskService.NewWriter(tx).Create(ctx, &t)
@@ -3828,12 +3835,13 @@ var _ = Describe("Driver", func() {
 						t task.Task,
 					) (driver.Task, error) {
 						if t.Key == scanKey.Load() {
-							return driver.NewScanTask(driver.DeviceScanTaskConfig{
+							return driver.NewScanTask(deviceScanTaskConfig{
 								Channel: channelSvc,
 								Scanner: scanner,
 								DB:      db,
 								Status:  statusSvc,
-								Resources: driver.DeviceResources(
+								Resources: newDeviceResources(
+									db,
 									deviceSvc,
 									"make-"+uuid.New().String(),
 									t.Rack,

@@ -46,9 +46,7 @@ var _ = Describe("DB", func() {
 					"Should return true if the domain DB has data for particular time range",
 					func(ctx SpecContext) {
 						tr := (10 * telem.SecondTS).SpanRange(10 * telem.Second)
-						Expect(
-							testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4, 5, 6}),
-						).To(Succeed())
+						writeDomain(ctx, db, tr, []byte{1, 2, 3, 4, 5, 6})
 						Expect(db.HasDataFor(ctx, tr)).To(BeTrue())
 					},
 				)
@@ -57,9 +55,7 @@ var _ = Describe("DB", func() {
 					"Should return false if the domain DB does not have data for particular time range",
 					func(ctx SpecContext) {
 						tr := (10 * telem.SecondTS).SpanRange(10 * telem.Second)
-						Expect(
-							testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4, 5, 6}),
-						).To(Succeed())
+						writeDomain(ctx, db, tr, []byte{1, 2, 3, 4, 5, 6})
 						Expect(
 							db.HasDataFor(
 								ctx,
@@ -221,9 +217,7 @@ var _ = Describe("DB", func() {
 						cfg := domain.Config{FS: fs, Instrumentation: PanicLogger()}
 						db := MustSucceed(domain.Open(cfg))
 						tr := (10 * telem.SecondTS).SpanRange(10 * telem.Second)
-						Expect(
-							testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3}),
-						).To(Succeed())
+						writeDomain(ctx, db, tr, []byte{1, 2, 3})
 						Expect(db.MarkClosed()).To(Succeed())
 						Expect(db.Release()).To(Succeed())
 						db = MustOpen(domain.Open(cfg))
@@ -254,7 +248,7 @@ var _ = Describe("DB", func() {
 					func(ctx SpecContext) {
 						data := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 						tr := (10 * telem.SecondTS).SpanRange(10 * telem.Second)
-						Expect(testutil.WriteDomain(ctx, db, tr, data)).To(Succeed())
+						writeDomain(ctx, db, tr, data)
 						Expect(db.Size()).To(Equal(telem.Size(len(data))))
 					},
 				)
@@ -264,11 +258,11 @@ var _ = Describe("DB", func() {
 					func(ctx SpecContext) {
 						data1 := []byte{1, 2, 3, 4, 5}
 						tr1 := (10 * telem.SecondTS).SpanRange(5 * telem.Second)
-						Expect(testutil.WriteDomain(ctx, db, tr1, data1)).To(Succeed())
+						writeDomain(ctx, db, tr1, data1)
 
 						data2 := []byte{6, 7, 8, 9, 10, 11, 12}
 						tr2 := (20 * telem.SecondTS).SpanRange(7 * telem.Second)
-						Expect(testutil.WriteDomain(ctx, db, tr2, data2)).To(Succeed())
+						writeDomain(ctx, db, tr2, data2)
 
 						expectedSize := telem.Size(len(data1) + len(data2))
 						Expect(db.Size()).To(Equal(expectedSize))
@@ -319,8 +313,7 @@ var _ = Describe("DB", func() {
 					hooked := &hookedFS{FS: mem}
 					db := open(hooked)
 					for _, tr := range ranges {
-						Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
-							To(Succeed())
+						writeDomain(ctx, db, tr, []byte{1, 2, 3, 4})
 					}
 					// The append truncates the file to hold three pointers and then
 					// fails, which leaves a pointer of zeros after the two.
@@ -341,8 +334,7 @@ var _ = Describe("DB", func() {
 					mem := fs.NewMem()
 					db := open(mem)
 					for _, tr := range ranges {
-						Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
-							To(Succeed())
+						writeDomain(ctx, db, tr, []byte{1, 2, 3, 4})
 					}
 					Expect(db.Close()).To(Succeed())
 					b := MustSucceed(fs.ReadFile(mem, "index.domain"))
@@ -383,8 +375,7 @@ var _ = Describe("DB", func() {
 					)
 					db := open(mem)
 					for _, tr := range all {
-						Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
-							To(Succeed())
+						writeDomain(ctx, db, tr, []byte{1, 2, 3, 4})
 					}
 					Expect(db.Close()).To(Succeed())
 					// Each domain holds four bytes of data file 1, so the second one

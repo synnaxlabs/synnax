@@ -666,7 +666,10 @@ var _ = Describe("Service", func() {
 			grantOnUsers(ctx, u, access.ActionDelete)
 			Expect(del(fctx, apiuser.DeleteRequest{
 				Keys: []user.Key{root.Key},
-			})).Error().To(MatchError(ContainSubstring("cannot delete root user")))
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("cannot delete root user")),
+			))
 			Expect(
 				userSvc.NewRetrieve().Where(user.MatchKeys(root.Key)).Exists(ctx, db),
 			).To(BeTrue())

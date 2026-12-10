@@ -425,15 +425,15 @@ One of these:
 
 - The Core does not run, or the host or the port is wrong.
 - A firewall blocks the port.
-- The TLS setting does not match the Core: `insecure` in Python, `secure` in TypeScript.
+- `insecure` does not match the Core.
 
 </Problem.Cause>
 <Problem.Fix>
 
 1. Check that the Core runs, and that the host and the port are correct.
 2. Check that no firewall blocks the port.
-3. When the Core runs with `--insecure`, set `insecure=True` in Python or
-   `secure: false` in TypeScript. When the Core serves TLS, leave them out.
+3. When the Core runs with `--insecure`, set `insecure` to true. When the Core serves
+   TLS, leave it out.
 
 </Problem.Fix>
 </Problem.Body>

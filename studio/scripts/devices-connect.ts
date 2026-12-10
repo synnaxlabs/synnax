@@ -22,6 +22,10 @@ const INTEGRATIONS = [
   "ethercat",
   "mqtt",
   "kafka",
+  "serial",
+  "tcp",
+  "udp",
+  "can",
 ];
 
 /**
@@ -59,6 +63,8 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.waitFor(entry);
     await session.zoom(modal);
     await session.hold(2000);
+    await entry.scrollIntoViewIfNeeded();
+    await session.hold(800);
     await session.click(entry, { text: true, zoom: false });
 
     const configure = modal.getByRole("button", { name: "Configure", exact: true });
@@ -88,7 +94,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.zoom(rack, 1.6);
     await session.hold(600);
     await session.click(rack, { text: true });
-    await session.waitFor(capture.treeItem(page, "device:", NI_DAQ.name));
+    await session.waitFor(capture.treeItem(page, "ni_device:", NI_DAQ.name));
     await session.hold(1500);
     session.endZoom();
     await session.moveTo({ x: 1000, y: 500 });

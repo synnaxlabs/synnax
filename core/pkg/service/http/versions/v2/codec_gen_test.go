@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -187,6 +188,9 @@ var _ = Describe("Codec", func() {
 				Endpoints:          []v2.ReadEndpoint{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.ReadConfig]()).To(Equal("http_read_config"))
+		})
 	})
 	Describe("ReadEndpoint", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -307,6 +311,9 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.ScanConfig]()).To(Equal("http_scan_config"))
+		})
 	})
 	Describe("WriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -363,6 +370,9 @@ var _ = Describe("Codec", func() {
 				Endpoints: []v2.WriteEndpoint{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.WriteConfig]()).To(Equal("http_write_config"))
+		})
 	})
 	Describe("WriteEndpoint", func() {
 		DescribeTable("should round-trip encode and decode",

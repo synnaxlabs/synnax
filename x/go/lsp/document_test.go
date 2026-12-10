@@ -256,6 +256,26 @@ var _ = Describe("Document", func() {
 			).To(Equal("hello"))
 		})
 
+		It("Should extract a word that ends at the cursor at the line end", func() {
+			Expect(
+				lsp.GetWordAtPosition(
+					"x := hello",
+					protocol.Position{Line: 0, Character: 10},
+					lsp.DefaultWordChars,
+				),
+			).To(Equal("hello"))
+		})
+
+		It("Should extract a word that ends at the cursor before a CRLF", func() {
+			Expect(
+				lsp.GetWordAtPosition(
+					"°C temp\r\nnext",
+					protocol.Position{Line: 0, Character: 7},
+					lsp.DefaultWordChars,
+				),
+			).To(Equal("temp"))
+		})
+
 		It("Should return empty for position beyond line", func() {
 			Expect(
 				lsp.GetWordAtPosition(
@@ -344,6 +364,8 @@ var _ = Describe("Document", func() {
 				"now()", uint32(1), "now"),
 			Entry("returns empty when past end of line",
 				"hi", uint32(10), ""),
+			Entry("on a tail segment that ends at the line end",
+				"x := time.now", uint32(13), "time.now"),
 			Entry("on a word after a non-ASCII character",
 				"°C time.now", uint32(8), "time.now"),
 			Entry("on a word touching the start of the line",
@@ -383,6 +405,17 @@ var _ = Describe("Document", func() {
 			Expect(r).ToNot(BeNil())
 			Expect(r.Start.Character).To(Equal(uint32(3)))
 			Expect(r.End.Character).To(Equal(uint32(7)))
+		})
+
+		It("Should return the range of a word that ends at the line end", func() {
+			r := lsp.GetWordRangeAtPosition(
+				"x := hello",
+				protocol.Position{Line: 0, Character: 10},
+				lsp.DefaultWordChars,
+			)
+			Expect(r).ToNot(BeNil())
+			Expect(r.Start.Character).To(Equal(uint32(5)))
+			Expect(r.End.Character).To(Equal(uint32(10)))
 		})
 
 		It("Should return nil for empty content", func() {

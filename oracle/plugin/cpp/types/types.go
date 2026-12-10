@@ -809,8 +809,8 @@ func (p *Plugin) processTypeParam(
 // Returns empty string if no explicit default is needed (e.g., for types with
 // proper default constructors like std::string, std::vector, std::optional).
 func cppDefaultValue(cppType, underlyingPrimitive string) string {
-	if strings.Contains(cppType, "::telem::TimeStamp") {
-		return "x::telem::TimeStamp(0)"
+	if strings.Contains(cppType, "::telem::Timestamp") {
+		return "x::telem::Timestamp(0)"
 	}
 	if strings.Contains(cppType, "::telem::TimeSpan") {
 		return "x::telem::TimeSpan(0)"
@@ -836,8 +836,8 @@ func cppDefaultValue(cppType, underlyingPrimitive string) string {
 
 	if strings.HasPrefix(cppType, "x::telem::") {
 		switch cppType {
-		case "x::telem::TimeStamp":
-			return "x::telem::TimeStamp(0)"
+		case "x::telem::Timestamp":
+			return "x::telem::Timestamp(0)"
 		case "x::telem::TimeSpan":
 			return "x::telem::TimeSpan(0)"
 		case "x::telem::TimeRange":
@@ -863,7 +863,7 @@ func primitiveDefaultValue(primitive string) string {
 	case "uint8", "uint12", "uint16", "uint20", "uint32", "uint64":
 		return "0"
 	case "timestamp":
-		return "x::telem::TimeStamp(0)"
+		return "x::telem::Timestamp(0)"
 	case "timespan":
 		return "x::telem::TimeSpan(0)"
 	case "time_range", "time_range_bounded":

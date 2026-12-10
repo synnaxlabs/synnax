@@ -60,7 +60,7 @@ class Harness {
     x::telem::MonoClock clock;
     /// @brief the stamp the last tick ran with. drain() and flush() stamp indexes
     /// from it, matching what the runtime loop does after every pass.
-    x::telem::TimeStamp cycle_now;
+    x::telem::Timestamp cycle_now;
     x::telem::Alignment alignment;
     /// @brief holds writes drained by advance() until the next flush().
     x::telem::Frame pending;
@@ -101,7 +101,7 @@ public:
             );
         std::vector<state::ChannelDigest> digests;
         for (const auto &ch: channels)
-            digests.push_back({ch.key, ch.data_type, ch.index});
+            digests.push_back({ch.key, ch.data_type, ch.index, ch.name});
 
         this->channel_state = std::make_shared<stl::channels::State>(digests);
         auto str_st = std::make_shared<stl::strings::State>();
@@ -176,11 +176,14 @@ public:
         this->sched = std::make_unique<scheduler::Scheduler>(prog_ir, nodes);
     }
 
-    void tick(const x::telem::TimeSpan elapsed) {
+    void tick(
+        const x::telem::TimeSpan elapsed,
+        const node::RunReason reason = node::RunReason::TimerTick
+    ) {
         const node::Cycle cycle{
             .now = this->clock.now(),
             .elapsed = elapsed,
-            .reason = node::RunReason::TimerTick
+            .reason = reason,
         };
         this->cycle_now = cycle.now;
         this->time_mod->set_now(cycle.now);
@@ -188,7 +191,7 @@ public:
     }
 
     /// @brief the stamp the last tick ran with.
-    [[nodiscard]] x::telem::TimeStamp now() const { return this->cycle_now; }
+    [[nodiscard]] x::telem::Timestamp now() const { return this->cycle_now; }
 
     void ingest(const types::ChannelKey channel_key, x::telem::Series &&data) {
         data.alignment = this->alignment;

@@ -14,6 +14,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/connection/checked.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
@@ -130,8 +131,11 @@ class OneChannelRetrieve final : public channel::RetrieveClient {
 public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::channel::RetrieveRequest &) override {
+    std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::channel::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
         ::api::channel::pb::RetrieveResponse res;
         auto *ch = res.add_channels();
         ch->set_key(1);
@@ -187,6 +191,66 @@ public:
         return {std::make_unique<KeyChangeThenMissedStream>(), x::errors::NIL};
     }
 };
+
+/// @brief a channel transport that returns a channel whose concurrency is a value this
+/// client does not know, as a Core at another version can send.
+class UnknownConcurrencyRetrieve final : public channel::RetrieveClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::channel::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
+        ::api::channel::pb::RetrieveResponse res;
+        auto *ch = res.add_channels();
+        ch->set_key(1);
+        ch->set_name("one");
+        ch->set_data_type("float32");
+        ch->set_virtual_(true);
+        ch->set_concurrency(static_cast<::x::control::pb::Concurrency>(99));
+        return {res, x::errors::NIL};
+    }
+};
+
+/// @brief answers the open, and then sends a frame that does not decode.
+class BadFrameStream final : public StreamerStream {
+    bool answered = false;
+
+public:
+    std::pair<grpc::framer::StreamerResponse, x::errors::Error> receive() override {
+        grpc::framer::StreamerResponse res;
+        if (this->answered) res.set_buffer(hex_bytes("FF"));
+        this->answered = true;
+        return {res, x::errors::NIL};
+    }
+
+    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
+        return x::errors::NIL;
+    }
+
+    void close_send() override {}
+};
+
+class BadFrameClient final : public StreamerClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<StreamerStream>, x::errors::Error>
+    stream(const std::string &) override {
+        return {std::make_unique<BadFrameStream>(), x::errors::NIL};
+    }
+};
+
+/// @returns the versions of a client at 0.63.0 that a Core at 0.61.2 answers.
+std::shared_ptr<connection::Versions> skewed_versions() {
+    auto versions = std::make_shared<connection::Versions>("0.63.0");
+    versions->set_core("0.61.2");
+    return versions;
+}
+
+constexpr auto SKEW = "the Core is at 0.61.2 and this client is at 0.63.0";
 }
 
 /// @brief it should decode the first frame of a state that comes after a missed marker.
@@ -266,5 +330,43 @@ TEST(StreamerStream, CancelsOpenToSilentCore) {
     ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
     canceler->cancel();
     ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
+}
+
+/// @brief it should fail the open with a DECODE error that names both versions when
+/// the Core at another version sends a channel this client does not know.
+TEST(StreamerStream, OpenFailsOnAChannelFromAnotherVersion) {
+    const auto versions = skewed_versions();
+    const Client client{
+        std::make_unique<KeyChangeThenMissedClient>(),
+        nullptr,
+        channel::Client(
+            std::make_shared<connection::Checked<
+                grpc::channel::RetrieveRequest,
+                ::api::channel::pb::RetrieveResponse>>(
+                std::make_unique<UnknownConcurrencyRetrieve>(),
+                versions
+            ),
+            nullptr
+        ),
+        versions
+    };
+    const auto [_, err] = client.open_streamer(StreamerConfig{.channels = {1}});
+    ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
+    ASSERT_TRUE(err.data().ends_with(std::string(SKEW) + ")")) << err.data();
+}
+
+/// @brief it should return a DECODE error that names both versions for a frame that
+/// does not decode.
+TEST(StreamerStream, ReadAddsVersionsToAFrameThatDoesNotDecode) {
+    const Client client{
+        std::make_unique<BadFrameClient>(),
+        nullptr,
+        channel::Client(std::make_shared<OneChannelRetrieve>(), nullptr),
+        skewed_versions()
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto [_, err] = streamer.read();
+    ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
+    ASSERT_TRUE(err.data().ends_with(std::string(SKEW) + ")")) << err.data();
 }
 }

@@ -946,11 +946,9 @@ class TestCalculationsAcrossDomains:
         calc_multi = res[calc.key]
         idx_multi = res[calc.index]
 
-        # Should have 2 series (one per domain)
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
-        # Verify domain 0 alignment and values
         assert calc_multi.series[0].alignment.domain_index == 0
         assert calc_multi.series[0].alignment.sample_index == 0
         assert idx_multi.series[0].alignment.domain_index == 0
@@ -959,7 +957,6 @@ class TestCalculationsAcrossDomains:
             calc_multi.series[0], np.array([2.0, 4.0, 6.0], dtype=np.float32)
         )
 
-        # Verify domain 1 alignment and values
         assert calc_multi.series[1].alignment.domain_index == 1
         assert calc_multi.series[1].alignment.sample_index == 0
         assert idx_multi.series[1].alignment.domain_index == 1
@@ -993,11 +990,9 @@ class TestCalculationsAcrossDomains:
         calc_multi = res[calc_c.key]
         idx_multi = res[calc_c.index]
 
-        # Should have 2 series (one per domain)
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
-        # Verify domain 0 alignment and values
         # sensor = [1,2,3,4,5], calc_b = [2,4,6,8,10], calc_c = [12,14,16,18,20]
         assert calc_multi.series[0].alignment.domain_index == 0
         assert calc_multi.series[0].alignment.sample_index == 0
@@ -1006,7 +1001,6 @@ class TestCalculationsAcrossDomains:
             np.array([12.0, 14.0, 16.0, 18.0, 20.0], dtype=np.float32),
         )
 
-        # Verify domain 1 alignment and values
         # sensor = [6,7,8,9,10], calc_b = [12,14,16,18,20], calc_c = [22,24,26,28,30]
         assert calc_multi.series[1].alignment.domain_index == 1
         assert calc_multi.series[1].alignment.sample_index == 0
@@ -1045,11 +1039,9 @@ class TestCalculationsAcrossDomains:
         calc_multi = res[calc_d.key]
         idx_multi = res[calc_d.index]
 
-        # Should have 2 series (one per domain)
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
-        # Verify domain 0 alignment and values
         # sensor = [1,2,3,4,5]
         # calc_b = sensor * 2 = [2,4,6,8,10]
         # calc_c = calc_b + 5 = [7,9,11,13,15]
@@ -1061,7 +1053,6 @@ class TestCalculationsAcrossDomains:
             np.array([21.0, 27.0, 33.0, 39.0, 45.0], dtype=np.float32),
         )
 
-        # Verify domain 1 alignment and values
         # sensor = [6,7,8,9,10]
         # calc_b = sensor * 2 = [12,14,16,18,20]
         # calc_c = calc_b + 5 = [17,19,21,23,25]
@@ -1109,11 +1100,9 @@ class TestCalculationsAcrossDomains:
         calc_multi = res[calc_e.key]
         idx_multi = res[calc_e.index]
 
-        # Should have 2 series (one per domain)
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
-        # Verify domain 0 alignment and values
         # sensor = [1,2,3,4,5]
         # calc_c = sensor + 10 = [11,12,13,14,15]
         # calc_d = sensor * 5 = [5,10,15,20,25]
@@ -1125,7 +1114,6 @@ class TestCalculationsAcrossDomains:
             np.array([16.0, 22.0, 28.0, 34.0, 40.0], dtype=np.float32),
         )
 
-        # Verify domain 1 alignment and values
         # sensor = [6,7,8,9,10]
         # calc_c = sensor + 10 = [16,17,18,19,20]
         # calc_d = sensor * 5 = [30,35,40,45,50]
@@ -1731,7 +1719,6 @@ class TestStatOperationsAlignment:
         calc_multi = res[calc.key]
         idx_multi = res[calc.index]
 
-        # Should have 2 series (one per domain)
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 

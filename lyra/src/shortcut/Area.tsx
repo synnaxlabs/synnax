@@ -136,11 +136,11 @@ export interface AreaProps extends PropsWithChildren {
 }
 
 /**
- * Provides the commands of its subtree while active is true and every area around it
- * is active. A key runs the command of the active area that ranks highest among those
- * that provide one for it. An overlay wins over the page and over each overlay opened
- * before it. Under the same overlay, an area that holds the focus wins, then the
- * deeper area, then the area mounted last.
+ * Provides the commands of its subtree while active is true and every area around it is
+ * active. A key runs the command of the active area that ranks highest among those that
+ * provide one for it. An overlay wins over the page and over each overlay opened before
+ * it. Under the same overlay, an area that holds the focus wins, then the deeper area,
+ * then the area mounted last.
  */
 export const Area = ({
   active,
@@ -177,9 +177,9 @@ export const Area = ({
 
 /**
  * @returns a getter for whether keys reach the caller: the enclosing area and every
- * area around it are active and take keys. Outside a provider, no area holds them
- * back. It suits a part that reads keys itself, such as a list cursor that listens on
- * the window.
+ * area around it are active and take keys. Outside a provider, no area holds them back.
+ * It suits a part that reads keys itself, such as a list cursor that listens on the
+ * window.
  */
 export const useKeysActive = (): (() => boolean) => {
   const { node } = useAreaContext();

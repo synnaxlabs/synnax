@@ -37,6 +37,20 @@ func (s *Socket) Patch(c patch.Cursor) error {
 		}
 		s.Remote = &next
 		return nil
+	case "reads":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&s.Reads, c, func(def *Socket) {
+				s.Reads = def.Reads
+			})
+		}
+		return patch.Map(&s.Reads, c)
+	case "writes":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&s.Writes, c, func(def *Socket) {
+				s.Writes = def.Writes
+			})
+		}
+		return patch.Map(&s.Writes, c)
 	default:
 		return c.UnknownField()
 	}

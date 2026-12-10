@@ -24,7 +24,6 @@ import {
 import { color, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import {
   act,
-  render,
   renderHook,
   type RenderHookResult,
   waitFor,
@@ -43,7 +42,11 @@ import {
 
 import { Errors } from "@/errors";
 import { Panel } from "@/panel";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  renderHookSuspended,
+  renderSuspendable,
+} from "@/testutil";
 
 const client = createTestClient();
 // writer is a second connected client used to emit changes the wrapper client
@@ -104,6 +107,26 @@ describe("Panel queries", () => {
     });
     await waitFor(() => expect(retrieve.result.current).toBeDefined());
     return renderHook(hook, { wrapper });
+  };
+
+  /** Creates a panel and renders its retrieve and dispatch hooks. */
+  const loadDispatcher = async () => {
+    const created = await createPanel();
+    const { result } = await loadAndUse(created.key, () => ({
+      retrieve: Panel.use({ key: created.key }),
+      dispatch: Panel.useDispatch(),
+    }));
+    /** Dispatches each batch of actions in order, as separate dispatches. */
+    const dispatch = async (...batches: panel.Action[][]): Promise<void> =>
+      await act(async () => {
+        for (const actions of batches)
+          await result.current.dispatch.dispatchAsync({ key: created.key, actions });
+      });
+    const expectStored = async (): Promise<void> => {
+      const fresh = await client.panels.retrieve(created.key);
+      expect(fresh.root).toEqual(result.current.retrieve?.root);
+    };
+    return { created, result, dispatch, expectStored };
   };
 
   const loadAndCount = async <T,>(key: panel.Key, hook: () => T) => {
@@ -185,16 +208,7 @@ describe("Panel queries", () => {
         return <div data-testid="loaded" />;
       };
       const Wrapper = wrapper;
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={null}>
-              <Bootstrap />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(<Bootstrap />, Wrapper);
       await within(utils.container).findByTestId("loaded");
 
       const { result } = renderHook(() => Panel.useRoot({ key: created.key }), {
@@ -211,16 +225,7 @@ describe("Panel queries", () => {
         return <div data-testid="loaded" />;
       };
       // Warm the store through the production retrieve path.
-      let warm!: ReturnType<typeof render>;
-      await act(async () => {
-        warm = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={null}>
-              <Bootstrap />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const warm = await renderSuspendable(<Bootstrap />, Wrapper);
       await within(warm.container).findByTestId("loaded");
 
       // With the store warm, the fast-path resolves without suspending.
@@ -228,16 +233,11 @@ describe("Panel queries", () => {
         Panel.useEnsure({ key: created.key });
         return <div data-testid="ready" />;
       };
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={<div data-testid="fallback" />}>
-              <Probe />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(
+        <Probe />,
+        Wrapper,
+        <div data-testid="fallback" />,
+      );
       expect(utils.queryByTestId("fallback")).toBeNull();
       expect(utils.queryByTestId("ready")).toBeTruthy();
     });
@@ -520,51 +520,31 @@ describe("Panel queries", () => {
 
   describe("useDispatch", () => {
     it("applies insert_tab and persists it to the server", async () => {
-      const created = await createPanel();
-      const { result } = await loadAndUse(created.key, () => ({
-        retrieve: Panel.use({ key: created.key }),
-        dispatch: Panel.useDispatch(),
-      }));
+      const { result, dispatch, expectStored } = await loadDispatcher();
       const tab = newTab();
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [panel.insertTabs({ tabs: [tab], targetLeaf: panel.ROOT_NODE_KEY })],
-        });
-      });
+      await dispatch([
+        panel.insertTabs({ tabs: [tab], targetLeaf: panel.ROOT_NODE_KEY }),
+      ]);
       await waitFor(() =>
         expect(leafTabKeys(result.current.retrieve?.root)).toEqual([tab.key]),
       );
 
-      const fresh = await client.panels.retrieve(created.key);
-      expect(fresh.root).toEqual(result.current.retrieve?.root);
+      await expectStored();
     });
 
     it("splits the target leaf when insert_tab carries an edge location", async () => {
-      const created = await createPanel();
-      const { result } = await loadAndUse(created.key, () => ({
-        retrieve: Panel.use({ key: created.key }),
-        dispatch: Panel.useDispatch(),
-      }));
+      const { result, dispatch, expectStored } = await loadDispatcher();
       const [tabA, tabB] = [newTab(), newTab()];
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-          ],
-        });
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({
-              tabs: [tabB],
-              targetLeaf: panel.ROOT_NODE_KEY,
-              location: "right",
-            }),
-          ],
-        });
-      });
+      await dispatch(
+        [panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY })],
+        [
+          panel.insertTabs({
+            tabs: [tabB],
+            targetLeaf: panel.ROOT_NODE_KEY,
+            location: "right",
+          }),
+        ],
+      );
       await waitFor(() => {
         const root = asSplit(result.current.retrieve?.root);
         expect(root?.direction).toEqual("x");
@@ -572,31 +552,20 @@ describe("Panel queries", () => {
         expect(leafTabKeys(root?.last)).toEqual([tabB.key]);
       });
 
-      const fresh = await client.panels.retrieve(created.key);
-      expect(fresh.root).toEqual(result.current.retrieve?.root);
+      await expectStored();
     });
 
     it("resizes a split and round-trips the new ratio", async () => {
-      const created = await createPanel();
-      const { result } = await loadAndUse(created.key, () => ({
-        retrieve: Panel.use({ key: created.key }),
-        dispatch: Panel.useDispatch(),
-      }));
+      const { created, result, dispatch } = await loadDispatcher();
       const [tabA, tabB] = [newTab(), newTab()];
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.splitTab({ key: tabA.key, direction: "x" }),
-          ],
-        });
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [panel.resizeSplit({ split: panel.ROOT_NODE_KEY, size: 0.25 })],
-        });
-      });
+      await dispatch(
+        [
+          panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
+          panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
+          panel.splitTab({ key: tabA.key, direction: "x" }),
+        ],
+        [panel.resizeSplit({ split: panel.ROOT_NODE_KEY, size: 0.25 })],
+      );
       await waitFor(() =>
         expect(asSplit(result.current.retrieve?.root)?.size).toEqual(0.25),
       );
@@ -606,25 +575,15 @@ describe("Panel queries", () => {
     });
 
     it("splits a tab off into a new sibling pane", async () => {
-      const created = await createPanel();
-      const { result } = await loadAndUse(created.key, () => ({
-        retrieve: Panel.use({ key: created.key }),
-        dispatch: Panel.useDispatch(),
-      }));
+      const { result, dispatch, expectStored } = await loadDispatcher();
       const [tabA, tabB] = [newTab(), newTab()];
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
-          ],
-        });
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [panel.splitTab({ key: tabA.key, direction: "x" })],
-        });
-      });
+      await dispatch(
+        [
+          panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
+          panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
+        ],
+        [panel.splitTab({ key: tabA.key, direction: "x" })],
+      );
       await waitFor(() => {
         const root = asSplit(result.current.retrieve?.root);
         expect(root?.direction).toEqual("x");
@@ -632,75 +591,49 @@ describe("Panel queries", () => {
         expect(leafTabKeys(root?.last)).toEqual([tabA.key]);
       });
 
-      const fresh = await client.panels.retrieve(created.key);
-      expect(fresh.root).toEqual(result.current.retrieve?.root);
+      await expectStored();
     });
 
     it("ignores moving a leaf's only tab to an edge of its own leaf", async () => {
-      const created = await createPanel();
-      const { result } = await loadAndUse(created.key, () => ({
-        retrieve: Panel.use({ key: created.key }),
-        dispatch: Panel.useDispatch(),
-      }));
+      const { result, dispatch, expectStored } = await loadDispatcher();
       const tab = newTab();
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [panel.insertTabs({ tabs: [tab], targetLeaf: panel.ROOT_NODE_KEY })],
-        });
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.moveTab({
-              key: tab.key,
-              targetLeaf: panel.ROOT_NODE_KEY,
-              location: "right",
-            }),
-          ],
-        });
-      });
+      await dispatch(
+        [panel.insertTabs({ tabs: [tab], targetLeaf: panel.ROOT_NODE_KEY })],
+        [
+          panel.moveTab({
+            key: tab.key,
+            targetLeaf: panel.ROOT_NODE_KEY,
+            location: "right",
+          }),
+        ],
+      );
       await waitFor(() => {
         const root = result.current.retrieve?.root;
         expect(root?.variant).toEqual("leaf");
         expect(leafTabKeys(root)).toEqual([tab.key]);
       });
 
-      const fresh = await client.panels.retrieve(created.key);
-      expect(fresh.root).toEqual(result.current.retrieve?.root);
+      await expectStored();
     });
 
     it("collapses the emptied leaf after remove_tab", async () => {
-      const created = await createPanel();
-      const { result } = await loadAndUse(created.key, () => ({
-        retrieve: Panel.use({ key: created.key }),
-        dispatch: Panel.useDispatch(),
-      }));
+      const { result, dispatch, expectStored } = await loadDispatcher();
       const [tabA, tabB] = [newTab(), newTab()];
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
-          ],
-        });
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [panel.splitTab({ key: tabA.key, direction: "x" })],
-        });
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [panel.removeTab({ key: tabA.key })],
-        });
-      });
+      await dispatch(
+        [
+          panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
+          panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
+        ],
+        [panel.splitTab({ key: tabA.key, direction: "x" })],
+        [panel.removeTab({ key: tabA.key })],
+      );
       await waitFor(() => {
         const root = result.current.retrieve?.root;
         expect(root?.variant).toEqual("leaf");
         expect(leafTabKeys(root)).toEqual([tabB.key]);
       });
 
-      const fresh = await client.panels.retrieve(created.key);
-      expect(fresh.root).toEqual(result.current.retrieve?.root);
+      await expectStored();
     });
 
     it("set_tab_view replaces a tab's view content and persists it", async () => {

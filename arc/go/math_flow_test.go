@@ -49,9 +49,7 @@ func runAbs[T telem.NumericSample](
 	)
 	defer h.Close(ctx)
 	for _, v := range values {
-		h.Ingest(absSensorKey, telem.NewSeriesV(v))
-		h.Tick(ctx, telem.Millisecond)
-		h.channelState.ClearReads()
+		h.Step(ctx, absSensorKey, telem.NewSeriesV(v))
 	}
 	h.Tick(ctx, telem.Millisecond)
 	fr, _ := h.Flush()
@@ -77,9 +75,7 @@ func avgStepper(ctx SpecContext, program string) func(float64) float64 {
 	DeferCleanup(h.Close)
 	return func(v float64) float64 {
 		GinkgoHelper()
-		h.Ingest(100, telem.NewSeriesV(v))
-		h.Tick(ctx, telem.Millisecond)
-		h.channelState.ClearReads()
+		h.Step(ctx, 100, telem.NewSeriesV(v))
 		out, _ := h.Flush()
 		series := out.Get(200).Series
 		Expect(series).ToNot(BeEmpty(), "avg_out should have been written")
@@ -136,9 +132,7 @@ var _ = Describe("Math Flow Chains", func() {
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(10.0, 20.0, 30.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(10.0, 20.0, 30.0))
 
 			result := h.Output("avg_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -168,9 +162,7 @@ var _ = Describe("Math Flow Chains", func() {
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV[int32](10, 20, 30))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV[int32](10, 20, 30))
 
 			result := h.Output("avg_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -199,9 +191,7 @@ my_sensor -> math.avg() -> output_sensor`, resolver,
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(10.0, 20.0, 30.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(10.0, 20.0, 30.0))
 
 				result := h.Output("math.avg_0", 0)
 				Expect(result.Len()).To(Equal(int64(1)))
@@ -256,9 +246,7 @@ my_sensor -> math.avg() -> output_sensor`, resolver,
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(50.0, 10.0, 30.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(50.0, 10.0, 30.0))
 
 			result := h.Output("min_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -288,9 +276,7 @@ my_sensor -> math.min() -> output_sensor`, resolver,
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(50.0, 10.0, 30.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(50.0, 10.0, 30.0))
 
 				result := h.Output("math.min_0", 0)
 				Expect(result.Len()).To(Equal(int64(1)))
@@ -313,9 +299,7 @@ my_sensor -> math.min() -> output_sensor`, resolver,
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV(10.0, 50.0, 30.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(10.0, 50.0, 30.0))
 
 			result := h.Output("max_0", 0)
 			Expect(result.Len()).To(Equal(int64(1)))
@@ -345,9 +329,7 @@ my_sensor -> math.max() -> output_sensor`, resolver,
 				)
 				defer h.Close(ctx)
 
-				h.Ingest(100, telem.NewSeriesV(10.0, 50.0, 30.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(10.0, 50.0, 30.0))
 
 				result := h.Output("math.max_0", 0)
 				Expect(result.Len()).To(Equal(int64(1)))

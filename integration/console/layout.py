@@ -25,6 +25,7 @@ import synnax as sy
 from console.context_menu import ContextMenu
 from console.notifications import NotificationsClient, click_past
 from console.tree import Tree
+from framework.utils import escape_role_name
 
 AriaRole = Literal[
     "alert",
@@ -154,6 +155,20 @@ class LayoutClient:
         self.ctx_menu = ContextMenu(self.page)
         self.notifications = NotificationsClient(self.page)
         self.tree = Tree(self)
+
+    def download(
+        self, start: Callable[[], object], filename: str, *, timeout: float = 5000
+    ) -> str:
+        """Run start, which must start a download, and save the file in the results
+        directory as filename.
+
+        :returns: The path of the saved file.
+        """
+        with self.page.expect_download(timeout=timeout) as download:
+            start()
+        path = str(self.results_dir / filename)
+        download.value.save_as(path)
+        return path
 
     @property
     def dialog(self) -> Locator:
@@ -477,7 +492,9 @@ class LayoutClient:
         :param exact: Match the whole item text, ignoring case, instead of a substring.
         :raises RuntimeError: If the item does not show within 5 seconds.
         """
-        name = re.compile(rf"^{re.escape(text)}$", re.IGNORECASE) if exact else text
+        name = (
+            re.compile(rf"^{escape_role_name(text)}$", re.IGNORECASE) if exact else text
+        )
         target = self.dialog.get_by_role("option", name=name)
         generic = self.dialog.locator("input[placeholder*='Search']")
         specific = (

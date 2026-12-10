@@ -61,11 +61,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.StringT},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.StringT)
 	}
 	ms := func(v int64) telem.TimeStamp {
 		return telem.TimeStamp(v) * telem.MillisecondTS

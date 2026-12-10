@@ -11,10 +11,166 @@
 
 package apikey
 
-import "github.com/synnaxlabs/synnax/pkg/service/auth/apikey/versions"
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey/versions"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
 
 // Key is a unique identifier for an API key.
 type Key = versions.Key
 
 // APIKey is a stored API key. A subject holds any number of them.
 type APIKey = versions.APIKey
+
+// ExpiryType is the "type" value that selects a variant of Expiry.
+type ExpiryType string
+
+const (
+	// LongestExpiryType is the latest expiry the Core allows: its maximum key lifetime
+	// from now, or never when it sets no maximum.
+	LongestExpiryType ExpiryType = "longest"
+	// LifetimeExpiryType is a lifetime from when the Core creates the key.
+	LifetimeExpiryType ExpiryType = "lifetime"
+	// AtExpiryType is a fixed time.
+	AtExpiryType ExpiryType = "at"
+)
+
+// ExpiryVariant is implemented by every Expiry variant.
+type ExpiryVariant interface {
+	isExpiryVariant()
+}
+
+// LongestExpiry is the latest expiry the Core allows: its maximum key lifetime from
+// now, or never when it sets no maximum.
+type LongestExpiry struct {
+}
+
+func (LongestExpiry) isExpiryVariant() {}
+
+// LifetimeExpiry is a lifetime from when the Core creates the key.
+type LifetimeExpiry struct {
+	// Value is how long the key logs in for, from when the Core creates it.
+	Value telem.TimeSpan `json:"value" msgpack:"value"`
+}
+
+func (LifetimeExpiry) isExpiryVariant() {}
+
+// AtExpiry is a fixed time.
+type AtExpiry struct {
+	// Value is when the key stops logging in.
+	Value telem.TimeStamp `json:"value" msgpack:"value"`
+}
+
+func (AtExpiry) isExpiryVariant() {}
+
+// Expiry is when a new API key stops logging in.
+type Expiry struct {
+	Variant ExpiryVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Expiry) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case LongestExpiry:
+		return json.MarshalEncode(enc, struct {
+			Type ExpiryType `json:"type"`
+			LongestExpiry
+		}{Type: LongestExpiryType, LongestExpiry: v})
+	case LifetimeExpiry:
+		return json.MarshalEncode(enc, struct {
+			Type ExpiryType `json:"type"`
+			LifetimeExpiry
+		}{Type: LifetimeExpiryType, LifetimeExpiry: v})
+	case AtExpiry:
+		return json.MarshalEncode(enc, struct {
+			Type ExpiryType `json:"type"`
+			AtExpiry
+		}{Type: AtExpiryType, AtExpiry: v})
+	default:
+		return errors.Newf("Expiry: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Expiry) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type ExpiryType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case LongestExpiryType:
+		var v struct {
+			Type ExpiryType `json:"type"`
+			LongestExpiry
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.LongestExpiry
+	case LifetimeExpiryType:
+		var v struct {
+			Type ExpiryType `json:"type"`
+			LifetimeExpiry
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.LifetimeExpiry
+	case AtExpiryType:
+		var v struct {
+			Type ExpiryType `json:"type"`
+			AtExpiry
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.AtExpiry
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Expiry: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Expiry) Type() ExpiryType {
+	switch u.Variant.(type) {
+	case LongestExpiry:
+		return LongestExpiryType
+	case LifetimeExpiry:
+		return LifetimeExpiryType
+	case AtExpiry:
+		return AtExpiryType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Expiry) Validate() error {
+	v := validate.New("Expiry")
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}

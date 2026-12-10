@@ -32,7 +32,7 @@ from synnax import mqtt
 
 client = sy.Synnax()
 
-dev = client.devices.retrieve(name="MQTT Broker")
+broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
 edge_time = client.channels.create(
     name="edge_time",
@@ -68,7 +68,7 @@ setpoint_cmd = client.channels.create(
 
 tsk = mqtt.EdgeTask(
     name="MQTT Py - Sparkplug Edge Node",
-    device=dev.key,
+    device=broker.key,
     group="Synnax",
     edge_node="Example",
     authority=200,

@@ -582,13 +582,14 @@ func (r *reference[K, E, T]) Referenced(
 	} else if err != nil {
 		return nil, err
 	}
+	committing := r.store.CommittingEach(targets)
 	held, err := r.store.HeldValues(scopeOf(snap), targets, in)
 	if err != nil {
 		return nil, err
 	}
-	for _, t := range targets {
-		if !held.Contains(t) && slices.ContainsFunc(r.store.Committing(t), in) {
-			held.Add(t)
+	for i, keys := range committing {
+		if !held.Contains(targets[i]) && slices.ContainsFunc(keys, in) {
+			held.Add(targets[i])
 		}
 	}
 	return held, nil

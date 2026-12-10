@@ -121,8 +121,8 @@ func (r *Resolver) EmitStateStoreSeries(w *wasm.Writer, wID int, elemType types.
 	)
 }
 
-// EmitStateSetSeriesElement emits a call to stateful.set_series_element, which sets
-// an element of a series handle and of the stateful series it was loaded from.
+// EmitStateSetSeriesElement emits a call to stateful.set_series_element, which sets an
+// element of a series handle and of the stateful series it was loaded from.
 func (r *Resolver) EmitStateSetSeriesElement(
 	w *wasm.Writer,
 	wID int,

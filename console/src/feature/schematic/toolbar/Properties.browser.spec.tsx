@@ -151,8 +151,8 @@ const pollBothOrientations = async (key: string, rotated: string): Promise<void>
     .toEqual({ n1: rotated, n2: rotated });
 };
 
-// Opens a tab of the properties. A tab draws only its own fields.
-// The toolbar has its own Control tab, so the search stays in the Properties tabs.
+// Opens a tab of the properties. A tab draws only its own fields. The toolbar has its
+// own Control tab, so the search stays in the Properties tabs.
 const openTab = async (name: string): Promise<void> => {
   const rail = await waitFor(() => {
     const el = document.querySelector<HTMLElement>(".pluto-properties-tabs");

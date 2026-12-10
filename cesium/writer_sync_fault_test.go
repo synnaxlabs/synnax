@@ -128,6 +128,23 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		return values
 	}
 
+	It("Should start a new segment at the open after a session whose segment sync "+
+		"failed, and keep only the synced samples", func(ctx SpecContext) {
+		Expect(write(ctx, 10, 11, 12)).To(Succeed())
+		faults.segmentSyncs.Store(true)
+		Expect(write(ctx, 20, 21)).To(MatchError(errSyncFault))
+		faults.segmentSyncs.Store(false)
+		Expect(write(ctx, 30, 31)).To(Succeed())
+		segments := MustSucceed(mem.List(strconv.Itoa(int(data))))
+		Expect(lo.CountBy(segments, func(info xfs.FileInfo) bool {
+			return strings.HasSuffix(info.Name(), ".seg")
+		})).To(Equal(2))
+		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 30, 31}))
+		Expect(shut()).To(Succeed())
+		open(ctx)
+		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 30, 31}))
+	})
+
 	It("Should refuse a writer on a handoff when its close fails, and let the next "+
 		"writer open", func(ctx SpecContext) {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -193,7 +210,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 				return strings.HasSuffix(info.Name(), ".seg")
 			}))
 		}
-		Eventually(segments).Should(Equal(len(want) / 2))
+		// The session at 20 wrote into the open segment of the session at 10.
+		Eventually(segments).Should(Equal(1))
 		Expect(write(ctx, 40, 41)).To(Succeed())
 		Expect(stored(ctx)).To(Equal(append(want, 40, 41)))
 	},

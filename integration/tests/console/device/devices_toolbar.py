@@ -120,14 +120,17 @@ class DevicesToolbar(ConsoleCase):
             },
         )
 
-        # Devices with different makes (for icon test)
-        self.labjack_dev = self._create_device(
-            key="labjack",
-            name="T7",
-            make="LabJack",
-            model="T7",
-            location="usb1",
+        # Unconfigured device (for configure test)
+        self.unconfigured_dev = self._create_device(
+            key="unconfigured",
+            name="USB-6001",
+            make="NI",
+            model="USB-6001",
+            location="dev3",
+            properties={"is_simulated": True, "resource_name": "Dev3"},
         )
+
+        # Devices with different makes (for icon test)
         self.opc_dev = self._create_device(
             key="opc",
             name="OPC Server",
@@ -246,7 +249,7 @@ class DevicesToolbar(ConsoleCase):
             (self.standalone, "ni"),
             (self.configured_dev, "ni"),
             (self.chassis_b, "ni"),
-            (self.labjack_dev, "labjack"),
+            (self.unconfigured_dev, "ni"),
             (self.opc_dev, "opcua"),
             (self.modbus_dev, "modbus"),
             (self.http_dev, "http"),
@@ -261,16 +264,16 @@ class DevicesToolbar(ConsoleCase):
     def test_configure_device(self) -> None:
         """Configure an unconfigured device, verify properties."""
         self.log("Testing: Configure device flow")
-        dev = self.labjack_dev
+        dev = self.unconfigured_dev
 
         self.console.devices.configure(
-            dev.name, device_name="LabJack T4", identifier="lt"
+            dev.name, device_name="NI USB-6001", identifier="lt"
         )
 
-        props = self.console.devices.copy_as_json("LabJack T4")
+        props = self.console.devices.copy_as_json("NI USB-6001")
         assert props.configured, f"Expected configured=True, got {props.configured}"
-        assert props.name == "LabJack T4", (
-            f"Expected name 'LabJack T4', got '{props.name}'"
+        assert props.name == "NI USB-6001", (
+            f"Expected name 'NI USB-6001', got '{props.name}'"
         )
 
         retrieved = self.client.devices.retrieve(key=dev.key)
@@ -279,7 +282,7 @@ class DevicesToolbar(ConsoleCase):
             f"Expected identifier 'lt', got '{retrieved.properties['identifier']}'"
         )
 
-        self.console.devices.change_identifier("LabJack T4", "lt_new")
+        self.console.devices.change_identifier("NI USB-6001", "lt_new")
 
         retrieved = self.client.devices.retrieve(key=dev.key)
         assert isinstance(retrieved.properties, dict)
@@ -287,7 +290,7 @@ class DevicesToolbar(ConsoleCase):
             f"Expected identifier 'lt_new', got '{retrieved.properties['identifier']}'"
         )
 
-        self.labjack_dev = self.client.devices.retrieve(key=dev.key)
+        self.unconfigured_dev = self.client.devices.retrieve(key=dev.key)
 
     def test_chassis_children_visible(self) -> None:
         """Modules should be nested under their parent chassis."""
@@ -305,7 +308,7 @@ class DevicesToolbar(ConsoleCase):
             self.standalone,
             self.configured_dev,
             self.chassis_b,
-            self.labjack_dev,
+            self.unconfigured_dev,
             self.opc_dev,
             self.modbus_dev,
             self.http_dev,

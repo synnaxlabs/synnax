@@ -70,24 +70,14 @@ class LabelLifecycle(ConsoleCase):
         range_name = self.shared_range
         explorer = self.console.ranges.explorer
 
-        explorer.open()
-        assert explorer.label_exists(range_name, label_name=old_label_name), (
-            f"Label {old_label_name} should be visible in explorer for range "
-            f"{range_name}"
-        )
-        self.log(f"Label {old_label_name} visible in explorer for range {range_name}")
+        self._assert_label_shown(old_label_name)
 
         new_label_name = random_name()
         self.console.labels.rename(old_name=old_label_name, new_name=new_label_name)
         self.log(f"Label {old_label_name} renamed to {new_label_name}")
 
-        explorer.open()
-        assert explorer.label_exists(range_name, label_name=new_label_name), (
-            f"Label {new_label_name} should be visible in explorer for range "
-            f"{range_name}"
-        )
+        self._assert_label_shown(new_label_name)
         explorer.wait_for_label_removed(range_name, label_name=old_label_name)
-        self.log(f"Label {new_label_name} visible in explorer for range {range_name}")
         self.shared_label = new_label_name
 
     def test_delete_label_syncs_with_range_explorer(self) -> None:
@@ -98,11 +88,7 @@ class LabelLifecycle(ConsoleCase):
         range_name = self.shared_range
         explorer = self.console.ranges.explorer
 
-        explorer.open()
-        assert explorer.label_exists(range_name, label_name=label_name), (
-            f"Label {label_name} should be visible in explorer for range {range_name}"
-        )
-        self.log(f"Label {label_name} visible in explorer for range {range_name}")
+        self._assert_label_shown(label_name)
 
         self.console.labels.delete(label_name)
         self.log(f"Label {label_name} deleted")
@@ -119,11 +105,7 @@ class LabelLifecycle(ConsoleCase):
         range_name = self.shared_range
         explorer = self.console.ranges.explorer
 
-        explorer.open()
-        assert explorer.label_exists(range_name, label_name=label_name), (
-            f"Label {label_name} should be visible in explorer for range {range_name}"
-        )
-        self.log(f"Label {label_name} visible in explorer for range {range_name}")
+        self._assert_label_shown(label_name)
 
         new_color = "#00FF00"
         self.console.labels.change_color(name=label_name, new_color=new_color)
@@ -135,3 +117,13 @@ class LabelLifecycle(ConsoleCase):
             f"Label {label_name} color in explorer should be {new_color}"
         )
         self.log(f"Label {label_name} color updated to {new_color} in explorer")
+
+    def _assert_label_shown(self, label_name: str) -> None:
+        """Opens the range explorer and asserts it shows the label on the range."""
+        range_name = self.shared_range
+        explorer = self.console.ranges.explorer
+        explorer.open()
+        assert explorer.label_exists(range_name, label_name=label_name), (
+            f"Label {label_name} should be visible in explorer for range {range_name}"
+        )
+        self.log(f"Label {label_name} visible in explorer for range {range_name}")

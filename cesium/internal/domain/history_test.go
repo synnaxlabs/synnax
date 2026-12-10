@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/domain"
-	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,7 +37,7 @@ var _ = Describe("OnHistoryChange", func() {
 	write := func(ctx context.Context, start, end telem.TimeStamp) {
 		GinkgoHelper()
 		tr := (start * telem.SecondTS).Range(end * telem.SecondTS)
-		Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3})).To(Succeed())
+		writeDomain(ctx, db, tr, []byte{1, 2, 3})
 	}
 
 	It("Should not report domains written at the end", func(ctx SpecContext) {
@@ -90,9 +89,7 @@ var _ = Describe("OnHistoryChange", func() {
 		func(ctx SpecContext) {
 			write(ctx, 10, 20)
 			tr := (30 * telem.SecondTS).Range(40 * telem.SecondTS)
-			Expect(
-				testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4, 5}),
-			).To(Succeed())
+			writeDomain(ctx, db, tr, []byte{1, 2, 3, 4, 5})
 			del := (15 * telem.SecondTS).Range(30 * telem.SecondTS)
 			Expect(db.Delete(ctx, del, fixedOffset(3), fixedOffset(0))).To(BeEmpty())
 		},
@@ -102,16 +99,9 @@ var _ = Describe("OnHistoryChange", func() {
 		"Should return the range of a delete ending at a smaller domain",
 		func(ctx SpecContext) {
 			first := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
-			Expect(testutil.WriteDomain(
-				ctx,
-				db,
-				first,
-				[]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
-			)).To(Succeed())
+			writeDomain(ctx, db, first, []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
 			second := (30 * telem.SecondTS).Range(40 * telem.SecondTS)
-			Expect(
-				testutil.WriteDomain(ctx, db, second, []byte{1, 2, 3, 4, 5}),
-			).To(Succeed())
+			writeDomain(ctx, db, second, []byte{1, 2, 3, 4, 5})
 			del := (15 * telem.SecondTS).Range(30 * telem.SecondTS)
 			Expect(db.Delete(ctx, del, fixedOffset(5), fixedOffset(0))).
 				To(Equal([]telem.TimeRange{del}))

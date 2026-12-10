@@ -20,7 +20,7 @@ import {
   TimeRange,
   type TimeStamp,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   type BooleanSourceSpec,

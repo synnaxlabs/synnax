@@ -38,7 +38,7 @@ import {
   Suspense,
 } from "react";
 import { beforeAll } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
@@ -318,8 +318,8 @@ export interface HandleDrag {
 }
 
 /**
- * Presses the drag handle of a number input and moves the pointer dx to the right.
- * Each pointer event carries altKey.
+ * Presses the drag handle of a number input and moves the pointer dx to the right. Each
+ * pointer event carries altKey.
  */
 export const dragHandle = (
   input: HTMLElement,

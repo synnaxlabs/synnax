@@ -15,7 +15,8 @@ from typing import Annotated, override as _override
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device_, label, ranger, secret, task
+from synnax import channel as channel_, label, ranger, secret, task
+from synnax.sift import environment
 from x import telem
 
 
@@ -44,14 +45,14 @@ class StreamConfig(task.StartConfig):
     """Configures a task that streams live data to Sift.
 
     Attributes:
-        device: Is the key of the Sift device the task sends to.
+        device: Is the key of the Sift environment the task sends to, if any.
         asset: Is the name of the Sift asset that receives the data.
         channels: Are the channels the task sends.
         labels: Are the labels that make a range a Sift run. A range with any of them
             becomes a run once Sift has its data. Empty makes no runs.
     """
 
-    device: device_.Key = ""
+    device: environment.Key | None = None
     asset: str = ""
     channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
@@ -92,7 +93,7 @@ class UploadDetails(BaseModel):
     """Is the state of an upload to Sift, held in the details of its status.
 
     Attributes:
-        device: Is the key of the Sift device the upload sends to.
+        device: Is the key of the Sift environment the upload sends to.
         range: Is the key of the range whose data the upload sends. An upload of a plain
             time span has none.
         time_range: Is the span of data the upload sends.
@@ -102,7 +103,7 @@ class UploadDetails(BaseModel):
         samples: Is the number of values Sift has confirmed.
     """
 
-    device: device_.Key
+    device: environment.Key
     range: ranger.Key | None = None
     time_range: telem.TimeRange
     channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(

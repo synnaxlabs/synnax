@@ -29,6 +29,7 @@ import (
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -1780,6 +1781,9 @@ var _ = Describe("Codec", func() {
 				Configs:  map[string]v9.ElementConfig{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v9.Schematic]()).To(Equal("Schematic"))
+		})
 	})
 	Describe("Segment", func() {
 		DescribeTable("should round-trip encode and decode",

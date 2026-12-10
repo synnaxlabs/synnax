@@ -422,7 +422,7 @@ describe("queries", () => {
       });
     });
 
-    it("should retrieve a calculated channel with its error status", async () => {
+    const createCalculated = async () => {
       const source = await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -434,9 +434,13 @@ describe("queries", () => {
         virtual: true,
         expression: `return ${source.name} * 2`,
       });
-      // The core clears a calculated channel's status shortly after creation;
-      // let that settle so it does not race the status set below.
+      // The Core clears a new calculated channel's status: let that settle.
       await sleep.sleep(TimeSpan.milliseconds(500));
+      return calc;
+    };
+
+    it("should retrieve a calculated channel with its error status", async () => {
+      const calc = await createCalculated();
       await client.statuses.set({
         owner: channel.resourceID(calc.key),
         name: calc.name,
@@ -459,17 +463,7 @@ describe("queries", () => {
     });
 
     it("should retrieve a calculated channel without a status", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const calc = await createCalculated();
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
         {
@@ -481,17 +475,7 @@ describe("queries", () => {
     });
 
     it("should react to status changes on a calculated channel", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const calc = await createCalculated();
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
         {
@@ -501,9 +485,6 @@ describe("queries", () => {
       await waitFor(() => expect(result.current).not.toBeNull());
       expect(result.current?.status).toBeUndefined();
 
-      // The core clears a calculated channel's status shortly after creation;
-      // let that settle so it does not race the status set below.
-      await sleep.sleep(TimeSpan.milliseconds(500));
       await act(async () => {
         await client.statuses.set({
           owner: channel.resourceID(calc.key),
@@ -521,23 +502,6 @@ describe("queries", () => {
     });
 
     describe("calculated channel cached without a status", () => {
-      const createCalculated = async () => {
-        const source = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT32,
-          virtual: true,
-        });
-        const calc = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${source.name} * 2`,
-        });
-        // The Core clears a new calculated channel's status: let that settle.
-        await sleep.sleep(TimeSpan.milliseconds(500));
-        return calc;
-      };
-
       const createCalculatedWithStatus = async () => {
         const calc = await createCalculated();
         await client.statuses.set({

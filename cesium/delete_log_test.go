@@ -103,14 +103,15 @@ func (f *holdFile) WriteAt(p []byte, off int64) (int, error) {
 	return f.File.WriteAt(p, off)
 }
 
-// errRootSyncRefused is the error of a sync of the root that syncRefuseFS refuses.
-var errRootSyncRefused = errors.New("root sync refused")
+// errSyncRefused is the error of a sync that syncRefuseFS refuses.
+var errSyncRefused = errors.New("sync refused")
 
-// syncRefuseFS refuses the first sync of its root after the removal of target.
+// syncRefuseFS refuses the first sync of the directory synced after the removal of
+// target. A zero synced is the root.
 type syncRefuseFS struct {
 	xfs.FS
-	dir, target string
-	removed     *atomic.Bool
+	dir, target, synced string
+	removed             *atomic.Bool
 }
 
 func (f syncRefuseFS) Sub(name string) (xfs.FS, error) {
@@ -131,8 +132,8 @@ func (f syncRefuseFS) Remove(name string) error {
 }
 
 func (f syncRefuseFS) SyncDir(name string) error {
-	if path.Join(f.dir, name) == "" && f.removed.Swap(false) {
-		return errRootSyncRefused
+	if path.Join(f.dir, name) == f.synced && f.removed.Swap(false) {
+		return errSyncRefused
 	}
 	return f.FS.SyncDir(name)
 }
@@ -149,16 +150,14 @@ var _ = Describe("Delete on the pointer log", func() {
 		// once.
 		changesMu sync.Mutex
 	)
-	open := func(ctx context.Context) {
+	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
-			ctx,
-			"",
+		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithLogFileSize(minLogFileSize),
-		))
+		}, opts...)...))
 		stop = StartRun(db.Run)
 		db.OnHistoryChange(func(_ context.Context, c cesium.HistoryChange) {
 			changesMu.Lock()
@@ -783,6 +782,14 @@ var _ = Describe("Delete on the pointer log", func() {
 		}
 		return n
 	}
+	// reopenCapped reopens db with a segment cap of two samples, so that each
+	// two-sample session writes its own segment instead of taking over the last one.
+	reopenCapped := func(ctx context.Context) {
+		GinkgoHelper()
+		stop()
+		Expect(db.Close()).To(Succeed())
+		open(ctx, cesium.WithFileSizeCap(16*telem.Byte))
+	}
 
 	Describe("An open read across a delete of one key", func() {
 		var iter *cesium.Iterator
@@ -824,6 +831,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should unlink a segment that a delete leaves empty once no read may use it",
 		func(ctx SpecContext) {
+			reopenCapped(ctx)
 			write(ctx, 10, 11)
 			write(ctx, 20, 21)
 			Expect(segments()).To(Equal(2))
@@ -843,6 +851,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		"its last seek, and unlink it once the read seeks again", func(
 		ctx SpecContext,
 	) {
+		reopenCapped(ctx)
 		write(ctx, 10, 11)
 		write(ctx, 20, 21)
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
@@ -1113,7 +1122,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				cesium.WithErrorHandler(func(err error) { errs <- err }),
 			))
 			Eventually(errs).Should(Receive(SatisfyAll(
-				MatchError(errRootSyncRefused),
+				MatchError(errSyncRefused),
 				beMarked(cesium.ErrRemoveFailed),
 			)))
 			Expect(fs.Exists(dir)).To(BeFalse())
@@ -1282,5 +1291,30 @@ var _ = Describe("Range deletes across clock segments on the pointer log", func(
 			got = append(got, s.Unmarshal[uint8]()...)
 		}
 		Expect(got).To(Equal(want))
+	})
+})
+
+var _ = Describe("Delete on the pointer log of a key whose directory is gone", func() {
+	It("Should take the key out of the list with no error", func(ctx SpecContext) {
+		var (
+			mem    = xfs.NewMem()
+			key    = GenerateChannelKey()
+			failed = make(chan error, 8)
+		)
+		db := mustOpenDBOnFS(
+			ctx,
+			mem,
+			cesium.WithPointerLog(),
+			cesium.WithErrorHandler(func(err error) { failed <- err }),
+		)
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: key, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(mem.Remove(strconv.Itoa(int(key)))).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		// Run would mark the key torn on its next pass after a failed removal.
+		Eventually(db.Keys).Should(BeEmpty())
+		Consistently(db.Keys).Should(BeEmpty())
+		Expect(failed).ToNot(Receive())
 	})
 })

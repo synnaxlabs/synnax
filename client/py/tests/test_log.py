@@ -137,80 +137,6 @@ class TestClient:
         retrieved = client.logs.retrieve(key=created.key)
         assert retrieved == created
 
-    def test_retrieve_by_keys(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should retrieve multiple logs by key."""
-        created = client.logs.create(
-            [
-                sy.Log(name="Log A", project=project.key),
-                sy.Log(name="Log B", project=project.key),
-            ]
-        )
-        retrieved = client.logs.retrieve(keys=[log.key for log in created])
-        assert {log.key for log in retrieved} == {log.key for log in created}
-
-    def test_retrieve_by_project(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should retrieve only the logs the project owns."""
-        a = client.logs.create(name="Child A", project=project.key)
-        b = client.logs.create(name="Child B", project=project.key)
-        other = client.projects.create(name="Other Project")
-        client.logs.create(name="Other", project=other.key)
-        retrieved = client.logs.retrieve(projects=[project.key])
-        assert {r.key for r in retrieved} == {a.key, b.key}
-
-    def test_retrieve_by_group(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should filter the logs by group."""
-        made = client.logs.create(name="Ungrouped", project=project.key)
-        g = client.groups.create("Empty", parent=sy.project.resource_id(project.key))
-        assert client.logs.retrieve(groups=g.key) == []
-        ungrouped = client.logs.retrieve(projects=project.key, grouped=False)
-        assert [r.key for r in ungrouped] == [made.key]
-        assert client.logs.retrieve(projects=project.key, grouped=True) == []
-
-    def test_retrieve_where(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should keep the logs that match the where and the other filters."""
-        a, b = client.logs.create(
-            [
-                sy.Log(name="A", project=project.key),
-                sy.Log(name="B", project=project.key),
-            ]
-        )
-        where = log.Where(not_=log.Where(key=sy.filter.Set[log.Key](eq=a.key)))
-        res = client.logs.retrieve(where=where, keys=[a.key, b.key, uuid4()])
-        assert [r.key for r in res] == [b.key]
-
-    def test_retrieve_missing_raises(self, client: sy.Synnax) -> None:
-        """Should raise NotFoundError when a log does not exist."""
-        with pytest.raises(NotFoundError):
-            client.logs.retrieve(key=uuid4())
-
-    def test_retrieve_key_list(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should return a list for a list of keys, even with one key."""
-        a = client.logs.create(sy.Log(name="A", project=project.key))
-        res = client.logs.retrieve(key=[a.key])
-        assert [r.key for r in res] == [a.key]
-
-    def test_retrieve_plain_key_beside_fields(
-        self, client: sy.Synnax, project: sy.Project
-    ) -> None:
-        """Should return one log for a plain key beside other fields."""
-        a = client.logs.create(sy.Log(name="A", project=project.key))
-        assert client.logs.retrieve(key=a.key, not_={"key": uuid4()}).key == a.key
-        with pytest.raises(NotFoundError, match=r"Found no log where .+"):
-            client.logs.retrieve(key=a.key, not_={"key": a.key})
-
-    def test_retrieve_or(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should retrieve the logs that match any filter in or_."""
-        a = client.logs.create(sy.Log(name="A", project=project.key))
-        b = client.logs.create(sy.Log(name="B", project=project.key))
-        res = client.logs.retrieve(or_=[{"key": a.key}, {"key": [b.key]}])
-        assert {r.key for r in res} == {a.key, b.key}
-
-    def test_rename(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should rename a log."""
-        log = client.logs.create(sy.Log(name="Before", project=project.key))
-        client.logs.rename(log.key, "After")
-        assert client.logs.retrieve(key=log.key).name == "After"
-
     def test_dispatch_add_channel(
         self, client: sy.Synnax, project: sy.Project, virtual_channel: sy.Channel
     ) -> None:
@@ -377,24 +303,6 @@ class TestClient:
         """Should raise when no log has the key."""
         with pytest.raises(NotFoundError):
             client.logs.rename(uuid4(), "Missing")
-
-    def test_delete(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should delete a log."""
-        log = client.logs.create(sy.Log(name="To Delete", project=project.key))
-        client.logs.delete(log.key)
-        with pytest.raises(NotFoundError):
-            client.logs.retrieve(key=log.key)
-
-    def test_delete_multiple(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should delete multiple logs."""
-        logs = client.logs.create(
-            [
-                sy.Log(name="Delete 1", project=project.key),
-                sy.Log(name="Delete 2", project=project.key),
-            ]
-        )
-        client.logs.delete([log.key for log in logs])
-        assert client.logs.retrieve(keys=[log.key for log in logs]) == []
 
     def test_delete_missing(self, client: sy.Synnax) -> None:
         """Should not raise when deleting a log that does not exist."""

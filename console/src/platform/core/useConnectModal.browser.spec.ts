@@ -23,7 +23,7 @@ import {
 } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
-import type { ConsolePreloadedState } from "@/testutil";
+import { type ConsolePreloadedState, getBySelector } from "@/testutil";
 
 const openConnect = async (
   args: [] | [Core.ConnectModalParams],
@@ -36,6 +36,10 @@ const openConnect = async (
   return handle;
 };
 
+// The form asks whether the Core uses TLS, so the box is checked for insecure false.
+const secureBox = (): HTMLInputElement =>
+  getBySelector<HTMLInputElement>(document.body, ".lyra-field__secure input");
+
 describe("useConnectModal", () => {
   describe("edit mode", () => {
     it("should prefill the form from the edited Core", async () => {
@@ -44,6 +48,15 @@ describe("useConnectModal", () => {
       expect(connectNameInput().value).toEqual("Alpha");
       expect(connectHostInput().value).toEqual("alpha.host");
       expect(findButton("Save")).toBeTruthy();
+    });
+
+    it.each([
+      [false, true],
+      [true, false],
+    ])("should check Secure for insecure %s: %s", async (insecure, checked) => {
+      const alpha = createCore("Alpha", { insecure });
+      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
+      expect(secureBox().checked).toBe(checked);
     });
   });
 
@@ -89,6 +102,22 @@ describe("useConnectModal", () => {
         expect(created?.port).toEqual(9091);
       });
       await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
+    });
+
+    it.each([
+      [true, false],
+      [false, true],
+    ])("should save Secure %s as insecure %s", async (secure, insecure) => {
+      const { store } = await openConnect([]);
+      fillConnectForm("TLSTest", "localhost", "9092");
+      if (secureBox().checked !== secure) fireEvent.click(secureBox());
+      fireEvent.click(findButton("Connect"));
+      await waitFor(() => {
+        const created = Object.values(
+          store.getState()[Session.Core.SLICE_NAME].cores,
+        ).find((c) => c.name === "TLSTest");
+        expect(created?.insecure).toBe(insecure);
+      });
     });
 
     it("should rename the edited Core in place and preserve its login", async () => {

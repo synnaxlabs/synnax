@@ -8,16 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import {
+  array,
   border,
   box,
   color,
   type destructor,
-  dimensions,
-  scale,
+  type dimensions,
+  type direction,
+  type location,
+  type scale,
   xy,
 } from "@synnaxlabs/x";
 
-import { text } from "@/text/aether";
+import type { text } from "@/text/aether";
 
 /** @returns the box grown by overScan on each side. */
 export const applyOverScan = (b: box.Box, overScan: xy.XY): box.Box =>
@@ -61,11 +64,6 @@ const fadeGradient = (
 
 export type Radii = number | DOMPointInit | Array<number | DOMPointInit>;
 
-const scaleRadius = (s: scale.XY, r: number | DOMPointInit): number | DOMPointInit => {
-  if (typeof r === "number") return s.x.dim(r);
-  return { x: s.x.dim(r.x ?? 0), y: s.y.dim(r.y ?? 0) };
-};
-
 /**
  * Radii for `roundRect` in the order the canvas and CSS use: top-left, top-right,
  * bottom-right, bottom-left.
@@ -73,15 +71,6 @@ const scaleRadius = (s: scale.XY, r: number | DOMPointInit): number | DOMPointIn
 export const domRadii = (radius: border.CrudeRadius): Radii => {
   const { topLeft, topRight, bottomRight, bottomLeft } = border.constructRadius(radius);
   return [topLeft, topRight, bottomRight, bottomLeft];
-};
-
-// Corner radii reach roundRect as a number, a single pair, or one entry per corner. All
-// three have to scale with the box they round, or the corners keep their unscaled size.
-const scaleRadii = (s: scale.XY, radii?: Radii): Radii | undefined => {
-  if (radii == null) return radii;
-  if (typeof radii === "number") return s.x.dim(radii);
-  if (Array.isArray(radii)) return radii.map((r) => scaleRadius(s, r));
-  return scaleRadius(s, radii);
 };
 
 const MIN_ATLAS_SCALE = 2;
@@ -98,10 +87,75 @@ const atlasScale = (deviceScale: number): number => {
   return Math.min(MAX_ATLAS_SCALE, 2 ** power);
 };
 
-export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvasRenderingContext2D {
-  readonly scale_: scale.XY;
-  readonly wrapped: OffscreenCanvasRenderingContext2D;
-  readonly atlasRegistry: text.AtlasRegistry;
+export interface LineProps {
+  stroke: color.Crude;
+  lineWidth: number;
+  lineDash: number;
+  start: xy.XY;
+  end: xy.XY;
+}
+
+export interface RuleProps extends Omit<LineProps, "start" | "end"> {
+  direction: direction.Direction;
+  region: box.Box;
+  position: number;
+}
+
+export interface CircleProps {
+  fill?: color.Crude;
+  stroke?: color.Crude;
+  strokeWidth?: number;
+  lineDash?: number;
+  radius: number | { inner: number; outer: number };
+  position: xy.XY;
+  angle?: { lower: number; upper: number };
+  lineCap?: CanvasLineCap;
+}
+
+export interface BoxProps {
+  region: box.Box;
+  /** fill fills the box. With no fill, the inside stays as it is. */
+  fill?: color.Crude;
+  /** stroke outlines the box. With no stroke, the box has no outline. */
+  stroke?: color.Crude;
+  /** strokeWidth is the width of the outline. Defaults to 1. */
+  strokeWidth?: number;
+  /** radius rounds the corners. Defaults to 0. */
+  radius?: number;
+  /** edges outlines only these sides, each a straight line. Defaults to all four. */
+  edges?: location.Outer | location.Outer[];
+}
+
+export interface TextProps extends Pick<FillTextOptions, "useAtlas"> {
+  text: string;
+  position: xy.XY;
+  /** font is a CSS font string. */
+  font: string;
+  color: color.Crude;
+  justify?: CanvasTextAlign;
+  /**
+   * Vertical placement. The canvas baselines place the em box, which the engines
+   * disagree on, so "center" centers the font's cap height instead. Texts centered on
+   * one point share a baseline, whatever letters they hold.
+   */
+  align?: CanvasTextBaseline | "center";
+  /** fade fades out text wider than its width over its length, in place of a cut. */
+  fade?: { width: number; length: number };
+}
+
+/**
+ * Draws on one 2D canvas, in CSS pixels or in the units of a transform set with
+ * {@link Canvas.setTransform}. It skips style writes that change nothing, and draws
+ * text through the glyph atlases of its text service.
+ */
+export class Canvas {
+  private readonly ctx: OffscreenCanvasRenderingContext2D;
+  private readonly texts: text.Service;
+  private readonly countText?: () => void;
+  private dpr = 1;
+  /** The CSS pixels per unit of the current transform, on x. */
+  private zoom = 1;
+  private readonly zooms: number[] = [];
   private cachedFont: string | null = null;
   private cachedFillStyle: string | CanvasGradient | CanvasPattern | null = null;
   private cachedStrokeStyle: string | CanvasGradient | CanvasPattern | null = null;
@@ -111,84 +165,23 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
   private cachedTextBaseline: CanvasTextBaseline | null = null;
   private cachedLineCap: CanvasLineCap | null = null;
   private cachedLineJoin: CanvasLineJoin | null = null;
-  private cachedMiterLimit: number | null = null;
-  private dpr: number;
-  private readonly countText?: () => void;
 
   /**
+   * @param ctx - The context of the canvas to draw on.
+   * @param texts - Measures text and holds the atlases that draw it.
    * @param countText - Called once for each text draw, so render stats can count them.
    */
   constructor(
-    wrap: OffscreenCanvasRenderingContext2D,
-    atlasRegistry: text.AtlasRegistry,
-    dpr: number,
-    scale_: scale.XY = scale.XY.IDENTITY,
+    ctx: OffscreenCanvasRenderingContext2D,
+    texts: text.Service,
     countText?: () => void,
   ) {
-    this.wrapped = wrap;
-    this.scale_ = scale_;
-    this.atlasRegistry = atlasRegistry;
-    this.dpr = dpr;
+    this.ctx = ctx;
+    this.texts = texts;
     this.countText = countText;
   }
 
-  get fontStretch(): CanvasFontStretch {
-    return this.wrapped.fontStretch;
-  }
-
-  set fontStretch(value: CanvasFontStretch) {
-    this.wrapped.fontStretch = value;
-  }
-
-  get fontVariantCaps(): CanvasFontVariantCaps {
-    return this.wrapped.fontVariantCaps;
-  }
-
-  set fontVariantCaps(value: CanvasFontVariantCaps) {
-    this.wrapped.fontVariantCaps = value;
-  }
-
-  isContextLost(): boolean {
-    return this.wrapped.isContextLost();
-  }
-
-  get wordSpacing(): string {
-    return this.wrapped.wordSpacing;
-  }
-
-  set wordSpacing(value: string) {
-    this.wrapped.wordSpacing = value;
-  }
-
-  get letterSpacing(): string {
-    return this.wrapped.letterSpacing;
-  }
-
-  set letterSpacing(value: string) {
-    this.wrapped.letterSpacing = value;
-  }
-
-  get textRendering(): CanvasTextRendering {
-    return this.wrapped.textRendering;
-  }
-
-  set textRendering(value: CanvasTextRendering) {
-    this.wrapped.textRendering = value;
-  }
-
-  private checkAtlasFillStyle(
-    useAtlas: boolean = false,
-  ): [true, string] | [false, null] {
-    if (useAtlas && typeof this.fillStyle === "string") return [true, this.fillStyle];
-    if (useAtlas)
-      console.warn(
-        "attempted to use a text atlas with a gradient fill style. This is not supported. Falling back to default canvas fill.",
-      );
-    return [false, null];
-  }
-
-  reset(): void {
-    this.wrapped.reset();
+  private clearCache(): void {
     this.cachedFont = null;
     this.cachedFillStyle = null;
     this.cachedStrokeStyle = null;
@@ -198,713 +191,154 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
     this.cachedTextBaseline = null;
     this.cachedLineCap = null;
     this.cachedLineJoin = null;
-    this.cachedMiterLimit = null;
   }
 
-  /** The device pixels per unit drawn here, after every scale above it. */
-  get deviceScale(): number {
-    const own = Math.abs(this.scale_.x.dim(1));
-    if (this.wrapped instanceof SugaredOffscreenCanvasRenderingContext2D)
-      return own * this.wrapped.deviceScale;
-    return own * this.dpr;
-  }
-
-  // The atlas for the current font and a fill color, drawn at the device scale.
-  private atlas(textColor: string): text.Atlas {
-    return this.atlasRegistry.get({
-      font: this.font,
-      textColor,
-      scale: atlasScale(this.deviceScale),
-    });
-  }
-
-  applyScale(scale: scale.XY): SugaredOffscreenCanvasRenderingContext2D {
-    return new SugaredOffscreenCanvasRenderingContext2D(
-      this,
-      this.atlasRegistry,
-      this.dpr,
-      scale,
-      this.countText,
-    );
-  }
-
-  get canvas(): OffscreenCanvas {
-    return this.wrapped.canvas;
-  }
-
-  get miterLimit(): number {
-    return this.cachedMiterLimit ?? this.wrapped.miterLimit;
-  }
-
-  set miterLimit(value: number) {
-    const scaled = this.scale_.x.dim(value);
-    if (scaled === this.cachedMiterLimit) return;
-    this.cachedMiterLimit = scaled;
-    this.wrapped.miterLimit = scaled;
-  }
-
-  get globalAlpha(): number {
-    return this.cachedGlobalAlpha ?? this.wrapped.globalAlpha;
-  }
-
-  set globalAlpha(value: number) {
-    if (value === this.cachedGlobalAlpha) return;
-    this.cachedGlobalAlpha = value;
-    this.wrapped.globalAlpha = value;
-  }
-
-  get globalCompositeOperation(): GlobalCompositeOperation {
-    return this.wrapped.globalCompositeOperation;
-  }
-
-  set globalCompositeOperation(value: GlobalCompositeOperation) {
-    this.wrapped.globalCompositeOperation = value;
-  }
-
-  get fillStyle(): string | CanvasGradient | CanvasPattern {
-    return this.cachedFillStyle ?? this.wrapped.fillStyle;
-  }
-
-  set fillStyle(value: string | CanvasGradient | CanvasPattern) {
-    if (value === this.cachedFillStyle) return;
-    this.cachedFillStyle = value;
-    this.wrapped.fillStyle = value;
-  }
-
-  get strokeStyle(): string | CanvasGradient | CanvasPattern {
-    return this.cachedStrokeStyle ?? this.wrapped.strokeStyle;
-  }
-
-  set strokeStyle(value: string | CanvasGradient | CanvasPattern) {
-    if (value === this.cachedStrokeStyle) return;
-    this.cachedStrokeStyle = value;
-    this.wrapped.strokeStyle = value;
-  }
-
-  drawImage(image: CanvasImageSource, dx: number, dy: number): void;
-  drawImage(
-    image: CanvasImageSource,
-    dx: number,
-    dy: number,
-    dw: number,
-    dh: number,
-  ): void;
-  drawImage(
-    image: CanvasImageSource,
-    sx: number,
-    sy: number,
-    sw: number,
-    sh: number,
-    dx: number,
-    dy: number,
-    dw: number,
-    dh: number,
-  ): void;
-  drawImage(
-    image: CanvasImageSource,
-    sx: number,
-    sy?: number,
-    sw?: number,
-    sh?: number,
-    dx?: number,
-    dy?: number,
-    dw?: number,
-    dh?: number,
-  ): void {
-    this.wrapped.drawImage(
-      image,
-      sx,
-      sy as number,
-      sw as number,
-      sh as number,
-      (dx != null ? this.scale_.x.pos(dx) : dx) as number,
-      (dy != null ? this.scale_.y.pos(dy) : dy) as number,
-      (dw != null ? this.scale_.x.dim(dw) : dw) as number,
-      (dh != null ? this.scale_.y.dim(dh) : dh) as number,
-    );
-  }
-
-  beginPath(): void {
-    this.wrapped.beginPath();
-  }
-
-  clip(fillRule?: CanvasFillRule | undefined): void;
-  clip(path: Path2D, fillRule?: CanvasFillRule | undefined): void;
-  clip(path?: unknown, fillRule?: unknown): void {
-    // @ts-expect-error - TypeScript overloads cause issues here
-    this.wrapped.clip(path, fillRule);
-  }
-
-  fill(fillRule?: CanvasFillRule | undefined): void;
-  fill(path: Path2D, fillRule?: CanvasFillRule | undefined): void;
-  fill(path?: unknown, fillRule?: unknown): void {
-    if (path == null) return this.wrapped.fill();
-    // @ts-expect-error - TypeScript overloads cause issues here
-    this.wrapped.fill(path, fillRule);
-  }
-
-  isPointInPath(x: number, y: number, fillRule?: CanvasFillRule | undefined): boolean;
-  isPointInPath(
-    path: Path2D,
-    x: number,
-    y: number,
-    fillRule?: CanvasFillRule | undefined,
-  ): boolean;
-  isPointInPath(path: unknown, x: unknown, y?: unknown, fillRule?: unknown): boolean {
-    // @ts-expect-error - TypeScript overloads cause issues here
-    return this.wrapped.isPointInPath(path, x, y, fillRule);
-  }
-
-  isPointInStroke(x: number, y: number): boolean;
-  isPointInStroke(path: Path2D, x: number, y: number): boolean;
-  isPointInStroke(path: unknown, x: unknown, y?: unknown): boolean {
-    // @ts-expect-error - TypeScript overloads cause issues here
-    return this.wrapped.isPointInStroke(path, x, y);
-  }
-
-  stroke(path?: Path2D): void {
-    if (path == null) return this.wrapped.stroke();
-    this.wrapped.stroke(path);
-  }
-
-  createConicGradient(startAngle: number, x: number, y: number): CanvasGradient {
-    return this.wrapped.createConicGradient(startAngle, x, y);
-  }
-
-  createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient {
-    return this.wrapped.createLinearGradient(
-      this.scale_.x.pos(x0),
-      this.scale_.y.pos(y0),
-      this.scale_.x.pos(x1),
-      this.scale_.y.pos(y1),
-    );
-  }
-
-  createPattern(
-    image: CanvasImageSource,
-    repetition: string | null,
-  ): CanvasPattern | null {
-    return this.wrapped.createPattern(image, repetition);
-  }
-
-  createRadialGradient(
-    x0: number,
-    y0: number,
-    r0: number,
-    x1: number,
-    y1: number,
-    r1: number,
-  ): CanvasGradient {
-    return this.wrapped.createRadialGradient(x0, y0, r0, x1, y1, r1);
-  }
-
-  get filter(): string {
-    return this.wrapped.filter;
-  }
-
-  set filter(value: string) {
-    this.wrapped.filter = value;
-  }
-
-  createImageData(
-    sw: number,
-    sh: number,
-    settings?: ImageDataSettings | undefined,
-  ): ImageData;
-  createImageData(imagedata: ImageData): ImageData;
-  createImageData(sw: unknown, sh?: unknown, settings?: unknown): ImageData {
-    // @ts-expect-error - TypeScript overloads cause issues here
-    return this.wrapped.createImageData(sw, sh, settings);
-  }
-
-  getImageData(
-    sx: number,
-    sy: number,
-    sw: number,
-    sh: number,
-    settings?: ImageDataSettings | undefined,
-  ): ImageData {
-    return this.wrapped.getImageData(sx, sy, sw, sh, settings);
-  }
-
-  putImageData(imagedata: ImageData, dx: number, dy: number): void;
-  putImageData(
-    imagedata: ImageData,
-    dx: number,
-    dy: number,
-    dirtyX: number,
-    dirtyY: number,
-    dirtyWidth: number,
-    dirtyHeight: number,
-  ): void;
-  putImageData(
-    imagedata: unknown,
-    dx: unknown,
-    dy: unknown,
-    dirtyX?: unknown,
-    dirtyY?: unknown,
-    dirtyWidth?: unknown,
-    dirtyHeight?: unknown,
-  ): void {
-    this.wrapped.putImageData(
-      // @ts-expect-error - TypeScript overloads cause issues here
-      imagedata,
-      dx,
-      dy,
-      dirtyX,
-      dirtyY,
-      dirtyWidth,
-      dirtyHeight,
-    );
-  }
-
-  get imageSmoothingEnabled(): boolean {
-    return this.wrapped.imageSmoothingEnabled;
-  }
-
-  set imageSmoothingEnabled(value: boolean) {
-    this.wrapped.imageSmoothingEnabled = value;
-  }
-
-  get imageSmoothingQuality(): ImageSmoothingQuality {
-    return this.wrapped.imageSmoothingQuality;
-  }
-
-  set imageSmoothingQuality(value: ImageSmoothingQuality) {
-    this.wrapped.imageSmoothingQuality = value;
-  }
-
-  arc(
-    x: number,
-    y: number,
-    radius: number,
-    startAngle: number,
-    endAngle: number,
-    counterclockwise?: boolean | undefined,
-  ): void {
-    this.wrapped.arc(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(radius),
-      startAngle,
-      endAngle,
-      counterclockwise,
-    );
-  }
-
-  arcTo(x1: number, y1: number, x2: number, y2: number, radius: number): void {
-    this.wrapped.arcTo(
-      this.scale_.x.pos(x1),
-      this.scale_.y.pos(y1),
-      this.scale_.x.pos(x2),
-      this.scale_.y.pos(y2),
-      this.scale_.x.dim(radius),
-    );
-  }
-
-  bezierCurveTo(
-    cp1x: number,
-    cp1y: number,
-    cp2x: number,
-    cp2y: number,
-    x: number,
-    y: number,
-  ): void {
-    this.wrapped.bezierCurveTo(
-      this.scale_.x.pos(cp1x),
-      this.scale_.y.pos(cp1y),
-      this.scale_.x.pos(cp2x),
-      this.scale_.y.pos(cp2y),
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-    );
-  }
-
-  closePath(): void {
-    this.wrapped.closePath();
-  }
-
-  ellipse(
-    x: number,
-    y: number,
-    radiusX: number,
-    radiusY: number,
-    rotation: number,
-    startAngle: number,
-    endAngle: number,
-    counterclockwise?: boolean | undefined,
-  ): void {
-    this.wrapped.ellipse(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(radiusX),
-      this.scale_.y.dim(radiusY),
-      rotation,
-      startAngle,
-      endAngle,
-      counterclockwise,
-    );
-  }
-
-  lineTo(x: number, y: number): void {
-    this.wrapped.lineTo(this.scale_.x.pos(x), this.scale_.y.pos(y));
-  }
-
-  moveTo(x: number, y: number): void {
-    this.wrapped.moveTo(this.scale_.x.pos(x), this.scale_.y.pos(y));
-  }
-
-  quadraticCurveTo(cpx: number, cpy: number, x: number, y: number): void {
-    this.wrapped.quadraticCurveTo(
-      this.scale_.x.pos(cpx),
-      this.scale_.y.pos(cpy),
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-    );
-  }
-
-  rect(x: number, y: number, w: number, h: number): void {
-    this.wrapped.rect(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(w),
-      this.scale_.y.dim(h),
-    );
-  }
-
-  roundRect(x: number, y: number, w: number, h: number, radii?: Radii): void {
-    this.wrapped.roundRect(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(w),
-      this.scale_.y.dim(h),
-      scaleRadii(this.scale_, radii),
-    );
-  }
-
-  get lineCap(): CanvasLineCap {
-    return this.cachedLineCap ?? this.wrapped.lineCap;
-  }
-
-  set lineCap(value: CanvasLineCap) {
-    if (value === this.cachedLineCap) return;
-    this.cachedLineCap = value;
-    this.wrapped.lineCap = value;
-  }
-
-  get lineDashOffset(): number {
-    return this.wrapped.lineDashOffset;
-  }
-
-  set lineDashOffset(value: number) {
-    this.wrapped.lineDashOffset = this.scale_.x.dim(value);
-  }
-
-  get lineJoin(): CanvasLineJoin {
-    return this.cachedLineJoin ?? this.wrapped.lineJoin;
-  }
-
-  set lineJoin(value: CanvasLineJoin) {
-    if (value === this.cachedLineJoin) return;
-    this.cachedLineJoin = value;
-    this.wrapped.lineJoin = value;
-  }
-
-  /** @returns the width in CSS pixels of a single device pixel. */
-  get hairlineWidth(): number {
-    return 1 / this.dpr;
-  }
-
-  get lineWidth(): number {
-    return this.cachedLineWidth ?? this.wrapped.lineWidth;
-  }
-
-  set lineWidth(value: number) {
-    const scaled = this.scale_.x.dim(value);
-    if (scaled === this.cachedLineWidth) return;
-    this.cachedLineWidth = scaled;
-    this.wrapped.lineWidth = scaled;
-  }
-
-  getLineDash(): number[] {
-    return this.wrapped.getLineDash();
-  }
-
-  setLineDash(segments: number[] | Iterable<number>): void {
-    const scaled = Array.from(segments).map((v) => this.scale_.x.dim(v));
-    this.wrapped.setLineDash(scaled);
-  }
-
-  clearRect(x: number, y: number, w: number, h: number): void {
-    this.wrapped.clearRect(x, y, w, h);
-  }
-
-  fillRect(x: number, y: number, w: number, h: number): void {
-    this.wrapped.fillRect(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(w),
-      this.scale_.y.dim(h),
-    );
-  }
-
-  strokeRect(x: number, y: number, w: number, h: number): void {
-    this.wrapped.strokeRect(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(w),
-      this.scale_.y.dim(h),
-    );
-  }
-
-  get shadowBlur(): number {
-    return this.wrapped.shadowBlur;
-  }
-
-  set shadowBlur(value: number) {
-    this.wrapped.shadowBlur = value;
-  }
-
-  get shadowColor(): string {
-    return this.wrapped.shadowColor;
-  }
-
-  set shadowColor(value: string) {
-    this.wrapped.shadowColor = value;
-  }
-
-  get shadowOffsetX(): number {
-    return this.wrapped.shadowOffsetX;
-  }
-
-  set shadowOffsetX(value: number) {
-    this.wrapped.shadowOffsetX = value;
-  }
-
-  get shadowOffsetY(): number {
-    return this.wrapped.shadowOffsetY;
+  /**
+   * Resets the canvas to its blank state and scales it to dpr device pixels per CSS
+   * pixel.
+   */
+  reset(dpr: number): void {
+    this.ctx.reset();
+    this.clearCache();
+    this.dpr = dpr;
+    this.zoom = 1;
+    this.zooms.length = 0;
+    this.ctx.scale(dpr, dpr);
+  }
+
+  /**
+   * Sets the transform from the units the canvas draws in to CSS pixels, in place of
+   * the one before. Use it between {@link save} and {@link restore}. Text from an atlas
+   * draws at the scale the transform asks for, so it stays sharp.
+   */
+  setTransform(s: scale.XY): void {
+    const k = s.dim(xy.ONE);
+    const t = s.pos(xy.ZERO);
+    const { dpr } = this;
+    this.ctx.setTransform(dpr * k.x, 0, 0, dpr * k.y, dpr * t.x, dpr * t.y);
+    this.zoom = Math.abs(k.x);
+  }
+
+  save(): void {
+    this.ctx.save();
+    this.zooms.push(this.zoom);
   }
 
   restore(): void {
     // The restored state is unknown, so clear every cache.
-    this.cachedFillStyle = null;
-    this.cachedStrokeStyle = null;
-    this.cachedLineWidth = null;
-    this.cachedGlobalAlpha = null;
-    this.cachedTextAlign = null;
-    this.cachedTextBaseline = null;
-    this.cachedLineCap = null;
-    this.cachedLineJoin = null;
-    this.cachedMiterLimit = null;
-    this.cachedFont = null;
-    this.wrapped.restore();
-  }
-
-  save(): void {
-    this.wrapped.save();
-  }
-
-  fillText(
-    text: string,
-    x: number,
-    y: number,
-    maxWidth?: number | undefined,
-    options: FillTextOptions = {},
-  ): void {
-    const { fade } = options;
-    if (options.useAtlas === true && fade != null)
-      throw new Error("A text atlas cannot fade text");
-    const [useAtlas, fillStyle] = this.checkAtlasFillStyle(options.useAtlas);
-    if (useAtlas) {
-      const atlas = this.atlas(fillStyle);
-      atlas.fillText(this, text, x, y);
-      this.countText?.();
-      return;
-    }
-    this.drawText("fill", text, xy.construct(x, y), maxWidth, xy.ONE, fade);
-  }
-
-  // Scaling a position does not scale glyphs, so each context passes its position and
-  // magnification down, and the bottom one applies the magnification as a transform.
-  // maxWidth and the fade are in glyph units, so the transform scales them too.
-  private drawText(
-    mode: "fill" | "stroke",
-    text: string,
-    position: xy.XY,
-    maxWidth: number | undefined,
-    magnification: xy.XY,
-    fade?: TextFade,
-  ): void {
-    const pos = this.scale_.pos(position);
-    const mag = this.scale_.dim(magnification);
-    if (this.wrapped instanceof SugaredOffscreenCanvasRenderingContext2D) {
-      this.wrapped.drawText(mode, text, pos, maxWidth, mag, fade);
-      return;
-    }
-    this.countText?.();
-    const { wrapped: w } = this;
-    const draw = (x: number, y: number): void => {
-      if (mode === "fill") w.fillText(text, x, y, maxWidth);
-      else w.strokeText(text, x, y, maxWidth);
-    };
-    const magnified = !xy.equals(mag, xy.ONE);
-    if (!magnified && fade == null) {
-      draw(pos.x, pos.y);
-      return;
-    }
-    w.save();
-    w.translate(pos.x, pos.y);
-    if (magnified) {
-      // An inverted scale flips positions, but text never draws mirrored.
-      const glyphScale = xy.construct(Math.abs(mag.x), Math.abs(mag.y));
-      w.scale(glyphScale.x, glyphScale.y);
-      if (mode === "stroke") {
-        // The stroke settings hold the x scale already, so undo it under the transform.
-        w.lineWidth /= glyphScale.x;
-        w.setLineDash(w.getLineDash().map((segment) => segment / glyphScale.x));
-        w.lineDashOffset /= glyphScale.x;
-      }
-    }
-    if (fade != null) w.fillStyle = fadeGradient(w, fade);
-    draw(0, 0);
-    w.restore();
-  }
-
-  measureText(text: string): TextMetrics {
-    return this.wrapped.measureText(text);
-  }
-
-  textDimensions(label: string, options: FillTextOptions = {}): dimensions.Dimensions {
-    const [useAtlas, fillStyle] = this.checkAtlasFillStyle(options.useAtlas);
-    if (useAtlas) {
-      const atlas = this.atlas(fillStyle);
-      return atlas.measureText(label);
-    }
-    return text.dimensionsFromMetrics(this.measureText(label));
-  }
-
-  strokeText(text: string, x: number, y: number, maxWidth?: number | undefined): void {
-    this.drawText("stroke", text, xy.construct(x, y), maxWidth, xy.ONE);
-  }
-
-  get direction(): CanvasDirection {
-    return this.wrapped.direction;
-  }
-
-  set direction(value: CanvasDirection) {
-    this.wrapped.direction = value;
+    this.clearCache();
+    this.ctx.restore();
+    this.zoom = this.zooms.pop() ?? 1;
   }
 
   get font(): string {
-    if (this.cachedFont != null) return this.cachedFont;
-    return this.wrapped.font;
+    return this.cachedFont ?? this.ctx.font;
   }
 
   set font(value: string) {
     if (value === this.cachedFont) return;
     this.cachedFont = value;
-    this.wrapped.font = this.cachedFont;
+    this.ctx.font = value;
   }
 
-  get fontKerning(): CanvasFontKerning {
-    return this.wrapped.fontKerning;
+  get fillStyle(): string | CanvasGradient | CanvasPattern {
+    return this.cachedFillStyle ?? this.ctx.fillStyle;
   }
 
-  set fontKerning(value: CanvasFontKerning) {
-    this.wrapped.fontKerning = value;
+  set fillStyle(value: string | CanvasGradient | CanvasPattern) {
+    if (value === this.cachedFillStyle) return;
+    this.cachedFillStyle = value;
+    this.ctx.fillStyle = value;
+  }
+
+  get strokeStyle(): string | CanvasGradient | CanvasPattern {
+    return this.cachedStrokeStyle ?? this.ctx.strokeStyle;
+  }
+
+  set strokeStyle(value: string | CanvasGradient | CanvasPattern) {
+    if (value === this.cachedStrokeStyle) return;
+    this.cachedStrokeStyle = value;
+    this.ctx.strokeStyle = value;
+  }
+
+  get lineWidth(): number {
+    return this.cachedLineWidth ?? this.ctx.lineWidth;
+  }
+
+  set lineWidth(value: number) {
+    if (value === this.cachedLineWidth) return;
+    this.cachedLineWidth = value;
+    this.ctx.lineWidth = value;
+  }
+
+  get globalAlpha(): number {
+    return this.cachedGlobalAlpha ?? this.ctx.globalAlpha;
+  }
+
+  set globalAlpha(value: number) {
+    if (value === this.cachedGlobalAlpha) return;
+    this.cachedGlobalAlpha = value;
+    this.ctx.globalAlpha = value;
   }
 
   get textAlign(): CanvasTextAlign {
-    return this.cachedTextAlign ?? this.wrapped.textAlign;
+    return this.cachedTextAlign ?? this.ctx.textAlign;
   }
 
   set textAlign(value: CanvasTextAlign) {
     if (value === this.cachedTextAlign) return;
     this.cachedTextAlign = value;
-    this.wrapped.textAlign = value;
+    this.ctx.textAlign = value;
   }
 
   get textBaseline(): CanvasTextBaseline {
-    return this.cachedTextBaseline ?? this.wrapped.textBaseline;
+    return this.cachedTextBaseline ?? this.ctx.textBaseline;
   }
 
   set textBaseline(value: CanvasTextBaseline) {
     if (value === this.cachedTextBaseline) return;
     this.cachedTextBaseline = value;
-    this.wrapped.textBaseline = value;
+    this.ctx.textBaseline = value;
   }
 
-  getTransform(): DOMMatrix {
-    return this.wrapped.getTransform();
+  get lineCap(): CanvasLineCap {
+    return this.cachedLineCap ?? this.ctx.lineCap;
   }
 
-  resetTransform(): void {
-    this.wrapped.resetTransform();
+  set lineCap(value: CanvasLineCap) {
+    if (value === this.cachedLineCap) return;
+    this.cachedLineCap = value;
+    this.ctx.lineCap = value;
   }
 
-  rotate(angle: number): void {
-    this.wrapped.rotate(angle);
+  get lineJoin(): CanvasLineJoin {
+    return this.cachedLineJoin ?? this.ctx.lineJoin;
   }
 
-  scale(x: number, y: number): void {
-    this.wrapped.scale(x, y);
-    this.dpr = x;
+  set lineJoin(value: CanvasLineJoin) {
+    if (value === this.cachedLineJoin) return;
+    this.cachedLineJoin = value;
+    this.ctx.lineJoin = value;
   }
 
-  scissor(
-    region: box.Box,
-    overScan: xy.XY = xy.ZERO,
-    radius?: border.CrudeRadius,
-  ): destructor.Destructor {
-    const p = new ScaledPath2D(this.scale_);
-    region = applyOverScan(region, overScan);
-    const args = [
-      ...xy.couple(box.topLeft(region)),
-      ...dimensions.couple(box.dims(region)),
-    ] as const;
-    if (radius == null) p.rect(...args);
-    else p.roundRect(...args, domRadii(radius));
-    this.save();
-    this.clip(p.getPath());
-    return () => this.restore();
+  setLineDash(segments: number[]): void {
+    this.ctx.setLineDash(segments);
   }
 
-  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
-  setTransform(transform?: DOMMatrix2DInit | undefined): void;
-  setTransform(
-    a?: unknown,
-    b?: unknown,
-    c?: unknown,
-    d?: unknown,
-    e?: unknown,
-    f?: unknown,
-  ): void {
-    // @ts-expect-error - canvas forwarding
-    this.wrapped.setTransform(a, b, c, d, e, f);
+  beginPath(): void {
+    this.ctx.beginPath();
   }
 
-  transform(a: number, b: number, c: number, d: number, e: number, f: number): void {
-    this.wrapped.transform(a, b, c, d, e, f);
+  closePath(): void {
+    this.ctx.closePath();
   }
 
-  translate(x: number, y: number): void {
-    this.wrapped.translate(x, y);
-  }
-}
-
-class ScaledPath2D {
-  readonly scale_: scale.XY;
-  readonly path: Path2D;
-
-  constructor(scale_: scale.XY = scale.XY.IDENTITY, path?: Path2D | string) {
-    this.scale_ = scale_;
-    if (path instanceof Path2D || typeof path === "string")
-      this.path = new Path2D(path);
-    else this.path = new Path2D();
+  moveTo(x: number, y: number): void {
+    this.ctx.moveTo(x, y);
   }
 
-  addPath(path: Path2D, transform?: DOMMatrix2DInit): void {
-    this.path.addPath(path, transform);
+  lineTo(x: number, y: number): void {
+    this.ctx.lineTo(x, y);
   }
 
   arc(
@@ -915,107 +349,217 @@ class ScaledPath2D {
     endAngle: number,
     counterclockwise?: boolean,
   ): void {
-    this.path.arc(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(radius),
-      startAngle,
-      endAngle,
-      counterclockwise,
-    );
+    this.ctx.arc(x, y, radius, startAngle, endAngle, counterclockwise);
   }
 
   arcTo(x1: number, y1: number, x2: number, y2: number, radius: number): void {
-    this.path.arcTo(
-      this.scale_.x.pos(x1),
-      this.scale_.y.pos(y1),
-      this.scale_.x.pos(x2),
-      this.scale_.y.pos(y2),
-      this.scale_.x.dim(radius),
-    );
-  }
-
-  bezierCurveTo(
-    cp1x: number,
-    cp1y: number,
-    cp2x: number,
-    cp2y: number,
-    x: number,
-    y: number,
-  ): void {
-    this.path.bezierCurveTo(
-      this.scale_.x.pos(cp1x),
-      this.scale_.y.pos(cp1y),
-      this.scale_.x.pos(cp2x),
-      this.scale_.y.pos(cp2y),
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-    );
-  }
-
-  closePath(): void {
-    this.path.closePath();
-  }
-
-  ellipse(
-    x: number,
-    y: number,
-    radiusX: number,
-    radiusY: number,
-    rotation: number,
-    startAngle: number,
-    endAngle: number,
-    counterclockwise?: boolean,
-  ): void {
-    this.path.ellipse(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(radiusX),
-      this.scale_.y.dim(radiusY),
-      rotation,
-      startAngle,
-      endAngle,
-      counterclockwise,
-    );
-  }
-
-  lineTo(x: number, y: number): void {
-    this.path.lineTo(this.scale_.x.pos(x), this.scale_.y.pos(y));
-  }
-
-  moveTo(x: number, y: number): void {
-    this.path.moveTo(this.scale_.x.pos(x), this.scale_.y.pos(y));
-  }
-
-  quadraticCurveTo(cpx: number, cpy: number, x: number, y: number): void {
-    this.path.quadraticCurveTo(
-      this.scale_.x.pos(cpx),
-      this.scale_.y.pos(cpy),
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-    );
+    this.ctx.arcTo(x1, y1, x2, y2, radius);
   }
 
   rect(x: number, y: number, w: number, h: number): void {
-    this.path.rect(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(w),
-      this.scale_.y.dim(h),
-    );
+    this.ctx.rect(x, y, w, h);
   }
 
   roundRect(x: number, y: number, w: number, h: number, radii?: Radii): void {
-    this.path.roundRect(
-      this.scale_.x.pos(x),
-      this.scale_.y.pos(y),
-      this.scale_.x.dim(w),
-      this.scale_.y.dim(h),
-      scaleRadii(this.scale_, radii),
-    );
+    this.ctx.roundRect(x, y, w, h, radii);
   }
 
-  getPath(): Path2D {
-    return this.path;
+  fill(): void {
+    this.ctx.fill();
+  }
+
+  stroke(): void {
+    this.ctx.stroke();
+  }
+
+  fillRect(x: number, y: number, w: number, h: number): void {
+    this.ctx.fillRect(x, y, w, h);
+  }
+
+  clearRect(x: number, y: number, w: number, h: number): void {
+    this.ctx.clearRect(x, y, w, h);
+  }
+
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient {
+    return this.ctx.createLinearGradient(x0, y0, x1, y1);
+  }
+
+  /** @returns the dimensions of value in the current font, as it would draw. */
+  textDimensions(
+    value: string,
+    options: Pick<FillTextOptions, "useAtlas"> = {},
+  ): dimensions.Dimensions {
+    return this.texts.dimensions(value, this.font, options);
+  }
+
+  /**
+   * Draws value in the current font and fill style. An atlas draws only a solid fill,
+   * so a gradient fill falls back to the canvas.
+   * @throws if options ask for both an atlas and a fade, or a fade from a fill that is
+   * not a solid color.
+   */
+  fillText(value: string, x: number, y: number, options: FillTextOptions = {}): void {
+    const { useAtlas = false, fade } = options;
+    if (useAtlas && fade != null) throw new Error("A text atlas cannot fade text");
+    this.countText?.();
+    const fill = this.fillStyle;
+    if (useAtlas && typeof fill === "string") {
+      const atlasScale_ = atlasScale(this.dpr * this.zoom);
+      this.texts.atlas(this.font, fill, atlasScale_).fillText(this.ctx, value, x, y);
+      return;
+    }
+    if (useAtlas)
+      console.warn(
+        "attempted to use a text atlas with a gradient fill style. This is not supported. Falling back to default canvas fill.",
+      );
+    if (fade == null) {
+      this.ctx.fillText(value, x, y);
+      return;
+    }
+    this.ctx.save();
+    this.ctx.translate(x, y);
+    this.ctx.fillStyle = fadeGradient(this.ctx, fade);
+    this.ctx.fillText(value, 0, 0);
+    this.ctx.restore();
+  }
+
+  /**
+   * Draws only inside region, grown by overScan, until the returned destructor runs.
+   */
+  scissor(
+    region: box.Box,
+    overScan: xy.XY = xy.ZERO,
+    radius?: border.CrudeRadius,
+  ): destructor.Destructor {
+    region = applyOverScan(region, overScan);
+    const p = new Path2D();
+    const { x, y } = box.topLeft(region);
+    const { width, height } = box.dims(region);
+    if (radius == null) p.rect(x, y, width, height);
+    else p.roundRect(x, y, width, height, domRadii(radius));
+    this.save();
+    this.ctx.clip(p);
+    return () => this.restore();
+  }
+
+  line({ stroke, lineWidth, lineDash, start, end }: LineProps): void {
+    this.strokeStyle = color.hex(stroke);
+    this.lineWidth = lineWidth;
+    this.setLineDash([lineDash]);
+    this.beginPath();
+    this.moveTo(start.x, start.y);
+    this.lineTo(end.x, end.y);
+    this.stroke();
+  }
+
+  rule({ direction, region, position, ...rest }: RuleProps): void {
+    if (direction === "x")
+      return this.line({
+        start: xy.construct(box.left(region), position),
+        end: xy.construct(box.right(region), position),
+        ...rest,
+      });
+    return this.line({
+      start: xy.construct(position, box.top(region)),
+      end: xy.construct(position, box.bottom(region)),
+      ...rest,
+    });
+  }
+
+  circle({
+    fill,
+    stroke,
+    strokeWidth,
+    lineDash,
+    radius,
+    position,
+    angle,
+    lineCap,
+  }: CircleProps): void {
+    const { x, y } = position;
+    const startAngle = angle?.lower ?? 0;
+    const endAngle = angle?.upper ?? 2 * Math.PI;
+    this.beginPath();
+    if (stroke != null) {
+      // A ring strokes its middle, as wide as the ring.
+      const ring = typeof radius === "object";
+      const r = ring ? (radius.inner + radius.outer) / 2 : radius;
+      this.arc(x, y, r, startAngle, endAngle, false);
+      this.strokeStyle = color.hex(stroke);
+      this.lineWidth = strokeWidth ?? (ring ? radius.outer - radius.inner : 1);
+      if (lineCap != null) this.lineCap = lineCap;
+      if (lineDash != null) this.setLineDash([lineDash]);
+      this.stroke();
+      if (lineDash != null) this.setLineDash([]);
+      return;
+    }
+    if (fill == null) return;
+    this.fillStyle = color.hex(fill);
+    if (typeof radius === "number") {
+      this.arc(x, y, radius, startAngle, endAngle);
+      this.fill();
+      return;
+    }
+    const { inner, outer } = radius;
+    this.arc(x, y, outer, startAngle, endAngle, false);
+    this.lineTo(x + inner * Math.cos(endAngle), y + inner * Math.sin(endAngle));
+    this.arc(x, y, inner, endAngle, startAngle, true);
+    this.closePath();
+    this.fill();
+  }
+
+  box({ region, fill, stroke, strokeWidth = 1, radius = 0, edges }: BoxProps): void {
+    const { x, y } = box.topLeft(region);
+    const { width, height } = box.dims(region);
+    const outline = (): void => {
+      this.beginPath();
+      if (radius > 0) this.roundRect(x, y, width, height, radius);
+      else this.rect(x, y, width, height);
+    };
+    if (fill != null) {
+      this.fillStyle = color.hex(fill);
+      outline();
+      this.fill();
+    }
+    if (stroke == null) return;
+    this.strokeStyle = color.hex(stroke);
+    this.lineWidth = strokeWidth;
+    this.setLineDash([]);
+    if (edges == null) {
+      outline();
+      this.stroke();
+      return;
+    }
+    array.toArray(edges).forEach((loc) => {
+      const [start, end] = box.edgePoints(region, loc);
+      this.beginPath();
+      this.moveTo(start.x, start.y);
+      this.lineTo(end.x, end.y);
+      this.stroke();
+    });
+  }
+
+  text({
+    text: value,
+    position,
+    font,
+    color: textColor,
+    justify = "left",
+    align = "top",
+    useAtlas,
+    fade,
+  }: TextProps): void {
+    this.font = font;
+    this.fillStyle = color.hex(textColor);
+    this.textAlign = justify;
+    const centered = align === "center";
+    this.textBaseline = centered ? "alphabetic" : align;
+    let { y } = position;
+    if (centered) y += this.texts.capHeight(font) / 2;
+    if (fade != null && this.texts.dimensions(value, font).width > fade.width)
+      return this.fillText(value, position.x, y, {
+        fade: { end: fade.width, width: fade.length },
+      });
+    this.fillText(value, position.x, y, { useAtlas });
   }
 }

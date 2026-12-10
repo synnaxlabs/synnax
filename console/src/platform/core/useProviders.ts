@@ -25,15 +25,15 @@ export const useProviders = (
 ): auth.OIDCLogin[] | undefined => {
   const host = core?.host;
   const port = core?.port;
-  const secure = core?.secure;
+  const insecure = core?.insecure;
   const key =
-    !enabled || host == null || port == null ? null : `${host}:${port}:${secure}`;
+    !enabled || host == null || port == null ? null : `${host}:${port}:${insecure}`;
   const [found, setFound] = useState<{ key: string; providers: auth.OIDCLogin[] }>();
   const handleError = Status.useErrorHandler();
   useAsyncEffect(
     async (signal) => {
       if (key == null || host == null || port == null) return;
-      const tokenless = auth.createTokenlessClient({ host, port, secure });
+      const tokenless = auth.createTokenlessClient({ host, port, insecure });
       handleError(async () => {
         const providers = await auth.retrieveProviders(tokenless);
         if (!signal.aborted) setFound({ key, providers });

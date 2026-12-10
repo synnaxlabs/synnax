@@ -58,11 +58,12 @@ var _ = Describe("Routes", Ordered, func() {
 			Channel: layer.Channel,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			Holders: layer.TaskHolders,
-			DB:      db,
-			RBAC:    layer.RBAC,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           layer.TaskHolders,
+			DB:                db,
+			RBAC:              layer.RBAC,
+			Held:              apiauth.HeldTables(),
+			Mirrors:           channel.MirrorTables(),
 		}))
 		plan = planOf(bind.Read(binder, svc.Plan))
 		apply = planOf(svc.ApplyHandler(binder))

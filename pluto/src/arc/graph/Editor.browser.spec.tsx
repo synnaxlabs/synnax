@@ -71,8 +71,8 @@ const Probe = (): null => {
   return null;
 };
 
-// Waits on the commands themselves, since the editor provides them in effects that
-// can run after its children render.
+// Waits on the commands themselves, since the editor provides them in effects that can
+// run after its children render.
 const waitForSelectAll = async (available: boolean): Promise<void> =>
   await waitFor(() =>
     expect(shortcuts?.available(Diagram.SELECT_ALL_COMMAND)).toBe(available),
@@ -143,8 +143,8 @@ const renderEditor = async ({
   return { container, onSelectionChange, setEditable };
 };
 
-// Presses a key with its character and code. Returns false when a command took the
-// key, since it then prevents its default.
+// Presses a key with its character and code. Returns false when a command took the key,
+// since it then prevents its default.
 const press = async (
   target: HTMLElement,
   key: string,

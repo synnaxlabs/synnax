@@ -295,7 +295,7 @@ const createConverter = (
       const elemOpt: Options = { schema: getArrayElementSchema(opt.schema) };
       return obj.map((v) => converter(v, elemOpt)) as V;
     }
-    if (!isValidObject(obj)) return obj;
+    if (!isValidObject(obj) || isPreservedType(obj)) return obj;
 
     if (opt.schema != null && hasPreserveCaseMarker(opt.schema)) return obj;
 
@@ -583,4 +583,4 @@ const isValidObject = (obj: unknown): boolean =>
   obj != null && typeof obj === "object" && !Array.isArray(obj);
 
 const isPreservedType = (obj: unknown): boolean =>
-  obj instanceof Uint8Array || obj instanceof Number || obj instanceof String;
+  ArrayBuffer.isView(obj) || obj instanceof Number || obj instanceof String;

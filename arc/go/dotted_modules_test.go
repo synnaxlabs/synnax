@@ -22,16 +22,6 @@ import (
 // within a user function and assert that the call dispatches correctly,
 // returns the right type, and produces sane values.
 var _ = Describe("Dotted modules", func() {
-	lastI64 := func(fr telem.Frame[uint32], key uint32) int64 {
-		GinkgoHelper()
-		ch := fr.Get(key)
-		Expect(ch.Series).ToNot(BeEmpty(), "channel %d not written", key)
-		s := ch.Series[len(ch.Series)-1]
-		vals := s.Unmarshal[int64]()
-		Expect(vals).ToNot(BeEmpty())
-		return vals[len(vals)-1]
-	}
-
 	// time.now() returns a wall-clock timestamp (telem.Now() → ns since
 	// Unix epoch). The dotted dispatch in SY-3964 could regress in ways
 	// that are silent: returning 0, returning a stale cached value,
@@ -57,9 +47,7 @@ var _ = Describe("Dotted modules", func() {
 			)
 			defer h.Close(ctx)
 
-			h.Ingest(100, telem.NewSeriesV[uint8](1))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV[uint8](1))
 			out, _ := h.Flush()
 			t0 := lastI64(out, 101)
 

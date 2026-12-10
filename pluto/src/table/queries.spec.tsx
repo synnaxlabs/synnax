@@ -14,13 +14,16 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { deep, uuid } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Table } from "@/table";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  renderHookSuspended,
+  renderSuspendable,
+} from "@/testutil";
 
 const path = deep.path<table.TextCellConfig>();
 
@@ -592,16 +595,7 @@ describe("table queries", () => {
         Table.useEnsure({ key });
         return <div data-testid="loaded" />;
       };
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={null}>
-              <Bootstrap />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(<Bootstrap />, Wrapper);
       await utils.findByTestId("loaded");
     };
 
@@ -640,16 +634,11 @@ describe("table queries", () => {
         Table.useEnsure({ key: created.key });
         return <div data-testid="ready" />;
       };
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={<div data-testid="fallback" />}>
-              <Probe />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(
+        <Probe />,
+        Wrapper,
+        <div data-testid="fallback" />,
+      );
       expect(utils.queryByTestId("fallback")).toBeNull();
       expect(utils.queryByTestId("ready")).toBeTruthy();
     });

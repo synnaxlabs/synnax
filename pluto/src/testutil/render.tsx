@@ -21,12 +21,14 @@ import {
   type FC,
   type PropsWithChildren,
   type ReactElement,
+  type ReactNode,
   type RefObject,
   useEffect,
 } from "react";
 
 import { Aether } from "@/aether";
 import type { aether } from "@/aether/aether";
+import { Errors } from "@/errors";
 import {
   buildStack,
   type MountedProviders,
@@ -126,6 +128,26 @@ export const render = (ui: ReactElement, options: RenderOptions = {}): RenderRes
   const { rtl, ...providerOptions } = options;
   const [Wrapper, mounted] = mount(providerOptions);
   return { ...rtlRender(ui, { ...(rtl ?? {}), wrapper: Wrapper }), ...mounted };
+};
+
+/**
+ * Renders ui in a suspense boundary that shows loading while ui suspends, and flushes
+ * the first render.
+ */
+export const renderSuspendable = async (
+  ui: ReactElement,
+  Wrapper: FC<PropsWithChildren>,
+  loading: ReactNode = null,
+): Promise<RTLRenderResult> => {
+  let utils!: RTLRenderResult;
+  await act(async () => {
+    utils = rtlRender(
+      <Wrapper>
+        <Errors.SuspenseBoundary loading={loading}>{ui}</Errors.SuspenseBoundary>
+      </Wrapper>,
+    );
+  });
+  return utils;
 };
 
 /** Renders a hook under the provider stack that {@link render} mounts. */

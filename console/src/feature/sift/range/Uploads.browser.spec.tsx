@@ -22,7 +22,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createSiftDevice } from "@/feature/sift/testutil";
+import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { Modals } from "@/platform/modals";
 import { createTestRange } from "@/platform/range/testutil";
 import { createConsoleWrapper } from "@/testutil";
@@ -31,14 +31,15 @@ const client = createTestClient();
 
 const START = TimeStamp.seconds(10);
 
-// The device sits on a new rack with no uploader, so a pending upload stays pending.
+// The environment sits on a new rack with no uploader, so a pending upload stays
+// pending.
 const createUpload = async (
   rng: ranger.Range,
   variant: status.Variant,
   reached: TimeSpan[] = [TimeSpan.seconds(5)],
   description?: string,
 ) => {
-  const dev = await createSiftDevice(client);
+  const dev = await createSiftEnvironment(client);
   return await client.statuses.set<typeof sift.uploadDetailsZ>({
     key: `sift_upload:${uniqueName("upload")}`,
     name: rng.name,
@@ -107,7 +108,7 @@ describe("Sift.Range.Uploads", () => {
   });
 
   it("should show the error when the uploads fail to list", async () => {
-    await createSiftDevice(client);
+    await createSiftEnvironment(client);
     await renderUploads("not-a-range");
     expect(await screen.findByText("Failed to retrieve Sift uploads")).toBeTruthy();
   });

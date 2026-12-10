@@ -559,7 +559,7 @@ TEST(DeviceTests, testCreateDeviceWithStatus) {
         .name = "Device status",
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = "Device is connected",
-        .time = x::telem::TimeStamp::now(),
+        .time = x::telem::Timestamp::now(),
         .details = device::StatusDetails{.rack = r.key}
     };
     ASSERT_NIL(client.devices.create(d));
@@ -590,7 +590,7 @@ TEST(DeviceTests, testRetrieveDevicesWithStatus) {
         .status = device::Status{
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Device 1 OK",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
         }
     };
     auto d2 = Device{
@@ -604,7 +604,7 @@ TEST(DeviceTests, testRetrieveDevicesWithStatus) {
         .status = device::Status{
             .variant = synnax::status::VARIANT_WARNING,
             .message = "Device 2 Warning",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
         }
     };
     ASSERT_NIL(client.devices.create(d1));

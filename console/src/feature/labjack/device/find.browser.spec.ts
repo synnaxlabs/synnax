@@ -21,7 +21,7 @@ const client = createTestClient();
 
 const randomSerial = (): number => Math.floor(Math.random() * 400_000) * 10_000 + 7;
 
-describe("LabJack.Device.TYPED_HARDWARE find view", () => {
+describe("LabJack.Device.HARDWARE find view", () => {
   it("should list typed devices and configure the one the user picks", async () => {
     const rack = await createRunningRack(client, LabJack.Device.INTEGRATION_KEY);
     const create = async (identifier?: string) =>
@@ -38,7 +38,7 @@ describe("LabJack.Device.TYPED_HARDWARE find view", () => {
     const configured = await create("t7_9");
     const { result } = await renderModalOpener(
       Device.useFindModal,
-      [{ hardware: LabJack.Device.TYPED_HARDWARE }],
+      [{ hardware: LabJack.Device.HARDWARE }],
       { client },
     );
     await screen.findByText(dev.name);

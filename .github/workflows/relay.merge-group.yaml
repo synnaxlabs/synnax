@@ -22,7 +22,7 @@ permissions: {}
 jobs:
   relay:
     name: Relay merge group
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read

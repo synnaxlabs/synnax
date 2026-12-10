@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	// reserve is the delete reserve of each log under test, smaller than the default
-	// so that a log fills in fewer and smaller entries.
+	// reserve is the delete reserve of each log under test, smaller than the default so
+	// that a log fills in fewer and smaller entries.
 	reserve = 64 << 10
 	logSize = 8 * reserve
 	full    = "does not fit in log 3: log file is full"

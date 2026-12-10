@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/feature/serial/port/channels";
 export * from "@/feature/serial/port/commands";
 export * from "@/feature/serial/port/Connect";
 export * from "@/feature/serial/port/link";
 export * from "@/feature/serial/port/queries";
-export * from "@/feature/serial/port/tree";
+export * from "@/feature/serial/port/Select";
+export * from "@/feature/serial/port/types";

@@ -14,6 +14,7 @@ package segment
 
 import (
 	"encoding/binary"
+	"io"
 	"math"
 
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -124,17 +125,168 @@ type Writer struct {
 // that wraps validate.ErrValidation when cfg.MaxLength is negative or past 4 GiB less
 // one byte.
 func NewWriter(h *Handle, cfg Config) (*Writer, error) {
-	cfg.MaxLength = override.Numeric(int64(maxLength), cfg.MaxLength)
-	v := validate.New("segment.Config")
-	v.Positive("max_length", cfg.MaxLength)
-	v.LessThanEq("max_length", cfg.MaxLength, maxLength)
-	if err := v.Error(); err != nil {
+	cfg, err := cfg.limited()
+	if err != nil {
 		return nil, err
 	}
 	w := &Writer{cfg: cfg, handle: h}
 	w.at = cursor{crc: cfg.place(0).Start(), blockOff: noStart}
 	w.committed = w.at
 	return w, nil
+}
+
+// limited returns c with the default MaxLength when it has none, or an error that wraps
+// validate.ErrValidation when its MaxLength is negative or past 4 GiB less one byte.
+func (c Config) limited() (Config, error) {
+	c.MaxLength = override.Numeric(int64(maxLength), c.MaxLength)
+	v := validate.New("segment.Config")
+	v.Positive("max_length", c.MaxLength)
+	v.LessThanEq("max_length", c.MaxLength, maxLength)
+	return c, v.Error()
+}
+
+// diskBlock is the unit that a crash during a sync can zero as a whole.
+const diskBlock = 4096
+
+// Damage checks every committed byte of the open segment s in r that shares a disk
+// block with its end, since a crash during the next sync can zero that disk block. It
+// checks the tail against the TailCRC of s, and the last full block against its trailer
+// when the disk block starts in it. When a check fails, it returns the stream offset of
+// the disk block's first data byte and true, and whether the disk block holds the
+// trailer of the last full block, which is then lost.
+func (s *Committed) Damage(
+	r io.ReaderAt,
+) (from int64, damaged, lostTrailer bool, err error) {
+	tail := s.Length - s.Length%BlockSize
+	buf := make([]byte, s.Length-tail)
+	if err = s.ReadStored(r, buf, tail); err != nil {
+		return 0, false, false, err
+	}
+	ok := place.Update(s.place(s.FileOffset(tail)).Start(), buf) == s.TailCRC
+	disk := s.FileOffset(s.Length) &^ (diskBlock - 1)
+	if tail > 0 && disk < s.FileOffset(tail) {
+		full, err := s.checkFull(r, tail-BlockSize)
+		if err != nil {
+			return 0, false, false, err
+		}
+		ok = ok && full
+	}
+	if ok {
+		return 0, false, false, nil
+	}
+	return s.streamOffset(disk), true, tail > 0 && disk < s.FileOffset(tail), nil
+}
+
+// checkFull reports whether the full block of s in r at stream offset start passes its
+// trailer.
+func (s *Committed) checkFull(r io.ReaderAt, start int64) (bool, error) {
+	data := make([]byte, BlockSize)
+	if err := s.ReadStored(r, data, start); err != nil {
+		return false, err
+	}
+	end := s.FileOffset(start + BlockSize)
+	t := make([]byte, s.trailer())
+	if _, err := r.ReadAt(t, end-s.trailer()); err != nil {
+		return false, s.ReadError(err, start)
+	}
+	crc := place.Update(s.place(s.FileOffset(start)).Start(), data)
+	if !s.Variable {
+		return binary.LittleEndian.Uint32(t) == crc, nil
+	}
+	body := variableTrailer - 4
+	tcrc := s.place(end - variableTrailer).Sum(t[:body])
+	return binary.LittleEndian.Uint32(t[8:]) == crc &&
+		binary.LittleEndian.Uint32(t[body:]) == tcrc, nil
+}
+
+// streamOffset returns the stream offset of the first data byte of c at or after file
+// offset x.
+func (c Config) streamOffset(x int64) int64 {
+	stride := BlockSize + c.trailer()
+	if in := x % stride; in < BlockSize {
+		return x/stride*BlockSize + in
+	}
+	return (x/stride + 1) * BlockSize
+}
+
+// Resume returns the writer of the open segment s in h, at its committed stream length.
+// The caller checks the segment with Damage first. For a variable-density type, Resume
+// counts the sample starts back from the last full block that has one, which it checks
+// against its trailer, and returns an error that wraps place.ErrCorrupt when that check
+// fails. It returns an error that wraps validate.ErrValidation when s.MaxLength is
+// negative or past 4 GiB less one byte.
+func Resume(h *Handle, s Committed) (*Writer, error) {
+	var err error
+	if s.Config, err = s.limited(); err != nil {
+		return nil, err
+	}
+	at := cursor{length: s.Length, crc: s.TailCRC, blockOff: noStart}
+	if s.Variable {
+		if err := resumeStarts(h, &s, &at); err != nil {
+			return nil, err
+		}
+	}
+	return &Writer{cfg: s.Config, handle: h, at: at, committed: at}, nil
+}
+
+// resumeStarts sets the sample counts of at, whose length lies on a sample boundary. It
+// walks the samples from the first start in the last full block that has one, or from
+// the stream start when none has one.
+func resumeStarts(h *Handle, s *Committed, at *cursor) error {
+	tail := at.length - at.length%BlockSize
+	var base uint32
+	next := int64(0)
+	for k := tail/BlockSize - 1; k >= 0; k-- {
+		start := k * BlockSize
+		trailer := make([]byte, variableTrailer)
+		end := s.FileOffset(start + BlockSize)
+		if _, err := h.ReadAt(trailer, end-variableTrailer); err != nil {
+			return s.ReadError(err, start)
+		}
+		off := binary.LittleEndian.Uint32(trailer[4:])
+		if off == noStart {
+			continue
+		}
+		ok, err := s.checkFull(h, start)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.Wrapf(
+				place.ErrCorrupt,
+				"block of segment %d of key %d at stream offset %d fails its trailer",
+				s.ID,
+				s.Key,
+				start,
+			)
+		}
+		base, next = binary.LittleEndian.Uint32(trailer), start+int64(off)
+		break
+	}
+	var before, total uint32
+	// buf holds the stream bytes [from, to), read a block at a time, so that the length
+	// prefixes of short samples cost one read per block.
+	buf := make([]byte, max(min(BlockSize, at.length-next), lengthSize))
+	var from, to int64
+	for next < at.length {
+		if next >= tail && at.blockOff == noStart {
+			at.blockOff = uint32(next - tail)
+		}
+		if next < tail {
+			before++
+		}
+		total++
+		if next+lengthSize > to {
+			n := max(min(int64(len(buf)), at.length-next), lengthSize)
+			if err := s.ReadStored(h, buf[:n], next); err != nil {
+				return err
+			}
+			from, to = next, next+n
+		}
+		next += lengthSize + int64(binary.LittleEndian.Uint32(buf[next-from:]))
+	}
+	at.blockPos, at.samples = base+before, base+total
+	return nil
 }
 
 // Write appends p to the stream, with the trailer of each block that p fills, and no

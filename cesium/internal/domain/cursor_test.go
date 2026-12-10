@@ -14,7 +14,6 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/domain"
-	"github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -33,8 +32,8 @@ var _ = Describe("Cursor", func() {
 					FS:              openFS(),
 					Instrumentation: PanicLogger(),
 				}))
-				Expect(testutil.WriteDomain(ctx, db, first, []byte{1, 2})).To(Succeed())
-				Expect(testutil.WriteDomain(ctx, db, second, []byte{3})).To(Succeed())
+				writeDomain(ctx, db, first, []byte{1, 2})
+				writeDomain(ctx, db, second, []byte{3})
 			})
 
 			DescribeTable(

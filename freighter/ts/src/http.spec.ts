@@ -10,11 +10,13 @@
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { binary, type CrudeTimeSpan, TimeSpan, url, zod } from "@synnaxlabs/x";
+import { binary, type CrudeTimeSpan, sleep, TimeSpan, url, zod } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
+  type Connector,
+  defaultConnector,
   type FetchResponse,
   HTTPClient,
   NoTLS,
@@ -126,7 +128,7 @@ describe("http", () => {
       async (code) => {
         await expect(failWith(code)).rejects.toThrow(NoTLS);
         await expect(failWith(code)).rejects.toThrow(
-          `The Core at ${ENDPOINT.host}:${ENDPOINT.port} does not use TLS`,
+          "https://127.0.0.1:8080/unary/echo does not use TLS",
         );
       },
     );
@@ -381,6 +383,63 @@ describe("http", () => {
       expect(Unreachable.matches(err)).toBe(false);
       expect((err as Error).cause).toMatchObject({ name: "TimeoutError" });
       expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    test("fetches in the same tick when the connector has no setup", async () => {
+      const order: string[] = [];
+      const connector: Connector = {
+        fetch: async () => {
+          order.push("fetch");
+          return {
+            ok: true,
+            status: 200,
+            statusText: "OK",
+            body: null,
+            arrayBuffer: async () => new TextEncoder().encode("{}").buffer,
+          };
+        },
+        dial: async () => {
+          throw new Error("no dial");
+        },
+      };
+      const c = new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector,
+      });
+      c.use(async (ctx, next) => {
+        queueMicrotask(() => order.push("tick"));
+        return await next(ctx);
+      });
+      await c.send("/", {}, messageZ, messageZ);
+      expect(order).toEqual(["fetch", "tick"]);
+    });
+
+    test("starts the timeout after the connector is set up", async () => {
+      const base = defaultConnector();
+      // A setup that takes longer than the timeout, as a cold Node connector can.
+      const setup = sleep.sleep(TimeSpan.milliseconds(100));
+      const connector: Connector = {
+        ...base,
+        ready: async () => await setup,
+        fetch: async (target, init) => {
+          await setup;
+          return await base.fetch(target, init);
+        },
+      };
+      server = createServer((_, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: 1 }));
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+      const c = new HTTPClient({
+        endpoint: new url.URL({ host: "127.0.0.1", port }),
+        codec: new binary.JSONCodec(),
+        timeout: TimeSpan.milliseconds(50),
+        connector,
+      });
+      expect(await c.send("/", {}, messageZ, messageZ)).toEqual({ id: 1 });
     });
 
     test("rejects a send whose response body never ends", async () => {

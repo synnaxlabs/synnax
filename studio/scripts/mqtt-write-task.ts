@@ -49,15 +49,22 @@ export default serverTaskScript(MQTT, {
     );
     await session.hold(800);
 
+    const addField = form
+      .getByRole("button", { name: "Add field", exact: true })
+      .first();
+    await session.click(addField);
+    await session.hold(600);
+    await setText(session, form, "Name", "position");
     await setText(session, form, "Pointer", "/position");
     await choose(session, form, "Type", "Float");
     await session.click(
-      form.getByRole("button", { name: "Add field", exact: true }).first(),
+      form.getByRole("treeitem").getByText("plant/valve/set", { exact: true }).first(),
+      { text: true },
     );
     await session.hold(600);
-    // Scroll the pane to its end. Starting the task adds a line above the field.
-    await session.page.mouse.wheel(0, 200);
-    await session.settle(300);
+    await session.click(addField);
+    await session.hold(600);
+    await setText(session, form, "Name", "source");
     await setText(session, form, "Pointer", "/source");
     await choose(session, form, "Type", "String");
     await session.click(

@@ -106,8 +106,7 @@ class Button(Symbol):
         if channel_display.count() > 0:
             props["channel"] = channel_display.inner_text().strip()
 
-        # The form hides the delay in momentary mode, where the hold is the
-        # actuation.
+        # The form hides the delay in momentary mode, where the hold is the actuation.
         delay_field = self.page.locator("text=Delay")
         if delay_field.count() > 0:
             props["activation_delay"] = (

@@ -14,9 +14,9 @@ import type { render } from "@/vis/render";
 
 import { type Case, isLive } from "./cases";
 
-// The page and the worker share these values, and the driver reads the page through
-// the Bench object on the window. Both arms of a comparison load this file from the
-// head, so it may use only APIs that every compared build has.
+// The page and the worker share these values, and the driver reads the page through the
+// Bench object on the window. Both arms of a comparison load this file from the head,
+// so it may use only APIs that every compared build has.
 
 const START = TimeStamp.seconds(1_750_000_000);
 /** The data of a plot that is not live: a week of samples. */

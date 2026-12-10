@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -47,6 +48,9 @@ var _ = Describe("Codec", func() {
 				Role:     uuid.Nil(),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.User]()).To(Equal("User"))
+		})
 	})
 })
 

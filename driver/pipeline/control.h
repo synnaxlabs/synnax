@@ -90,8 +90,8 @@ public:
     set_channels(const std::vector<synnax::channel::Key> &channels) = 0;
 
     /// @brief sets the callback of a streamer that reopens its Core half on its own.
-    /// The streamer calls it from its own thread with each error it waits on, and
-    /// with nil each time the Core half opens again.
+    /// The streamer calls it from its own thread with each error it waits on, and with
+    /// nil each time the Core half opens again.
     virtual void
     watch_core(const std::function<void(const x::errors::Error &)> &on_change) {}
 

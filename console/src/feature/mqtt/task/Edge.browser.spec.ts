@@ -377,45 +377,6 @@ describe("MQTT Edge form", () => {
       expect(cmd.dataType.toString()).toBe("string");
     });
 
-    it("should replace a gone command channel the broker maps", async () => {
-      const ch = await createDataChannel();
-      const kept = await createDataChannel();
-      const deleted = await createDataChannel();
-      await client.channels.delete(deleted.key);
-      const name = uniqueName("b");
-      const dev = await createBroker(client, {
-        properties: { edge: { [`spBv1.0/plant/line1//${name}`]: deleted.key } },
-      });
-      const draft = await createDraft(
-        client,
-        createEdgeConfig(dev.key, [
-          createTag("t1", { name: "a", channel: ch.key, commandChannel: kept.key }),
-          createTag("t2", { name, channel: ch.key, commandChannelName: `${name}_cmd` }),
-          createTag("t3", { name: "c", channel: ch.key }),
-        ]),
-      );
-      const { container } = await renderTaskFormTab(
-        MQTT.Task.FORMS[MQTT.Task.EDGE_TYPE],
-        {
-          client,
-          taskKey: draft.key,
-        },
-      );
-      const created = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        MQTT.Task.EDGE_SCHEMAS,
-      );
-      const [a, b, c] = created.config.tags;
-      expect(a.commandChannel).toBe(kept.key);
-      expect(c.commandChannel).toBe(0);
-      expect(b.commandChannel).not.toBe(deleted.key);
-      expect((await client.channels.retrieve(b.commandChannel)).name).toBe(
-        `${name}_cmd`,
-      );
-    });
-
     it("should create no command channel for a disabled tag", async () => {
       const ch = await createDataChannel();
       const disabledName = uniqueName("b_cmd");

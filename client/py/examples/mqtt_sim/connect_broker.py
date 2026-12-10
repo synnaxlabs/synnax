@@ -8,10 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 """
-This script registers an MQTT broker as a device in Synnax.
+This script connects an MQTT broker to Synnax.
 
-MQTT tasks run on the Driver inside the Core, so the device goes on the rack of that
-Driver. If the broker is already registered, the script exits.
+MQTT tasks run on the Driver inside the Core, so the broker goes on the rack of that
+Driver. If the broker is already connected, the script exits.
 
 Before running this example:
 1. Start the mock MQTT plant (or use your own broker):
@@ -30,21 +30,26 @@ Configuration:
 import sys
 
 import synnax as sy
+from x import net
 
-DEVICE_NAME = "MQTT Broker"
+BROKER_NAME = "MQTT Broker"
 HOST = "127.0.0.1"
 PORT = 1884
 
 client = sy.Synnax()
 
-existing = client.devices.retrieve(name=DEVICE_NAME, ignore_not_found=True)
-if existing is not None:
-    print(f"Broker already connected: {existing.name} ({existing.location})")
+try:
+    existing = client.mqtt.brokers.retrieve(name=BROKER_NAME)
+    print(f"Broker already connected: {existing.name} ({existing.address})")
     sys.exit(0)
+except sy.NotFoundError:
+    pass
 
 rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
 print(f"Using rack: {rack.name} (key={rack.key})")
-device = client.devices.create(
-    sy.mqtt.Device(host=HOST, port=PORT, name=DEVICE_NAME, rack=rack.key)
+broker = client.mqtt.brokers.create(
+    sy.mqtt.broker.Broker(
+        rack=rack.key, name=BROKER_NAME, address=net.Address(host=HOST, port=PORT)
+    )
 )
-print(f"Connected broker {device.name} at {HOST}:{PORT}")
+print(f"Connected broker {broker.name} at {HOST}:{PORT}")

@@ -10,7 +10,7 @@
 import { semver } from "@synnaxlabs/x";
 import { glob } from "astro/loaders";
 import { defineCollection } from "astro:content";
-import { z } from "zod";
+import * as z from "zod";
 
 import { choice as clientChoice } from "@/components/client/choice";
 import { choice as platformChoice } from "@/components/platform/choice";
@@ -65,6 +65,8 @@ const blog = defineCollection({
     author: z.string().optional(),
     authorImage: z.url().optional(),
     authorLink: z.url().optional(),
+    /** The Open Graph image. Defaults to the Synnax card. */
+    image: z.url().optional(),
   }),
 });
 

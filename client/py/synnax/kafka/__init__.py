@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.kafka import cluster
+from synnax.kafka.client import Client
 from synnax.kafka.types import ReadTask, WriteTask
 from synnax.kafka.types_gen import (
     SASL,
@@ -28,6 +29,7 @@ from synnax.kafka.types_gen import (
 
 __all__ = [
     "SASL",
+    "Client",
     "Credentials",
     "NoneSASL",
     "PlainSASL",

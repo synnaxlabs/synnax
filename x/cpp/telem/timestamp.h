@@ -22,16 +22,16 @@
 
 namespace x::telem {
 /// @brief represents a 64-bit nanosecond-precision, UNIX Epoch UTC timestamp.
-class TimeStamp {
+class Timestamp {
     /// @property value holds the internal, primitive value of the timestamp.
     std::int64_t value = 0;
 
 public:
-    TimeStamp() = default;
+    Timestamp() = default;
 
     /// @brief Constructs a timestamp from the given interpreting it as a
     /// nanosecond-precision UTC timestamp.
-    explicit constexpr TimeStamp(const std::int64_t value): value(value) {}
+    explicit constexpr Timestamp(const std::int64_t value): value(value) {}
 
     /// @brief returns the number of nanoseconds since Unix epoch.
     /// @returns the number of nanoseconds since Unix epoch.
@@ -105,25 +105,25 @@ public:
         return std::string(buf, (size_t) len);
     }
 
-    /// @brief interprets the given TimeSpan as a TimeStamp.
-    explicit TimeStamp(const TimeSpan ts): value(ts.nanoseconds()) {}
+    /// @brief interprets the given TimeSpan as a Timestamp.
+    explicit Timestamp(const TimeSpan ts): value(ts.nanoseconds()) {}
 
     /// @brief the maximum representable timestamp.
-    static constexpr TimeStamp max() {
-        return TimeStamp(std::numeric_limits<int64_t>::max());
+    static constexpr Timestamp max() {
+        return Timestamp(std::numeric_limits<int64_t>::max());
     }
 
     /// @brief the minimum representable timestamp.
-    static constexpr TimeStamp min() {
-        return TimeStamp(std::numeric_limits<int64_t>::min());
+    static constexpr Timestamp min() {
+        return Timestamp(std::numeric_limits<int64_t>::min());
     }
 
     /// @brief returns a timestamp with value 0 (Unix epoch).
-    static TimeStamp zero() { return TimeStamp(0); }
+    static Timestamp zero() { return Timestamp(0); }
 
     /// @brief returns the current time of the system clock.
-    TimeStamp static now() {
-        return TimeStamp(
+    Timestamp static now() {
+        return Timestamp(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::system_clock::now().time_since_epoch()
             )
@@ -131,68 +131,68 @@ public:
         );
     }
 
-    TimeStamp static midpoint(const TimeStamp &start, const TimeStamp &end) {
-        return TimeStamp(start + (end - start) / 2);
+    Timestamp static midpoint(const Timestamp &start, const Timestamp &end) {
+        return Timestamp(start + (end - start) / 2);
     }
 
-    bool operator==(const TimeStamp &other) const { return value == other.value; }
+    bool operator==(const Timestamp &other) const { return value == other.value; }
 
-    bool operator!=(const TimeStamp &other) const { return value != other.value; }
+    bool operator!=(const Timestamp &other) const { return value != other.value; }
 
-    bool operator<(const TimeStamp &other) const { return value < other.value; }
+    bool operator<(const Timestamp &other) const { return value < other.value; }
 
-    bool operator>(const TimeStamp &other) const { return value > other.value; }
+    bool operator>(const Timestamp &other) const { return value > other.value; }
 
-    bool operator<=(const TimeStamp &other) const { return value <= other.value; }
+    bool operator<=(const Timestamp &other) const { return value <= other.value; }
 
-    bool operator>=(const TimeStamp &other) const { return value >= other.value; }
+    bool operator>=(const Timestamp &other) const { return value >= other.value; }
 
-    TimeStamp operator+(const TimeSpan &other) const {
-        return TimeStamp(value + other.nanoseconds());
+    Timestamp operator+(const TimeSpan &other) const {
+        return Timestamp(value + other.nanoseconds());
     }
 
-    TimeSpan operator-(const TimeStamp &other) const {
+    TimeSpan operator-(const Timestamp &other) const {
         return TimeSpan(value - other.value);
     }
 
-    TimeStamp operator-(const TimeSpan &other) const {
-        return TimeStamp(value - other.nanoseconds());
+    Timestamp operator-(const TimeSpan &other) const {
+        return Timestamp(value - other.nanoseconds());
     }
 
-    TimeStamp operator*(const TimeStamp &other) const {
-        return TimeStamp(value * other.value);
+    Timestamp operator*(const Timestamp &other) const {
+        return Timestamp(value * other.value);
     }
 
-    TimeStamp operator/(const TimeStamp &other) const {
-        return TimeStamp(value / other.value);
+    Timestamp operator/(const Timestamp &other) const {
+        return Timestamp(value / other.value);
     }
 
-    TimeStamp operator%(const TimeStamp &other) const {
-        return TimeStamp(value % other.value);
+    Timestamp operator%(const Timestamp &other) const {
+        return Timestamp(value % other.value);
     }
 
-    TimeStamp operator+=(const TimeStamp &other) {
-        return TimeStamp(value += other.value);
+    Timestamp operator+=(const Timestamp &other) {
+        return Timestamp(value += other.value);
     }
 
-    TimeStamp operator-=(const TimeStamp &other) {
-        return TimeStamp(value -= other.value);
+    Timestamp operator-=(const Timestamp &other) {
+        return Timestamp(value -= other.value);
     }
 
-    TimeStamp operator*=(const TimeStamp &other) {
-        return TimeStamp(value *= other.value);
+    Timestamp operator*=(const Timestamp &other) {
+        return Timestamp(value *= other.value);
     }
 
-    TimeStamp operator/=(const TimeStamp &other) {
-        return TimeStamp(value /= other.value);
+    Timestamp operator/=(const Timestamp &other) {
+        return Timestamp(value /= other.value);
     }
 
-    TimeStamp operator%=(const TimeStamp &other) {
-        return TimeStamp(value %= other.value);
+    Timestamp operator%=(const Timestamp &other) {
+        return Timestamp(value %= other.value);
     }
 
-    TimeStamp operator+(const TimeStamp &other) const {
-        return TimeStamp(value + other.value);
+    Timestamp operator+(const Timestamp &other) const {
+        return Timestamp(value + other.value);
     }
 
     bool operator==(const int &other) const { return value == other; }
@@ -211,93 +211,93 @@ public:
 
     bool operator>=(const std::int64_t &other) const { return value >= other; }
 
-    TimeStamp operator+(const std::int64_t &other) const {
-        return TimeStamp(value + other);
+    Timestamp operator+(const std::int64_t &other) const {
+        return Timestamp(value + other);
     }
 
-    TimeStamp operator-(const std::int64_t &other) const {
-        return TimeStamp(value - other);
+    Timestamp operator-(const std::int64_t &other) const {
+        return Timestamp(value - other);
     }
 
-    TimeStamp operator*(const std::int64_t &other) const {
-        return TimeStamp(value * other);
+    Timestamp operator*(const std::int64_t &other) const {
+        return Timestamp(value * other);
     }
 
-    TimeStamp operator/(const std::int64_t &other) const {
-        return TimeStamp(value / other);
+    Timestamp operator/(const std::int64_t &other) const {
+        return Timestamp(value / other);
     }
 
-    TimeStamp operator%(const std::int64_t &other) const {
-        return TimeStamp(value % other);
+    Timestamp operator%(const std::int64_t &other) const {
+        return Timestamp(value % other);
     }
 
-    TimeStamp operator+=(const std::int64_t &other) {
+    Timestamp operator+=(const std::int64_t &other) {
         value += other;
         return *this;
     }
 
-    TimeStamp operator-=(const std::int64_t &other) {
+    Timestamp operator-=(const std::int64_t &other) {
         value -= other;
         return *this;
     }
 
-    TimeStamp operator*=(const std::int64_t &other) {
+    Timestamp operator*=(const std::int64_t &other) {
         value *= other;
         return *this;
     }
 
-    TimeStamp operator/=(const std::int64_t &other) {
+    Timestamp operator/=(const std::int64_t &other) {
         value /= other;
         return *this;
     }
 
-    TimeStamp operator%=(const std::int64_t &other) {
+    Timestamp operator%=(const std::int64_t &other) {
         value %= other;
         return *this;
     }
 
-    friend TimeStamp operator+(const std::int64_t &lhs, const TimeStamp &rhs) {
-        return TimeStamp(lhs + rhs.value);
+    friend Timestamp operator+(const std::int64_t &lhs, const Timestamp &rhs) {
+        return Timestamp(lhs + rhs.value);
     }
 
-    friend TimeSpan operator-(const std::int64_t &lhs, const TimeStamp &rhs) {
+    friend TimeSpan operator-(const std::int64_t &lhs, const Timestamp &rhs) {
         return TimeSpan(lhs - rhs.value);
     }
 
-    friend TimeStamp operator*(const std::int64_t &lhs, const TimeStamp &rhs) {
-        return TimeStamp(lhs * rhs.value);
+    friend Timestamp operator*(const std::int64_t &lhs, const Timestamp &rhs) {
+        return Timestamp(lhs * rhs.value);
     }
 
-    friend TimeStamp operator/(const std::int64_t &lhs, const TimeStamp &rhs) {
-        return TimeStamp(lhs / rhs.value);
+    friend Timestamp operator/(const std::int64_t &lhs, const Timestamp &rhs) {
+        return Timestamp(lhs / rhs.value);
     }
 
-    friend TimeStamp operator%(const std::int64_t &lhs, const TimeStamp &rhs) {
-        return TimeStamp(lhs % rhs.value);
+    friend Timestamp operator%(const std::int64_t &lhs, const Timestamp &rhs) {
+        return Timestamp(lhs % rhs.value);
     }
 
-    friend std::ostream &operator<<(std::ostream &os, const TimeStamp &ts) {
+    friend std::ostream &operator<<(std::ostream &os, const Timestamp &ts) {
         os << ts.value;
         return os;
     }
 
-    static TimeStamp parse(x::json::Parser parser) {
-        return TimeStamp(parser.field<std::int64_t>());
+    static Timestamp parse(x::json::Parser parser) {
+        return Timestamp(parser.field<std::int64_t>());
     }
 
-    /// @brief converts the TimeStamp to protobuf representation.
+    /// @brief converts the Timestamp to protobuf representation.
     [[nodiscard]] std::int64_t to_proto() const { return nanoseconds(); }
 
-    /// @brief creates a TimeStamp from protobuf representation.
-    static TimeStamp from_proto(std::int64_t pb) { return TimeStamp(pb); }
+    /// @brief creates a Timestamp from protobuf representation.
+    static Timestamp from_proto(std::int64_t pb) { return Timestamp(pb); }
 };
 
-inline TimeSpan since(const TimeStamp stamp) {
-    return TimeStamp::now() - stamp;
+inline TimeSpan since(const Timestamp stamp) {
+    return Timestamp::now() - stamp;
 }
 
 /// @brief the maximum representable timestamp, marking an open/unbounded end.
-inline constexpr TimeStamp TIME_STAMP_MAX = TimeStamp::max();
+inline constexpr Timestamp TIMESTAMP_MAX = Timestamp::max();
 /// @brief the minimum representable timestamp.
-inline constexpr TimeStamp TIME_STAMP_MIN = TimeStamp::min();
+inline constexpr Timestamp TIMESTAMP_MIN = Timestamp::min();
 }

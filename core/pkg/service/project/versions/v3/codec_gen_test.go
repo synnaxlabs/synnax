@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -46,6 +47,9 @@ var _ = Describe("Codec", func() {
 				Group: nil,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.Project]()).To(Equal("Project"))
+		})
 	})
 })
 

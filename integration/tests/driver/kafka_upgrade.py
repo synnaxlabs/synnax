@@ -11,7 +11,9 @@ import json
 import os
 import tempfile
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
+
+from examples.kafka_sim import KafkaSim
 
 import synnax as sy
 from framework.utils import get_core_fixture_path
@@ -23,8 +25,13 @@ from tests.driver.task import (
     create_channel,
     create_index,
 )
+from x import net
 
 DURATION = 3 * sy.TimeSpan.SECOND
+# The Core gives the cluster of a legacy device a UUIDv5 of the device key in this
+# namespace, so an imported 0.62 config that names LEGACY_KEY names this cluster.
+TYPED_KEY_NAMESPACE = UUID("96d64bd2-0f13-4987-a09a-c58a258a8b6d")
+LEGACY_KEY = "kafka-upgrade-cluster"
 COMMAND = 42.0
 
 
@@ -64,7 +71,21 @@ class KafkaUpgrade(KafkaCase):
     def setup(self) -> None:
         self.imported: list[UUID] = []
         super().setup()
-        self.device = self.client.devices.retrieve(name=self.device_name)
+
+    def _connect_cluster(self) -> kafka.cluster.Cluster:
+        """Create the cluster that the imported configs name, by its typed key."""
+        key = uuid5(TYPED_KEY_NAMESPACE, LEGACY_KEY)
+        try:
+            return self.client.kafka.clusters.retrieve(key)
+        except sy.NotFoundError:
+            return self.client.kafka.clusters.create(
+                kafka.cluster.Cluster(
+                    key=key,
+                    rack=self.device_rack().key,
+                    name="Kafka Upgrade Cluster",
+                    brokers=[net.Address(host=KafkaSim.host, port=KafkaSim.port)],
+                )
+            )
 
     def teardown(self) -> None:
         if self.imported:
@@ -80,11 +101,11 @@ class KafkaUpgrade(KafkaCase):
         self, file: dict[str, Any], channels: dict[int, int], name: str
     ) -> sy.Task:
         """Import file as a draft task named name, bound to the created channels and to
-        the device of the simulator.
+        the cluster of the simulator.
 
         :param channels: The created channel for each channel key of file.
         """
-        body = rekeyed(file, channels, self.device.key)
+        body = rekeyed(file, channels, LEGACY_KEY)
         assert isinstance(body, dict)
         body["name"] = name
         with tempfile.TemporaryDirectory() as tmp:

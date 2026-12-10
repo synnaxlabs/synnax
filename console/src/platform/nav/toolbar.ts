@@ -20,8 +20,8 @@ export interface Toolbar extends Pick<Resize.SingleProps, "sizeBounds"> {
   icon: Icon.ReactElement;
   tooltip: string;
   /**
-   * The name of the toolbar inside a sentence, such as "ranges", or "Arcs" for a
-   * Synnax name. The palette names the toolbar's command with it.
+   * The name of the toolbar inside a sentence, such as "ranges", or "Arcs" for a Synnax
+   * name. The palette names the toolbar's command with it.
    */
   name: string;
   /** The keys that toggle the toolbar, such as "C". A quick second press pins it. */

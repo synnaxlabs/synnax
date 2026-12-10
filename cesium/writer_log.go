@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -40,6 +41,9 @@ type logWriter struct {
 	byKey map[ChannelKey]*logKey
 	// unstored is true for a writer that stamps and commits no bytes.
 	unstored bool
+	// waited is true once the writer waited for the orphan pass, which it does before
+	// its first segment file write.
+	waited bool
 	// number is the alignment number of the stretch, or zero before its first write,
 	// and next the index of the next sample in it.
 	number, next uint32
@@ -192,8 +196,7 @@ func (db *DB) readLogChannels(
 }
 
 // openState opens the state writer of w on stateCfg, with the start and bound of cfg,
-// and seals each open segment of its keys that the state hands over, since a writer
-// starts a new segment for each key.
+// and takes over the open segments of its keys that the state hands over.
 func (w *logWriter) openState(
 	ctx context.Context,
 	db *DB,
@@ -211,22 +214,113 @@ func (w *logWriter) openState(
 		return err
 	}
 	w.st = st
+	if err = w.takeOver(stateCfg.Start); err != nil {
+		for _, lk := range w.keys {
+			if lk.h != nil {
+				err = errors.Join(err, lk.h.Close())
+			}
+		}
+		return errors.Join(err, st.Close())
+	}
+	return nil
+}
+
+// takeOver appends to each open segment of the keys of w that the state hands over. It
+// seals a segment that is at a bound at start, and one that it cannot resume, which it
+// reports: a file that it cannot open, or a tail that fails its check or its read. The
+// key then starts a new segment.
+func (w *logWriter) takeOver(start telem.TimeStamp) error {
 	for _, lk := range w.keys {
-		_, held, err := st.Held(lk.ch.Key)
+		seg, held, err := w.st.Held(lk.ch.Key)
 		if err != nil {
-			return errors.Join(err, st.Close())
+			return err
 		}
 		if !held {
 			continue
 		}
-		seal, err := st.Seal(lk.ch.Key)
+		var (
+			failed    string
+			resumeErr error
+		)
+		if !w.e.bounds.Reached(seg, start) {
+			if failed, resumeErr = w.resume(lk, seg); resumeErr == nil {
+				continue
+			}
+		}
+		seal, err := w.st.Seal(lk.ch.Key)
 		if err != nil {
-			return errors.Join(err, st.Close())
+			return err
 		}
 		w.entry.Add(&seal)
 		w.pendingSeals = append(w.pendingSeals, seal)
+		if resumeErr != nil {
+			w.e.errorHandler(errors.Wrapf(
+				resumeErr,
+				"sealed segment %d of channel %d, whose %s",
+				seg.ID,
+				lk.ch.Key,
+				failed,
+			))
+		}
 	}
 	return nil
+}
+
+// resume continues seg, the held segment of lk, where its last commit ends, or from the
+// start when it has no commit. It returns an error, and holds no file, when it cannot
+// open the file of seg, or when the tail of seg fails its check or its read. It then
+// also returns what failed.
+func (w *logWriter) resume(lk *logKey, seg state.Segment) (failed string, err error) {
+	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(lk.ch.Key, seg.ID))
+	if err != nil {
+		return "file cannot be opened", err
+	}
+	cfg := w.segmentConfig(lk, seg.ID)
+	length := int64(seg.Length)
+	var sw *segment.Writer
+	if length == 0 {
+		failed = "writer cannot start"
+		sw, err = segment.NewWriter(h, cfg)
+	} else {
+		sw, err = resumeTail(h, segment.Committed{
+			Config:  cfg,
+			Key:     lk.ch.Key,
+			Length:  length,
+			TailCRC: seg.TailCRC,
+		})
+		failed = "tail fails its check"
+		if err != nil && !errors.Is(err, place.ErrCorrupt) {
+			failed = "tail cannot be read"
+		}
+	}
+	if err != nil {
+		return failed, errors.Join(err, h.Close())
+	}
+	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, length
+	return "", nil
+}
+
+// resumeTail checks the tail of c in h, and returns the writer of c at its committed
+// length.
+func resumeTail(h *segment.Handle, c segment.Committed) (*segment.Writer, error) {
+	_, damaged, _, err := c.Damage(h)
+	if err == nil && damaged {
+		err = place.ErrCorrupt
+	}
+	if err != nil {
+		return nil, err
+	}
+	return segment.Resume(h, c)
+}
+
+func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
+	return segment.Config{
+		DB:       w.e.db,
+		ID:       id,
+		DataType: uint8(lk.code),
+		Clock:    w.clock,
+		Variable: lk.ch.DataType.IsVariable(),
+	}
 }
 
 func boolOrder(b bool) int {
@@ -418,16 +512,28 @@ func (w *logWriter) checkOrder(
 
 // append appends p to the open segment of lk, which it creates first when lk has none.
 func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
-	if lk.w == nil {
+	if !w.waited {
 		select {
 		case <-w.e.ready:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		w.waited = true
+	}
+	if lk.w == nil {
 		id, err := w.st.NewSegment(lk.ch.Key)
 		if err != nil {
 			return err
 		}
+		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
+		if err != nil {
+			return err
+		}
+		sw, err := segment.NewWriter(h, w.segmentConfig(lk, id))
+		if err != nil {
+			return errors.Join(err, h.Close())
+		}
+		// The log holds no Create of a segment whose file the writer cannot use.
 		w.entry.Add(&log.Create{
 			Segment:  id,
 			Key:      lk.ch.Key,
@@ -435,21 +541,6 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			Version:  segmentVersion,
 			DataType: uint8(lk.code),
 		})
-		cfg := segment.Config{
-			DB:       w.e.db,
-			ID:       id,
-			DataType: uint8(lk.code),
-			Clock:    w.clock,
-			Variable: lk.ch.DataType.IsVariable(),
-		}
-		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
-		if err != nil {
-			return err
-		}
-		sw, err := segment.NewWriter(h, cfg)
-		if err != nil {
-			return errors.Join(err, h.Close())
-		}
 		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	}
 	if err := lk.w.Write(p); err != nil {
@@ -682,15 +773,15 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 	return rec
 }
 
-// sealFull seals each segment that reached the file size cap, so the next write creates
-// another. It syncs before the first seal, because a take back after a later failed
-// sync reaches only the segments that w holds.
+// sealFull seals each segment that its last commit took to a bound, so the next write
+// creates another. It syncs before the first seal, because a take back after a later
+// failed sync takes back no samples of a segment that w sealed.
 func (w *logWriter) sealFull(ctx context.Context) error {
 	synced := false
 	for _, lk := range w.keys {
 		// A seal ends the segment at its committed length, so a key with uncommitted
 		// samples keeps its segment.
-		if lk.w == nil || len(lk.ranges) > 0 || lk.w.Len() < w.e.fileSize {
+		if lk.w == nil || len(lk.ranges) > 0 || !w.full(lk) {
 			continue
 		}
 		if !synced {
@@ -704,6 +795,24 @@ func (w *logWriter) sealFull(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// full returns true when the segment of lk is at a bound at its last stamp. A Drop of
+// the key can take the segment out of the state at any time, and it is then not full.
+func (w *logWriter) full(lk *logKey) bool {
+	ch := w.e.state.Channel(lk.ch.Key)
+	if ch == nil {
+		return false
+	}
+	seg, ok := ch.OpenSegment(lk.id)
+	if !ok {
+		return false
+	}
+	last, ok := seg.Pointers.Last()
+	if !ok {
+		return w.e.bounds.Reached(seg, 0)
+	}
+	return w.e.bounds.Reached(seg, last.Last)
 }
 
 func (w *logWriter) seal(lk *logKey) error {
@@ -809,9 +918,9 @@ func (w *logWriter) flush() error {
 	return err
 }
 
-// close syncs, releases the claims of w, and closes its segment files. An unstored
-// writer holds none of them. After the engine closes, close only closes the files, and
-// returns ErrDBClosed.
+// close seals each held segment that a delete emptied, syncs, releases the claims of w,
+// and closes its segment files. An unstored writer holds none of them. After the engine
+// closes, close only closes the files, and returns ErrDBClosed.
 func (w *logWriter) close() error {
 	if w.e.closed.Load() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
@@ -819,11 +928,32 @@ func (w *logWriter) close() error {
 	if w.unstored {
 		return nil
 	}
-	err := w.sync(context.Background())
+	err := w.sealEmpty()
+	err = errors.Join(err, w.sync(context.Background()))
 	err = errors.Join(err, w.st.Close(), w.closeFiles())
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()
 	return err
+}
+
+// sealEmpty seals each open segment that w holds and a delete emptied, so its file goes
+// once the Seal is durable: no switch comes to seal it on a full disk.
+func (w *logWriter) sealEmpty() error {
+	seals, err := w.st.SealEmpty()
+	if err != nil {
+		return err
+	}
+	for i := range seals {
+		w.entry.Add(&seals[i])
+		w.pendingSeals = append(w.pendingSeals, seals[i])
+		for _, lk := range w.keys {
+			if lk.h != nil && lk.id == seals[i].Segment {
+				w.sealed = append(w.sealed, lk.h)
+				lk.h, lk.w = nil, nil
+			}
+		}
+	}
+	return nil
 }
 
 // closeFiles closes the segment files of w.

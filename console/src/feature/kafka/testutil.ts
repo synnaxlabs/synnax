@@ -7,51 +7,40 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, kafka, rack, Synnax, task } from "@synnaxlabs/client";
+import type { kafka, rack, Synnax, task } from "@synnaxlabs/client";
 import type { json, payload } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
 
-import { Device } from "@/feature/kafka/device";
-import { createTestDevice, startRackHeartbeat } from "@/platform/device/testutil";
+import { Cluster } from "@/feature/kafka/cluster";
+import { startRackHeartbeat } from "@/platform/device/testutil";
 
-export interface CreateKafkaDeviceOptions {
-  configured?: boolean;
-  properties?: Partial<Device.Properties>;
+export interface CreateKafkaClusterOptions {
+  reads?: kafka.cluster.Read[];
 }
 
-/** Creates a rack and a configured Kafka cluster device on the live Core. */
-export const createKafkaDevice = async (
+/** Creates a Kafka cluster on a new rack that runs Kafka, on the live Core. */
+export const createKafkaCluster = async (
   client: Synnax,
-  { configured = true, properties }: CreateKafkaDeviceOptions = {},
-): Promise<device.Device> =>
-  await createTestDevice(
-    client,
-    {
-      name: uniqueName("kafka_cluster"),
-      make: Device.MAKE,
-      model: "cluster",
-      configured,
-      properties: {
-        brokers: ["localhost:9092"],
-        secure: false,
-        sasl: { mechanism: "none" },
-        ...properties,
-      },
-    },
-    Device.SCHEMAS,
-  );
+  { reads }: CreateKafkaClusterOptions = {},
+): Promise<kafka.cluster.Cluster> =>
+  await client.kafka.clusters.create({
+    rack: (await createRack(client)).key,
+    name: uniqueName("kafka_cluster"),
+    brokers: [{ host: "localhost", port: 9092 }],
+    reads,
+  });
 
-/** Creates a Kafka scan task on the rack of dev, with a heartbeat. */
+/** Creates a Kafka scan task on the rack of a cluster, with a heartbeat. */
 export const createScanTask = async (
   client: Synnax,
-  dev: device.Device,
+  { rack }: Pick<kafka.cluster.Cluster, "rack">,
 ): Promise<task.Task> => {
-  const rck = await client.racks.retrieve({ key: dev.rack });
+  const rck = await client.racks.retrieve({ key: rack });
   onTestFinished(await startRackHeartbeat(client, rck));
   return await rck.createTask({
     name: uniqueName("kafka_scan"),
-    type: Device.SCAN_TYPE,
+    type: Cluster.SCAN_TYPE,
     config: {},
   });
 };

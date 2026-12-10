@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -99,12 +99,12 @@ var _ = Describe("Write task with targets", func() {
 	It("Should produce the payload of each command with the time of its index",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := uniqueTopic()
 			wt := writeTarget(topic, ic, setpoint, command(setpoint, 0, data))
 			wt.RecordKey = "pump"
 			start(ctx, kafka.WriteConfig{
-				Device:  dev.Key,
+				Device:  new(dev.Key),
 				Targets: []kafka.WriteTarget{wt},
 			})
 			stamp := telem.TimeStamp(10 * telem.Second)
@@ -126,10 +126,10 @@ var _ = Describe("Write task with targets", func() {
 		"Should give the record of a virtual channel the time it was produced and no key",
 		func(ctx SpecContext) {
 			ch := createVirtual(ctx)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := uniqueTopic()
 			start(ctx, kafka.WriteConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Targets: []kafka.WriteTarget{
 					writeTarget(topic, ic, setpoint, command(setpoint, 0, ch)),
 				},
@@ -146,12 +146,12 @@ var _ = Describe("Write task with targets", func() {
 
 	It("Should skip a disabled target", func(ctx SpecContext) {
 		ch := createVirtual(ctx)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := uniqueTopic()
 		disabled := writeTarget(uniqueTopic(), icd.ICD{Key: uuid.New()}, setpoint)
 		disabled.Disabled = true
 		start(ctx, kafka.WriteConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Targets: []kafka.WriteTarget{
 				disabled,
 				writeTarget(topic, ic, setpoint, command(setpoint, 0, ch)),
@@ -163,8 +163,8 @@ var _ = Describe("Write task with targets", func() {
 	})
 
 	DescribeTable("Should refuse a task with no enabled target",
-		func(ctx SpecContext, cfg func(context.Context, device.Key) any) {
-			dev := createDevice(ctx, clusterProperties())
+		func(ctx SpecContext, cfg func(context.Context, kcluster.Key) any) {
+			dev := createCluster(ctx, clusterProperties())
 			t := newTask(ctx, kafka.WriteTaskType, cfg(ctx, dev.Key))
 			Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -174,7 +174,7 @@ var _ = Describe("Write task with targets", func() {
 			))
 		},
 		Entry("a config from before ICDs, which has channels and no targets",
-			func(ctx context.Context, dev device.Key) any {
+			func(ctx context.Context, dev kcluster.Key) any {
 				return map[string]any{
 					"device":     dev,
 					"topic":      uniqueTopic(),
@@ -186,14 +186,14 @@ var _ = Describe("Write task with targets", func() {
 				}
 			},
 		),
-		Entry("a disabled target", func(ctx context.Context, dev device.Key) any {
+		Entry("a disabled target", func(ctx context.Context, dev kcluster.Key) any {
 			ch := createVirtual(ctx)
 			wt := writeTarget(uniqueTopic(), ic, setpoint, command(setpoint, 0, ch))
 			wt.Disabled = true
-			return kafka.WriteConfig{Device: dev, Targets: []kafka.WriteTarget{wt}}
+			return kafka.WriteConfig{Device: &dev, Targets: []kafka.WriteTarget{wt}}
 		}),
-		Entry("no targets", func(_ context.Context, dev device.Key) any {
-			return kafka.WriteConfig{Device: dev, Targets: []kafka.WriteTarget{}}
+		Entry("no targets", func(_ context.Context, dev kcluster.Key) any {
+			return kafka.WriteConfig{Device: &dev, Targets: []kafka.WriteTarget{}}
 		}),
 	)
 
@@ -208,9 +208,9 @@ var _ = Describe("Write task with targets", func() {
 		"Should refuse an enabled target whose topic Kafka does not accept",
 		func(ctx SpecContext, topic, problem string) {
 			ch := createVirtual(ctx)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			t := newTask(ctx, kafka.WriteTaskType, kafka.WriteConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Targets: []kafka.WriteTarget{
 					writeTarget(uniqueTopic(), ic, setpoint, command(setpoint, 0, ch)),
 					writeTarget(topic, ic, setpoint, command(setpoint, 0, ch)),
@@ -238,10 +238,10 @@ var _ = Describe("Write task with targets", func() {
 		"Should refuse an enabled target whose ICD does not exist",
 		func(ctx SpecContext) {
 			ch := createVirtual(ctx)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			missing := icd.ICD{Key: uuid.New()}
 			t := newTask(ctx, kafka.WriteTaskType, kafka.WriteConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Targets: []kafka.WriteTarget{
 					writeTarget(uniqueTopic(), ic, setpoint, command(setpoint, 0, ch)),
 					writeTarget(
@@ -262,12 +262,12 @@ var _ = Describe("Write task with targets", func() {
 	It("Should send to a 249-character topic with each kind of allowed character",
 		func(ctx SpecContext) {
 			ch := createVirtual(ctx)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := uniqueTopic() + "._-"
 			topic += strings.Repeat("A9", (249-len(topic))/2)
 			Expect(topic).To(HaveLen(249))
 			start(ctx, kafka.WriteConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Targets: []kafka.WriteTarget{
 					writeTarget(topic, ic, setpoint, command(setpoint, 0, ch)),
 				},
@@ -280,10 +280,10 @@ var _ = Describe("Write task with targets", func() {
 
 	It("Should drop a command that arrives without its index", func(ctx SpecContext) {
 		index, data := createIndexed(ctx, telem.Float64T)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := uniqueTopic()
 		t := start(ctx, kafka.WriteConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Targets: []kafka.WriteTarget{
 				writeTarget(topic, ic, setpoint, command(setpoint, 0, data)),
 			},
@@ -320,10 +320,10 @@ var _ = Describe("Write task with targets", func() {
 				MetadataMinAge: 100 * telem.Millisecond,
 			})
 			ch := createVirtual(ctx)
-			dev := createDevice(ctx, kafka.Properties{Brokers: lost.ListenAddrs()})
+			dev := createCluster(ctx, kafka.Properties{Brokers: lost.ListenAddrs()})
 			topic := uniqueTopic()
 			t := start(ctx, kafka.WriteConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Targets: []kafka.WriteTarget{
 					writeTarget(topic, ic, setpoint, command(setpoint, 0, ch)),
 				},

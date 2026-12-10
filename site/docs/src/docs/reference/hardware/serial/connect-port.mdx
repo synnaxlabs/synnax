@@ -61,29 +61,20 @@ when a task on the device starts, and closes it when the last task stops.
   <Fragment slot="python">
 
 ```python
-from uuid import uuid4
-
-import synnax as sy
 from synnax import serial
 
 rack = client.racks.retrieve_embedded_rack("serial")
-device = client.devices.create(
-    sy.Device(
-        key=str(uuid4()),
+port = client.serial.ports.create(
+    serial.port.Port(
         name="Scale",
         rack=rack.key,
-        location="/dev/ttyUSB0",
-        make="serial",
-        model="serial",
-        configured=True,
-        properties=serial.Properties(port="/dev/ttyUSB0", baud_rate=115200).model_dump(
-            mode="json"
-        ),
+        path="/dev/ttyUSB0",
+        line=serial.port.Line(baud_rate=115200),
     )
 )
 ```
 
-Pass the key of the rack whose Driver has the port, or the device has no Driver.
+Pass the key of the rack whose Driver has the port.
 
   </Fragment>
 </Client.Tabs>
@@ -92,15 +83,15 @@ Pass the key of the rack whose Driver has the port, or the device has no Driver.
 
 ## Line settings
 
-| Console label | Python field   | Default | Notes                                                           |
-| ------------- | -------------- | ------- | --------------------------------------------------------------- |
-| Port          | `port`         |         | The path of the port, such as `/dev/ttyUSB0` or `COM3`.         |
-| Baud rate     | `baud_rate`    | `9600`  | The speed of the port, in bits per second.                      |
-| Connect from  | `rack`         |         | The Driver that opens the port.                                 |
-| Data bits     | `data_bits`    | `8`     | From 5 to 8.                                                    |
-| Parity        | `parity`       | None    | `none`, `even`, `odd`, `mark`, or `space`.                      |
-| Stop bits     | `stop_bits`    | `1`     | `1`, `1.5`, or `2`.                                             |
-| Flow control  | `flow_control` | None    | `none`, `hardware` (**RTS/CTS**), or `software` (**XON/XOFF**). |
+| Console label | Python field        | Default | Notes                                                           |
+| ------------- | ------------------- | ------- | --------------------------------------------------------------- |
+| Port          | `path`              |         | The path of the port, such as `/dev/ttyUSB0` or `COM3`.         |
+| Baud rate     | `line.baud_rate`    | `9600`  | The speed of the port, in bits per second.                      |
+| Connect from  | `rack`              |         | The Driver that opens the port.                                 |
+| Data bits     | `line.data_bits`    | `8`     | From 5 to 8.                                                    |
+| Parity        | `line.parity`       | None    | `none`, `even`, `odd`, `mark`, or `space`.                      |
+| Stop bits     | `line.stop_bits`    | `1`     | `1`, `1.5`, or `2`.                                             |
+| Flow control  | `line.flow_control` | None    | `none`, `hardware` (**RTS/CTS**), or `software` (**XON/XOFF**). |
 
 Some operating systems do not support all settings. A task that uses one of them fails
 to start:

@@ -11,7 +11,6 @@ package state_test
 
 import (
 	"context"
-	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -32,13 +31,13 @@ var _ = Describe("Extend share check", func() {
 		n := MustSucceed(w.NewAlignment())
 		Expect(w.Commit(commit(1, n, 0, 10, 10, slot(id, 8)))).To(Succeed())
 		held := s.Channel(5)
-		want := slices.Clone(segments(held)[0].Pointers)
+		want := pointerList(segments(held)[0].Pointers)
 		Expect(want).To(HaveLen(1))
 		// The alignment and the stream range follow the last pointer, so the commit
 		// extends it.
 		Expect(w.Commit(commit(1, n, 1, 11, 11, slot(id, 16)))).To(Succeed())
-		Expect(segments(held)[0].Pointers).To(Equal(want))
-		ptrs := segments(s.Channel(5))[0].Pointers
+		Expect(pointerList(segments(held)[0].Pointers)).To(Equal(want))
+		ptrs := pointerList(segments(s.Channel(5))[0].Pointers)
 		Expect(ptrs).To(HaveLen(1))
 		Expect(ptrs[0].Samples).To(Equal(uint32(2)))
 		Expect(w.Close()).To(Succeed())

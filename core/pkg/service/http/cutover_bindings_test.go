@@ -65,6 +65,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		dev = device.Device{
 			Key:        uuid.New().String(),
@@ -142,9 +143,9 @@ var _ = Describe("DeviceMigration bindings", func() {
 		writes []http.WriteEndpoint,
 	) {
 		GinkgoHelper()
-		r := http.ReadConfig{Device: d, Endpoints: reads}
+		r := http.ReadConfig{Device: new(device.TypedKey(d)), Endpoints: reads}
 		r.SetKey(uuid.New())
-		w := http.WriteConfig{Device: d, Endpoints: writes}
+		w := http.WriteConfig{Device: new(device.TypedKey(d)), Endpoints: writes}
 		w.SetKey(uuid.New())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := gorp.NewCreate[uuid.UUID, http.ReadConfig]().
@@ -218,8 +219,35 @@ var _ = Describe("DeviceMigration bindings", func() {
 			HaveField("Request.Path", "/setpoint"),
 			HaveField("Request.Query", BeEmpty()),
 			HaveField("Channel", value.Key()),
+			HaveField("Field", HaveValue(Equal(fieldKey(m, 1)))),
 		)))
 	})
+
+	It("Should bind each stored command channel of the device to its field",
+		func(ctx SpecContext) {
+			field := fieldKey(m, 1)
+			dev.Properties = map[string]any{
+				"version": 1,
+				"write": map[string]any{
+					"PUT /setpoint#" + field.String(): virtual.Key(),
+					"PUT /tasked#" + field.String():   value.Key(),
+					"PUT /invalid":                    idx.Key(),
+				},
+			}
+			Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
+				To(Succeed())
+			store(ctx, nil, []http.WriteEndpoint{write("/task", value.Key())})
+			Expect(move(ctx).Writes).To(HaveExactElements(
+				HaveField("Request.Path", "/task"),
+				SatisfyAll(
+					HaveField("Request.Method", xhttp.MethodPut),
+					HaveField("Request.Path", "/setpoint"),
+					HaveField("Channel", virtual.Key()),
+					HaveField("Field", HaveValue(Equal(field))),
+				),
+			))
+		},
+	)
 
 	It("Should skip disabled endpoints and bindings to no channel",
 		func(ctx SpecContext) {

@@ -15,7 +15,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Bus } from "@/platform/bus";
-import { createTestDevice, renderMenuItem } from "@/platform/device/testutil";
+import { renderMenuItem } from "@/platform/device/testutil";
 import { Session } from "@/session";
 import { resolveFocusedTab } from "@/testutil";
 
@@ -42,8 +42,14 @@ describe("Bus.createIntegration", () => {
   });
 
   it("should bind a new task to the one device that retrieveDevices lists", async () => {
-    const dev = await createTestDevice(client);
-    const retrieveDevices = vi.fn(async () => [{ key: dev.key, configured: true }]);
+    const rack = await client.racks.create({ name: uniqueName("bus_rack") });
+    const port = await client.serial.ports.create({
+      rack: rack.key,
+      name: uniqueName("bus_port"),
+      path: "/dev/ttyUSB0",
+      line: serial.port.lineZ.parse({}),
+    });
+    const retrieveDevices = vi.fn(async () => [{ key: port.key, configured: true }]);
     const { TASK_ITEMS } = Bus.createIntegration({
       prefix: "bus_spec",
       name: "spec",
@@ -64,7 +70,7 @@ describe("Bus.createIntegration", () => {
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     expect(tab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
     const created = await client.tasks.retrieve({ key: tab.resource.key });
-    expect(created.config).toMatchObject({ device: dev.key });
+    expect(created.config).toMatchObject({ device: port.key });
     expect(retrieveDevices).toHaveBeenCalledWith(expect.anything(), {
       limit: 2,
       rack: undefined,

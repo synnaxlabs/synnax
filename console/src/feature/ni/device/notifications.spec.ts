@@ -136,4 +136,28 @@ describe("NI.Device.useListenForChanges", async () => {
       ).toBe(false);
     });
   });
+
+  describe("SCANNER.hasConfiguredDevice", () => {
+    const createOnRack = async (identifier?: string): Promise<number> => {
+      const r = await driver.racks.create({ name: uniqueName("ni_rack") });
+      await driver.ni.devices.create({
+        rack: r.key,
+        name: uniqueName("ni_dev"),
+        resourceName: id.create(),
+        model: uniqueName("model"),
+        identifier,
+      });
+      return r.key;
+    };
+
+    it("should find a rack with a device that has an identifier", async () => {
+      const r = await createOnRack("dev1");
+      expect(await NI.Device.SCANNER.hasConfiguredDevice(client, r)).toBe(true);
+    });
+
+    it("should not find a rack whose devices have no identifier", async () => {
+      const r = await createOnRack();
+      expect(await NI.Device.SCANNER.hasConfiguredDevice(client, r)).toBe(false);
+    });
+  });
 });

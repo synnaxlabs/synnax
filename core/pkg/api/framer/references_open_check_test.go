@@ -29,8 +29,8 @@ import (
 )
 
 var _ = Describe("Reference changes at open", func() {
-	// The TypeScript and Python clients read the first response of a stream as its
-	// open ack.
+	// The TypeScript and Python clients read the first response of a stream as its open
+	// ack.
 	It("Should send the open ack before any reference change", func(ctx SpecContext) {
 		var references channel.Channel
 		Expect(channelSvc.NewRetrieve().

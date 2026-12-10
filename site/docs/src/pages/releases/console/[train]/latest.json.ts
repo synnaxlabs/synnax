@@ -13,8 +13,8 @@ import { manifest } from "@/pages/releases/_manifest";
 
 export const prerender = false;
 
-// The link check prerenders every route, and a prerendered route with a parameter
-// needs its paths. A feed has no links to check.
+// The link check prerenders every route, and a prerendered route with a parameter needs
+// its paths. A feed has no links to check.
 export const getStaticPaths: GetStaticPaths = () => [];
 
 export const GET: APIRoute = async ({ locals, params }) =>

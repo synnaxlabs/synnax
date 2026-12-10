@@ -113,6 +113,7 @@ var _ = Describe("Service", func() {
 			Channel: channelSvc,
 			ICD:     icdSvc,
 			Device:  deviceSvc,
+			Status:  statusSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -114,6 +115,9 @@ var _ = Describe("Codec", func() {
 				Writes: map[string]v0.WriteChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Port]()).To(Equal("serial_port"))
+		})
 	})
 	Describe("ReadChannels", func() {
 		DescribeTable("should round-trip encode and decode",

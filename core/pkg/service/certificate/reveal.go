@@ -10,7 +10,6 @@
 package certificate
 
 import (
-	"bytes"
 	"context"
 	"encoding/pem"
 	"io"
@@ -145,7 +144,7 @@ func readChainFile(path string) ([]byte, error) {
 	var (
 		chain []byte
 		block *pem.Block
-		rest  = bytes.TrimPrefix(data, []byte("\uFEFF"))
+		rest  = trimBOM(data)
 	)
 	for {
 		if block, rest = pem.Decode(rest); block == nil {

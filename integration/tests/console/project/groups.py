@@ -80,10 +80,7 @@ class ProjectGroups(ConsoleCase):
         self.log("Testing move page to group")
         self.console.pages.move_to_group(self.page_c, self.group_a)
 
-        self.console.pages.expand_active()
-        group_item = self.console.pages.get(self.group_a)
-        if not self.console.project.tree.is_expanded(group_item):
-            self.console.project.tree.expand(group_item)
+        self._expand_group_a()
 
         page_item = self.console.pages.get(self.page_c)
         assert page_item.is_visible(), (
@@ -107,20 +104,14 @@ class ProjectGroups(ConsoleCase):
         self.log("Testing create nested group")
 
         # Pages are inside group_a, so expand it before grouping.
-        self.console.pages.expand_active()
-        group_item = self.console.pages.get(self.group_a)
-        if not self.console.project.tree.is_expanded(group_item):
-            self.console.project.tree.expand(group_item)
+        self._expand_group_a()
 
         items = [self.console.pages.get(n) for n in [self.page_a, self.page_b]]
         self.console.project.tree.group(items, self.group_b)
         self.console.layout.close_left_toolbar()
 
         # group_b was created inside group_a. Expand both to verify.
-        self.console.pages.expand_active()
-        group_item = self.console.pages.get(self.group_a)
-        if not self.console.project.tree.is_expanded(group_item):
-            self.console.project.tree.expand(group_item)
+        self._expand_group_a()
 
         nested = self.console.pages.get(self.group_b)
         assert nested.is_visible(), (
@@ -145,3 +136,8 @@ class ProjectGroups(ConsoleCase):
             except PlaywrightTimeoutError:
                 pass
         super().teardown()
+
+    def _expand_group_a(self) -> None:
+        """Expands the active pages and group_a in the project tree."""
+        self.console.pages.expand_active()
+        self.console.project.tree.expand(self.console.pages.get(self.group_a))

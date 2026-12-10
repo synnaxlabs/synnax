@@ -206,7 +206,18 @@ func config(a *appended) state.Config {
 		Executor: func(f func()) { go f() },
 		OnHead:   a.onHead,
 		OnDead:   a.pushDead,
+		Bounds:   state.Bounds{Length: 1 << 30, Pointers: 4096, Span: 7 * telem.Day},
+		Now:      func() telem.TimeStamp { return 0 },
 	}
+}
+
+// pointerList returns the pointers of p in order, or nil when p holds none.
+func pointerList(p state.Pointers) []state.Pointer {
+	var out []state.Pointer
+	for _, ptr := range p.All() {
+		out = append(out, ptr)
+	}
+	return out
 }
 
 // segments returns the segments of ch, in rising order of identity.

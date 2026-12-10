@@ -1812,8 +1812,8 @@ func writeTenToNineteen(ctx context.Context, db *unary.DB) {
 	)).To(Succeed())
 }
 
-// writeCommits opens a writer on db at second 10 and commits each series in turn.
-// Each series is its own domain only when db's file size is smaller than a series.
+// writeCommits opens a writer on db at second 10 and commits each series in turn. Each
+// series is its own domain only when db's file size is smaller than a series.
 func writeCommits(ctx context.Context, db *unary.DB, series ...telem.Series) {
 	GinkgoHelper()
 	w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{Start: 10 * telem.SecondTS}))

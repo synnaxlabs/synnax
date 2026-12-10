@@ -1182,8 +1182,8 @@ describe("Dialog", () => {
       toJSON: () => ({}),
     }) as DOMRect;
 
-  it("should not display the dialog content by default", () => {
-    const c = render(
+  const renderToggle = () =>
+    render(
       <Shortcut.Provider>
         <Dialog.Frame>
           <Dialog.Trigger>Toggle</Dialog.Trigger>
@@ -1193,52 +1193,28 @@ describe("Dialog", () => {
         </Dialog.Frame>
       </Shortcut.Provider>,
     );
+
+  it("should not display the dialog content by default", () => {
+    const c = renderToggle();
     expect(c.getByText("Toggle")).toBeTruthy();
     expect(c.queryByText("Content")).toBeNull();
   });
 
   it("should display the dialog content when the trigger is clicked", () => {
-    const c = render(
-      <Shortcut.Provider>
-        <Dialog.Frame>
-          <Dialog.Trigger>Toggle</Dialog.Trigger>
-          <Dialog.Dialog>
-            <p>Content</p>
-          </Dialog.Dialog>
-        </Dialog.Frame>
-      </Shortcut.Provider>,
-    );
+    const c = renderToggle();
     fireEvent.click(c.getByText("Toggle"));
     expect(c.getByText("Content")).toBeTruthy();
   });
 
   it("should toggle the dialog when the trigger is clicked again", () => {
-    const c = render(
-      <Shortcut.Provider>
-        <Dialog.Frame>
-          <Dialog.Trigger>Toggle</Dialog.Trigger>
-          <Dialog.Dialog>
-            <p>Content</p>
-          </Dialog.Dialog>
-        </Dialog.Frame>
-      </Shortcut.Provider>,
-    );
+    const c = renderToggle();
     fireEvent.click(c.getByText("Toggle"));
     fireEvent.click(c.getByText("Toggle"));
     expect(c.queryByText("Content")).toBeNull();
   });
 
   it("should hide the dialog when the escape key is pressed", () => {
-    const c = render(
-      <Shortcut.Provider>
-        <Dialog.Frame>
-          <Dialog.Trigger>Toggle</Dialog.Trigger>
-          <Dialog.Dialog>
-            <p>Content</p>
-          </Dialog.Dialog>
-        </Dialog.Frame>
-      </Shortcut.Provider>,
-    );
+    const c = renderToggle();
     fireEvent.click(c.getByText("Toggle"));
     fireEvent.keyDown(c.container, { key: "Escape", code: "Escape" });
     expect(c.queryByText("Content")).toBeNull();

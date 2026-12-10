@@ -11,14 +11,41 @@
 #include <cstring>
 #include <numeric>
 #include <ranges>
+#include <string>
+#include <utility>
+
+#include "x/cpp/telem/convert.h"
 
 #include "arc/cpp/stl/channels/state.h"
 
 namespace arc::stl::channels {
 
 State::State(const std::vector<Digest> &digests) {
-    for (const auto &digest: digests)
+    for (const auto &digest: digests) {
         this->indexes[digest.key] = digest.index;
+        this->data_types[digest.key] = digest.data_type;
+        this->names[digest.key] = digest.name;
+    }
+}
+
+std::string State::channel_text(const types::ChannelKey key) const {
+    if (const auto it = this->names.find(key);
+        it != this->names.end() && !it->second.empty())
+        return "channel " + it->second + " (" + std::to_string(key) + ")";
+    return "channel " + std::to_string(key);
+}
+
+std::pair<Series, x::errors::Error>
+State::convert(const types::ChannelKey key, const Series &data) const {
+    const auto it = this->data_types.find(key);
+    const auto dt = it == this->data_types.end() ? x::telem::DataType() : it->second;
+    if (data->data_type() == dt) return {data, x::errors::NIL};
+    auto [converted, err] = x::telem::convert(*data, dt);
+    if (err) return {Series(), err.wrap("write to " + this->channel_text(key))};
+    return {
+        x::mem::make_local_shared<x::telem::Series>(std::move(converted)),
+        x::errors::NIL
+    };
 }
 
 void State::ingest(const x::telem::Frame &frame) {
@@ -107,15 +134,18 @@ void State::activate(const types::ChannelKey key) {
         this->active_write_keys.push_back(key);
 }
 
-void State::write_value(
+x::errors::Error State::write_value(
     const types::ChannelKey key,
     const Series &data,
     const Series &time
 ) {
+    const auto [converted, err] = this->convert(key, data);
+    if (err) return err;
     const auto idx = this->index_of(key);
     if (idx != 0) this->mark_position(key, idx);
-    this->append_write(this->writes, key, data);
+    this->append_write(this->writes, key, converted);
     if (idx != 0) this->append_write(this->writes, idx, time);
+    return x::errors::NIL;
 }
 
 void State::mark_position(const types::ChannelKey key, const types::ChannelKey idx) {
@@ -148,7 +178,16 @@ std::vector<size_t> State::write_order(
 }
 
 void State::write_value(const types::ChannelKey key, const Series &data) {
-    this->append_write(this->body_writes(key), key, data);
+    const auto [converted, err] = this->convert(key, data);
+    if (err) {
+        if (!this->write_err) this->write_err = err;
+        return;
+    }
+    this->append_write(this->body_writes(key), key, converted);
+}
+
+x::errors::Error State::take_write_error() {
+    return std::exchange(this->write_err, x::errors::NIL);
 }
 
 void State::append_write(
@@ -206,12 +245,12 @@ Read State::read_series(const types::ChannelKey key) {
     return read;
 }
 
-void State::write_series(
+x::errors::Error State::write_series(
     const types::ChannelKey key,
     const Series &data,
     const Series &time
 ) {
-    this->write_value(key, data, time);
+    return this->write_value(key, data, time);
 }
 
 /// @brief reorders the samples of data and times together so that times does not
@@ -272,22 +311,22 @@ static void sort_by_time(Series &data, Series &times, std::vector<size_t> order)
 /// @brief moves each timestamp that does not exceed the one before it to 1ns after that
 /// one.
 /// @returns the last timestamp it moved, or zero when it moved none.
-static x::telem::TimeStamp break_ties(x::telem::Series &times) {
-    auto last = x::telem::TimeStamp(0);
+static x::telem::Timestamp break_ties(x::telem::Series &times) {
+    auto last = x::telem::Timestamp(0);
     for (size_t i = 1; i < times.size(); i++) {
         const auto prev = times.at<int64_t>(static_cast<int>(i - 1));
         if (times.at<int64_t>(static_cast<int>(i)) > prev) continue;
-        last = x::telem::TimeStamp(prev + 1);
+        last = x::telem::Timestamp(prev + 1);
         times.set(static_cast<int>(i), last);
     }
     return last;
 }
 
-x::telem::TimeStamp State::stamp_indexes(const x::telem::TimeStamp now) {
+x::telem::Timestamp State::stamp_indexes(const x::telem::Timestamp now) {
     this->writers.clear();
     for (const auto key: this->active_write_keys)
         if (const auto idx = this->index_of(key); idx != 0) this->writers[idx]++;
-    auto highest = x::telem::TimeStamp(0);
+    auto highest = x::telem::Timestamp(0);
     // A later iteration can grow active_write_keys, so index by position.
     const auto count = this->active_write_keys.size();
     for (size_t k = 0; k < count; k++) {
@@ -311,20 +350,20 @@ void State::record_last_stamp(const types::ChannelKey idx) {
         last = std::max(last, it->second->at<int64_t>(static_cast<int>(i)));
 }
 
-x::telem::TimeStamp State::stamp_alone(
+x::telem::Timestamp State::stamp_alone(
     const types::ChannelKey key,
     const types::ChannelKey idx,
-    const x::telem::TimeStamp now
+    const x::telem::Timestamp now
 ) {
     auto &data = this->writes[key];
     auto &times = this->writes[idx];
     std::vector<size_t> order;
-    auto highest = x::telem::TimeStamp(0);
+    auto highest = x::telem::Timestamp(0);
     if (auto &body = this->unstamped[key]; body != nullptr && !body->empty()) {
         if (times == nullptr || times->empty()) this->active_write_keys.push_back(idx);
         const size_t stamped = times == nullptr ? 0 : times->size();
         const auto n = body->size();
-        highest = x::telem::TimeStamp(
+        highest = x::telem::Timestamp(
             std::max(now.nanoseconds(), this->last_stamps[idx] + 1)
         );
         auto stamps = x::mem::make_local_shared<x::telem::Series>(
@@ -350,10 +389,10 @@ x::telem::TimeStamp State::stamp_alone(
     return highest;
 }
 
-x::telem::TimeStamp State::stamp_group(
+x::telem::Timestamp State::stamp_group(
     const types::ChannelKey key,
     const types::ChannelKey idx,
-    const x::telem::TimeStamp now
+    const x::telem::Timestamp now
 ) {
     auto &data = this->writes[key];
     if (auto &body = this->unstamped[key]; body != nullptr && !body->empty()) {
@@ -362,12 +401,12 @@ x::telem::TimeStamp State::stamp_group(
     }
     this->positions[key].clear();
     if (has_data(this->writes, idx) || data == nullptr || data->empty())
-        return x::telem::TimeStamp(0);
+        return x::telem::Timestamp(0);
     const auto n = data->size();
-    const auto start = x::telem::TimeStamp(
+    const auto start = x::telem::Timestamp(
         std::max(now.nanoseconds(), this->last_stamps[idx] + 1)
     );
-    const auto last = x::telem::TimeStamp(
+    const auto last = x::telem::Timestamp(
         start.nanoseconds() + static_cast<int64_t>(n) - 1
     );
     auto stamps = x::mem::make_local_shared<x::telem::Series>(x::telem::TIMESTAMP_T, n);
@@ -379,8 +418,8 @@ x::telem::TimeStamp State::stamp_group(
     return last;
 }
 
-x::telem::TimeStamp
-State::flush_into(x::telem::Frame &out, const x::telem::TimeStamp now) {
+x::telem::Timestamp
+State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
     for (auto &[series_vec, _]: this->reads | std::views::values) {
         if (series_vec.size() <= 1) continue;
         auto last = std::move(series_vec.back());

@@ -38,11 +38,7 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 		)
 		DeferCleanup(func() { faulty.SetOptions() })
 		keys = []cesium.ChannelKey{GenerateChannelKey(), GenerateChannelKey()}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: keys[0], DataType: telem.TimestampT, IsIndex: true},
-			cesium.Channel{Key: keys[1], DataType: telem.Int64T, Index: keys[0]},
-		)).To(Succeed())
+		createWithIndex(ctx, db, keys[0], keys[1], telem.Int64T)
 		Expect(commitFrame(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 			keys,
 			[]telem.Series{

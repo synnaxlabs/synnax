@@ -37,7 +37,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const rack = capture.treeItem(page, "rack:", DRIVER);
     await session.waitFor(rack);
     await session.click(rack, { text: true });
-    const ni = capture.treeItem(page, "device:", fixtures.NI_USB_6343.name);
+    const ni = capture.treeItem(page, "ni_device:", fixtures.NI_USB_6343.name);
     await session.waitFor(ni);
     await session.hold(600);
     await session.moveTo(ni);
@@ -49,7 +49,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.zoom([ni, menu]);
     await session.hold(600);
     for (const label of ["Rename", "Configure", "Create analog read task"]) {
-      await session.moveTo(menu.getByText(label, { exact: true }).first());
+      await session.moveTo(menu.getByText(label).first());
       await session.hold(500);
     }
     await session.press("Escape");

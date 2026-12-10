@@ -76,10 +76,7 @@ const fillTexts = (recorder: canvasTest.Recorder): string[] =>
 const fillStyles = (recorder: canvasTest.Recorder): string[] =>
   drawCalls(recorder, "set:fillStyle").map((c) => c.args[0] as string);
 
-// The recording canvas reports textDimensions as `label.length * 8` wide by 12 tall, so
-// the geometry assertions below are computed against those known values.
-const CHAR_WIDTH = 8;
-const TEXT_HEIGHT = 12;
+const { GLYPH_WIDTH, TEXT_HEIGHT } = canvasTest;
 const BASE = THEME.sizes.base;
 const FONT_HEIGHT = THEME.typography.p.size * BASE;
 
@@ -180,7 +177,9 @@ describe("value/aether/Value", () => {
       const { component, recorder } = setup({ value: "7" });
       recorder.clear();
       component.render({});
-      expect(drawCalls(recorder, "applyScale")).toHaveLength(1);
+      const ops = recorder.upper2d.calls.map((c) => c.op);
+      expect(ops.filter((op) => op === "setTransform")).toHaveLength(1);
+      expect(ops.indexOf("setTransform")).toBeLessThan(ops.indexOf("fillText"));
     });
 
     it("should erase the previous region on each render", () => {
@@ -208,7 +207,7 @@ describe("value/aether/Value", () => {
       });
       recorder.clear();
       component.render({});
-      const valueWidth = CHAR_WIDTH + BASE;
+      const valueWidth = GLYPH_WIDTH + BASE;
       expect(fillTextAt(recorder, "5")?.x).toBeCloseTo(
         box.width(BOX) / 2 - valueWidth / 2,
       );
@@ -241,8 +240,8 @@ describe("value/aether/Value", () => {
       vi.unstubAllGlobals();
     });
 
-    // What Draw2D.text leaves on the shared canvas after a gauge or a scale symbol,
-    // which passes justify "center" and align "middle" and restores neither.
+    // The text alignment and baseline that a gauge or a scale symbol can leave on the
+    // shared canvas.
     const glyphsAfter = (
       align: CanvasTextAlign,
       baseline: CanvasTextBaseline = "alphabetic",

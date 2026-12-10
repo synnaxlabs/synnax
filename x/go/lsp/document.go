@@ -175,7 +175,7 @@ func wordSpan(
 		return "", 0, 0
 	}
 	start = CharacterToByte(line, pos.Character)
-	if start >= len(line) {
+	if start == len(line) && byteToCharacter(line, start) < pos.Character {
 		return line, start, start
 	}
 	marks := wordChars(line)

@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -222,10 +223,8 @@ struct ThermocoupleChan final : InputChan {
     ) override {
         const auto range = THERMOCOUPLE_RANGES.find(device_type);
         if (range == THERMOCOUPLE_RANGES.end()) {
-            const std::string prefix = "LJM_dt";
-            const auto name = device_type.starts_with(prefix)
-                                ? device_type.substr(prefix.size())
-                                : device_type;
+            auto name = device_type;
+            std::ranges::transform(name, name.begin(), ::toupper);
             return x::errors::Error(
                 x::errors::VALIDATION,
                 this->port + " is a thermocouple channel, but the " + name +
@@ -403,7 +402,10 @@ inline bool version_below(const double version, const double minimum) {
 
 /// @brief configuration for a LabJack read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    const std::string device_key;
+    /// @brief the key of the device the task acquires from.
+    const std::optional<synnax::labjack::device::Key> device;
+    /// @brief the serial number that the task opens the device by.
+    std::string serial;
     /// @brief the indexes of the channels in the task.
     /// Dynamically populated by querying the Core.
     std::set<synnax::channel::Key> indexes;
@@ -429,7 +431,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
 
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         common::BaseReadTaskConfig(std::move(other)),
-        device_key(other.device_key),
+        device(other.device),
+        serial(std::move(other.serial)),
         indexes(std::move(other.indexes)),
         samples_per_chan(other.samples_per_chan),
         channels(std::move(other.channels)),
@@ -450,7 +453,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         const common::TimingConfig timing_cfg = common::TimingConfig()
     ):
         common::BaseReadTaskConfig(parser, timing_cfg),
-        device_key(parser.field<std::string>("device", "")),
+        device(parser.field<std::optional<synnax::labjack::device::Key>>("device")),
         samples_per_chan(sample_rate / stream_rate),
         channels(parser.map<std::unique_ptr<InputChan>>(
             "channels",
@@ -477,11 +480,16 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             parser.field_err("channels", "task must have at least one enabled channel");
             return;
         }
-        auto [dev, err] = client->devices.retrieve(this->device_key);
+        if (!this->device.has_value()) {
+            parser.field_err("device", "task must have a device");
+            return;
+        }
+        auto [dev, err] = client->labjack.devices.retrieve(*this->device);
         if (err) {
             parser.field_err("device", "failed to retrieve device: " + err.data());
             return;
         }
+        this->serial = std::to_string(dev.serial);
         this->dev_model = dev.model;
         std::vector<synnax::channel::Key> keys;
         keys.reserve(this->channels.size());
@@ -680,7 +688,7 @@ class UnarySource final : public common::Source {
     /// @brief acquires the device and applies the channel settings. A device that lost
     /// power also lost its settings, so every connect applies them.
     x::errors::Error connect() {
-        auto [d, err] = this->devs->acquire(this->cfg.device_key);
+        auto [d, err] = this->devs->acquire(this->cfg.serial);
         if (err) return err;
         if (const auto apply_err = this->cfg.apply(d)) return apply_err;
         this->dev = std::move(d);
@@ -728,7 +736,7 @@ public:
             s.clear();
         for (size_t i = 0; i < this->cfg.samples_per_chan && breaker.running(); ++i) {
             if (!this->timer.wait(breaker).second) res.warning = common::SKEW_WARNING;
-            const auto start = x::telem::TimeStamp::now();
+            const auto start = x::telem::Timestamp::now();
             int err_addr = 0;
             if (res.error = this->dev->e_read_names(
                     this->registers.size(),
@@ -741,7 +749,7 @@ public:
                     this->dev.reset();
                 return res;
             }
-            const auto end = x::telem::TimeStamp::now();
+            const auto end = x::telem::Timestamp::now();
             if (res.error = this->cfg.convert_thermocouples(
                     *this->dev,
                     this->values.data(),
@@ -751,7 +759,7 @@ public:
                 return res;
             for (size_t j = 0; j < n_channels; ++j)
                 fr.series->at(j).write_casted(&this->values[j], 1);
-            const auto time = x::telem::TimeStamp(end - (end - start) / 2);
+            const auto time = x::telem::Timestamp(end - (end - start) / 2);
             for (size_t j = n_channels; j < fr.size(); ++j)
                 fr.series->at(j).write(time);
         }
@@ -840,8 +848,8 @@ class StreamSource final : public common::Source {
     /// @brief writes the timestamps of the kept scans of a read from start to end.
     void write_index(
         x::telem::Frame &fr,
-        const x::telem::TimeStamp &start,
-        const x::telem::TimeStamp &end
+        const x::telem::Timestamp &start,
+        const x::telem::Timestamp &end
     ) const {
         const auto n_scans = this->cfg.samples_per_chan;
         const auto n_channels = this->cfg.channels.size();
@@ -868,7 +876,7 @@ class StreamSource final : public common::Source {
     /// @brief claims the device and starts the stream. A device that lost power also
     /// lost its settings, so every connect applies them.
     x::errors::Error connect() {
-        auto [d, acquire_err] = this->devs->acquire(this->cfg.device_key);
+        auto [d, acquire_err] = this->devs->acquire(this->cfg.serial);
         if (acquire_err) return acquire_err;
         std::vector<int> addrs(this->cfg.registers.size());
         std::vector<const char *> registers;

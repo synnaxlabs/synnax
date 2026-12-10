@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { Kafka } from "@/feature/kafka";
 import { createTypedCluster } from "@/feature/kafka/testutil";
+import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
@@ -50,11 +51,13 @@ describe("Kafka.Cluster.useConnectModal", () => {
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
-  it("should create a cluster with two brokers", async () => {
+  it("should create a cluster with two brokers and report it", async () => {
     const rack = await createRack();
+    const analytics = createTestSink();
     const name = uniqueName("kafka_cluster");
     await renderModalOpener(Kafka.Cluster.useConnectModal, [{ rack: rack.key }], {
       client,
+      analytics,
     });
     fireEvent.change(await screen.findByPlaceholderText("Cluster name"), {
       target: { value: name },
@@ -75,6 +78,11 @@ describe("Kafka.Cluster.useConnectModal", () => {
         auth: { mechanism: "none" },
       });
     });
+    await waitFor(() =>
+      expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
+        integration: "kafka",
+      }),
+    );
   });
 
   it("should save an edit and keep the fields it did not change", async () => {

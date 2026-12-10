@@ -24,6 +24,7 @@ import (
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	apisession "github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
@@ -268,6 +269,15 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// SERIAL PORT
 	t.SerialPortDispatch = noop.UnaryServer[apiserialport.DispatchRequest, struct{}]{}
 	t.SerialPortDelete = noop.UnaryServer[apiserialport.DeleteRequest, struct{}]{}
+
+	// CAN BUS
+	t.CANBusCreate = noop.UnaryServer[apicanbus.CreateRequest, apicanbus.CreateResponse]{}
+	t.CANBusRetrieve = noop.UnaryServer[
+		apicanbus.RetrieveRequest,
+		apicanbus.RetrieveResponse,
+	]{}
+	t.CANBusDispatch = noop.UnaryServer[apicanbus.DispatchRequest, struct{}]{}
+	t.CANBusDelete = noop.UnaryServer[apicanbus.DeleteRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[

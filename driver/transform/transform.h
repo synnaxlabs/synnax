@@ -136,6 +136,17 @@ public:
     }
 };
 
+/// @returns a VALIDATION error when series does not hold the data type dt.
+inline x::errors::Error
+check_data_type(const x::telem::DataType &dt, const x::telem::Series &series) {
+    if (dt == series.data_type()) return x::errors::NIL;
+    return x::errors::Error(
+        x::errors::VALIDATION,
+        "series data type " + series.data_type().name() +
+            " does not match scale data type " + dt.name()
+    );
+}
+
 class UnaryLinearScale {
     double slope;
     double offset;
@@ -147,12 +158,7 @@ public:
 
     [[nodiscard]] x::errors::Error
     transform_inplace(const x::telem::Series &series) const {
-        if (this->dt != series.data_type())
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                "series data type " + series.data_type().name() +
-                    " does not match scale data type " + this->dt.name()
-            );
+        if (const auto err = check_data_type(this->dt, series)) return err;
 
         // val * slope + offset
         series.multiply_inplace(slope);
@@ -185,12 +191,7 @@ public:
 
     [[nodiscard]] x::errors::Error
     transform_inplace(const x::telem::Series &series) const {
-        if (this->dt != series.data_type())
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                "series data type " + series.data_type().name() +
-                    " does not match scale data type " + this->dt.name()
-            );
+        if (const auto err = check_data_type(this->dt, series)) return err;
 
         // (v - prescaled_min) / (prescaled_max - prescaled_min) * (scaled_max -
         // scaled_min) + scaled_min
@@ -213,12 +214,7 @@ public:
 
     [[nodiscard]] x::errors::Error
     transform_inplace(const x::telem::Series &series) const {
-        if (this->dt != series.data_type())
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                "series data type " + series.data_type().name() +
-                    " does not match scale data type " + this->dt.name()
-            );
+        if (const auto err = check_data_type(this->dt, series)) return err;
         series.map_inplace([this](const double v) {
             double result = 0;
             for (const double c: std::views::reverse(this->coeffs))
@@ -249,12 +245,7 @@ public:
 
     [[nodiscard]] x::errors::Error
     transform_inplace(const x::telem::Series &series) const {
-        if (this->dt != series.data_type())
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                "series data type " + series.data_type().name() +
-                    " does not match scale data type " + this->dt.name()
-            );
+        if (const auto err = check_data_type(this->dt, series)) return err;
         series.map_inplace([this](const double v) { return this->interpolate(v); });
         return x::errors::NIL;
     }

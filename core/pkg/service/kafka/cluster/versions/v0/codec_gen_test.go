@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -104,6 +105,9 @@ var _ = Describe("Codec", func() {
 				Reads:     []v0.Read{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Cluster]()).To(Equal("kafka_cluster"))
+		})
 	})
 	Describe("Credentials", func() {
 		DescribeTable("should round-trip encode and decode",

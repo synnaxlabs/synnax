@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/pb/types"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -251,6 +252,24 @@ var _ = Describe("Plugin", func() {
 				)))
 			},
 		)
+
+		It("Should not mark an optional map field optional", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Ports = map<string, uint32>
+
+				Thing struct {
+					ports   map<string, uint32>?
+					aliased Ports?
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "thing/pb/thing.proto").ToContain(
+				"\n  map<string, uint32> ports = 1;",
+				"\n  map<string, uint32> aliased = 2;",
+			)
+		})
 
 		It("Should fail on a list map value", func() {
 			req := MustGenerateRequest(`
@@ -1729,6 +1748,44 @@ var _ = Describe("Protobuf Union Generation", func() {
 			))
 		},
 	)
+
+	It("Should generate one file for a schema of enums and unions", func() {
+		loader.Add("schemas/scale", `
+			@pb
+			@go output "core/pkg/service/scale"
+
+			LinearParams struct { slope float64 }
+			NoneParams struct {}
+		`)
+		source := `
+			import "schemas/scale"
+
+			@pb
+			@go output "core/pkg/service/ni"
+
+			Kind enum {
+				linear = "linear"
+				none   = "none"
+			}
+
+			Scale union on type {
+				linear scale.LinearParams
+				none   scale.NoneParams
+			}
+		`
+		resp := MustGenerate(source, "ni", loader, p)
+		paths := lo.Map(resp.Files, func(f plugin.File, _ int) string {
+			return f.Path
+		})
+		Expect(paths).To(ConsistOf(
+			"core/pkg/service/scale/pb/scale.proto",
+			"core/pkg/service/ni/pb/ni.proto",
+		))
+		ExpectContent(resp, "ni/pb/ni.proto").ToContain(
+			"enum Kind {",
+			"message Scale {",
+		)
+	})
 
 	It("Should generate messages for inline variant payloads", func() {
 		source := `

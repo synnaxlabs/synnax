@@ -29,19 +29,7 @@ var _ = Describe("Check: a read before Run", func() {
 		keys := []cesium.ChannelKey{clock, data}
 		fs := xfs.NewMem()
 		db, closeDB := MustSucceed2(openLog(ctx, fs))
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      clock,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    clock,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, clock, data, telem.Int64T)
 		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
 			telem.NewSeriesV[int64](1, 2),

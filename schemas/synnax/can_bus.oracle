@@ -1,0 +1,207 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/rack"
+import "schemas/synnax/status"
+import "schemas/x/filter"
+import "schemas/x/patch"
+
+@cpp output "client/cpp/can/bus"
+@go output  "core/pkg/service/can/bus"
+@py output  "client/py/synnax/can/bus"
+@ts output  "client/ts/src/can/bus"
+
+Key = uuid {
+    @doc value "uniquely identifies a CAN bus."
+}
+
+Backend enum {
+    socketcan = "socketcan" {
+        @doc value "reaches the bus through a Linux SocketCAN network interface."
+    }
+
+    @doc value "is the driver library that the Driver reaches a CAN bus through."
+}
+
+FD struct {
+    data_bitrate uint32 = 2000000 {
+        @doc value   "is the bitrate of the data phase of a CAN FD frame, in bits/s."
+        @validate gt 0
+    }
+
+    @doc value  "configures the CAN FD data phase of a bus."
+    @go marshal
+}
+
+ReadChannels struct {
+    index    channel.Key = 0 {
+        @doc value     "is the index channel of the message's fields."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete detach
+    }
+    channels map<string, channel.Key> = {} {
+        @doc value        """
+            maps the pointer of each JSON field, and the key of each other field, to the
+            channel that holds it.
+        """
+        @ref direction    write
+        @ref kind         use
+        @ref on_delete    detach
+        @ts preserve_keys
+    }
+
+    @cpp omit
+    @doc value  "holds the channels that a deploy made for one message."
+    @go marshal
+}
+
+WriteChannel struct {
+    channel channel.Key = 0 {
+        @doc value     "is the command channel of the bound field."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete detach
+    }
+
+    @cpp omit
+    @doc value  "holds the command channel that a deploy made for one bound field."
+    @go marshal
+}
+
+StatusDetails struct {
+    rack      rack.Key {
+        @doc value "is the key of the rack the bus belongs to."
+    }
+    bus       Key      {
+        @doc value "is the key of the bus."
+    }
+    connected bool = false {
+        @doc value "is true when a task on the bus holds its interface open."
+    }
+
+    @doc value "identifies the bus and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the status of a bus."
+}
+
+Bus struct {
+    key         Key = create {
+        @doc value "uniquely identifies the bus."
+        @key
+    }
+    rack        rack.Key                  {
+        @doc value         "is the key of the rack whose Driver opens the bus."
+        @patch
+        @ref kind          place
+        @ref on_delete     restrict
+        @validate required
+    }
+    name        string                    {
+        @doc value         "is a human-readable name for the bus."
+        @filter
+        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sorted
+        @patch
+        @search
+        @validate required
+    }
+    backend     Backend = socketcan {
+        @doc value "is the driver library that the Driver reaches the bus through."
+        @patch
+    }
+    interface   string                    {
+        @doc value           """
+            is the name of the network interface that the Driver opens to reach the bus,
+            such as can0.
+        """
+        @patch
+        @validate min_length 1
+    }
+    bitrate     uint32 = 500000 {
+        @doc value   "is the nominal bitrate of the bus, in bits/s."
+        @patch
+        @validate gt 0
+    }
+    fd          FD?                       {
+        @doc value "configures CAN FD. Absent when the bus carries only classic frames."
+        @patch
+    }
+    listen_only bool = false {
+        @doc value """
+            is true when the Driver never sends or acknowledges a frame on the bus. Only
+            read tasks can use the bus.
+        """
+        @patch
+    }
+    reads       map<string, ReadChannels> = {} {
+        @cpp omit
+        @doc value        """
+            holds the channels that deploying read tasks made for each message, keyed by
+            the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        """
+        @patch
+        @ts preserve_keys
+    }
+    writes      map<string, WriteChannel> = {} {
+        @cpp omit
+        @doc value        """
+            holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
+        """
+        @patch
+        @ts preserve_keys
+    }
+    status      Status?                   {
+        @doc value  "is the current status of the bus."
+        @go marshal omit
+        @include
+    }
+
+    action Create {
+        bus Bus
+
+        @doc value """
+            replaces the bus with the given created state. Emitted by the Core when a
+            bus is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     """
+        is a CAN bus that a rack's Driver reaches through a network interface.
+    """
+    @go entry      "can_bus"
+    @go marshal
+    @go migrate
+    @resource type "can_bus"
+    @retrieve
+}
+
+Where filter Bus {
+    key
+    name
+    rack
+
+    @doc value         "is a filter that selects CAN buses."
+    @go request_output "core/pkg/api/can/bus"
+}

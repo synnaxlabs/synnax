@@ -101,7 +101,7 @@ x::errors::Error open(asio::serial_port &device, const std::string &port) {
 }
 
 namespace line {
-x::errors::Error apply(const synnax::serial::Properties &props, Settings &settings) {
+x::errors::Error apply(const synnax::serial::port::Line &props, Settings &settings) {
     if (auto err = check(props)) return err;
     const bool five = props.data_bits == 5;
     if (props.stop_bits == synnax::serial::port::STOP_BITS_ONE_AND_HALF && !five)
@@ -111,9 +111,9 @@ x::errors::Error apply(const synnax::serial::Properties &props, Settings &settin
             transport::CONFIG_ERROR,
             "Windows does not support 2 stop bits with 5 data bits"
         };
-    // Windows keeps a port's settings after another program closes it. fNull drops
-    // each 0x00 byte, fErrorChar replaces each byte with a parity error, and
-    // fAbortOnError fails every read after a line error.
+    // Windows keeps a port's settings after another program closes it. fNull drops each
+    // 0x00 byte, fErrorChar replaces each byte with a parity error, and fAbortOnError
+    // fails every read after a line error.
     settings.fBinary = TRUE;
     settings.fNull = FALSE;
     settings.fErrorChar = FALSE;
@@ -157,14 +157,17 @@ x::errors::Error failed(const std::string &port) {
 
 void unlock(Handle) {}
 
-x::errors::Error
-configure(const Handle handle, const synnax::serial::Properties &props) {
+x::errors::Error configure(
+    const Handle handle,
+    const std::string &path,
+    const synnax::serial::port::Line &props
+) {
     const auto h = reinterpret_cast<HANDLE>(handle);
     line::Settings settings{};
     settings.DCBlength = sizeof(DCB);
-    if (!::GetCommState(h, &settings)) return failed(props.port);
+    if (!::GetCommState(h, &settings)) return failed(path);
     if (auto err = line::apply(props, settings)) return err;
-    if (!::SetCommState(h, &settings)) return failed(props.port);
+    if (!::SetCommState(h, &settings)) return failed(path);
     // Asio's 1 ms interval timeout holds a read open while a device streams without a
     // gap. These values return the waiting bytes at once, or wait for the first byte.
     COMMTIMEOUTS timeouts{
@@ -172,7 +175,7 @@ configure(const Handle handle, const synnax::serial::Properties &props) {
         .ReadTotalTimeoutMultiplier = MAXDWORD,
         .ReadTotalTimeoutConstant = MAXDWORD - 1,
     };
-    if (!::SetCommTimeouts(h, &timeouts)) return failed(props.port);
+    if (!::SetCommTimeouts(h, &timeouts)) return failed(path);
     return x::errors::NIL;
 }
 

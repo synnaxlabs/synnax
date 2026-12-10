@@ -12,6 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 import synnax as sy
+from x import net
 from x.strings import random_name
 
 CHANNEL_FIELDS = {"channel", "cmd_channel", "state_channel", "command_channel"}
@@ -30,13 +31,24 @@ class TaskTargets:
         self._channels: dict[sy.channel.Key, sy.channel.Key] = {}
         self._devices: dict[sy.device.Key, sy.device.Key] = {}
         self._slaves: dict[UUID, UUID] = {}
+        self._ports: dict[UUID, UUID] = {}
         self._master: UUID | None = None
+
+    def tcp_server(self) -> UUID:
+        """Creates a TCP server on rack and returns its key, which attach keeps."""
+        return self._client.tcp.servers.create(
+            sy.tcp.server.Server(
+                rack=self.rack,
+                name=random_name(),
+                address=net.Endpoint(host="10.0.0.2", port=502),
+            )
+        ).key
 
     def attach(self, config: BaseModel) -> None:
         """Points each channel and device field of config at a new channel or device,
         one for each distinct key, and creates each status that config names. It keeps
-        the typed device of a config other than an EtherCAT config, which the test
-        creates."""
+        the typed device of a config other than an EtherCAT or serial config, which the
+        test creates."""
         for name in type(config).model_fields:
             value = getattr(config, name)
             if isinstance(value, BaseModel):
@@ -51,6 +63,12 @@ class TaskTargets:
                 setattr(config, name, self._channel(value))
             elif name == "device" and isinstance(value, str):
                 setattr(config, name, self._device(value))
+            elif (
+                name == "device"
+                and isinstance(value, UUID)
+                and isinstance(config, (sy.serial.ReadConfig, sy.serial.WriteConfig))
+            ):
+                setattr(config, name, self._port(value))
             elif (
                 name == "device"
                 and isinstance(value, UUID)
@@ -80,6 +98,19 @@ class TaskTargets:
                 )
             ).key
         return self._devices[key]
+
+    def _port(self, key: UUID) -> UUID:
+        """Returns a new serial port for key."""
+        if key not in self._ports:
+            self._ports[key] = self._client.serial.ports.create(
+                sy.serial.port.Port(
+                    rack=self.rack,
+                    name=random_name(),
+                    path="/dev/ttyUSB0",
+                    line=sy.serial.port.Line(),
+                )
+            ).key
+        return self._ports[key]
 
     def _slave(self, key: UUID) -> UUID:
         """Returns a new EtherCAT slave for key."""

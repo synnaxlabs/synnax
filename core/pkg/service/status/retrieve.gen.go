@@ -88,7 +88,7 @@ func newIndexes() indexes {
 		}),
 		owner: gorp.NewTargetReference(gorp.TargetReferenceConfig[Key, Status[any]]{
 			Name:     "owner",
-			Tables:   []string{"rack", "task", "device", "channel", "arc", "ni_device", "ni_chassis", "opcua_server", "labjack_device", "http_server", "ethercat_master", "ethercat_slave", "mqtt_broker", "sift_environment", "kafka_cluster", "modbus_server", "tcp_server", "udp_socket", "serial_port", "certificate"},
+			Tables:   []string{"rack", "task", "device", "channel", "arc", "ni_device", "ni_chassis", "opcua_server", "labjack_device", "http_server", "ethercat_master", "ethercat_slave", "mqtt_broker", "sift_environment", "kafka_cluster", "modbus_server", "tcp_server", "udp_socket", "serial_port", "can_bus", "certificate"},
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
 			Unique:   true,

@@ -321,8 +321,8 @@ const underLocked = (
 };
 
 /**
- * drillIn returns the member and, for a nested group, its members. Null when the key
- * is in no group or a containing group is locked.
+ * drillIn returns the member and, for a nested group, its members. Null when the key is
+ * in no group or a containing group is locked.
  */
 export const drillIn = (
   key: string,

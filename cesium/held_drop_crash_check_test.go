@@ -82,8 +82,8 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 		Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
 		if covered {
-			// Two commits of the index make the log cover the record of the Delete,
-			// and every write reaches the disk.
+			// Two commits of the index make the log cover the record of the Delete, and
+			// every write reaches the disk.
 			writeIdx(ctx, db, 20)
 			writeIdx(ctx, db, 21)
 			disk.Writeback()

@@ -115,8 +115,8 @@ export const mountCanvas = ({
   const props = {
     bootstrap: true,
     glCanvas,
-    lower2dCanvas: new FakeCanvas(recorder.lower2d, recorder.lower2d.calls),
-    upper2dCanvas: new FakeCanvas(recorder.upper2d, recorder.upper2d.calls),
+    lower2dCanvas: new FakeCanvas(recorder.lower2d.raw, recorder.lower2d.calls),
+    upper2dCanvas: new FakeCanvas(recorder.upper2d.raw, recorder.upper2d.calls),
     dpr: 1,
     os,
   };

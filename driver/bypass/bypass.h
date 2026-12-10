@@ -84,7 +84,10 @@ public:
     }
 
     void close() {
-        this->closed.store(true);
+        {
+            std::lock_guard lock(this->mu);
+            this->closed.store(true);
+        }
         this->cv.notify_all();
     }
 

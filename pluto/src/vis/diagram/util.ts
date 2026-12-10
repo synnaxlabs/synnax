@@ -45,8 +45,8 @@ const SELECTED_CONTENT_SELECTOR =
 
 /// @returns the screen bounds of every node under root and everything rendered inside
 /// it, or null when no node is rendered. React Flow only measures a node's own box,
-/// which misses content positioned outside it (a label). With selected, the bounds
-/// span only the selected nodes and edges.
+/// which misses content positioned outside it (a label). With selected, the bounds span
+/// only the selected nodes and edges.
 export const selectNodesScreenBounds = (
   root: HTMLElement,
   selected: boolean = false,

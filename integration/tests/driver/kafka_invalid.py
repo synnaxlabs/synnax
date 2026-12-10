@@ -29,10 +29,6 @@ class KafkaInvalidConfig(KafkaCase):
     """Saves Kafka tasks that the Core refuses, on save or on start, and checks the text
     of each refusal."""
 
-    def setup(self) -> None:
-        super().setup()
-        self.device = self.client.devices.retrieve(name=self.device_name)
-
     def run(self) -> None:
         self.test_no_enabled_targets()
         self.test_bad_icd_binding()
@@ -55,7 +51,7 @@ class KafkaInvalidConfig(KafkaCase):
         target.disabled = True
         task = kafka.WriteTask(
             name="Kafka No Enabled Targets",
-            device=self.device.key,
+            device=self.cluster_key(),
             targets=[target],
         )
         label = "no enabled targets"
@@ -87,7 +83,7 @@ class KafkaInvalidConfig(KafkaCase):
             sy.icd.ReadBinding(field=missing, channel=ch)
         ]
         task = kafka.ReadTask(
-            name="Kafka Bad Binding", device=self.device.key, topics=[topic]
+            name="Kafka Bad Binding", device=self.cluster_key(), topics=[topic]
         )
         label = "a bad ICD binding"
         assert_text(
@@ -107,7 +103,7 @@ class KafkaInvalidConfig(KafkaCase):
             ],
         )
         task = kafka.WriteTask(
-            name="Kafka Missing Channel", device=self.device.key, targets=[target]
+            name="Kafka Missing Channel", device=self.cluster_key(), targets=[target]
         )
         label = "a missing channel"
         assert_text(

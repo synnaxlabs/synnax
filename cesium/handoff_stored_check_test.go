@@ -35,15 +35,7 @@ var _ = It(
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      idx,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 		write := func(w *cesium.Writer, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
 			stamps := make([]telem.TimeStamp, len(seconds))

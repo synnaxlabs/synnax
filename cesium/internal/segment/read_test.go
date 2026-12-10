@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -363,17 +364,31 @@ var _ = Describe("Reader", func() {
 						"device fault")),
 				))
 			})
-
-			It("Should read with no allocation", func() {
-				com := write(cfg, pattern(3*segment.BlockSize+5))
-				p := make([]byte, 2*segment.BlockSize)
-				var err error
-				Expect(testing.AllocsPerRun(10, func() {
-					err = errors.Join(err, rd.Read(h, com, p[:10], 100))
-					err = errors.Join(err, rd.Read(h, com, p, segment.BlockSize))
-				})).To(BeZero())
-				Expect(err).ToNot(HaveOccurred())
-			})
 		})
 	}
+
+	// The file is in memory, so the count leaves out OS file reads. On Windows, each
+	// one takes a struct from a sync.Pool, which the race detector empties at random.
+	It("Should read with no allocation", func() {
+		budget := MustSucceed(segment.NewBudget(1, 1, goExec))
+		h := MustSucceed(budget.Create(xfs.NewMem(), "3.seg"))
+		DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
+		w := MustSucceed(segment.NewWriter(h, cfg))
+		Expect(w.Write(pattern(3*segment.BlockSize + 5))).To(Succeed())
+		length, tail := w.Commit()
+		com := segment.Committed{
+			Config:  cfg,
+			Key:     6,
+			Length:  int64(length),
+			TailCRC: tail,
+		}
+		rd := segment.NewReader(nil)
+		p := make([]byte, 2*segment.BlockSize)
+		var err error
+		Expect(testing.AllocsPerRun(10, func() {
+			err = errors.Join(err, rd.Read(h, com, p[:10], 100))
+			err = errors.Join(err, rd.Read(h, com, p, segment.BlockSize))
+		})).To(BeZero())
+		Expect(err).ToNot(HaveOccurred())
+	})
 })

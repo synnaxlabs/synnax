@@ -204,6 +204,16 @@ class TestSend:
         assert res.message == "hello"
         assert dct["called"]
 
+    def test_params(self, client: HTTPClient) -> None:
+        """Should send the params of the call as headers, ahead of any middleware."""
+        res = client.send(
+            "/middlewareCheck",
+            Message(id=1, message="hello"),
+            Message,
+            params={"Test": "test"},
+        )
+        assert res.id == 2
+
 
 @pytest.mark.http
 class TestUpload:

@@ -28,11 +28,7 @@ var _ = Describe(
 			opened := openDBOnFS(ctx, xfs.NewMem(), opts...)
 			DeferCleanup(func() { Expect(opened.Close()).To(Succeed()) })
 			db = opened
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
-			)).To(Succeed())
+			createWithIndex(ctx, db, index, data, telem.Int64T)
 		}
 		BeforeEach(func(ctx SpecContext) { create(ctx) })
 		open := func(

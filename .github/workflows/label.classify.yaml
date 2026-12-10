@@ -51,7 +51,7 @@ concurrency:
 jobs:
   label:
     name: Label
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: read
       contents: read

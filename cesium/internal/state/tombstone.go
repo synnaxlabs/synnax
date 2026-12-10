@@ -50,7 +50,7 @@ func (c *core) checkTombstone(
 		return err
 	}
 	for _, s := range ch.segs {
-		for i, p := range s.dur.pointers {
+		for i, p := range s.dur.pointers.All() {
 			if p.First < start && p.Last >= start {
 				leftEnd = cutAt{s, i}
 			}
@@ -116,7 +116,7 @@ func (c *core) checkClock(t *log.Tombstone, before map[uint32]*log.Tombstone) er
 		if b := before[s.key]; b != nil {
 			ptrs = cut(s.vis.ID, ptrs, b)
 		}
-		for _, p := range ptrs {
+		for _, p := range ptrs.All() {
 			if hits(p, gone) {
 				return ClockError{
 					Clock: t.Key,
@@ -150,7 +150,7 @@ func checkCut(key uint32, side string, cut *log.Cut, end, at cutAt) error {
 		return refuse("tombstone of key %d has a stale %s cut in segment %d", key, side,
 			cut.Segment)
 	}
-	p := at.seg.dur.pointers[at.i]
+	p := at.seg.dur.pointers.At(at.i)
 	a := telem.Alignment(cut.Alignment)
 	first, last := p.Alignment.SampleIndex(), p.Alignment.SampleIndex()+p.Samples-1
 	stamp := telem.TimeStamp(cut.Stamp)
@@ -183,7 +183,7 @@ func removed(ch *keyEntry, t *log.Tombstone) []alignSpan {
 	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
 	var out []alignSpan
 	for _, s := range ch.segs {
-		for _, p := range s.dur.pointers {
+		for _, p := range s.dur.pointers.All() {
 			left, right := names(t.Left, s.vis.ID, p), names(t.Right, s.vis.ID, p)
 			if !left && !right && (p.Last < start || p.First >= end) {
 				continue
@@ -246,39 +246,41 @@ func (c *core) tombstone(t *log.Tombstone) error {
 	return nil
 }
 
-// growPending returns dur, the durable pointers of s with a Tombstone applied, in a new
-// array, with the visible samples of s that no durable record covers grown on. A sample
-// that extended a durable pointer extends the cut pointer only when it follows it, as a
-// replay of its record does. BeginDelete refuses a range that reaches these samples. It
-// returns an error when s lacks the first stamp of the commit after its durable view.
-func (s *segEntry) growPending(dur []Pointer) ([]Pointer, error) {
-	n := len(s.dur.pointers)
-	vis := make([]Pointer, len(dur), len(dur)+len(s.vis.Pointers)-n+1)
-	copy(vis, dur)
-	if n > 0 && s.vis.Pointers[n-1].Samples > s.dur.pointers[n-1].Samples {
-		d, v := s.dur.pointers[n-1], s.vis.Pointers[n-1]
+// growPending returns dur, the durable pointers of s with a Tombstone applied, with the
+// visible samples of s that no durable record covers grown on. A sample that extended a
+// durable pointer extends the cut pointer only when it follows it, as a replay of its
+// record does. BeginDelete refuses a range that reaches these samples. It returns an
+// error when s lacks the first stamp of the commit after its durable view.
+func (s *segEntry) growPending(dur Pointers) (Pointers, error) {
+	vis := dur.clip()
+	n := s.dur.pointers.Len()
+	if n > 0 && s.vis.Pointers.At(n-1).Samples > s.dur.pointers.At(n-1).Samples {
+		d, v := s.dur.pointers.At(n-1), s.vis.Pointers.At(n-1)
 		a := d.Alignment.AddSamples(d.Samples)
 		i := slices.IndexFunc(s.commits, func(c commitStart) bool {
 			return c.alignment == a
 		})
 		if i < 0 {
-			return nil, errors.Newf("state: segment %d holds no first stamp of its "+
-				"commit at alignment %v", s.vis.ID, a)
+			return Pointers{}, errors.Newf("state: segment %d holds no first stamp of "+
+				"its commit at alignment %v", s.vis.ID, a)
 		}
 		p, extended := grow(vis, a, s.commits[i].first, v.Last, d.Offset+d.Length,
 			v.Offset+v.Length, v.Samples-d.Samples)
-		vis = extend(vis, p, extended, true)
+		vis = extend(vis, p, extended)
 	}
-	return append(vis, s.vis.Pointers[n:]...), nil
+	for i := n; i < s.vis.Pointers.Len(); i++ {
+		vis = vis.add(s.vis.Pointers.At(i))
+	}
+	return vis, nil
 }
 
-// cut returns a new slice of ptrs, the pointers of segment seg, with the samples of t's
-// range taken out. A pointer that a cut names keeps its samples on the far side of the
-// cut.
-func cut(seg uint64, ptrs []Pointer, t *log.Tombstone) []Pointer {
+// cut returns ptrs, the pointers of segment seg, with the samples of t's range taken
+// out, in a new array. A pointer that a cut names keeps its samples on the far side of
+// the cut.
+func cut(seg uint64, ptrs Pointers, t *log.Tombstone) Pointers {
 	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
-	out := make([]Pointer, 0, len(ptrs)+1)
-	for _, p := range ptrs {
+	out := make([]Pointer, 0, ptrs.Len()+1)
+	for _, p := range ptrs.All() {
 		left, right := names(t.Left, seg, p), names(t.Right, seg, p)
 		if !left && !right && (p.Last < start || p.First >= end) {
 			out = append(out, p)
@@ -313,7 +315,7 @@ func cut(seg uint64, ptrs []Pointer, t *log.Tombstone) []Pointer {
 			})
 		}
 	}
-	return out
+	return ownedPointers(out)
 }
 
 // Ref is a durable pointer and its segment.
@@ -347,7 +349,7 @@ type Ends struct {
 func (c *keyEntry) ends(start, end telem.TimeStamp) (Ends, bool) {
 	e, found := Ends{Key: c.key}, false
 	for _, seg := range c.segs {
-		for _, p := range seg.dur.pointers {
+		for _, p := range seg.dur.pointers.All() {
 			if p.First >= end || p.Last < start {
 				continue
 			}
@@ -374,13 +376,14 @@ func (s *State) pending(
 ) (*Writer, span, bool) {
 	for _, seg := range c.segs {
 		dur := seg.dur.pointers
-		for i, p := range seg.vis.Pointers {
+		for i, p := range seg.vis.Pointers.All() {
 			first := p.First
-			if i < len(dur) {
-				if dur[i].Last >= p.Last {
+			if i < dur.Len() {
+				d := dur.At(i)
+				if d.Last >= p.Last {
 					continue
 				}
-				first = dur[i].Last + 1
+				first = d.Last + 1
 			}
 			if first > last || p.Last < start {
 				continue
@@ -400,7 +403,7 @@ func (s *State) addStamps(e *Edge) {
 	from := p.Alignment.SampleIndex()
 	to := from + p.Samples
 	for _, seg := range s.core.channels[e.Segment.Clock].segs {
-		for _, q := range seg.dur.pointers {
+		for _, q := range seg.dur.pointers.All() {
 			first := q.Alignment.SampleIndex()
 			if q.Alignment.DomainIndex() == p.Alignment.DomainIndex() &&
 				first < to && first+q.Samples > from {

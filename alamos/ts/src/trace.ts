@@ -145,8 +145,7 @@ export class Tracer {
 /** A span in a trace that can be used to track function execution */
 export interface Span {
   /**
-   * The key identifying the span: the key passed to the tracing method that started
-   * it.
+   * The key identifying the span: the key passed to the tracing method that started it.
    */
   key: string;
   /**

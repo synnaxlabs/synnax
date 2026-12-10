@@ -9,15 +9,18 @@
 
 import "@/feature/mqtt/broker/Connect.css";
 
-import type { mqtt, tls } from "@synnaxlabs/client";
+import { type mqtt, TimeSpan, type tls } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import {
   type formSchema,
@@ -25,6 +28,7 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/mqtt/broker/queries";
+import { SCAN_TYPE } from "@/feature/mqtt/broker/scan";
 import { Address } from "@/platform/address";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -32,7 +36,10 @@ import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
-const INTEGRATION = "mqtt";
+/** The name a rack lists in its integrations when its Driver runs MQTT. */
+const INTEGRATION_KEY = "mqtt";
+
+const MAKE = "mqtt";
 
 const DEFAULT_NAME = "MQTT";
 
@@ -157,6 +164,28 @@ const MODE_ITEMS = (
   </>
 );
 
+const parseGroups = (text: string): string[] =>
+  text
+    .split(",")
+    .map((group) => group.trim())
+    .filter((group) => group !== "");
+
+const GroupsInput = ({
+  value,
+  onChange,
+  ...rest
+}: Input.Control<string[]>): ReactElement => (
+  <Input.Text
+    {...rest}
+    value={value.join(", ")}
+    onChange={(text) => onChange(parseGroups(text))}
+    onlyChangeOnBlur
+    placeholder="All groups"
+  />
+);
+
+const renderGroups = Component.renderProp(GroupsInput);
+
 const SparkplugFields = (): ReactElement => {
   const { set } = Form.useContext();
   const mode = Form.useFieldValue(path.sparkplug.mode);
@@ -180,9 +209,71 @@ const SparkplugFields = (): ReactElement => {
           padHelpText={false}
         />
       )}
+      <Form.Field<string[]>
+        path={path.sparkplug.groups}
+        label="Groups"
+        padHelpText={false}
+      >
+        {renderGroups}
+      </Form.Field>
+      <Text.Text level="small" color={9}>
+        Separate groups with commas, or leave them empty to browse every group.
+      </Text.Text>
     </>
   );
 };
+
+const ClientIDInput = ({
+  value,
+  onChange,
+  ...rest
+}: Input.Control<string | undefined>): ReactElement => (
+  <Input.Text
+    {...rest}
+    value={value ?? ""}
+    onChange={(text) => onChange(text === "" ? undefined : text)}
+    placeholder="Auto"
+  />
+);
+
+const renderClientID = Component.renderProp(ClientIDInput);
+
+const KEEP_ALIVE_MAX = TimeSpan.seconds(65535);
+
+const checkKeepAlive = (span: TimeSpan): string | null => {
+  if (span.lessThan(TimeSpan.SECOND)) return "Keep alive must be 1s or more";
+  if (span.greaterThan(KEEP_ALIVE_MAX))
+    return `Keep alive must be ${Input.formatTimeSpan(KEEP_ALIVE_MAX)} or less`;
+  if (!span.truncate(TimeSpan.SECOND).equals(span))
+    return "Keep alive must be a whole number of seconds";
+  return null;
+};
+
+const KeepAliveInput = (props: Input.Control<number>): ReactElement => (
+  <Input.TimeSpan {...props} inline unit={TimeSpan.SECOND} check={checkKeepAlive} />
+);
+
+const renderKeepAlive = Component.renderProp(KeepAliveInput);
+
+const AdvancedFields = (): ReactElement => (
+  <>
+    <Flex.Box x>
+      <Form.Field<string | undefined>
+        path={path.clientId}
+        label="Client ID"
+        padHelpText={false}
+      >
+        {renderClientID}
+      </Form.Field>
+      <Form.Field<number> path={path.keepAlive} label="Keep alive" padHelpText={false}>
+        {renderKeepAlive}
+      </Form.Field>
+    </Flex.Box>
+    <Text.Text level="small" color={9}>
+      An empty client ID gives a stable ID made from the broker.
+    </Text.Text>
+  </>
+);
 
 const Connect = ({
   deviceKey,
@@ -196,8 +287,19 @@ const Connect = ({
     afterSave: ({ get }) => close(get(path.key).value),
   });
   const rack = Form.useFieldValue(path.rack, { ctx: form });
+  const clientId = Form.useFieldValue(path.clientId, { ctx: form });
+  const keepAlive = Form.useFieldValue(path.keepAlive, { ctx: form });
+  const [advanced, setAdvanced] = useState<boolean | null>(null);
+  // A broker with custom settings opens the section once, so that edits to them do not
+  // close it.
+  if (
+    advanced == null &&
+    (clientId != null || keepAlive !== ZERO_FORM_VALUES.keepAlive)
+  )
+    setAdvanced(true);
+  const advancedShown = advanced === true;
   const reason = Rack.useBlockedReason({
-    integration: INTEGRATION,
+    integration: INTEGRATION_KEY,
     name: "MQTT",
     rack,
   });
@@ -214,7 +316,7 @@ const Connect = ({
           <Form.Sections>
             <Form.Section title="Connection">
               <AddressField />
-              <PlatformDevice.RackField integration={INTEGRATION} />
+              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Security">
               <TransportFields />
@@ -222,6 +324,21 @@ const Connect = ({
             </Form.Section>
             <Form.Section title="Sparkplug B">
               <SparkplugFields />
+            </Form.Section>
+            <Form.Section
+              title="Advanced"
+              actions={
+                <Button.Button
+                  variant="text"
+                  size="small"
+                  onClick={() => setAdvanced(!advancedShown)}
+                  aria-expanded={advancedShown}
+                >
+                  {advancedShown ? "Hide" : "Show"}
+                </Button.Button>
+              }
+            >
+              {advancedShown && <AdvancedFields />}
             </Form.Section>
           </Form.Sections>
         </Form.Form>
@@ -238,7 +355,22 @@ const Connect = ({
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
+export const useConnectModal = PlatformDevice.createConnectModal(
+  Connect,
+  INTEGRATION_KEY,
+);
+
+export const NETWORK: PlatformDevice.Network = {
+  key: INTEGRATION_KEY,
+  name: "MQTT",
+  title: "MQTT broker",
+  description: "Subscribe and publish to topics on an MQTT broker, with Sparkplug B.",
+  icon: <Icon.Logo.MQTT />,
+  make: MAKE,
+  scanType: SCAN_TYPE,
+  location: { shape: "address", hiddenSchemes: ["mqtt://", "mqtts://"] },
+  Connect,
+};
 
 const HEADER = ["MQTT broker", "Connect"];
 

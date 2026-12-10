@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UploadBody } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
 import { group } from "@/group";
 import { resource } from "@/resource";
@@ -55,10 +55,9 @@ const importParamsZ = z
 export type FilenameOptions =
   | {
       /**
-       * The name of the file the resource was read from. When the file's contents
-       * carry no top-level `name` field, the Core names the imported resource after
-       * the file, with any trailing extension stripped. A `name` in the file always
-       * wins.
+       * The name of the file the resource was read from. When the file's contents carry
+       * no top-level `name` field, the Core names the imported resource after the file,
+       * with any trailing extension stripped. A `name` in the file always wins.
        */
       filename: string;
       fileName?: never;

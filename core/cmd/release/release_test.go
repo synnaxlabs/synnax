@@ -74,8 +74,8 @@ var _ = Describe("Run", func() {
 			}
 		})
 
-		// expectStatement checks that text is one statement of the statement spec
-		// var, signed by the key of kid 1.
+		// expectStatement checks that text is one statement of the statement spec var,
+		// signed by the key of kid 1.
 		expectStatement := func(text []byte) {
 			GinkgoHelper()
 			rawURL := base64.RawURLEncoding

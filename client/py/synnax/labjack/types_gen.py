@@ -16,7 +16,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device_, task
+from synnax import channel as channel_, task
+from synnax.labjack import device as device_
 from x import telem, thermocouple
 
 TEMPERATURE_UNITS_CELSIUS: Literal["C"] = "C"
@@ -168,7 +169,7 @@ class ReadConfig(task.ReadConfig):
             scans.
     """
 
-    device: device_.Key = ""
+    device: device_.Key | None = None
     channels: list[ReadChannel] = Field(default_factory=list)
     device_scan_backlog_warn_on_count: int | None = Field(
         default=None, ge=1, le=4294967295
@@ -182,14 +183,16 @@ class ReadConfig(task.ReadConfig):
         return hash(self.key)
 
 
-class WriteConfig(task.WriteConfig):
+class WriteConfig(task.PersistConfig):
     """Configures a LabJack write task.
 
     Attributes:
+        device: Is the key of the device the task writes to.
         state_rate: Is the rate at which output state is reported to Synnax, in Hertz.
         channels: Are the channels the task drives.
     """
 
+    device: device_.Key | None = None
     state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
     channels: list[WriteChannel] = Field(default_factory=list)
 

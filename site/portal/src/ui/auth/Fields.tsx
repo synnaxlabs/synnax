@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import type { PropsWithChildren, ReactElement, SubmitEvent } from "react";
 
@@ -33,3 +34,24 @@ export const Fields = ({
     </Flex.Box>
   );
 };
+
+export interface SubmitProps extends PropsWithChildren {
+  /** loading shows the button as busy while the submit runs. */
+  loading: boolean;
+  disabled?: boolean;
+}
+
+/** Submit is the full-width button that submits an auth page's {@link Fields}. */
+export const Submit = ({ loading, disabled, children }: SubmitProps): ReactElement => (
+  <Button.Button
+    type="submit"
+    variant="filled"
+    size="large"
+    full="x"
+    justify="center"
+    disabled={disabled}
+    status={loading ? "loading" : undefined}
+  >
+    {children}
+  </Button.Button>
+);

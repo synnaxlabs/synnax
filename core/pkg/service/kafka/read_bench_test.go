@@ -36,7 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -392,7 +392,7 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	f := newFactory()
 	groups := createBenchGroups(ctx, sc)
 	brokers := benchBrokers()
-	dev := createDevice(ctx, kafka.Properties{Brokers: brokers})
+	dev := createCluster(ctx, kafka.Properties{Brokers: brokers})
 	topic := uniqueTopic()
 	producer := openBenchProducer(ctx, brokers, topic)
 	t, startTask := configureBenchTask(ctx, f, dev, topic, groups, sc)
@@ -516,14 +516,14 @@ func openBenchProducer(
 func configureBenchTask(
 	ctx context.Context,
 	f driver.Factory,
-	dev device.Device,
+	dev kcluster.Cluster,
 	topic string,
 	groups []benchGroup,
 	sc benchScenario,
 ) (task.Task, func()) {
 	GinkgoHelper()
 	cfg := kafka.ReadConfig{
-		Device:      dev.Key,
+		Device:      new(dev.Key),
 		Topics:      oneTopic(topic, benchRecords(ctx, groups, sc)),
 		StartOffset: kafka.StartOffsetEarliest,
 	}

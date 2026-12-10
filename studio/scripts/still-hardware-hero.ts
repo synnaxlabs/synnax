@@ -94,7 +94,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       await item.dispatchEvent("click");
       await session.settle(400);
     }
-    await session.waitFor(capture.treeItem(page, "device:", "NI PXIe-6363"));
+    await session.waitFor(capture.treeItem(page, "ni_device:", "NI PXIe-6363"));
     // On the empty part of the main nav, so nothing on screen shows its hover state.
     await session.moveTo({ x: 26, y: 600 });
     await session.settleWall(1500);

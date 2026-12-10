@@ -26,6 +26,7 @@ import (
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -194,6 +195,9 @@ var _ = Describe("Codec", func() {
 				}),
 			}}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.View]()).To(Equal("View"))
+		})
 	})
 })
 

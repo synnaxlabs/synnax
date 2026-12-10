@@ -10,6 +10,8 @@
 package units
 
 import (
+	"math"
+
 	"github.com/synnaxlabs/arc/types"
 )
 
@@ -50,8 +52,8 @@ var registry = map[string]types.Unit{
 	"mg":  {Dimensions: types.DimMass, Scale: 1e-6, Name: "mg"},
 	"g":   {Dimensions: types.DimMass, Scale: 1e-3, Name: "g"},
 	"kg":  {Dimensions: types.DimMass, Scale: 1, Name: "kg"},
-	"lb":  {Dimensions: types.DimMass, Scale: 0.453592, Name: "lb"},
-	"oz":  {Dimensions: types.DimMass, Scale: 0.0283495, Name: "oz"},
+	"lb":  {Dimensions: types.DimMass, Scale: 0.45359237, Name: "lb"},
+	"oz":  {Dimensions: types.DimMass, Scale: 0.45359237 / 16, Name: "oz"},
 	"ton": {Dimensions: types.DimMass, Scale: 1000, Name: "ton"},
 
 	// Pressure units (base: Pascals)
@@ -65,9 +67,13 @@ var registry = map[string]types.Unit{
 	"GPa":  {Dimensions: types.DimPressure, Scale: 1e9, Name: "GPa"},
 	"bar":  {Dimensions: types.DimPressure, Scale: 1e5, Name: "bar"},
 	"mbar": {Dimensions: types.DimPressure, Scale: 100, Name: "mbar"},
-	"psi":  {Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"},
+	"psi": {
+		Dimensions: types.DimPressure,
+		Scale:      0.45359237 * 9.80665 / (0.0254 * 0.0254),
+		Name:       "psi",
+	},
 	"atm":  {Dimensions: types.DimPressure, Scale: 101325, Name: "atm"},
-	"torr": {Dimensions: types.DimPressure, Scale: 133.322, Name: "torr"},
+	"torr": {Dimensions: types.DimPressure, Scale: 101325.0 / 760, Name: "torr"},
 
 	// Frequency units (base: Hertz)
 	"Hz":  {Dimensions: types.DimFrequency, Scale: 1, Name: "Hz"},
@@ -113,8 +119,8 @@ var registry = map[string]types.Unit{
 
 	// Angle units (base: radians)
 	"rad": {Dimensions: types.DimAngle, Scale: 1, Name: "rad"},
-	"deg": {Dimensions: types.DimAngle, Scale: 0.0174533, Name: "deg"},
-	"rev": {Dimensions: types.DimAngle, Scale: 6.28319, Name: "rev"},
+	"deg": {Dimensions: types.DimAngle, Scale: math.Pi / 180, Name: "deg"},
+	"rev": {Dimensions: types.DimAngle, Scale: 2 * math.Pi, Name: "rev"},
 
 	// Data units (base: bits)
 	"bit":  {Dimensions: types.DimData, Scale: 1, Name: "bit"},

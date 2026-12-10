@@ -46,23 +46,25 @@ print(f"Target Device Name: {DEVICE_NAME}")
 print()
 
 # Check if device exists
-existing_device = client.devices.retrieve(name=DEVICE_NAME, ignore_not_found=True)
+found = client.labjack.devices.retrieve(name=[DEVICE_NAME])
 
-if existing_device is None:
+if not found:
     print("✓ Device not found - nothing to delete.")
     print()
     print("The device is already disconnected from Synnax.")
     print("=" * 70)
     sys.exit(0)
 
+existing_device = found[0]
+
 # Device found - show info and prompt for confirmation
 print("Device found:")
 print(f"- Name: {existing_device.name}")
 print(f"- Model: {existing_device.model}")
-print(f"- Key: {existing_device.key}")
-print(f"- Location: {existing_device.location}")
+print(f"- Serial: {existing_device.serial}")
+print(f"- Connection: {existing_device.connection}")
 print()
-print("⚠ Warning: This will also delete all tasks associated with this device!")
+print("⚠ Synnax refuses to delete a device that a task uses. Delete its tasks first.")
 print()
 print("Are you sure you want to delete this device? [Y/N]: ", end="", flush=True)
 
@@ -78,12 +80,11 @@ if response in ("y", "yes"):
     print("Deleting device...")
 
     try:
-        client.devices.delete([existing_device.key])
+        client.labjack.devices.delete(existing_device.key)
 
         print("✓ Device deleted successfully!")
         print()
         print("The LabJack device has been disconnected from Synnax.")
-        print("All associated tasks have been removed.")
         print()
         print("To reconnect, run: uv run python examples/labjack/connect_device.py")
         print("=" * 70)

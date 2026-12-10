@@ -100,7 +100,7 @@ first.
 import synnax as sy
 from synnax import mqtt
 
-broker = client.devices.retrieve(name="Plant broker")
+broker = client.mqtt.brokers.retrieve(name="Plant broker")
 cmd_time = client.channels.create(
     name="valve1_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )

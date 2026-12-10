@@ -17,7 +17,7 @@ from uuid import UUID
 import synnax as sy
 from framework.utils import create_indexed_pair
 from synnax.arc.task import Task as ArcTask
-from tests.driver.task import StatusWatch, expect_status
+from tests.driver.task import StatusWatch
 from tests.hitl.remote_driver import DRIVER, RemoteDriver, RemoteDriverCase
 
 _ENV_FILE = "/etc/synnax/driver.env"
@@ -106,18 +106,7 @@ class ServiceCase[DriverT: ServiceDriver](RemoteDriverCase[DriverT]):
         self.log("Testing: the service starts the Driver again after a kill")
         with StatusWatch(self.client, [tsk.key]) as watch:
             self.driver.ssh(f"sudo -n kill -9 {killed}")
-            started = watch.wait(
-                lambda s: s.message == "Started task",
-                timeout=_RESTART_TIMEOUT,
-                expected='"Started task"',
-            )
-        expect_status(
-            started,
-            variant="success",
-            message="Started task",
-            description="",
-            running=True,
-        )
+            watch.wait_started(timeout=_RESTART_TIMEOUT)
         if (pid := self.driver.pid()) == killed:
             raise AssertionError(f"Driver {killed} still runs after the kill")
         self.log(f"Driver {pid} replaced Driver {killed}")

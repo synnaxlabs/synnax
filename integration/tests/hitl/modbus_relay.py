@@ -45,6 +45,7 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
     task_name = "HITL Modbus Relay Loopback"
     SAMPLE_RATE = 20 * sy.Rate.HZ
     STREAM_RATE = 10 * sy.Rate.HZ
+    _commands: list[int] = []
 
     @classmethod
     def resources(cls) -> frozenset[str]:
@@ -85,6 +86,18 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
     def _channel_keys(self, task: sy.modbus.ReadTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
 
+    @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
+
+    @override
+    def teardown(self) -> None:
+        try:
+            super().teardown()
+        finally:
+            with self._try_to("delete command channels"):
+                delete_channels(self.client, self._commands)
+
     def run(self) -> None:
         assert self.tsk is not None
         inputs = self._channel_keys(self.tsk)
@@ -98,6 +111,7 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
             )
             for n in range(_WIRED_RELAYS)
         ]
+        self._commands = commands
         write = sy.modbus.WriteTask(
             name=f"{self.task_name} Write",
             device=self.tsk.config.device,
@@ -134,9 +148,8 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                         {**dict.fromkeys(commands, 0), cmd_idx.key: sy.Timestamp.now()}
                     )
         finally:
-            # The Core refuses to delete a channel that a task uses.
+            # The Core refuses to delete a Modbus server that a task uses.
             self.client.tasks.delete(write.key)
-            delete_channels(self.client, commands)
 
     def _wait_for_levels(
         self, streamer: sy.Streamer, inputs: list[int], levels: tuple[int, ...]

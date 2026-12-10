@@ -81,8 +81,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         // The first task write is the started status, and the second is a re-send.
         if (owns(this->rack, req.statuses(0))) {
             if (this->beats++ == 0) return {{}, freighter::UNREACHABLE};
@@ -109,8 +112,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->rack, req.statuses(0)))
             this->beats++;
         else if (this->task_writes++ < this->lost)
@@ -134,8 +140,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (!owns(this->rack, req.statuses(0)))
             this->task_writes++;
         else if (this->beats++ == 1)
@@ -160,8 +169,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->rack, req.statuses(0))) {
             auto [stat, err] = synnax::rack::Status::from_proto(req.statuses(0));
             if (err) return {{}, err};
@@ -192,8 +204,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->owner, req.statuses(0))) this->writes++;
         grpc::status::SetResponse res;
         *res.mutable_statuses() = req.statuses();
@@ -209,11 +224,14 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error> send_with(
+        const std::string &,
+        google::protobuf::Empty &,
+        const freighter::SendOptions &
+    ) override {
         grpc::connectivity::CheckResponse res;
         res.set_node_version("0.0.0");
-        res.set_node_time((x::telem::TimeStamp::now() -
+        res.set_node_time((x::telem::Timestamp::now() -
                            x::telem::TimeSpan(this->skew.load()))
                               .nanoseconds());
         return {res, x::errors::NIL};
@@ -617,7 +635,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     client->connectivity = std::make_shared<synnax::connection::Checker>(
         std::move(check_transport),
         x::telem::HOUR,
-        "0.0.0",
+        std::make_shared<synnax::connection::Versions>("0.0.0"),
         "",
         x::telem::SECOND
     );
@@ -714,9 +732,9 @@ TEST(RackStatusHealth, KeepsErrorOverRackWarning) {
 TEST(RackStatusHealth, RackWarningClearsAtItsTime) {
     const task::RackWarning w{
         .message = "Failed to reach the Core",
-        .clears_at = x::telem::TimeStamp(x::telem::SECOND),
+        .clears_at = x::telem::Timestamp(x::telem::SECOND),
     };
-    ASSERT_FALSE(w.at(x::telem::TimeStamp(x::telem::MILLISECOND)).empty());
-    ASSERT_TRUE(w.at(x::telem::TimeStamp(x::telem::SECOND)).empty());
+    ASSERT_FALSE(w.at(x::telem::Timestamp(x::telem::MILLISECOND)).empty());
+    ASSERT_TRUE(w.at(x::telem::Timestamp(x::telem::SECOND)).empty());
 }
 }

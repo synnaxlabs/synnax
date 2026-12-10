@@ -148,7 +148,7 @@ TEST(testFreighter, testCancelerHoldMoveAssign) {
 }
 
 /// @brief it should fail a send_cancellable whose canceler cancelled without sending,
-/// and send otherwise, for a client that keeps the default send_cancellable.
+/// and send otherwise.
 TEST(testFreighter, testDefaultSendCancellable) {
     class Client final : public UnaryClient<int, int> {
     public:
@@ -156,7 +156,8 @@ TEST(testFreighter, testDefaultSendCancellable) {
 
         void use(std::shared_ptr<Middleware>) override {}
 
-        std::pair<int, x::errors::Error> send(const std::string &, int &req) override {
+        std::pair<int, x::errors::Error>
+        send_with(const std::string &, int &req, const SendOptions &) override {
             this->sent++;
             return {req, x::errors::NIL};
         }

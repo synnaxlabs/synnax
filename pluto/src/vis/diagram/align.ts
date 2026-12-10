@@ -254,9 +254,9 @@ export const sharedGap = (
 };
 
 /**
- * Places the layouts one after another along the direction, in position order, with
- * the given gaps between them. The anchor stays still, or the first layout when no
- * layout has the anchor's key.
+ * Places the layouts one after another along the direction, in position order, with the
+ * given gaps between them. The anchor stays still, or the first layout when no layout
+ * has the anchor's key.
  * @param gaps - one gap for every pair of neighbors, or each gap in position order.
  */
 export const stackNodes = (
@@ -329,10 +329,10 @@ const overlapsAcross = (a: box.Box, b: box.Box, dir: direction.Direction): boole
 
 /**
  * @returns how far each mover moves so that lines whose end handles face each other run
- * straight. A line counts only while its two symbols overlap across it, so a wider
- * step stays a bend. A selected mover moves to a partner outside the selection.
- * Otherwise, the mover with fewer lines moves. A fixed mover never moves. Each line
- * sees the moves before it, and an end of a line already straightened never moves.
+ * straight. A line counts only while its two symbols overlap across it, so a wider step
+ * stays a bend. A selected mover moves to a partner outside the selection. Otherwise,
+ * the mover with fewer lines moves. A fixed mover never moves. Each line sees the moves
+ * before it, and an end of a line already straightened never moves.
  */
 export const straightenLines = ({
   lines,

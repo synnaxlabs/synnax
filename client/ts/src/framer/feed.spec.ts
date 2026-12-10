@@ -518,6 +518,25 @@ describe("Feed", () => {
       }
     });
 
+    it("should not batch reads whose ranges differ below a millisecond", async () => {
+      const core = createCore();
+      const direct = core.openFeed(OPTIONS);
+      const [a] = core.data.map((ch) => ch.key);
+      const end = START.add(TimeSpan.seconds(1));
+      const wide = new TimeRange(START, end);
+      const narrow = new TimeRange(START.add(TimeSpan.microseconds(1)), end);
+      const subs = [wide, narrow].map((tr) =>
+        direct.subscribe({ ...latest([a], 1000), window: staticWindow(tr) }),
+      );
+      try {
+        const [all, after] = await Promise.all(subs.map((sub) => loaded(sub, a)));
+        expect(after).toHaveLength(all.length - 1);
+      } finally {
+        subs.forEach((sub) => sub.close());
+        await direct.close();
+      }
+    });
+
     it("should read a stored channel's latest samples again on a miss", async () => {
       const core = createCore();
       let onMissed: (() => void) | undefined;

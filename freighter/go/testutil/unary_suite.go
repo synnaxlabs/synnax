@@ -117,8 +117,8 @@ func passClientParamToUnaryServer(deps unaryDeps) func(ctx ginkgo.SpecContext) {
 	}
 }
 
-// clientParam is set by a client middleware. A transport may change the case of a
-// param key on the wire, so getParam matches it in any case.
+// clientParam is set by a client middleware. A transport may change the case of a param
+// key on the wire, so getParam matches it in any case.
 const clientParam = "X-Client-Param"
 
 func getParam(ctx freighter.Context) string {

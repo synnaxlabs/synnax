@@ -55,7 +55,7 @@ report_status(std::shared_ptr<task::Context> ctx, const Device<Properties> &dev)
         synnax::device::Status status{
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Device connected",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details = {.connected = reach == transport::Reach::REACHED},
             .owner = synnax::device::resource_id(key),
         };

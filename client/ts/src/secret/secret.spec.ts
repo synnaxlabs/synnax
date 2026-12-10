@@ -46,13 +46,15 @@ interface Request {
   where?: { key?: { eq?: secret.Key; in?: secret.Key[] } };
   includeUses?: boolean;
   secrets?: Array<{ key: secret.Key; name: string }>;
+  command?: { args?: unknown };
 }
 
 /**
  * Creates a secret client on a fake transport and a pushed change stream. Each secret
  * that the transport returns has the uses of `core.usesOf`. A retrieve that asks for
  * uses waits in `core.held` while `core.holding` is set, then throws `core.failure` if
- * set. A create waits for `core.create`. A retrieve that selects by no key is a list
+ * set. A create waits for `core.create`. A grant create puts its command args in
+ * `core.grantArgs`. A retrieve that selects by no key is a list
  * fetch: it counts in `listFetches` and returns no secrets. The cache reports errors to
  * `errors`, and a spec fails on each error that it does not take out. With `closed`,
  * the stream opens only once `open` is called. With `streamless`, the cache has no
@@ -79,6 +81,7 @@ const createFakeSecrets = async ({
     held: [] as Array<() => void>,
     create: Promise.resolve(),
     failure: undefined as Error | undefined,
+    grantArgs: [] as unknown[],
   };
   const send = async (target: string, req: Request, _: z.ZodType, res: z.ZodType) => {
     if (target === "/secret/create") {
@@ -94,6 +97,10 @@ const createFakeSecrets = async ({
       });
     }
     if (target === "/secret/delete") return res.parse({});
+    if (target === "/secret/grant/create") {
+      core.grantArgs.push(req.command?.args);
+      return res.parse({ grant: uuid.create() });
+    }
     if (target !== "/secret/retrieve")
       throw new Error(`unexpected request to ${target}`);
     if (req.where?.key == null) {
@@ -1043,16 +1050,35 @@ describe("Secret", () => {
       expect(second).not.toEqual(first);
     });
 
-    it("should store command args in snake case, as a task reads them", async () => {
+    it("should send command args in snake case, as a task reads them", async () => {
+      const { secrets, core } = await createFakeSecrets({ streamless: true });
+      await secrets.grant({
+        subject: rack.resourceID(1),
+        secrets: [uuid.create()],
+        command: {
+          task: uuid.create(),
+          type: "test_connection",
+          args: { connection: { apiKey: "k", recordKey: "r" } },
+        },
+      });
+      expect(core.grantArgs).toEqual([
+        { connection: { api_key: "k", record_key: "r" } },
+      ]);
+    });
+
+    it("should run the command that a grant holds with its secrets", async () => {
       const client = createTestClient();
-      const [r] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
+      const [r] = await client.racks.retrieve({
+        embedded: true,
+        integrations: "kafka",
+      });
       const scan = await client.tasks.retrieve({
-        type: "sift_scan",
+        type: "kafka_scan",
         rack: r.key,
         one: true,
       });
       const s = await client.secrets.create({
-        name: "Sift API key",
+        name: "Kafka password",
         source: "stored",
         value: "abc",
       });
@@ -1062,7 +1088,16 @@ describe("Secret", () => {
         command: {
           task: scan.key,
           type: "test_connection",
-          args: { connection: { uri: "127.0.0.1:1", apiKey: s.key } },
+          args: {
+            cluster: {
+              key: uuid.create(),
+              name: "Unreachable",
+              rack: r.key,
+              brokers: [{ host: "127.0.0.1", port: 1 }],
+              auth: { mechanism: "plain", username: "user", password: s.key },
+              reads: [],
+            },
+          },
         },
       });
       const state = await scan.executeCommandSync({
@@ -1070,7 +1105,7 @@ describe("Secret", () => {
         timeout: TimeSpan.seconds(10),
         args: { grant },
       });
-      expect(state.message).toBe("Failed to reach Sift");
+      expect(state.message).toBe("Failed to reach broker");
     });
 
     it("should throw a NotFoundError for a missing secret", async () => {

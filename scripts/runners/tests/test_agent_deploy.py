@@ -318,7 +318,7 @@ class TestInstallCommands:
         assert linux == [
             f"curl -fsSL -o /tmp/agent_install.sh {source}/scripts/runners/"
             f"agent_install.sh && bash /tmp/agent_install.sh {COMMIT} 203.0.113.7 Y2E= "
-            "ubuntu-build-bot self-hosted,linux,x64,ubuntu-build-bot"
+            "ubuntu-build-bot self-hosted,linux,x64,ubuntu-build-bot,ubuntu-cpp-bot"
         ]
         assert f"'{source}/scripts/runners/agent_install.ps1'" in windows[-1]
         assert f"-Commit '{COMMIT}' -CoreHost '203.0.113.7' -Ca 'Y2E='" in windows[-1]
@@ -455,6 +455,20 @@ class TestScalerPaused:
         with scaler_paused(client):
             pass
         assert client.written(SCALER_CMD) == []
+
+    def test_should_say_that_a_scaler_that_was_off_stays_off(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with scaler_paused(Controller(False)):
+            pass
+        assert "scaler was off before the deploy" in capsys.readouterr().out
+
+    def test_should_say_nothing_about_a_scaler_that_was_on(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with scaler_paused(Controller()):
+            pass
+        assert "scaler was off" not in capsys.readouterr().out
 
     def test_should_turn_the_scaler_on_again_when_the_block_fails(self) -> None:
         client = Controller()

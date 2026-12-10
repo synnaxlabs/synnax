@@ -1,0 +1,591 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package labjack_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+)
+
+var _ = Describe("Cutover", func() {
+	var (
+		node     testutil.Node
+		stat     *status.Service
+		rackSvc  *rack.Service
+		rackKey  rack.Key
+		channels *channel.Service
+		devices  *legacy.Service
+		groups   *group.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		node = testutil.NewNode(ctx)
+		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: channeltestutil.NameRules(),
+		}))
+		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
+		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
+		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
+		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:      node.DB,
+			HostKey: node.Identity.HostKey,
+			Status:  stat,
+			DriverRole: MustSucceed(
+				racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
+			),
+		}))
+		rackKey = rackSvc.EmbeddedKey
+		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
+			DB:      node.DB,
+			HostKey: node.Identity.HostKey,
+			Status:  stat,
+			Group:   groups,
+		}))
+		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+			Rack:   rackSvc,
+		}))
+	})
+
+	inTx := func(ctx context.Context, f func(tx gorp.Tx) error) {
+		GinkgoHelper()
+		Expect(node.DB.WithTx(ctx, f)).To(Succeed())
+	}
+
+	createChannels := func(ctx context.Context, count int) channel.Keys {
+		GinkgoHelper()
+		chs := make([]channel.Channel, count)
+		for i := range chs {
+			chs[i] = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+		}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).CreateMany(ctx, &chs)
+		})
+		return channel.KeysFromChannels(chs)
+	}
+
+	createLegacy := func(ctx context.Context, d legacy.Device) legacy.Device {
+		GinkgoHelper()
+		d.Rack = rackKey
+		d.Make = "LabJack"
+		if d.Location == "" {
+			d.Location = "LJM_ctUSB"
+		}
+		if d.Model == "" {
+			d.Model = "LJM_dtT7"
+		}
+		if d.Name == "" {
+			d.Name = "T7-0001"
+		}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).Create(ctx, &d)
+		})
+		return d
+	}
+
+	openLabJack := func(ctx context.Context) *labjack.Service {
+		GinkgoHelper()
+		return MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:      node.DB,
+			Status:  stat,
+			Legacy:  devices,
+			Channel: channels,
+		}))
+	}
+
+	retrieve := func(
+		ctx context.Context,
+		svc *labjack.Service,
+		key legacy.Key,
+	) device.Device {
+		GinkgoHelper()
+		var d device.Device
+		Expect(svc.Devices.NewRetrieve().
+			Where(device.MatchKeys(legacy.TypedKey(key))).
+			Entry(&d).
+			Exec(ctx, node.DB)).To(Succeed())
+		return d
+	}
+
+	It("Should move a T7 with its channels", func(ctx SpecContext) {
+		keys := createChannels(ctx, 7)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"identifier":      "t7",
+				"readIndex":       keys[0],
+				"writeStateIndex": keys[1],
+				"AI": map[string]any{
+					"channels": map[string]any{"AIN0": keys[2]},
+				},
+				"AO": map[string]any{"channels": map[string]any{
+					"DAC0": map[string]any{"command": keys[3], "state": keys[4]},
+					"DAC1": map[string]any{"command": 0, "state": keys[4]},
+				}},
+				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[5]}},
+				"DO": map[string]any{"channels": map[string]any{
+					"DIO5": map[string]any{"command": keys[6]},
+				}},
+			},
+		})
+		d := retrieve(ctx, openLabJack(ctx), "470010001")
+		Expect(d.Serial).To(Equal(uint32(470010001)))
+		Expect(d.Model).To(Equal(device.ModelT7))
+		Expect(d.Connection).To(Equal(device.ConnectionUSB))
+		Expect(d.Identifier).To(Equal("t7"))
+		Expect(d.ReadIndex).To(HaveValue(Equal(keys[0])))
+		Expect(d.WriteStateIndex).To(HaveValue(Equal(keys[1])))
+		Expect(d.Ports.Variant).To(Equal(device.T7Ports{
+			AnalogInput: map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[2]},
+			AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
+				"DAC0": {Command: keys[3], State: &keys[4]},
+			},
+			DigitalInput: map[device.T7DigitalPort]channel.Key{"DIO4": keys[5]},
+			DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
+				"DIO5": {Command: keys[6]},
+			},
+		}))
+		Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+	})
+
+	It("Should drop indexes and outputs whose channels no longer exist", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 2)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"readIndex":       999998,
+				"writeStateIndex": 999999,
+				"AO": map[string]any{"channels": map[string]any{
+					"DAC0": map[string]any{"command": 999997},
+					"DAC1": map[string]any{"command": keys[0], "state": 999996},
+				}},
+				"DO": map[string]any{"channels": map[string]any{
+					"DIO5": map[string]any{"command": 999995},
+					"DIO6": map[string]any{"command": keys[1]},
+				}},
+			},
+		})
+		d := retrieve(ctx, openLabJack(ctx), "470010001")
+		Expect(d.ReadIndex).To(BeNil())
+		Expect(d.WriteStateIndex).To(BeNil())
+		ports, ok := d.Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.AnalogOutput).To(Equal(
+			map[device.AnalogOutputPort]channel.CommandStatePair{
+				"DAC1": {Command: keys[0]},
+			},
+		))
+		Expect(ports.DigitalOutput).To(Equal(
+			map[device.T7DigitalPort]channel.CommandStatePair{
+				"DIO6": {Command: keys[1]},
+			},
+		))
+	})
+
+	It("Should move a T8 with a dangling output state", func(ctx SpecContext) {
+		keys := createChannels(ctx, 3)
+		createLegacy(ctx, legacy.Device{
+			Key:   "480010001",
+			Model: "LJM_dtT8",
+			Properties: msgpack.EncodedJSON{
+				"readIndex": keys[0],
+				"AI": map[string]any{
+					"channels": map[string]any{"AIN0": keys[1]},
+				},
+				"DO": map[string]any{"channels": map[string]any{
+					"DIO4": map[string]any{"command": keys[2], "state": 999999},
+				}},
+			},
+		})
+		d := retrieve(ctx, openLabJack(ctx), "480010001")
+		Expect(d.Model).To(Equal(device.ModelT8))
+		ports, ok := d.Ports.Variant.(device.T8Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.AnalogInput).To(Equal(
+			map[device.T8AnalogInputPort]channel.Key{"AIN0": keys[1]},
+		))
+		Expect(ports.DigitalOutput).To(Equal(
+			map[device.T8DigitalPort]channel.CommandStatePair{
+				"DIO4": {Command: keys[2]},
+			},
+		))
+	})
+
+	It("Should drop an input on a pin that is also an output", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 2)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[0]}},
+				"DO": map[string]any{"channels": map[string]any{
+					"DIO4": map[string]any{"command": keys[1]},
+				}},
+			},
+		})
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.DigitalInput).To(BeEmpty())
+		Expect(ports.DigitalOutput).To(HaveKey(device.T7DigitalPort("DIO4")))
+	})
+
+	It("Should keep an input whose output on the same pin no longer exists", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 1)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[0]}},
+				"DO": map[string]any{"channels": map[string]any{
+					"DIO4": map[string]any{"command": 999999},
+				}},
+			},
+		})
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.DigitalInput).To(HaveKey(device.T7DigitalPort("DIO4")))
+		Expect(ports.DigitalOutput).To(BeEmpty())
+	})
+
+	It("Should drop a T4 analog input on a pin that is also digital", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 2)
+		createLegacy(ctx, legacy.Device{
+			Key:   "440010001",
+			Model: "LJM_dtT4",
+			Properties: msgpack.EncodedJSON{
+				"AI": map[string]any{"channels": map[string]any{"AIN4": keys[0]}},
+				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[1]}},
+			},
+		})
+		ports, ok := retrieve(ctx, openLabJack(ctx), "440010001").
+			Ports.Variant.(device.T4Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.AnalogInput).To(BeEmpty())
+		Expect(ports.DigitalInput).To(HaveKey(device.T4DigitalPort("DIO4")))
+	})
+
+	It("Should drop a digital port that addresses an attached Mux80", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 2)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
+				"DI": map[string]any{"channels": map[string]any{"DIO20": keys[1]}},
+			},
+		})
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.Mux80Attached).To(BeTrue())
+		Expect(ports.DigitalInput).To(BeEmpty())
+	})
+
+	It("Should attach a Mux80 to a T7 that reads AIN48 and up", func(ctx SpecContext) {
+		keys := createChannels(ctx, 1)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
+			},
+		})
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.Mux80Attached).To(BeTrue())
+	})
+
+	DescribeTable(
+		"Should map the location to a connection",
+		func(ctx SpecContext, location string, expected device.Connection) {
+			createLegacy(ctx, legacy.Device{Key: "470010001", Location: location})
+			Expect(retrieve(ctx, openLabJack(ctx), "470010001").Connection).
+				To(Equal(expected))
+		},
+		Entry("Wi-Fi", "LJM_ctWIFI", device.ConnectionWifi),
+		Entry("TCP", "LJM_ctTCP", device.ConnectionEthernet),
+		Entry("Ethernet", "LJM_ctETHERNET", device.ConnectionEthernet),
+		Entry("network TCP", "LJM_ctNETWORK_TCP", device.ConnectionEthernet),
+		Entry("USB", "LJM_ctUSB", device.ConnectionUSB),
+		Entry("anything else", "LJM_ctANY", device.ConnectionUSB),
+	)
+
+	DescribeTable(
+		"Should map the LJM device type to a model",
+		func(ctx SpecContext, model string, expected device.Model) {
+			createLegacy(ctx, legacy.Device{Key: "470010001", Model: model})
+			Expect(retrieve(ctx, openLabJack(ctx), "470010001").Model).
+				To(Equal(expected))
+		},
+		Entry("T4", "LJM_dtT4", device.ModelT4),
+		Entry("T7", "LJM_dtT7", device.ModelT7),
+		Entry("T8", "LJM_dtT8", device.ModelT8),
+	)
+
+	It("Should warn when a device leaves its group", func(ctx SpecContext) {
+		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
+		g := group.Group{Name: "Pumps", Parent: new(rackKey.ResourceID())}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return groups.NewWriter(tx).Create(ctx, &g)
+		})
+		inTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
+		})
+		core, logs := observer.New(zapcore.WarnLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:              node.DB,
+			Status:          stat,
+			Legacy:          devices,
+			Channel:         channels,
+			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+		}))
+		Expect(logs.FilterMessageSnippet("left its group").
+			FilterField(zap.String("key", d.Key)).
+			Len()).To(Equal(1))
+	})
+
+	It("Should replace a typed device that already holds the serial", func(
+		ctx SpecContext,
+	) {
+		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+		}))
+		existing := device.Device{
+			Rack:       rackKey,
+			Name:       "T7-0001",
+			Serial:     470010001,
+			Connection: device.ConnectionUSB,
+			Model:      device.ModelT7,
+			Ports:      device.Ports{Variant: device.T7Ports{}},
+		}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
+		})
+		Expect(pre.Close()).To(Succeed())
+		createLegacy(ctx, legacy.Device{Key: "470010001", Name: "Bench T7"})
+		svc := openLabJack(ctx)
+		d := retrieve(ctx, svc, "470010001")
+		Expect(d.Key).To(Equal(legacy.TypedKey("470010001")))
+		Expect(d.Name).To(Equal("Bench T7"))
+		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
+	})
+
+	It("Should keep a typed device when its legacy row is quarantined", func(
+		ctx SpecContext,
+	) {
+		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     node.DB,
+			Status: stat,
+		}))
+		existing := device.Device{
+			Rack:       rackKey,
+			Name:       "T4-0001",
+			Serial:     440010001,
+			Connection: device.ConnectionUSB,
+			Model:      device.ModelT4,
+			Ports:      device.Ports{Variant: device.T4Ports{}},
+		}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
+		})
+		Expect(pre.Close()).To(Succeed())
+		keys := createChannels(ctx, 1)
+		createLegacy(ctx, legacy.Device{
+			Key:   "440010001",
+			Model: "LJM_dtT4",
+			Properties: msgpack.EncodedJSON{
+				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
+			},
+		})
+		svc := openLabJack(ctx)
+		Expect(svc.Devices.NewRetrieve().
+			Where(device.MatchKeys(existing.Key)).
+			Exists(ctx, node.DB)).To(BeTrue())
+	})
+
+	It("Should carry the status of a device", func(ctx SpecContext) {
+		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
+		s := legacy.Status{
+			Owner:   new(d.ResourceID()),
+			Name:    d.Name,
+			Time:    telem.TimeStamp(42),
+			Variant: status.VariantSuccess,
+			Message: "Device present",
+		}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return stat.NewWriter(tx).Set(ctx, &s)
+		})
+		typed := retrieve(ctx, openLabJack(ctx), d.Key)
+		var got device.Status
+		Expect(stat.NewRetrieve[device.StatusDetails]().
+			Where(status.MatchOwners[device.StatusDetails](typed.ResourceID())).
+			Entry(&got).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(got.Time).To(Equal(telem.TimeStamp(42)))
+		Expect(got.Message).To(Equal("Device present"))
+	})
+
+	It("Should clear an identifier that a 0.62 Core refuses", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "470010001",
+			Properties: msgpack.EncodedJSON{"identifier": "1-bad"},
+		})
+		Expect(retrieve(ctx, openLabJack(ctx), "470010001").Identifier).To(BeEmpty())
+	})
+
+	It("Should drop channels that no longer exist", func(ctx SpecContext) {
+		keys := createChannels(ctx, 1)
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001",
+			Properties: msgpack.EncodedJSON{
+				"AI": map[string]any{"channels": map[string]any{
+					"AIN0": keys[0],
+					"AIN1": 999999,
+				}},
+			},
+		})
+		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
+			Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
+		Expect(ports.AnalogInput).To(Equal(
+			map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
+		))
+	})
+
+	It("Should leave devices of other makes in place", func(ctx SpecContext) {
+		ni := legacy.Device{
+			Key:      "01BB4F2A",
+			Rack:     rackKey,
+			Location: "Dev1",
+			Name:     "NI 9205",
+			Make:     "NI",
+			Model:    "NI 9205",
+		}
+		inTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).Create(ctx, &ni)
+		})
+		openLabJack(ctx)
+		Expect(devices.NewRetrieve().
+			Where(legacy.MatchKeys(ni.Key)).
+			Exists(ctx, node.DB)).To(BeTrue())
+	})
+
+	DescribeTable(
+		"Should quarantine a device that cannot move",
+		func(ctx SpecContext, d legacy.Device) {
+			d = createLegacy(ctx, d)
+			svc := openLabJack(ctx)
+			b, closer := MustSucceed2(
+				node.DB.Get([]byte("sy_device_quarantine/" + d.Key)),
+			)
+			DeferClose(closer)
+			Expect(string(b)).To(ContainSubstring(d.Key))
+			Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+		},
+		Entry("a key that is not a serial number", legacy.Device{Key: "abc"}),
+		Entry("a key above uint32", legacy.Device{Key: "4294967296"}),
+		Entry("an unknown model", legacy.Device{Key: "470010001", Model: "LJM_dtT9"}),
+		Entry("properties that do not decode", legacy.Device{
+			Key:        "470010001",
+			Properties: msgpack.EncodedJSON{"readIndex": "none"},
+		}),
+	)
+
+	It("Should quarantine a device with a port its model does not have", func(
+		ctx SpecContext,
+	) {
+		keys := createChannels(ctx, 1)
+		d := createLegacy(ctx, legacy.Device{
+			Key:   "440010001",
+			Model: "LJM_dtT4",
+			Properties: msgpack.EncodedJSON{
+				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
+			},
+		})
+		svc := openLabJack(ctx)
+		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + d.Key)))
+		DeferClose(closer)
+		Expect(string(b)).To(ContainSubstring("AIN48"))
+	})
+
+	DescribeTable("Should refuse to delete a moved device that a task config uses",
+		func(ctx SpecContext, store func(*labjack.Service) config.Store) {
+			createLegacy(ctx, legacy.Device{Key: "470010001"})
+			svc := openLabJack(ctx)
+			tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+				DB:     node.DB,
+				Status: stat,
+				Rack:   rackSvc,
+				Device: devices,
+				Stores: svc.Stores(),
+			}))
+			key := legacy.TypedKey("470010001")
+			MustSucceed(tasks.Create(ctx, store(svc), msgpack.EncodedJSON{
+				"device": key.String(),
+			}))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Devices.NewWriter(tx).Delete(ctx, key)
+			})).To(MatchError(validate.ErrValidation))
+			Expect(svc.Devices.NewRetrieve().
+				Where(device.MatchKeys(key)).
+				Exists(ctx, node.DB)).To(BeTrue())
+		},
+		Entry("read", func(s *labjack.Service) config.Store { return s.Read }),
+		Entry("write", func(s *labjack.Service) config.Store { return s.Write }),
+	)
+})

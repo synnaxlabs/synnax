@@ -18,7 +18,6 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
 import type { Command } from "@/platform/command";
 
 export * from "@/feature/device/Connect";
@@ -33,14 +32,14 @@ export * from "@/platform/device/external";
 export const COMMANDS: Command.Command[] = [
   ...CONNECT_COMMANDS,
   CREATE_RACK_COMMAND,
-  ...(FLAGS.typedHTTPServers ? HTTP.Server.COMMANDS : HTTP.Device.COMMANDS),
-  ...Kafka.Device.COMMANDS,
+  ...HTTP.Server.COMMANDS,
+  Kafka.Cluster.CONNECT_COMMAND,
   ...Modbus.Server.COMMANDS,
-  ...MQTT.Device.COMMANDS,
+  MQTT.Broker.CONNECT_COMMAND,
   ...OPCUA.Server.COMMANDS,
-  ...Sift.Device.COMMANDS,
-  ...(FLAGS.typedSerialPorts ? Serial.Port.COMMANDS : Serial.Device.COMMANDS),
-  ...(FLAGS.typedTCPServers ? TCP.Server.COMMANDS : TCP.Device.COMMANDS),
-  ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),
+  Sift.Environment.CONNECT_COMMAND,
+  ...Serial.Port.COMMANDS,
+  ...TCP.Server.COMMANDS,
+  ...UDP.Socket.COMMANDS,
   ...CAN.Device.COMMANDS,
 ];
