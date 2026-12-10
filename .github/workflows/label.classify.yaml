@@ -53,7 +53,6 @@ jobs:
     name: Label
     runs-on: [self-hosted, control]
     permissions:
-      actions: read
       contents: read
     timeout-minutes: 10
     steps:
@@ -63,6 +62,19 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
+      # The reads of the run use the App token too, so they do not spend the GITHUB_TOKEN
+      # limit that every workflow of the repository shares.
+      - name: Create an App token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
+          private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          permission-actions: read
+          permission-contents: read
+          permission-issues: write
+          permission-pull-requests: write
+
       # Picks the merge of the latest attempt. A run whose merge failed has no results,
       # so the classifier marks each surface as an error. A failed request still fails
       # the job.
@@ -70,7 +82,7 @@ jobs:
         id: find
         env:
           GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
           RUN_ID: ${{ inputs.run_id }}
         run: |
           names=$(.github/scripts/gh_api.sh --paginate \
@@ -86,28 +98,18 @@ jobs:
         with:
           name: ${{ steps.find.outputs.name }}
           run-id: ${{ inputs.run_id }}
-          github-token: ${{ github.token }}
+          github-token: ${{ steps.token.outputs.token }}
           path: ${{ runner.temp }}/results
 
       - name: List the jobs of the run
         env:
           GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
           RUN_ID: ${{ inputs.run_id }}
         run: |
           mkdir -p "$RUNNER_TEMP/results"
-          gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" \
+          gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
             --jq ".jobs[].name" > "$RUNNER_TEMP/results/jobs"
-
-      - name: Create an App token
-        id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
-          private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
-          permission-contents: read
-          permission-issues: write
-          permission-pull-requests: write
 
       - name: Classify
         env:
