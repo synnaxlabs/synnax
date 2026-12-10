@@ -177,9 +177,10 @@ func (w *Writer) Write(
 // its first commit. The returned bool is true when it skipped a channel of an index
 // with samples to commit. The end is then zero on the old layout. On the pointer log
 // layout, it is the end of the last commit, or the start of the writer before its first
-// commit. The samples of a skipped channel stay uncommitted. Commit calls skip as Write
-// does. A nil skip skips nothing. A group that a write skipped since its last commit,
-// with no later write landing in it, commits nothing.
+// commit. The samples of a skipped channel stay uncommitted, and a later commit that
+// does not skip the channel stores them. Commit calls skip as Write does. A nil skip
+// skips nothing. A group that a write skipped since its last commit, with no later
+// write landing in it, commits nothing.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
