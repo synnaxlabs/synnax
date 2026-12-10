@@ -82,7 +82,8 @@ const BUDGET_SHARE = 0.75;
 /**
  * The frame interval that the budget assumes, in milliseconds, until the loop has seen
  * two frames in a row: that of a 120 Hz display. Until then, a display of up to 120 Hz
- * gets a budget within its frame.
+ * gets a budget within its frame. A frame that probes for a faster display also takes
+ * the budget of this interval.
  */
 const FIRST_INTERVAL = 1000 / 120;
 
@@ -190,8 +191,6 @@ export class Loop {
    * interval was longer, or of the frame that learned the interval.
    */
   private probed = 0;
-  /** The CPU time, in milliseconds, that the low requests of this frame share. */
-  private budget = BUDGET_SHARE * FIRST_INTERVAL;
   private readonly clear: (region: box.Box, canvases: CanvasVariant[]) => void;
   /** A callback to run after each render call. */
   private readonly afterRender?: () => void;
@@ -277,7 +276,7 @@ export class Loop {
     this.wake();
   }
 
-  private render(): void {
+  private render(budget: number): void {
     const { requests, held, stats } = this;
     const removed = this.removed;
     this.removed = [];
@@ -292,7 +291,7 @@ export class Loop {
     const forced = new Set<string>();
     removed.forEach((r) => this.redrawUnder(r, forced));
     this.holdLost();
-    const frame = this.take(forced);
+    const frame = this.take(forced, budget);
     // Each key under the old box of a moved request joins the frame, as the frame
     // clears that box. A key that joins can have moved too, and forEach visits the
     // keys that join while it runs.
@@ -340,7 +339,7 @@ export class Loop {
   // key, then low requests in the order they were queued while their costs keep the
   // frame within its budget, and at least one. It picks before the frame clears
   // anything, so a request that waits keeps what it drew.
-  private take(forced: Set<string>): Map<string, Request> {
+  private take(forced: Set<string>, budget: number): Map<string, Request> {
     const frame = new Map<string, Request>();
     const low: Request[] = [];
     let elapsed = 0;
@@ -354,7 +353,7 @@ export class Loop {
     });
     for (let i = 0; i < low.length; i++) {
       const cost = this.cost(low[i]);
-      if (i > 0 && elapsed + cost > this.budget) break;
+      if (i > 0 && elapsed + cost > budget) break;
       frame.set(low[i].key, low[i]);
       elapsed += cost;
     }
@@ -477,9 +476,8 @@ export class Loop {
     const interval = this.interval ?? FIRST_INTERVAL;
     const probe = interval > FIRST_INTERVAL && time - this.probed >= PROBE_PERIOD;
     if (probe) this.probed = time;
-    this.budget = BUDGET_SHARE * (probe ? FIRST_INTERVAL : interval);
     try {
-      this.render();
+      this.render(BUDGET_SHARE * (probe ? FIRST_INTERVAL : interval));
     } catch (e) {
       this.handleError(e, "Failed to render");
     }

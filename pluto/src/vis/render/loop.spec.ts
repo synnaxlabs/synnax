@@ -1019,6 +1019,20 @@ describe("Loop", () => {
         expect(counts(100 + HZ_144, 100 + 2 * HZ_144)).toEqual([1, 5]);
       });
 
+      it("should not raise the budget of a display faster than 120 Hz to probe", () => {
+        const { loop, timed, many, setMany, counts, show } = createMany();
+        const big = () => timed("big", { cost: 6, region: slot(60) });
+        loop.set(big());
+        counts(50);
+        loop.set(many("b0"));
+        loop.set(big());
+        counts(100);
+        setMany();
+        expect(counts(100 + HZ_144, 100 + 2 * HZ_144)).toEqual([1, 5]);
+        const { drawn } = show(HZ_144, 100 + 3 * HZ_144, 1500);
+        expect(Math.max(...drawn)).toBe(5);
+      });
+
       it("should keep the budget of a display faster than 120 Hz within its frame after a frame that missed one", () => {
         const { loop, timed, setMany, counts } = createMany();
         setMany();
