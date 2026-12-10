@@ -57,4 +57,26 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			"import math\nfunc f() f32 { return inf }",
 		),
 	)
+
+	It("Should write the path of the channel with the highest key when only "+
+		"channels in folders hold the bare name", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		east, west := folder("east"), folder("west")
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "pt"},
+			func(cs []channelv1.Channel) {
+				cs[0].Group = &east.Key
+				cs[1].Group = &west.Key
+			},
+			east,
+			west,
+		)
+		Expect(stored[1].Key()).To(BeNumerically(">", stored[0].Key()))
+		arcs := storeArcs(ctx, n, []string{"func f() f32 { return pt }"}, nil)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("func f() f32 { return west.pt }"))
+		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+	})
 })
