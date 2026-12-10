@@ -47,6 +47,19 @@ cc_binary(
 )
 
 cc_binary(
+    name = "end_to_end_bench",
+    srcs = ["end_to_end_bench.cpp"],
+    deps = [
+        ":pipeline",
+        "//driver/bypass",
+        "//driver/control",
+        "//driver/pipeline",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
     name = "writer_bench",
     srcs = ["writer_bench.cpp"],
     deps = [
