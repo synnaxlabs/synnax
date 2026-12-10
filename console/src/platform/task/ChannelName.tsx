@@ -73,8 +73,10 @@ interface NameProps extends Omit<
   "channel" | "defaultName" | "suffix" | "namePath" | "icon" | "skipped"
 > {
   name: string;
-  /** Takes a rename. Without it, the name is read only. */
-  /** Receives the new name. A promise that resolves false shows the old name again. */
+  /**
+   * Takes a rename. Without it, the name is read only. A promise that resolves false
+   * shows the old name again.
+   */
   onRename?: (name: string) => void | Promise<boolean>;
 }
 

@@ -242,13 +242,17 @@ const openRow = async (from: string, child: string): Promise<void> => {
 
 const programText = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
 
-/** Creates a program whose text names the channel at path. */
-const createProgram = async (path: string): Promise<arc.Arc> =>
+/** Creates a program whose text is raw. */
+const createProgramFrom = async (raw: string): Promise<arc.Arc> =>
   await client.arcs.create({
     name: uniqueName("program"),
     type: "automation",
-    source: { mode: "text", text: { raw: programText(path) } },
+    source: { mode: "text", text: { raw } },
   });
+
+/** Creates a program whose text names the channel at path. */
+const createProgram = async (path: string): Promise<arc.Arc> =>
+  await createProgramFrom(programText(path));
 
 const textOf = async (program: arc.Arc): Promise<string> => {
   const { source } = await client.arcs.retrieve(program.key);
@@ -539,6 +543,43 @@ describe("folder impact dialog", () => {
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       expect(await textOf(program)).toBe(text);
     });
+
+    it("should note a program that names a channel of a folder without its group", async () => {
+      const top = await createFolder();
+      const folder = await client.groups.create({
+        parent: group.resourceID(top.key),
+        name: `rig ${uniqueName("folder")}`,
+      });
+      const ch = await createChannel(folder);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(top);
+      const name = uniqueName("folder");
+      await renameRow(folder.name, name);
+      const kept = await findGroupOf("Text that cannot be edited");
+      await within(kept).findByText(program.name);
+      expect(within(kept).getByText("Bare name")).toBeTruthy();
+      fireEvent.click(await findEnabled("Rename"));
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
+      expect(await textOf(program)).toBe(programText(ch.name));
+    });
+
+    it("should edit a program whose text does not parse, with a note", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const ch = await createChannel(folder);
+      const broken = (path: string): string => `func a() f64 {\n    return ${path} +\n`;
+      const program = await createProgramFrom(
+        broken(pathOf(top.name, folder.name, ch.name)),
+      );
+      await renderChannelTree(top);
+      const name = uniqueName("folder");
+      await renameRow(folder.name, name);
+      await screen.findByText(program.name);
+      expect(screen.getByText("Text has errors")).toBeTruthy();
+      fireEvent.click(await findEnabled("Rename"));
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
+      expect(await textOf(program)).toBe(broken(pathOf(top.name, name, ch.name)));
+    });
   });
 
   describe("move", () => {
@@ -657,6 +698,32 @@ describe("folder impact dialog", () => {
       fireEvent.click(await findEnabled("Move"));
       await waitFor(async () => expect(await channelKeysIn(to)).toContain(moved.key));
       expect(await shownBy(holder)).toBe(deleted.key);
+    });
+
+    it("should keep every table on the deleted channel when the user clears Reconnect all", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const name = uniqueName("ch");
+      const { deleted, holders } = await createDeleted(to, name, 2);
+      const moved = await createChannel(from, name);
+      await renderChannelTree(top);
+      await openRow(from.name, name);
+      dragOnto(getTreeRow(name), getTreeRow(to.name));
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Reconnect all" }));
+      await waitFor(() =>
+        expect(screen.getByRole("checkbox", { name: "Reconnect all" })).toHaveProperty(
+          "checked",
+          false,
+        ),
+      );
+      for (const holder of holders)
+        expect(
+          screen.getByRole("checkbox", { name: `${holder.name} Reconnect` }),
+        ).toHaveProperty("checked", false);
+      fireEvent.click(await findEnabled("Move"));
+      await waitFor(async () => expect(await channelKeysIn(to)).toContain(moved.key));
+      for (const holder of holders) expect(await shownBy(holder)).toBe(deleted.key);
     });
   });
 
