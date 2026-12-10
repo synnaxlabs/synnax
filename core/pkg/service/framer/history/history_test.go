@@ -47,7 +47,7 @@ func openStreamer(ctx context.Context, key channel.Key) (
 		SendOpenAck: true,
 	}))
 	requests, responses := confluencetestutil.Attach(streamer, 10)
-	sCtx, cancel := signal.Isolated()
+	sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	DeferCleanup(func() {
 		requests.Close()

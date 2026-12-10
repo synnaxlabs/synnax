@@ -414,7 +414,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Bounds:    telem.TimeRangeMax,
 						Reduction: reduction,
 					}))
-					sCtx, cancel := signal.Isolated()
+					sCtx, cancel := signal.WithCancel(ctx)
 					defer cancel()
 					requests, _ := confluencetestutil.Attach(stream)
 					stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())

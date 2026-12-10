@@ -341,7 +341,7 @@ var _ = Describe("Writer", func() {
 				Keys:           channel.Keys{ch.Key()},
 				Start:          10 * telem.SecondTS,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(

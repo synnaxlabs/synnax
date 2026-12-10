@@ -231,7 +231,7 @@ func (e *benchStreamerEnv) openPipeline(
 		b.Fatalf("failed to create streamer: %v", err)
 	}
 	var sCtx signal.Context
-	sCtx, p.cancel = signal.Isolated()
+	sCtx, p.cancel = signal.WithCancel(e.ctx)
 	p.inlet, p.outlet = confluencetestutil.Attach(s)
 	s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	<-p.outlet.Outlet()
