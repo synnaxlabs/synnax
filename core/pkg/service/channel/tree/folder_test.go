@@ -298,6 +298,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 						db,
 						g.Key,
 						name,
+						nil,
 						impact.PlanOptions{},
 					))
 				}
@@ -558,6 +559,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 						db,
 						keys,
 						&to.Key,
+						nil,
 						impact.PlanOptions{},
 					))
 				}

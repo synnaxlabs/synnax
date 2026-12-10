@@ -877,6 +877,7 @@ var _ = Describe("Move", func() {
 						db,
 						live.Key(),
 						name,
+						nil,
 						impact.PlanOptions{},
 					))
 				}
