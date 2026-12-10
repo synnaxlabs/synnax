@@ -17,8 +17,9 @@
 #   seat.sh register <seat>  Registers the seat's runners in the agent-runners group,
 #                            as many as its `runners` tag, and starts each as a service.
 #                            A runner registered under another name is registered again
-#                            as <seat>-r<k>. It adds runners, never removes them, and is
-#                            safe to run again.
+#                            as <seat>-r<k>, unless it runs a job: then it fails, and a
+#                            later run renames it. It adds runners, never removes them,
+#                            and is safe to run again.
 #   seat.sh login <seat>     Signs the seat's agent CLI in, interactively.
 #   seat.sh token <login>    Stores a token from `claude setup-token`, read from stdin,
 #                            as the login, named login-<account>. It clears the login's
@@ -153,15 +154,20 @@ case $action in
         # All runners run as the runner user, so they share its agent login. SSM runs
         # the script with sh, which has no pipefail.
         run "set -eu
+busy=
 for i in \$(seq $runners); do
     dir=/home/runner/runners/\$i
     name=$seat-r\$i
     # A runner registered under another name is removed, then registered again.
     if [ -e \$dir/.runner ] && ! grep -qF \"\\\"\$name\\\"\" \$dir/.runner; then
+        # The old runner can take a queued job once the seat boots. A busy runner keeps
+        # its name until a later run, so its job is not canceled.
+        if pgrep -f \"^\$dir/bin/Runner.Worker\" > /dev/null; then
+            echo \"Runner \$i runs a job: run seat.sh register again later\" >&2
+            busy=1
+            continue
+        fi
         cd \$dir
-        # The old runner can take a queued job once the seat boots. Stop it only when
-        # it runs no job, so the job is not canceled.
-        while pgrep -f \"^\$dir/bin/Runner.Worker\" > /dev/null; do sleep 15; done
         if [ -e .service ]; then ./svc.sh stop; ./svc.sh uninstall; fi
         sudo -u runner ./config.sh remove --token $remove
     fi
@@ -179,7 +185,8 @@ for i in \$(seq $runners); do
     cd \$dir
     if [ ! -e .service ]; then ./svc.sh install runner; fi
     ./svc.sh start
-done"
+done
+[ -z \"\$busy\" ]"
         ;;
     login)
         case $agent in
