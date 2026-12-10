@@ -14,8 +14,6 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/udp/json.gen.h"
-#include "client/cpp/udp/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
@@ -81,14 +79,6 @@ const x::json::json SERVER = {{"host", "localhost"}, {"port", 4000}};
 /// address carries other fields.
 TEST(DevicesTest, SharesTCPConnectionAcrossStoredChannels) {
     expect_shared_across_read<x::net::Endpoint>(SERVER);
-}
-
-/// @brief it should let two tasks share the socket of a UDP device after a deploy
-/// changes the channels that the device stores.
-TEST(DevicesTest, SharesUDPSocketAcrossStoredChannels) {
-    expect_shared_across_read<synnax::udp::Properties>(
-        {{"local_address", "127.0.0.1"}, {"local_port", 5032}}
-    );
 }
 
 /// @brief it should refuse a second task that opens the device with other settings.

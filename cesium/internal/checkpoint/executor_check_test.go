@@ -133,7 +133,6 @@ var _ = Describe("Check: executor", func() {
 		runOwners(errs, st.Run, cp.Run)
 		Expect(st.Switch(2)).To(Succeed())
 		Eventually(func() error { return readErr(fs, 2) }).
-			WithTimeout(5 * time.Second).
 			Should(Succeed())
 	},
 		Entry("that runs each job on a goroutine", false),
@@ -245,7 +244,6 @@ var _ = Describe("Check: executor", func() {
 		Eventually(switched).WithTimeout(10 * time.Second).
 			Should(Receive(Equal(uint64(2))))
 		Eventually(func() error { return readErr(fs, 2) }).
-			WithTimeout(5 * time.Second).
 			Should(Succeed())
 	},
 		Entry("that runs each job on a goroutine", false),

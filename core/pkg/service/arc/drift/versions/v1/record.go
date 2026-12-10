@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the version 1 format of a stored drift record, which is the current
+// format, and the migration that lifts version 0 records to it.
 package v1
 
 import "github.com/synnaxlabs/gorp/migrate"
