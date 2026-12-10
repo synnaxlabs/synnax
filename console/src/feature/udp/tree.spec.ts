@@ -15,7 +15,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
-import { createRack, createTypedSocket } from "@/feature/udp/testutil";
+import { createRack, createSocket } from "@/feature/udp/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createResource,
@@ -26,10 +26,10 @@ import {
 describeResourceItem("UDP socket tree item", {
   noun: "socket",
   typeName: "UDP socket",
-  items: UDP.Socket.TREE_ITEMS,
+  items: UDP.TREE_ITEMS,
   resourceID: udp.socket.resourceID,
   createRack,
-  create: async (client, rack) => await createTypedSocket(client, rack),
+  create: async (client, rack) => await createSocket(client, rack),
   source: (c, rack) =>
     Tree.createSource(
       c.udp.sockets,
@@ -48,8 +48,8 @@ describe("UDP socket tree context menu", () => {
     const client = createTestClient();
     const writeText = stubClipboardWriteText();
     const rack = await createRack(client);
-    const record = await createTypedSocket(client, rack.key);
-    const { ContextMenu } = UDP.Socket.TREE_ITEMS.udp_socket;
+    const record = await createSocket(client, rack.key);
+    const { ContextMenu } = UDP.TREE_ITEMS.udp_socket;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
