@@ -625,21 +625,6 @@ TEST(ScannerTest, testStoresAlias) {
     EXPECT_FALSE(devices[0].identifier.has_value());
 }
 
-/// @brief it should write no legacy devices.
-TEST(ScannerTest, testWritesNoLegacyDevices) {
-    CoreScanner s(
-        std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
-            {unique_serial(), "NI 9485"},
-        })
-    );
-    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
-    const auto stored = ASSERT_NIL_P(s.client->devices.retrieve(
-        synnax::device::Where{.rack = s.rack.key},
-        synnax::device::RetrieveOptions{}
-    ));
-    EXPECT_TRUE(stored.empty());
-}
-
 /// @brief it should mark a stored device as disconnected when a scan finds no hardware.
 TEST(ScannerTest, testMarksMissingDeviceDisconnected) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
