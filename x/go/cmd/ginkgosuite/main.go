@@ -35,7 +35,10 @@ func main() {
 			os.Exit(2)
 		}
 		for _, f := range findings {
-			fmt.Fprintln(os.Stdout, f)
+			if _, err := fmt.Fprintln(os.Stdout, f); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
 		}
 		count += len(findings)
 	}
