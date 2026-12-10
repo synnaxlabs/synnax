@@ -10,7 +10,7 @@
 import { actions, modbus, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device as PlatformDevice } from "@/platform/device";
 

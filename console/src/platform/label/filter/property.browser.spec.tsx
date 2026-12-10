@@ -15,7 +15,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Label } from "@/platform/label";
 import { createTestLabel, dotColorBeside } from "@/platform/label/testutil";
