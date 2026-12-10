@@ -60,26 +60,8 @@ type compiledFunction struct {
 }
 
 // Compile translates an Arc program from intermediate representation (IR) to
-// WebAssembly bytecode.
-//
-// The function processes each function in the IR, allocating memory for the outputs of
-// multi-output functions, compiling expressions and statements into WASM instructions,
-// and generating a complete WASM module with type signatures, imports, functions, and
-// exports.
-//
-// Parameters:
-//   - ctx: Go context for cancellation
-//   - program: Arc IR containing functions, the symbol table, and type information
-//   - opts: Optional compiler configuration (e.g., WithConfig(cfg))
-//
-// Returns:
-//   - Output: Contains WASM bytecode and memory base addresses for multi-output
-//     functions
-//   - error: Compilation errors (type mismatches, undefined symbols,
-//     invalid operations)
-//
-// The compiler maintains type safety by propagating type hints through expression
-// compilation and emitting type conversions when necessary.
+// WebAssembly bytecode. It returns the WASM module and the memory base address of each
+// multi-output function.
 func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error) {
 	o := &options{}
 	for _, opt := range opts {

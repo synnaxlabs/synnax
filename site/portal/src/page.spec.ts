@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { uuid } from "@synnaxlabs/x";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   failure,
@@ -19,7 +19,7 @@ import {
   type Scoped,
 } from "@/page";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { HTTPError } from "@/server/errors";
 import { HASH_A, NOW } from "@/server/license/testutil";
 import {
@@ -37,13 +37,9 @@ const ACME = { clerkOrgID: "org_acme", name: "Acme", role: "org:member" };
 const PAGE_SIZE = 50;
 
 describe("page", () => {
-  let store: Memory;
+  const store = useMemory();
   let harness: Harness;
-  beforeAll(async () => {
-    store = await openMemory();
-  });
   beforeEach(async () => {
-    await store.clear();
     harness = createHarness(store);
     harness.directory.people.user_a = { email: "ada@example.com", name: "Ada" };
   });

@@ -13,6 +13,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -151,5 +153,39 @@ inline std::unique_ptr<task::Task> configure(
     cancel.stop();
     EXPECT_TRUE(handled);
     return std::move(tsk);
+}
+
+/// @brief expects factory to refuse an empty read task of read_type and an empty write
+/// task of write_type, with a status that names each missing field.
+inline void expect_missing_fields(
+    task::Factory &factory,
+    const std::string &read_type,
+    const std::string &write_type
+) {
+    x::breaker::Breaker cancel;
+    for (const auto &[type, description]:
+         std::vector<std::pair<std::string, std::string>>{
+             {read_type,
+              "device: this field is required\nentries: at least one entry must be "
+              "enabled"},
+             {write_type,
+              "device: this field is required\ntargets: at least one target must be "
+              "enabled"},
+         }) {
+        const auto ctx = std::make_shared<task::MockContext>(nullptr);
+        ASSERT_EQ(
+            configure(
+                factory,
+                ctx,
+                cancel,
+                synnax::task::Task{.name = "t", .type = type}
+            ),
+            nullptr
+        );
+        const auto statuses = ctx->snapshot();
+        ASSERT_EQ(statuses.size(), 1);
+        ASSERT_EQ(statuses[0].message, "Failed to configure task");
+        ASSERT_EQ(statuses[0].description, description);
+    }
 }
 }
