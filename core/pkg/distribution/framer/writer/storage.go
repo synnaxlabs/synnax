@@ -149,8 +149,8 @@ func (s *Service) clockWriters(
 		ws        = make([]*clockWriter, 0, 1)
 		sharing   = cfg.Mode == ModePersistStream && *s.cfg.PointerLogEnabled
 		gated     = cfg.Mode != ModePersistOnly
-		// Writers of data against a clock's stamps sync the clock's writers through
-		// its entry before they wait for the stamps.
+		// Writers of data against a clock's stamps sync the clock's writers through its
+		// entry before they wait for the stamps.
 		syncs = gated || *s.cfg.PointerLogEnabled
 	)
 	for _, ch := range channels {
