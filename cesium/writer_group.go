@@ -72,9 +72,9 @@ type idxWriter struct {
 	hasUncommittedData bool
 	// pending holds each channel whose samples a skip held back. A skipped index holds
 	// back every channel of the group. A write that skips a channel and lands in none,
-	// while a skip holds samples back, holds back each channel that it did not skip. A
-	// later Commit with no new samples commits only these channels, and leaves each one
-	// that a commit stored.
+	// while a skip holds samples back, holds back each channel with uncommitted
+	// samples. A later Commit with no new samples commits only these channels, and
+	// leaves each one that a commit stored.
 	pending set.Set[ChannelKey]
 	// writeSkipped is true when a write skipped a channel of the group, landed in none,
 	// and no later write landed in the group. The next Commit then commits nothing.
@@ -192,7 +192,7 @@ func (w *idxWriter) write(
 	}
 	switch {
 	case skipped && !landed:
-		w.holdBack(idx.skipped, *excluded)
+		w.holdBack(idx.skipped)
 	case skipped:
 		w.hold(*excluded)
 	}
@@ -200,25 +200,11 @@ func (w *idxWriter) write(
 }
 
 // holdBack ends the uncommitted data of a write that skipped a channel and landed in
-// none. The data that a skipped index held back stays pending for a later commit. While
-// a skip holds samples back, a commit of them also commits the index past this write,
-// so each channel that this write did not skip becomes pending too. A channel that it
-// skipped stops being pending, because a commit would store its samples with an end
-// past their own stamps.
-func (w *idxWriter) holdBack(indexSkipped bool, excluded []ChannelKey) {
-	switch {
-	case indexSkipped:
-		if w.hasUncommittedData {
-			w.holdAll()
-		}
-	case len(w.pending) > 0:
-		for key := range w.internal {
-			if slices.Contains(excluded, key) {
-				w.pending.Remove(key)
-			} else {
-				w.pending.Add(key)
-			}
-		}
+// none. When the write skipped the index, or a skip holds samples back, the uncommitted
+// samples of each channel stay pending for a later commit.
+func (w *idxWriter) holdBack(indexSkipped bool) {
+	if w.hasUncommittedData && (indexSkipped || len(w.pending) > 0) {
+		w.holdAll()
 	}
 	w.hasUncommittedData = false
 	w.writeSkipped = true
@@ -434,7 +420,8 @@ func (w *idxWriter) commitData(
 			cErr             error
 		)
 		if len(w.held) > 0 && w.held.Contains(key) {
-			left, keySkipped, cErr = leaveHeld(ctx, chW, skip)
+			left = true
+			keySkipped, cErr = leaveHeld(ctx, chW, skip)
 		} else {
 			left, keySkipped, cErr = chW.CommitHeldUnless(ctx, end, &w.group, skip)
 			if cErr == nil && !keySkipped {
@@ -461,9 +448,9 @@ func leaveHeld(
 	ctx context.Context,
 	chW *unaryWriterState,
 	skip func(ChannelKey) bool,
-) (left, skipped bool, err error) {
+) (skipped bool, err error) {
 	if !chW.uncommitted || skip == nil {
-		return true, false, nil
+		return false, nil
 	}
 	// The skip given to CommitHeldUnless always holds, so it commits nothing. It runs
 	// only when no commit stored the samples.
@@ -471,7 +458,7 @@ func leaveHeld(
 		skipped = skip(key)
 		return true
 	})
-	return true, skipped, err
+	return skipped, err
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
