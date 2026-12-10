@@ -209,6 +209,51 @@ var _ = Describe("Writer CommitHeld", func() {
 				},
 			)
 
+			DescribeTable(
+				"Should leave a channel that the writer did not write, when another "+
+					"holder wrote it and did not commit",
+				func(ctx SpecContext, onClock bool, wantStamps int64) {
+					holderKeys := []cesium.ChannelKey{data}
+					written := telem.UnaryFrame(data, telem.NewSeriesV[int64](10, 11))
+					unwritten := data
+					if onClock {
+						holderKeys = []cesium.ChannelKey{idx, data}
+						written = telem.MultiFrame(holderKeys, []telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11),
+							telem.NewSeriesV[int64](10, 11),
+						})
+						unwritten = idx
+					} else {
+						stamper := openClock(ctx)
+						mustWrite(ctx, stamper, telem.UnaryFrame(
+							idx,
+							telem.NewSeriesSecondsTSV(10, 11),
+						))
+						mustCommit(ctx, stamper)
+						Expect(stamper.Close()).To(Succeed())
+					}
+					holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: holderKeys,
+						Clock:    idx,
+						Start:    10 * telem.SecondTS,
+					}))
+					mustWrite(ctx, holder, written)
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{unwritten},
+						Clock:    idx,
+						Start:    10 * telem.SecondTS,
+					}))
+					Expect(w.CommitHeld(ctx, []cesium.ChannelKey{unwritten})).
+						To(Succeed())
+					Expect(w.Close()).To(Succeed())
+					Expect(holder.Close()).To(Succeed())
+					Expect(stamps(ctx)).To(Equal(wantStamps))
+					Expect(stored(ctx, data)).To(BeEmpty())
+				},
+				Entry("on a data channel", false, int64(2)),
+				Entry("on the clock", true, int64(0)),
+			)
+
 			It(
 				"Should drop at Close the samples of a channel that keys leave out",
 				func(ctx SpecContext) {

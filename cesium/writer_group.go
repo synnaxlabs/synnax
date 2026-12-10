@@ -465,7 +465,7 @@ func (w *idxWriter) validateHeld(keys []ChannelKey) error {
 // every data channel, and returns the first error.
 func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 	clock := w.idx.ch.Key
-	withClock := slices.Contains(keys, clock)
+	withClock := slices.Contains(keys, clock) && w.internal[clock].Wrote()
 	if withClock {
 		// A data channel reads the stamp of its last sample, which a reader sees only
 		// once the commit of the clock is visible, as in endDomain.
@@ -484,7 +484,7 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 	defer w.group.Publish()
 	var err error
 	for _, key := range keys {
-		if key == clock {
+		if key == clock || !w.internal[key].Wrote() {
 			continue
 		}
 		_, _, cErr := w.internal[key].CommitHeldUnless(ctx, 0, &w.group, nil)

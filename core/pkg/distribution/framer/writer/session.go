@@ -140,8 +140,9 @@ func (s *session) close(cause error) error {
 	return cause
 }
 
-// lost returns, at the position of each handle of the session, the keys of the handle
-// whose control moved off the session. The caller calls it before the gates release.
+// lost returns, at the position of each handle of the session, every key of the handle
+// that the session lacks control of: the keys whose control moved off the session, and
+// the keys that it never controlled. The caller calls it before the gates release.
 func (s *session) lost() [][]cesium.ChannelKey {
 	lost := make([][]cesium.ChannelKey, len(s.ws))
 	for i, c := range s.ws {

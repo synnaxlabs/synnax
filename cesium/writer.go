@@ -267,14 +267,15 @@ func (w *Writer) EndDomain(
 
 // CommitHeld commits the uncommitted samples of each channel of keys with no skip, as
 // EndDomain commits a channel that a write held: the clock first, then each data
-// channel through the stamp of its own last sample. It leaves a channel with nothing to
-// commit, or whose samples another holder's commit already stored. When keys leave out
-// the clock that the writer writes, a data channel that waits for its uncommitted
-// stamps stays uncommitted, and Close drops it with them. When another writer's clock
-// does not stamp the samples of a data channel yet, CommitHeld still commits the other
-// channels, then returns an error that wraps index.ErrDiscontinuous and breaks the
-// writer. A key that the writer does not write is a validation error, and CommitHeld
-// then commits nothing. On the pointer log layout, CommitHeld commits nothing.
+// channel through the stamp of its own last sample. It leaves a channel that the writer
+// did not write, a channel with nothing to commit, and a channel whose samples another
+// holder's commit already stored. When keys leave out the clock that the writer writes,
+// a data channel that waits for its uncommitted stamps stays uncommitted, and Close
+// drops it with them. When another writer's clock does not stamp the samples of a data
+// channel yet, CommitHeld still commits the other channels, then returns an error that
+// wraps index.ErrDiscontinuous and breaks the writer. A key that is not a channel of
+// the writer is a validation error, and CommitHeld then commits nothing. On the pointer
+// log layout, CommitHeld commits nothing.
 func (w *Writer) CommitHeld(ctx context.Context, keys []ChannelKey) error {
 	w.guard.check()
 	if err := w.check(); err != nil {

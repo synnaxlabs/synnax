@@ -229,8 +229,8 @@ func leaveClocks(ws []*clockWriter) error {
 }
 
 // closeOwn closes the own writer of each handle of ws. First it commits, with no skip,
-// the samples of the keys that lost holds at the handle's position, whose control moved
-// off the session. lost is nil for a writer that did not finish its open.
+// the samples of the keys that lost holds at the handle's position, which the session
+// lacks control of. lost is nil for a writer that did not finish its open.
 func closeOwn(ws []*clockWriter, lost [][]cesium.ChannelKey) error {
 	var err error
 	for i, c := range ws {

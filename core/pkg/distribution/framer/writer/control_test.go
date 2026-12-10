@@ -665,6 +665,34 @@ var _ = Describe("Control moved from Cesium", func() {
 						Expect(read(ctx, telem.TimeRangeMax, d1)).To(BeEmpty())
 					},
 				)
+				DescribeTable(
+					"Should store nothing at close on a channel that the writer never "+
+						"controlled, when its holder closes in control with no commit",
+					func(ctx SpecContext, onClock bool) {
+						holderKeys := []cesium.ChannelKey{d1}
+						written := telem.UnaryFrame(d1, telem.NewSeriesV[int64](1, 2))
+						never := d1
+						if onClock {
+							holderKeys = []cesium.ChannelKey{idx, d1}
+							written = telem.MultiFrame(holderKeys, []telem.Series{
+								telem.NewSeriesSecondsTSV(10, 11),
+								telem.NewSeriesV[int64](1, 2),
+							})
+							never = idx
+						} else {
+							stamp(ctx, 10, 11)
+						}
+						holder := open(ctx, "holder", 2, holderKeys...)
+						MustSucceed(holder.Write(ctx, written))
+						low := open(ctx, "low", 1, never)
+						Expect(low.Close()).To(Succeed())
+						Expect(holder.Close()).To(Succeed())
+						Expect(read(ctx, telem.TimeRangeMax, never)).To(BeEmpty())
+						Expect(read(ctx, telem.TimeRangeMax, d1)).To(BeEmpty())
+					},
+					Entry("on a data channel", false),
+					Entry("on the clock", true),
+				)
 			})
 
 			Describe("Nominal", func() {

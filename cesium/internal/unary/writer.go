@@ -206,6 +206,8 @@ type Writer struct {
 	closed bool
 	// wroteAt is the commit count of the shared writer at the writer's last write.
 	wroteAt uint64
+	// wrote is true once the writer wrote a series.
+	wrote bool
 }
 
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
@@ -373,7 +375,7 @@ func (w *Writer) write(
 		// instead of colliding with it.
 		dw.storeAlignment(a.AddSamples(uint32(series.Len())))
 		if !stored {
-			w.wroteAt = dw.commits
+			w.wroteAt, w.wrote = dw.commits, true
 			return nil
 		}
 		baseOffset := uint32(dw.tracker.domainBytes)
@@ -389,7 +391,7 @@ func (w *Writer) write(
 		if last != 0 {
 			dw.stamped = dw.tracker.count(dw.Writer)
 		}
-		w.wroteAt = dw.commits
+		w.wroteAt, w.wrote = dw.commits, true
 		return nil
 	})
 	if err != nil {
@@ -466,6 +468,9 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	}
 	return ts, nil
 }
+
+// Wrote reports whether the writer wrote a series.
+func (w *Writer) Wrote() bool { return w.wrote }
 
 // stored reports whether a commit after the writer's last write stored its series
 // through end: the domain that the writer shares with the other holders of its claim
