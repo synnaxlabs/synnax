@@ -226,14 +226,22 @@ var _ = Describe(
 				"the samples of the other writer at their stamps",
 			func(
 				ctx SpecContext,
+				stampFirst bool,
 				stamps [][]int,
 				first int,
 				start telem.TimeStamp,
 				values []int64,
 			) {
 				create(ctx)
-				for _, c := range stampIndex(ctx, stamps) {
-					MustSucceed2(c.Commit(ctx, nil))
+				holders := stampIndex(ctx, stamps)
+				commitIndex := func() {
+					GinkgoHelper()
+					for _, c := range holders {
+						MustSucceed2(c.Commit(ctx, nil))
+					}
+				}
+				if stampFirst {
+					commitIndex()
 				}
 				keys := []cesium.ChannelKey{data}
 				d := open(ctx, telem.TimeStamp(first)*telem.SecondTS, data)
@@ -249,6 +257,9 @@ var _ = Describe(
 					Error().
 					To(MatchError(index.ErrDiscontinuous))
 				write(ctx, d, keys, telem.NewSeriesV(int64(10*(first+1))))
+				if !stampFirst {
+					commitIndex()
+				}
 				MustSucceed2(d.Commit(ctx, nil))
 				expect := func() {
 					GinkgoHelper()
@@ -270,6 +281,7 @@ var _ = Describe(
 			},
 			Entry(
 				"past the end of the index domain of its start, before a later domain",
+				true,
 				[][]int{{10, 11, 12}, {20, 21, 22}},
 				20,
 				10*telem.SecondTS,
@@ -277,6 +289,7 @@ var _ = Describe(
 			),
 			Entry(
 				"from a start between two stamps",
+				true,
 				[][]int{{10, 11, 12, 13}},
 				12,
 				10*telem.SecondTS+telem.SecondTS/2,
@@ -285,6 +298,7 @@ var _ = Describe(
 			Entry(
 				"from a start in the gap between two index domains, before the later "+
 					"domain",
+				true,
 				[][]int{{10, 11, 12}, {20, 21, 22}},
 				20,
 				15*telem.SecondTS,
@@ -293,10 +307,38 @@ var _ = Describe(
 			Entry(
 				"from a start in the gap between two index domains, after the domain "+
 					"of the other writer",
+				true,
 				[][]int{{10, 11, 12}, {20, 21, 22}},
 				10,
 				15*telem.SecondTS,
 				[]int64{150},
+			),
+			Entry(
+				"from a start before the session, past the end of the index domain of "+
+					"its start, before the index commits",
+				false,
+				[][]int{{10, 11, 12}, {20, 21, 22}},
+				20,
+				10*telem.SecondTS,
+				[]int64{100, 101, 102, 103, 104},
+			),
+			Entry(
+				"from a start before the session, between two stamps, before the "+
+					"index commits",
+				false,
+				[][]int{{10, 11, 12, 13}},
+				12,
+				10*telem.SecondTS+telem.SecondTS/2,
+				[]int64{105},
+			),
+			Entry(
+				"from a start before the session, in the gap between two index "+
+					"domains, before the index commits",
+				false,
+				[][]int{{10, 11, 12}, {20, 21, 22}},
+				20,
+				15*telem.SecondTS,
+				[]int64{150, 151},
 			),
 		)
 
@@ -347,34 +389,19 @@ var _ = Describe(
 				expect()
 			},
 			Entry(
-				"past the end of the index domain of its start, before a later domain",
-				[][]int{{10, 11, 12}, {20, 21, 22}},
-				20,
-				10*telem.SecondTS,
-				[]int64{100, 101, 102, 103, 104},
-			),
-			Entry(
-				"from a start between two stamps",
-				[][]int{{10, 11, 12, 13}},
-				12,
-				10*telem.SecondTS+telem.SecondTS/2,
-				[]int64{105},
-			),
-			Entry(
-				"from a start in the gap between two index domains, before the later "+
-					"domain",
-				[][]int{{10, 11, 12}, {20, 21, 22}},
-				20,
-				15*telem.SecondTS,
-				[]int64{150, 151},
-			),
-			Entry(
 				"from a start in the gap between two index domains, after the domain "+
 					"of the other writer",
 				[][]int{{10, 11, 12}, {20, 21, 22}},
 				10,
 				15*telem.SecondTS,
 				[]int64{150},
+			),
+			Entry(
+				"from a start between two stamps, after the start of the other writer",
+				[][]int{{10, 11, 12, 13}},
+				10,
+				10*telem.SecondTS+telem.SecondTS/2,
+				[]int64{105},
 			),
 		)
 	},
