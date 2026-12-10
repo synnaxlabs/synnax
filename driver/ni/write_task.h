@@ -482,7 +482,36 @@ private:
                 this->pending = false;
             }
             bool flagged = false;
+            static const char *probe_straddle_env = std::getenv("SY_PROBE_STRADDLE");
+            static const long long probe_straddle =
+                probe_straddle_env ? std::atoll(probe_straddle_env) : 0;
+            static const char *probe_double_env = std::getenv("SY_PROBE_DOUBLE");
+            static const long long probe_double =
+                probe_double_env ? std::atoll(probe_double_env) : 0;
+            static const bool probe_retry = std::getenv("SY_PROBE_RETRY") != nullptr;
+            static long long probe_pass = 0;
+            probe_pass++;
+            if (probe_straddle > 0 && after_tick && probe_pass % probe_straddle == 0) {
+                const long long offset = -60 + 10 * ((probe_pass / probe_straddle) % 13);
+                const long long target = static_cast<long long>(
+                                             this->cfg.execution_rate.period()
+                                                 .microseconds()
+                                         ) +
+                                         offset;
+                while (hardware::daqmx::probe_since_wait_us() < target) {}
+                hardware::daqmx::probe_mark("straddle" + std::to_string(offset));
+            }
             auto err = this->hw_writer->write(this->active);
+            if (probe_double > 0 && after_tick && !err && probe_pass % probe_double == 0) {
+                hardware::daqmx::probe_mark("double");
+                err = this->hw_writer->write(this->active);
+            }
+            if (probe_retry && err.matches(daqmx::MULTIPLE_WRITES_PER_CLOCK)) {
+                hardware::daqmx::probe_mark("retry");
+                flagged = true;
+                auto [retry_late, retry_err] = this->hw_writer->wait(timeout);
+                err = retry_err ? retry_err : this->hw_writer->write(this->active);
+            }
             if (err.matches(daqmx::WRITE_LATE)) {
                 flagged = true;
                 err = x::errors::NIL;

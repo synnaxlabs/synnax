@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -166,6 +167,10 @@ public:
 };
 
 namespace daqmx {
+/// @brief debug probe: records a labeled event in the probe window.
+void probe_mark(const std::string &label);
+/// @brief debug probe: microseconds since the last wait returned.
+long long probe_since_wait_us();
 /// @brief Base NI-DAQmx hardware implementation that manages task lifecycle
 struct Base : virtual Hardware {
 protected:

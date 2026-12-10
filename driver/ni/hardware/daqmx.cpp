@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <deque>
 #include <chrono>
 #include <sstream>
 #include <string>
@@ -83,6 +84,17 @@ void probe_record(
 }
 
 namespace driver::ni::hardware::daqmx {
+void probe_mark(const std::string &label) {
+    static std::deque<std::string> labels;
+    labels.push_back(label);
+    const auto now = probe_clock::now();
+    probe_record(labels.back().c_str(), 1, x::errors::NIL, now, now);
+}
+
+long long probe_since_wait_us() {
+    return probe_us(probe_last_return, probe_clock::now());
+}
+
 Base::Base(TaskHandle task_handle, std::shared_ptr<ni::daqmx::SugaredAPI> dmx):
     task_handle(task_handle), dmx(std::move(dmx)) {}
 
