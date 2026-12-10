@@ -258,6 +258,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.alamos_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'alamos-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: alamos-go
@@ -350,6 +353,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.arc_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'arc-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: arc-go
@@ -393,6 +399,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.cesium == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'cesium')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: cesium
@@ -548,6 +557,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.core == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'core')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: core
@@ -1150,6 +1162,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-go
@@ -1180,6 +1195,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-integration')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-integration
@@ -1252,6 +1270,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.gorp == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'gorp')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: gorp
@@ -1367,6 +1388,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.oracle == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'oracle')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: oracle
@@ -1682,6 +1706,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.x_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'x-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: x-go

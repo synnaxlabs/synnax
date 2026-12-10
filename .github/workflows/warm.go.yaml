@@ -38,7 +38,7 @@ permissions:
 
 jobs:
   # Each job deletes the older cache of its kind before it saves, so the store never
-  # holds two of a kind. No pull request runs this workflow, so only it grants that.
+  # holds two of a kind.
   core:
     name: Core
     permissions:

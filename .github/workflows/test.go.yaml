@@ -107,9 +107,9 @@ on:
   workflow_dispatch:
     inputs: *inputs
 
-# No permissions key, so the jobs take what the caller grants, and a warm run can delete
-# caches. A dispatch gets the default token, which is read-only, so a warm dispatch on
-# main fails at its delete.
+# A warm run deletes the older cache of each kind before it saves, so each job that saves
+# asks for actions write. A called workflow gets no more than its caller grants, so each
+# caller grants it too.
 
 # The proxy drops streams at times, so a failed fetch falls back to the source.
 env:
@@ -129,6 +129,9 @@ jobs:
       Lint (${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
     if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
+    permissions:
+      actions: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -372,6 +375,9 @@ jobs:
   fix:
     name: Go fix (${{ matrix.goos }})
     if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
+    permissions:
+      actions: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -480,6 +486,9 @@ jobs:
     name:
       Test (${{ matrix.os }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
+    permissions:
+      actions: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
