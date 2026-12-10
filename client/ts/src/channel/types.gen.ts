@@ -103,6 +103,7 @@ export type Where = {
   virtual?: boolean;
   path?: filter.Set<z.ZodString>;
   groups?: group.Key[];
+  within?: group.Key[];
   grouped?: boolean;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
@@ -134,6 +135,11 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     path: filter.setZ(z.string()).optional(),
     /** groups matches the channels in any of the given groups. */
     groups: zod.nullToUndefined(group.keyZ.array()),
+    /**
+     * within matches the channels in any of the given groups or in any group under
+     * them.
+     */
+    within: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the channels in a group, or in no group when false. */
     grouped: z.boolean().optional(),
   },

@@ -462,6 +462,13 @@ Where filter Channel {
         @cpp omit
         @doc value "matches the channels in any of the given groups."
     }
+    within      group.Key[]        {
+        @cpp omit
+        @doc value """
+            matches the channels in any of the given groups or in any group under them.
+        """
+        @go match  "MatchWithin"
+    }
     grouped     bool               {
         @cpp omit
         @doc value "matches the channels in a group, or in no group when false."

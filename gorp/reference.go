@@ -632,6 +632,35 @@ func (r *reference[K, E, T]) Filter(targets ...T) Filter[K, E] {
 	}, targets)
 }
 
+// FilterFunc returns a Filter matching entries that hold any of the targets that f
+// returns when the query runs. It matches as Filter does: it probes r for the holders
+// of the targets, with the changes staged against the query's snapshot and the keys
+// of each commit in flight, and checks the targets of each entry that the query
+// decodes. When r failed to populate, the filter checks every entry.
+func (r *reference[K, E, T]) FilterFunc(f func(ctx Context) ([]T, error)) Filter[K, E] {
+	return Filter[K, E]{
+		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+			targets, err := f(newContext(ctx, snap))
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			targets = lo.Uniq(targets)
+			in := index.AnyOf(targets)
+			eval := func(_ Context, e *E, _, _ []byte) (bool, error) {
+				return slices.ContainsFunc(r.targetsOf(e), in), nil
+			}
+			keys, err := probe(ctx, r.store, snap, targets)
+			if errors.Is(err, ErrIndexInvalid) {
+				return resolved[K, E]{eval: eval}, nil
+			}
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			return resolved[K, E]{keys: keyset.Hashed(keys), eval: eval}, nil
+		},
+	}
+}
+
 // FilterHolding returns a Filter matching entries that hold at least one target when
 // holding is true, and entries that hold none when holding is false. It sees the
 // changes staged in the transaction it runs in, and falls back to a scan when the

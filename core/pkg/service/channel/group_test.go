@@ -321,6 +321,113 @@ var _ = Describe("Group", Ordered, func() {
 		Expect(channel.KeysFromChannels(ungrouped)).To(ConsistOf(out.Key()))
 	})
 
+	Describe("Within", func() {
+		var top, mid, low, beside group.Group
+		child := func(ctx SpecContext, name string, parent *group.Group) group.Group {
+			GinkgoHelper()
+			c := group.Group{Name: name, Scope: resource.TypeChannel}
+			if parent != nil {
+				c.Parent = new(parent.ResourceID())
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			return c
+		}
+		keysOf := func(ctx SpecContext, f channel.Filter) []channel.Key {
+			GinkgoHelper()
+			var res []channel.Channel
+			Expect(svc.NewRetrieve().Where(f).Entries(&res).Exec(ctx, db)).
+				To(Succeed())
+			return channel.KeysFromChannels(res)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			top = child(ctx, UniqueChannelName(), nil)
+			mid = child(ctx, "mid", &top)
+			low = child(ctx, "low", &mid)
+			beside = child(ctx, "beside", &top)
+		})
+
+		It("Should match the channels in a group and in every group under it", func(
+			ctx SpecContext,
+		) {
+			inMid, inLow := create(ctx, &mid.Key), create(ctx, &low.Key)
+			Expect(keysOf(ctx, channel.MatchWithin(mid.Key))).
+				To(ConsistOf(inMid.Key(), inLow.Key()))
+		})
+
+		It("Should match the channels in a group with no group under it", func(
+			ctx SpecContext,
+		) {
+			inLow := create(ctx, &low.Key)
+			Expect(keysOf(ctx, channel.MatchWithin(low.Key))).
+				To(ConsistOf(inLow.Key()))
+		})
+
+		It("Should leave out the channels beside and above a group", func(
+			ctx SpecContext,
+		) {
+			create(ctx, &top.Key)
+			create(ctx, &beside.Key)
+			create(ctx, nil)
+			inLow := create(ctx, &low.Key)
+			Expect(keysOf(ctx, channel.MatchWithin(mid.Key))).
+				To(ConsistOf(inLow.Key()))
+		})
+
+		It("Should match nothing for a key with no group", func(ctx SpecContext) {
+			create(ctx, &low.Key)
+			Expect(keysOf(ctx, channel.MatchWithin(uuid.New()))).To(BeEmpty())
+		})
+
+		It("Should match as a branch of an or", func(ctx SpecContext) {
+			inLow, inBeside := create(ctx, &low.Key), create(ctx, &beside.Key)
+			create(ctx, &top.Key)
+			f := MustSucceed(channel.MatchWhere(channel.Where{Or: []channel.Where{
+				{Within: []group.Key{mid.Key}},
+				{Groups: []group.Key{beside.Key}},
+			}}))
+			Expect(keysOf(ctx, f)).To(ConsistOf(inLow.Key(), inBeside.Key()))
+		})
+
+		It("Should keep groups to the channels directly in a group", func(
+			ctx SpecContext,
+		) {
+			inMid := create(ctx, &mid.Key)
+			create(ctx, &low.Key)
+			f := MustSucceed(channel.MatchWhere(channel.Where{
+				Groups: []group.Key{mid.Key},
+			}))
+			Expect(keysOf(ctx, f)).To(ConsistOf(inMid.Key()))
+		})
+
+		It("Should see the groups and channels that a transaction staged", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			staged := group.Group{
+				Name:   "staged",
+				Scope:  resource.TypeChannel,
+				Parent: new(low.ResourceID()),
+			}
+			Expect(groupSvc.NewWriter(tx).Create(ctx, &staged)).To(Succeed())
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+				Group:    &staged.Key,
+			}
+			Expect(svc.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
+			var res []channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchWithin(mid.Key)).
+				Entries(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(channel.KeysFromChannels(res)).To(ConsistOf(ch.Key()))
+			Expect(keysOf(ctx, channel.MatchWithin(mid.Key))).To(BeEmpty())
+		})
+	})
+
 	It("Should refuse to delete a group that holds a channel", func(ctx SpecContext) {
 		full := MustSucceed(
 			groupSvc.CreateOrRetrieve(ctx, "Full", resource.TypeChannel),

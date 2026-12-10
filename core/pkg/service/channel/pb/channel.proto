@@ -170,6 +170,8 @@ message Where {
   optional StringSet path = 11;
   // groups matches the channels in any of the given groups.
   GroupKeyList groups = 12;
+  // within matches the channels in any of the given groups or in any group under them.
+  GroupKeyList within = 13;
   // grouped matches the channels in a group, or in no group when false.
-  optional bool grouped = 13;
+  optional bool grouped = 14;
 }

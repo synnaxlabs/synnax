@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -25,6 +26,8 @@ type Retrieve struct {
 	folders *folderAccess
 	// builtin holds the filters of MatchBuiltin.
 	builtin *builtinFilters
+	// groups walks the groups under the groups of MatchWithin.
+	groups *group.Service
 }
 
 // folderAccess holds the folders that a path can pass.

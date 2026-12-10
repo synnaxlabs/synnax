@@ -89,3 +89,52 @@ func chain(
 	}
 	return groups, parents, nil
 }
+
+// Within returns the keys of the groups with keys and of every group under them, as
+// seen by snap. A key with no group is left out. It reads one level of groups at a
+// time through the index of parents and takes each group once, so a stored chain of
+// parents that comes back to a group it passed ends the walk.
+func (s *Service) Within(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) ([]Key, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var level []Group
+	if err := s.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&level).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var (
+		seen = make(set.Set[Key], len(level))
+		out  = make([]Key, 0, len(level))
+	)
+	for len(level) > 0 {
+		parents := make([]resource.ID, 0, len(level))
+		for _, g := range level {
+			if seen.Contains(g.Key) {
+				continue
+			}
+			seen.Add(g.Key)
+			out = append(out, g.Key)
+			parents = append(parents, g.ResourceID())
+		}
+		if len(parents) == 0 {
+			break
+		}
+		var next []Group
+		if err := s.NewRetrieve().
+			Where(MatchParents(parents...)).
+			Entries(&next).
+			Exec(ctx, snap); err != nil {
+			return nil, err
+		}
+		level = next
+	}
+	return out, nil
+}

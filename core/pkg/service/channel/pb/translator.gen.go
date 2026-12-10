@@ -551,6 +551,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	if r.Groups != nil {
 		pb.Groups = &GroupKeyList{Values: lo.Map(r.Groups, func(u group.Key, _ int) string { return uuid.UUID(u).String() })}
 	}
+	if r.Within != nil {
+		pb.Within = &GroupKeyList{Values: lo.Map(r.Within, func(u group.Key, _ int) string { return uuid.UUID(u).String() })}
+	}
 	if r.Grouped != nil {
 		pb.Grouped = r.Grouped
 	}
@@ -652,6 +655,23 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 			return channel.Where{}, err
 		}
 		r.Groups = xpb.ListValues(vals)
+	}
+	if pb.Within != nil {
+		vals, err := func() ([]group.Key, error) {
+			result := make([]group.Key, len(pb.Within.Values))
+			for i, s := range pb.Within.Values {
+				parsed, err := uuid.Parse(s)
+				if err != nil {
+					return nil, err
+				}
+				result[i] = group.Key(parsed)
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Within = xpb.ListValues(vals)
 	}
 	if pb.Grouped != nil {
 		r.Grouped = pb.Grouped

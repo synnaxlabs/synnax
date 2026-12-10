@@ -888,8 +888,10 @@ type Where struct {
 	Path *StringSet `protobuf:"bytes,11,opt,name=path,proto3,oneof" json:"path,omitempty"`
 	// groups matches the channels in any of the given groups.
 	Groups *GroupKeyList `protobuf:"bytes,12,opt,name=groups,proto3" json:"groups,omitempty"`
+	// within matches the channels in any of the given groups or in any group under them.
+	Within *GroupKeyList `protobuf:"bytes,13,opt,name=within,proto3" json:"within,omitempty"`
 	// grouped matches the channels in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,13,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,14,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1008,6 +1010,13 @@ func (x *Where) GetGroups() *GroupKeyList {
 	return nil
 }
 
+func (x *Where) GetWithin() *GroupKeyList {
+	if x != nil {
+		return x.Within
+	}
+	return nil
+}
+
 func (x *Where) GetGrouped() bool {
 	if x != nil && x.Grouped != nil {
 		return *x.Grouped
@@ -1077,7 +1086,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2\x1e.service.channel.pb.StringListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\x8f\x06\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xc9\x06\n" +
 	"\x05Where\x12/\n" +
 	"\x03and\x18\x01 \x01(\v2\x1d.service.channel.pb.WhereListR\x03and\x12-\n" +
 	"\x02or\x18\x02 \x01(\v2\x1d.service.channel.pb.WhereListR\x02or\x120\n" +
@@ -1091,8 +1100,9 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\avirtual\x18\n" +
 	" \x01(\bH\aR\avirtual\x88\x01\x01\x126\n" +
 	"\x04path\x18\v \x01(\v2\x1d.service.channel.pb.StringSetH\bR\x04path\x88\x01\x01\x128\n" +
-	"\x06groups\x18\f \x01(\v2 .service.channel.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\r \x01(\bH\tR\agrouped\x88\x01\x01B\x06\n" +
+	"\x06groups\x18\f \x01(\v2 .service.channel.pb.GroupKeyListR\x06groups\x128\n" +
+	"\x06within\x18\r \x01(\v2 .service.channel.pb.GroupKeyListR\x06within\x12\x1d\n" +
+	"\agrouped\x18\x0e \x01(\bH\tR\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\x0e\n" +
@@ -1170,11 +1180,12 @@ var file_core_pkg_service_channel_pb_channel_proto_depIdxs = []int32{
 	17, // 16: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool
 	12, // 17: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
 	13, // 18: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	13, // 19: service.channel.pb.Where.within:type_name -> service.channel.pb.GroupKeyList
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_channel_pb_channel_proto_init() }

@@ -63,6 +63,11 @@ Where filter Channel {
     groups      group.Key[]        {
         @doc value "matches the channels in any of the given groups."
     }
+    within      group.Key[]        {
+        @doc value """
+            matches the channels in any of the given groups or in any group under them.
+        """
+    }
     grouped     bool               {
         @doc value "matches the channels in a group, or in no group when false."
     }

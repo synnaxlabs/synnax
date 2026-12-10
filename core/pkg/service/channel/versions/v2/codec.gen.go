@@ -326,6 +326,15 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if wv.Within != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(wv.Within)))
+		for j := range wv.Within {
+			w.Write(wv.Within[j][:])
+		}
+	} else {
+		w.Bool(false)
+	}
 	if wv.Grouped != nil {
 		w.Bool(true)
 		w.Bool(*wv.Grouped)
@@ -507,6 +516,24 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 			wv.Groups = make([]uuid.UUID, n)
 			for j := range wv.Groups {
 				if _, err := r.Read(wv.Groups[j][:]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wv.Within = make([]uuid.UUID, n)
+			for j := range wv.Within {
+				if _, err := r.Read(wv.Within[j][:]); err != nil {
 					return err
 				}
 			}

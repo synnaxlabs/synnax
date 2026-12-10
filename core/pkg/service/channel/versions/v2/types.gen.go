@@ -142,6 +142,9 @@ type Where struct {
 	Path *filter.Set[string] `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Groups matches the channels in any of the given groups.
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	// Within matches the channels in any of the given groups or in any group under
+	// them.
+	Within []group.Key `json:"within,omitzero" msgpack:"within,omitempty"`
 	// Grouped matches the channels in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
 }
