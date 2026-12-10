@@ -10,6 +10,7 @@
 package bundle_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"maps"
 	"slices"
@@ -1018,6 +1019,20 @@ var _ = Describe("Decode", func() {
 			MatchError(ContainSubstring("project version 2")),
 			MatchError(ContainSubstring("newer than this Core supports")),
 		))
+	})
+
+	It("Should stop the decode of its members once the context ends", func(
+		ctx SpecContext,
+	) {
+		files := zip.Files{
+			"manifest.json": bundleManifest("Ended"),
+			"A.json":        []byte(`{"version":2,"type":"log","name":"A"}`),
+		}
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(svc.Decode(ended, files, "Fallback.zip", readAll)).Error().
+			To(MatchError(context.Canceled))
+		Expect(db.WithTx(ctx, func(gorp.Tx) error { return nil })).To(Succeed())
 	})
 
 	It("Should reject a member that does not decode to an envelope", func(

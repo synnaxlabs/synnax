@@ -18,42 +18,31 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 )
 
-// prepareExport replaces each channel input of a graph Arc's nodes with its channel
-// key, so that the channel link options of an export write it as a path. A null input
-// exports as no channel. An input that holds text or a number that is no channel key
-// fails the export, naming the Arc, the node, and the input: such an Arc cannot
-// compile.
-func (s *Service) prepareExport(a *Arc) error {
-	if err := s.mapChannelInputs(a, exportKey); err != nil {
-		return errors.Wrapf(err, "Arc %s", a.Base().Name)
-	}
-	return nil
+// prepareExport replaces each channel input of a graph Arc's nodes that holds a
+// channel key with that key, so that the channel link options of an export write it as
+// a path. A null input exports as no channel. An input that holds text or a number that
+// is no channel key cannot compile, so it exports as the Arc stores it.
+func (s *Service) prepareExport(a *Arc) {
+	s.mapChannelInputs(a, func(_, _ string, v any) any {
+		if v == nil {
+			return channel.Key(0)
+		}
+		if k, ok := numberKey(v); ok {
+			return channel.Key(k)
+		}
+		return v
+	})
 }
 
-// exportKey returns the channel key that v, a stored channel input, holds.
-func exportKey(v any) (any, error) {
-	if v == nil {
-		return channel.Key(0), nil
+// numberKey returns the channel key that v holds when v is a number in the range of a
+// channel key.
+func numberKey(v any) (uint32, bool) {
+	if !isNumber(reflect.ValueOf(v).Kind()) {
+		return 0, false
 	}
-	kind := reflect.ValueOf(v).Kind()
-	if kind == reflect.String {
-		return nil, errors.Wrap(validate.ErrValidation, "holds text, not a channel key")
-	}
-	if !isNumber(kind) {
-		return nil, errors.Wrapf(
-			validate.ErrValidation, "holds a %T, not a channel key", v,
-		)
-	}
-	k, ok := graph.ChannelKey(v)
-	if !ok {
-		return nil, errors.Wrapf(
-			validate.ErrValidation, "holds %v, which is not a channel key", v,
-		)
-	}
-	return channel.Key(k), nil
+	return graph.ChannelKey(v)
 }
 
 // isNumber reports whether kind is the kind of a Go number.
@@ -68,42 +57,51 @@ func isNumber(kind reflect.Kind) bool {
 	}
 }
 
-// readChannelInputs decodes each channel input of a graph Arc's nodes with opts, so
-// that the channel link options of an import read a path or a raw key.
+// readChannelInputs decodes each channel input of a graph Arc's nodes that holds a
+// channel link with opts, so that the channel link options of an import read text as a
+// path and a channel key as a raw key. A null input reads as no channel. An input that
+// holds another number stays as the file holds it, as it was before links had paths.
 func (s *Service) readChannelInputs(a *Arc, opts []json.Options) error {
-	return s.mapChannelInputs(a, func(v any) (any, error) {
-		b, err := json.Marshal(v)
+	var err error
+	s.mapChannelInputs(a, func(node, input string, v any) any {
 		if err != nil {
-			return nil, err
+			return v
 		}
-		var k channel.Key
-		if err = json.Unmarshal(b, &k, opts...); err != nil {
-			return nil, err
+		if v == nil {
+			return channel.Key(0)
 		}
-		return k, nil
+		if _, ok := numberKey(v); !ok && reflect.ValueOf(v).Kind() != reflect.String {
+			return v
+		}
+		var (
+			b []byte
+			k channel.Key
+		)
+		if b, err = json.Marshal(v); err == nil {
+			err = json.Unmarshal(b, &k, opts...)
+		}
+		if err != nil {
+			err = errors.Wrapf(err, "input %s of node %s", input, node)
+			return v
+		}
+		return k
 	})
+	return err
 }
 
-// mapChannelInputs replaces each channel input of a graph Arc's nodes with f of its
-// value, in place, so a must own its node inputs. A node's function is a function of
-// the graph or a standard flow function, as the channel references read it, so a
-// channel name never shadows a function.
-func (s *Service) mapChannelInputs(a *Arc, f func(any) (any, error)) error {
+// mapChannelInputs replaces each channel input of a graph Arc's nodes with f of the
+// node, the input, and its value, in place, so a must own its node inputs. A node's
+// function is a function of the graph or a standard flow function, as the channel
+// references read it, so a channel name never shadows a function.
+func (s *Service) mapChannelInputs(a *Arc, f func(node, input string, v any) any) {
 	src, ok := a.Base().Source.Variant.(GraphSource)
 	if !ok {
-		return nil
+		return
 	}
-	var err error
 	s.params().eachNodeParam(
 		src.Graph,
 		func(node string, inputs msgpack.EncodedJSON, p types.Param) {
-			if err != nil {
-				return
-			}
-			if inputs[p.Name], err = f(inputs[p.Name]); err != nil {
-				err = errors.Wrapf(err, "input %s of node %s", p.Name, node)
-			}
+			inputs[p.Name] = f(node, p.Name, inputs[p.Name])
 		},
 	)
-	return err
 }

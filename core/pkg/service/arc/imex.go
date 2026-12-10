@@ -38,10 +38,9 @@ func (*Service) Match(body map[string]any) bool {
 func (*Service) KeepsZeroLinks() bool { return false }
 
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
-// versions.Latest. Each channel input of a graph node holds a channel key, so the
-// channel link options of an export write its path. It returns query.ErrNotFound if no
-// Arc has id.Key, and a validation error naming the node and the input when a graph
-// input holds text or a number that is no channel key.
+// versions.Latest. Each channel input of a graph node that holds a channel key holds it
+// as a channel.Key, so the channel link options of an export write its path. It returns
+// query.ErrNotFound if no Arc has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -58,9 +57,7 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
-	if err = s.prepareExport(&a); err != nil {
-		return imex.Envelope{}, err
-	}
+	s.prepareExport(&a)
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
 	}
