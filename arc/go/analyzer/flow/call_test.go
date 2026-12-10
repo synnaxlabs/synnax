@@ -328,6 +328,32 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		`),
 	)
 
+	DescribeTable("Should report a call of a member of a variable one time",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, `
+				sequence outer {
+					sequence phase {
+						stage hold {
+							1.0 -> valve_a
+						}
+					}
+				}
+				a := outer
+			`+source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.NotCallable.Code))
+			Expect(d.Message).To(Equal(
+				"not callable: 'a' names a variable of a sequence and takes no " +
+					"arguments",
+			))
+		},
+		Entry("a step", "start => a.phase(1.0)"),
+		Entry("a step with no arguments", "start => a.phase()"),
+		Entry("a step of a step", "start => a.phase.hold(1.0)"),
+		Entry("a member that does not exist", "start => a.nope(1.0)"),
+	)
+
 	DescribeTable("Should report a member inside a stage with the name to use",
 		func(bCtx SpecContext, line, member, stage, use string) {
 			ctx := analyze(bCtx, `

@@ -3453,6 +3453,52 @@ var _ = Describe("CollectBodyCopies", func() {
 			MatchError(ContainSubstring("undefined symbol: y")),
 		)
 	})
+
+	It("Should declare a variable that names a member of the copy of a variable", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "a := hold\nb := a.watch")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		Expect(MustSucceed(scope.Resolve(bCtx, "b")).CopyOrigin()).To(BeIdenticalTo(a))
+	})
+})
+
+var _ = Describe("A variable that names a member of a copy of a body", func() {
+	DescribeTable("Should report the declaration one time",
+		func(bCtx SpecContext, source, name string, line int) {
+			root := symbol.NewRoot(nil, append(stl.NewSymbols(), &symbol.Symbol{
+				Name: "start",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.Bool()),
+				ID:   1,
+			}))
+			ast := MustSucceed(parser.Parse(
+				"sequence run {\n stage open {\n }\n stage close {\n }\n}\n" + source,
+			))
+			ctx := context.NewRoot(bCtx, ast, root)
+			analyzer.AnalyzeProgram(ctx)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.AssignmentTarget.Code))
+			Expect(d.Message).To(Equal(
+				"invalid assignment: 'b' cannot name the member '" + name + "'",
+			))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"a variable names a whole stage or sequence. Use " + name +
+					" in the line",
+			))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
+		},
+		Entry("at the top level", "a := run\nb := a.open", "a.open", 7),
+		Entry("above the variable that it names", "b := a.open\na := run", "a.open", 6),
+		Entry("with a flow that names the variable",
+			"a := run\nb := a.open\nstart => b", "a.open", 7),
+		Entry("in a stage", "a := run\nstage holder {\n b := a.open\n}", "a.open", 8),
+		Entry("a member that does not exist", "a := run\nb := a.nope", "a.nope", 7),
+		Entry("through a second variable",
+			"a := run\nc := a\nb := c.open", "c.open", 8),
+	)
 })
 
 var _ = Describe("Computed initializers", func() {

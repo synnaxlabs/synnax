@@ -189,6 +189,16 @@ hidden := fill(out8)
 				"[E3000]: not callable: 'm.a' names a variable of a sequence and takes "+
 					"no arguments",
 			),
+			Entry(
+				"a call of a stage of the variable in a flow",
+				"import m\n\ntrig == 1 => m.a.close(out8)",
+				"[E3000]: not callable: 'm.a' names a variable of a sequence and "+
+					"takes no arguments",
+			),
+			Entry("a variable that names a stage of the variable",
+				"import m\n\nb := m.a.close",
+				"3:0 error [E3010]: invalid assignment: 'b' cannot name the member "+
+					"'m.a.close'"),
 			Entry("an arrow in front of the variable",
 				"import m\n\ntrig -> m.a",
 				"'->' cannot start a stage or sequence, use '=>'"),

@@ -327,6 +327,21 @@ func partialStart[T antlr.ParserRuleContext](
 	), true
 }
 
+// reportMemberCall reports a call of a member of a variable of a copy of a body.
+func reportMemberCall[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node antlr.ParserRuleContext,
+	name parser.Name,
+) bool {
+	variable, member, err := ctx.Scope.CopyVariable(ctx, name)
+	if err != nil || variable == nil || member == "" {
+		return false
+	}
+	written := strings.TrimSuffix(name.String(), "."+member)
+	ctx.Diagnostics.Add(notCallable(node, variable, written))
+	return true
+}
+
 // notCallable returns the diagnostic for a call of name, which names sym.
 func notCallable(
 	node antlr.ParserRuleContext,

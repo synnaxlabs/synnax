@@ -208,7 +208,7 @@ func analyzeNode(
 		return
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
-		AnalyzeSingleExpression(ctx.Child(expr))
+		analyzeNodeExpression(ctx, expr)
 		return
 	}
 	if body := ctx.AST.InlineBody(); body != nil {
@@ -658,6 +658,9 @@ func resolveFunc[T antlr.ParserRuleContext](
 	name := head
 	if tail != "" {
 		name = head + "." + tail
+	}
+	if reportMemberCall(ctx, ctx.AST, parser.Name{Head: head, Tail: tail}) {
+		return nil, name
 	}
 	sym, err := ctx.ResolveCallee(head, tail)
 	if err != nil {
@@ -1176,8 +1179,20 @@ func analyzeRoutingTargetWithParam(
 	} else if idNode := ctx.AST.Identifier(); idNode != nil {
 		analyzeIdentifier(ctx.Child(idNode), prevNode, isLastNode)
 	} else if expr := ctx.AST.Expression(); expr != nil {
-		AnalyzeSingleExpression(ctx.Child(expr))
+		analyzeNodeExpression(ctx, expr)
 	}
+}
+
+// analyzeNodeExpression analyzes expr, which is a node of a flow.
+func analyzeNodeExpression(
+	ctx context.Context[parser.IFlowNodeContext],
+	expr parser.IExpressionContext,
+) {
+	name, call := parser.ExpressionCall(expr)
+	if call != nil && reportMemberCall(ctx, expr, name) {
+		return
+	}
+	AnalyzeSingleExpression(ctx.Child(expr))
 }
 
 // inferFlowNodeOutputType returns the type a flow node emits to the next node
