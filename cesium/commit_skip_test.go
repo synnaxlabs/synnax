@@ -376,8 +376,8 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 	)
 
 	It(
-		"Should store at the second commit each channel that a later write did not "+
-			"skip while a skip holds samples back",
+		"Should store each channel through its own samples at the next commit after a "+
+			"later write skips one while a skip holds samples back",
 		func(ctx SpecContext) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			index := GenerateChannelKey()
@@ -410,22 +410,21 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			mustWrite(ctx, w, frame(3))
 			_, skipped = MustSucceed2(w.Write(ctx, frame(5), set.New(other).Contains))
 			Expect(skipped).To(BeTrue())
-			Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 			Expect(mustCommit(ctx, w)).To(Equal(15*telem.SecondTS + 1))
 			s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, held)).Get(held)
 			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6).Data))
 			Expect(s.TimeRange()).
 				To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 			s = MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other)
-			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 			Expect(s.TimeRange()).
-				To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
+				To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
 		},
 	)
 
 	It(
-		"Should leave uncommitted the held samples of a channel that a later write "+
-			"skips, and store the other channels at the second commit",
+		"Should store the held samples of a channel that a later write skips through "+
+			"their own end at the next commit",
 		func(ctx SpecContext) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			index := GenerateChannelKey()
@@ -457,11 +456,12 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			Expect(skipped).To(BeTrue())
 			_, skipped = MustSucceed2(w.Write(ctx, frame(3), set.New(held).Contains))
 			Expect(skipped).To(BeTrue())
-			Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 			Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
-			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, held)).Get(held).Len()).
-				To(BeZero())
-			s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other)
+			s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, held)).Get(held)
+			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+			Expect(s.TimeRange()).
+				To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
+			s = MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other)
 			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 			Expect(s.TimeRange()).
 				To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
