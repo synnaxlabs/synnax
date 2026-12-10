@@ -7,9 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, Timeout, Unreachable } from "@synnaxlabs/freighter";
+import {
+  FreighterError,
+  type Middleware,
+  Timeout,
+  Unreachable,
+} from "@synnaxlabs/freighter";
 import { errors, id, TimeSpan, url, uuid } from "@synnaxlabs/x";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 
 import {
   AccessDeniedError,
@@ -18,7 +23,9 @@ import {
   AuthError,
   ContiguityError,
   ControlError,
+  DisconnectedError,
   ExpiredLicenseError,
+  InternalError,
   InvalidLicenseError,
   InvalidTokenError,
   isConnectionError,
@@ -39,6 +46,65 @@ import {
 } from "@/index";
 import { status } from "@/status";
 import { createTestClient } from "@/testutil";
+import { Transport } from "@/transport";
+
+// A transport registers the decoders of every error the Core sends.
+beforeAll(
+  () =>
+    new Transport({ url: new url.URL({ host: "localhost", port: 1 }), insecure: true }),
+);
+
+// The client raises these, and Freighter's base type is never sent alone.
+const NOT_SENT = new Set([
+  ContiguityError.TYPE,
+  DisconnectedError.TYPE,
+  FreighterError.TYPE,
+]);
+
+// The Core sends sy.internal for a panic. InternalError holds the client's own failure
+// kinds, so the client decodes the Core's payload as an UnexpectedError.
+const DECODED_AS = new Map([[InternalError.TYPE, UnexpectedError]]);
+
+const isTypedClass = (value: unknown): value is errors.TypedClass =>
+  typeof value === "function" &&
+  "TYPE" in value &&
+  typeof value.TYPE === "string" &&
+  "matchExact" in value;
+
+const payloadData = (type: string): string =>
+  type === PathError.TYPE
+    ? JSON.stringify({
+        path: ["a"],
+        error: errors.encode(new ValidationError("message")),
+      })
+    : "message";
+
+describe("decode", () => {
+  test("decodes every error type the Core sends to its own class", async () => {
+    const classes = [
+      ...Object.values(await import("@/index")),
+      ...Object.values(await import("@synnaxlabs/freighter")),
+    ].filter(isTypedClass);
+    const types = classes.map((c) => c.TYPE);
+    expect(types).toContain(NotFoundError.TYPE);
+    expect(types).toContain(Unreachable.TYPE);
+    for (const errorClass of classes) {
+      if (NOT_SENT.has(errorClass.TYPE)) continue;
+      const decoded = errors.decode({
+        type: errorClass.TYPE,
+        data: payloadData(errorClass.TYPE),
+      });
+      const expected = DECODED_AS.get(errorClass.TYPE);
+      if (expected != null) {
+        expect(decoded, errorClass.TYPE).toBeInstanceOf(expected);
+        expect(expected.matchExact(decoded), errorClass.TYPE).toBe(true);
+        continue;
+      }
+      expect(decoded, errorClass.TYPE).toBeInstanceOf(errorClass);
+      expect(errorClass.matchExact(decoded), errorClass.TYPE).toBe(true);
+    }
+  });
+});
 
 describe("error", () => {
   describe("type matching", () => {

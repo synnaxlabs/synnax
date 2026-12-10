@@ -2375,14 +2375,12 @@ describe("Read", () => {
 
     it("should reject an identifier that gives the channel names of another device", async () => {
       const base = createIdentifier().slice(0, 10);
-      const owner = await client.devices.create({
-        key: id.create(),
-        name: uniqueName("ni_device"),
+      const owner = await client.ni.devices.create({
         rack: testRack.key,
-        location: "Dev1",
-        make: "NI",
+        name: uniqueName("ni_device"),
+        resourceName: id.create(),
         model: "USB-6000",
-        properties: { identifier: `${base}-a` },
+        identifier: `${base}_a`,
       });
       await client.channels.create({
         name: `${base}_a_time`,
