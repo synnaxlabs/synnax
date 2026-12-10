@@ -1276,7 +1276,7 @@ func (i *Iterator) logShortStride(offset telem.Size, pos int64, cause error) {
 }
 
 // sliceDomain returns the positions of the first sample of the current domain in the
-// view and of the sample after its last one.
+// view and in its ReadRange, and of the sample after its last one.
 func (i *Iterator) sliceDomain(ctx context.Context) (start, end int64, err error) {
 	startApprox, err := i.approximateStart(ctx)
 	if err != nil {
@@ -1308,20 +1308,20 @@ func pickSampleOffset(approx index.DistanceApproximation) int64 {
 }
 
 // approximateStart approximates the number of samples between the start of the current
-// domain and the start of the current iterator view. If the start of the current view
-// is before the start of the range, the returned value will be zero.
+// domain and the later of the start of the view and the start of the ReadRange of the
+// domain. It is zero when both start at or before the domain.
 func (i *Iterator) approximateStart(
 	ctx context.Context,
 ) (index.DistanceApproximation, error) {
-	target := i.internal.TimeRange().Start.SpanRange(0)
-	target.End = max(target.Start, i.view.Start, i.internal.ReadRange().Start)
+	target := i.internal.TimeRange().Start.Range(
+		max(i.view.Start, i.internal.ReadRange().Start),
+	)
 	return i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
 }
 
 // approximateEnd approximates the number of samples between the start of the current
-// range and the end of the current iterator view. If the end of the current view is
-// after the end of the range, the returned value will be the number of samples in the
-// range.
+// domain and the earlier of the end of the view and the end of the ReadRange of the
+// domain. It is the number of samples in the domain when both end at or after it.
 func (i *Iterator) approximateEnd(
 	ctx context.Context,
 ) (endApprox index.DistanceApproximation, err error) {
@@ -1330,12 +1330,8 @@ func (i *Iterator) approximateEnd(
 		return index.DistanceApproximation{}, err
 	}
 	endApprox.Approximation = index.Exactly(total)
-	if end := min(
-		i.view.End,
-		i.internal.ReadRange().End,
-	); i.internal.TimeRange().End.After(
-		end,
-	) {
+	end := min(i.view.End, i.internal.ReadRange().End)
+	if i.internal.TimeRange().End.After(end) {
 		target := i.internal.TimeRange().Start.Range(end)
 		endApprox, err = i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
 	}
