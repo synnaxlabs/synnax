@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"encoding/json/v2"
+	"io"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,6 +22,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -38,21 +40,23 @@ type linkHolder struct {
 
 var _ = Describe("Links", Ordered, func() {
 	var (
-		db       *gorp.DB
-		groupSvc *group.Service
-		svc      *channel.Service
-		stand    string
-		sensors  string
-		secret   group.Key
-		hush     string
-		accented channel.Channel
-		readable func(resource.ID) bool
-		root     channel.Channel
-		top      channel.Channel
-		nested   channel.Channel
-		hidden   channel.Channel
-		inSecret channel.Channel
-		deleted  channel.Key
+		db         *gorp.DB
+		groupSvc   *group.Service
+		svc        *channel.Service
+		stand      string
+		sensors    string
+		secret     group.Key
+		hush       string
+		accented   channel.Channel
+		readable   func(resource.ID) bool
+		root       channel.Channel
+		top        channel.Channel
+		nested     channel.Channel
+		twin       channel.Channel
+		hidden     channel.Channel
+		inSecret   channel.Channel
+		alsoSecret channel.Channel
+		deleted    channel.Key
 	)
 	folder := func(tx gorp.Tx, ctx SpecContext, name string, parent *group.Key) group.Key {
 		GinkgoHelper()
@@ -91,8 +95,10 @@ var _ = Describe("Links", Ordered, func() {
 			root = create(tx, ctx, nil)
 			top = create(tx, ctx, &standKey)
 			nested = create(tx, ctx, &sensorsKey)
+			twin = create(tx, ctx, new(folder(tx, ctx, sensors, nil)))
 			hidden = create(tx, ctx, nil)
 			inSecret = create(tx, ctx, &secret)
+			alsoSecret = create(tx, ctx, &secret)
 			deleted = create(tx, ctx, nil).Key()
 			return nil
 		})).To(Succeed())
@@ -314,6 +320,50 @@ var _ = Describe("Links", Ordered, func() {
 			Expect(r.Err()).To(Succeed())
 		})
 
+		It("Should read each folder once for all the paths through it",
+			func(ctx SpecContext) {
+				snap := &countingSnapshot{Snapshot: db}
+				r := svc.NewLinkReader(ctx, snap, readable)
+				read(r, `{"channel": "`+root.Name+`"}`)
+				atTop := snap.reads
+				read(r, `{"channel": "`+stand+"."+sensors+"."+nested.Name+`"}`)
+				snap.reads = 0
+				Expect(read(r, `{"channel": "`+stand+"."+top.Name+`"}`).Channel).
+					To(Equal(top.Key()))
+				Expect(snap.reads).To(Equal(atTop))
+				Expect(r.Err()).To(Succeed())
+			})
+
+		It("Should read paths through folders of one name in other folders",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				inStand := stand + "." + sensors + "."
+				atTop := sensors + "."
+				Expect(read(r, `{"list": [
+					"`+inStand+nested.Name+`",
+					"`+atTop+twin.Name+`",
+					"`+atTop+nested.Name+`",
+					"`+inStand+twin.Name+`"
+				]}`).List).To(Equal([]channel.Key{nested.Key(), twin.Key(), 0, 0}))
+				Expect(r.Err()).To(SatisfyAll(
+					MatchError(ContainSubstring(`"`+atTop+nested.Name+`"`)),
+					MatchError(ContainSubstring(`"`+inStand+twin.Name+`"`)),
+				))
+			})
+
+		It("Should read each path through a hidden folder as missing",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				inSecretPath := stand + "." + hush + "." + inSecret.Name
+				alsoSecretPath := stand + "." + hush + "." + alsoSecret.Name
+				Expect(read(r, `{"list": ["`+inSecretPath+`", "`+alsoSecretPath+`"]}`).
+					List).To(Equal([]channel.Key{0, 0}))
+				Expect(r.Err()).To(SatisfyAll(
+					MatchError(ContainSubstring(`"`+inSecretPath+`"`)),
+					MatchError(ContainSubstring(`"`+alsoSecretPath+`"`)),
+				))
+			})
+
 		It("Should fail a value that is not a key, a path, or null", func(
 			ctx SpecContext,
 		) {
@@ -413,3 +463,19 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 		Entry("a name of digits only in a folder", "Years.2025"),
 	)
 })
+
+// countingSnapshot counts the reads that pass through it.
+type countingSnapshot struct {
+	gorp.Snapshot
+	reads int
+}
+
+func (s *countingSnapshot) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	s.reads++
+	return s.Snapshot.Get(key, opts...)
+}
+
+func (s *countingSnapshot) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	s.reads++
+	return s.Snapshot.OpenIterator(opts)
+}
