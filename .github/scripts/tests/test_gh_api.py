@@ -163,19 +163,33 @@ class TestCount:
             f"{body}\\n'"
         )
 
-    def test_counts_each_page_and_strips_the_headers(self, tmp_path: Path) -> None:
-        """Should print only the bodies, and count one request for each page."""
-        env = self.fake(tmp_path, f"{self.page(900, 'a')}\n{self.page(899, 'b')}")
+    def test_strips_only_the_leading_headers(self, tmp_path: Path) -> None:
+        """Should keep a body line that looks like a status line, and add the request
+        to the job total."""
+        body = "a\\nHTTP/1.1 502 Bad Gateway\\nb\\n\\nc"
+        env = self.fake(tmp_path, self.page(900, body))
         (tmp_path / "gh_rest_calls").write_text("5\n")
         result = subprocess.run(
-            [str(SCRIPT), "repos/a/b/pulls", "--paginate", "--jq", ".[]"],
+            [str(SCRIPT), "repos/a/b/pulls/7", "--jq", ".body"],
             env=env,
             capture_output=True,
             text=True,
         )
         assert result.returncode == 0
-        assert result.stdout == "a\nb\n"
-        assert result.stderr == "gh-rest: job=7 remaining=899 used=14101\n"
+        assert result.stdout == "a\nHTTP/1.1 502 Bad Gateway\nb\n\nc\n"
+        assert result.stderr == "gh-rest: job=6 remaining=900 used=14100\n"
+
+    def test_skips_a_graphql_call(self, tmp_path: Path) -> None:
+        """Should not count a GraphQL call, which has its own budget."""
+        result = subprocess.run(
+            [str(SCRIPT), "graphql", "-f", "query={}"],
+            env=self.fake(tmp_path, 'echo "$@"'),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+        assert result.stdout == "api graphql -f query={}\n"
+        assert result.stderr == ""
 
     def test_counts_a_retried_request(self, tmp_path: Path) -> None:
         """Should count each attempt that reached GitHub."""
@@ -197,12 +211,14 @@ class TestCount:
         assert "gh-rest: job=2 remaining=800 used=14200\n" in result.stderr
 
     @pytest.mark.parametrize(
-        "args", [["--paginate", "--slurp"], ["--paginate"]], ids=["slurp", "raw"]
+        "args",
+        [["--paginate", "--slurp"], ["--paginate"], ["--paginate", "--jq", "."]],
+        ids=["slurp", "raw", "jq"],
     )
     def test_counts_a_call_without_headers_as_one(
         self, tmp_path: Path, args: list[str]
     ) -> None:
-        """Should leave out --include where gh could print headers mid-line."""
+        """Should leave out --include where gh prints headers among the body lines."""
         result = subprocess.run(
             [str(SCRIPT), "repos/a/b/pulls", *args],
             env=self.fake(tmp_path, 'echo "$@"'),

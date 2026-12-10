@@ -20,8 +20,9 @@
 # In GitHub Actions it also prints a line to stderr with the count of REST requests of
 # the job so far and the rate limit headers of the last response, such as "gh-rest:
 # job=3 remaining=14210 used=790". The count of the job is kept in RUNNER_TEMP. A call
-# with --slurp, or with --paginate and no --jq, counts as one request and gives no
-# headers, since gh can print a header block in the middle of a line there.
+# with --paginate counts as one request and gives no headers, since gh prints a header
+# block for each page among the body lines. A GraphQL call is not counted, since it
+# uses a separate budget.
 
 set -uo pipefail
 
@@ -41,27 +42,20 @@ INCLUDE=false
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
     COUNT=true
     INCLUDE=true
-    paginate=false
-    jq=false
     for arg in "$@"; do
         case "$arg" in
-            --slurp) INCLUDE=false ;;
-            --paginate) paginate=true ;;
-            --jq | -q | --jq=*) jq=true ;;
+            --paginate) INCLUDE=false ;;
+            graphql) COUNT=false INCLUDE=false ;;
         esac
     done
-    if [ "$paginate" = true ] && [ "$jq" = false ]; then
-        INCLUDE=false
-    fi
 fi
 requests=0
 limits=""
 
-# Moves the response headers that --include prints, one block per page, out of the
-# body, and counts the blocks.
+# Moves the header block that --include prints before the body out of the output.
 strip_headers() {
     awk -v meta="$raw.meta" '
-        !in_head && /^HTTP\/[0-9.]+ [0-9][0-9][0-9]/ { in_head = 1; n++; next }
+        NR == 1 && /^HTTP\/[0-9.]+ [0-9][0-9][0-9]/ { in_head = 1; n++; next }
         in_head {
             if ($0 == "\r" || $0 == "") { in_head = 0; next }
             line = tolower($0)
@@ -89,7 +83,9 @@ for ((attempt = 1; ; attempt++)); do
         strip_headers
     else
         gh api "$@" > "$out" 2> "$err" || code=$?
-        requests=$((requests + 1))
+        if [ "$COUNT" = true ]; then
+            requests=$((requests + 1))
+        fi
     fi
     if ((code == 0 || attempt == ATTEMPTS)) \
         || ! grep -qE "$TRANSIENT" "$err"; then
