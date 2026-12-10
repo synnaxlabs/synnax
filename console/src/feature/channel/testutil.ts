@@ -13,6 +13,7 @@ import {
   type lineplot,
   NotFoundError,
   query,
+  type resource,
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
@@ -38,6 +39,20 @@ export const createVirtualChannel = async (client: Synnax): Promise<channel.Chan
     dataType: DataType.FLOAT32,
     virtual: true,
   });
+
+/** Creates a calculated channel, and returns the ID of its calculation. */
+export const createCalculation = async (client: Synnax): Promise<resource.ID> => {
+  const source = await createVirtualChannel(client);
+  const calculated = await client.channels.create({
+    name: uniqueName("calculated"),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    expression: `return ${source.name} * 2`,
+  });
+  const { calculation } = calculated.payload;
+  assertDefined(calculation);
+  return { type: "calculation", key: calculation };
+};
 
 /** Creates a Modbus read task, on a rack and server of its own, that reads channels. */
 export const createReadTask = async (
