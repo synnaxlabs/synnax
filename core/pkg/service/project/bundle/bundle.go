@@ -65,7 +65,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// DB holds the channels that Decode resolves paths against, as committed.
+	// DB holds the channels that Decode resolves paths against, in one snapshot.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
@@ -497,56 +497,54 @@ type legacyMember struct {
 }
 
 // Decode reads the bundle in files and migrates each member, except panels, to its
-// current shape. It needs no transaction, so a caller can run it before taking the
-// write lock. The manifest, or the extension-stripped filename, names the project. A
+// current shape. The manifest, or the extension-stripped filename, names the project. A
 // root LAYOUT.json with no manifest is the legacy (version 0) format. A channel path
 // resolves only through the groups and channels that readable allows. Invalid bundles
 // return validation errors naming the offending file, and paths that match no such
-// channel return one validation error that lists every such path.
+// channel return one validation error that lists every such path. Decode migrates the
+// members and resolves every channel path against one snapshot of the DB, which waits
+// for each open transaction and holds off each new one until Decode returns, so a
+// caller runs Decode before its own transaction.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
 	file string,
 	readable func(resource.ID) bool,
 ) (Bundle, error) {
-	imp := session.NewImport(ctx, s.cfg.ImEx, s.cfg.Channel, s.cfg.DB, readable)
+	b, legacyMembers, err := s.read(files, file)
+	if err != nil {
+		return Bundle{}, err
+	}
+	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.decodeMembers(ctx, snap, &b, legacyMembers, readable)
+	}); err != nil {
+		return Bundle{}, err
+	}
+	return b, nil
+}
+
+// read reads the manifest or the legacy layout of the bundle in files, and the envelope
+// of each member, with no read of the DB. It also returns the members of a legacy
+// bundle.
+func (s *Service) read(files zip.Files, file string) (Bundle, []legacy.Member, error) {
 	manifestFilename := imex.ManifestBaseName + json.Codec.Extension()
 	manifestData, ok := files[manifestFilename]
 	if !ok {
 		layout, ok := files[legacy.LayoutFilename]
 		if !ok {
-			return Bundle{}, errors.Wrapf(
+			return Bundle{}, nil, errors.Wrapf(
 				validate.ErrValidation, "bundle holds no %s", manifestFilename,
 			)
 		}
 		members, err := legacy.Members(layout, files)
 		if err != nil {
-			return Bundle{}, err
+			return Bundle{}, nil, err
 		}
-		b := Bundle{
-			name:          filename.Stem(file),
-			layout:        layout,
-			legacyMembers: make([]legacyMember, len(members)),
-		}
-		for i, m := range members {
-			write, err := imp.Decode(m.Env, m.Path)
-			if err != nil {
-				return Bundle{}, errors.Wrap(err, m.Path)
-			}
-			b.legacyMembers[i] = legacyMember{
-				path:      m.Path,
-				layoutKey: m.LayoutKey,
-				write:     write,
-			}
-		}
-		if err = imp.Err(); err != nil {
-			return Bundle{}, err
-		}
-		return b, nil
+		return Bundle{name: filename.Stem(file), layout: layout}, members, nil
 	}
 	manifest, err := decodeManifest(manifestData, manifestFilename)
 	if err != nil {
-		return Bundle{}, err
+		return Bundle{}, nil, err
 	}
 	name := manifest.Name
 	if name == "" {
@@ -554,20 +552,49 @@ func (s *Service) Decode(
 	}
 	members, err := s.bundleMembers(files)
 	if err != nil {
-		return Bundle{}, err
+		return Bundle{}, nil, err
 	}
-	for i, m := range members {
+	return Bundle{name: name, members: members}, nil, nil
+}
+
+// decodeMembers migrates each member of b, except panels, with its channel paths
+// resolved against snap. For a legacy bundle, it decodes legacyMembers into b. It must
+// not open a transaction, write, or call gorp.DB.WithSnapshot, since each deadlocks
+// inside the snapshot.
+func (s *Service) decodeMembers(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	b *Bundle,
+	legacyMembers []legacy.Member,
+	readable func(resource.ID) bool,
+) error {
+	imp := session.NewImport(ctx, s.cfg.ImEx, s.cfg.Channel, snap, readable)
+	if b.layout != nil {
+		b.legacyMembers = make([]legacyMember, len(legacyMembers))
+		for i, m := range legacyMembers {
+			write, err := imp.Decode(m.Env, m.Path)
+			if err != nil {
+				return errors.Wrap(err, m.Path)
+			}
+			b.legacyMembers[i] = legacyMember{
+				path:      m.Path,
+				layoutKey: m.LayoutKey,
+				write:     write,
+			}
+		}
+		return imp.Err()
+	}
+	for i, m := range b.members {
 		if m.env.Type == string(resource.TypePanel) {
 			continue
 		}
-		if members[i].write, err = imp.Decode(m.env, m.path); err != nil {
-			return Bundle{}, errors.Wrap(err, m.path)
+		write, err := imp.Decode(m.env, m.path)
+		if err != nil {
+			return errors.Wrap(err, m.path)
 		}
+		b.members[i].write = write
 	}
-	if err = imp.Err(); err != nil {
-		return Bundle{}, err
-	}
-	return Bundle{name: name, members: members}, nil
+	return imp.Err()
 }
 
 // Import creates a fresh project from b on tx: directories become groups, members

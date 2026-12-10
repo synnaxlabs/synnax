@@ -383,6 +383,19 @@ func BenchmarkExport(b *testing.B) {
 	}
 }
 
+// BenchmarkDecode measures the decode of that bundle. Writes to the DB wait for it,
+// since it reads one snapshot.
+func BenchmarkDecode(b *testing.B) {
+	w := openBenchWorkspace(b)
+	defer w.close()
+	files := w.exportBundle()
+	w.renameArcs()
+	b.ReportAllocs()
+	for b.Loop() {
+		w.decodeBundle(files)
+	}
+}
+
 // BenchmarkImport measures the decode and import of that bundle. Each import rolls
 // back, so the Core keeps one copy.
 func BenchmarkImport(b *testing.B) {
