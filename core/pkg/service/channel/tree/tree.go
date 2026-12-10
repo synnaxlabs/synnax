@@ -93,7 +93,7 @@ func (s *Service) PlanDelete(
 	snap gorp.Snapshot,
 	groups []group.Key,
 ) (impact.Plan, error) {
-	p, _, err := s.planDelete(ctx, snap, groups)
+	p, err := s.planDelete(ctx, snap, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -114,7 +114,7 @@ func (s *Service) ApplyDelete(
 	groups []group.Key,
 	token string,
 ) (impact.Plan, error) {
-	p, folders, err := s.planDelete(ctx, tx, groups)
+	p, err := s.planDelete(ctx, tx, groups)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -125,7 +125,7 @@ func (s *Service) ApplyDelete(
 		return impact.Plan{}, err
 	}
 	if token == "" {
-		return impact.Plan{Records: folders}, nil
+		return impact.Plan{Records: p.Records}, nil
 	}
 	return p, nil
 }
@@ -150,26 +150,26 @@ func (s *Service) ReplacedEntries(
 	return s.entries(ctx, snap, replaced, impact.EffectDelete)
 }
 
-// planDelete returns the plan of the delete of groups with no token, and the IDs of the
-// folders.
+// planDelete returns the plan of the delete of groups with no token. Its records are
+// the folders.
 func (s *Service) planDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
-) (impact.Plan, []resource.ID, error) {
+) (impact.Plan, error) {
 	_, ids, err := s.channelFolders(ctx, snap, groups)
 	if err != nil {
-		return impact.Plan{}, nil, err
+		return impact.Plan{}, err
 	}
 	tombstones, err := s.cfg.Channel.Tombstones(ctx, snap, groups...)
 	if err != nil {
-		return impact.Plan{}, nil, err
+		return impact.Plan{}, err
 	}
 	entries, err := s.entries(ctx, snap, tombstones, impact.EffectDelete)
 	if err != nil {
-		return impact.Plan{}, nil, err
+		return impact.Plan{}, err
 	}
-	return impact.Plan{Records: ids, Entries: entries}, ids, nil
+	return impact.Plan{Records: ids, Entries: entries}, nil
 }
 
 // channelFolders returns the folders groups and their IDs, as snap sees them. A group

@@ -67,7 +67,15 @@ func (s *Service) PlanRenameGroup(
 	name string,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
-	return s.planEdit(ctx, snap, renameEdit(key, name), opts)
+	e := renameEdit(key, name)
+	p, err := s.planEdit(ctx, snap, e, opts)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	if p.Token, err = s.token(ctx, snap, e.kind, p, e.values...); err != nil {
+		return impact.Plan{}, err
+	}
+	return p, nil
 }
 
 // ApplyRenameGroup renames the channel folder key to name in tx, as PlanRenameGroup
@@ -83,8 +91,12 @@ func (s *Service) ApplyRenameGroup(
 	name string,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
-	p, err := s.checkEdit(ctx, tx, renameEdit(key, name), opts)
+	e := renameEdit(key, name)
+	p, err := s.planEdit(ctx, tx, e, impact.PlanOptions{Picks: opts.Picks})
 	if err != nil {
+		return impact.Plan{}, err
+	}
+	if p, err = s.check(ctx, tx, e.kind, p, opts.Token, e.values...); err != nil {
 		return impact.Plan{}, err
 	}
 	if err = s.cfg.Group.NewWriter(tx).Rename(ctx, key, name); err != nil {
@@ -105,7 +117,15 @@ func (s *Service) PlanMoveGroups(
 	parent *group.Key,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
-	return s.planEdit(ctx, snap, moveEdit(groups, parent), opts)
+	e := moveEdit(groups, parent)
+	p, err := s.planEdit(ctx, snap, e, opts)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	if p.Token, err = s.token(ctx, snap, e.kind, p, e.values...); err != nil {
+		return impact.Plan{}, err
+	}
+	return p, nil
 }
 
 // ApplyMoveGroups moves the channel folders groups into the channel folder parent in
@@ -121,8 +141,12 @@ func (s *Service) ApplyMoveGroups(
 	parent *group.Key,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
-	p, err := s.checkEdit(ctx, tx, moveEdit(groups, parent), opts)
+	e := moveEdit(groups, parent)
+	p, err := s.planEdit(ctx, tx, e, impact.PlanOptions{Picks: opts.Picks})
 	if err != nil {
+		return impact.Plan{}, err
+	}
+	if p, err = s.check(ctx, tx, e.kind, p, opts.Token, e.values...); err != nil {
 		return impact.Plan{}, err
 	}
 	var to *resource.ID
@@ -153,7 +177,7 @@ func (s *Service) DispatchGroup(
 		Apply(ctx, key, acts...)
 }
 
-// planEdit returns the plan of e as snap sees it with the picks of opts, and its token.
+// planEdit returns the plan of e as snap sees it with the picks of opts, with no token.
 // Its records are the folders of e and the parent of a move. A pick that is not a
 // choice, or a group or parent that is not a channel folder, fails with a validation
 // error.
@@ -178,32 +202,5 @@ func (s *Service) planEdit(
 		}
 		records = append(records, parent...)
 	}
-	p := impact.Plan{Records: records}
-	if p.Token, err = s.token(ctx, snap, e.kind, p, e.values...); err != nil {
-		return impact.Plan{}, err
-	}
-	return p, nil
-}
-
-// checkEdit plans e in tx with the picks of opts, as planEdit does, and returns the
-// plan that applying e returns. It fails before any write: a pick that is not a choice
-// with a validation error, and a token that names another plan with an
-// impact.PlanChangedError.
-func (s *Service) checkEdit(
-	ctx context.Context,
-	tx gorp.Tx,
-	e folderEdit,
-	opts impact.ApplyOptions,
-) (impact.Plan, error) {
-	p, err := s.planEdit(ctx, tx, e, impact.PlanOptions{Picks: opts.Picks})
-	if err != nil {
-		return impact.Plan{}, err
-	}
-	if opts.Token == "" {
-		return impact.Plan{Records: p.Records}, nil
-	}
-	if p.Token != opts.Token {
-		return impact.Plan{}, impact.PlanChangedError{Plan: p}
-	}
-	return p, nil
+	return impact.Plan{Records: records}, nil
 }
