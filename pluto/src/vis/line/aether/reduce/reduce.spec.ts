@@ -60,9 +60,19 @@ const spanned = (
 const reduceOne = (o: line.DrawOperation, aggregation: Aggregation, size: number) =>
   new reduce.Reducer().reduce([o], aggregation, size);
 
-// Returns the x or y points of ops in order.
+// Returns the x or y points of ops in order, once each. A tail repeats the last point
+// of the op before it.
 const values = (ops: line.DrawOperation[], key: "x" | "y"): number[] =>
-  ops.flatMap((o) => Array.from(o[key], Number));
+  ops.flatMap((o, i) => {
+    const points = Array.from(o[key], Number);
+    const prev = ops[i - 1];
+    const repeats =
+      prev != null &&
+      o.x.alignment === prev.x.alignmentBounds.upper - prev.x.alignmentMultiple &&
+      o.x.at(0) === prev.x.at(-1) &&
+      o.y.at(0) === prev.y.at(-1);
+    return repeats ? points.slice(1) : points;
+  });
 
 describe("groupSize", () => {
   const N = 8000;
@@ -446,26 +456,30 @@ describe("reduce.Reducer", () => {
     expect(reduceOne(o, "min_max", 1)[0]).toBe(o);
   });
 
-  it("should reduce a partial group to a tail that continues the groups", () => {
+  it("should start a partial group's tail at the last complete point", () => {
     const o = spanned(op(ramp(6), ramp(6)), 0, 6);
     const [complete, tail] = reduceOne(o, "min_max", 4);
     expect(Array.from(complete.y)).toEqual([0, 3]);
-    expect(Array.from(tail.y)).toEqual([4, 5]);
-    expect(tail.y.alignment).toBe(4n);
+    expect(Array.from(tail.y)).toEqual([3, 4, 5]);
+    expect(tail.y.alignment).toBe(2n);
     expect([complete.span, tail.span]).toEqual([o.span, o.span]);
-    expect([complete.continues, tail.continues]).toEqual([undefined, true]);
-    expect(line.chain([complete, tail]).joined).toEqual([true, false]);
+  });
+
+  it("should mark only the op of a partial group as a tail", () => {
+    const [complete, tail] = reduceOne(op(ramp(6), ramp(6)), "min_max", 4);
+    expect([complete.tail, tail.tail]).toEqual([false, true]);
+    const [whole] = reduceOne(op(ramp(8), ramp(8)), "min_max", 4);
+    expect(whole.tail).toBe(false);
   });
 
   it("should bridge from the tail of an op to the op after it", () => {
     const o = spanned(op(ramp(6), ramp(6)), 0, 6);
     const next = spanned(op(ramp(2, alignment(1, 0)), ramp(2, alignment(1, 0))), 6, 8);
     const ops = new reduce.Reducer().reduce([o, next], "min_max", 4);
-    const values = Array.from(line.edgeSegments(line.chain(ops), scale.XY.IDENTITY));
-    const ends: number[][] = [];
-    for (let i = 0; i < values.length; i += line.EDGE_SEGMENT_VALUES)
-      ends.push(values.slice(i + 2, i + 6));
-    expect(ends).toContainEqual([5, 5, 0, 0]);
+    // The segments of the tails of o and of next follow the bridge.
+    expect(Array.from(line.bridgeVertices(ops, scale.XY.IDENTITY))).toEqual([
+      5, 5, 0, 0, 3, 3, 4, 4, 4, 4, 5, 5, 0, 0, 1, 1,
+    ]);
   });
 
   it("should keep the clock and stretch of each op it reduces", () => {
