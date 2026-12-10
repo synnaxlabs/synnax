@@ -59,9 +59,9 @@ class Harness:
             "HOLD_POLL_DELAY": "0",
         }
 
-    def run(self) -> str:
+    def run(self, since: str = SINCE) -> str:
         out = subprocess.run(
-            [str(SCRIPT), "7", SINCE],
+            [str(SCRIPT), "7", since],
             env=self.env,
             capture_output=True,
             text=True,
@@ -130,3 +130,17 @@ class TestHoldPulled:
         """Should read the timeline again while the removal does not show yet."""
         harness.gh.serve_each("api graphql", timeline(), timeline(PULLED))
         assert harness.run() == "held: pjdotson removed it"
+
+    def test_holds_a_removal_long_before_the_run(self, harness: Harness) -> None:
+        """Should count a removal after since, however late the run starts."""
+        harness.gh.serve("api graphql", timeline(PULLED))
+        assert harness.run("2026-12-07T20:01:00Z") == "held: pjdotson removed it"
+
+    @pytest.mark.parametrize(
+        "since", ["", "2026-12-07 20:00:00", "2026-12-07T20:00:00+00:00", "now"]
+    )
+    def test_rejects_a_bad_since(self, harness: Harness, since: str) -> None:
+        """Should fail before it reads the timeline."""
+        with pytest.raises(subprocess.CalledProcessError):
+            harness.run(since)
+        assert harness.gh.calls() == []

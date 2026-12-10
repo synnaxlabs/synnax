@@ -20,6 +20,10 @@ on:
         description: Pull request number
         required: true
         type: string
+      since:
+        description: The first time a removal counts, as YYYY-MM-DDTHH:MM:SSZ
+        required: true
+        type: string
 
 permissions: {}
 
@@ -50,10 +54,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
           REF: ${{ github.event.repository.default_branch }}
-        run: |
-          # The relay starts the run a short time after the removal, so an earlier
-          # removal is another one.
-          created=$(.github/scripts/gh_api.sh \
-            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          .github/scripts/hold_pulled.sh "$PR" \
-            "$(date -u -d "$created - 3 minutes" +%FT%TZ)"
+          SINCE: ${{ inputs.since }}
+        run: .github/scripts/hold_pulled.sh "$PR" "$SINCE"

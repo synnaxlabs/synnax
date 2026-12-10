@@ -35,6 +35,10 @@ export SINCE
     echo "pr must be a number" >&2
     exit 1
 }
+[[ $SINCE =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || {
+    echo "since must be a UTC time like 2026-12-07T20:00:00Z" >&2
+    exit 1
+}
 
 # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
 QUERY='query($owner: String!, $name: String!, $number: Int!) {

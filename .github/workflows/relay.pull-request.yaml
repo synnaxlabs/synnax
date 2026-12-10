@@ -122,9 +122,14 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
+          # GitHub creates this run when the event arrives, before a runner is free,
+          # so a removal before that time less a margin is another one.
+          created=$(.github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/merge.hold.yaml/dispatches" \
-            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            -f "inputs[since]=$(date -u -d "$created - 2 minutes" +%FT%TZ)"
 
   # Fails when the pull request breaks a rule of its shape: a native stack off main, one
   # tier label, and a Performance section. It reads the pull request through the API
