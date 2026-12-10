@@ -146,13 +146,30 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	if n.Head == "" {
 		return false
 	}
+	name := parser.GetExpressionText(ctx.AST)
+	// SY-7475 makes a bare name legal. Until then it needs a trigger or inline.
+	variable, _, err := ctx.Scope.CopyVariable(ctx, n)
+	if err == nil && variable != nil {
+		if _, err := ctx.Scope.ResolveName(ctx, n); err != nil {
+			return false
+		}
+		d, partial := partialStart(ctx, ctx.AST, n)
+		if !partial {
+			d = codes.InlineRequired.Atf(
+				ctx.AST,
+				"'%s' needs a trigger or inline",
+				name,
+			)
+		}
+		ctx.Diagnostics.Add(d)
+		return true
+	}
 	// ResolveQualified would warn about a deprecated name a second time.
 	body, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
 	if err != nil ||
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
 		return false
 	}
-	name := parser.GetExpressionText(ctx.AST)
 	if !body.IsTemplate() {
 		ctx.Diagnostics.Add(
 			codes.TransitionTarget.Atf(ctx.AST, "'%s' needs a trigger", name),

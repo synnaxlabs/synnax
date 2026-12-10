@@ -197,6 +197,20 @@ hidden := fill(out8)
 				"'->' cannot start a stage or sequence, use '=>'"),
 		)
 
+		DescribeTable(
+			"Should report the variable alone on a line at that line",
+			func(ctx SpecContext, name string) {
+				diag := analyze(ctx, "import m\n\nstage holder {\n    "+name+"\n}")
+				Expect(diag.String()).To(ContainSubstring(
+					"4:4 error [E5018]: missing inline: '" + name +
+						"' needs a trigger or inline",
+				))
+				Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			},
+			Entry("the variable", "m.a"),
+			Entry("a stage of the variable", "m.a.close"),
+		)
+
 		It("Should report a member inside a stage of the variable", func(
 			ctx SpecContext,
 		) {
