@@ -709,7 +709,6 @@ func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
-	_ struct{},
 ) (DeleteResponse, error) {
 	named, err := LookUpToAct(
 		ctx,
