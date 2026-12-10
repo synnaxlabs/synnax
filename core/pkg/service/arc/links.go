@@ -22,11 +22,13 @@ import (
 
 // prepareExport replaces each channel input of a graph Arc's nodes that holds a
 // channel key with that key, so that the channel link options of an export write it as
-// a path. A null input exports as no channel. An input that holds text or a number that
-// is no channel key cannot compile, so it exports as the Arc stores it.
+// a path. A null input exports as no channel. So does an input that holds text, which
+// cannot compile, because a file reads text there as a path. An input that holds a
+// number that is no channel key cannot compile either, and exports as the Arc stores
+// it.
 func (s *Service) prepareExport(a *Arc) {
 	s.mapChannelInputs(a, func(_, _ string, v any) any {
-		if v == nil {
+		if v == nil || reflect.ValueOf(v).Kind() == reflect.String {
 			return channel.Key(0)
 		}
 		if k, ok := numberKey(v); ok {

@@ -156,14 +156,17 @@ var _ = Describe("Channel links", func() {
 	})
 
 	DescribeTable(
-		"Should export a channel input that holds no channel key as the Arc stores it",
-		func(ctx SpecContext, v any) {
-			inputs := inputsOf(exportFile(ctx, createGraphArcWith(ctx, v)))
-			Expect(inputs["source"]).To(HaveKeyWithValue("channel", BeEquivalentTo(v)))
+		"Should export a channel input that holds no channel key, and import the file",
+		func(ctx SpecContext, v, exported any) {
+			file := exportFile(ctx, createGraphArcWith(ctx, v))
+			Expect(inputsOf(file)["source"]).
+				To(HaveKeyWithValue("channel", BeEquivalentTo(exported)))
+			g := graphOf(MustSucceed(importFile(ctx, file)).Base())
+			Expect(g.Inputs["source"]["channel"]).To(BeEquivalentTo(exported))
 		},
-		Entry("text", "pump.speed"),
-		Entry("a negative number", -1),
-		Entry("a fraction", 1.5),
+		Entry("text, as no channel", "pump.speed", 0),
+		Entry("a negative number, as the Arc stores it", -1, -1),
+		Entry("a fraction, as the Arc stores it", 1.5, 1.5),
 	)
 
 	DescribeTable(
