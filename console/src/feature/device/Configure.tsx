@@ -11,14 +11,6 @@ import type { device } from "@synnaxlabs/client";
 import type { ComponentType, ReactElement } from "react";
 
 import { FIND_HARDWARE, type Findable, HARDWARE } from "@/feature/device/integrations";
-import { Modals } from "@/platform/modals";
-import type { Session } from "@/session";
-
-export interface ConfigureModalParams {
-  deviceKey: device.Key;
-  /** The key of an entry in {@link HARDWARE}. */
-  integration: string;
-}
 
 interface HardwareProps {
   deviceKey: device.Key;
@@ -86,16 +78,3 @@ export const ConfigureHardware = ({
   if (Entry == null) throw new Error(`No hardware integration named ${hardware.key}`);
   return <Entry {...rest} />;
 };
-
-const Configure = ({
-  deviceKey,
-  integration,
-  close,
-}: Session.Modals.ContentProps<ConfigureModalParams, void>): ReactElement => {
-  const hardware = HARDWARE.find(({ key }) => key === integration);
-  if (hardware == null) throw new Error(`No hardware integration named ${integration}`);
-  return <ConfigureHardware hardware={hardware} deviceKey={deviceKey} close={close} />;
-};
-
-/** Opens {@link ConfigureHardware} in a modal. */
-export const useConfigureModal = Modals.create<ConfigureModalParams>(Configure);
