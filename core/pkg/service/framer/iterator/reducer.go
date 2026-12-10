@@ -247,12 +247,14 @@ func (p *requestPlanner) transform(
 		if req.Span == AutoSpan {
 			req.Span = telem.TimeSpanMax
 		}
+		return req, true, nil
 	case CommandSetBounds:
 		sizes, err := p.sizer.resolve(ctx, req.Bounds)
 		if err != nil {
 			return Request{}, false, err
 		}
 		p.reducer.groupSizes.Store(&sizes)
+		return req, true, nil
 	case CommandSeekFirst,
 		CommandSeekLast,
 		CommandSeekLE,
