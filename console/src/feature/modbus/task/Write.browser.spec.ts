@@ -587,7 +587,7 @@ describe("Write", () => {
         {
           client,
           taskKey: draft.key,
-          as: await createTaskReadOnlyClient(client),
+          as: await createTaskReadOnlyClient(client, [modbus.server.TYPE_RESOURCE_ID]),
         },
       );
       await waitFor(() => expect(getItems()).toHaveLength(2));
