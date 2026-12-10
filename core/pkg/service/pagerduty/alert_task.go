@@ -178,6 +178,11 @@ func (t *alertTask) sendStatusEvent(
 	case status.VariantSuccess:
 		t.sendEvent(ctx, t.buildResolveEvent(s.Key), routingKey)
 	case status.VariantLoading, status.VariantDisabled:
+	default:
+		t.factoryCfg.L.Warn(
+			"status has an unknown variant",
+			zap.String("variant", string(s.Variant)),
+		)
 	}
 }
 
@@ -227,8 +232,10 @@ func mapSeverity(variant status.Variant, errorsCritical bool) string {
 	case status.VariantInfo:
 		return "info"
 	case status.VariantSuccess, status.VariantLoading, status.VariantDisabled:
+		fallthrough
+	default:
+		panic("no PagerDuty severity for variant " + string(variant))
 	}
-	panic("no PagerDuty severity for variant " + string(variant))
 }
 
 // sendEvent sends event with routingKey. A failed send sets an error status on the
