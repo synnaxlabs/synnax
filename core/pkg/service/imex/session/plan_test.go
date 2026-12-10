@@ -236,12 +236,11 @@ var _ = Describe("Import plans", func() {
 					Where(schematic.MatchKeys(uuidOf(id))).
 					Entry(&sch).
 					Exec(ctx, db)).To(Succeed())
-				var keys []channel.Key
+				keys := make([]channel.Key, 0, len(sch.Nodes))
 				for _, n := range sch.Nodes {
-					keys = append(
-						keys,
-						n.Config.Variant.(schematic.ValueNodeConfig).Channel,
-					)
+					cfg, ok := n.Config.Variant.(schematic.ValueNodeConfig)
+					Expect(ok).To(BeTrue())
+					keys = append(keys, cfg.Channel)
 				}
 				return keys
 			},
@@ -284,10 +283,9 @@ var _ = Describe("Import plans", func() {
 				var keys []channel.Key
 				for _, r := range t.Rows {
 					for _, c := range r.Cells {
-						keys = append(
-							keys,
-							c.Config.Variant.(table.ValueCellConfig).Channel,
-						)
+						cfg, ok := c.Config.Variant.(table.ValueCellConfig)
+						Expect(ok).To(BeTrue())
+						keys = append(keys, cfg.Channel)
 					}
 				}
 				return keys
@@ -324,7 +322,9 @@ var _ = Describe("Import plans", func() {
 					Where(arc.MatchKeys(uuidOf(id))).
 					Entry(&a).
 					Exec(ctx, db)).To(Succeed())
-				g := a.Base().Source.Variant.(arc.GraphSource).Graph
+				src, ok := a.Base().Source.Variant.(arc.GraphSource)
+				Expect(ok).To(BeTrue())
+				g := src.Graph
 				var keys []channel.Key
 				for _, n := range g.Nodes {
 					if in, ok := g.Inputs[n.Key]; ok {
@@ -373,9 +373,13 @@ var _ = Describe("Import plans", func() {
 					Where(task.MatchKeys(uuidOf(id))).
 					Entry(&t).
 					Exec(ctx, db)).To(Succeed())
-				var keys []channel.Key
-				for _, c := range t.Config["channels"].([]any) {
-					keys = append(keys, keyOf(c.(map[string]any)["channel"]))
+				channels, ok := t.Config["channels"].([]any)
+				Expect(ok).To(BeTrue())
+				keys := make([]channel.Key, 0, len(channels))
+				for _, c := range channels {
+					entry, ok := c.(map[string]any)
+					Expect(ok).To(BeTrue())
+					keys = append(keys, keyOf(entry["channel"]))
 				}
 				return keys
 			},
