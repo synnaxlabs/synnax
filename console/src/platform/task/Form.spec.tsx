@@ -26,7 +26,7 @@ import {
 } from "@testing-library/react";
 import type { FC } from "react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { createTestSink } from "@/platform/analytics/testutil";
 import { Task } from "@/platform/task";

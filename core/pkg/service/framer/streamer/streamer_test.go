@@ -576,8 +576,13 @@ var _ = Describe("Streamer", Ordered, func() {
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
-				inlet.Inlet() <- streamer.Request{Keys: channel.Keys{calculation.Key()}}
-				time.Sleep(500 * time.Millisecond)
+				inlet.Inlet() <- streamer.Request{
+					Keys:         channel.Keys{calculation.Key()},
+					AckRequested: true,
+				}
+				var ack streamer.Response
+				Eventually(outlet.Outlet()).Should(Receive(&ack))
+				Expect(ack.Ack).To(BeTrue())
 				writtenFr := frame.NewMulti(
 					keys,
 					[]telem.Series{

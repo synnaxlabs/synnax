@@ -23,7 +23,7 @@ import {
   type TimeZone,
   xy,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { noopLogSourceSpec } from "@/log/aether/telem/noop";

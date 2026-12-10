@@ -24,7 +24,7 @@ inline Session Session::parse(x::json::Parser parser) {
         .key = parser.field<SessionKey>("key", x::uuid::create()),
         .subject = parser.field<::synnax::resource::ID>("subject"),
         .credential = parser.field<x::uuid::UUID>("credential"),
-        .last_active = parser.field<::x::telem::TimeStamp>("last_active"),
+        .last_active = parser.field<::x::telem::Timestamp>("last_active"),
     };
 }
 

@@ -73,7 +73,7 @@ describe("CAN write task form", () => {
       onStatuses,
     });
     await awaitEditableForm();
-    await selectFromDropdown(dev.name, listening.name);
+    await selectFromDropdown(dev.name, listening.name, "Search devices...");
     await waitFor(() =>
       expect(onStatuses.mock.calls.flat(2)).toContainEqual(
         expect.objectContaining({

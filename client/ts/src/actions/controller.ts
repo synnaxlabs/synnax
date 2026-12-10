@@ -186,9 +186,9 @@ export interface Transaction<Action> {
    * Resolves once the Core echoed the dispatch that sent the committed actions, and the
    * cache applied each change that came with the echo, to any document. It does not
    * wait for other dispatches or open transactions on the doc. It resolves without the
-   * echo, so the cache can miss those changes, when the change stream goes down, when
-   * the epoch changes, or when the echo is 10 seconds late. It resolves at once when
-   * the commit has not resolved, failed, or sent nothing.
+   * echo, so the cache can miss those changes, when the change stream goes down or
+   * misses changes, when the epoch changes, or when the echo is 10 seconds late. It
+   * resolves at once when the commit has not resolved, failed, or sent nothing.
    */
   settled: () => Promise<void>;
 }
@@ -286,6 +286,11 @@ export interface ControllerParams<
    */
   onStreamDown: (callback: () => void) => destructor.Destructor;
   /**
+   * Subscribes to the change stream of the cache missing changes. The stream stays
+   * open, but the echoes of the dispatches sent before the miss may never arrive.
+   */
+  onMissed: (callback: () => void) => destructor.Destructor;
+  /**
    * Resolves once the cache that owns the store has applied each change its stream
    * received so far, to every document.
    */
@@ -331,6 +336,8 @@ interface Pending<Action> {
   actions: Action[];
   /** The epoch in which the send started. */
   epoch: number;
+  /** The misses of the change stream before the send started. */
+  misses: number;
   /**
    * The actions the Core broadcasts for the dispatch. Undefined until it applies it.
    */
@@ -433,7 +440,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private readonly params: Required<
     Omit<
       ControllerParams<Key, State, Action>,
-      "store" | "onEpoch" | "onStreamDown" | "encode" | "send"
+      "store" | "onEpoch" | "onStreamDown" | "onMissed" | "encode" | "send"
     >
   > &
     Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
@@ -460,6 +467,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   private readonly transactions = new Map<Key, Array<Open<Action>>>();
   private epoch = 0;
+  /** Counts the misses of the change stream. */
+  private misses = 0;
   /** Whether the change stream is live, so echoes can arrive. */
   private live = false;
   /** Whether this controller is writing the table, so its interceptor stays out. */
@@ -520,6 +529,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     opts.onEpoch((epoch) => this.changeEpoch(epoch));
     opts.onStreamDown(() => {
       this.live = false;
+      this.settleAnswered();
+    });
+    opts.onMissed(() => {
+      this.misses++;
       this.settleAnswered();
     });
   }
@@ -678,6 +691,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // A remake after a failed send can leave a batch with nothing to send.
         if (entry.actions.length > 0) {
           entry.epoch = this.epoch;
+          entry.misses = this.misses;
           const { send } = this.params;
           if (send == null) throw new Error("these documents take no dispatches");
           const added = await send(key, entry.actions, entry.dispatchKey);
@@ -877,11 +891,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         p.actions = sent;
       }
     }
-    // The echo of a send that started in an earlier epoch, or that the Core answered
-    // while the stream was down, can be lost. The go-live after a drop fetches every
-    // doc again, but a fetch at a go-live during the send can read the doc before the
-    // dispatch.
-    if (!this.live || p.epoch !== this.epoch) {
+    // The echo of a send that started in an earlier epoch, or before a miss, or that
+    // the Core answered while the stream was down, can be lost. The go-live after a
+    // drop and the reconcile after a miss fetch every doc again, but such a fetch
+    // during the send can read the doc before the dispatch.
+    if (!this.live || p.epoch !== this.epoch || p.misses !== this.misses) {
       if (this.live) this.refetch(key);
       this.settleUnechoed(key, r, dispatchKey, echo);
       return;
@@ -914,7 +928,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   private createPending(dispatchKey: string, actions: Action[] = []): Pending<Action> {
-    return { dispatchKey, actions, epoch: this.epoch };
+    return { dispatchKey, actions, epoch: this.epoch, misses: this.misses };
   }
 
   /**
@@ -1311,6 +1325,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         const current = this.docs.get(key);
         if (current == null) return destructor.NOOP;
         entry.epoch = this.epoch;
+        entry.misses = this.misses;
         this.track(key, current, entry, this.params.reduce(current, actions).next);
         return () => {
           applied = false;
@@ -1479,9 +1494,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * Resolves once the cached doc holds no dispatch that the Core has not echoed, and
    * the cache applied each change that came with those echoes, to any document. It
    * stops waiting for the echo of a dispatch that the Core applied when the change
-   * stream goes down, when the epoch changes, or when the echo is 10 seconds late, so
-   * the cache can miss the changes that came with it. An open transaction that holds
-   * actions is pending until it commits or aborts.
+   * stream goes down or misses changes, when the epoch changes, or when the echo is 10
+   * seconds late, so the cache can miss the changes that came with it. An open
+   * transaction that holds actions is pending until it commits or aborts.
    */
   async settled(key: Key): Promise<void> {
     if (this.rebases.has(key))

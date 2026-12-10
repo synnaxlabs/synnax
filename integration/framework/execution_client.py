@@ -107,6 +107,7 @@ class ExecutionClient:
         # retried, and those of them whose second run started.
         self._peers: set[str] = set()
         self._rerun: set[str] = set()
+        self._attempts: dict[str, int] = {}
 
     def run(self, sequences: list[Sequence]) -> None:
         """Execute all sequences."""
@@ -530,7 +531,12 @@ class ExecutionClient:
         return test
 
     def _create_bundle_dir(self, test: Test) -> Path:
-        bundle = self._run_dir / "tests" / str(test)
+        # A retry gets its own bundle, so the logs of the failed attempt stay.
+        with self._tests_lock:
+            attempt = self._attempts.get(str(test), 0) + 1
+            self._attempts[str(test)] = attempt
+        name = str(test) if attempt == 1 else f"{test} (attempt {attempt})"
+        bundle = self._run_dir / "tests" / name
         bundle.mkdir(parents=True, exist_ok=True)
         test.bundle_dir = str(bundle)
         return bundle

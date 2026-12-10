@@ -28,7 +28,7 @@ struct Info {
     /// @brief the distinguished name of the subject, such as "CN=Server,O=Org".
     std::string subject;
     /// @brief the end of the validity period.
-    x::telem::TimeStamp not_after;
+    x::telem::Timestamp not_after;
 
     /// @returns the description as JSON, with not_after as an ISO 8601 UTC string.
     [[nodiscard]] x::json::json to_json() const;

@@ -9,7 +9,7 @@
 
 import type { Context, Middleware, Next, UnaryClient } from "@synnaxlabs/freighter";
 import { errors, TimeSpan, url } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { apiKey } from "@/auth/apikey";
 import { oidc } from "@/auth/oidc";

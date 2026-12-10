@@ -67,7 +67,7 @@ func (r Renderer) Literal(
 			return val.IdentValue
 		}
 		if val.IdentValue == "now" && telem.IsTimeStamp(typeRef, r.Table, "cpp") {
-			return "x::telem::TimeStamp::now()"
+			return "x::telem::Timestamp::now()"
 		}
 		if uv, ok := validation.ResolveUnionVariant(
 			val.IdentValue,
