@@ -80,6 +80,10 @@ const NO_RECONNECT =
   "A new channel with one of their names will not reconnect the records that show " +
   "them.";
 
+/** NO_RECONNECT_ONE says what one deleted channel loses. */
+const NO_RECONNECT_ONE =
+  "A new channel with its name will not reconnect the records that show it.";
+
 /** The change types that the dialog plans. */
 type KindType = "delete" | "delete_groups" | "ungroup_groups";
 
@@ -98,7 +102,11 @@ interface Kind {
   description: (names: string[], empty: boolean) => string;
   failure: (names: string[]) => string;
   denied: (names: string[]) => string;
-  groups: (plural: boolean) => GroupSpec[];
+  /**
+   * groups lists the groups in order. plural is true for a change of more than one
+   * record, and countOf counts the entries of an effect.
+   */
+  groups: (plural: boolean, countOf: (effect: impact.Effect) => number) => GroupSpec[];
   /** outcome says where the user sees what an unanswered apply did. */
   outcome: string;
   /** applyEmpty is true when a first plan with no entry applies with no dialog. */
@@ -138,9 +146,7 @@ const KINDS: Record<KindType, Kind> = {
       {
         effect: "delete",
         title: plural ? "Older deleted channels" : "Older deleted channel",
-        note: plural
-          ? NO_RECONNECT
-          : "A new channel with its name will not reconnect the records that show it.",
+        note: plural ? NO_RECONNECT : NO_RECONNECT_ONE,
       },
     ],
     outcome: "The Channels list shows the outcome.",
@@ -159,7 +165,16 @@ const KINDS: Record<KindType, Kind> = {
       names.length === 1 ? "Failed to delete group" : "Failed to delete groups",
     denied: (names) =>
       nameOrCount(names, "Cannot delete group", "Cannot delete", "groups"),
-    groups: () => [{ effect: "delete", title: "Deleted channels", note: NO_RECONNECT }],
+    groups: (_, countOf) => {
+      const one = countOf("delete") === 1;
+      return [
+        {
+          effect: "delete",
+          title: one ? "Older deleted channel" : "Older deleted channels",
+          note: one ? NO_RECONNECT_ONE : NO_RECONNECT,
+        },
+      ];
+    },
     outcome: "The Channels list shows the outcome.",
     applyEmpty: true,
   },
@@ -177,21 +192,36 @@ const KINDS: Record<KindType, Kind> = {
     failure: (names) =>
       names.length === 1 ? "Failed to ungroup group" : "Failed to ungroup groups",
     denied: (names) => nameOrCount(names, "Cannot ungroup", "Cannot ungroup", "groups"),
-    groups: () => [
-      {
-        effect: "drop",
-        title: "Cannot move",
-        note: `The parent already has a channel with each name. ${NO_RECONNECT}`,
-      },
-      {
-        effect: "retarget",
-        title: "Shows a moved channel",
-        note:
-          "Each one shows a deleted channel. A moved channel takes the path of that " +
-          "channel, so each one will show the moved channel.",
-      },
-      { effect: "delete", title: "Replaced by a moved channel" },
-    ],
+    groups: (_, countOf) => {
+      const oneDrop = countOf("drop") === 1;
+      const oneHeal = countOf("delete") === 1;
+      return [
+        {
+          effect: "drop",
+          title: oneDrop
+            ? "Older deleted channel that cannot move"
+            : "Older deleted channels that cannot move",
+          note: oneDrop
+            ? "The parent already holds its name, so the ungroup deletes it. " +
+              NO_RECONNECT_ONE
+            : "The parent already holds each name, so the ungroup deletes them. " +
+              NO_RECONNECT,
+        },
+        {
+          effect: "retarget",
+          title: "Shows a moved channel",
+          note:
+            "Each one shows a deleted channel. A moved channel takes the path of " +
+            "that channel, so each one will show the moved channel.",
+        },
+        {
+          effect: "delete",
+          title: oneHeal
+            ? "Older deleted channel replaced by a moved channel"
+            : "Older deleted channels replaced by moved channels",
+        },
+      ];
+    },
     outcome: "The Channels list shows the outcome.",
     applyEmpty: true,
   },
@@ -830,7 +860,9 @@ interface EntriesProps extends Pick<
 
 const Entries = ({ view, kind, plural, ...rest }: EntriesProps): ReactElement => {
   const many = view.plan.entries.length > MANY_ENTRIES;
-  const groups = kind.groups(plural);
+  const countOf = (effect: impact.Effect): number =>
+    view.plan.entries.filter((e) => e.effect === effect).length;
+  const groups = kind.groups(plural, countOf);
   const first = groups.find(({ effect }) =>
     view.plan.entries.some((e) => e.effect === effect),
   );

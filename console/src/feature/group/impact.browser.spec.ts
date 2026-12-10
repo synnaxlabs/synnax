@@ -171,7 +171,7 @@ describe("folder impact dialog", () => {
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText(`Delete group ${folder.name}`)).toBeTruthy();
       expect(within(dialog).getByText("Group.Delete")).toBeTruthy();
-      const list = await findGroupOf("Deleted channels");
+      const list = await findGroupOf("Older deleted channel");
       expect(list.textContent).toContain(
         pathOf(parent.name, folder.name, deleted.name),
       );
@@ -179,12 +179,23 @@ describe("folder impact dialog", () => {
       await expectFolderGone(folder);
     });
 
+    it("should title the group in the plural for more than one deleted channel", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const first = await createDeleted(folder);
+      const second = await createDeleted(folder);
+      await pressInMenu("Delete", folder, parent);
+      const list = await findGroupOf("Older deleted channels");
+      expect(list.textContent).toContain(first.deleted.name);
+      expect(list.textContent).toContain(second.deleted.name);
+    });
+
     it("should keep the folder when the user cancels", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
       await createDeleted(folder);
       await pressInMenu("Delete", folder, parent);
-      await findGroupOf("Deleted channels");
+      await findGroupOf("Older deleted channel");
       fireEvent.click(findLastButton("Cancel"));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect((await client.groups.retrieve({ key: folder.key })).name).toBe(
@@ -229,7 +240,7 @@ describe("folder impact dialog", () => {
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText(`Ungroup ${folder.name}`)).toBeTruthy();
       expect(within(dialog).getByText("Group.Ungroup")).toBeTruthy();
-      const list = await findGroupOf("Cannot move");
+      const list = await findGroupOf("Older deleted channel that cannot move");
       expect(list.textContent).toContain(pathOf(parent.name, folder.name, name));
       fireEvent.click(await findEnabled("Ungroup"));
       await expectFolderGone(folder);
@@ -245,7 +256,9 @@ describe("folder impact dialog", () => {
       await pressInMenu("Ungroup", folder, parent);
       const shows = await findGroupOf("Shows a moved channel");
       await within(shows).findByText(holder.name);
-      const replaced = await findGroupOf("Replaced by a moved channel");
+      const replaced = await findGroupOf(
+        "Older deleted channel replaced by a moved channel",
+      );
       expect(replaced.textContent).toContain(pathOf(parent.name, name));
       fireEvent.click(await findEnabled("Ungroup"));
       await expectFolderGone(folder);
