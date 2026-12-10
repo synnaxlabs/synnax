@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -246,6 +247,42 @@ describe("useDownloadCSVModal", () => {
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
       const rows = (await readBlob(downloads.blobs[0])).trim().split("\n");
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2]);
+    });
+
+    it("lists stored and calculated channels, and no other virtual channel", async () => {
+      const client = createTestClient();
+      const prefix = uniqueName("csv_dl_list");
+      const index = await client.channels.create({
+        name: `${prefix}_time`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: `${prefix}_data`,
+        dataType: DataType.FLOAT64,
+        index: index.key,
+      });
+      const plain = await client.channels.create({
+        name: `${prefix}_plain`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      });
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${data.name} * 2`,
+        `${prefix}_calc`,
+      );
+      await openDownloadModal(
+        { timeRanges: [TIME_RANGE], channels: [], name: "export" },
+        { client },
+      );
+      fireEvent.click(await screen.findByText("Select channels to download"));
+      fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
+        target: { value: prefix },
+      });
+      expect(await screen.findByText(data.name)).toBeTruthy();
+      expect(await screen.findByText(calculated.name)).toBeTruthy();
+      expect(screen.queryByText(plain.name)).toBeNull();
     });
   });
 });
