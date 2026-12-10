@@ -21,6 +21,11 @@ interface CreateParams extends Tree.ContextMenuProps {
   group: Pick<group.Group, "key" | "name">;
   /** move moves the selection of the channel tree through the change dialog. */
   move: (params: Impact.MoveParams) => Promise<boolean>;
+  /**
+   * ancestors are the records above the selection, nearest first, from before the new
+   * group takes the selection.
+   */
+  ancestors: Impact.Named[];
 }
 
 const base = Flux.createUpdate<CreateParams>({
@@ -29,9 +34,10 @@ const base = Flux.createUpdate<CreateParams>({
   update: async ({ client, data }) => {
     const {
       selection: { parentID, rootID, top },
-      state: { getAncestors, getResource },
+      state: { getResource },
       group: { name, key },
       move,
+      ancestors,
     } = data;
     if (parentID == null)
       throw new Error("Cannot group items that sit under more than one parent");
@@ -51,7 +57,7 @@ const base = Flux.createUpdate<CreateParams>({
     await client.batch.send([create]);
     const moved = await move({
       items: getResource(top),
-      into: [{ id, name }, ...getAncestors(resource.idToString(top[0]))],
+      into: [{ id, name }, ...ancestors],
     });
     if (!moved) await client.groups.delete(key);
     return data;
@@ -75,7 +81,7 @@ export const useCreateFromSelection = () => {
   return (props: Tree.ContextMenuProps) => {
     const {
       selection: { top },
-      state: { addDraft, getParent, setSelection },
+      state: { addDraft, getAncestors, getParent, setSelection },
     } = props;
     const groupKey = uuid.create();
     const id = group.resourceID(groupKey);
@@ -85,10 +91,16 @@ export const useCreateFromSelection = () => {
     // parent is a group.
     const parent = getParent(children[0]);
     if (parent == null) throw new Error(`${children[0]} does not show in the tree`);
+    const ancestors = getAncestors(children[0]);
     const done = addDraft({ resource: { key, id, name: "" }, parent, children });
     setSelection([key]);
     void (async () => {
-      await updateAsync({ ...props, group: { key: groupKey, name: "" }, move });
+      await updateAsync({
+        ...props,
+        group: { key: groupKey, name: "" },
+        move,
+        ancestors,
+      });
       done();
     })();
   };

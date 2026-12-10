@@ -832,7 +832,7 @@ describe("queries", () => {
       });
     });
 
-    it("should save a rename and new operations of a calculated channel", async () => {
+    it("should save new operations of a calculated channel and leave its name", async () => {
       const sourceChannel = await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -868,9 +868,10 @@ describe("queries", () => {
       expect(result.current.variant).toEqual("success");
       await waitFor(async () => {
         const stored = await client.channels.retrieve(existing.key);
-        expect(stored.name).toEqual(name);
-        expect(stored.expression).toEqual(`return ${sourceChannel.name}`);
         expect(stored.operations).toEqual(operations);
+        expect(stored.expression).toEqual(`return ${sourceChannel.name}`);
+        // The caller renames the channel apart, through a plan of what it changes.
+        expect(stored.name).toEqual(existing.name);
       });
     });
 

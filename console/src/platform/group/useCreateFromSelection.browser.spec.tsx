@@ -331,6 +331,38 @@ describe("useCreateFromSelection in the channel tree", () => {
     expect(await channelKeysIn(container)).toEqual([a.key, b.key].sort());
   });
 
+  it("should name the path of the new group under its parents in the dialog", async () => {
+    const container = await createContainer();
+    const outer = await client.groups.create({
+      parent: group.resourceID(container.key),
+      name: uniqueName("outer"),
+    });
+    const inner = await client.groups.create({
+      parent: group.resourceID(outer.key),
+      name: uniqueName("inner"),
+    });
+    const a = await createChannel(inner);
+    const b = await createChannel(inner);
+    await createProgram(container.name, outer.name, inner.name, a.name);
+    await renderChannels(container);
+    await findTreeRow(outer.name);
+    expandTreeRow(outer.name);
+    await findTreeRow(inner.name);
+    expandTreeRow(inner.name);
+    const editable = await groupSelection(a.name, b.name);
+    const name = uniqueName("grp");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(
+      `Move 2 channels to ${outer.name}.${inner.name}.${name}`,
+    );
+    const created = await findGroup(name);
+    fireEvent.click(findLastButton("Cancel"));
+    await expectGroupGone(created.key);
+  });
+
   it("should show a failed plan, and delete the new group when the dialog closes", async () => {
     const plan = vi
       .spyOn(client.impact, "plan")

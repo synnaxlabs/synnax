@@ -58,6 +58,12 @@ export interface DialogParams {
   names: string[];
   /** to is the path of the group that a move goes to. Absent moves out of any group. */
   to?: string;
+  /**
+   * beforeApply runs once the user confirms, before the change applies, such as the
+   * save of a form's other edits. When it resolves false, the change does not apply and
+   * the dialog closes as on Cancel.
+   */
+  beforeApply?: () => Promise<boolean>;
 }
 
 const ITEM_HEIGHT = Component.HEIGHTS.large;
@@ -171,6 +177,12 @@ const MOVED_CHANNELS: PathSubject = {
 };
 
 /** Returns the groups of a rename or move whose moved channel is subject. */
+/** Returns the groups of the text that a change of paths edits, or cannot edit. */
+const textGroups = (edited: string): GroupSpec[] => [
+  { effect: "keep", title: "Text that cannot be edited" },
+  { effect: "update_text", title: `Text edited to ${edited}` },
+];
+
 const pathGroups = (
   subject: PathSubject,
   edited: string,
@@ -179,8 +191,7 @@ const pathGroups = (
   const oneRetarget = countOf("retarget") === 1;
   const oneHeal = countOf("delete") === 1;
   return [
-    { effect: "keep", title: "Text that cannot be edited" },
-    { effect: "update_text", title: `Text edited to ${edited}` },
+    ...textGroups(edited),
     {
       effect: "retarget",
       title: oneRetarget
@@ -278,10 +289,13 @@ const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
     verb: "Ungroup",
     destructive: false,
     message: (names) => nameOrCount(names, "Ungroup", "Ungroup", "groups"),
-    description: (names) =>
-      names.length === 1
-        ? "Moves what the group holds to its parent, then deletes the group."
-        : "Moves what the groups hold to their parents, then deletes the groups.",
+    description: (names, _, changes) =>
+      pathDescription(
+        names.length === 1
+          ? "Moves what the group holds to its parent, then deletes the group."
+          : "Moves what the groups hold to their parents, then deletes the groups.",
+        changes,
+      ),
     failure: (names) =>
       names.length === 1 ? "Failed to ungroup group" : "Failed to ungroup groups",
     denied: (names) => nameOrCount(names, "Cannot ungroup", "Cannot ungroup", "groups"),
@@ -290,6 +304,7 @@ const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
       const oneRetarget = countOf("retarget") === 1;
       const oneHeal = countOf("delete") === 1;
       return [
+        ...textGroups("the new paths"),
         {
           effect: "drop",
           title: oneDrop
@@ -1269,6 +1284,7 @@ const Dialog = ({
   change,
   names,
   to,
+  beforeApply,
   close,
 }: Modals.ContentProps<DialogParams, boolean>): ReactElement => {
   const client = Synnax.use();
@@ -1363,15 +1379,22 @@ const Dialog = ({
     setFooter(null);
     let applied: impact.Plan | null = null;
     let failure: unknown = null;
+    let ready = true;
     try {
-      applied = await client.impact.apply(change, {
-        token: v.plan.token,
-        picks: picksOf(picks),
-      });
+      if (beforeApply != null) ready = await beforeApply();
+      if (ready)
+        applied = await client.impact.apply(change, {
+          token: v.plan.token,
+          picks: picksOf(picks),
+        });
     } catch (e) {
       failure = e;
     }
     setApplying(false);
+    if (!ready) {
+      close();
+      return;
+    }
     if (applied != null) {
       for (const e of v.plan.entries)
         if (picks[recordKey(e)] === "drop")

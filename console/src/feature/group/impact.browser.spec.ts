@@ -472,6 +472,20 @@ describe("folder impact dialog", () => {
       await expectFolderGone(folder);
       expect(await shownBy(holder)).toBe(moved.key);
     });
+
+    it("should list and edit a program that names a channel of the group", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
+      await pressInMenu("Ungroup", folder, parent);
+      await findDialog(`Ungroup ${folder.name}`);
+      const edited = await findGroupOf("Text edited to the new paths");
+      await within(edited).findByText(program.name);
+      fireEvent.click(await findEnabled("Ungroup"));
+      await expectFolderGone(folder);
+      expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name)));
+    });
   });
 
   describe("rename", () => {
@@ -503,7 +517,7 @@ describe("folder impact dialog", () => {
           programText(pathOf(top.name, name, ch.name)),
         ),
       );
-      expect(await nameOf(folder)).toBe(name);
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
     });
 
     it("should show the new name while the dialog asks, and the old one after Cancel", async () => {
