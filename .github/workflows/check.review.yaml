@@ -87,7 +87,7 @@ jobs:
               exit 0
             fi
           fi
-          if [[ ! $NUMBER =~ ^[0-9]+$ ]]; then
+          if [[ ! $NUMBER =~ ^[1-9][0-9]*$ ]]; then
             echo "not a pull request number: $NUMBER" >&2
             exit 1
           fi
@@ -101,12 +101,11 @@ jobs:
         # The status goes on the head that the script judged, so a push during the run
         # cannot get the verdict of another commit.
         run: |
-          IFS=$'\t' read -r state description SHA \
-            < <(.github/scripts/check_review.sh "$PR")
-          if [ -z "$SHA" ]; then
+          verdict=$(.github/scripts/check_review.sh "$PR") || {
             echo "could not judge pull request $PR" >&2
             exit 1
-          fi
+          }
+          IFS=$'\t' read -r state description SHA <<< "$verdict"
           echo "$state: $description ($SHA)"
           # GitHub keeps 1000 statuses per commit and context, and the sweep repeats.
           current=$(.github/scripts/gh_api.sh \
