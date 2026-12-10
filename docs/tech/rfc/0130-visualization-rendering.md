@@ -437,10 +437,10 @@ review names the phase that moves them.
 As built in phase 15 (PR #10822, 2026-12-09, decided in the build, not by the author):
 only a layout that a view draws by damage has a box, `render.BoxedLayout`. The Diagram
 and the Table draw by damage, and the line plot keeps whole damage (§4.7), so its
-elements carry no box that no code reads. A requestor stays `(reason) => void`.
-`useRequestor(ctx, key)` binds the element key when the requestor is made, and the
-view's handler, `render.Controller`, takes `(reason, key?)`. A bound key cannot be
-passed wrong.
+elements carry no box that no code reads. A requestor takes `(reason, priority?)`, and
+phase 14 (PR #10792) adds the priority (§4.6). `useRequestor(ctx, key)` binds the
+element key when the requestor is made, and the view's handler, `render.Controller`,
+takes `(reason, priority?, key?)`. A bound key cannot be passed wrong.
 
 The Aether tree keeps its shape. An element keeps its schema, `afterUpdate`,
 `afterDelete`, and registry entry, and main sends it the same state. A composite stays a
