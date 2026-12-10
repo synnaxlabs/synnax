@@ -35,7 +35,7 @@ struct Rig {
     Streamer streamer;
     bool writer_open = false;
     bool streamer_open = false;
-    x::telem::TimeStamp last;
+    x::telem::Timestamp last;
 
     x::errors::Error open(const std::size_t channels) {
         auto [idx, idx_err] = this->client.channels.create(
@@ -59,7 +59,7 @@ struct Rig {
         if (s_err) return s_err;
         this->streamer = std::move(streamer);
         this->streamer_open = true;
-        this->last = x::telem::TimeStamp::now();
+        this->last = x::telem::Timestamp::now();
         auto [writer, w_err] = this->client.telem.open_writer(
             ::absolute_writer_config(this->keys, this->last, "bench")
         );
@@ -71,7 +71,7 @@ struct Rig {
 
     /// @brief builds a frame of one sample on each channel, stamped after the last.
     x::telem::Frame next() {
-        this->last = std::max(x::telem::TimeStamp::now(), this->last + 1);
+        this->last = std::max(x::telem::Timestamp::now(), this->last + 1);
         x::telem::Frame fr(this->keys.size());
         fr.emplace(this->keys[0], x::telem::Series(this->last));
         for (std::size_t i = 1; i < this->keys.size(); i++)
@@ -80,13 +80,13 @@ struct Rig {
     }
 
     /// @brief waits for the frame stamped ts, and skips older frames.
-    x::errors::Error read_until(const x::telem::TimeStamp ts) {
+    x::errors::Error read_until(const x::telem::Timestamp ts) {
         while (true) {
             auto [fr, err] = this->streamer.read();
             if (err) return err;
             for (std::size_t i = 0; i < fr.size(); i++)
                 if (fr.channels->at(i) == this->keys[0] &&
-                    fr.series->at(i).at<x::telem::TimeStamp>(-1) >= ts)
+                    fr.series->at(i).at<x::telem::Timestamp>(-1) >= ts)
                     return x::errors::NIL;
         }
     }

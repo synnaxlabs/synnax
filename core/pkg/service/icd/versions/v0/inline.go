@@ -362,8 +362,10 @@ func liftRead(
 		return JSONField{Variant: BytesJSONField{JSONBaseField: base}}
 	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned,
 		payload.KindBoolean:
+		fallthrough
+	default:
+		panic("unknown read field kind " + string(kind))
 	}
-	panic("unknown read field kind " + string(kind))
 }
 
 // liftEnumRead returns the JSON field of base for a kind that takes enum entries, with
@@ -397,8 +399,10 @@ func liftEnumRead(
 		}}, true
 	case payload.KindString, payload.KindTimestamp, payload.KindJSON,
 		payload.KindUUID, payload.KindBytes:
+		return JSONField{}, false
+	default:
+		panic("unknown read field kind " + string(kind))
 	}
-	return JSONField{}, false
 }
 
 // liftEntries returns the entries of old that f keeps, through entry. It drops each one

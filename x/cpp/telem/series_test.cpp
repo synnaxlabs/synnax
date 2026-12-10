@@ -150,23 +150,23 @@ TYPED_TEST(FixedSeriesAccessTest, testDensityMismatch) {
 }
 
 /// @brief it should write and read timestamps on a timestamp series.
-TEST(TestSeries, testWriteAtTimeStamp) {
+TEST(TestSeries, testWriteAtTimestamp) {
     Series s{TIMESTAMP_T, 3};
-    ASSERT_EQ(s.write(TimeStamp(10)), 1);
-    ASSERT_EQ(s.write<TimeStamp>(TimeStamp(20)), 1);
+    ASSERT_EQ(s.write(Timestamp(10)), 1);
+    ASSERT_EQ(s.write<Timestamp>(Timestamp(20)), 1);
     ASSERT_EQ(s.write(std::int64_t{30}), 1);
-    ASSERT_EQ(s.write(TimeStamp(40)), 0);
-    ASSERT_EQ(s.at<TimeStamp>(0), TimeStamp(10));
-    ASSERT_EQ(s.at<TimeStamp>(-2), TimeStamp(20));
+    ASSERT_EQ(s.write(Timestamp(40)), 0);
+    ASSERT_EQ(s.at<Timestamp>(0), Timestamp(10));
+    ASSERT_EQ(s.at<Timestamp>(-2), Timestamp(20));
     ASSERT_EQ(s.at<std::int64_t>(2), 30);
 }
 
 /// @brief it should reject a timestamp read or write on a narrower series.
-TEST(TestSeries, testTimeStampDensityMismatch) {
+TEST(TestSeries, testTimestampDensityMismatch) {
     Series s{INT32_T, 2};
-    ASSERT_THROW(s.write(TimeStamp(10)), std::runtime_error);
+    ASSERT_THROW(s.write(Timestamp(10)), std::runtime_error);
     s.write(std::int32_t{1});
-    ASSERT_THROW((void) s.at<TimeStamp>(0), std::runtime_error);
+    ASSERT_THROW((void) s.at<Timestamp>(0), std::runtime_error);
 }
 
 /// @brief it should name both types in the error for a mismatched read.
@@ -203,11 +203,11 @@ TEST(TestSeries, testStringVectorConstruction) {
 }
 
 /// @brief it should correctly construct a series from a vector of timestamps.
-TEST(TestSeries, testTimeStampVectorConstruction) {
-    const std::vector<TimeStamp> vals = {
-        TimeStamp(MILLISECOND * 1),
-        TimeStamp(MILLISECOND * 2),
-        TimeStamp(MILLISECOND * 3)
+TEST(TestSeries, testTimestampVectorConstruction) {
+    const std::vector<Timestamp> vals = {
+        Timestamp(MILLISECOND * 1),
+        Timestamp(MILLISECOND * 2),
+        Timestamp(MILLISECOND * 3)
     };
     const Series s{vals};
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
@@ -242,7 +242,7 @@ TEST(TestSeries, testJSONStringConstruction) {
 
 /// @brief it should correctly construct a series from a timestamp.
 TEST(TestSeries, testTimestampConstruction) {
-    const Series s(TimeStamp(100));
+    const Series s(Timestamp(100));
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
     ASSERT_EQ(s.size(), 1);
     ASSERT_EQ(s.byte_size(), 8);
@@ -252,7 +252,7 @@ TEST(TestSeries, testTimestampConstruction) {
 
 /// @brief it should correctly construct a series at the current time.
 TEST(TestSeries, testTimestampNowConstruction) {
-    const auto now = TimeStamp::now();
+    const auto now = Timestamp::now();
     const Series s(now);
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
     ASSERT_EQ(s.size(), 1);
@@ -262,8 +262,8 @@ TEST(TestSeries, testTimestampNowConstruction) {
 }
 
 /// @brief it should correctly construct the series from a timestamp sample value.
-TEST(TestSeries, testSampleValueConstructionTimeStamp) {
-    TimeStamp ts(1000);
+TEST(TestSeries, testSampleValueConstructionTimestamp) {
+    Timestamp ts(1000);
     SampleValue val = ts;
     Series s(val);
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
@@ -454,7 +454,7 @@ TEST(TestSeries, testAtVar) {
 TEST(TestSeries, testLastFixed) {
     Series s{std::vector<int32_t>{1, 2, 3}};
     s.alignment = Alignment(2, 5);
-    s.time_range = TimeRange(TimeStamp(10), TimeStamp(40));
+    s.time_range = TimeRange(Timestamp(10), Timestamp(40));
     const auto last = s.last();
     ASSERT_EQ(last.data_type(), INT32_T);
     ASSERT_EQ(last.size(), 1);
@@ -716,10 +716,10 @@ TEST_F(SeriesAtTest, testAtFloat64) {
 
 /// @brief it should retrieve timestamp values at specific indices.
 TEST_F(SeriesAtTest, testAtTimestamp) {
-    const std::vector vals = {TimeStamp(1000), TimeStamp(2000), TimeStamp(3000)};
+    const std::vector vals = {Timestamp(1000), Timestamp(2000), Timestamp(3000)};
     const auto s = Series(vals);
     SampleValue sample = s.at(0);
-    ASSERT_EQ(std::get<TimeStamp>(sample).nanoseconds(), 1000);
+    ASSERT_EQ(std::get<Timestamp>(sample).nanoseconds(), 1000);
 }
 
 /// @brief it should construct a series from JSON values.
@@ -758,7 +758,7 @@ TEST(TestSeries, testDeepCopy) {
     s1.write(2);
     s1.write(3);
     s1.alignment = Alignment(5, 10);
-    s1.time_range = TimeRange(TimeStamp(10), TimeStamp(40));
+    s1.time_range = TimeRange(Timestamp(10), Timestamp(40));
 
     const Series s2 = s1.deep_copy();
     ASSERT_EQ(s2.size(), 3);
@@ -856,8 +856,8 @@ TEST(TestSeries, testMoveVariableByteCap) {
 
 /// @brief it should generate evenly spaced timestamps.
 TEST(TestSeriesLinspace, BasicEvenSpacing) {
-    const auto start = TimeStamp(100);
-    const auto end = TimeStamp(500);
+    const auto start = Timestamp(100);
+    const auto end = Timestamp(500);
     constexpr size_t count = 5;
     const auto s = Series::linspace(start, end, count);
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
@@ -872,8 +872,8 @@ TEST(TestSeriesLinspace, BasicEvenSpacing) {
 
 /// @brief it should generate a single point linspace series.
 TEST(TestSeriesLinspace, SinglePoint) {
-    const auto start = TimeStamp(100);
-    const auto end = TimeStamp(500);
+    const auto start = Timestamp(100);
+    const auto end = Timestamp(500);
     const auto s = Series::linspace(start, end, 1);
     ASSERT_EQ(s.size(), 1);
     ASSERT_EQ(s.at<uint64_t>(0), 100); // Should be starting value
@@ -881,8 +881,8 @@ TEST(TestSeriesLinspace, SinglePoint) {
 
 /// @brief it should generate linspace with large timestamps.
 TEST(TestSeriesLinspace, LargeTimestamps) {
-    const auto start = TimeStamp(1000000000000ULL);
-    const auto end = TimeStamp(1000000001000ULL);
+    const auto start = Timestamp(1000000000000ULL);
+    const auto end = Timestamp(1000000001000ULL);
     constexpr size_t count = 3;
     const auto s = Series::linspace(start, end, count);
     const auto values = s.values<uint64_t>();
@@ -893,7 +893,7 @@ TEST(TestSeriesLinspace, LargeTimestamps) {
 
 /// @brief it should generate constant values when start equals end.
 TEST(TestSeriesLinspace, EqualStartEnd) {
-    const auto timestamp = TimeStamp(100);
+    const auto timestamp = Timestamp(100);
     const auto s = Series::linspace(timestamp, timestamp, 5);
     const auto values = s.values<uint64_t>();
     for (size_t i = 0; i < 5; i++)
@@ -903,21 +903,21 @@ TEST(TestSeriesLinspace, EqualStartEnd) {
 /// @brief it should keep the spacing of count samples when the capacity holds fewer.
 TEST(TestSeriesLinspace, CappedKeepsSpacing) {
     Series s(TIMESTAMP_T, 2);
-    ASSERT_EQ(s.write_linspace(TimeStamp(0), TimeStamp(100), 4), 2);
+    ASSERT_EQ(s.write_linspace(Timestamp(0), Timestamp(100), 4), 2);
     ASSERT_EQ(s.values<int64_t>(), (std::vector<int64_t>{0, 25}));
 }
 
 /// @brief it should write the start when an inclusive linspace has room for one.
 TEST(TestSeriesLinspace, InclusiveCappedToOne) {
     Series s(TIMESTAMP_T, 1);
-    ASSERT_EQ(s.write_linspace(TimeStamp(10), TimeStamp(100), 3, true), 1);
+    ASSERT_EQ(s.write_linspace(Timestamp(10), Timestamp(100), 3, true), 1);
     ASSERT_EQ(s.at<int64_t>(0), 10);
 }
 
 /// @brief it should generate an empty series with zero count.
 TEST(TestSeriesLinspace, ZeroCount) {
-    const auto start = TimeStamp(100);
-    const auto end = TimeStamp(500);
+    const auto start = Timestamp(100);
+    const auto end = Timestamp(500);
     const auto s = Series::linspace(start, end, 0);
     ASSERT_EQ(s.data_type(), TIMESTAMP_T);
     ASSERT_EQ(s.size(), 0);
@@ -1517,16 +1517,16 @@ TEST(TestSeries, testSetSampleValueNegativeIndex) {
     ASSERT_EQ(s.at<int32_t>(2), 999);
 }
 
-/// @brief it should correctly set a TimeStamp SampleValue
+/// @brief it should correctly set a Timestamp SampleValue
 TEST(TestSeries, testSetSampleValueTimestamp) {
     Series s(TIMESTAMP_T, 3);
-    s.write(TimeStamp(100));
-    s.write(TimeStamp(200));
-    s.write(TimeStamp(300));
+    s.write(Timestamp(100));
+    s.write(Timestamp(200));
+    s.write(Timestamp(300));
 
-    SampleValue val = TimeStamp(9999);
+    SampleValue val = Timestamp(9999);
     s.set(1, val);
-    ASSERT_EQ(s.at<TimeStamp>(1).nanoseconds(), 9999);
+    ASSERT_EQ(s.at<Timestamp>(1).nanoseconds(), 9999);
 }
 
 /// @brief it should throw an error when setting SampleValue on variable-size series
@@ -2399,15 +2399,15 @@ TEST(SeriesShallowCopy, SharesBuffer) {
 /// @brief shallow_copy should preserve metadata.
 TEST(SeriesShallowCopy, PreservesMetadata) {
     auto original = Series(std::vector<int32_t>{1, 2, 3, 4, 5});
-    original.time_range = TimeRange(TimeStamp(100), TimeStamp(500));
+    original.time_range = TimeRange(Timestamp(100), Timestamp(500));
     original.alignment = Alignment(3, 7);
     auto copy = original.shallow_copy();
     ASSERT_EQ(copy.data_type(), INT32_T);
     ASSERT_EQ(copy.size(), 5);
     ASSERT_EQ(copy.cap(), 5);
     ASSERT_EQ(copy.byte_size(), original.byte_size());
-    ASSERT_EQ(copy.time_range.start, TimeStamp(100));
-    ASSERT_EQ(copy.time_range.end, TimeStamp(500));
+    ASSERT_EQ(copy.time_range.start, Timestamp(100));
+    ASSERT_EQ(copy.time_range.end, Timestamp(500));
     ASSERT_EQ(copy.alignment, Alignment(3, 7));
 }
 
@@ -2609,9 +2609,9 @@ TEST(SeriesShallowCopy, JSONSeries) {
 /// @brief shallow copy of a timestamp series.
 TEST(SeriesShallowCopy, TimestampSeries) {
     auto original = Series(
-        std::vector<TimeStamp>{
-            TimeStamp(MILLISECOND * 1),
-            TimeStamp(MILLISECOND * 2),
+        std::vector<Timestamp>{
+            Timestamp(MILLISECOND * 1),
+            Timestamp(MILLISECOND * 2),
         }
     );
     auto copy = original.shallow_copy();
@@ -2912,7 +2912,7 @@ TEST(SeriesUUID, TestUUIDsThrowsForNonUUIDType) {
 /// @brief copy_from() should copy data and metadata into the receiver.
 TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
     Series src(std::vector<int64_t>{1, 2, 3});
-    src.time_range = TimeRange(TimeStamp(100), TimeStamp(200));
+    src.time_range = TimeRange(Timestamp(100), Timestamp(200));
     src.alignment = Alignment(1, 5);
     Series dst(UINT8_T, 0);
     dst.copy_from(src);
