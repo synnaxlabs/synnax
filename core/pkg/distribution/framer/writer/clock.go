@@ -560,13 +560,6 @@ func (e *clockEntry) leads(m *clockMember) bool {
 	return st != nil && st.Subject.Key == m.subject.Key
 }
 
-// ledByOther reports whether a session other than the session of m leads the control
-// of the clock of e. The caller holds e.mu.
-func (e *clockEntry) ledByOther(m *clockMember) bool {
-	st := e.ctl.c.LeadingState()
-	return st != nil && st.Subject.Key != m.subject.Key
-}
-
 // holds reports whether fr holds a series of one of keys.
 func holds(fr cesium.Frame, keys []cesium.ChannelKey) bool {
 	for i, k := range fr.RawKeys() {
@@ -747,7 +740,7 @@ func (c *clockWriter) EndDomain(
 	}
 	writes, refused := decide(c.clock)
 	if !writes {
-		return c.entry == nil || !c.entry.ledByOther(c.member), nil
+		return c.entry == nil || c.entry.ctl.c.LeadingState() == nil, nil
 	}
 	if refused {
 		_, _, err := c.commitLocked(ctx, skip)
