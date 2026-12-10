@@ -217,6 +217,14 @@ protected:
     void wait_sent() const { ASSERT_EVENTUALLY_EQ(this->outbox->size(), 0); }
 };
 
+/// @brief it should send a set that an outbox behind on its writes refused to the
+/// disk of the Driver, not to the connection to the Core.
+TEST(RefusedDescription, NamesTheDiskWhenTheOutboxIsBehind) {
+    const auto description = refused_description(1, ::driver::outbox::BEHIND, true);
+    EXPECT_NE(description.find("disk of the Driver"), std::string::npos);
+    EXPECT_EQ(description.find("connection to the Core"), std::string::npos);
+}
+
 /// @brief it should handle only the set node.
 TEST_F(StatusTest, HandlesSet) {
     Module module(this->outbox, this->keys, noopReporter());

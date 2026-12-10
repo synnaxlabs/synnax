@@ -66,6 +66,10 @@ inline std::string refused_description(
     const auto dropped = (held ? "Holding " : "Dropped ") + std::to_string(count) +
                          (count == 1 ? " set" : " sets") +
                          (held ? " to try again" : "");
+    if (err.matches(::driver::outbox::BEHIND))
+        return dropped +
+               ", because the Driver has not yet written the changes before them to "
+               "its disk. Check the disk of the Driver, or set statuses less often.";
     if (err.matches(::driver::outbox::FULL))
         return dropped +
                ", because the Driver holds the most changes it can until the Core "
