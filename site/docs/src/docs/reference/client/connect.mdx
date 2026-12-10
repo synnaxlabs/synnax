@@ -438,9 +438,9 @@ file that the client reads is missing, empty, or not PEM text, the constructor t
 `ValidationError`.
 
 The client reads the variables in Node.js, Deno, and Bun. A browser has no environment
-variables. In Deno, run the script with `--allow-env` to read the variables. Without it,
-the client treats them as unset, so give the options as arguments. In a terminal, Deno
-can ask for access first. Add `--deny-env` to stop the question.
+variables. In Deno, run the script with `--allow-env` to read the variables. With only
+`--allow-env=NODE_ENV`, which the client always needs, the client treats them as unset,
+so give the options as arguments.
 
   </Fragment>
 
