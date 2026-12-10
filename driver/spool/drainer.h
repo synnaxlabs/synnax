@@ -106,7 +106,7 @@ class Drainer {
     /// first timestamp of the frames when it is not open. Drops and counts the frames
     /// it cannot deliver. ends holds the read offset of reader after each frame.
     x::errors::Error flush(
-        const Header &header,
+        Header &header,
         std::optional<synnax::framer::Writer> &writer,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
@@ -115,13 +115,22 @@ class Drainer {
     /// @brief sends each frame through its own writer, drops and counts the ones that
     /// the Core refuses, and commits the read offset after each frame.
     x::errors::Error flush_each(
-        const Header &header,
+        Header &header,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
         Reader &reader
     );
+    /// @brief opens a writer for the channels of header at start. When the Core has
+    /// deleted some of the channels, it removes them from header and opens a writer for
+    /// the rest.
     [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
-    open(const Header &header, x::telem::Timestamp start) const;
+    open(Header &header, x::telem::Timestamp start) const;
+    [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
+    open_writer(const Header &header, x::telem::Timestamp start) const;
+    /// @brief removes from header each channel that the Core does not have, and each
+    /// channel whose index the Core does not have.
+    /// @returns true if it removed a channel.
+    bool prune(Header &header) const;
     void count(std::uint64_t Losses::*cause, std::uint64_t n);
 
 public:

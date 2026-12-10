@@ -277,6 +277,38 @@ TEST_F(DrainerTest, SkipsASegmentThatATaskRemoves) {
     ASSERT_OCCURRED_AS_P(this->spool->open_reader(keys.at(1)), NOT_FOUND);
 }
 
+/// @brief it should store the samples of the channels that the Core still has when it
+/// deleted another channel of the segment.
+TEST_F(DrainerTest, DrainsTheChannelsThatTheCoreStillHas) {
+    // The Core has no channel with this key, as after a delete.
+    constexpr std::uint32_t deleted = 0x7FFFFFF0;
+    auto header = this->header(this->cluster);
+    header.channels.push_back(deleted);
+    header.indexes.push_back(this->index.key);
+    header.data_types.push_back(x::telem::FLOAT32_T);
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const std::vector times{start, start + x::telem::SECOND};
+    const auto write = [&] {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (const auto &t: times) {
+            x::telem::Frame fr;
+            fr.emplace(this->index.key, x::telem::Series(t));
+            fr.emplace(this->data.key, x::telem::Series(1.5f));
+            fr.emplace(deleted, x::telem::Series(2.5f));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
+    };
+    write();
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+    // Each frame the Core stored drops as an overlap when it comes again.
+    write();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, times.size());
+}
+
 /// @brief it should drop and count a frame that the Core rejects as not valid.
 TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
     const auto writer = ASSERT_NIL_P(this->spool->open_writer({
