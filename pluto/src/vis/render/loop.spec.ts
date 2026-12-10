@@ -943,7 +943,7 @@ describe("Loop", () => {
       /** A loop that knows the costs of MANY, each 1 ms to draw. */
       const createMany = () => {
         const clocked = createClocked();
-        const { loop, timed, frameAt } = clocked;
+        const { loop, timed, frameAt, now } = clocked;
         const many = (k: string) =>
           timed(k, { cost: 1, region: slot(30 + MANY.indexOf(k)) });
         /** Sets a low request of each of MANY. */
@@ -952,7 +952,25 @@ describe("Loop", () => {
         frameAt(0);
         /** Draws a frame at each of times. @returns how many keys each drew. */
         const counts = (...times: number[]) => times.map((t) => frameAt(t).length);
-        return { ...clocked, many, setMany, counts };
+        /**
+         * Draws frames for duration ms from time from, as a display with the given
+         * refresh interval shows them: each frame comes at the first refresh after the
+         * last one ended, and each key of MANY asks again before each frame.
+         * @returns how many keys each frame drew, and the time of each frame.
+         */
+        const show = (refresh: number, from: number, duration: number) => {
+          const drawn: number[] = [];
+          const times: number[] = [];
+          let time = from;
+          while (time < from + duration) {
+            setMany();
+            times.push(time);
+            drawn.push(frameAt(time).length);
+            time = from + (Math.floor((now() - from) / refresh) + 1) * refresh;
+          }
+          return { drawn, times };
+        };
+        return { ...clocked, many, setMany, counts, show };
       };
 
       it("should take three quarters of the frame of a 60 Hz display", () => {
@@ -966,6 +984,27 @@ describe("Loop", () => {
         setMany();
         const times = [0, 1, 2, 3].map((i) => 100 + i * HZ_120);
         expect(counts(...times)).toEqual([6, 6, 6, 2]);
+      });
+
+      it("should take the budget of a 120 Hz display after a first gap of 60 Hz on it", () => {
+        const { setMany, counts, show } = createMany();
+        setMany();
+        expect(counts(100, 100 + HZ_60)).toEqual([6, 12]);
+        const { drawn, times } = show(HZ_120, 100 + 4 * HZ_120, 1500);
+        expect(drawn[0]).toBe(12);
+        expect(drawn.slice(-5)).toEqual([6, 6, 6, 6, 6]);
+        expect(times.at(-1)! - times.at(-2)!).toBeCloseTo(HZ_120);
+      });
+
+      it("should take the budget of a 120 Hz display when the window moves to one from a 60 Hz display", () => {
+        const { show } = createMany();
+        const sixty = show(HZ_60, 100, 2000);
+        expect(sixty.drawn.slice(1).filter((n) => n === 6)).toHaveLength(1);
+        expect(sixty.drawn.slice(-3)).toEqual([12, 12, 12]);
+        const { drawn, times } = show(HZ_120, 2100, 1500);
+        expect(drawn[0]).toBe(12);
+        expect(drawn.slice(-5)).toEqual([6, 6, 6, 6, 6]);
+        expect(times.at(-1)! - times.at(-2)!).toBeCloseTo(HZ_120);
       });
 
       it("should take three quarters of the frame of a display faster than 120 Hz", () => {
