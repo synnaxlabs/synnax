@@ -328,11 +328,23 @@ func partialStart[T antlr.ParserRuleContext](
 	if err != nil || variable == nil {
 		return diagnostics.Diagnostic{}, false
 	}
-	stage, to := variable.Target.StageHolder(tail)
+	return PartialStart(
+		node, strings.TrimSuffix(name.String(), "."+tail), variable.Target, tail,
+	)
+}
+
+// PartialStart returns the diagnostic if tail is inside a stage of body, named use.
+func PartialStart(
+	node antlr.ParserRuleContext,
+	use string,
+	body *symbol.Symbol,
+	tail string,
+) (diagnostics.Diagnostic, bool) {
+	stage, to := body.StageHolder(tail)
 	if stage == nil {
 		return diagnostics.Diagnostic{}, false
 	}
-	use, rest := strings.TrimSuffix(name.String(), "."+tail), tail
+	rest := tail
 	if to != "" {
 		use, rest = use+"."+to, strings.TrimPrefix(tail, to+".")
 	}
@@ -447,6 +459,10 @@ func checkPassedBody[T antlr.ParserRuleContext](
 		passed types.Type
 		before = len(*ctx.Diagnostics)
 	)
+	if d, ok := partialStart(ctx, arg.AST, parser.ExpressionName(arg.Expr)); ok {
+		ctx.Diagnostics.Add(d)
+		return false
+	}
 	if body := AnalyzeBodyCopy(ctx.Child(arg.Expr)); body != nil {
 		if len(*ctx.Diagnostics) > before {
 			return false

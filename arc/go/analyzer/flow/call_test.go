@@ -885,6 +885,18 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			}
 		`, "invalid argument value: argument for parameter 'target' of stage 'watch' "+
 			"must be a stage"),
+		Entry("a member inside a stage of a variable", `
+			sequence deep {
+				stage hold {
+					1.0 -> valve
+					stage inner {
+						0.0 -> valve
+					}
+				}
+			}
+			d := deep
+			start => watch(d.hold.inner)
+		`, "partial start of a stage: 'd.hold.inner' is inside the stage 'hold'"),
 		Entry(
 			"a value for a stage parameter",
 			`start => watch(1.0)`,

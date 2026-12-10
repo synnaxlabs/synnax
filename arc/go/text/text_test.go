@@ -13293,6 +13293,65 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				x := hotfire
 				abort_cmd => bad(x)
 			`, "E4011", "x.nope does not exist", "x)"),
+			Entry("a member inside a stage of the sequence", `
+				sequence deep {
+					stage hold {
+						1.0 -> valve
+						stage watch {
+							0.0 -> valve
+						}
+					}
+				}
+				stage bad(hf sequence) {
+					start => hf.hold.watch
+				}
+				abort_cmd => bad(deep)
+			`, "E5019", "partial start of a stage: 'deep.hold.watch' is inside the "+
+				"stage 'hold'", "deep)"),
+			Entry("a member inside a stage of the body of a variable", `
+				sequence deep {
+					stage hold {
+						1.0 -> valve
+						stage watch {
+							0.0 -> valve
+						}
+					}
+				}
+				stage bad(hf sequence) {
+					start => hf.hold.watch
+				}
+				x := deep
+				abort_cmd => bad(x)
+			`, "E5019", "partial start of a stage: 'x.hold.watch' is inside the "+
+				"stage 'hold'", "x)"),
+			Entry("a member inside a stage of the sequence after inline", `
+				sequence deep {
+					stage hold {
+						1.0 -> valve
+						stage watch {
+							0.0 -> valve
+						}
+					}
+				}
+				stage bad(hf sequence) {
+					inline hf.hold.watch
+				}
+				abort_cmd => bad(deep)
+			`, "E5019", "partial start of a stage: 'deep.hold.watch' is inside the "+
+				"stage 'hold'", "deep)"),
+			Entry("a member of a stage", `
+				stage top {
+					1.0 -> valve
+					stage inner {
+						0.0 -> valve
+					}
+				}
+				stage bad(t stage) {
+					start => t.inner
+				}
+				abort_cmd => bad(top)
+			`, "E5019", "partial start of a stage: 'top.inner' is inside the stage "+
+				"'top'", "top)"),
 			Entry("a member of a step", `
 				stage bad(t stage) {
 					start => t.m

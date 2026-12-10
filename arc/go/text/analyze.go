@@ -258,6 +258,11 @@ func (r *bodyRef) member(
 		)
 		return nil, false
 	}
+	use := strings.TrimSuffix(r.name, "."+r.path)
+	if d, ok := flow.PartialStart(r.site, use, r.variable.Target, path); ok {
+		diag.Add(d)
+		return nil, false
+	}
 	m := *r
 	m.path, m.name = path, r.name+"."+tail
 	return &m, true
