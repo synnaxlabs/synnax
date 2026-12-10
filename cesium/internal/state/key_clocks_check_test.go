@@ -90,6 +90,7 @@ func (l *ckClocksLog) append(e *log.Entry) {
 // ckClocksOpen opens and runs a state whose head holds ckClocksKey with a segment of
 // clock 9, one of clock 4, and another of clock 9.
 func ckClocksOpen(ctx context.Context) *state.State {
+	GinkgoHelper()
 	segs := []state.Segment{
 		ckClocksSegment(1, 9, 100),
 		ckClocksSegment(2, 4, 200),
@@ -145,6 +146,7 @@ func ckClocksWriter(
 	clock uint32,
 	start telem.TimeStamp,
 ) *state.Writer {
+	GinkgoHelper()
 	w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 		Keys:    []state.WriterKey{{Key: ckClocksKey, DataType: ckClocksType}},
 		Clock:   clock,
