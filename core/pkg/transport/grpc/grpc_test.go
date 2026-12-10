@@ -38,6 +38,8 @@ var expectedServiceNames = []string{
 	"grpc.auth.AuthAPIKeyRotateService",
 	"grpc.auth.AuthSessionCreateService",
 	"grpc.auth.AuthSessionDeleteService",
+	"grpc.can_bus.CANBusCreateService",
+	"grpc.can_bus.CANBusRetrieveService",
 	"grpc.certificate.CertificateCreateService",
 	"grpc.certificate.CertificateDeleteService",
 	"grpc.certificate.CertificateDispatchService",
