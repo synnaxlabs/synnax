@@ -80,7 +80,7 @@ func StartRun(
 		matcher = gomega.SatisfyAll(matchers...)
 	}
 	stop = sync.OnceFunc(func() {
-		returned, err := AwaitStop(stopRun, stopTimeout, ginkgo.GinkgoWriter)
+		returned, err := awaitStop(stopRun, stopTimeout, ginkgo.GinkgoWriter)
 		gomega.Expect(returned).To(
 			gomega.BeTrue(),
 			"the run did not return within %s of its stop, and the spec output holds "+
@@ -93,10 +93,10 @@ func StartRun(
 	return stop
 }
 
-// AwaitStop calls stopRun and waits up to timeout for it to return, and then returns
+// awaitStop calls stopRun and waits up to timeout for it to return, and then returns
 // its error. When timeout passes first, it writes the stack of every goroutine to w and
 // reports false.
-func AwaitStop(
+func awaitStop(
 	stopRun func() error,
 	timeout time.Duration,
 	w io.Writer,

@@ -11,50 +11,41 @@ package testutil_test
 
 import (
 	"bytes"
+	"context"
 	"strings"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// blockUntil waits for release to close. A dump names it as the stuck function.
-func blockUntil(release <-chan struct{}) error {
+// blockUntil waits for release to close, whatever ctx does. A dump names it as the
+// stuck function.
+func blockUntil(_ context.Context, release <-chan struct{}) error {
 	<-release
 	return nil
 }
 
-var _ = Describe("AwaitStop", func() {
-	It("Should write the stack of every goroutine when the run does not return in "+
-		"time", func() {
+var _ = Describe("StartRun stop timeout", func() {
+	It("Should write the stack of every goroutine to the spec output when the run "+
+		"does not return in time", func() {
+		var out bytes.Buffer
+		GinkgoWriter.TeeTo(&out)
+		DeferCleanup(GinkgoWriter.ClearTeeWriters)
 		release := make(chan struct{})
 		DeferCleanup(func() { close(release) })
-		var w bytes.Buffer
-		returned := MustSucceed(AwaitStop(
-			func() error { return blockUntil(release) },
-			10*time.Millisecond,
-			&w,
+		stop := StartRun(func(ctx context.Context) error {
+			return blockUntil(ctx, release)
+		})
+		failures := InterceptGomegaFailures(stop)
+		Expect(failures).To(ConsistOf(ContainSubstring(
+			"the run did not return within 10s of its stop",
+		)))
+		dump := out.String()
+		Expect(dump).To(ContainSubstring(
+			"the run did not return within 10s of its stop. The stack of every goroutine",
 		))
-		Expect(returned).To(BeFalse())
-		dump := w.String()
-		Expect(dump).To(HavePrefix("the run did not return within 10ms of its stop"))
 		Expect(dump).To(ContainSubstring("testutil_test.blockUntil"))
 		Expect(strings.Count(dump, "\ngoroutine ")).To(BeNumerically(">", 1))
 	})
-
-	It("Should return the error of a run that returns in time, and write nothing",
-		func() {
-			var w bytes.Buffer
-			returned, err := AwaitStop(
-				func() error { return errors.New("run failed") },
-				time.Minute,
-				&w,
-			)
-			Expect(returned).To(BeTrue())
-			Expect(err).To(MatchError("run failed"))
-			Expect(w.Len()).To(BeZero())
-		},
-	)
 })
