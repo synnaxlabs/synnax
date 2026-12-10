@@ -11,6 +11,7 @@ package state
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/index"
@@ -71,10 +72,12 @@ func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 	clock := r.w.cfg.Clock
 	ch := s.core.channels[clock]
 	for _, n := range r.needs {
-		if ch != nil && ch.holds(n.alignment, n.samples, n.first, n.last, true) {
+		if ch != nil &&
+			ch.holds(s.core.segments, n.alignment, n.samples, n.first, n.last, true) {
 			continue
 		}
-		if ch != nil && ch.holds(n.alignment, n.samples, n.first, n.last, false) {
+		if ch != nil &&
+			ch.holds(s.core.segments, n.alignment, n.samples, n.first, n.last, false) {
 			return false, nil
 		}
 		return true, errors.Wrapf(
@@ -205,50 +208,51 @@ func (s *State) cutToDurable(seg *segEntry) {
 
 // holds reports whether the pointers of c, a clock, in the durable view or the visible
 // one, hold a stamp for each of the n samples from alignment a, with first and last as
-// the stamps of the first and last.
+// the stamps of the first and last. It reads, in time order, only the pointers from the
+// one that can hold first up to last. segs holds the segments of c.
 func (c *keyEntry) holds(
+	segs map[uint64]*segEntry,
 	a telem.Alignment,
 	n uint32,
 	first, last telem.TimeStamp,
 	durableView bool,
 ) bool {
-	lo, hi := a.SampleIndex(), a.SampleIndex()+n-1
-	for i := lo; ; i++ {
-		p, ok := c.pointerAt(a.DomainIndex(), i, first, last, durableView)
-		if !ok || (i == lo && !stampAt(p, lo, first)) {
+	// need is the sample index of the first sample that no pointer holds yet.
+	need, hi := a.SampleIndex(), a.SampleIndex()+n-1
+	i, found := slices.BinarySearchFunc(c.order, first, byFirst)
+	if !found && i > 0 {
+		i--
+	}
+	for ; i < len(c.order) && c.order[i].first <= last; i++ {
+		p, ok := pointerOf(segs, c.order[i], durableView)
+		if !ok || p.Alignment.DomainIndex() != a.DomainIndex() || p.end() < need {
+			continue
+		}
+		if p.Alignment.SampleIndex() > need ||
+			(need == a.SampleIndex() && !stampAt(p, need, first)) {
 			return false
 		}
 		if hi <= p.end() {
 			return stampAt(p, hi, last)
 		}
-		i = p.end()
+		need = p.end() + 1
 	}
+	return false
 }
 
-// pointerAt returns the pointer of c in a view whose alignment number is number and
-// that holds sample index i, among the segments whose span reaches [first, last], and
-// false when there is none.
-func (c *keyEntry) pointerAt(
-	number, i uint32,
-	first, last telem.TimeStamp,
-	durableView bool,
-) (Pointer, bool) {
-	for _, seg := range c.segs {
-		ptrs, sp := seg.vis.Pointers, seg.visSpan
-		if durableView {
-			ptrs, sp = seg.dur.pointers, seg.dur.span
-		}
-		if !sp.overlaps(first, last) {
-			continue
-		}
-		for _, p := range ptrs.All() {
-			if p.Alignment.DomainIndex() == number && p.Alignment.SampleIndex() <= i &&
-				i <= p.end() {
-				return p, true
-			}
-		}
+// pointerOf returns the pointer that r names in the durable view or the visible one,
+// and false when the durable view lacks it. The durable pointers of a segment are its
+// first visible pointers, each with the index and the First of its visible pointer.
+func pointerOf(segs map[uint64]*segEntry, r ref, durableView bool) (Pointer, bool) {
+	s := segs[r.seg]
+	ptrs := s.vis.Pointers
+	if durableView {
+		ptrs = s.dur.pointers
 	}
-	return Pointer{}, false
+	if int(r.ptr) >= ptrs.Len() {
+		return Pointer{}, false
+	}
+	return ptrs.At(int(r.ptr)), true
 }
 
 // end returns the sample index of the last sample of p.

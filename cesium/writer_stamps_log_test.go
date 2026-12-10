@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -399,6 +400,33 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
 			To(BeZero())
 	})
+
+	It("Should stream samples with no stored stamp at rising alignments past 2^32 "+
+		"samples", func(ctx SpecContext) {
+		bytes := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: bytes, Index: idx, DataType: telem.Uint8T,
+		})).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{bytes},
+			Start:    10 * telem.SecondTS,
+			Unstored: true,
+		}))
+		const samples = 1 << 24
+		fr := telem.UnaryFrame(bytes, telem.NewSeries(make([]uint8, samples)))
+		var last telem.Alignment
+		for i := range 1<<32/samples + 1 {
+			written, _ := MustSucceed2(w.Write(ctx, fr, nil))
+			a := written.Get(bytes).Series[0].Alignment
+			Expect(a.SampleIndex()).To(BeNumerically("<=", math.MaxUint32-(samples-1)))
+			if i > 0 {
+				Expect(a).To(BeNumerically(">", last))
+			}
+			last = a.AddSamples(samples - 1)
+		}
+		Expect(w.Close()).To(Succeed())
+	})
 })
 
 var _ = DescribeTableSubtree("An unstored writer of data against stored stamps", func(
@@ -535,28 +563,78 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		return w.Sync(sCtx)
 	}
 
-	It("Should keep its commits visible and its writer open when the context ends "+
-		"in the wait for stamps", func(ctx SpecContext) {
-		w := openData(ctx, nil)
+	DescribeTable("Should keep its commits visible and its writer open when the "+
+		"context ends in the wait for stamps", func(
+		ctx SpecContext,
+		autoCommit bool,
+		commit func(ctx, short context.Context, w *cesium.Writer, fr cesium.Frame) (
+			cesium.Frame,
+			error,
+		),
+	) {
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:            idx,
+			Channels:         data,
+			Start:            telem.SecondTS,
+			EnableAutoCommit: new(autoCommit),
+		}))
 		var (
+			written cesium.Frame
 			err     error
 			commits int64
 		)
 		for err == nil && commits < 1000 {
-			err = commitOne(ctx, w, commits, 100*time.Millisecond)
+			series := make([]telem.Series, channels)
+			for i := range series {
+				series[i] = telem.NewSeriesV(commits)
+			}
+			short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+			written, err = commit(ctx, short, w, telem.MultiFrame(data, series))
+			cancel()
 			commits++
 		}
 		Expect(err).To(SatisfyAll(
 			MatchError(context.DeadlineExceeded),
 			MatchError(ContainSubstring("clock %d has not made the stamps", idx)),
 		))
+		Expect(written.Get(data[0]).Series).
+			To(ConsistOf(MatchSeriesDataV[int64](commits - 1)))
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data[0])).Get(data[0]).
 			Len()).To(Equal(commits))
 		Expect(clock.Sync(ctx)).To(Succeed())
 		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
-	})
+	},
+		Entry("in a Commit", false, func(
+			ctx, short context.Context,
+			w *cesium.Writer,
+			fr cesium.Frame,
+		) (cesium.Frame, error) {
+			GinkgoHelper()
+			written, _ := MustSucceed2(w.Write(ctx, fr, nil))
+			_, _, err := w.Commit(short, nil)
+			return written, err
+		}),
+		Entry("in the commit of an auto commit Write", true, func(
+			_, short context.Context,
+			w *cesium.Writer,
+			fr cesium.Frame,
+		) (cesium.Frame, error) {
+			written, _, err := w.Write(short, fr, nil)
+			return written, err
+		}),
+		Entry("in the commit of an EndDomain", false, func(
+			ctx, short context.Context,
+			w *cesium.Writer,
+			fr cesium.Frame,
+		) (cesium.Frame, error) {
+			GinkgoHelper()
+			written, _ := MustSucceed2(w.Write(ctx, fr, nil))
+			_, err := w.EndDomain(short, nil)
+			return written, err
+		}),
+	)
 
 	It("Should sync the clock through SyncClock and return", func(ctx SpecContext) {
 		calls := 0

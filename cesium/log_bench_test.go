@@ -50,29 +50,38 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 
 // BenchmarkCommitDataPointerLog writes one frame of float32 samples from a writer that
 // does not write its clock, on stamps that a writer of the clock stores in the same
-// iteration, and commits it, on the pointer log on an in-memory file system. The write
-// and commit of the clock are outside the timer. A commit of data that syncs calls the
-// SyncClock of its writer, which syncs the clock inside the timer.
+// iteration, and commits it, on the pointer log on an in-memory file system. The clock
+// first holds sealed segments of earlier stamps. The write and commit of the clock are
+// outside the timer. A commit of data that syncs calls the SyncClock of its writer,
+// which syncs the clock inside the timer.
 func BenchmarkCommitDataPointerLog(b *testing.B) {
 	const samples = 125
-	for _, channels := range []int{1, 32} {
-		b.Run(fmt.Sprintf("channels=%d/samples=%d", channels, samples), func(
-			b *testing.B,
-		) {
-			benchmarkCommitData(b, channels, samples)
+	for _, c := range []struct{ channels, sealed int }{
+		{channels: 1},
+		{channels: 32},
+		{channels: 1, sealed: 10_000},
+	} {
+		b.Run(fmt.Sprintf(
+			"channels=%d/samples=%d/sealed=%d",
+			c.channels,
+			samples,
+			c.sealed,
+		), func(b *testing.B) {
+			benchmarkCommitData(b, c.channels, samples, c.sealed)
 		})
 	}
 }
 
-func benchmarkCommitData(b *testing.B, channels, samples int) {
+func benchmarkCommitData(b *testing.B, channels, samples, sealed int) {
 	b.Helper()
 	db := openBenchDB(b, true, cesium.WithPointerLog())
 	keys := createIndexedChannels(b, db, 1, channels)
 	clock := openBenchClock(b, db, keys[:1])
+	start := sealClock(b, clock, keys[0], sealed)
 	data, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels:  keys[1:],
 		Clock:     1,
-		Start:     telem.SecondTS,
+		Start:     start,
 		SyncClock: clock.Sync,
 	})
 	if err != nil {
@@ -80,7 +89,6 @@ func benchmarkCommitData(b *testing.B, channels, samples int) {
 	}
 	values := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
-	start := telem.SecondTS
 	b.ReportAllocs()
 	for b.Loop() {
 		b.StopTimer()
@@ -103,6 +111,27 @@ func benchmarkCommitData(b *testing.B, channels, samples int) {
 			b.Error(err)
 		}
 	}
+}
+
+// sealClock writes n segments of the clock key through w from the first second, which
+// the span bound of a segment seals at their second stamp, and returns the stamp after
+// the last.
+func sealClock(
+	b *testing.B,
+	w *cesium.Writer,
+	key cesium.ChannelKey,
+	n int,
+) telem.TimeStamp {
+	b.Helper()
+	start := telem.SecondTS
+	for range n {
+		writeAndCommit(b, w, telem.UnaryFrame(
+			key,
+			telem.NewSeriesV(start, start.Add(7*telem.Day)),
+		))
+		start = start.Add(7*telem.Day + 1)
+	}
+	return start
 }
 
 // openBenchClock opens a writer of channels, timed by the first of the channels that

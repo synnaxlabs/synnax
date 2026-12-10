@@ -744,7 +744,7 @@ func (s *State) checkStamps(clock uint32, c *log.Commit) error {
 	a, first, last := telem.Alignment(c.Alignment), telem.TimeStamp(c.First),
 		telem.TimeStamp(c.Last)
 	if ch := s.core.channels[clock]; ch != nil &&
-		ch.holds(a, c.Samples, first, last, false) {
+		ch.holds(s.core.segments, a, c.Samples, first, last, false) {
 		return nil
 	}
 	return errors.Wrapf(

@@ -1253,6 +1253,24 @@ var _ = Describe("Writer", func() {
 			Expect(d.Commit(commit(4, m, 0, 200, 230, slot(dataID, 32)))).To(Succeed())
 		})
 
+		It("Should find durable stamps in a pointer of the clock that a later commit "+
+			"extends, and not the stamps of the extension", func() {
+			durable(create(clockID, 5, 5), clockStamp)
+			Expect(clock.Commit(commit(1, n, 3, 130, 130, slot(clockID, 32)))).
+				To(Succeed())
+			inner := commit(1, n, 1, 110, 110, slot(id, 8))
+			Expect(data.Commit(inner)).To(Succeed())
+			Expect(data.StampsDurable(inner)).To(Succeed())
+			extended := commit(2, n, 2, 120, 130, slot(id, 24))
+			Expect(data.Commit(extended)).To(Succeed())
+			Expect(data.StampsDurable(extended)).To(SatisfyAll(
+				MatchError(index.ErrDiscontinuous),
+				MatchError(ContainSubstring(
+					"clock 5 has not made the stamps from 120 to 130 durable",
+				)),
+			))
+		})
+
 		It("Should end a wait for stamps at its context while the clock's commit is "+
 			"not durable, and at once when it is", func() {
 			c := commit(1, n, 1, 110, 110, slot(id, 8))
