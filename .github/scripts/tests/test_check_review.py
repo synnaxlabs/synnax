@@ -417,3 +417,17 @@ class TestHead:
         repository = {"pullRequest": node}
         harness.gh.serve("api graphql", {"data": {"repository": repository}})
         assert harness.report() == ("success", "Sedosaur scored the head 5/5", "head")
+
+
+class TestHold:
+    """Tests for the hold label."""
+
+    def test_pends_a_held_pull_request_with_a_passing_review(
+        self, harness: Harness
+    ) -> None:
+        harness.pull("someone", "review/bot", "hold")
+        assert harness.run() == ("pending", "held: remove the hold label to merge")
+
+    def test_pends_a_held_dependabot_pull_request(self, harness: Harness) -> None:
+        harness.pull("dependabot[bot]", "hold")
+        assert harness.run()[0] == "pending"

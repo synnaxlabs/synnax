@@ -11,10 +11,11 @@
 
 # Decides the Review gate commit status for a pull request. Usage: check_review.sh
 # <pr_number>. Prints "<state>\t<description>\t<head>" where state is pending, failure,
-# or success, and head is the commit it judged. A pull request needs one tier label and
-# a Sedosaur 5/5 of the head. A pull request Dependabot opened and wrote every commit of
-# passes without a review. A fork also needs a signed contributor license agreement and
-# a maintainer's approval of the head. Exits non-zero only when the GitHub API fails.
+# or success, and head is the commit it judged. A pull request with the hold label stays
+# pending. A pull request needs one tier label and a Sedosaur 5/5 of the head. A pull
+# request Dependabot opened and wrote every commit of passes without a review. A fork
+# also needs a signed contributor license agreement and a maintainer's approval of the
+# head. Exits non-zero only when the GitHub API fails.
 
 # shellcheck disable=SC2016 # The GraphQL queries and jq programs use their variables.
 set -euo pipefail
@@ -39,9 +40,14 @@ PULL=$("$GH_API" graphql -f query="$PULL_QUERY" -f owner="${REPO%%/*}" \
     -f name="${REPO#*/}" -F pr="$PR" --jq '.data.repository.pullRequest
         | "\(.headRefOid) \(.baseRefName) \(.isCrossRepository) \(
             (.author.login // "ghost") + (if .author.__typename == "Bot"
-            then "[bot]" else "" end)) \(
+            then "[bot]" else "" end)) \(any(.labels.nodes[]; .name == "hold")) \(
             [.labels.nodes[].name | select(startswith("review/"))] | join(","))"')
-read -r HEAD BASE FORK AUTHOR TIER <<< "$PULL"
+read -r HEAD BASE FORK AUTHOR HOLD TIER <<< "$PULL"
+
+# No path can merge or queue a held pull request.
+if [ "$HOLD" = true ]; then
+    report pending "held: remove the hold label to merge"
+fi
 
 # Git author emails are free to set, so a commit counts as Dependabot's only when GitHub
 # also signed and committed it.

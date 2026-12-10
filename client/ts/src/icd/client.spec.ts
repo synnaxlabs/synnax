@@ -749,7 +749,7 @@ describe("icd", () => {
       const ic = await client.icds.create(createNew());
       await expect(
         client.icds.dispatch(ic.key, icd.set({ path: ["key"], value: uuid.create() })),
-      ).rejects.toThrow('unknown object member name "key"');
+      ).rejects.toThrow("[key]: the path names no editable field");
       expect((await client.icds.retrieve(ic.key)).key).toEqual(ic.key);
     });
 
@@ -810,12 +810,13 @@ describe("icd", () => {
           ),
         ])
         .catch((e: unknown) => e);
-      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
       expect(err).toBeInstanceOf(PathError);
       expect(err).toMatchObject({
         path: ["requests", "2"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(/^requests\.2: decoding document: /),
+        message: expect.stringMatching(
+          /^requests\.2: \[key\]: the path names no editable field/,
+        ),
       });
       for (const c of [client, createTestClient()]) {
         await expect(c.icds.retrieve(key)).rejects.toThrow(
