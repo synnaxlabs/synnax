@@ -22,7 +22,8 @@ import { AddressField } from "@/feature/modbus/task/AddressField";
 import {
   bind,
   channelExists,
-  heldByDisabled,
+  freeNames,
+  heldBy,
   readChannel,
   readLocation,
 } from "@/feature/modbus/task/bindings";
@@ -140,7 +141,7 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<ReadChannel>) => (
 const Form: FC = () => {
   const dev = Server.useFromConfig();
   const channels = PForm.useFieldValue(path.config.channels);
-  const held = heldByDisabled(channels);
+  const held = heldBy(channels);
   const resolve = (c: ReadChannel) => {
     if (dev == null || c.disabled) return null;
     const bound = readChannel(dev, c);
@@ -176,13 +177,15 @@ const retrieveIndex = async (
   return index;
 };
 
-// A read takes back its own channel when it has the index and data type of the read.
+// A read takes back its own channel when it has the index and data type of the read,
+// and no other channel holds it.
 const retrieveOwn = async (
   client: Synnax,
   c: ReadChannel,
   index: channel.Key,
+  held: (entry: ReadChannel, key: channel.Key) => boolean,
 ): Promise<channel.Key> => {
-  if (!(await channelExists(client, c.channel))) return 0;
+  if (held(c, c.channel) || !(await channelExists(client, c.channel))) return 0;
   const own = await client.channels.retrieve(c.channel);
   const dataType = readDataType(c) ?? DataType.UINT8.toString();
   return own.index === index && own.dataType.toString() === dataType ? own.key : 0;
@@ -209,19 +212,24 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   }
   const bound = new Map<string, channel.Key>();
   const toCreate: ReadChannel[] = [];
-  const held = heldByDisabled(config.channels);
+  const held = heldBy(config.channels.filter((c) => c.disabled));
   for (const c of enabled) {
     let existing = readChannel(server, c, index);
-    if (held(c, existing)) existing = await retrieveOwn(client, c, index);
+    if (held(c, existing)) existing = await retrieveOwn(client, c, index, held);
     if (await channelExists(client, existing)) bound.set(c.key, existing);
     else toCreate.push(c);
   }
   if (toCreate.length > 0) {
     let channels: channel.Channel[];
     try {
+      const generated = toCreate.filter((c) => !primitive.isNonZero(c.name));
+      const names = await freeNames(
+        client,
+        generated.map((c) => readChannelName(safeName, c)),
+      );
       channels = await client.channels.create(
         toCreate.map((c) => ({
-          name: primitive.isNonZero(c.name) ? c.name : readChannelName(safeName, c),
+          name: primitive.isNonZero(c.name) ? c.name : names[generated.indexOf(c)],
           dataType: readDataType(c) ?? DataType.UINT8.toString(),
           index,
         })),

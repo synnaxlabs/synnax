@@ -22,7 +22,8 @@ import {
   bind,
   channelExists,
   commandChannel,
-  heldByDisabled,
+  freeNames,
+  heldBy,
   writeLocation,
 } from "@/feature/modbus/task/bindings";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
@@ -138,7 +139,7 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<WriteChannel>) => (
 const Form: FC = () => {
   const dev = Server.useFromConfig();
   const channels = PForm.useFieldValue(path.config.channels);
-  const held = heldByDisabled(channels);
+  const held = heldBy(channels);
   const resolve = (c: WriteChannel) => {
     if (dev == null || c.disabled) return null;
     const bound = commandChannel(dev, c);
@@ -166,16 +167,19 @@ interface Command {
 }
 
 // Reuses the channel of an entry, else of its generated command name, only when it has
-// the data type of the command and no Modbus server binds it to a write. A write that
-// overlaps the entry can drop its binding, and the Core returns any channel of the
-// name. A typed name never reuses a channel of the name, so a taken name fails the
-// deploy.
+// the data type of the command, no disabled channel of the task holds it, and no Modbus
+// server binds it to a write. A write that overlaps the entry can drop its binding, and
+// the Core returns any channel of the name. A typed name never reuses a channel of the
+// name, so a taken name fails the deploy.
 const retrieveUnbound = async (
   client: Synnax,
   commands: Command[],
+  held: (entry: WriteChannel, key: channel.Key) => boolean,
 ): Promise<Map<string, channel.Key>> => {
   const reused = new Map<string, channel.Key>();
-  const own = commands.map(({ entry }) => entry.channel).filter((k) => k !== 0);
+  const own = commands
+    .filter(({ entry }) => entry.channel !== 0 && !held(entry, entry.channel))
+    .map(({ entry }) => entry.channel);
   const generated = commands.filter(({ entry }) => !primitive.isNonZero(entry.name));
   const [byKey, byName] = await Promise.all([
     own.length === 0 ? [] : client.channels.retrieve(own),
@@ -195,6 +199,7 @@ const retrieveUnbound = async (
       (c) =>
         c != null &&
         !bound.has(c.key) &&
+        !held(entry, c.key) &&
         c.dataType.toString() === commandDataType(entry),
     );
     if (ch == null) continue;
@@ -215,7 +220,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   const bound = new Map<string, channel.Key>();
   const safeName = channel.escapeInvalidName(server.name);
   const missing: Command[] = [];
-  const held = heldByDisabled(config.channels);
+  const held = heldBy(config.channels.filter((c) => c.disabled));
   for (const entry of config.channels) {
     if (entry.disabled) continue;
     const existing = commandChannel(server, entry);
@@ -229,9 +234,18 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           : commandName(safeName, entry),
       });
   }
-  const reused = await retrieveUnbound(client, missing);
+  const reused = await retrieveUnbound(client, missing, held);
   reused.forEach((key, entryKey) => bound.set(entryKey, key));
   const toCreate = missing.filter(({ entry }) => !reused.has(entry.key));
+  const generated = toCreate.filter(({ entry }) => !primitive.isNonZero(entry.name));
+  const names = await freeNames(
+    client,
+    generated.map(({ name }) => name),
+    ["", "_time"],
+  );
+  generated.forEach((command, i) => {
+    command.name = names[i];
+  });
   if (toCreate.length > 0) {
     const indexes = await client.channels.create(
       toCreate.map(({ name }) => ({

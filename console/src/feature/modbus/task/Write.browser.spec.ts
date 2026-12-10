@@ -288,6 +288,90 @@ describe("Write", () => {
     expect(await deploy(false)).toBe(first);
   });
 
+  describe("generated names held by a disabled write", () => {
+    const holding = (disabled: boolean) =>
+      Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+        type: "holding_register",
+        key: id.create(),
+        address: 0,
+        dataType: "uint16",
+        disabled,
+      });
+
+    const setup = async () => {
+      const dev = await createModbusServer(client);
+      const first = holding(false);
+      const second = holding(true);
+      const draft = await createDraft(client, {
+        ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
+        device: dev.key,
+        channels: [first, second],
+      });
+      const save = async (
+        update: (c: Modbus.Task.WriteChannel) => {
+          disabled: boolean;
+          channel?: number;
+        },
+      ) => {
+        const saved = await client.tasks.retrieve({
+          key: draft.key,
+          schemas: Modbus.Task.WRITE_SCHEMAS,
+        });
+        await client.tasks.create(
+          {
+            ...saved.payload,
+            status: undefined,
+            config: {
+              ...saved.config,
+              channels: saved.config.channels.map((c) => ({ ...c, ...update(c) })),
+            },
+          },
+          Modbus.Task.WRITE_SCHEMAS,
+        );
+      };
+      const deploy = async () => {
+        const { container, unmount } = await renderWrite({
+          client,
+          taskKey: draft.key,
+        });
+        await waitFor(() => expect(getItems()).toHaveLength(2));
+        const deployed = await deployAndAwaitTask(
+          client,
+          container,
+          draft.key,
+          Modbus.Task.WRITE_SCHEMAS,
+        );
+        await reportTaskStopped(client, deployed.payload);
+        unmount();
+        return deployed.config.channels.map((c) => c.channel);
+      };
+      return { first, save, deploy };
+    };
+
+    it("should number the name of a write that takes the place of a disabled write", async () => {
+      const { first, save, deploy } = await setup();
+      const [firstKey] = await deploy();
+      await save((c) => ({ disabled: c.key === first.key }));
+      const [, secondKey] = await deploy();
+      expect(secondKey).not.toBe(firstKey);
+      const [firstCh, secondCh] = await Promise.all(
+        [firstKey, secondKey].map(async (k) => await client.channels.retrieve(k)),
+      );
+      expect(secondCh.name).toBe(`${firstCh.name}_2`);
+      await save((c) => ({ disabled: c.key !== first.key }));
+      expect(await deploy()).toEqual([firstKey, secondKey]);
+    });
+
+    it("should not bind a write to a channel that a disabled write also holds", async () => {
+      const { first, save, deploy } = await setup();
+      const [firstKey] = await deploy();
+      await save((c) => ({ disabled: c.key === first.key, channel: firstKey }));
+      const [kept, secondKey] = await deploy();
+      expect(kept).toBe(firstKey);
+      expect(secondKey).not.toBe(firstKey);
+    });
+  });
+
   it("should reuse a holding register command channel when redeploying", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {

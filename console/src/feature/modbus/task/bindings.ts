@@ -98,16 +98,41 @@ export const commandChannel = (
 };
 
 /**
- * @returns whether a disabled channel of the task holds a channel key and the entry
- * does not. Such a key belongs to the disabled channel, not to the entry.
+ * @returns whether a channel of holders other than the entry holds a channel key. Such
+ * a key belongs to that channel, not to the entry.
  */
-export const heldByDisabled = (
-  channels: Channel[],
+export const heldBy = (
+  holders: Channel[],
 ): ((entry: Channel, key: channel.Key) => boolean) => {
-  const held = new Set(
-    channels.filter((c) => c.disabled && c.channel !== 0).map((c) => c.channel),
-  );
-  return (entry, key) => key !== entry.channel && held.has(key);
+  const held = new Map<channel.Key, string[]>();
+  for (const c of holders)
+    if (c.channel !== 0) held.set(c.channel, [...(held.get(c.channel) ?? []), c.key]);
+  return (entry, key) => held.get(key)?.some((k) => k !== entry.key) ?? false;
+};
+
+/**
+ * @returns each name, or the name with the first number from 2 up that makes it free.
+ * A name is free when no channel holds it with any of the suffixes.
+ */
+export const freeNames = async (
+  client: Synnax,
+  names: string[],
+  suffixes: string[] = [""],
+): Promise<string[]> => {
+  const out = [...names];
+  const counts = names.map(() => 1);
+  let pending = names.map((_, i) => i);
+  while (pending.length > 0) {
+    const candidates = pending.flatMap((i) => suffixes.map((s) => `${out[i]}${s}`));
+    const found = await client.channels.retrieve(candidates);
+    const taken = new Set(found.map(({ name }) => name));
+    pending = pending.filter((i) => suffixes.some((s) => taken.has(`${out[i]}${s}`)));
+    for (const i of pending) {
+      counts[i] += 1;
+      out[i] = `${names[i]}_${counts[i]}`;
+    }
+  }
+  return out;
 };
 
 /** @returns whether the channel exists on the Core. */

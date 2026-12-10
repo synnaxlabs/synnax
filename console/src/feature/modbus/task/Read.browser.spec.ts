@@ -318,6 +318,86 @@ describe("Read", () => {
     expect(await deploy(false)).toEqual([firstKey, secondKey]);
   });
 
+  describe("generated names held by a disabled read", () => {
+    const holding = (disabled: boolean) =>
+      Modbus.Task.READ_CHANNEL_SCHEMAS.holding_register.parse({
+        type: "holding_register",
+        key: id.create(),
+        address: 0,
+        disabled,
+      });
+
+    const setup = async () => {
+      const dev = await createModbusServer(client);
+      const first = holding(false);
+      const second = holding(true);
+      const draft = await createDraft(client, {
+        ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+        device: dev.key,
+        channels: [first, second],
+      });
+      const save = async (
+        update: (c: Modbus.Task.ReadChannel) => { disabled: boolean; channel?: number },
+      ) => {
+        const saved = await client.tasks.retrieve({
+          key: draft.key,
+          schemas: Modbus.Task.READ_SCHEMAS,
+        });
+        await client.tasks.create(
+          {
+            ...saved.payload,
+            status: undefined,
+            config: {
+              ...saved.config,
+              channels: saved.config.channels.map((c) => ({ ...c, ...update(c) })),
+            },
+          },
+          Modbus.Task.READ_SCHEMAS,
+        );
+      };
+      const deploy = async () => {
+        const { container, unmount } = await renderRead({
+          client,
+          taskKey: draft.key,
+        });
+        await waitFor(() => expect(getItems()).toHaveLength(2));
+        const deployed = await deployAndAwaitTask(
+          client,
+          container,
+          draft.key,
+          Modbus.Task.READ_SCHEMAS,
+        );
+        await reportTaskStopped(client, deployed.payload);
+        unmount();
+        return deployed.config.channels.map((c) => c.channel);
+      };
+      return { first, save, deploy };
+    };
+
+    it("should number the name of a read that takes the place of a disabled read", async () => {
+      const { first, save, deploy } = await setup();
+      const [firstKey] = await deploy();
+      await save((c) => ({ disabled: c.key === first.key }));
+      const [, secondKey] = await deploy();
+      expect(secondKey).not.toBe(firstKey);
+      const [firstCh, secondCh] = await Promise.all(
+        [firstKey, secondKey].map(async (k) => await client.channels.retrieve(k)),
+      );
+      expect(secondCh.name).toBe(`${firstCh.name}_2`);
+      await save((c) => ({ disabled: c.key !== first.key }));
+      expect(await deploy()).toEqual([firstKey, secondKey]);
+    });
+
+    it("should not bind a read to a channel that a disabled read also holds", async () => {
+      const { first, save, deploy } = await setup();
+      const [firstKey] = await deploy();
+      await save((c) => ({ disabled: c.key === first.key, channel: firstKey }));
+      const [kept, secondKey] = await deploy();
+      expect(kept).toBe(firstKey);
+      expect(secondKey).not.toBe(firstKey);
+    });
+  });
+
   it("should keep the index of its own reads when another read binds first", async () => {
     const dev = await createModbusServer(client);
     const createIndexed = async () => {
