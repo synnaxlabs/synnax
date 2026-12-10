@@ -288,6 +288,120 @@ var _ = Describe("Writer CommitHeld", func() {
 			)
 
 			It(
+				"Should return the error of a data channel that fails to commit after "+
+					"the clock commits, also from Close",
+				func(ctx SpecContext) {
+					clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{idx, data},
+						Clock:    idx,
+						Start:    10 * telem.SecondTS,
+						Bounded:  true,
+					}))
+					MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{data},
+						Clock:    idx,
+						Start:    12 * telem.SecondTS,
+					}))
+					for s := telem.TimeStamp(10); s <= 12; s++ {
+						mustWrite(ctx, clock, clockFrame(s, data))
+					}
+					matchRefused := SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(func(err error) bool {
+							_, held := errors.AsType[cesium.HeldError](err)
+							ch, ok := errors.AsType[cesium.ChannelError](err)
+							return held && ok && ch.Key == data
+						}, "a held refusal of the data channel"),
+					)
+					Expect(clock.CommitHeld(
+						ctx,
+						[]cesium.ChannelKey{idx, data},
+					)).To(matchRefused)
+					Expect(clock.Close()).To(matchRefused)
+					Expect(stamps(ctx)).To(Equal(int64(3)))
+					Expect(stored(ctx, data)).To(BeEmpty())
+				},
+			)
+
+			It(
+				"Should commit the other channels before it fails on a channel that "+
+					"another writer's clock does not stamp yet",
+				func(ctx SpecContext) {
+					clock := openClock(ctx)
+					mustWrite(ctx, clock, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(10, 11),
+					))
+					mustCommit(ctx, clock)
+					Expect(clock.Close()).To(Succeed())
+					keys := []cesium.ChannelKey{data, other}
+					values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: keys,
+						Clock:    idx,
+						Start:    10 * telem.SecondTS,
+					}))
+					mustWrite(ctx, values, telem.MultiFrame(keys, []telem.Series{
+						telem.NewSeriesV[int64](100, 110),
+						telem.NewSeriesV[int64](100, 110),
+					}))
+					_, skipped := MustSucceed2(values.Write(
+						ctx,
+						telem.MultiFrame(keys, []telem.Series{
+							telem.NewSeriesV[int64](120),
+							telem.NewSeriesV[int64](120),
+						}),
+						func(k cesium.ChannelKey) bool { return k == other },
+					))
+					Expect(skipped).To(BeTrue())
+					Expect(values.CommitHeld(ctx, keys)).
+						To(MatchError(index.ErrDiscontinuous))
+					Expect(values.Close()).To(MatchError(index.ErrDiscontinuous))
+					Expect(stored(ctx, data)).To(BeEmpty())
+					Expect(stored(ctx, other)).To(Equal([]int64{100, 110}))
+				},
+			)
+
+			It(
+				"Should commit a channel that a commit held for stamps, and leave "+
+					"the other channels to Close",
+				func(ctx SpecContext) {
+					clock := openClock(ctx)
+					mustWrite(ctx, clock, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(10, 11),
+					))
+					mustCommit(ctx, clock)
+					keys := []cesium.ChannelKey{data, other}
+					values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: keys,
+						Clock:    idx,
+						Start:    10 * telem.SecondTS,
+					}))
+					mustWrite(ctx, values, telem.MultiFrame(keys, []telem.Series{
+						telem.NewSeriesV[int64](100, 110, 120),
+						telem.NewSeriesV[int64](100, 110, 120),
+					}))
+					end, refused := MustSucceed2(values.Commit(ctx, skipData))
+					Expect(refused).To(BeTrue())
+					Expect(end).To(BeZero())
+					mustWrite(ctx, clock, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(12),
+					))
+					mustCommit(ctx, clock)
+					Expect(clock.Close()).To(Succeed())
+					Expect(stored(ctx, other)).To(BeEmpty())
+					Expect(values.CommitHeld(ctx, []cesium.ChannelKey{data})).
+						To(Succeed())
+					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120}))
+					Expect(stored(ctx, other)).To(BeEmpty())
+					Expect(values.Close()).To(Succeed())
+					Expect(stored(ctx, data)).To(Equal([]int64{100, 110, 120}))
+					Expect(stored(ctx, other)).To(Equal([]int64{100, 110, 120}))
+				},
+			)
+
+			It(
 				"Should commit nothing on the pointer log layout",
 				func(ctx SpecContext) {
 					logDB := mustOpenDBOnFS(ctx, openFS(), cesium.WithPointerLog())

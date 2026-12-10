@@ -513,7 +513,9 @@ var _ = Describe("Control moved from Cesium", func() {
 					MustSucceed(clock.Commit(ctx))
 					Expect(clock.Close()).To(Succeed())
 				}
-				data := func(d1Values, d2Values []int64) telem.Frame[cesium.ChannelKey] {
+				data := func(
+					d1Values, d2Values []int64,
+				) telem.Frame[cesium.ChannelKey] {
 					return telem.MultiFrame(
 						[]cesium.ChannelKey{d1, d2},
 						[]telem.Series{
@@ -535,7 +537,9 @@ var _ = Describe("Control moved from Cesium", func() {
 					db = mustOpenDBOnFS(ctx, fs)
 				})
 				BeforeEach(func(ctx SpecContext) {
-					idx, d1, d2 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+					idx, d1, d2 = GenerateChannelKey(),
+						GenerateChannelKey(),
+						GenerateChannelKey()
 					Expect(db.CreateChannel(
 						ctx,
 						cesium.Channel{
@@ -549,8 +553,9 @@ var _ = Describe("Control moved from Cesium", func() {
 				})
 
 				It(
-					"Should store at close the samples of a channel whose control moved, "+
-						"and drop the uncommitted samples of a channel still in control",
+					"Should store at close the samples of a channel whose control "+
+						"moved, and drop the uncommitted samples of a channel still "+
+						"in control",
 					func(ctx SpecContext) {
 						stamp(ctx, 10, 11, 12)
 						low := open(ctx, "low", 1, d1, d2)
@@ -632,7 +637,9 @@ var _ = Describe("Control moved from Cesium", func() {
 						Expect(low.Close()).To(SatisfyAll(
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring(
-								"waited for index stamps, and Close could not finish it",
+								"the commit of every sample written from %s waited "+
+									"for index stamps",
+								10*telem.SecondTS,
 							)),
 						))
 						Expect(high.Close()).To(Succeed())
