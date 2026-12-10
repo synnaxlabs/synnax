@@ -12,67 +12,39 @@
   "pending": [
     {
       "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
+      "package": "github.com/synnaxlabs/arc/stl/join",
+      "name": "Type",
+      "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/stl/join",
+      "name": "Symbol",
+      "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
+    },
+    {
+      "module": "arc/go",
+      "package": "github.com/synnaxlabs/arc/stl/join",
       "name": "Config",
-      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+      "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
     },
     {
       "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
-      "name": "Run",
-      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+      "package": "github.com/synnaxlabs/arc/stl/join",
+      "name": "Host",
+      "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
     },
     {
       "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
-      "name": "Output",
-      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
+      "package": "github.com/synnaxlabs/arc/stl/join",
+      "name": "NewHost",
+      "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
     },
     {
       "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
-      "receiver": "Output",
-      "name": "Reset",
-      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
-    },
-    {
-      "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
-      "name": "Join",
-      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
-    },
-    {
-      "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
-      "name": "New",
-      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
-    },
-    {
-      "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
-      "receiver": "Join",
-      "name": "Push",
-      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
-    },
-    {
-      "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
-      "receiver": "Join",
-      "name": "Next",
-      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
-    },
-    {
-      "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
-      "name": "Input",
-      "caller": "sy-6882-pair-live-calculation-inputs-through-the-join"
-    },
-    {
-      "module": "arc/go",
-      "package": "github.com/synnaxlabs/arc/join",
-      "receiver": "Join",
-      "name": "Load",
-      "caller": "https://linear.app/synnax/issue/SY-6396"
+      "package": "github.com/synnaxlabs/arc/stl/math",
+      "name": "WithAbsoluteWindows",
+      "caller": "sy-7432-join-calculations-live-and-in-history-from-a-primary"
     },
     {
       "module": "cesium",
@@ -122,24 +94,6 @@
       "package": "github.com/synnaxlabs/x/math",
       "name": "ErrOverflow",
       "caller": "sy-5707-g115-codecs"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/http",
-      "name": "Negotiate",
-      "caller": "sy-7438-net-http-router"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/http",
-      "name": "AcceptsMediaType",
-      "caller": "sy-7438-net-http-router"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/http",
-      "name": "AcceptsCoding",
-      "caller": "sy-7438-net-http-router"
     }
   ]
 }

@@ -43,13 +43,19 @@ func (b *Bus) Patch(c patch.Cursor) error {
 	case "listen_only":
 		return patch.Value(&b.ListenOnly, c.Next())
 	case "reads":
-		return patch.Defaulted(&b.Reads, c.Next(), func(def *Bus) {
-			b.Reads = def.Reads
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&b.Reads, c, func(def *Bus) {
+				b.Reads = def.Reads
+			})
+		}
+		return patch.Map(&b.Reads, c)
 	case "writes":
-		return patch.Defaulted(&b.Writes, c.Next(), func(def *Bus) {
-			b.Writes = def.Writes
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&b.Writes, c, func(def *Bus) {
+				b.Writes = def.Writes
+			})
+		}
+		return patch.Map(&b.Writes, c)
 	default:
 		return c.UnknownField()
 	}

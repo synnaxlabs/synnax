@@ -282,7 +282,7 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
         this->conn_pool->last_reply(cfg) <= previous) {
         auto [conn, conn_err] = this->conn_pool->acquire(cfg, SCAN_LOG_PREFIX);
         // Marked after the acquire, so its own reply does not skip the next probe.
-        this->checked[key] = x::telem::TimeStamp::now();
+        this->checked[key] = x::telem::Timestamp::now();
         if (conn_err) {
             status.message = failure_message(conn_err, cfg, "Failed to reach server");
             status.variant = conn_err.matches(errors::SECURITY)
@@ -330,7 +330,7 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
             }
         parked = this->resolve(server, conn);
     } else
-        this->checked[key] = x::telem::TimeStamp::now();
+        this->checked[key] = x::telem::Timestamp::now();
 
     const auto accepted = this->renewal.accepted.find(key);
     if (cfg.secured() && cfg.certificate_validation_disabled) {
@@ -415,8 +415,8 @@ x::errors::Error Scanner::renew_certificate(const std::vector<srv::Server> &serv
     const auto thumbprint = next->certificate.thumbprint();
     if (this->renewal.thumbprint != thumbprint)
         this->renewal = {.thumbprint = thumbprint};
-    const auto now = x::telem::TimeStamp::now();
-    if (this->renewal.last_attempt != x::telem::TimeStamp() &&
+    const auto now = x::telem::Timestamp::now();
+    if (this->renewal.last_attempt != x::telem::Timestamp() &&
         now - this->renewal.last_attempt < RENEWAL_ATTEMPT_INTERVAL)
         return x::errors::NIL;
     this->renewal.last_attempt = now;
