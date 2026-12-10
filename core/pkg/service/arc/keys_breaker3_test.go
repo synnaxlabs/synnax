@@ -258,6 +258,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 				return prog, err
 			},
 		}))
+		StartRun(racing.Run)
 		start := time.Now()
 		Expect(racing.DeployProgram(
 			context.WithValue(ctx, loopMarker{}, true),
