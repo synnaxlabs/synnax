@@ -124,8 +124,8 @@ var _ = Describe("Disabled oidc and password methods for invites", func() {
 		StartRun(other.Run)
 		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodAPIKey: apiKeySvc,
+			Authenticators: auth.Authenticators{
+				APIKey: apiKeySvc,
 			},
 		})))
 		Expect(disabled.CreateInvite(
