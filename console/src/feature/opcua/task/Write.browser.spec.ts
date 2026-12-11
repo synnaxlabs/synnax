@@ -25,6 +25,7 @@ import {
 import {
   answerNextCommand,
   awaitEditableForm,
+  clickFailedDeploy,
   createChannelReadOnlyClient,
   deployAndAwaitTask,
   preloadForms,
@@ -93,6 +94,28 @@ const createDraft = async (
 describe("Write", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("should deploy after a failed deploy that created command indexes", async () => {
+    const dev = await createOPCDevice(client);
+    const ch = createWriteChannel();
+    const taken = await client.channels.create({
+      name: `${ch.nodeName}_cmd`,
+      dataType: "float32",
+      virtual: true,
+    });
+    const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
+    const { container } = await renderWrite({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(ch.nodeName));
+    await clickFailedDeploy(container);
+    await client.channels.delete(taken.key);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.WRITE_SCHEMAS,
+    );
+    expect(config.channels[0].cmdChannel).not.toBe(0);
   });
 
   it("should create command and index channels on deploy", async () => {

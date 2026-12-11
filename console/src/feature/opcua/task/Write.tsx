@@ -119,15 +119,22 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           isIndex: true,
         })),
       );
-      const commands = await client.channels.create(
-        commandsToCreate.map(({ dataType, name, nodeName }, i) => ({
-          name: primitive.isNonZero(name)
-            ? name
-            : `${channel.escapeInvalidName(nodeName)}_cmd`,
-          dataType,
-          index: commandIndexes[i].key,
-        })),
-      );
+      let commands: channel.Channel[];
+      try {
+        commands = await client.channels.create(
+          commandsToCreate.map(({ dataType, name, nodeName }, i) => ({
+            name: primitive.isNonZero(name)
+              ? name
+              : `${channel.escapeInvalidName(nodeName)}_cmd`,
+            dataType,
+            index: commandIndexes[i].key,
+          })),
+        );
+      } catch (e) {
+        // Left in place, the new indexes would take their names from a retry.
+        await client.channels.delete(commandIndexes.map(({ key }) => key));
+        throw errors.fromUnknown(e);
+      }
       commands.forEach(({ key }, i) =>
         Device.bindCommand(target.bindings, commandsToCreate[i], key),
       );
