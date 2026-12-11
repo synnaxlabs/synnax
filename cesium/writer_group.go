@@ -150,10 +150,10 @@ func (w *idxWriter) write(
 	}
 	var (
 		skipped                = idx.skipped
-		landed                 = idx.written
 		alignment              = idx.alignment
 		alignmentSet           = idx.written
 		incrementedSampleCount = idx.written
+		landed                 = idx.written
 		// position is the position of the first sample of the write, from the start of
 		// a group that does not write its index. The first data series moves
 		// sampleCount past it.
