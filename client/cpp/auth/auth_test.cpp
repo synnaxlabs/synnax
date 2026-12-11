@@ -473,11 +473,13 @@ TEST(TestAuth, RotateAPIKeySave) {
     const auto *sent = rotate.get();
     const auto mw = rotating_middleware(std::move(rotate));
     std::vector<std::string> saved;
-    const auto [rotated, err] = mw->rotate_api_key([&](const std::string &token) {
-        saved.push_back(token);
-        return x::errors::Error(x::errors::VALIDATION, "disk full");
-    });
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto rotated = ASSERT_OCCURRED_AS_P(
+        mw->rotate_api_key([&](const std::string &token) {
+            saved.push_back(token);
+            return x::errors::Error(x::errors::VALIDATION, "disk full");
+        }),
+        x::errors::VALIDATION
+    );
     ASSERT_EQ(rotated.token, "syk_new");
     ASSERT_NIL_P(mw->rotate_api_key([&](const std::string &token) {
         saved.push_back(token);
