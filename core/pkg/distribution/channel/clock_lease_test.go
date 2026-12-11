@@ -167,7 +167,7 @@ var _ = Describe("ClockLease", func() {
 		) {
 			l := openLease(openService(ctx, 1))
 			StartRun(l.Run)
-			var keys channel.Keys
+			keys := make(channel.Keys, 0, 300)
 			for range 300 {
 				keys = append(keys, MustSucceed(l.Take(ctx, 1))...)
 			}
