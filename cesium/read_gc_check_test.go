@@ -41,19 +41,19 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 	"garbage collection", func() {
 	for fsName, makeFS := range FileSystems {
 		Context("FS: "+fsName, func() {
-			DescribeTable(
-				"Should give each sample of a domain that no delete touched, with no "+
-					"error, when a delete of an earlier range and a garbage collection "+
-					"run during a chunk read of the domain",
-				func(ctx SpecContext, opts ...cesium.Option) {
+			// Only the old layout keeps versions of an index for a read. The pointer
+			// log
+			// reads a view of the log, and its files do not shrink at a collection.
+			It("Should give each sample of a domain that no delete touched, with no "+
+				"error, when a delete of an earlier range and a garbage collection run "+
+				"during a chunk read of the domain",
+				func(ctx SpecContext) {
 					fs := makeFS()
-					db := mustOpenDBOnFS(ctx, fs, append([]cesium.Option{
-						cesium.WithGCConfig(cesium.GCConfig{
-							MaxGoroutine: 10,
-							TryInterval:  10 * telem.Millisecond.Duration(),
-							Threshold:    math.SmallestNonzeroFloat32,
-						}),
-					}, opts...)...)
+					db := mustOpenDBOnFS(ctx, fs, cesium.WithGCConfig(cesium.GCConfig{
+						MaxGoroutine: 10,
+						TryInterval:  10 * telem.Millisecond.Duration(),
+						Threshold:    math.SmallestNonzeroFloat32,
+					}))
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
 					createWithIndex(ctx, db, idx, a, telem.Int64T)
@@ -100,16 +100,19 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
 					Expect(read()).To(Equal([]int64{10, 11, 12, 13}))
-					before := totalSize(fs, "")
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
 						(1 * telem.SecondTS).Range(6*telem.SecondTS),
 					)).To(Succeed())
-					// A garbage collection removes the bytes of the delete.
-					Eventually(func() int64 { return totalSize(fs, "") }).
+					// A garbage collection of the index removes the stamps of the
+					// delete
+					// from its files.
+					dir := channelKeyToPath(idx)
+					deleted := totalSize(fs, dir)
+					Eventually(func() int64 { return totalSize(fs, dir) }).
 						WithTimeout(10 * time.Second).
-						Should(BeNumerically("<", before))
+						Should(BeNumerically("<", deleted))
 					// The bound makes a read that does not end fail instead of hang.
 					var after []int64
 					for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
@@ -118,8 +121,6 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 					Expect(iter.Error()).To(Succeed())
 					Expect(after).To(Equal([]int64{14, 15, 16, 17, 18, 19}))
 				},
-				Entry("in the old layout"),
-				Entry("in the pointer log", cesium.WithPointerLog()),
 			)
 		})
 	}
