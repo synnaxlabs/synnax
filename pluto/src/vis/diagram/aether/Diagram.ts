@@ -56,7 +56,10 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
       if (!this.state.visible) return;
       this.requestRender("low");
     });
-    if (!this.state.visible && !this.prevState.visible) return;
+    if (!this.state.visible) {
+      i.renderCtx.loop.remove(this.renderKey);
+      return;
+    }
     i.viewportScale = scale.XY.magnify(xy.construct(this.state.zoom))
       .translate(box.topLeft(this.state.region))
       .translate(this.state.position);
@@ -65,15 +68,17 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
 
   override afterDelete(): void {
     this.internal.stopListeningRestore?.();
-    this.requestRender("high");
+    this.internal.renderCtx.loop.remove(this.renderKey);
   }
 
-  render(): render.Cleanup | undefined {
-    if (this.deleted) return undefined;
+  private get renderKey(): string {
+    return `${Diagram.TYPE}-${this.key}`;
+  }
+
+  render(): void {
+    if (this.deleted || !this.state.visible) return;
     const { renderCtx, handleError, viewportScale } = this.internal;
     const region = box.construct(this.state.region);
-    if (!this.state.visible)
-      return () => renderCtx.erase(region, this.state.clearOverScan, ...CANVASES);
     const clearScissor = renderCtx.scissor(region, xy.ZERO, CANVASES);
     try {
       const ctx: LayoutContext = {
@@ -85,30 +90,22 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
       const elements = this.children.filter(
         render.isElement<LayoutContext, aether.Component>,
       );
-      const errors = render.drawElements(PASSES, elements, ctx);
+      const errors = render.drawElements(PASSES, elements, ctx, renderCtx);
       if (errors.length > 0) handleError(errors[0], "Failed to render diagram");
     } finally {
       clearScissor();
     }
-    const eraseRegion = box.copy(this.state.region);
-    return () => {
-      renderCtx.lower2d.fillStyle = "#000000";
-      renderCtx.lower2d.fillRect(
-        ...xy.couple(box.topLeft(eraseRegion)),
-        box.width(eraseRegion),
-        box.height(eraseRegion),
-      );
-      renderCtx.erase(eraseRegion, this.state.clearOverScan, ...CANVASES);
-    };
   }
 
   private requestRender(priority: render.Priority): void {
     const { renderCtx } = this.internal;
     renderCtx.loop.set({
-      key: `${Diagram.TYPE}-${this.key}`,
+      key: this.renderKey,
       render: this.render.bind(this),
       priority,
       canvases: CANVASES,
+      region: box.construct(this.state.region),
+      overscan: xy.construct(this.state.clearOverScan),
     });
   }
 }
