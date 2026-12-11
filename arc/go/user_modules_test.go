@@ -1009,7 +1009,7 @@ export a := fill(fn_out, 1)
 				"trig == 1 => m.monitor(m.fill(fn_out, 3))", int64(18)),
 		)
 
-		It("Should go to the step an exported stage gets from an inline call", func(
+		It("Should go to the step an exported stage gets from a call", func(
 			ctx SpecContext,
 		) {
 			h := newModuleRuntimeHarness(ctx, `
@@ -1017,7 +1017,7 @@ import m
 
 sequence main {
     stage press {
-        inline m.watch(vent)
+        m.watch(vent)
     }
     stage vent {
         9 -> fn_out
@@ -1198,18 +1198,6 @@ export waiter := starter(m.a)
 				},
 				Entry("in a stage that the program calls", "outer.starter(m.a)"),
 				Entry("in a variable that the module declares", "outer.waiter"),
-			)
-
-			DescribeTable("Should run a new copy of the body after inline",
-				func(ctx SpecContext, use string, key uint32, value int64) {
-					h := open(ctx, "stage holder {\n"+use+"\n}\ntrig == 1 => holder")
-					out := send(ctx, h, trig, 1)
-					Expect(last(out, key).Unmarshal[int64]()).To(Equal([]int64{value}))
-				},
-				Entry("from the top", "inline m.a", fnOut, int64(6)),
-				Entry("from a stage", "inline m.a.close", fnOut, int64(16)),
-				Entry("with an argument that reads a variable the module keeps",
-					"inline m.scaled.close", fnOut2, int64(21)),
 			)
 		})
 	})

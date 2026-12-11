@@ -158,8 +158,6 @@ type shellBuilder struct {
 	pending []pendingStart
 	// declaring holds each declaration whose copy of a body is being lowered.
 	declaring set.Set[declaration]
-	// inlining holds each variable whose body a parameter is running in place.
-	inlining set.Set[*symbol.Symbol]
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
 	// sources maps the key of each node of a flow or a call to its statement.
@@ -338,7 +336,6 @@ func newShellBuilder(
 		uses:        map[string]string{},
 		copied:      set.Set[*symbol.Symbol]{},
 		declaring:   set.Set[declaration]{},
-		inlining:    set.Set[*symbol.Symbol]{},
 	}
 }
 
@@ -802,12 +799,7 @@ func analyzeFlowNode(
 	if ctx.AST.NEXT() != nil {
 		return analyzeNextToken(ctx, shell)
 	}
-	if use := parser.InlineUse(ctx.AST); use != nil {
-		return startBody(ctx.Child(use), kg, shell, func() (ir.Scope, bool) {
-			return lowerInline(ctx, use, kg, shell)
-		})
-	}
-	if decl, _ := parser.DeclarationOf(ctx.AST); decl != nil {
+	if decl := parser.DeclarationOf(ctx.AST); decl != nil {
 		synth := shell.synthByAST[decl]
 		if synth == nil {
 			ctx.Diagnostics.Add(diagnostics.Errorf(decl,
@@ -864,100 +856,6 @@ func lowerUse[T antlr.ParserRuleContext](
 	// A declared name has no "$", so the key cannot match one.
 	key := kg.generate("$"+body.QualifiedName(), "")
 	return instantiate(ctx, body, args, key, step, kg, shell)
-}
-
-// lowerInline lowers a copy of the stage or sequence that use names after inline.
-func lowerInline[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	use antlr.ParserRuleContext,
-	kg *keyGenerator,
-	shell *shellBuilder,
-) (ir.Scope, bool) {
-	if id, named := use.(parser.IIdentifierContext); named {
-		n := parser.IdentifierName(id)
-		if param := ctx.Scope.BodyInput(n.Head); param != nil {
-			ref, ok := boundBody(ctx, param, n.Tail, shell)
-			if !ok {
-				return ir.Scope{}, false
-			}
-			return lowerBound(ctx.Child(use), ref, kg, shell)
-		}
-	}
-	body, variable, start := flow.InlinedBody(ctx, use)
-	if body == nil {
-		return ir.Scope{}, false
-	}
-	if variable == nil {
-		return lowerUse(ctx.Child(use), body, kg, shell)
-	}
-	return lowerNewCopy(ctx.Child(use), body, start, kg, shell, func() (
-		map[*symbol.Symbol]argument, bool,
-	) {
-		return bindDeclared(ctx, variable, kg, shell)
-	})
-}
-
-// lowerBound lowers in place a new copy of the body that ref holds, from its member.
-func lowerBound[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	ref *bodyRef,
-	kg *keyGenerator,
-	shell *shellBuilder,
-) (ir.Scope, bool) {
-	switch {
-	case ref.step != "":
-		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(ref.site,
-			"cannot inline '%s', which is not declared at the top level or in a module",
-			ref.name))
-		return ir.Scope{}, false
-	case ref.variable == nil:
-		// A declaration with no call has no body to run.
-		return ir.Scope{Key: kg.generate("$inline", "")}, true
-	}
-	body := ref.variable.Target
-	// A body that reaches the same line in place holds a copy of itself with no end.
-	again := shell.inlining.Contains(ref.variable)
-	if d := ref.unstarted; d != nil {
-		again = again || shell.declaring.Contains(*d)
-		shell.declaring.Add(*d)
-		defer shell.declaring.Remove(*d)
-	}
-	if again {
-		ctx.Diagnostics.Add(codes.CircularCall.Atf(
-			ref.site, "%s '%s' cannot hold an inline copy of itself",
-			flow.BodyNoun(body), body.Name,
-		))
-		return ir.Scope{}, false
-	}
-	shell.inlining.Add(ref.variable)
-	defer shell.inlining.Remove(ref.variable)
-	return lowerNewCopy(ctx, body, ref.path, kg, shell, ref.bind)
-}
-
-// lowerNewCopy lowers a new copy of body from the member start, with what bind returns.
-func lowerNewCopy[T antlr.ParserRuleContext](
-	ctx acontext.Context[T],
-	body *symbol.Symbol,
-	start string,
-	kg *keyGenerator,
-	shell *shellBuilder,
-	bind func() (map[*symbol.Symbol]argument, bool),
-) (ir.Scope, bool) {
-	if !hasSteps(ctx, body) {
-		return ir.Scope{}, false
-	}
-	args, ok := bind()
-	if !ok {
-		return ir.Scope{}, false
-	}
-	// A declared name has no "$", so the key cannot match one.
-	key := kg.generate("$"+body.QualifiedName(), "")
-	if start == "" {
-		return instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
-	}
-	scope, ok := instantiate(ctx, body, args, key, declaredAsStep(ctx.AST), kg, shell)
-	scope.Start = strings.Split(start, ".")
-	return scope, ok
 }
 
 // bindDeclared returns what the declaration of variable binds to each parameter.
@@ -1245,11 +1143,6 @@ func startsInput[T antlr.ParserRuleContext](
 			args   []symbol.Argument
 		)
 		switch n := node.(type) {
-		case parser.IInlineBodyContext:
-			// A name after inline runs a new copy of the body in place.
-			if n.Identifier() != nil {
-				return false
-			}
 		case parser.IFlowNodeContext:
 			id := n.Identifier()
 			if id != nil && parser.IdentifierName(id).Head == param.Name {
@@ -1318,7 +1211,7 @@ func bindBody[T antlr.ParserRuleContext](
 		return ref, ok
 	}
 	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
-		expr, "a step can be passed only to an inline call",
+		expr, "a step can be passed only to a call in its sequence",
 	))
 	return nil, false
 }
@@ -2123,7 +2016,7 @@ func lowerCopy[T antlr.ParserRuleContext](
 		// The variable of a call has no declaration that the text can name.
 		if sym.AST == nil {
 			d = codes.CircularCall.Atf(
-				site, "%s '%s' cannot hold an inline copy of itself",
+				site, "%s '%s' cannot hold a copy of itself",
 				flow.BodyNoun(body), body.Name,
 			)
 		}
@@ -3180,14 +3073,7 @@ func lowerTopLevelItem(
 		}
 		return append(members, bodyMembers...), nodes, edges, true
 	}
-	if use := parser.InlineUse(item); use != nil {
-		scope, ok := lowerInline(aCtx, use, kg, shell)
-		// A body with no trigger at the top level runs from the start.
-		scope.Liveness = ir.LivenessAlways
-		shell.lines[scope.Key] = use.GetStart().GetLine()
-		return ir.Members{{Scope: &scope}}, nil, nil, ok
-	}
-	decl, _ := parser.DeclarationOf(item)
+	decl := parser.DeclarationOf(item)
 	if decl == nil {
 		return nil, nil, nil, true
 	}
@@ -4198,7 +4084,7 @@ func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
 			continue
 		}
 		key := fmt.Sprintf("step_%d", i)
-		if decl, _ := parser.DeclarationOf(item); decl != nil &&
+		if decl := parser.DeclarationOf(item); decl != nil &&
 			decl.IDENTIFIER() != nil {
 			key = decl.IDENTIFIER().GetText()
 		}
@@ -4396,7 +4282,7 @@ func lowerStep(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
-	if decl, _ := parser.DeclarationOf(si.item); decl != nil {
+	if decl := parser.DeclarationOf(si.item); decl != nil {
 		scope, nodes, edges, ok := lowerDeclaration(ctx.Child(decl), kg, shell)
 		if !ok {
 			return nil, nil, nil, false
@@ -4406,11 +4292,6 @@ func lowerStep(
 			scope.Key = si.key
 		}
 		return ir.Members{{Scope: &scope}}, nodes, edges, true
-	}
-	if use := parser.InlineUse(si.item); use != nil {
-		scope, ok := lowerInline(ctx, use, kg, shell)
-		scope.Key = si.key
-		return ir.Members{{Scope: &scope}}, nil, nil, ok
 	}
 	if scope, named, ok := lowerPlace(ctx, si.item, kg, shell); named {
 		if scope == nil {
@@ -4578,12 +4459,6 @@ func lowerStageItem(
 		}
 		return members, aNodes, aEdges, true
 	}
-	if use := parser.InlineUse(item); use != nil {
-		scope, ok := lowerInline(ctx, use, kg, shell)
-		// A body with no trigger runs while the stage that holds it runs.
-		scope.Liveness = ir.LivenessAlways
-		return ir.Members{{Scope: &scope}}, nil, nil, ok
-	}
 	if scope, named, ok := lowerPlace(ctx, item, kg, shell); named {
 		if scope == nil || !ok {
 			return nil, nil, nil, ok
@@ -4602,7 +4477,7 @@ func lowerStageItem(
 		}
 		return members, nodes, nil, true
 	}
-	if decl, _ := parser.DeclarationOf(item); decl != nil {
+	if decl := parser.DeclarationOf(item); decl != nil {
 		scope, nodes, edges, ok := lowerDeclaration(ctx.Child(decl), kg, shell)
 		scope.Liveness = ir.LivenessAlways
 		return ir.Members{{Scope: &scope}}, nodes, edges, ok

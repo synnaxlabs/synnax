@@ -334,8 +334,8 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
         1 -> output
     }
 }
-inline stage {
-    inline seg
+stage {
+    seg
 }`,
 			symbol.Symbol{
 				Name: "output",
@@ -594,8 +594,8 @@ sequence main {
 			    }
 			    stage end {}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main
 			}`)
 		// The wait node is the only IR node. Stages and entries are not nodes.
 		Expect(mod.Nodes).To(HaveLen(1))
@@ -869,7 +869,7 @@ stage abort {
 		)
 
 		It(
-			"Should run an inline copy of a top-level stage inside the stage that holds it",
+			"Should run a copy of a top-level stage inside the stage that holds it",
 			func(ctx SpecContext) {
 				mod := compile(
 					ctx,
@@ -878,8 +878,9 @@ start_cmd => main
 
 sequence main {
     stage fire {
+        a := abort
         1 -> engine_cmd
-        abort_btn => inline abort
+        abort_btn => a
     }
 }
 
@@ -916,7 +917,7 @@ stage abort {
 
 				main := findTopLevelScope(mod, "main")
 				Expect(main.Transitions).To(BeEmpty())
-				abort := findMember(*findMember(main, "fire").Scope, "$abort_0").Scope
+				abort := findMember(*findMember(main, "fire").Scope, "$a_0").Scope
 				Expect(abort.Mode).To(Equal(ir.ScopeModeParallel))
 				Expect(abort.Activations).To(HaveLen(1))
 			},

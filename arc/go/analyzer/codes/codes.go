@@ -455,12 +455,12 @@ func f() {
 		Problem:  "A module has an authority block.",
 		Example:  `authority 255`,
 	}
-	// ModuleFlow is a top-level flow or inline in a module.
+	// ModuleFlow is a top-level flow in a module.
 	ModuleFlow = diagnostics.Kind{
 		Code:     "E4007",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "a module cannot have a top-level flow or inline",
-		Problem:  "A module has a top-level flow or `inline`.",
+		Message:  "a module cannot have a top-level flow",
+		Problem:  "A module has a top-level flow.",
 		Example:  `sensor -> sensor_avg`,
 	}
 	// ExportOutsideModule is an export in a file that is not a module.
@@ -602,13 +602,12 @@ source() -> sink()`,
 
 sensor > 10 => main`,
 	}
-	// NamedFlowBody is a named stage or sequence written after inline or in a flow.
+	// NamedFlowBody is a named stage or sequence written in a flow.
 	NamedFlowBody = diagnostics.Kind{
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "a stage or sequence cannot have a name here",
-		Problem: "A stage or sequence that is written after `inline` or in a flow " +
-			"has a name.",
+		Problem:  "A stage or sequence that is written in a flow has a name.",
 		Example: `sequence main {
     stage a {
         sensor -> select() -> {
@@ -722,18 +721,6 @@ sensor -> split() -> {
 		Example: `sequence main {
     stage hold(limit f64) {
     }
-}`,
-	}
-	// InlineRequired is a stage or sequence that runs in place with no inline.
-	InlineRequired = diagnostics.Kind{
-		Code:     "E5018",
-		Severity: protocol.DiagnosticSeverityError,
-		Message:  "missing inline",
-		Problem: "A stage or sequence that runs in place has no `inline` in front of " +
-			"it. This is an anonymous stage or sequence, or the name of one with no " +
-			"trigger.",
-		Example: `sensor > 1 => stage {
-    1 -> valve_cmd
 }`,
 	}
 	// PartialStart is a line that names a member inside a stage.
@@ -860,7 +847,6 @@ var All = []diagnostics.Kind{
 	ChannelLimit,
 	UnsupportedChannel,
 	BodyDeclaration,
-	InlineRequired,
 	PartialStart,
 	DeclarationAfterStep,
 	PossibleFlowLoop,

@@ -154,46 +154,46 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 				low: true => main(20.0, valve_b)
 			}
 		`),
-		Entry("an inline call as a step of a sequence", `
+		Entry("a call that is a step of a sequence", `
 			sequence outer {
-				inline main(50.0, valve_a)
+				main(50.0, valve_a)
 			}
 		`),
-		Entry("an inline call as an item of a stage", `
+		Entry("a call that is an item of a stage", `
 			stage outer {
-				inline main(50.0, valve_a)
+				main(50.0, valve_a)
 			}
 		`),
-		Entry("the inline name of a sequence as a step of a sequence", `
+		Entry("the name of a sequence as a step of a sequence", `
 			sequence plain {
 				1.0 -> valve_a
 			}
 			sequence outer {
-				inline plain
+				plain
 			}
 		`),
-		Entry("the inline name of a stage as a step of a sequence", `
+		Entry("the name of a stage as a step of a sequence", `
 			stage plain {
 				1.0 -> valve_a
 			}
 			sequence outer {
-				inline plain
+				plain
 			}
 		`),
-		Entry("the inline name of a sequence as an item of a stage", `
+		Entry("the name of a sequence as an item of a stage", `
 			sequence plain {
 				1.0 -> valve_a
 			}
 			stage outer {
-				inline plain
+				plain
 			}
 		`),
-		Entry("the inline name of a stage as an item of a stage", `
+		Entry("the name of a stage as an item of a stage", `
 			stage plain {
 				1.0 -> valve_a
 			}
 			stage outer {
-				inline plain
+				plain
 			}
 		`),
 		Entry("a value parameter as the source of a flow", `
@@ -281,47 +281,6 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			a := outer
 			start => a.phase.hold
 		`),
-		Entry("an inline copy of the body that a variable names", `
-			a := main(50.0, valve_a)
-			stage holder {
-				inline a
-			}
-		`),
-		Entry("an inline copy that starts at a stage of a sequence", `
-			a := main(50.0, valve_a)
-			stage holder {
-				inline a.vent
-			}
-		`),
-		Entry("an inline copy after a trigger that starts at a stage", `
-			a := main(50.0, valve_a)
-			start => inline a.vent
-		`),
-		Entry("an inline copy as a step of a sequence", `
-			a := main(50.0, valve_a)
-			sequence holder {
-				inline a.vent
-			}
-		`),
-		Entry("an inline copy at the top level", `
-			a := main(50.0, valve_a)
-			inline a.vent
-		`),
-		Entry("an inline copy that starts at a stage two sequences down", `
-			sequence outer {
-				sequence phase {
-					stage hold {
-						stage watch {
-							1.0 -> valve_a
-						}
-					}
-				}
-			}
-			a := outer
-			stage holder {
-				inline a.phase.hold
-			}
-		`),
 	)
 
 	DescribeTable("Should report a call of a member of a variable one time",
@@ -408,12 +367,6 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			"start => a.hold.inner.deep.low", "a.hold.inner", "hold", "a.hold"),
 		Entry("a member through a second variable",
 			"start => b.hold.inner", "b.hold.inner", "hold", "b.hold"),
-		Entry("an inline copy at a member of a stage",
-			"stage holder {\ninline a.hold.inner\n}", "a.hold.inner", "hold", "a.hold"),
-		Entry("an inline copy at the top level",
-			"inline m.watch", "m.watch", "monitor", "m"),
-		Entry("an inline copy after a trigger",
-			"start => inline m.watch", "m.watch", "monitor", "m"),
 	)
 
 	DescribeTable(
@@ -471,10 +424,10 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		),
 		Entry("a missing argument", `start => main(50.0)`,
 			"missing required argument: parameter 'valve' of sequence 'main'"),
-		Entry("a call after inline of a variable that names a copy of a sequence", `
+		Entry("a call alone on a line of a variable that names a copy of a sequence", `
 			a := main(50.0, valve_a)
 			stage holder {
-				inline a(60.0, valve_a)
+				a(60.0, valve_a)
 			}`,
 			"not callable: 'a' names a variable of a sequence and takes no arguments"),
 		Entry("a call in a flow of a variable that names a copy of a sequence", `
@@ -488,18 +441,10 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			a := plain
 			start => a()`,
 			"not callable: 'a' names a variable of a stage and takes no arguments"),
-		Entry("an inline copy of a variable that names a copy of its holder", `
-			b := loop
-			sequence loop {
-				stage one {
-					inline b
-				}
-			}`,
-			"sequence 'loop' cannot hold an inline copy of itself"),
-		Entry("an inline copy that starts at a member that does not exist", `
+		Entry("a member that does not exist alone on a line", `
 			a := main(50.0, valve_a)
 			stage holder {
-				inline a.nope
+				a.nope
 			}`,
 			"a.nope does not exist"),
 		Entry("a missing argument in a declaration", `a := main(50.0)`,
@@ -584,22 +529,22 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 				low: true => main(20.0, valve_b)
 			}
 		`, "invalid transition target: plain has no parameters"),
-		Entry("the inline name of a sequence with parameters as a step", `
+		Entry("the name of a sequence with parameters as a step", `
 			sequence outer {
-				inline main
+				main
 			}
 		`, "invalid transition target: main has parameters"),
-		Entry("a missing argument in an inline call that is a step", `
+		Entry("a missing argument in a call that is a step", `
 			sequence outer {
-				inline main(50.0)
+				main(50.0)
 			}
 		`, "missing required argument: parameter 'valve' of sequence 'main'"),
-		Entry("parentheses on an inline sequence that is a step", `
+		Entry("parentheses on a sequence that is a step", `
 			sequence plain {
 				1.0 -> valve_a
 			}
 			sequence outer {
-				inline plain()
+				plain()
 			}
 		`, "invalid transition target: plain has no parameters"),
 	)
@@ -746,7 +691,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 		}
 		sequence hotfire {
 			stage s1 {
-				inline watch(s2)
+				watch(s2)
 			}
 			stage s2 {
 				0.0 -> valve
@@ -795,21 +740,11 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			ctx := analyze(bCtx, source)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
-		Entry("a step of the sequence that holds an inline call", ``),
-		Entry("an inline call after an arrow", `
-			sequence main {
-				stage press {
-					start => inline watch(vent)
-				}
-				stage vent {
-					0.0 -> valve
-				}
-			}
-		`),
+		Entry("a step of the sequence that holds the call", ``),
 		Entry("a named argument", `
 			sequence main {
 				stage press {
-					inline watch(target=vent)
+					watch(target=vent)
 				}
 				stage vent {
 					0.0 -> valve
@@ -819,7 +754,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 		Entry("a step that is a sequence, for a sequence parameter", `
 			sequence main {
 				stage press {
-					inline monitor(vent)
+					monitor(vent)
 				}
 				sequence vent {
 					stage open {
@@ -830,11 +765,11 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 		`),
 		Entry("a parameter of the stage that holds the call", `
 			stage outer(t stage) {
-				inline watch(t)
+				watch(t)
 			}
 			sequence main {
 				stage press {
-					inline outer(vent)
+					outer(vent)
 				}
 				stage vent {
 					0.0 -> valve
@@ -857,19 +792,13 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 		`),
 		Entry("a member of a parameter as an argument", `
 			stage outer(r sequence) {
-				inline watch(r.s2)
+				watch(r.s2)
 			}
 			start => outer(hotfire)
 		`),
-		Entry("the parameter after inline", `
+		Entry("the parameter alone on a line", `
 			stage again(r sequence) {
-				inline r
-			}
-			start => again(hotfire)
-		`),
-		Entry("a member of the parameter after inline", `
-			stage again(r sequence) {
-				inline r.s1
+				r
 			}
 			start => again(hotfire)
 		`),
@@ -890,7 +819,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 		Entry("a stage for a sequence parameter", `
 			sequence main {
 				stage press {
-					inline monitor(vent)
+					monitor(vent)
 				}
 				stage vent {
 					0.0 -> valve
@@ -900,7 +829,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			"must be a sequence"),
 		Entry("a sequence parameter for a stage parameter", `
 			stage outer(r sequence) {
-				inline watch(r)
+				watch(r)
 			}
 		`, "invalid argument value: argument for parameter 'target' of stage 'watch' "+
 			"must be a stage"),
@@ -970,9 +899,9 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				start => r(1.0)
 			}
 		`, "not callable: 'r' names a parameter of a sequence and takes no arguments"),
-		Entry("a call of the parameter after inline", `
+		Entry("a call of the parameter alone on a line", `
 			stage bad(r stage) {
-				inline r(1.0)
+				r(1.0)
 			}
 		`, "not callable: 'r' names a parameter of a stage and takes no arguments"),
 		Entry("a channel at the path of a member of the parameter", `
@@ -1040,7 +969,7 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 	}
 
 	Describe("UsedBody", func() {
-		It("Should find a call, a name in a flow, and a name after inline", func(
+		It("Should find a call, a name in a flow, and a name alone on a line", func(
 			bCtx SpecContext,
 		) {
 			ctx, ast := analyze(bCtx, `
@@ -1048,7 +977,9 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 				start => main(1.0)
 				start => hold
 				start => a
-				inline hold
+				stage holder {
+					hold
+				}
 			`)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			var found []string
@@ -1203,64 +1134,6 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 		})
 	})
 
-	Describe("AnalyzeInline", func() {
-		// inline returns the inline body that is the first item of the third
-		// declaration.
-		inline := func(ast parser.IProgramContext) parser.IInlineBodyContext {
-			return ast.TopLevelItem(2).StageDeclaration().Body().BodyItem(0).
-				InlineBody()
-		}
-
-		DescribeTable("Should accept an external stage or sequence",
-			func(bCtx SpecContext, source string) {
-				ctx, ast := analyze(bCtx, source)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-				flow.AnalyzeInline(ctx.Child(inline(ast)))
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-			},
-			Entry("a name", "stage holder {\ninline hold\n}"),
-			Entry("a call", "stage holder {\ninline main(1.0)\n}"),
-			Entry("an anonymous stage", "stage holder {\ninline stage {}\n}"),
-		)
-
-		DescribeTable("Should report a name that is not an external stage or sequence",
-			func(bCtx SpecContext, source, message string) {
-				ctx, _ := analyze(bCtx, source)
-				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-				Expect(
-					(*ctx.Diagnostics)[0].Code,
-				).To(Equal(codes.TransitionTarget.Code))
-				Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
-			},
-			Entry(
-				"a channel",
-				"stage holder {\ninline start\n}",
-				"invalid transition target: cannot inline 'start', which is not a stage "+
-					"or sequence",
-			),
-			Entry("a step of the sequence that holds the line", `
-				sequence outer {
-					stage press {
-					}
-					inline press
-				}`,
-				"invalid transition target: cannot inline 'press', which is not "+
-					"declared at the top level or in a module"),
-			Entry("a name with parameters and no call",
-				"stage holder {\ninline main\n}",
-				"invalid transition target: main has parameters"),
-			Entry("a call of a stage with no parameters",
-				"stage holder {\ninline hold()\n}",
-				"invalid transition target: hold has no parameters"),
-		)
-
-		It("Should report a name that is not declared", func(bCtx SpecContext) {
-			ctx, _ := analyze(bCtx, "stage holder {\ninline missing\n}")
-			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("missing"))
-		})
-	})
-
 	// declared returns the expression of the variable that is the last declaration.
 	declared := func(ast parser.IProgramContext) parser.IExpressionContext {
 		items := ast.AllTopLevelItem()
@@ -1337,61 +1210,6 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Entry("an argument of the wrong type",
 				"a := main(true)", "main",
 				"type mismatch: expected f64, got bool in argument 'limit' of 'main'"),
-		)
-	})
-
-	Describe("InlinedBody", func() {
-		// inlined returns what InlinedBody finds for target after inline in a stage.
-		inlined := func(
-			bCtx SpecContext,
-			target string,
-		) (body, variable *symbol.Symbol, start string) {
-			GinkgoHelper()
-			ctx, ast := analyze(
-				bCtx,
-				"tank := main(1.0)\nstage holder {\ninline "+target+"\n}",
-			)
-			inline := ast.TopLevelItem(3).StageDeclaration().Body().BodyItem(0).
-				InlineBody()
-			holder := ctx.WithScope(MustSucceed(ctx.Scope.Resolve(bCtx, "holder")))
-			if fn := inline.Function(); fn != nil {
-				return flow.InlinedBody(holder, fn)
-			}
-			return flow.InlinedBody(holder, inline.Identifier())
-		}
-
-		DescribeTable("Should return the body, the variable, and the start member",
-			func(bCtx SpecContext, target, start string) {
-				body, variable, at := inlined(bCtx, target)
-				Expect(body).To(HaveField("Name", "main"))
-				Expect(variable).To(HaveField("Name", "tank"))
-				Expect(at).To(Equal(start))
-			},
-			Entry("a variable", "tank", ""),
-			Entry("a member of the body of a variable", "tank.press", "press"),
-		)
-
-		DescribeTable("Should return a stage or sequence with no variable",
-			func(bCtx SpecContext, target, name string) {
-				body, variable, at := inlined(bCtx, target)
-				Expect(body).To(HaveField("Name", name))
-				Expect(variable).To(BeNil())
-				Expect(at).To(BeEmpty())
-			},
-			Entry("a name", "hold", "hold"),
-			Entry("a call", "main(1.0)", "main"),
-		)
-
-		DescribeTable("Should return no body",
-			func(bCtx SpecContext, target string) {
-				body, variable, at := inlined(bCtx, target)
-				Expect(body).To(BeNil())
-				Expect(variable).To(BeNil())
-				Expect(at).To(BeEmpty())
-			},
-			Entry("a missing member of the body of a variable", "tank.nope"),
-			Entry("a channel", "start"),
-			Entry("a name that is not declared", "missing"),
 		)
 	})
 })
@@ -1498,9 +1316,9 @@ var _ = Describe("A go to in a stage or sequence", func() {
 				}
 			}
 		`),
-		Entry("a top-level stage after inline", `
+		Entry("a top-level stage alone on a line", `
 			stage main {
-				inline abort
+				abort
 			}
 		`),
 		Entry("a top-level variable as an argument at the top level", `
@@ -1564,7 +1382,7 @@ var _ = Describe("A go to in a stage or sequence", func() {
 			"declare a variable in the stage, such as 'x := abort', and go to 'x'",
 		),
 		Entry("a top-level stage from a stage in place", `
-			start => inline stage {
+			start => stage {
 				pressure > 1.0 => abort
 			}
 		`,

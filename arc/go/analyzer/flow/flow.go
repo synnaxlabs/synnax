@@ -207,9 +207,6 @@ func analyzeNode(
 		analyzeNodeExpression(ctx, expr)
 		return
 	}
-	if body := ctx.AST.InlineBody(); body != nil {
-		AnalyzeInline(ctx.Child(body))
-	}
 	// NEXT and the declaration of an anonymous stage or sequence are resolved during
 	// sequence analysis, not here.
 }
@@ -1080,8 +1077,7 @@ func hasFreeTrigger(ctx context.Context[parser.IFlowNodeContext]) bool {
 // isBodyInPlace reports whether the flow node is a stage or sequence that runs in
 // place, which is a self-contained routing target.
 func isBodyInPlace(node parser.IFlowNodeContext) bool {
-	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil ||
-		node.InlineBody() != nil
+	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil
 }
 
 // checkEntryHeadParamMapping type-checks a single-node routing entry's head

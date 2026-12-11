@@ -636,15 +636,15 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			`),
 			Entry("anonymous top-level stage", `
-				inline stage {
+				stage {
 					true -> start_cmd
 				}
 			`),
 			Entry("top-level stage with anonymous routing case body", `
 				stage main {
 					start_cmd -> select() -> {
-						true: inline stage { 1 -> abort_btn },
-						false: inline stage { 1 -> abort_btn }
+						true: stage { 1 -> abort_btn },
+						false: stage { 1 -> abort_btn }
 					}
 				}
 			`),
@@ -654,7 +654,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				stage main {
 					sequence inner {
 						start_cmd -> select() -> {
-							true: inline stage { 1 -> abort_btn }
+							true: stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -662,7 +662,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			),
 			Entry("top-level stage with anonymous flow target", `
 				stage main {
-					start_cmd => inline stage { 1 -> abort_btn }
+					start_cmd => stage { 1 -> abort_btn }
 				}
 			`),
 			Entry(
@@ -670,7 +670,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				`
 				stage main {
 					sequence inner {
-						start_cmd => inline stage { 1 -> abort_btn }
+						start_cmd => stage { 1 -> abort_btn }
 					}
 				}
 			`,
@@ -685,7 +685,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main {
 					stage hold {
 						start_cmd -> select() -> {
-							true: inline stage { 1 -> abort_btn }
+							true: stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -694,7 +694,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main {
 					stage hold {
 						start_cmd -> select() -> {
-							true: inline sequence {
+							true: sequence {
 								1 -> abort_btn
 							}
 						}
@@ -704,7 +704,7 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("anonymous routing directly in sequence body", `
 				sequence main {
 					start_cmd -> select() -> {
-						true: inline stage { 1 -> abort_btn }
+						true: stage { 1 -> abort_btn }
 					}
 				}
 			`),
@@ -713,7 +713,7 @@ var _ = Describe("Sequence Analyzer", func() {
 					stage hold {
 						sequence inner {
 							start_cmd -> select() -> {
-								true: inline stage { 1 -> abort_btn }
+								true: stage { 1 -> abort_btn }
 							}
 						}
 					}
@@ -723,8 +723,8 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main {
 					stage hold {
 						start_cmd -> select() -> {
-							true: inline stage { },
-							false: inline stage { 1 -> abort_btn }
+							true: stage { },
+							false: stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -733,8 +733,8 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main {
 					stage hold {
 						start_cmd -> select() -> {
-							true: inline sequence { },
-							false: inline stage { 1 -> abort_btn }
+							true: sequence { },
+							false: stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -829,14 +829,14 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("anonymous stage as flow target (stage context)", `
 				sequence main {
 					stage hold {
-						start_cmd => inline stage { 1 -> abort_btn }
+						start_cmd => stage { 1 -> abort_btn }
 					}
 				}
 			`),
 			Entry("anonymous sequence as flow target (stage context)", `
 				sequence main {
 					stage hold {
-						start_cmd => inline sequence {
+						start_cmd => sequence {
 							1 -> abort_btn
 						}
 					}
@@ -844,25 +844,25 @@ var _ = Describe("Sequence Analyzer", func() {
 			`),
 			Entry("anonymous flow target directly in sequence body", `
 				sequence main {
-					start_cmd => inline stage { 1 -> abort_btn }
+					start_cmd => stage { 1 -> abort_btn }
 				}
 			`),
 			Entry("anonymous stage flow target at module scope", `
-				start_cmd => inline stage { 1 -> abort_btn }
+				start_cmd => stage { 1 -> abort_btn }
 			`),
 			Entry("anonymous sequence flow target at module scope", `
-				start_cmd => inline sequence {
+				start_cmd => sequence {
 					1 -> abort_btn
 				}
 			`),
 			Entry("module-scope anonymous stage with multiple parallel writes", `
-				start_cmd => inline stage {
+				start_cmd => stage {
 					1 -> abort_btn
 					true -> start_cmd
 				}
 			`),
 			Entry("module-scope anonymous sequence with multiple steps", `
-				start_cmd => inline sequence {
+				start_cmd => sequence {
 					1 -> abort_btn
 					true -> start_cmd
 				}
@@ -871,7 +871,7 @@ var _ = Describe("Sequence Analyzer", func() {
 				sequence main {
 					stage hold {
 						sequence inner {
-							start_cmd => inline stage { 1 -> abort_btn }
+							start_cmd => stage { 1 -> abort_btn }
 						}
 					}
 				}
@@ -879,14 +879,14 @@ var _ = Describe("Sequence Analyzer", func() {
 			Entry("empty anonymous stage flow target", `
 				sequence main {
 					stage hold {
-						start_cmd => inline stage { }
+						start_cmd => stage { }
 					}
 				}
 			`),
 			Entry("empty anonymous sequence flow target", `
 				sequence main {
 					stage hold {
-						start_cmd => inline sequence { }
+						start_cmd => sequence { }
 					}
 				}
 			`),
@@ -911,32 +911,22 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`, `a stage or sequence cannot have a name here`),
-			Entry("named stage after inline", `
-				sequence main {
-					stage hold {
-						inline stage my_stage { 1 -> abort_btn }
-					}
-				}
-			`, `a stage or sequence cannot have a name here`),
 		)
 
-		DescribeTable("Should report an item that needs inline",
-			func(bCtx SpecContext, source, expectedError string) {
-				msg := analyzeAndExpectError(bCtx, source)
-				Expect(msg).To(ContainSubstring(expectedError))
-			},
+		DescribeTable("Should accept an item with no name",
+			analyzeAndExpectSuccess,
 			Entry("an anonymous stage", `
 				sequence main {
 					stage hold {
 						stage { 1 -> abort_btn }
 					}
 				}
-			`, `an anonymous stage needs inline`),
+			`),
 			Entry("an anonymous sequence", `
 				stage hold {
 					sequence { 1 -> abort_btn }
 				}
-			`, `an anonymous sequence needs inline`),
+			`),
 		)
 
 		DescribeTable("Should accept an external stage alone on a line",

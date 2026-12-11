@@ -2153,15 +2153,6 @@ var _ = Describe("Completion", func() {
 				uint32(8),
 				"next",
 			),
-			Entry("sequence body offers inline",
-				"sequence main {\n    \n}", uint32(1), uint32(4), "inline"),
-			Entry(
-				"stage body offers inline",
-				"sequence main {\n    stage cat {\n        \n    }\n}",
-				uint32(2),
-				uint32(8),
-				"inline",
-			),
 		)
 	})
 

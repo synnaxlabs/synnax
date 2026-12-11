@@ -213,7 +213,7 @@ var _ = Describe("Sequence", func() {
 				Expect(drainStrings(out, 101)).To(Equal([]string{"one", "two"}))
 			},
 			Entry("named", "sequence first"),
-			Entry("anonymous", "inline sequence"),
+			Entry("anonymous", "sequence"),
 		)
 
 		It("Advances through consecutive nested sequences", func(ctx SpecContext) {
@@ -336,7 +336,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `import time
 				sequence main {
 				    stage monitor {
-				        inline sequence {
+				        sequence {
 				            "ramp start" -> log
 				            time.wait(100ms)
 				            "ramp done" -> log
@@ -377,7 +377,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    "before" -> log
-				    1 => inline sequence {
+				    1 => sequence {
 				        "s1" -> log
 				        "s2" -> log
 				    }
@@ -413,7 +413,7 @@ var _ = Describe("Sequence", func() {
 				        "hold" -> log
 				        time.wait(100ms) -> 50 > 40 => next
 				    }
-				    inline stage {
+				    stage {
 				        "anonymous" -> log
 				        time.wait(100ms) => pressurize
 				    }
@@ -528,7 +528,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage m {
-				        1 => inline sequence {
+				        1 => sequence {
 				            "body" -> log
 				        }
 				        trigger == 1 => next
@@ -600,7 +600,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    trigger -> select() -> {
-				        true: inline sequence {
+				        true: sequence {
 				            "case" -> log
 				        }
 				    }
@@ -629,7 +629,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    trigger -> select() -> {
-				        true: inline stage {
+				        true: stage {
 				            "case" -> log
 				        }
 				    }
@@ -659,7 +659,7 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    sequence ramp {
 				        "ramp" -> log
-				        1 => inline abort
+				        abort
 				    }
 				    stage hold {
 				        "hold" -> log
@@ -1471,7 +1471,7 @@ var _ = Describe("Sequence", func() {
 				stage outer {
 				    src u8 := 0
 				    level -> src
-				    1 => inline sequence {
+				    1 => sequence {
 				        latched u8 := 1
 				        src => latched
 				        latched -> out
@@ -1820,8 +1820,9 @@ var _ = Describe("Sequence", func() {
 			copied = `
 			sequence main {
 			    stage flight {
+			        a := abort
 			        "flight" -> log
-			        cmd == 1 ARROW inline abort
+			        cmd == 1 ARROW a
 			        cmd == 2 => hold
 			    }
 			    stage hold {
@@ -1839,7 +1840,7 @@ var _ = Describe("Sequence", func() {
 			}
 			cmd == 1 ARROW main`
 			anonymous = `
-			cmd == 1 ARROW inline stage {
+			cmd == 1 ARROW stage {
 			    "body" -> log
 			}`
 		)
@@ -1879,11 +1880,11 @@ var _ = Describe("Sequence", func() {
 			Entry("next, =>, false", next, "=>", uint8(0), []string{"a"}),
 			Entry("next, =>, true", next, "=>", uint8(1), []string{"a", "b"}),
 			Entry(
-				"inline copy, =>, false",
+				"copy, =>, false",
 				copied, "=>", uint8(0), []string{"flight", "hold"},
 			),
 			Entry(
-				"inline copy, =>, true",
+				"copy, =>, true",
 				copied, "=>", uint8(1), []string{"flight", "abort", "hold"},
 			),
 			Entry("root, =>, false", root, "=>", uint8(0), []string(nil)),
@@ -2017,8 +2018,10 @@ var _ = Describe("Sequence", func() {
 			Entry("two lines in a stage of a sequence", `
 			sequence main {
 			    stage armed {
-			        a == 1 => inline abort
-			        b == 1 => inline flight
+			        x := abort
+			        y := flight
+			        a == 1 => x
+			        b == 1 => y
 			    }
 			}
 			sequence abort { stage s { "abort" -> log } }
@@ -2026,8 +2029,10 @@ var _ = Describe("Sequence", func() {
 			start == 1 => main`),
 			Entry("two lines in a top-level stage", `
 			stage armed {
-			    a == 1 => inline abort
-			    b == 1 => inline flight
+			    x := abort
+			    y := flight
+			    a == 1 => x
+			    b == 1 => y
 			}
 			sequence abort { stage s { "abort" -> log } }
 			sequence flight { stage f { "flight" -> log } }
@@ -2102,7 +2107,7 @@ var _ = Describe("Sequence", func() {
 			sequence main {
 			    stage armed {
 			        "armed" -> log
-			        b == 1 => inline stage { probe -> alive_inner }
+			        b == 1 => stage { probe -> alive_inner }
 			        a == 1 => next
 			    }
 			    stage hold { start == 1 => armed }
@@ -2132,7 +2137,7 @@ var _ = Describe("Sequence", func() {
 			h := newRuntimeHarness(ctx, `
 				sequence main {
 				    1 -> ox_cmd
-				    inline stage {
+				    stage {
 				        pressure < 15 => next
 				    }
 				    0 -> ox_cmd
@@ -2171,7 +2176,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage fire {
-				        inline sequence {
+				        sequence {
 				            1 -> ox_cmd
 				        }
 				        pressure < 15 => exit
@@ -2215,11 +2220,11 @@ var _ = Describe("Sequence", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				sequence main {
-				    inline stage {
+				    stage {
 				        1 -> a
 				        b > 5 => next
 				    }
-				    inline stage {
+				    stage {
 				        0 -> a
 				    }
 				}
@@ -2258,7 +2263,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    1 -> a
-				    inline sequence {
+				    sequence {
 				        1 -> b
 				    }
 				}
@@ -2296,9 +2301,9 @@ var _ = Describe("Sequence", func() {
 					"vent_vlv_cmd":  {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				inline sequence {
+				sequence {
 				    wait(2s)
-				    inline sequence {
+				    sequence {
 				        1 -> press_vlv_cmd
 				        wait(250ms)
 				        0 -> press_vlv_cmd
@@ -2386,7 +2391,7 @@ var _ = Describe("Sequence", func() {
 					"ox_mpv_cmd": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				inline sequence {
+				sequence {
 				    stage cat {
 				        wait(2s) => next
 				    }
@@ -2452,9 +2457,9 @@ var _ = Describe("Sequence", func() {
 					"x": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				inline sequence {
+				sequence {
 				    stage cat {
-				        inline sequence {
+				        sequence {
 				            wait(1s) => after
 				        }
 				    }
@@ -2496,7 +2501,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage a {
-				        inline sequence {
+				        sequence {
 				            wait(500ms) => b
 				        }
 				    }
@@ -2537,7 +2542,7 @@ var _ = Describe("Sequence", func() {
 					"x_outer":   {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				inline sequence {
+				sequence {
 				    sequence inner {
 				        stage a {
 				            start_cmd => target
@@ -2623,7 +2628,7 @@ var _ = Describe("Sequence", func() {
 		It(
 			"Re-triggering an active anonymous stage does not stack instances",
 			func(ctx SpecContext) {
-				h := mk(ctx, "inline stage { cpu > 0 => out }")
+				h := mk(ctx, "stage { cpu > 0 => out }")
 				defer h.Close(ctx)
 				enter(h, ctx)
 				for range 9 { // spam trigger -> re-activate the already-active stage
@@ -2651,12 +2656,12 @@ var _ = Describe("Sequence", func() {
 			Entry("bare inline flow fires once and done", "cpu > 0 => out", 1),
 			Entry(
 				"anonymous sequence fires once and done",
-				"inline sequence { cpu > 0 => out }",
+				"sequence { cpu > 0 => out }",
 				1,
 			),
 			Entry(
 				"anonymous stage fires on every cpu update",
-				"inline stage { cpu > 0 => out }",
+				"stage { cpu > 0 => out }",
 				4,
 			),
 		)
@@ -2779,10 +2784,10 @@ var _ = Describe("Sequence", func() {
 					"false_out": {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				inline stage {
+				stage {
 				    flag -> select() -> {
-				        true: inline stage { 1 -> true_out },
-				        false: inline stage { 1 -> false_out }
+				        true: stage { 1 -> true_out },
+				        false: stage { 1 -> false_out }
 				    }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.BooleanT},
@@ -2814,7 +2819,7 @@ var _ = Describe("Sequence", func() {
 
 				stage main {
 				    flag -> select() -> {
-				        true: inline stage { 1 -> true_out }
+				        true: stage { 1 -> true_out }
 				    }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
@@ -2848,9 +2853,9 @@ var _ = Describe("Sequence", func() {
 					"out_b": {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				inline stage {
+				stage {
 				    flag -> select() -> {
-				        true: inline sequence {
+				        true: sequence {
 				            1 -> out_a
 				            2 -> out_b
 				        }
@@ -2885,7 +2890,7 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    flag -> select() -> {
-				        true: inline stage { 1 -> true_out }
+				        true: stage { 1 -> true_out }
 				    }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
@@ -2919,7 +2924,7 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    stage first_stage {
 				        flag -> select() -> {
-				            true: inline stage {
+				            true: stage {
 				                1 -> first_out,
 				                1 => second_stage
 				            }
@@ -2963,7 +2968,7 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    stage first {
 				        flag -> select() -> {
-				            true: inline stage { 1 => following_stage }
+				            true: stage { 1 => following_stage }
 				        }
 				    }
 				    stage following_stage {
@@ -3002,7 +3007,7 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    stage first {
 				        flag -> select() -> {
-				            true: inline stage { 1 -> anonymous_out }
+				            true: stage { 1 -> anonymous_out }
 				        }
 				    }
 				    stage second {
@@ -3043,9 +3048,9 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    stage hold {
 				        true -> select() -> {
-				            true: inline stage {
+				            true: stage {
 				                true -> select() -> {
-				                    true: inline stage { 1 -> inner_out }
+				                    true: stage { 1 -> inner_out }
 				                }
 				            }
 				        }
@@ -3077,11 +3082,11 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    stage hold {
 				        true -> select() -> {
-				            true: inline stage {
+				            true: stage {
 				                true -> select() -> {
-				                    true: inline stage {
+				                    true: stage {
 				                        true -> select() -> {
-				                            true: inline stage { 1 -> innermost_out }
+				                            true: stage { 1 -> innermost_out }
 				                        }
 				                    }
 				                }
@@ -3115,13 +3120,13 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    stage hold {
 				        true -> select() -> {
-				            true: inline stage {
+				            true: stage {
 				                true -> select() -> {
-				                    true: inline stage {
+				                    true: stage {
 				                        true -> select() -> {
-				                            true: inline stage {
+				                            true: stage {
 				                                true -> select() -> {
-				                                    true: inline stage { 1 -> innermost_out }
+				                                    true: stage { 1 -> innermost_out }
 				                                }
 				                            }
 				                        }
@@ -3154,8 +3159,8 @@ var _ = Describe("Sequence", func() {
 					"true_out": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				inline stage {
-				    flag => inline stage { 1 -> true_out }
+				stage {
+				    flag => stage { 1 -> true_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3182,7 +3187,7 @@ var _ = Describe("Sequence", func() {
 				start_cmd => main
 
 				stage main {
-				    flag => inline stage { 1 -> true_out }
+				    flag => stage { 1 -> true_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3215,8 +3220,8 @@ var _ = Describe("Sequence", func() {
 					"out_b": {types.U8(), 102},
 				})
 				h := newRuntimeHarness(ctx, `
-				inline stage {
-				    flag => inline sequence {
+				stage {
+				    flag => sequence {
 				        1 -> out_a
 				        2 -> out_b
 				    }
@@ -3249,7 +3254,7 @@ var _ = Describe("Sequence", func() {
 				start_cmd => main
 
 				sequence main {
-				    flag => inline stage { 1 -> true_out }
+				    flag => stage { 1 -> true_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3281,7 +3286,7 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage first_stage {
-				        flag => inline stage {
+				        flag => stage {
 				            1 -> first_out,
 				            1 => second_stage
 				        }
@@ -3323,7 +3328,7 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage first {
-				        flag => inline stage { 1 => following_stage }
+				        flag => stage { 1 => following_stage }
 				    }
 				    stage following_stage {
 				        1 -> reached_out
@@ -3360,7 +3365,7 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage first {
-				        flag => inline stage { 1 -> anonymous_out }
+				        flag => stage { 1 -> anonymous_out }
 				    }
 				    stage second {
 				        1 -> second_out
@@ -3399,8 +3404,8 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 => inline stage {
-				            1 => inline stage { 1 -> inner_out }
+				        1 => stage {
+				            1 => stage { 1 -> inner_out }
 				        }
 				    }
 				}`, resolver,
@@ -3429,9 +3434,9 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 => inline stage {
-				            1 => inline stage {
-				                1 => inline stage { 1 -> innermost_out }
+				        1 => stage {
+				            1 => stage {
+				                1 => stage { 1 -> innermost_out }
 				            }
 				        }
 				    }
@@ -3461,10 +3466,10 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 => inline stage {
-				            1 => inline stage {
-				                1 => inline stage {
-				                    1 => inline stage { 1 -> innermost_out }
+				        1 => stage {
+				            1 => stage {
+				                1 => stage {
+				                    1 => stage { 1 -> innermost_out }
 				                }
 				            }
 				        }
@@ -3497,9 +3502,9 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 => inline stage {
+				        1 => stage {
 				            true -> select() -> {
-				                true: inline stage { 1 -> inner_out }
+				                true: stage { 1 -> inner_out }
 				            }
 				        }
 				    }
@@ -3530,8 +3535,8 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    stage hold {
 				        true -> select() -> {
-				            true: inline stage {
-				                1 => inline stage { 1 -> inner_out }
+				            true: stage {
+				                1 => stage { 1 -> inner_out }
 				            }
 				        }
 				    }
@@ -3561,10 +3566,10 @@ var _ = Describe("Sequence", func() {
 
 				sequence main {
 				    stage hold {
-				        1 => inline stage {
+				        1 => stage {
 				            true -> select() -> {
-				                true: inline stage {
-				                    1 => inline stage { 1 -> innermost_out }
+				                true: stage {
+				                    1 => stage { 1 -> innermost_out }
 				                }
 				            }
 				        }
@@ -3593,7 +3598,7 @@ var _ = Describe("Sequence", func() {
 					"out":     {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger => inline stage { 1 -> out }`, resolver,
+				trigger => stage { 1 -> out }`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 				)
@@ -3617,7 +3622,7 @@ var _ = Describe("Sequence", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				trigger -> direct_out
-				trigger => inline stage { 1 -> stage_out }`, resolver,
+				trigger => stage { 1 -> stage_out }`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
 					channels.Digest{Key: 102, DataType: telem.Uint8T},
@@ -3646,7 +3651,7 @@ var _ = Describe("Sequence", func() {
 					"out_c":   {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger => inline stage {
+				trigger => stage {
 				    1 -> out_a
 				    2 -> out_b
 				    3 -> out_c
@@ -3680,7 +3685,7 @@ var _ = Describe("Sequence", func() {
 					"out_c":   {types.U8(), 103},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger => inline sequence {
+				trigger => sequence {
 				    1 -> out_a
 				    2 -> out_b
 				    3 -> out_c
@@ -3712,8 +3717,8 @@ var _ = Describe("Sequence", func() {
 					"inner_out": {types.U8(), 101},
 				})
 				h := newRuntimeHarness(ctx, `
-				trigger => inline stage {
-				    1 => inline stage { 1 -> inner_out }
+				trigger => stage {
+				    1 => stage { 1 -> inner_out }
 				}`, resolver,
 					channels.Digest{Key: 100, DataType: telem.Uint8T},
 					channels.Digest{Key: 101, DataType: telem.Uint8T},
@@ -3742,13 +3747,13 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage s1 {
-				        1 => inline stage {
+				        1 => stage {
 				            1 -> out_a
 				            1 => s2
 				        }
 				    }
 				    stage s2 {
-				        1 => inline sequence {
+				        1 => sequence {
 				            1 -> out_b
 				            1 => s3
 				        }
@@ -3789,13 +3794,13 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage s1 {
-				        ext => inline stage {
+				        ext => stage {
 				            1 -> out_a
 				            1 => s2
 				        }
 				    }
 				    stage s2 {
-				        1 => inline sequence {
+				        1 => sequence {
 				            1 -> out_b
 				            1 => s3
 				        }
@@ -3838,13 +3843,13 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence main {
 				    stage s1 {
-				        1 => inline stage {
+				        1 => stage {
 				            1 -> out_a
 				            1 => s2
 				        }
 				    }
 				    stage s2 {
-				        1 => inline sequence {
+				        1 => sequence {
 				            1 -> out_b
 				            1 => s3
 				        }
@@ -4585,7 +4590,7 @@ var _ = Describe("Sequence", func() {
 				}
 				sequence main {
 				    stage outer {
-				        inline sequence {
+				        sequence {
 				            stage inner1 {
 				                tick -> bump() -> count
 				                go_inner2 => inner2
@@ -5861,7 +5866,7 @@ var _ = Describe("Sequence", func() {
 				stage main {
 				    d := 2s
 				    time.interval(d) -> "tick" -> log
-				    raw => inline sequence {
+				    raw => sequence {
 				        1s -> d
 				    }
 				}
@@ -7397,7 +7402,7 @@ var _ = Describe("Sequence", func() {
 				"out": {types.U8(), 202},
 			})
 			h := newRuntimeHarness(ctx, `
-				inline stage {
+				stage {
 				    x := cpu * 2
 				    x -> out
 				}`, resolver,
@@ -7428,7 +7433,7 @@ var _ = Describe("Sequence", func() {
 				"out": {types.U8(), 202},
 			})
 			h := newRuntimeHarness(ctx, `
-				inline stage {
+				stage {
 				    x := cpu * 2
 				    x -> out
 				}`, resolver,
@@ -7460,7 +7465,7 @@ var _ = Describe("Sequence", func() {
 				"out": {types.String(), 202},
 			})
 			h := newRuntimeHarness(ctx, `
-				inline stage {
+				stage {
 				    x := "v: " + str(cpu)
 				    x -> out
 				}`, resolver,
@@ -7491,7 +7496,7 @@ var _ = Describe("Sequence", func() {
 				"out2": {types.U8(), 203},
 			})
 			h := newRuntimeHarness(ctx, `
-				inline stage {
+				stage {
 				    x := cpu * 2
 				    x -> out
 				    x + 1 -> out2
@@ -8439,10 +8444,10 @@ var _ = Describe("Sequence", func() {
 					"go2": {types.U8(), 203},
 				})
 				h := newRuntimeHarness(ctx, `
-				inline stage {
+				stage {
 				    x := cpu * 2
 				    x -> out
-				    go2 => inline sequence {
+				    go2 => sequence {
 				        x = cpu * 3
 				    }
 				}`, resolver,
@@ -8767,7 +8772,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence s {
 				    ia := sensor
-				    inline stage {
+				    stage {
 				        ia -> out_direct
 				        `+`f"a={ia}"`+` -> out_fmt
 				    }
@@ -8798,7 +8803,7 @@ var _ = Describe("Sequence", func() {
 				h := newRuntimeHarness(ctx, `
 				sequence s {
 				    r := in_val + u8(1)
-				    inline stage {
+				    stage {
 				        r -> out
 				    }
 				}
@@ -9421,7 +9426,7 @@ var _ = Describe("Sequence", func() {
         rate := i64 ns(100ms)
         stage s1 {
             interval(rate) -> tick_ch
-            wait(1s) => inline sequence {
+            wait(1s) => sequence {
                 rate = i64 ns(2s)
             }
         }
@@ -9472,7 +9477,7 @@ var _ = Describe("Sequence", func() {
     sequence main {
         hold := i64 ns(5s)
         stage s1 {
-            wait(300ms) => inline sequence {
+            wait(300ms) => sequence {
                 hold = i64 ns(1s)
             }
             wait(duration=hold) -> done_ch
@@ -9509,7 +9514,7 @@ var _ = Describe("Sequence", func() {
     sequence main {
         hold := i64 ns(500ms)
         stage s1 {
-            wait(200ms) => inline sequence {
+            wait(200ms) => sequence {
                 hold = i64 ns(3s)
             }
             wait(duration=hold) -> done_ch
@@ -9549,7 +9554,7 @@ var _ = Describe("Sequence", func() {
         rate := 10hz
         stage s1 {
             interval(period=rate) -> tick_ch
-            wait(1s) => inline sequence {
+            wait(1s) => sequence {
                 rate = 1hz
             }
         }
@@ -9596,7 +9601,7 @@ var _ = Describe("Sequence", func() {
         rate := 10hz
         stage s1 {
             interval(period=rate) -> tick_ch
-            wait(300ms) => inline sequence {
+            wait(300ms) => sequence {
                 rate = 0hz
             }
         }
@@ -9704,7 +9709,7 @@ var _ = Describe("Sequence", func() {
         text := "hello"
         stage s1 {
             interval(300ms) -> text -> log_ch
-            wait(100ms) => inline sequence {
+            wait(100ms) => sequence {
                 text = "goodbye"
             }
         }
@@ -9748,7 +9753,7 @@ var _ = Describe("Sequence", func() {
         k u8 := 5
         stage s1 {
             interval(300ms) -> k -> out_ch
-            wait(100ms) => inline sequence {
+            wait(100ms) => sequence {
                 k = 9
             }
         }
@@ -9786,7 +9791,7 @@ var _ = Describe("Sequence", func() {
         stage s1 {
             interval(10s) -> k -> slow_out
             k -> live_out
-            wait(100ms) => inline sequence {
+            wait(100ms) => sequence {
                 k = 9
             }
         }
@@ -9829,7 +9834,7 @@ var _ = Describe("Sequence", func() {
         k u8 $= 5
         stage s1 {
             interval(300ms) -> k -> out_ch
-            wait(100ms) => inline sequence {
+            wait(100ms) => sequence {
                 k = 9
             }
         }
@@ -10887,7 +10892,7 @@ var _ = Describe("Sequence", func() {
 				}
 				sequence main {
 				    stage one {
-				        inline run
+				        run
 				        start_b == 1 => next
 				    }
 				    stage two {
@@ -11568,125 +11573,6 @@ var _ = Describe("Sequence", func() {
 			})
 		})
 
-		Describe("An inline copy of the body that a variable names", func() {
-			const purge = `
-			stage purge {
-			    inline a
-			}
-			start_a == 1 => purge`
-
-			It("Should run a new copy of the body with the arguments of the variable",
-				func(ctx SpecContext) {
-					h := open(ctx, fill+`
-					a := fill(10, valve_a)`+purge)
-					trigger(h, ctx, startA)
-					out, _ := h.Flush()
-					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-					level(h, ctx, 15)
-					out, _ = h.Flush()
-					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-				})
-
-			It("Should bind an expression argument of the variable", func(
-				ctx SpecContext,
-			) {
-				h := open(ctx, fill+`
-				l f32 := 10
-				a := fill(l * 2, valve_a)`+purge)
-				trigger(h, ctx, startA)
-				level(h, ctx, 15)
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-				level(h, ctx, 25)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-			})
-
-			It(
-				"Should keep its state apart from the copy that the variable names",
-				func(
-					ctx SpecContext,
-				) {
-					h := open(ctx, fill+`
-				a := fill(10, valve_a)
-				gate == 1 => a.close`+purge)
-					trigger(h, ctx, startA)
-					trigger(h, ctx, gate)
-					out, _ := h.Flush()
-					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-
-					level(h, ctx, 15)
-					out, _ = h.Flush()
-					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-				},
-			)
-
-			DescribeTable("Should start a new copy of a sequence at the stage",
-				func(ctx SpecContext, lines string, triggers ...uint32) {
-					h := open(ctx, fill+`
-					a := fill(10, valve_a)
-					`+lines)
-					for _, key := range triggers {
-						out, _ := h.Flush()
-						Expect(written(out, valveA)).To(BeFalse())
-						trigger(h, ctx, key)
-					}
-					for range 5 {
-						advance(h, ctx, telem.Millisecond)
-					}
-					out, _ := h.Flush()
-					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-				},
-				Entry("in a stage", `
-				stage shutdown {
-				    inline a.close
-				}
-				start_a == 1 => shutdown`, startA),
-				Entry("as a step of a sequence", `
-				sequence main {
-				    stage wait {
-				        gate == 1 => next
-				    }
-				    inline a.close
-				}
-				start_a == 1 => main`, startA, gate),
-				Entry("at the top level", "inline a.close"),
-				Entry("after a trigger", "start_a == 1 => inline a.close", startA),
-			)
-
-			It("Should start at the stage again when its holder starts again", func(
-				ctx SpecContext,
-			) {
-				h := open(ctx, `
-				sequence cycle(valve chan u8) {
-				    stage open {
-				        1 -> valve
-				    }
-				    stage close {
-				        0 -> valve
-				        gate == 1 => open
-				    }
-				}
-				a := cycle(valve_a)
-				stage shutdown {
-				    inline a.close
-				    start_b == 1 => next
-				}
-				start_a == 1 => shutdown`)
-				trigger(h, ctx, startA)
-				trigger(h, ctx, gate)
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-				trigger(h, ctx, startB)
-				trigger(h, ctx, startA)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-			})
-		})
-
 		It("Should run each call as its own instance", func(ctx SpecContext) {
 			h := open(ctx, fill+`
 			start_a == 1 => fill(10, valve_a)
@@ -12202,7 +12088,7 @@ var _ = Describe("Sequence", func() {
 			h := open(ctx, `
 			sequence watch(limit f32, valve chan u8) {
 			    stage armed {
-			        tank > limit => inline stage {
+			        tank > limit => stage {
 			            1 -> valve
 			        }
 			    }
@@ -12278,8 +12164,7 @@ var _ = Describe("Sequence", func() {
 		}`
 
 		DescribeTable(
-			"Should keep the value that a variable of the holder has when an inline "+
-				"copy starts",
+			"Should keep the value that a variable of the holder has when a copy starts",
 			func(ctx SpecContext, source string, scale float32) {
 				h := open(ctx, source)
 				trigger(h, ctx, startA)
@@ -12293,28 +12178,29 @@ var _ = Describe("Sequence", func() {
 				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
 			},
 			Entry("as the argument",
-				fill+arm("gate == 1 => inline fill(l, valve_a)"), float32(1)),
+				fill+arm("a := fill(l, valve_a)\n gate == 1 => a"), float32(1)),
 			Entry("in an expression argument",
-				fill+arm("gate == 1 => inline fill(l * 2, valve_a)"), float32(2)),
+				fill+arm("a := fill(l * 2, valve_a)\n gate == 1 => a"), float32(2)),
 			Entry("in the same expression in the body",
-				doubled+arm("gate == 1 => inline fill(l, valve_a)"), float32(2)),
-			Entry("with no trigger", fill+arm("inline fill(l, valve_a)"), float32(1)),
+				doubled+arm("a := fill(l, valve_a)\n gate == 1 => a"), float32(2)),
+			Entry("with no trigger", fill+arm("fill(l, valve_a)"), float32(1)),
 			Entry("in an expression argument with no trigger",
-				fill+arm("inline fill(l * 2, valve_a)"), float32(2)),
+				fill+arm("fill(l * 2, valve_a)"), float32(2)),
 			Entry(
 				"with no trigger, for a variable that the holder computes",
 				fill+armed(
 					"l f32 := 5.0 * 2.0",
-					"inline fill(l, valve_a)",
+					"fill(l, valve_a)",
 				),
 				float32(1),
 			),
 			Entry("in an expression argument with no trigger, for a variable that the "+
 				"holder computes",
-				fill+armed("l f32 := 5.0 * 2.0", "inline fill(l * 2, valve_a)"),
+				fill+armed("l f32 := 5.0 * 2.0", "fill(l * 2, valve_a)"),
 				float32(2)),
-			Entry("in a routing table entry", fill+arm(`gate == 1 -> select() -> {
-			        true: true => inline fill(l, valve_a)
+			Entry("in a routing table entry", fill+arm(`a := fill(l, valve_a)
+			    gate == 1 -> select() -> {
+			        true: true => a
 			    }`), float32(1)),
 		)
 
@@ -12337,13 +12223,14 @@ var _ = Describe("Sequence", func() {
 				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
 			},
 			Entry("as the argument",
-				fill+arm("gate == 1 => inline fill(l, valve_a)"), float32(1)),
+				fill+arm("a := fill(l, valve_a)\n gate == 1 => a"), float32(1)),
 			Entry("in an expression argument",
-				fill+arm("gate == 1 => inline fill(l * 2, valve_a)"), float32(2)),
+				fill+arm("a := fill(l * 2, valve_a)\n gate == 1 => a"), float32(2)),
 			Entry("in the same expression in the body",
-				doubled+arm("gate == 1 => inline fill(l, valve_a)"), float32(2)),
-			Entry("in a routing table entry", fill+arm(`gate == 1 -> select() -> {
-			        true: true => inline fill(l, valve_a)
+				doubled+arm("a := fill(l, valve_a)\n gate == 1 => a"), float32(2)),
+			Entry("in a routing table entry", fill+arm(`a := fill(l, valve_a)
+			    gate == 1 -> select() -> {
+			        true: true => a
 			    }`), float32(1)),
 		)
 
@@ -12367,10 +12254,10 @@ var _ = Describe("Sequence", func() {
 				out, _ = h.Flush()
 				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
 			},
-			Entry("as the argument", "inline fill(l, valve_a)", float32(1)),
+			Entry("as the argument", "fill(l, valve_a)", float32(1)),
 			Entry(
 				"in an expression argument",
-				"inline fill(l * 2, valve_a)",
+				"fill(l * 2, valve_a)",
 				float32(2),
 			),
 		)
@@ -12380,9 +12267,10 @@ var _ = Describe("Sequence", func() {
 			return fill + `
 			sequence relay(limit f32, valve chan u8) {
 			    stage wait {
-			        start_b == 1 => inline ` + call + `
+			        f := ` + call + `
+			        start_b == 1 => f
 			    }
-			}` + arm("gate == 1 => inline relay(l, valve_a)")
+			}` + arm("r := relay(l, valve_a)\n gate == 1 => r")
 		}
 
 		DescribeTable(
@@ -12447,7 +12335,7 @@ var _ = Describe("Sequence", func() {
 		)
 
 		It(
-			"Should give a variable the value that a parameter of an inline copy holds",
+			"Should give a variable the value that a parameter of its holder has",
 			func(
 				ctx SpecContext,
 			) {
@@ -12455,7 +12343,7 @@ var _ = Describe("Sequence", func() {
 			stage watch(limit f32) {
 			    f := fill(limit, valve_a)
 			    gate == 1 => f
-			}`+arm("inline watch(l)"))
+			}`+arm("watch(l)"))
 				trigger(h, ctx, startA)
 				raise(h, ctx)
 				trigger(h, ctx, gate)
@@ -12493,23 +12381,42 @@ var _ = Describe("Sequence", func() {
 				forms("sequence", "stage run {\n"+items+"\n}")...,
 			)
 		}
-		// uses returns an entry for each form as an inline copy.
+		// inStage returns the lines of a stage that start f on trigger.
+		inStage := func(f form, trigger string) string {
+			// A go to names a member, so a form with a name needs a variable.
+			if f.declaration == "" {
+				return trigger + " => " + f.use
+			}
+			return "w := " + f.use + "\n" + trigger + " => w"
+		}
+		// inSequence returns the steps of a sequence that start f on trigger.
+		inSequence := func(f form, trigger string) string {
+			if f.declaration == "" {
+				return trigger + " => " + f.use
+			}
+			return trigger + " => next\n" + f.use
+		}
+		// uses returns an entry for each form that a stage starts on gate.
 		uses := func(forms []form) []TableEntry {
 			entries := make([]TableEntry, len(forms))
 			for i, f := range forms {
-				entries[i] = Entry(f.name, f.declaration, "inline "+f.use)
+				entries[i] = Entry(f.name, f.declaration, inStage(f, "gate == 1"))
 			}
 			return entries
 		}
-		// starts returns an entry for each form with each way to start an inline copy.
-		starts := func(forms []form) []TableEntry {
+		// starts returns an entry for each form with each way that holder starts it.
+		starts := func(holder func(form, string) string, forms []form) []TableEntry {
 			entries := make([]TableEntry, 0, 3*len(forms))
 			for _, f := range forms {
-				use := "inline " + f.use
-				entries = append(entries,
-					Entry(f.name+" with no trigger", f.declaration, use),
-					Entry(f.name+" on true", f.declaration, "true => "+use),
-					Entry(f.name+" on a trigger", f.declaration, "gate == 1 => "+use),
+				entries = append(
+					entries,
+					Entry(f.name+" with no trigger", f.declaration, f.use),
+					Entry(f.name+" on true", f.declaration, holder(f, "true")),
+					Entry(
+						f.name+" on a trigger",
+						f.declaration,
+						holder(f, "gate == 1"),
+					),
 				)
 			}
 			return entries
@@ -12532,7 +12439,7 @@ var _ = Describe("Sequence", func() {
 				Expect(lastF32(out, outA)).To(Equal(float32(15)))
 				Expect(lastF32(out, outB)).To(Equal(float32(5)))
 			},
-			starts(both(watch)),
+			starts(inStage, both(watch)),
 			Entry("a stage declared in the stage", "",
 				"stage watch {\ntank + 10 -> out_a\n}"),
 			Entry("a sequence declared in the stage", "",
@@ -12554,7 +12461,7 @@ var _ = Describe("Sequence", func() {
 				Expect(lastF32(out, outA)).To(Equal(float32(15)))
 				Expect(written(out, valveB)).To(BeFalse())
 			},
-			starts(both(watch)),
+			starts(inSequence, both(watch)),
 		)
 
 		// stops runs line in a stage, then leaves the stage on start_b.
@@ -12590,14 +12497,14 @@ var _ = Describe("Sequence", func() {
 			func(ctx SpecContext, declaration, use string) {
 				stops(ctx, declaration, use)
 			},
-			starts(both(watch)),
+			starts(inStage, both(watch)),
 		)
 
 		DescribeTable("Should stop a body when the sequence that holds it stops",
 			func(ctx SpecContext, declaration, use string) {
-				stops(ctx, declaration, "inline sequence {\n"+use+"\n}")
+				stops(ctx, declaration, "sequence {\n"+use+"\n}")
 			},
-			starts(both(watch)),
+			starts(inSequence, both(watch)),
 		)
 
 		// copies returns a program that uses each form two times, in each place.
@@ -12608,25 +12515,17 @@ var _ = Describe("Sequence", func() {
 				entries   = make([]TableEntry, 0, 2*len(stages)+3*len(sequences))
 			)
 			for _, f := range append(stages, sequences...) {
-				use := "inline " + f.use
-				lines := "start_a == 1 => " + use + "\nstart_b == 1 => " + use
-				entries = append(entries,
-					Entry(f.name+" inline at the top level", f.declaration, lines),
-					Entry(f.name+" in a stage", f.declaration,
-						"stage main {\n"+lines+"\n}\ngate == 1 => main"),
-				)
+				lines := "start_a == 1 => " + f.use + "\nstart_b == 1 => " + f.use
+				held := lines
 				if f.declaration != "" {
-					entries = append(entries, Entry(
-						f.name+" at the top level", f.declaration,
-						"start_a == 1 => "+f.use+"\nstart_b == 1 => "+f.use,
-					))
+					held = "a := " + f.use + "\nb := " + f.use +
+						"\nstart_a == 1 => a\nstart_b == 1 => b"
 				}
-			}
-			for _, f := range sequences {
-				use := "inline " + f.use
-				entries = append(entries, Entry(f.name+" in a sequence", f.declaration,
-					"sequence main {\nstart_a == 1 => "+use+
-						"\nstart_b == 1 => "+use+"\n}\ngate == 1 => main"))
+				entries = append(entries,
+					Entry(f.name+" at the top level", f.declaration, lines),
+					Entry(f.name+" in a stage", f.declaration,
+						"stage main {\n"+held+"\n}\ngate == 1 => main"),
+				)
 			}
 			return entries
 		}
@@ -12650,7 +12549,7 @@ var _ = Describe("Sequence", func() {
 			func(ctx SpecContext, declaration, use string) {
 				h := open(ctx, declaration+`
 				stage main {
-				    gate == 1 => `+use+`
+				    `+use+`
 				}
 				start_a == 1 => main`)
 				trigger(h, ctx, startA)
@@ -12669,7 +12568,7 @@ var _ = Describe("Sequence", func() {
 			func(ctx SpecContext, declaration, use string) {
 				h := open(ctx, declaration+`
 				stage main {
-				    gate == 1 => `+use+`
+				    `+use+`
 				}
 				start_a == 1 => main`)
 				trigger(h, ctx, startA)
@@ -12704,6 +12603,7 @@ var _ = Describe("Sequence", func() {
 				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
 			},
 			starts(
+				inSequence,
 				forms(
 					"sequence",
 					"stage hold {\ntank > limit => next\n}\n1 -> valve_a",
@@ -12729,7 +12629,7 @@ var _ = Describe("Sequence", func() {
 				out, _ = h.Flush()
 				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
 			},
-			starts(forms("stage", "tank > limit => next")),
+			starts(inSequence, forms("stage", "tank > limit => next")),
 		)
 
 		DescribeTable("Should end a body on next and keep its stage active",
@@ -12753,14 +12653,14 @@ var _ = Describe("Sequence", func() {
 				Expect(written(out, outA)).To(BeFalse())
 				Expect(lastF32(out, outB)).To(Equal(float32(5)))
 			},
-			starts(both(watch+"\ntank > limit * 2 => next")),
+			starts(inStage, both(watch+"\ntank > limit * 2 => next")),
 		)
 
 		DescribeTable("Should start a stage again after next ends it",
 			func(ctx SpecContext, declaration, use string) {
 				h := open(ctx, declaration+`
 				stage main {
-				    gate == 1 => `+use+`
+				    `+use+`
 				}
 				start_a == 1 => main`)
 				trigger(h, ctx, startA)
@@ -12869,13 +12769,9 @@ var _ = Describe("Sequence", func() {
 			start_a == 1 => report(t)`, "d 2000"),
 			Entry("a variable that changes", timed("r := report(t)", "r"), "d 2000"),
 			Entry("an expression", timed("r := report(t * 2)", "r"), "d 4000"),
-			Entry("a variable that changes, for an inline copy",
-				timed("", "inline report(t)"), "d 2000"),
-			Entry("an expression, for an inline copy",
-				timed("", "inline report(t * 2)"), "d 4000"),
 		)
 
-		DescribeTable("Should go to the step that an inline call passes",
+		DescribeTable("Should go to the step that a call passes",
 			func(ctx SpecContext, bodies, call string) {
 				h := open(ctx, `
 				stage watch(target stage) {
@@ -12884,7 +12780,7 @@ var _ = Describe("Sequence", func() {
 				sequence main {
 				    stage s1 {
 				        1 -> valve_a
-				        inline `+call+`
+				        `+call+`
 				    }
 				    stage s2 {
 				        0 -> valve_a
@@ -12909,7 +12805,7 @@ var _ = Describe("Sequence", func() {
 			Entry("from the stage that takes the step", ``, `watch(s2)`),
 			Entry("from a stage that a parameter passes the step on to", `
 				stage outer(t stage) {
-				    inline watch(t)
+				    watch(t)
 				}`, `outer(s2)`),
 		)
 
@@ -12954,9 +12850,9 @@ var _ = Describe("Sequence", func() {
 				Entry("a variable", `
 				x := hotfire(valve_a)
 				start_a == 1 => monitor(x)`),
-				Entry("a parameter that an inline call passes on", `
+				Entry("a parameter that a call passes on", `
 				stage outer(run sequence) {
-				    inline monitor(run)
+				    monitor(run)
 				}
 				start_a == 1 => outer(hotfire(valve_a))`),
 			)
@@ -13002,27 +12898,22 @@ var _ = Describe("Sequence", func() {
 				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
 			})
 
-			DescribeTable(
-				"Should run a new copy in place for the parameter after inline",
-				func(ctx SpecContext, line string, first uint8) {
-					h := open(ctx, fill+`
-					stage again(run sequence) {
-					    `+line+`
-					}
-					start_a == 1 => again(fill(10, valve_a))`)
-					trigger(h, ctx, startA)
-					out, _ := h.Flush()
-					Expect(lastU8(out, valveA)).To(Equal(first))
+			It("Should run the copy at the place of the parameter", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				stage again(run sequence) {
+				    run
+				}
+				start_a == 1 => again(fill(10, valve_a))`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
 
-					level(h, ctx, 15)
-					out, _ = h.Flush()
-					if first == 1 {
-						Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-					}
-				},
-				Entry("the parameter", `inline run`, uint8(1)),
-				Entry("a member of the parameter", `inline run.close`, uint8(0)),
-			)
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			})
 
 			It("Should start a stage that a call passes to a stage parameter", func(
 				ctx SpecContext,

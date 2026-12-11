@@ -386,47 +386,17 @@ type Declaration interface {
 	Body() IBodyContext
 }
 
-// DeclarationOf returns the stage or sequence that node declares, bare or after inline,
-// or nil. inline reports whether inline is in front of it.
+// DeclarationOf returns the stage or sequence that node declares, or nil.
 func DeclarationOf(node interface {
 	StageDeclaration() IStageDeclarationContext
 	SequenceDeclaration() ISequenceDeclarationContext
-	InlineBody() IInlineBodyContext
 },
-) (decl Declaration, inline bool) {
+) Declaration {
 	if stage := node.StageDeclaration(); stage != nil {
-		return stage, false
+		return stage
 	}
 	if sequence := node.SequenceDeclaration(); sequence != nil {
-		return sequence, false
-	}
-	body := node.InlineBody()
-	if body == nil {
-		return nil, false
-	}
-	if stage := body.StageDeclaration(); stage != nil {
-		return stage, true
-	}
-	if sequence := body.SequenceDeclaration(); sequence != nil {
-		return sequence, true
-	}
-	return nil, true
-}
-
-// InlineUse returns the name or the call of the stage or sequence that inline holds
-// in node, or nil.
-func InlineUse(
-	node interface{ InlineBody() IInlineBodyContext },
-) antlr.ParserRuleContext {
-	body := node.InlineBody()
-	if body == nil {
-		return nil
-	}
-	if fn := body.Function(); fn != nil {
-		return fn
-	}
-	if id := body.Identifier(); id != nil {
-		return id
+		return sequence
 	}
 	return nil
 }

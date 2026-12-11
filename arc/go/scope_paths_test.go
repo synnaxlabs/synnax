@@ -304,6 +304,7 @@ sequence holder {
     stage idle {
         b == 1 => x
     }
+    x
 }
 a == 1 => holder`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
@@ -503,11 +504,11 @@ a == 1 => monitor(go, main)`,
 				},
 			},
 		),
-		Entry("an inline copy as a step", `stage watch {
+		Entry("a copy as a step", `stage watch {
     go == 1 => next
 }
 sequence main {
-    inline watch
+    watch
     stage last {
         go == 2 => next
     }
