@@ -12,6 +12,7 @@ package device
 import (
 	"context"
 	"slices"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -24,8 +25,9 @@ import (
 
 // PolicyMigration returns the migration that points the policies at the typed devices
 // that replace legacy devices. An object that names a legacy device becomes the typed
-// device stored under its TypedKey in one of types, or stays when none is. A policy on
-// every device also gets every type in types. It must run after every device move.
+// device stored in one of types under its TypedKey, or under its own key when that key
+// is a UUID. The object stays when no typed device is found. A policy on every device
+// also gets every type in types. It must run after every device move.
 func PolicyMigration(
 	policies *policy.Service,
 	resources *resource.Service,
@@ -84,13 +86,19 @@ func typedObjects(
 			}
 			continue
 		}
-		key := TypedKey(o.Key).String()
-		found, err := resources.Retrieve(ctx, tx, lo.Map(
-			types,
-			func(t resource.Type, _ int) resource.ID {
-				return resource.ID{Type: t, Key: key}
-			},
-		)...)
+		// A cutover keys a record by TypedKey, or by the legacy key when that key is
+		// already a UUID.
+		keys := []string{TypedKey(o.Key).String()}
+		if raw, err := uuid.Parse(o.Key); err == nil {
+			keys = append(keys, raw.String())
+		}
+		ids := make([]resource.ID, 0, len(types)*len(keys))
+		for _, key := range keys {
+			for _, t := range types {
+				ids = append(ids, resource.ID{Type: t, Key: key})
+			}
+		}
+		found, err := resources.Retrieve(ctx, tx, ids...)
 		if err != nil {
 			return nil, false, err
 		}

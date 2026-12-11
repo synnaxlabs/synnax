@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { ICD } from "@/feature/icd";
-import { client, ENGINE_CSV } from "@/feature/icd/testutil";
+import { client, ENGINE_CSV, SPACECRAFT_XTCE } from "@/feature/icd/testutil";
 import { Session } from "@/session";
 import {
   createTestClientWithGrants,
@@ -77,6 +77,14 @@ describe("ICD commands", () => {
     const created = await retrieveFocusedICD(palette);
     expect(created.name).toBe(name);
     expect(created.messages.map((m) => m.name)).toEqual(["Engine"]);
+  });
+
+  it("should import an XTCE file picked by its .xml extension", async () => {
+    const name = uniqueName("spacecraft");
+    const palette = await importFile(fakePickedFile(`${name}.xml`, SPACECRAFT_XTCE));
+    const created = await retrieveFocusedICD(palette);
+    expect(created.name).toBe(name);
+    expect(created.messages.map((m) => m.name)).toEqual(["Housekeeping"]);
   });
 
   it("should hide Import ICD from a user who cannot update ICDs", async () => {

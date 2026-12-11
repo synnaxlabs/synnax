@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"go.uber.org/zap"
 )
 
@@ -54,8 +55,9 @@ func ErrorProvider() errors.Provider {
 // Middleware returns a freighter.Middleware that recovers from panics in any
 // downstream middleware or in the handler itself, converting them into ErrPanic so the
 // transport can encode and return the error to the caller. Install it as the first
-// (outermost) middleware so it also covers panics raised by other middleware.
-func Middleware(ins alamos.Instrumentation) freighter.Middleware {
+// (outermost) middleware so it also covers panics raised by other middleware. guard
+// checks each recovered panic.
+func Middleware(ins alamos.Instrumentation, guard fault.Guard) freighter.Middleware {
 	return freighter.MiddlewareFunc(func(
 		ctx freighter.Context,
 		next freighter.Next,
@@ -63,6 +65,7 @@ func Middleware(ins alamos.Instrumentation) freighter.Middleware {
 		defer func() {
 			if r := recover(); r != nil {
 				LogPanic(ins, ctx.Target.String(), r, debug.Stack())
+				guard.Check(r)
 				oCtx = freighter.Context{
 					Context:  ctx.Context,
 					Protocol: ctx.Protocol,

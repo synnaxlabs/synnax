@@ -15,7 +15,7 @@ import {
   endpoints,
   location,
   notation,
-  scale,
+  type scale,
   text,
   xy,
 } from "@synnaxlabs/x";
@@ -25,7 +25,6 @@ import { aether } from "@/aether/aether";
 import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
-import type { diagram } from "@/vis/diagram/aether";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
@@ -53,7 +52,20 @@ export const colorFallback = (
   colors: color.Color[],
 ): color.Color => colors.at(0) ?? color.TRANSPARENT;
 
-const CANVAS_VARIANTS: render.Canvas2DVariant[] = ["upper2d", "lower2d"];
+const PASSES = [render.UPPER_2D];
+
+/** What a view gives a gauge to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the coordinates of the gauge's box to canvas pixels. */
+  viewportScale: scale.XY;
+}
+
+interface Layout {
+  transform: scale.XY;
+  value: string;
+  /** The angle where the value arc ends. */
+  valueAngle: number;
+}
 
 interface InternalState {
   theme: theme.Theme;
@@ -61,7 +73,7 @@ interface InternalState {
   telem: telem.StringSource;
   stopListening?: () => void;
   staleness: staleness.Registration;
-  requestRender: render.Requestor | null;
+  requestRender: render.Requestor;
   textColor: color.Color;
   strokeColor: color.Color;
   gaugeStartAngle: number;
@@ -83,25 +95,26 @@ interface InternalState {
 
 export class Gauge
   extends aether.Leaf<typeof gaugeState, InternalState>
-  implements diagram.Element
+  implements render.Element<LayoutContext, Layout>
 {
   static readonly TYPE = "gauge";
   static readonly z = gaugeState;
   override schema = Gauge.z;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
+    i.requestRender = render.useRequestor(ctx);
     i.textColor = this.state.color ?? i.theme.colors.gray.l9;
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
-      this.requestRender();
+      i.requestRender("layout");
     });
-    i.requestRender = render.useOptionalRequestor(ctx);
 
     i.strokeColor =
       this.state.color ?? colorFallback(i.theme, aetherColor.useSeries(ctx));
@@ -150,7 +163,7 @@ export class Gauge
       variant: "numeric",
     });
 
-    this.requestRender();
+    i.requestRender("layout");
   }
 
   override afterDelete(): void {
@@ -158,31 +171,33 @@ export class Gauge
     i.stopListening?.();
     i.staleness?.cleanup();
     i.telem.cleanup?.();
-    if (i.requestRender == null)
-      i.render.erase(box.construct(this.state.box), xy.ZERO, ...CANVAS_VARIANTS);
-    else i.requestRender("layout");
+    i.requestRender("layout");
   }
 
-  private requestRender(): void {
-    const { requestRender } = this.internal;
-    if (requestRender != null) requestRender("layout");
-    else this.render({});
-  }
-
-  render({ viewportScale = scale.XY.IDENTITY }): void {
+  layout({ viewportScale }: LayoutContext): Layout {
     const { internal: i } = this;
     const value = i.telem.value().data;
-
     const { lower, upper } = this.state.bounds;
-    const valueNum = Number(value);
-    const clampedValue = bounds.clamp(bounds.construct(this.state.bounds), valueNum);
+    const clampedValue = bounds.clamp(
+      bounds.construct(this.state.bounds),
+      Number(value),
+    );
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;
-    const valueAngle = i.gaugeStartAngle + valueRatio * i.gaugeAngleRange;
+    return {
+      transform: viewportScale,
+      value,
+      valueAngle: i.gaugeStartAngle + valueRatio * i.gaugeAngleRange,
+    };
+  }
+
+  draw({ transform, value, valueAngle }: Layout): void {
+    const { internal: i } = this;
+    const { lower, upper } = this.state.bounds;
     const { gray } = i.theme.colors;
     const canvas = i.render.upper2d;
     canvas.save();
-    canvas.setTransform(viewportScale);
+    canvas.setTransform(transform);
     try {
       const label = (content: string, position: xy.XY, font: string, c: color.Color) =>
         canvas.text({

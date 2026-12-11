@@ -1169,4 +1169,57 @@ INSTANTIATE_TEST_SUITE_P(
     ),
     [](const ::testing::TestParamInfo<RangeCase> &info) { return info.param.type; }
 );
+
+class ChannelScaleTest : public ::testing::TestWithParam<RangeCase> {};
+
+/// @brief it should create the custom scale of a channel once, and name the same scale
+/// each time the channel is applied.
+TEST_P(ChannelScaleTest, CreatesScaleOnce) {
+    const auto &[type, fn] = GetParam();
+    const bool output = type.starts_with("ao_");
+    x::json::json j = {
+        {"type", type},
+        {"key", "channel_a"},
+        {"port", 0},
+        {"range", {{"lower", -2}, {"upper", 3}}},
+        {"custom_scale",
+         {{"type", "linear"},
+          {"slope", 2.0},
+          {"y_intercept", 1.0},
+          {"pre_scaled_units", "Volts"},
+          {"scaled_units", "Pascals"}}},
+        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
+    };
+    x::json::Parser p(j);
+    const auto check = [&](const auto &chan) {
+        ASSERT_NIL(p.error());
+        ASSERT_NE(chan, nullptr);
+        chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod2");
+        std::shared_ptr<daqmx::MockAPI> mock;
+        const auto dmx = mock_dmx(mock);
+        ASSERT_NIL(chan->apply(dmx, nullptr));
+        ASSERT_NIL(chan->apply(dmx, nullptr));
+        const auto scales = mock->calls_to("CreateLinScale");
+        ASSERT_EQ(scales.size(), 1);
+        const auto calls = mock->calls_to(fn);
+        ASSERT_EQ(calls.size(), 2);
+        EXPECT_EQ(calls[0]["args"]["customScaleName"], scales[0]["args"]["name"]);
+        EXPECT_EQ(calls[1]["args"]["customScaleName"], scales[0]["args"]["name"]);
+    };
+    if (output)
+        check(parse_output(p, "ni_analog_write"));
+    else
+        check(parse_input(p, "ni_analog_read"));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Types,
+    ChannelScaleTest,
+    ::testing::Values(
+        RangeCase{"ai_voltage", "CreateAIVoltageChan"},
+        RangeCase{"ai_charge", "CreateAIChargeChan"},
+        RangeCase{"ao_voltage", "CreateAOVoltageChan"}
+    ),
+    [](const ::testing::TestParamInfo<RangeCase> &info) { return info.param.type; }
+);
 }

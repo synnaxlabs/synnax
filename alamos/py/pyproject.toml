@@ -16,7 +16,7 @@ readme = "README.md"
 description = "Instrumentation library for the Synnax Python client"
 keywords = ["synnax"]
 authors = [{ name = "Synnax Labs", email = "support@synnaxlabs.com" }]
-requires-python = ">=3.13,<4"
+requires-python = ">=3.13"
 license = "BUSL-1.1"
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -30,8 +30,8 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "opentelemetry-api>=1.45.2,<2",
-    "pydantic>=2.14.4,<3",
+    "opentelemetry-api>=1.45.2",
+    "pydantic>=2.14.4",
 ]
 
 [project.urls]

@@ -42,13 +42,14 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat    *status.Service
-		rackSvc *rack.Service
-		secrets *secret.Service
-		certs   *certificate.Service
-		svc     *broker.Service
-		tx      gorp.Tx
-		ch      channel.Keys
+		stat       *status.Service
+		rackSvc    *rack.Service
+		secrets    *secret.Service
+		certs      *certificate.Service
+		channelSvc *channel.Service
+		svc        *broker.Service
+		tx         gorp.Tx
+		ch         channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
 		groups := MustOpen(group.OpenService(
@@ -83,7 +84,7 @@ var _ = Describe("Service", func() {
 			Certificate: certs,
 			Rack:        rackSvc,
 		}))
-		channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
 			Framer:  node.Framer,
@@ -281,6 +282,62 @@ var _ = Describe("Service", func() {
 			Expect(cfg.Rack).To(BeIdenticalTo(rackSvc))
 			Expect(cfg.Validate()).To(Succeed())
 		})
+	})
+
+	Describe("Channels", func() {
+		It("Should reject a binding to a missing channel", func(ctx SpecContext) {
+			b := newBroker()
+			b.Writes = []broker.Write{{Variant: broker.PlainWrite{
+				Topic:   "plant/valve",
+				Field:   uuid.New(),
+				Channel: 99999,
+			}}}
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).
+				To(MatchError(ContainSubstring("channel 99999 does not exist")))
+		})
+
+		DescribeTable("Should keep a channel that a broker binds from being deleted",
+			func(ctx SpecContext, bind func(b *broker.Broker) channel.Key) {
+				b := newBroker()
+				key := bind(&b)
+				Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+				Expect(channelSvc.NewWriter(tx).Delete(ctx, key, false)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"because mqtt_broker %s references it",
+						b.Key,
+					)),
+				))
+			},
+			Entry("a plain read index", func(b *broker.Broker) channel.Key {
+				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
+				return ch[0]
+			}),
+			Entry("a plain read channel", func(b *broker.Broker) channel.Key {
+				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
+				return ch[1]
+			}),
+			Entry("a Sparkplug read index", func(b *broker.Broker) channel.Key {
+				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
+				return ch[0]
+			}),
+			Entry("a Sparkplug read channel", func(b *broker.Broker) channel.Key {
+				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
+				return ch[1]
+			}),
+			Entry("a plain write channel", func(b *broker.Broker) channel.Key {
+				b.Writes = []broker.Write{plainWrite("plant/valve", uuid.New())}
+				return ch[2]
+			}),
+			Entry("a Sparkplug write channel", func(b *broker.Broker) channel.Key {
+				b.Writes = []broker.Write{sparkplugWrite("Speed")}
+				return ch[2]
+			}),
+			Entry("an edge command channel", func(b *broker.Broker) channel.Key {
+				b.EdgeCommands = []broker.EdgeCommand{edgeCommand("Setpoint")}
+				return ch[3]
+			}),
+		)
 	})
 
 	Describe("Create", func() {
@@ -883,5 +940,60 @@ var _ = Describe("Service", func() {
 				Key:  "broker",
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
+	})
+
+	Describe("Group", func() {
+		It(
+			"Should keep a broker only in a group under its rack",
+			func(ctx SpecContext) {
+				r := create(ctx)
+				under := group.Group{
+					Key:    uuid.New(),
+					Name:   "Pumps",
+					Parent: new(r.Rack.ResourceID()),
+					Scope:  resource.TypeDevice,
+				}
+				top := group.Group{
+					Key:   uuid.New(),
+					Name:  "Top",
+					Scope: resource.TypeDevice,
+				}
+				Expect(gorp.NewCreate[group.Key, group.Group]().
+					Entries(&[]group.Group{under, top}).
+					Exec(ctx, tx)).To(Succeed())
+				move := func(g group.Key) error {
+					act := broker.NewSetAction(broker.SetPayload{
+						Path:  []string{"group"},
+						Value: g,
+					})
+					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
+				}
+				Expect(move(under.Key)).To(Succeed())
+				var got broker.Broker
+				Expect(svc.NewRetrieve().
+					Where(broker.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(Equal(&under.Key))
+				other := createRack(ctx, broker.Integration)
+				toOther := broker.NewSetAction(broker.SetPayload{
+					Path:  []string{"rack"},
+					Value: other,
+				})
+				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
+				got = broker.Broker{}
+				Expect(svc.NewRetrieve().
+					Where(broker.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(BeNil())
+				Expect(
+					move(top.Key),
+				).To(MatchError(ContainSubstring("does not sit under rack")))
+				r.Key, r.Group = uuid.Nil(), &top.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &r)).
+					To(MatchError(ContainSubstring("does not sit under rack")))
+			},
+		)
 	})
 })

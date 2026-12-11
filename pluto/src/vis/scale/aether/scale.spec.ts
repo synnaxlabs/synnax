@@ -8,17 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, scale as xScale, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
+import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { scale } from "@/vis/scale/aether";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
 const BOX = box.construct({ x: 0, y: 0 }, { width: 60, height: 200 });
+const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 const HORIZONTAL = box.construct({ x: 0, y: 0 }, { width: 200, height: 60 });
 
@@ -33,17 +35,28 @@ const setup = (
 ) => {
   const source = telemTest.source<number>(value);
   const recorder = canvasTest.record();
-  const h = renderAether(scale.Scale, {
-    state: scale.Scale.z.parse({
-      box: BOX,
-      telem: telemTest.numberSourceSpec(source),
-      ...state,
-    }),
+  const h = renderAether(diagram.Diagram, {
+    state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
     theming: { theme: THEME, fontURLs: [] },
     series: { colors: seriesColors },
     render: recorder,
+    registry: scale.REGISTRY,
+    children: {
+      s: {
+        type: scale.Scale.TYPE,
+        state: scale.Scale.z.parse({
+          box: BOX,
+          telem: telemTest.numberSourceSpec(source),
+          ...state,
+        }),
+      },
+    },
   });
-  return { component: h.component, recorder, source };
+  const draw = (): void => {
+    h.component.render();
+  };
+  draw();
+  return { h, component: h.child<scale.Scale>("s"), recorder, source, draw };
 };
 
 const texts = (recorder: canvasTest.Recorder): string[] =>
@@ -117,8 +130,8 @@ const spans = (segs: Segment[]): boolean =>
     ({ from, to }) => from.x === to.x && Math.abs(to.y - from.y) === box.height(BOX),
   );
 
-const ZOOM = xScale.XY.magnify(xy.construct(2, 2));
-// The context transform ZOOM sets at a device pixel ratio of 1.
+const ZOOM = 2;
+// The context transform a diagram zoom of ZOOM sets at a device pixel ratio of 1.
 const ZOOMED = [2, 0, 0, 2, 0, 0];
 
 const expectZoomedThenRestored = (calls: canvasTest.Call[]): void => {
@@ -242,14 +255,14 @@ describe("scale/aether/Scale", () => {
     });
 
     it("should keep its own colors once the source stops sending", () => {
-      const { component, recorder, source } = setup({
+      const { component, recorder, source, draw } = setup({
         color: ACCENT,
         stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
       });
       source.setValue(50);
       vi.advanceTimersByTime(2000);
       expect(component.state.stale).toBe(true);
-      component.render({});
+      draw();
       expect(canvasStyles(recorder, "lower2d", "fillStyle")).not.toContain(STALE);
       expect(canvasStyles(recorder, "upper2d", "fillStyle")).not.toContain(STALE);
     });
@@ -407,17 +420,19 @@ describe("scale/aether/Scale", () => {
 
   describe("viewport scale", () => {
     it("should draw the fill through the viewport scale, then restore", () => {
-      const { component, recorder } = setup();
+      const { h, recorder, draw } = setup();
+      h.setState((p) => ({ ...p, zoom: ZOOM }));
       recorder.clear();
-      component.render({ viewportScale: ZOOM });
+      draw();
       expect(fillRegions(recorder)).toHaveLength(1);
       expectZoomedThenRestored(recorder.lower2d.calls);
     });
 
     it("should draw the track, ticks, and value through the viewport scale, then restore", () => {
-      const { component, recorder } = setup();
+      const { h, recorder, draw } = setup();
+      h.setState((p) => ({ ...p, zoom: ZOOM }));
       recorder.clear();
-      component.render({ viewportScale: ZOOM });
+      draw();
       expect(regions(recorder)).toContainEqual([
         0,
         0,
@@ -432,8 +447,9 @@ describe("scale/aether/Scale", () => {
     it.each(["lower2d", "upper2d"] as const)(
       "should leave the %s canvas at identity for the next element",
       (canvas) => {
-        const { component, recorder } = setup();
-        component.render({ viewportScale: ZOOM });
+        const { h, recorder, draw } = setup();
+        h.setState((p) => ({ ...p, zoom: ZOOM }));
+        draw();
         recorder[canvas].line({
           stroke: THEME.colors.gray.l5,
           lineWidth: 1,

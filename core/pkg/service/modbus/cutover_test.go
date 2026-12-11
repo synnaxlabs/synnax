@@ -61,6 +61,7 @@ var _ = Describe("Cutover", func() {
 		statuses *status.Service
 		devices  *device.Service
 		channels *svcchannel.Service
+		groups   *group.Service
 		// released is true when the config tables migrate before the cut, as on a
 		// released Core.
 		released bool
@@ -79,7 +80,7 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        cdb,
 			NameRules: channeltestutil.NameRules(),
 		}))
@@ -163,13 +164,10 @@ var _ = Describe("Cutover", func() {
 		return s
 	}
 
-	quarantined := func(ctx SpecContext, props map[string]any) {
+	dropped := func(ctx SpecContext, props map[string]any) {
 		GinkgoHelper()
-		dev := create(ctx, "Modbus", props)
+		create(ctx, "Modbus", props)
 		svc := open(ctx)
-		b, closer := MustSucceed2(cdb.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	}
 
@@ -192,6 +190,20 @@ var _ = Describe("Cutover", func() {
 			Expect(tcp.WordsSwapped).To(BeFalse())
 			Expect(tcp.Timeout).To(Equal(250 * telem.Millisecond))
 			Expect(tcp.Retries).To(Equal(uint8(1)))
+		})
+
+		It("Should keep the group of a device", func(ctx SpecContext) {
+			dev := create(ctx, "Modbus", map[string]any{
+				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
+			})
+			g := group.Group{Name: "Pumps", Parent: new(racks.EmbeddedKey.ResourceID())}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := groups.NewWriter(tx).Create(ctx, &g); err != nil {
+					return err
+				}
+				return devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+			})).To(Succeed())
+			Expect(retrieve(ctx, open(ctx), dev).Group).To(Equal(&g.Key))
 		})
 
 		It("Should keep a port other than 502", func(ctx SpecContext) {
@@ -270,11 +282,11 @@ var _ = Describe("Cutover", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
-		DescribeTable("Should quarantine a device", func(
+		DescribeTable("Should drop a device", func(
 			ctx SpecContext,
 			props map[string]any,
 		) {
-			quarantined(ctx, props)
+			dropped(ctx, props)
 		},
 			Entry("with an empty host", map[string]any{
 				"connection": map[string]any{"host": "", "port": 502},
@@ -1023,10 +1035,10 @@ var _ = Describe("Cutover", func() {
 			bad := create(ctx, "Modbus", map[string]any{
 				"connection": map[string]any{"host": "", "port": 502},
 			})
-			quarantinedKey := storeWrite(ctx, bad.Key)
+			droppedKey := storeWrite(ctx, bad.Key)
 			missingKey := storeWrite(ctx, "missing")
 			svc := open(ctx)
-			Expect(MustSucceed(svc.Write.Read(ctx, cdb, quarantinedKey))["device"]).
+			Expect(MustSucceed(svc.Write.Read(ctx, cdb, droppedKey))["device"]).
 				To(BeNil())
 			Expect(MustSucceed(svc.Write.Read(ctx, cdb, missingKey))["device"]).
 				To(BeNil())
