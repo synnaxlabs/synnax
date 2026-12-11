@@ -1189,31 +1189,44 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 				clock.Write(ctx, clockFrame(11, data, other), skipData),
 			)
 			Expect(skipped).To(BeTrue())
-			var (
-				asked               bool
-				seenStamps          []telem.TimeStamp
-				seenData, seenOther []int64
-			)
+			asked, release := make(chan struct{}, 1), make(chan struct{})
 			// Commit asks skip about the held channel at its commit, after the group
-			// publishes.
-			readAtHeld := func(k cesium.ChannelKey) bool {
+			// publishes. holdAtData holds the commit there until the spec has read.
+			holdAtData := func(k cesium.ChannelKey) bool {
 				if k == data {
-					asked = true
-					seenStamps = stamps(ctx)
-					seenData, seenOther = stored(ctx, data), stored(ctx, other)
+					select {
+					case asked <- struct{}{}:
+					default:
+					}
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
 				}
 				return false
 			}
-			end, refused := MustSucceed2(clock.Commit(ctx, readAtHeld))
-			Expect(refused).To(BeFalse())
-			Expect(end).To(Equal(11*telem.SecondTS + 1))
-			Expect(asked).To(BeTrue())
-			Expect(seenStamps).To(Equal([]telem.TimeStamp{
+			type result struct {
+				end     telem.TimeStamp
+				refused bool
+			}
+			done := make(chan result, 1)
+			go func() {
+				defer GinkgoRecover()
+				end, refused := MustSucceed2(clock.Commit(ctx, holdAtData))
+				done <- result{end: end, refused: refused}
+			}()
+			Eventually(asked).Should(Receive())
+			Expect(stamps(ctx)).To(Equal([]telem.TimeStamp{
 				10 * telem.SecondTS,
 				11 * telem.SecondTS,
 			}))
-			Expect(seenOther).To(Equal([]int64{10, 11}))
-			Expect(seenData).To(BeEmpty())
+			Expect(stored(ctx, other)).To(Equal([]int64{10, 11}))
+			Expect(stored(ctx, data)).To(BeEmpty())
+			close(release)
+			var r result
+			Eventually(done).Should(Receive(&r))
+			Expect(r.refused).To(BeFalse())
+			Expect(r.end).To(Equal(11*telem.SecondTS + 1))
 			Expect(stored(ctx, data)).To(Equal([]int64{10}))
 		},
 	)
@@ -1283,6 +1296,26 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(refused).To(BeFalse())
 			Expect(end).To(Equal(10 * telem.SecondTS))
 			Expect(stored(ctx, data)).To(Equal([]int64{10, 110}))
+		},
+	)
+	It(
+		"Should not refuse a commit that skips a data channel after the end of the domain "+
+			"by another writer stored the samples of the channel",
+		func(ctx SpecContext) {
+			clock := openClock(ctx, data)
+			mustWrite(ctx, clock, clockFrame(10, data))
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			Expect(skipped).To(BeTrue())
+			_, refused := MustSucceed2(clock.Commit(ctx, skipData))
+			Expect(refused).To(BeTrue())
+			ender := openClock(ctx, data)
+			mustWrite(ctx, ender, clockFrame(12, data))
+			Expect(ender.EndDomain(ctx, nil)).To(BeFalse())
+			Expect(stored(ctx, data)).To(Equal([]int64{10, 12}))
+			end, refused := MustSucceed2(clock.Commit(ctx, skipData))
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(10 * telem.SecondTS))
+			Expect(stored(ctx, data)).To(Equal([]int64{10, 12}))
 		},
 	)
 	DescribeTable(

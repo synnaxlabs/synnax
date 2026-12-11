@@ -114,6 +114,9 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Label] {
 // transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
+// Idempotency returns the idempotency index of labels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a new Retrieve query to fetch labels.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

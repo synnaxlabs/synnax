@@ -29,7 +29,9 @@ import (
 
 type WriterConfig struct {
 	// Unstored makes the writer claim, stamp, and commit its series and write no byte
-	// to disk. It does not check the order of an index series.
+	// to disk. It does not check the order of an index series. It writes only at the
+	// alignments that its caller gives, and never moves the next position of the domain
+	// that it shares with writers that store.
 	//
 	// [OPTIONAL] - Defaults to false
 	Unstored *bool
@@ -78,6 +80,9 @@ var (
 	// domain's next position.
 	ErrMisaligned = errors.New(
 		"series does not start at the next position of the domain",
+	)
+	errUnstoredDerived = errors.New(
+		"an unstored writer writes only at an alignment that its caller gives",
 	)
 )
 
@@ -326,10 +331,11 @@ func Write(
 
 // WriteUnless validates and writes series, unless skip returns true for the channel. It
 // derives the alignment from the channel's own sample position in the current domain,
-// so only an index channel uses it. Data channels use WriteAtUnless. It calls a non-nil
-// skip first with no lock and skips at once on true, so a writer that skips takes no
-// claim lock. Otherwise it calls skip again under the claim's lock, so the decision
-// holds for the write. It returns true when it skipped the series.
+// so only an index channel of a writer that stores uses it. Data channels and unstored
+// writers use WriteAtUnless. It calls a non-nil skip first with no lock and skips at
+// once on true, so a writer that skips takes no claim lock. Otherwise it calls skip
+// again under the claim's lock, so the decision holds for the write. It returns true
+// when it skipped the series.
 func (w *Writer) WriteUnless(
 	series telem.Series,
 	skip func(channel.Key) bool,
@@ -464,6 +470,9 @@ func (w *Writer) write(
 	p placement,
 	skip func(channel.Key) bool,
 ) (telem.Alignment, bool, error) {
+	if p == derived && *w.cfg.Unstored {
+		return 0, false, w.wrapError(errUnstoredDerived)
+	}
 	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
 		a, err = w.writeLocked(dw, series, a, last, p)
 		return err
@@ -572,21 +581,16 @@ func (w *Writer) writeLocked(
 		}
 	}
 	if p == derived {
-		// The tracker counts only stored samples, so an unstored writer derives from
-		// the published cursor alone.
-		a = dw.loadAlignment()
-		if stored {
-			a = dw.origin.AddSamples(uint32(dw.tracker.count(dw.Writer)))
-		}
+		a = dw.origin.AddSamples(uint32(dw.tracker.count(dw.Writer)))
+	}
+	if !stored {
+		w.noteWrite(dw, 0, 0, p)
+		return a, nil
 	}
 	// Publish where the next write lands before this one is on disk, so a channel
 	// resolving its alignment against this one reserves the slot after this write
 	// instead of colliding with it.
 	dw.storeAlignment(a.AddSamples(uint32(series.Len())))
-	if !stored {
-		w.noteWrite(dw, 0, 0, p)
-		return a, nil
-	}
 	before := dw.highWaterMark
 	baseOffset := uint32(dw.tracker.domainBytes)
 	dw.tracker.record(series.Data, baseOffset)
@@ -823,7 +827,7 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 		return false
 	}
 	if w.wrote != nil && w.wrote.ended {
-		return w.wrote.committed >= w.wroteTo
+		return w.endStored()
 	}
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
@@ -844,6 +848,12 @@ func (w *Writer) Stored(end telem.TimeStamp) (stored bool, err error) {
 	return stored, nil
 }
 
+// endStored reports whether the domain of the writer's last write ended, and a commit
+// of that domain stored the series of the write.
+func (w *Writer) endStored() bool {
+	return w.wrote != nil && w.wrote.ended && w.wrote.committed >= w.wroteTo
+}
+
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. The commit ends past the stamp of the last sample
 // of the domain when that is after end. For an index, a zero end commits every written
@@ -852,11 +862,13 @@ func (w *Writer) Stored(end telem.TimeStamp) (stored bool, err error) {
 // uses that end. It leaves the commit when the series of the writer's last write is
 // stored through a non-zero end: the end of the domain of the write committed it, or a
 // commit after the write stored the domain that the writer shares with the other
-// holders of its claim, and the domain reaches end or starts at or after it. It checks
-// whether to leave the commit before it calls skip, and calls skip under the claim's
-// lock, so the decision holds for the commit. When g is not nil, readers see the commit
-// only once g publishes. It returns true for left when it leaves the commit, and true
-// for skipped when it skips the commit for skip.
+// holders of its claim, and the domain reaches end or starts at or after it. A data
+// channel whose index stamps no sample of the domain also leaves when the end of the
+// domain of the write committed it. It checks whether to leave the commit before it
+// calls skip, and calls skip under the claim's lock, so the decision holds for the
+// commit. When g is not nil, readers see the commit only once g publishes. It returns
+// true for left when it leaves the commit, and true for skipped when it skips the
+// commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -892,7 +904,9 @@ func (w *Writer) CommitIndexHeldUnless(
 				return err
 			}
 		}
-		if left = w.stored(dw, end); !left {
+		// A data channel with no stamped sample in dw still leaves when the end of the
+		// domain of its last write stored that write.
+		if left = w.stored(dw, end) || prefix && w.endStored(); !left {
 			if skipped = skip != nil && skip(w.Channel.Key); skipped {
 				return nil
 			}
