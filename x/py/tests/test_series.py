@@ -95,6 +95,40 @@ class TestSeries:
         assert s[2] == 3
         assert s.data_type == telem.DataType.INT64
 
+    def test_construction_from_np_float64_list(self) -> None:
+        """Should build a FLOAT64 series from a typed list of NumPy float64"""
+        d: list[np.float64] = [np.sin(np.float64(x)) for x in (0.0, 1.0)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.FLOAT64
+        assert list(s) == [0.0, np.sin(1.0)]
+
+    def test_construction_from_np_int32_list(self) -> None:
+        """Should build an INT32 series from a typed list of NumPy int32"""
+        d: list[np.int32] = [np.int32(1), np.int32(-2)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.INT32
+        assert list(s) == [1, -2]
+
+    def test_construction_from_np_uint8_list(self) -> None:
+        """Should build a UINT8 series from a typed list of NumPy uint8"""
+        d: list[np.uint8] = [np.uint8(255)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.UINT8
+        assert list(s) == [255]
+
+    def test_construction_from_np_bool_list(self) -> None:
+        """Should build a BOOLEAN series from a typed list of NumPy bool_"""
+        d: list[np.bool_] = [np.True_, np.False_]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.BOOLEAN
+        assert list(s) == [True, False]
+
+    def test_construction_from_mixed_np_list(self) -> None:
+        """Should promote a list that mixes NumPy scalar types"""
+        s = telem.Series([np.float32(1.5), np.int16(2)])
+        assert s.data_type == telem.DataType.FLOAT32
+        assert list(s) == [1.5, 2.0]
+
     def test_construction_from_series(self) -> None:
         """Should correctly construct the telem.Series from another telem.Series"""
         d = telem.Series([1, 2, 3], data_type=telem.DataType.INT8, alignment=12)
