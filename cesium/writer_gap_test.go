@@ -484,4 +484,20 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			Expect(between(ctx, d, 5, 7)).To(Equal([]int64{5, 6}))
 		},
 	)
+
+	It("Should show the index stamp of a write at the epoch that restarts a shared "+
+		"data domain only once the write commits",
+		func(ctx SpecContext) {
+			db = mustOpenDBOnFS(ctx, fs.NewMem())
+			create(ctx)
+			a := open(ctx, 5*telem.SecondTS, false, d)
+			mustWrite(ctx, a, dataOf(101))
+			b := open(ctx, 1, false, idx, d)
+			mustWrite(ctx, b, indexed(d, 0))
+			Expect(values(ctx, idx, telem.TimeRangeMax)).To(BeEmpty())
+			Expect(mustCommit(ctx, b)).To(Equal(telem.TimeStamp(1)))
+			closeWriters(a, b)
+			Expect(values(ctx, idx, telem.TimeRangeMax)).To(Equal([]int64{0}))
+		},
+	)
 })

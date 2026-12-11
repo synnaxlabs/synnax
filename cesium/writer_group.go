@@ -296,15 +296,12 @@ func (w *idxWriter) restartAt(
 		return written, false, nil
 	}
 	// The stamps of this write stay uncommitted until its data commits, so the index
-	// commits only through the stamps before it. A write that skipped the index has no
-	// stamps of its own.
-	var indexSkipped bool
-	idxW := w.internal[w.idx.ch.Key]
-	if stamps.Last.IsZero() {
-		_, indexSkipped, err = idxW.CommitIndexHeldUnless(ctx, 0, nil, skip, restart)
-	} else {
-		indexSkipped, err = idxW.CommitBeforeLastWriteUnless(ctx, skip, restart)
-	}
+	// commits only through the stamps before it.
+	indexSkipped, err := w.internal[w.idx.ch.Key].CommitBeforeLastWriteUnless(
+		ctx,
+		skip,
+		restart,
+	)
 	if err != nil || skipped || indexSkipped {
 		return 0, skipped || indexSkipped, err
 	}
