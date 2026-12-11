@@ -97,7 +97,7 @@ func moveDevice(
 ) error {
 	key, err := uuid.Parse(d.Key)
 	if err != nil {
-		device.Drop(ins, d, "the device key is not a UUID")
+		device.Drop(ins, d, errors.Wrap(err, "the device key is not a UUID").Error())
 		return nil
 	}
 	p := newLegacyProperties()
