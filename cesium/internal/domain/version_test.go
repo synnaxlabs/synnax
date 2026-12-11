@@ -75,12 +75,73 @@ var _ = Describe("Version", func() {
 				Expect(db.Deletes()).To(Equal(uint64(1)))
 			})
 
+			// starts returns the start of each domain of v.
+			starts := func(ctx context.Context, v *domain.Version) []telem.TimeStamp {
+				GinkgoHelper()
+				c := v.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+				var starts []telem.TimeStamp
+				for ok := c.SeekFirst(ctx); ok; ok = c.Next() {
+					starts = append(starts, c.TimeRange().Start/telem.SecondTS)
+				}
+				Expect(c.Close()).To(Succeed())
+				return starts
+			}
+
+			Describe("Snapshot", func() {
+				It("Should keep the count that the reader holds while no delete "+
+					"changed it", func(ctx SpecContext) {
+					deletes := db.Snapshot(0, false)
+					Expect(db.Snapshot(deletes, true)).To(Equal(deletes))
+					remove(ctx, 20)
+					Expect(starts(ctx, MustSucceed(db.Version(deletes)))).
+						To(Equal([]telem.TimeStamp{10, 20, 30, 40, 50}))
+					db.ReleaseSnapshot(deletes)
+					Expect(db.Version(deletes)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
+				})
+
+				It("Should hold the count of deletes now in place of the count that "+
+					"the reader held, once a delete changed it", func(ctx SpecContext) {
+					first := db.Snapshot(0, false)
+					remove(ctx, 20)
+					second := db.Snapshot(first, true)
+					Expect(second).To(Equal(uint64(1)))
+					Expect(db.Version(first)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
+					remove(ctx, 40)
+					Expect(starts(ctx, MustSucceed(db.Version(second)))).
+						To(Equal([]telem.TimeStamp{10, 30, 40, 50}))
+					db.ReleaseSnapshot(second)
+				})
+			})
+
+			Describe("ReleaseSnapshot", func() {
+				It("Should drop the version once the last reader that holds its "+
+					"count releases it", func(ctx SpecContext) {
+					a := db.Snapshot(0, false)
+					b := db.Snapshot(0, false)
+					remove(ctx, 40)
+					db.ReleaseSnapshot(a)
+					Expect(starts(ctx, MustSucceed(db.Version(b)))).
+						To(Equal([]telem.TimeStamp{10, 20, 30, 40, 50}))
+					db.ReleaseSnapshot(b)
+					Expect(db.Version(b)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
+				})
+
+				It("Should panic for a count that no reader holds", func() {
+					Expect(func() { db.ReleaseSnapshot(0) }).
+						To(PanicWith(ContainSubstring("no reader holds")))
+				})
+			})
+
 			Describe("Version", func() {
 				It("Should move a cursor over the domains as they were before the "+
 					"delete that kept them, at their positions then", func(
 					ctx SpecContext,
 				) {
-					deletes := db.Snapshot()
+					deletes := db.Snapshot(0, false)
+					DeferCleanup(func() { db.ReleaseSnapshot(deletes) })
 					Expect(deletes).To(BeZero())
 					remove(ctx, 40)
 					Expect(db.Deletes()).To(Equal(uint64(1)))
@@ -100,71 +161,70 @@ var _ = Describe("Version", func() {
 					Expect(db.Holds()).To(BeZero())
 				})
 
-				It("Should keep one version for each delete since a snapshot", func(
+				It("Should keep one version for each count that readers hold", func(
 					ctx SpecContext,
 				) {
-					first := db.Snapshot()
+					first := db.Snapshot(0, false)
 					remove(ctx, 20)
-					second := db.Snapshot()
+					second := db.Snapshot(0, false)
 					Expect(second).To(Equal(uint64(1)))
 					remove(ctx, 40)
-					starts := func(v *domain.Version) []telem.TimeStamp {
-						GinkgoHelper()
-						c := v.OpenCursor(domain.IterRange(telem.TimeRangeMax))
-						var starts []telem.TimeStamp
-						for ok := c.SeekFirst(ctx); ok; ok = c.Next() {
-							starts = append(starts, c.TimeRange().Start)
-						}
-						Expect(c.Close()).To(Succeed())
-						return starts
-					}
-					Expect(starts(MustSucceed(db.Version(first)))).To(Equal(
-						[]telem.TimeStamp{
-							10 * telem.SecondTS,
-							20 * telem.SecondTS,
-							30 * telem.SecondTS,
-							40 * telem.SecondTS,
-							50 * telem.SecondTS,
-						},
-					))
-					Expect(starts(MustSucceed(db.Version(second)))).To(Equal(
-						[]telem.TimeStamp{
-							10 * telem.SecondTS,
-							30 * telem.SecondTS,
-							40 * telem.SecondTS,
-							50 * telem.SecondTS,
-						},
-					))
+					Expect(starts(ctx, MustSucceed(db.Version(first)))).
+						To(Equal([]telem.TimeStamp{10, 20, 30, 40, 50}))
+					Expect(starts(ctx, MustSucceed(db.Version(second)))).
+						To(Equal([]telem.TimeStamp{10, 30, 40, 50}))
+					db.ReleaseSnapshot(first)
+					db.ReleaseSnapshot(second)
 				})
 
-				It("Should keep no version of a delete before the first snapshot",
-					func(ctx SpecContext) {
-						remove(ctx, 40)
-						Expect(db.Snapshot()).To(Equal(uint64(1)))
-						Expect(db.Version(0)).Error().
-							To(MatchError(domain.ErrDeletedDuringRead))
-					})
+				It("Should keep one version for several deletes with no snapshot "+
+					"between them", func(ctx SpecContext) {
+					deletes := db.Snapshot(0, false)
+					remove(ctx, 20)
+					remove(ctx, 30)
+					remove(ctx, 40)
+					Expect(starts(ctx, MustSucceed(db.Version(deletes)))).
+						To(Equal([]telem.TimeStamp{10, 20, 30, 40, 50}))
+					Expect(db.Version(1)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
+					Expect(db.Version(2)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
+					db.ReleaseSnapshot(deletes)
+				})
+
+				It("Should keep no version of a delete when no reader holds the "+
+					"count before it", func(ctx SpecContext) {
+					remove(ctx, 40)
+					deletes := db.Snapshot(0, false)
+					Expect(deletes).To(Equal(uint64(1)))
+					Expect(db.Version(0)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
+					db.ReleaseSnapshot(deletes)
+				})
 
 				It("Should fail for a count that no delete changed since", func() {
-					Expect(db.Version(db.Snapshot())).Error().
-						To(MatchError(domain.ErrDeletedDuringRead))
-				})
-
-				It("Should drop each version at a garbage collection", func(
-					ctx SpecContext,
-				) {
-					deletes := db.Snapshot()
-					remove(ctx, 40)
-					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					deletes := db.Snapshot(0, false)
 					Expect(db.Version(deletes)).Error().
 						To(MatchError(domain.ErrDeletedDuringRead))
+					db.ReleaseSnapshot(deletes)
+				})
+
+				It("Should keep the version that a reader holds through a garbage "+
+					"collection", func(ctx SpecContext) {
+					deletes := db.Snapshot(0, false)
+					remove(ctx, 40)
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(starts(ctx, MustSucceed(db.Version(deletes)))).
+						To(Equal([]telem.TimeStamp{10, 20, 30, 40, 50}))
+					db.ReleaseSnapshot(deletes)
 				})
 
 				It("Should fail to read a domain of the version that a garbage "+
 					"collection removed, and read the domains that it moved", func(
 					ctx SpecContext,
 				) {
-					deletes := db.Snapshot()
+					deletes := db.Snapshot(0, false)
+					DeferCleanup(func() { db.ReleaseSnapshot(deletes) })
 					remove(ctx, 40)
 					v := MustSucceed(db.Version(deletes))
 					c := v.OpenCursor(domain.IterRange(telem.TimeRangeMax))

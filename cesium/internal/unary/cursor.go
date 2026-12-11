@@ -33,6 +33,8 @@ type cursor struct {
 	// snap is the count of deletes of the index at the move that loaded the domain,
 	// which names the index as the move found it.
 	snap uint64
+	// held is true while the cursor holds snap in the index.
+	held bool
 	// loaded is the count of deletes of data at which the move loaded the domain.
 	loaded deleteCount
 	// torn is true when deletes changed both the index and the domains during each load
@@ -77,6 +79,16 @@ func (c *cursor) Prev(ctx context.Context) bool {
 	return c.load(ctx, clock, data, c.Cursor.Prev())
 }
 
+// Close releases the count of deletes of the index that the cursor holds, and closes
+// the cursor.
+func (c *cursor) Close() error {
+	if c.held {
+		c.idx.ReleaseSnapshot(c.snap)
+		c.held = false
+	}
+	return c.Cursor.Close()
+}
+
 // counts returns the counts of deletes of the index and of the domains.
 func (c *cursor) counts() (clock, data uint64) {
 	return c.idx.Deletes(), c.dataDeletes()
@@ -98,8 +110,8 @@ func (c *cursor) dataDeletes() uint64 {
 // times.
 func (c *cursor) load(ctx context.Context, clock, data uint64, ok bool) bool {
 	for reloads := 0; ok; reloads++ {
-		snap, pinned := c.idx.Snapshot()
-		c.snap = snap
+		snap, pinned := c.idx.Snapshot(c.snap, c.held)
+		c.snap, c.held = snap, pinned
 		after := c.dataDeletes()
 		c.loaded = deleteCount{n: data, known: after == data}
 		c.torn = pinned && snap != clock && !c.loaded.known

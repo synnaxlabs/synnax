@@ -86,12 +86,32 @@ var _ = Describe("Version", func() {
 				})
 			})
 
+			Describe("Snapshot", func() {
+				It("Should hold the count of deletes now in place of the count that "+
+					"the reader held, once a delete changed it", func(ctx SpecContext) {
+					first := MustBeOk(idx.Snapshot(0, false))
+					rewrite(ctx)
+					Expect(MustBeOk(idx.Snapshot(first, true))).To(Equal(uint64(1)))
+					Expect(idx.Version(first)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
+					idx.ReleaseSnapshot(1)
+				})
+			})
+
+			Describe("ReleaseSnapshot", func() {
+				It("Should panic for a count that no reader holds", func() {
+					Expect(func() { idx.ReleaseSnapshot(3) }).
+						To(PanicWith(ContainSubstring("no reader holds")))
+				})
+			})
+
 			Describe("Version", func() {
 				It("Should give the stamps of the index as it was at the snapshot, "+
 					"after a delete and a write", func(ctx SpecContext) {
-					deletes, ok := idx.Snapshot()
+					deletes, ok := idx.Snapshot(0, false)
 					Expect(ok).To(BeTrue())
 					Expect(deletes).To(BeZero())
+					DeferCleanup(func() { idx.ReleaseSnapshot(deletes) })
 					rewrite(ctx)
 					v := MustSucceed(idx.Version(deletes))
 					Expect(v.Stamp(
@@ -108,13 +128,14 @@ var _ = Describe("Version", func() {
 					)).To(Equal(index.Exactly(14 * telem.SecondTS)))
 				})
 
-				It("Should fail once garbage collection dropped the version", func(
-					ctx SpecContext,
-				) {
-					deletes, ok := idx.Snapshot()
+				It("Should keep the version through a garbage collection, and drop "+
+					"it once the reader releases its count", func(ctx SpecContext) {
+					deletes, ok := idx.Snapshot(0, false)
 					Expect(ok).To(BeTrue())
 					rewrite(ctx)
 					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					MustSucceed(idx.Version(deletes))
+					idx.ReleaseSnapshot(deletes)
 					Expect(idx.Version(deletes)).Error().
 						To(MatchError(domain.ErrDeletedDuringRead))
 				})
@@ -122,7 +143,7 @@ var _ = Describe("Version", func() {
 				It("Should take no snapshot of an index whose DB is another source",
 					func(ctx SpecContext) {
 						other := &index.Domain{DB: iteratorSource{db: db}}
-						deletes, ok := other.Snapshot()
+						deletes, ok := other.Snapshot(0, false)
 						Expect(ok).To(BeFalse())
 						Expect(deletes).To(BeZero())
 						rewrite(ctx)

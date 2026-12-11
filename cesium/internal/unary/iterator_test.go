@@ -3131,6 +3131,57 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										To(MatchError(domain.ErrDeletedDuringRead))
 								},
 							)
+							It(
+								"Should read the loaded domain with its own stamps after "+
+									"a rewrite and a garbage collection that moves no file",
+								func(ctx SpecContext) {
+									i := open(5)
+									Expect(i.SeekFirst(ctx)).To(BeTrue())
+									Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									// A read of the old stamps holds the first file of
+									// the clock open, so the collection moves no file.
+									clock := MustSucceed(indexDB.OpenIterator(
+										unary.IterRange(telem.TimeRangeMax),
+									))
+									Expect(clock.SeekFirst(ctx)).To(BeTrue())
+									held.armed.Store(true)
+									read := make(chan bool, 1)
+									go func() {
+										defer GinkgoRecover()
+										read <- clock.Next(ctx, unary.AutoSpan)
+									}()
+									Eventually(held.reached).Should(BeClosed())
+									rewrite(ctx, 10, true)
+									Expect(indexDB.GarbageCollect(ctx)).To(Succeed())
+									Expect(
+										MustSucceed(held.Stat("1.domain")).Size(),
+									).To(Equal(int64(80)))
+									release()
+									Eventually(read).Should(Receive(BeTrue()))
+									Expect(clock.Close()).To(Succeed())
+									Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									Expect(values(i)).To(Equal([]int64{5, 6, 7, 8, 9}))
+									Expect(i.Error()).To(Succeed())
+									Expect(i.Close()).To(Succeed())
+								},
+							)
+							It(
+								"Should keep no version of the clock once the last "+
+									"reader that loaded before a rewrite closes",
+								func(ctx SpecContext) {
+									a, b := open(5), open(5)
+									for _, i := range []*unary.Iterator{a, b} {
+										Expect(i.SeekFirst(ctx)).To(BeTrue())
+										Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									}
+									rewrite(ctx, 10, true)
+									Expect(a.Close()).To(Succeed())
+									MustSucceed(indexDB.Index().Version(0))
+									Expect(b.Close()).To(Succeed())
+									Expect(indexDB.Index().Version(0)).Error().
+										To(MatchError(domain.ErrDeletedDuringRead))
+								},
+							)
 
 							It(
 								"Should read the loaded domain with its own stamps when "+

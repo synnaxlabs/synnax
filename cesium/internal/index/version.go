@@ -21,20 +21,27 @@ func (i *Domain) Deletes() uint64 {
 }
 
 // Snapshot returns the count of deletes of the index, which names the index as lookups
-// see it now. From then on, each delete keeps the index as it was before it until the
-// next garbage collection, so that Version finds it. ok is false when the DB of the
-// index is not a *domain.DB, as no other layout deletes under a read.
-func (i *Domain) Snapshot() (deletes uint64, ok bool) {
+// see it now, and holds it for the caller, as domain.DB.Snapshot does with prev and
+// held. While the caller holds the count, a delete keeps the index as it was before it,
+// so that Version finds it. ok is false, and the caller holds nothing, when the DB of
+// the index is not a *domain.DB, as no other layout deletes under a read.
+func (i *Domain) Snapshot(prev uint64, held bool) (deletes uint64, ok bool) {
 	db, ok := i.DB.(*domain.DB)
 	if !ok {
 		return 0, false
 	}
-	return db.Snapshot(), true
+	return db.Snapshot(prev, held), true
 }
 
-// Version returns the index as it was at deletes, a count that Snapshot returned, once
-// a delete changed it since. It returns domain.ErrDeletedDuringRead when no delete
-// changed it since, or when a garbage collection dropped that version.
+// ReleaseSnapshot releases a count of deletes that Snapshot returned with ok true. It
+// panics when the caller does not hold deletes.
+func (i *Domain) ReleaseSnapshot(deletes uint64) {
+	i.DB.(*domain.DB).ReleaseSnapshot(deletes)
+}
+
+// Version returns the index as it was at deletes, a count that the caller holds from
+// Snapshot, once a delete changed it since. It returns domain.ErrDeletedDuringRead when
+// no delete changed it since, or when the caller does not hold deletes.
 func (i *Domain) Version(deletes uint64) (*Domain, error) {
 	db, ok := i.DB.(*domain.DB)
 	if !ok {
