@@ -568,6 +568,11 @@ var _ = Describe("Text", func() {
 			Entry("negated", `d := -5s`, -5*telem.Second),
 			Entry("a rate into a typed time span",
 				`d i64 ms := 10hz`, 100*telem.Millisecond),
+			Entry("an integer above 2^53",
+				`d := 9007199254740993us`, telem.TimeSpan(9007199254740993000)),
+			Entry("a cast of an integer above 2^53",
+				`d i64 ns := i64 us(9007199254740993)`,
+				telem.TimeSpan(9007199254740993000)),
 		)
 
 		DescribeTable("Should give the period of an interval the period of a rate",
@@ -12021,6 +12026,30 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			start => take(hold_time)
 			start => take(500ms)
 		`, 2e9, 5e8),
+	)
+
+	DescribeTable("Should keep each digit of an integer above 2^53 in a parameter",
+		func(ctx SpecContext, params, calls string) {
+			for _, take := range bodies(params, "time.wait(duration=d) => done") {
+				inter := analyze(ctx, "import time\nstage done {\n}\n"+take+calls)
+				var durations []any
+				for _, n := range nodesOf(inter, findTopLevelScope(inter, "$take_0")) {
+					if p, ok := n.Inputs.Get("duration"); ok {
+						durations = append(durations, p.Value)
+					}
+				}
+				Expect(durations).To(
+					Equal([]any{telem.TimeSpan(9007199254740993000)}),
+					take,
+				)
+			}
+		},
+		Entry("from a parameter in microseconds",
+			"d i64 us", "start => take(9007199254740993us)"),
+		Entry("from a top-level constant in microseconds", "d i64 ns", `
+			hold_time i64 us := 9007199254740993us
+			start => take(hold_time)
+		`),
 	)
 
 	It("Should warn one time when an argument loses precision in its parameter", func(
