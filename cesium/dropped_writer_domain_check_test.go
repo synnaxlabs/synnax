@@ -691,7 +691,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				MustSucceed2(a.Write(ctx, pair([]telem.TimeStamp{14}, 140), nil))
 				Expect(commit(ctx, a)).To(Equal(result{end: 14*telem.SecondTS + 1}))
 				afterA := [][]int64{at(ctx, 13), at(ctx, 14)}
-				Expect(commit(ctx, o)).To(Equal(result{end: 13 * telem.SecondTS}))
+				Expect(commit(ctx, o)).To(Equal(result{end: 13*telem.SecondTS + 1}))
 				afterO := [][]int64{at(ctx, 13), at(ctx, 14)}
 				Expect(closeAll()).To(HaveEach(Succeed()))
 				Expect(afterA).To(Equal([][]int64{{130}, {140}}))
