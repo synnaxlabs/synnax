@@ -509,8 +509,8 @@ export const nodeSystem = (
  * not read. Reads only the variables of missing fields. Variable values are trimmed,
  * and an empty value is unset. In Deno, a variable the script has no permission to read
  * is unset.
- * @param env - The environment variables. Undefined in a runtime that has none, such as
- * a page.
+ * @param vars - The environment variables. Undefined in a runtime that has none, such
+ * as a page.
  * @param system - Finds Synnax Desktop and reads the SYNNAX_CLIENT_CA_CERT file.
  * Undefined in a runtime that cannot.
  * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
