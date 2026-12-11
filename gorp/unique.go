@@ -188,8 +188,11 @@ func (u *UniqueIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 func (u *UniqueIndex[K, E, V]) FilterFunc(
 	f func(ctx Context) ([]V, error),
 ) Filter[K, E] {
-	return indexFilterFunc[K, E](u.store, u.holds, f)
+	return indexFilterFunc[K, E, V](u, f)
 }
+
+// readSide implements funcIndex.
+func (u *UniqueIndex[K, E, V]) readSide() indexStore[K, V] { return u.store }
 
 // holds reports whether e holds a value that in accepts.
 func (u *UniqueIndex[K, E, V]) holds(e *E, in func(V) bool) bool {

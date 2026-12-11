@@ -636,8 +636,11 @@ func (r *reference[K, E, T]) Filter(targets ...T) Filter[K, E] {
 // of each commit in flight, and checks the targets of each entry that the query
 // decodes. When r failed to populate, the filter checks every entry.
 func (r *reference[K, E, T]) FilterFunc(f func(ctx Context) ([]T, error)) Filter[K, E] {
-	return indexFilterFunc[K, E](r.store, r.holds, f)
+	return indexFilterFunc[K, E, T](r, f)
 }
+
+// readSide implements funcIndex.
+func (r *reference[K, E, T]) readSide() indexStore[K, T] { return r.store }
 
 // holds reports whether e holds a target that in accepts.
 func (r *reference[K, E, T]) holds(e *E, in func(T) bool) bool {

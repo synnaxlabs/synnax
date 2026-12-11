@@ -568,6 +568,19 @@ var _ = Describe("UniqueIndex", func() {
 				Expect(items.NewRetrieve().Where(f).Entries(&res).Exec(ctx, db)).
 					To(MatchError(errValues))
 			})
+
+			It("Should allocate at most once to build the filter", func(
+				ctx SpecContext,
+			) {
+				values := func(gorp.Context) ([]uniqueSibling, error) {
+					return []uniqueSibling{{Name: "pt"}}, nil
+				}
+				var f gorp.Filter[uint32, uniqueItem]
+				Expect(testing.AllocsPerRun(100, func() {
+					f = itemIndex.FilterFunc(values)
+				})).To(BeNumerically("<=", 1))
+				Expect(keysAt(ctx, db, f)).To(ConsistOf(uint32(2)))
+			})
 		})
 	})
 

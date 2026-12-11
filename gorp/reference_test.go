@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"testing"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -849,6 +850,15 @@ var _ = Describe("Reference", func() {
 			var res []refDevice
 			Expect(devices.NewRetrieve().Where(f).Entries(&res).Exec(ctx, db)).
 				To(MatchError(errTargets))
+		})
+
+		It("Should allocate at most once to build the filter", func(ctx SpecContext) {
+			targets := func(gorp.Context) ([]string, error) { return []string{"l2"}, nil }
+			var f gorp.Filter[string, refDevice]
+			Expect(testing.AllocsPerRun(100, func() {
+				f = deviceRef.labels.FilterFunc(targets)
+			})).To(BeNumerically("<=", 1))
+			Expect(keysAt(ctx, db, f)).To(ConsistOf("b"))
 		})
 	})
 
