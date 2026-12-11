@@ -253,6 +253,28 @@ TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
     ASSERT_EQ(drainer->lost().frames, 0);
 }
 
+/// @brief it should write the frames of two segments that pass a channel back and
+/// forth in time order, also after a restart, so the Core stores all of them.
+TEST_F(DrainerTest, DrainsInterleavedSegmentsInTimeOrderAfterARestart) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    auto giver = this->header(this->cluster);
+    giver.task = x::uuid::create();
+    auto taker = this->header(this->cluster);
+    taker.task = x::uuid::create();
+    this->write_segment({at(0), at(1), at(4), at(5)}, giver);
+    this->write_segment({at(2), at(3)}, taker);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(Spool::open({.dir = this->dir}));
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+    // Each frame the Core stored drops as an overlap when it comes again.
+    this->write_segment({at(0), at(1), at(2), at(3), at(4), at(5)});
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 6);
+}
+
 /// @brief it should leave a segment that a task claims after the drainer lists it, and
 /// drain the next segment in the same pass.
 TEST_F(DrainerTest, LeavesASegmentThatATaskClaims) {
