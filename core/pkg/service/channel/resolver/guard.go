@@ -171,8 +171,9 @@ func (g *BareGuard) Check(
 	ctx context.Context,
 	locate func(name string) []protocol.Range,
 ) error {
+	resolved := g.root.ResolvedChannels()
 	return g.check(ctx, locate, func(yield func(channel.Key, string) bool) {
-		for name, key := range g.root.ResolvedChannels() {
+		for name, key := range resolved {
 			if !yield(channel.Key(key), name) {
 				return
 			}

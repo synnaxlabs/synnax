@@ -554,13 +554,13 @@ sequence main {
 	DescribeTable("Should build an automation that stops reading a kept channel in a "+
 		"folder and imports a module that reads the channel of its name that is not in a "+
 		"folder",
-		func(ctx SpecContext, raw string) {
-			top := newChannel(ctx, "ck_pt")
+		func(ctx SpecContext, p string, calls bool) {
+			top := newChannel(ctx, p+"_pt")
 			plant := MustSucceed(
-				groupSvc.CreateOrRetrieve(ctx, "ck_plant", resource.TypeChannel),
+				groupSvc.CreateOrRetrieve(ctx, p+"_plant", resource.TypeChannel),
 			)
 			held := channel.Channel{
-				Name:     "ck_pt",
+				Name:     p + "_pt",
 				Virtual:  true,
 				DataType: telem.Float64T,
 				Group:    &plant.Key,
@@ -569,30 +569,32 @@ sequence main {
 				return channelSvc.NewWriter(tx).Create(ctx, &held)
 			})).To(Succeed())
 			m := createArc(ctx, arc.TypeModule, textBase(
-				"ck_pumps",
-				"export func f() f64 { return ck_pt }",
+				p+"_pumps",
+				"export func f() f64 { return "+p+"_pt }",
 			))
 			Eventually(lists(ctx, m.Base().Key)).
 				Should(Equal([2][]channel.Key{keys(top), nil}))
 			a := createArc(ctx, arc.TypeAutomation, textBase(
-				"ck_reader",
-				"func g() {t u8} f64 { return ck_plant.ck_pt }",
+				p+"_reader",
+				"func g() {t u8} f64 { return "+p+"_plant."+p+"_pt }",
 			))
 			Eventually(lists(ctx, a.Base().Key)).
 				Should(Equal([2][]channel.Key{keys(held), nil}))
-			overwrite(ctx, a.Base().Key, raw)
+			read := "1.0"
+			if calls {
+				read = p + "_pumps.f()"
+			}
+			overwrite(
+				ctx,
+				a.Base().Key,
+				"import "+p+"_pumps\n\nfunc g() {t u8} f64 { return "+read+" }",
+			)
 			MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
 			Eventually(lists(ctx, a.Base().Key)).
 				Should(Equal([2][]channel.Key{keys(top), nil}))
 		},
-		Entry(
-			"that it calls",
-			"import ck_pumps\n\nfunc g() {t u8} f64 { return ck_pumps.f() }",
-		),
-		Entry(
-			"that it does not call",
-			"import ck_pumps\n\nfunc g() {t u8} f64 { return 1.0 }",
-		),
+		Entry("that it calls", "kc", true),
+		Entry("that it does not call", "kn", false),
 	)
 
 	It("Should refuse an automation whose bare name moves to the channel that is not "+
