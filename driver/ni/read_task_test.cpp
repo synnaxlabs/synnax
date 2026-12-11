@@ -185,7 +185,24 @@ TEST(ReadTaskConfigTest, testUnknownChannelType) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
-class AnalogReadTest : public ::testing::Test {
+/// @brief the parts of a mock read task that differ between the kinds of read.
+struct MockReadSpec {
+    std::string rack_name;
+    std::string device_name;
+    std::string alias;
+    std::string model;
+    std::string task_name;
+    std::string task_type;
+    bool data_saving_disabled;
+    /// @brief the config of the one channel, which gets the device and the data
+    /// channel.
+    x::json::json channel;
+};
+
+/// @brief a read task of one data channel on an NI device, which reads samples of type
+/// T from mock hardware.
+template<typename T>
+class MockReadTest : public ::testing::Test {
 protected:
     /// @brief the cancel token given to each start.
     x::breaker::Breaker cancel;
@@ -194,7 +211,7 @@ protected:
     std::unique_ptr<ni::ReadTaskConfig> cfg;
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
-    std::shared_ptr<hardware::mock::Reader<double>> mock_hw;
+    std::shared_ptr<hardware::mock::Reader<T>> mock_hw;
     std::size_t make_hw_calls = 0;
     synnax::channel::Channel index_channel = synnax::channel::Channel{
         .name = make_unique_channel_name("time_channel"),
@@ -202,67 +219,47 @@ protected:
         .is_index = true,
         .index = 0,
     };
-    synnax::channel::Channel data_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("data_channel"),
-        .data_type = x::telem::FLOAT64_T,
-        .is_index = false,
-        .index = index_channel.key,
-    };
+    synnax::channel::Channel data_channel;
 
-    void parse_config() {
+    MockReadTest(const std::string &data_name, const x::telem::DataType &data_type):
+        data_channel{
+            .name = make_unique_channel_name(data_name),
+            .data_type = data_type,
+            .is_index = false,
+            .index = index_channel.key,
+        } {}
+
+    void parse_config(const MockReadSpec &spec) {
         client = std::make_shared<synnax::Synnax>(new_test_client());
-
         ASSERT_NIL(client->channels.create(index_channel));
-
         data_channel.index = index_channel.key;
         ASSERT_NIL(client->channels.create(data_channel));
-
-        auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-
+        auto rack = ASSERT_NIL_P(client->racks.create(spec.rack_name));
         auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .name = "my_device",
+            .name = spec.device_name,
             .resource_name = x::uuid::create().to_string(),
-            .alias = "dev1",
-            .model = "PXI-6255",
+            .alias = spec.alias,
+            .model = spec.model,
         };
-
         ASSERT_NIL(client->ni.devices.create(dev));
-
         task = synnax::task::Task{
             .rack = rack.key,
-            .name = "my_task",
-            .type = "ni_analog_read",
+            .name = spec.task_name,
+            .type = spec.task_type,
         };
-
+        auto channel = spec.channel;
+        channel["device"] = dev.key.to_string();
+        channel["channel"] = data_channel.key;
         x::json::json j{
-            {"data_saving_disabled", true},
+            {"data_saving_disabled", spec.data_saving_disabled},
             {"sample_rate", 25},
             {"stream_rate", 25},
-            {"channels",
-             x::json::json::array(
-                 {{{"type", "ai_accel"},
-                   {"key", "ks1VnWdrSVA"},
-                   {"port", 0},
-                   {"disabled", false},
-                   {"name", ""},
-                   {"channel", data_channel.key},
-                   {"terminal_config", "Cfg_Default"},
-                   {"range", {{"lower", 0}, {"upper", 1}}},
-                   {"sensitivity", 0},
-                   {"current_excit_source", "Internal"},
-                   {"current_excit_val", 0},
-                   {"custom_scale", {{"type", "none"}}},
-                   {"units", "g"},
-                   {"sensitivity_units", "mVoltsPerG"},
-                   {"device", dev.key.to_string()}}}
-             )}
+            {"channels", x::json::json::array({channel})}
         };
-
         auto p = x::json::Parser(j);
-        cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_analog_read");
+        cfg = std::make_unique<ni::ReadTaskConfig>(client, p, spec.task_type);
         ASSERT_NIL(p.error());
-
         ctx = std::make_shared<task::MockContext>(
             client,
             ::driver::outbox::testutil::open(client->statuses)
@@ -271,14 +268,15 @@ protected:
     }
 
     std::unique_ptr<common::ReadTask>
-    create_task(std::unique_ptr<hardware::mock::Reader<double>> hw) {
+    create_task(std::unique_ptr<hardware::mock::Reader<T>> hw) {
         this->mock_hw = std::move(hw);
-        ni::ReadTaskSource<double>::MakeHardware make_hw =
-            [this](const ni::ReadTaskConfig &)
-            -> std::pair<std::unique_ptr<hardware::Reader<double>>, x::errors::Error> {
+        typename ni::ReadTaskSource<T>::MakeHardware make_hw =
+            [this](
+                const ni::ReadTaskConfig &
+            ) -> std::pair<std::unique_ptr<hardware::Reader<T>>, x::errors::Error> {
             ++this->make_hw_calls;
             return {
-                std::make_unique<hardware::mock::SharedReader<double>>(this->mock_hw),
+                std::make_unique<hardware::mock::SharedReader<T>>(this->mock_hw),
                 x::errors::NIL
             };
         };
@@ -286,17 +284,35 @@ protected:
     }
 
     std::unique_ptr<common::ReadTask>
-    create_task(ni::ReadTaskSource<double>::MakeHardware make_hw) {
+    create_task(typename ni::ReadTaskSource<T>::MakeHardware make_hw) {
         return std::make_unique<common::ReadTask>(
             task,
             ctx,
             x::breaker::default_config(task.name),
-            std::make_unique<ni::ReadTaskSource<double>>(
+            std::make_unique<ni::ReadTaskSource<T>>(
                 std::move(*cfg),
                 std::move(make_hw)
             ),
             mock_factory
         );
+    }
+};
+
+class AnalogReadTest : public MockReadTest<double> {
+protected:
+    AnalogReadTest(): MockReadTest("data_channel", x::telem::FLOAT64_T) {}
+
+    void parse_config() {
+        MockReadTest::parse_config({
+            .rack_name = "cat",
+            .device_name = "my_device",
+            .alias = "dev1",
+            .model = "PXI-6255",
+            .task_name = "my_task",
+            .task_type = "ni_analog_read",
+            .data_saving_disabled = true,
+            .channel = base_analog_config()["channels"][0],
+        });
     }
 };
 
@@ -828,100 +844,22 @@ TEST_F(AnalogReadTest, testStartNeverBuildsOverALiveClaim) {
     EXPECT_EQ(live->load(), 0);
 }
 
-class DigitalReadTest : public ::testing::Test {
+class DigitalReadTest : public MockReadTest<uint8_t> {
 protected:
-    /// @brief the cancel token given to each start.
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client;
-    synnax::task::Task task;
-    std::unique_ptr<ni::ReadTaskConfig> cfg;
-    std::shared_ptr<task::MockContext> ctx;
-    std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
-    std::shared_ptr<hardware::mock::Reader<uint8_t>> mock_hw;
-    synnax::channel::Channel index_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("time_channel"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0,
-    };
-    synnax::channel::Channel data_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("digital_channel"),
-        .data_type = x::telem::UINT8_T, // Digital data is typically boolean/uint8
-        .is_index = false,
-        .index = index_channel.key,
-    };
+    DigitalReadTest(): MockReadTest("digital_channel", x::telem::UINT8_T) {}
 
     void parse_config() {
-        client = std::make_shared<synnax::Synnax>(new_test_client());
-
-        ASSERT_NIL(client->channels.create(index_channel));
-
-        data_channel.index = index_channel.key;
-        ASSERT_NIL(client->channels.create(data_channel));
-
-        auto rack = ASSERT_NIL_P(client->racks.create("digital_rack"));
-
-        auto dev = synnax::ni::device::Device{
-            .rack = rack.key,
-            .name = "digital_device",
-            .resource_name = x::uuid::create().to_string(),
+        MockReadTest::parse_config({
+            .rack_name = "digital_rack",
+            .device_name = "digital_device",
             .alias = "dev1",
             .model = "PXI-6255",
-        };
-        ASSERT_NIL(client->ni.devices.create(dev));
-
-        task = synnax::task::Task{
-            .rack = rack.key,
-            .name = "digital_task",
-            .type = "ni_digital_read",
-        };
-
-        x::json::json j{
-            {"data_saving_disabled", false},
-            {"sample_rate", 25},
-            {"stream_rate", 25},
-            {"channels",
-             x::json::json::array({{
-                 {"key", "output_key"},
-                 {"device", dev.key.to_string()},
-                 {"port", 0},
-                 {"disabled", false},
-                 {"line", 1},
-                 {"channel", data_channel.key},
-             }})}
-        };
-
-        auto p = x::json::Parser(j);
-        cfg = std::make_unique<ReadTaskConfig>(client, p, "ni_digital_read");
-        ASSERT_NIL(p.error());
-
-        ctx = std::make_shared<task::MockContext>(
-            client,
-            ::driver::outbox::testutil::open(client->statuses)
-        );
-        mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    }
-
-    std::unique_ptr<common::ReadTask>
-    create_task(std::unique_ptr<hardware::mock::Reader<uint8_t>> hw) {
-        this->mock_hw = std::move(hw);
-        ReadTaskSource<uint8_t>::MakeHardware make_hw = [this](const ReadTaskConfig &)
-            -> std::pair<std::unique_ptr<hardware::Reader<uint8_t>>, x::errors::Error> {
-            return {
-                std::make_unique<hardware::mock::SharedReader<uint8_t>>(this->mock_hw),
-                x::errors::NIL
-            };
-        };
-        return std::make_unique<common::ReadTask>(
-            task,
-            ctx,
-            x::breaker::default_config(task.name),
-            std::make_unique<ReadTaskSource<uint8_t>>(
-                std::move(*cfg),
-                std::move(make_hw)
-            ),
-            mock_factory
-        );
+            .task_name = "digital_task",
+            .task_type = "ni_digital_read",
+            .data_saving_disabled = false,
+            .channel =
+                {{"key", "output_key"}, {"port", 0}, {"disabled", false}, {"line", 1}},
+        });
     }
 };
 
@@ -1028,109 +966,34 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
     EXPECT_EQ(cfg->channels[0]->dev_loc, "cDAQ1Mod1");
 }
 
-class CounterReadTest : public ::testing::Test {
+class CounterReadTest : public MockReadTest<double> {
 protected:
-    /// @brief the cancel token given to each start.
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client;
-    synnax::task::Task task;
-    std::unique_ptr<ni::ReadTaskConfig> cfg;
-    std::shared_ptr<task::MockContext> ctx;
-    std::shared_ptr<pipeline::testutil::WriterFactory> mock_factory;
-    std::shared_ptr<hardware::mock::Reader<double>> mock_hw;
-    synnax::channel::Channel index_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("time_channel"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0,
-    };
-    synnax::channel::Channel data_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("counter_channel"),
-        .data_type = x::telem::FLOAT64_T, // Counter frequency data
-        .is_index = false,
-        .index = index_channel.key,
-    };
+    CounterReadTest(): MockReadTest("counter_channel", x::telem::FLOAT64_T) {}
 
     void parse_config() {
-        client = std::make_shared<synnax::Synnax>(new_test_client());
-
-        ASSERT_NIL(client->channels.create(index_channel));
-
-        data_channel.index = index_channel.key;
-        ASSERT_NIL(client->channels.create(data_channel));
-
-        auto rack = ASSERT_NIL_P(client->racks.create("counter_rack"));
-
-        auto dev = synnax::ni::device::Device{
-            .rack = rack.key,
-            .name = "counter_device",
-            .resource_name = x::uuid::create().to_string(),
+        MockReadTest::parse_config({
+            .rack_name = "counter_rack",
+            .device_name = "counter_device",
             .alias = "Dev1",
             .model = "PCIe-6343",
-        };
-        ASSERT_NIL(client->ni.devices.create(dev));
-
-        task = synnax::task::Task{
-            .rack = rack.key,
-            .name = "counter_task",
-            .type = "ni_counter_read",
-        };
-
-        x::json::json j{
-            {"data_saving_disabled", false},
-            {"sample_rate", 25},
-            {"stream_rate", 25},
-            {"channels",
-             x::json::json::array({{
-                 {"type", "ci_frequency"},
-                 {"device", dev.key.to_string()},
-                 {"key", "counter_freq_key"},
-                 {"port", 0},
-                 {"disabled", false},
-                 {"channel", data_channel.key},
-                 {"range", {{"lower", 2}, {"upper", 10000}}},
-                 {"units", "Hz"},
-                 {"edge", "Rising"},
-                 {"meas_method", "DynamicAvg"},
-                 {"meas_time", 1000000},
-                 {"divisor", 4},
-                 {"terminal", ""},
-                 {"custom_scale", {{"type", "none"}}},
-             }})}
-        };
-
-        auto p = x::json::Parser(j);
-        cfg = std::make_unique<ni::ReadTaskConfig>(client, p, "ni_counter_read");
-        ASSERT_NIL(p.error());
-
-        ctx = std::make_shared<task::MockContext>(
-            client,
-            ::driver::outbox::testutil::open(client->statuses)
-        );
-        mock_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    }
-
-    std::unique_ptr<common::ReadTask>
-    create_task(std::unique_ptr<hardware::mock::Reader<double>> hw) {
-        this->mock_hw = std::move(hw);
-        ni::ReadTaskSource<double>::MakeHardware make_hw =
-            [this](const ni::ReadTaskConfig &)
-            -> std::pair<std::unique_ptr<hardware::Reader<double>>, x::errors::Error> {
-            return {
-                std::make_unique<hardware::mock::SharedReader<double>>(this->mock_hw),
-                x::errors::NIL
-            };
-        };
-        return std::make_unique<common::ReadTask>(
-            task,
-            ctx,
-            x::breaker::default_config(task.name),
-            std::make_unique<ni::ReadTaskSource<double>>(
-                std::move(*cfg),
-                std::move(make_hw)
-            ),
-            mock_factory
-        );
+            .task_name = "counter_task",
+            .task_type = "ni_counter_read",
+            .data_saving_disabled = false,
+            .channel = {
+                {"type", "ci_frequency"},
+                {"key", "counter_freq_key"},
+                {"port", 0},
+                {"disabled", false},
+                {"range", {{"lower", 2}, {"upper", 10000}}},
+                {"units", "Hz"},
+                {"edge", "Rising"},
+                {"meas_method", "DynamicAvg"},
+                {"meas_time", 1000000},
+                {"divisor", 4},
+                {"terminal", ""},
+                {"custom_scale", {{"type", "none"}}},
+            },
+        });
     }
 };
 
