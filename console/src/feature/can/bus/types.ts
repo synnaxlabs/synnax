@@ -7,12 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NETWORK } from "@/feature/can/device/network";
-import { useConnectModal } from "@/feature/can/device/useConnectModal";
-import { Device } from "@/platform/device";
+/** The make of the tasks that run on a CAN bus. */
+export const MAKE = "can";
 
-export const { Select, useNoneSelected } = Device.createSelect({
-  network: NETWORK,
-  emptyContent: "No CAN buses connected",
-  useConnectModal,
-});
+/** The name a rack lists in its integrations when its Driver runs this one. */
+export const INTEGRATION_KEY = "can";
