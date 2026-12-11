@@ -1430,6 +1430,7 @@ var _ = Describe("Codec", func() {
 		{{- if .StoredName}}
 		It("should keep the stored name", func() {
 			Expect({{or $.TypesAlias "types"}}.Name[{{$.Package}}.{{.GoName}}]()).To(Equal("{{.StoredName}}"))
+			Expect({{or $.TypesAlias "types"}}.Name[*{{$.Package}}.{{.GoName}}]()).To(Equal("{{.StoredName}}"))
 		})
 		{{- end}}
 	})
@@ -1453,6 +1454,7 @@ var _ = Describe("Codec", func() {
 		{{- if .StoredName}}
 		It("should keep the stored name", func() {
 			Expect({{or $.TypesAlias "types"}}.Name[{{$.Package}}.{{.GoName}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end}}{{concreteGoType $tp.Constraint}}{{end}}]]()).To(Equal("{{.StoredName}}"))
+			Expect({{or $.TypesAlias "types"}}.Name[*{{$.Package}}.{{.GoName}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end}}{{concreteGoType $tp.Constraint}}{{end}}]]()).To(Equal("{{.StoredName}}"))
 		})
 		{{- end}}
 	})

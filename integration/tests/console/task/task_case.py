@@ -37,19 +37,6 @@ SETTLED_VARIANTS: tuple[sy.status.Variant, ...] = (
 )
 
 
-def _keys_in(value: JsonValue) -> set[int]:
-    """Collect every integer nested in a device property subtree."""
-    if isinstance(value, bool):
-        return set()
-    if isinstance(value, int):
-        return {value}
-    if isinstance(value, dict):
-        return set().union(*(_keys_in(v) for v in value.values()))
-    if isinstance(value, list):
-        return set().union(*(_keys_in(v) for v in value))
-    return set()
-
-
 class ConsoleTaskCase(SimulatorCase, ConsoleCase):
     """ConsoleCase against a simulated device. Tracks the tasks a test creates
     through the Console and deletes them, plus the channels deploy created, in
@@ -270,13 +257,7 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
         delete_channels(self.client, list(keys))
 
     def recorded_channel_keys(self) -> set[int]:
-        """Return every channel that deploy recorded on the device, including ones a
-        later config edit no longer references."""
-        try:
-            device = self.client.devices.retrieve(name=self.sim_classes[0].device_name)
-        except sy.NotFoundError:
-            return set()
-        keys: set[int] = set()
-        for group in ("read", "write"):
-            keys.update(_keys_in(device.properties.get(group, {})))
-        return keys
+        """Return every channel that deploy recorded on the resource and that the
+        cleanup does not read from it, including ones a later config edit no longer
+        references. The default returns none."""
+        return set()

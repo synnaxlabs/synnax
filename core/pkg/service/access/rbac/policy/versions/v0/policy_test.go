@@ -21,6 +21,7 @@ import (
 var _ = Describe("Policy", func() {
 	It("Should keep the stored name", func() {
 		Expect(types.Name[v0.Policy]()).To(Equal("Policy"))
+		Expect(types.Name[*v0.Policy]()).To(Equal("Policy"))
 	})
 
 	Describe("GorpKey", func() {
