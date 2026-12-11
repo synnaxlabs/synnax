@@ -277,9 +277,10 @@ func (w *Writer) EndDomain(
 // a data channel that waits for its uncommitted stamps stays uncommitted, and Close
 // drops it with them. When another writer's clock does not stamp the samples of a data
 // channel yet, CommitHeld still commits the other channels, then returns an error that
-// wraps index.ErrDiscontinuous and breaks the writer. A key that is not a channel of
-// the writer is a validation error, and CommitHeld then commits nothing. On the pointer
-// log layout, CommitHeld commits nothing.
+// wraps index.ErrDiscontinuous and breaks the writer. An unstored writer returns no
+// such error. A key that is not a channel of the writer is a validation error, and
+// CommitHeld then commits nothing. On the pointer log layout, CommitHeld commits
+// nothing.
 func (w *Writer) CommitHeld(ctx context.Context, keys []ChannelKey) error {
 	w.guard.check()
 	if err := w.check(); err != nil {

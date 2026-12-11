@@ -727,7 +727,8 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 			delete(w.changed, key)
 		}
 		if errors.IsAny(cErr, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
-			if ownStamps {
+			// An unstored group's samples only stream, so it has nothing to wait for.
+			if ownStamps || w.unstored {
 				cErr = nil
 			} else {
 				cErr = channel.Wrap(key, unstampedError(w.lastCommitEnd))

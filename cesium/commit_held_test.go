@@ -354,6 +354,38 @@ var _ = Describe("Writer CommitHeld", func() {
 				Entry("with no stamps", telem.Series{}),
 			)
 
+			DescribeTable(
+				"Should succeed on a writer that stores no samples when another "+
+					"writer's clock does not stamp them yet",
+				func(ctx SpecContext, stamped telem.Series) {
+					if stamped.Len() > 0 {
+						clock := openClock(ctx)
+						mustWrite(ctx, clock, telem.UnaryFrame(idx, stamped))
+						mustCommit(ctx, clock)
+						Expect(clock.Close()).To(Succeed())
+					}
+					values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{data},
+						Clock:    idx,
+						Start:    10 * telem.SecondTS,
+						Unstored: true,
+					}))
+					mustWrite(ctx, values, telem.UnaryFrame(
+						data,
+						telem.NewSeriesV[int64](100, 110, 120),
+					))
+					Expect(values.CommitHeld(ctx, []cesium.ChannelKey{data})).
+						To(Succeed())
+					Expect(values.Close()).To(Succeed())
+					Expect(stored(ctx, data)).To(BeEmpty())
+				},
+				Entry(
+					"with stamps for some of the samples",
+					telem.NewSeriesSecondsTSV(10, 11),
+				),
+				Entry("with no stamps", telem.Series{}),
+			)
+
 			It(
 				"Should return the error of a data channel that fails to commit after "+
 					"the clock commits, also from Close",
