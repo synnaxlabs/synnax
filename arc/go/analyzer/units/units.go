@@ -58,7 +58,6 @@ func ValidateBinaryOp[AST antlr.ParserRuleContext](
 		))
 		return false
 	}
-	// Check magnitude safety for additive operations (precision loss warning)
 	if op == "+" || op == "-" {
 		checkAdditiveScaleSafety(ctx, left, right)
 	}

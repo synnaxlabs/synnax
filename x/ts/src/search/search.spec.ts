@@ -7,9 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { readFileSync } from "node:fs";
+
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { search } from "@/search";
+
+// The vectors are shared with the Core's search index, so the two find the same entries
+// and mark the same words. The canonical copy lives in x/testdata/search.
+const VECTORS_URL = new URL("../../../testdata/search/vectors.json", import.meta.url);
+
+interface Vector {
+  name: string;
+  text: string;
+  term: string;
+  match: string | null;
+}
+
+const vectors = JSON.parse(readFileSync(VECTORS_URL, "utf-8")) as { cases: Vector[] };
 
 describe("search", () => {
   describe("Index", () => {
@@ -137,6 +152,48 @@ describe("search", () => {
 
     it("should not match when one word of the term does not match", () => {
       expect(search.matches("sensor_1", "sensor 9")).toBe(false);
+    });
+  });
+
+  describe("vectors", () => {
+    it.each(vectors.cases)("should match $name", ({ text, term, match }) => {
+      const idx = new search.Index<number>();
+      idx.set(1, text);
+      expect(idx.search(term)).toEqual(match == null ? [] : [1]);
+      const word = search.words(text, term).find(({ matched }) => matched > 0);
+      const found =
+        word == null ? null : text.slice(word.index, word.index + word.length);
+      expect(found).toBe(match);
+    });
+  });
+
+  describe("words", () => {
+    const marked = (text: string, term: string): string[] =>
+      search
+        .words(text, term)
+        .map(({ index, matched }) => text.slice(index, index + matched));
+
+    it("should give the start of a word that a word of the term begins", () => {
+      expect(marked("inlet_pressure", "pre")).toEqual(["", "pre"]);
+    });
+
+    it("should give the whole word for a match within one edit", () => {
+      expect(marked("inlet pressure", "presure")).toEqual(["", "pressure"]);
+    });
+
+    it("should give the longest start that a word of the term matches", () => {
+      expect(marked("pressure", "p pres")).toEqual(["pres"]);
+    });
+
+    it("should count a prefix in runes of the text", () => {
+      expect(marked("İlk 🚀rocket", "il 🚀r")).toEqual(["İl", "🚀r"]);
+    });
+
+    it("should give the place and length of each word", () => {
+      expect(search.words("ox.press", "")).toEqual([
+        { index: 0, length: 2, matched: 0 },
+        { index: 3, length: 5, matched: 0 },
+      ]);
     });
   });
 });

@@ -55,11 +55,17 @@ var _ = Describe("Domain", func() {
 					db.OpenWriter(ctx, domain.WriterConfig{Start: 10 * telem.SecondTS}),
 				)
 				MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 16, 17).Data))
-				Expect(w.Commit(ctx, 17*telem.SecondTS+1, nil)).To(Succeed())
+				Expect(
+					w.CommitPrefix(ctx, 17*telem.SecondTS+1, w.Len(), nil),
+				).To(Succeed())
 				MustSucceed(w.Write(telem.NewSeriesSecondsTSV(18, 19, 20, 22).Data))
-				Expect(w.Commit(ctx, 22*telem.SecondTS+1, nil)).To(Succeed())
+				Expect(
+					w.CommitPrefix(ctx, 22*telem.SecondTS+1, w.Len(), nil),
+				).To(Succeed())
 				MustSucceed(w.Write(telem.NewSeriesSecondsTSV(25, 26).Data))
-				Expect(w.Commit(ctx, 26*telem.SecondTS+1, nil)).To(Succeed())
+				Expect(
+					w.CommitPrefix(ctx, 26*telem.SecondTS+1, w.Len(), nil),
+				).To(Succeed())
 				Expect(w.Close()).To(Succeed())
 				Expect(testutil.WriteDomain(
 					ctx,
@@ -700,6 +706,45 @@ var _ = Describe("Domain", func() {
 					Entry("Should return zero values for a range after every domain",
 						(40*telem.SecondTS).Range(50*telem.SecondTS),
 						telem.TimeStamp(0), int64(0),
+					),
+				)
+			})
+
+			Describe("NextStart", func() {
+				var rolledOver *index.Domain
+				BeforeEach(func(ctx SpecContext) {
+					rolledOver = &index.Domain{DB: openRolledOver(ctx)}
+				})
+				DescribeTable(
+					"Finding the start of the next domain that is not continuous",
+					func(ctx SpecContext, ref, expected telem.TimeStamp) {
+						Expect(
+							MustSucceed(rolledOver.NextStart(ctx, ref)),
+						).To(Equal(expected))
+					},
+					Entry("Should skip the continuous domains that hold the stamp",
+						12*telem.SecondTS, 30*telem.SecondTS,
+					),
+					Entry("Should skip from a domain that begins at the stamp",
+						17*telem.SecondTS+1, 30*telem.SecondTS,
+					),
+					Entry("Should skip from the last of the continuous domains",
+						25*telem.SecondTS, 30*telem.SecondTS,
+					),
+					Entry("Should give the next domain for a stamp in a gap",
+						28*telem.SecondTS, 30*telem.SecondTS,
+					),
+					Entry("Should give the next domain for a stamp at a domain end",
+						26*telem.SecondTS+1, 30*telem.SecondTS,
+					),
+					Entry("Should give the first domain for a stamp before all domains",
+						5*telem.SecondTS, 10*telem.SecondTS,
+					),
+					Entry("Should give the maximum for a stamp in the last domain",
+						31*telem.SecondTS, telem.TimeStampMax,
+					),
+					Entry("Should give the maximum for a stamp after every domain",
+						40*telem.SecondTS, telem.TimeStampMax,
 					),
 				)
 			})
@@ -1510,7 +1555,9 @@ var _ = Describe("Domain lookups across a change of the index", func() {
 						domain.WriterConfig{Start: 10 * telem.SecondTS},
 					))
 					MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12).Data))
-					Expect(w.Commit(ctx, 12*telem.SecondTS+1, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, 12*telem.SecondTS+1, w.Len(), nil),
+					).To(Succeed())
 				})
 				// grow commits two samples to the domain while lookup waits on its
 				// first read of the domain, which is of the stamp 11 s.
@@ -1518,7 +1565,9 @@ var _ = Describe("Domain lookups across a change of the index", func() {
 					GinkgoHelper()
 					during(8, lookup, func() {
 						MustSucceed(w.Write(telem.NewSeriesSecondsTSV(13, 14).Data))
-						Expect(w.Commit(ctx, 14*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 14*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 					})
 				}
 

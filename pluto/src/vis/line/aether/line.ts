@@ -17,7 +17,6 @@ import {
   DataType,
   deep,
   type destructor,
-  type direction,
   type MultiSeries,
   POINTS_PER_GROUP,
   scale,
@@ -96,6 +95,14 @@ type Result = telem.Result<[bounds.Bounds, MultiSeries]>;
 
 const isLoading = ({ status }: Result): boolean => status.variant === "loading";
 
+// Returns the x series that pair with the series of y by alignment.
+const pairedX = (hold: pair.Hold, x: Result, y: Result): MultiSeries => {
+  if (x.stamps !== true)
+    return hold.x(x.data[1], x.time, y.data[1], y.time, x.lookBack);
+  hold.release();
+  return pair.stamps(x.data[1], y.data[1], y.time);
+};
+
 type LoadingState = "none" | "loading" | "fetching";
 
 const loadingState = (
@@ -156,43 +163,74 @@ export interface LineProps {
   span?: bounds.Bounds;
 }
 
-interface TranslationBufferCacheEntry {
-  glBuffer: WebGLBuffer;
-  jsBuffer: Float32Array;
-}
+// The corners of the quad that draws one segment, as a triangle strip. x is 0 at the
+// start sample and 1 at the end sample, and y is the side of the line.
+const CORNERS = new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]);
+const CORNER_COUNT = CORNERS.length / 2;
 
-const dataTypeToGLProgram = (
-  gl: WebGL2RenderingContext,
-  dataType: DataType,
-): number => {
-  if (dataType.equals(DataType.UINT8)) return gl.UNSIGNED_BYTE;
-  return gl.FLOAT;
-};
+// The attribute locations that the vertex shaders fix with layout qualifiers: the x and
+// the y of the start and the end sample of a segment.
+const CORNER_ATTR = 0;
+const X_ATTRS = [1, 2];
+const Y_ATTRS = [3, 4];
+// The attributes of the interleaved x and y values of a bridge, in order.
+const BRIDGE_ATTRS = [X_ATTRS[0], Y_ATTRS[0], X_ATTRS[1], Y_ATTRS[1]];
+const BRIDGE_STRIDE = BRIDGE_ATTRS.length * Float32Array.BYTES_PER_ELEMENT;
 
 export class GLProgram extends render.GLProgram {
-  private readonly translationBufferCache = new Map<
-    string,
-    TranslationBufferCacheEntry
-  >();
-  private segmentBuffer?: WebGLBuffer;
+  private readonly vao: WebGLVertexArrayObject;
+  private bridgeBuffer?: WebGLBuffer;
 
   constructor(ctx: render.Context, vertShader: string, fragShader: string) {
     super(ctx, vertShader, fragShader);
-    this.translationBufferCache = new Map();
+    const { gl, buffers } = ctx;
+    const vao = gl.createVertexArray();
+    if (vao == null)
+      throw new UnexpectedError("webgl: failed to create vertex array object");
+    const corners = buffers.gl.createBuffer();
+    if (corners == null)
+      throw new UnexpectedError("Failed to create buffer from WebGL context");
+    this.vao = vao;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+    buffers.gl.bufferData(gl.ARRAY_BUFFER, CORNERS, gl.STATIC_DRAW);
+    gl.vertexAttribPointer(CORNER_ATTR, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(CORNER_ATTR);
+    for (const loc of [...X_ATTRS, ...Y_ATTRS]) {
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribDivisor(loc, 1);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  /** Sets the program as active, with its vertex array bound. */
+  override setAsActive(): destructor.Destructor {
+    const { gl } = this.renderCtx;
+    const clear = super.setAsActive();
+    gl.bindVertexArray(this.vao);
+    return () => {
+      gl.bindVertexArray(null);
+      clear();
+    };
   }
 
   bindState(
     { strokeWidth, color: c, opacity }: ParsedState,
     background: color.Color,
-  ): number {
+  ): void {
+    const { region, dpr } = this.renderCtx;
     // The program draws with no blending, so a faded line is an opaque color.
-    this.uniformColor(
-      "u_color",
-      opacity === 1 ? c : color.over(c, background, opacity),
-    );
-    return this.attrStrokeWidth(strokeWidth);
+    const alpha = opacity * color.opacity(c);
+    this.uniformColor("u_color", alpha === 1 ? c : color.over(c, background, alpha));
+    this.uniformFloat("u_half_width", lineWidth(strokeWidth, dpr) / 2);
+    // GL truncates the viewport to whole device pixels.
+    this.uniformXY("u_viewport", {
+      x: Math.trunc(box.width(region) * dpr),
+      y: Math.trunc(box.height(region) * dpr),
+    });
   }
 
+  /** Sets the scale from the samples of the next draws to clip space. */
   bindScale(
     dataScaleTransform: scale.XYTransformT,
     regionTransform: scale.XYTransformT,
@@ -206,105 +244,58 @@ export class GLProgram extends render.GLProgram {
     this.uniformXY("u_offset_aggregate", aggregateOffset);
   }
 
-  draw(op: DrawOperation, instances: number): void {
-    const { gl, stats } = this.renderCtx;
+  /** Draws every segment of each finite run of op. */
+  draw(op: DrawOperation): void {
     const { x, y, xOffset, yOffset } = op;
-    this.bindAttrBuffer("x", x.glBuffer, 1, xOffset, x.glDataType);
-    this.bindAttrBuffer("y", y.glBuffer, 1, yOffset, y.glDataType);
     for (const [first, count] of finiteRuns(op)) {
-      gl.drawArraysInstanced(gl.LINE_STRIP, first, count, instances);
-      stats.addDraw(count * instances);
+      this.bindSamples(x, X_ATTRS, xOffset + first);
+      this.bindSamples(y, Y_ATTRS, yOffset + first);
+      this.drawSegments(count - 1);
     }
   }
 
-  /** Draws one segment per pair of vertices, given as interleaved float32 x and y. */
-  segments(vertices: Float32Array, instances: number): void {
-    const { gl, stats, buffers } = this.renderCtx;
-    this.segmentBuffer ??= buffers.gl.createBuffer() ?? undefined;
-    if (this.segmentBuffer == null)
-      throw new UnexpectedError("Failed to create buffer from WebGL context");
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.segmentBuffer);
-    buffers.gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
-    this.bindAttrBuffer("x", this.segmentBuffer, 2, 0, DataType.FLOAT32);
-    this.bindAttrBuffer("y", this.segmentBuffer, 2, 1, DataType.FLOAT32);
-    const count = vertices.length / 2;
-    gl.drawArraysInstanced(gl.LINES, 0, count, instances);
-    stats.addDraw(count * instances);
-  }
-
-  /**
-   * Binds buffer to the attribute of dir, reading one value every stride values from
-   * the value at alignment.
-   */
-  private bindAttrBuffer(
-    dir: direction.Crude,
-    buffer: WebGLBuffer,
-    stride: number,
-    alignment: number,
-    dataType: DataType,
-  ): void {
-    const { gl } = this.renderCtx;
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    const aLoc = gl.getAttribLocation(this.prog, `a_${dir}`);
-    const glDataType = dataTypeToGLProgram(gl, dataType);
-    const density = dataType.density.valueOf();
-
-    if (dataType.equals(DataType.UINT8))
-      gl.vertexAttribIPointer(
-        aLoc,
-        1,
-        glDataType, // e.g., gl.UNSIGNED_BYTE
-        density * stride,
-        density * alignment,
-      );
-    else
-      gl.vertexAttribPointer(
-        aLoc,
-        1,
-        glDataType,
-        false,
-        density * stride,
-        density * alignment,
-      );
-
-    gl.enableVertexAttribArray(aLoc);
-  }
-  private getAndBindTranslationBuffer(
-    strokeWidth: number,
-  ): TranslationBufferCacheEntry {
+  /** Draws the segments that {@link bridgeVertices} returns. */
+  bridges(vertices: Float32Array): void {
     const { gl, buffers } = this.renderCtx;
-    const key = `${this.renderCtx.aspect}:${strokeWidth}`;
-    const existing = this.translationBufferCache.get(key);
-    if (existing != null) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, existing.glBuffer);
-      return existing;
-    }
-    const buf = buffers.gl.createBuffer();
-    if (buf == null)
+    this.bridgeBuffer ??= buffers.gl.createBuffer() ?? undefined;
+    if (this.bridgeBuffer == null)
       throw new UnexpectedError("Failed to create buffer from WebGL context");
-    const translationBuffer = newTranslationBuffer(this.renderCtx.aspect, strokeWidth);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    buffers.gl.bufferData(gl.ARRAY_BUFFER, translationBuffer, gl.DYNAMIC_DRAW);
-    const entry = { glBuffer: buf, jsBuffer: translationBuffer };
-    this.translationBufferCache.set(key, entry);
-    return entry;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bridgeBuffer);
+    buffers.gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+    const size = Float32Array.BYTES_PER_ELEMENT;
+    BRIDGE_ATTRS.forEach((loc, i) =>
+      gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, BRIDGE_STRIDE, i * size),
+    );
+    this.drawSegments(vertices.length / BRIDGE_ATTRS.length);
   }
 
-  /**
-   * Applies stroke width by drawing the line several times, each with a slight offset:
-   * once centered, then once left, right, above, and below. More passes make the line
-   * thicker and cost more to draw.
-   */
-  private attrStrokeWidth(strokeWidth: number): number {
+  // Points each attribute of locs at a sample of series, from sample on.
+  private bindSamples(series: Series, locs: number[], sample: number): void {
     const { gl } = this.renderCtx;
-    const { jsBuffer } = this.getAndBindTranslationBuffer(strokeWidth);
-    const loc = gl.getAttribLocation(this.prog, "a_translate");
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribDivisor(loc, 1);
-    return jsBuffer.length / 2;
+    const { glDataType } = series;
+    const density = glDataType.density.valueOf();
+    gl.bindBuffer(gl.ARRAY_BUFFER, series.glBuffer);
+    locs.forEach((loc, i) => {
+      const offset = (sample + i) * density;
+      if (glDataType.equals(DataType.UINT8))
+        gl.vertexAttribIPointer(loc, 1, gl.UNSIGNED_BYTE, density, offset);
+      else gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, density, offset);
+    });
+  }
+
+  private drawSegments(count: number): void {
+    const { gl, stats } = this.renderCtx;
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, CORNER_COUNT, count);
+    stats.addDraw(CORNER_COUNT * count);
   }
 }
+
+/**
+ * @returns the width in device pixels of a line of strokeWidth: three eighths of it in
+ * CSS pixels plus five eighths of a device pixel, and never less than one device pixel.
+ */
+const lineWidth = (strokeWidth: number, dpr: number): number =>
+  Math.max((3 * strokeWidth * dpr + 5) / 8, 1);
 
 interface Programs {
   // Draws uint8 data with float32 timestamps. It is the fast path for common channels
@@ -359,6 +350,9 @@ interface InternalState {
   stopListeningYTelem?: destructor.Destructor;
   requestRender: render.Requestor;
   reducer: reduce.Reducer;
+  // xBounds, render, yBounds, and findByXValue share the hold. A source serves one
+  // snapshot at a time, so the calls of a frame get the series that the first one held.
+  hold: pair.Hold;
   // zoom is the log2 span of the last bounds drawn, and settleTimer runs until that
   // zoom has held for ZOOM_SETTLE.
   zoom?: number;
@@ -403,6 +397,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.requestRender = render.useRequestor(ctx);
     i.background = theming.use(ctx).colors.gray.l0;
     i.reducer ??= new reduce.Reducer();
+    i.hold ??= new pair.Hold();
     i.drawn ??= [];
     i.xBounds ??= bounds.INVALID;
     i.groupSize ??= 1;
@@ -419,6 +414,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.xTelem.cleanup?.();
     i.yTelem.cleanup?.();
     i.reducer.release();
+    i.hold.release();
     i.requestRender("layout");
   }
 
@@ -457,9 +453,24 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     };
   }
 
+  // Asks x for its look-back while the line holds x.
+  private xProps(props: telem.ValueProps): telem.ValueProps {
+    return this.internal.hold.holding ? { ...props, lookBack: pair.LOOK_BACK } : props;
+  }
+
+  /**
+   * @returns the bounds of x's samples, widened to the look-back values that y's
+   * samples hold.
+   */
   xBounds(): DataBounds {
-    const x = this.internal.xTelem.value();
-    const b = x.data[0];
+    const { xTelem, yTelem, hold } = this.internal;
+    const x = xTelem.value(this.xProps({}));
+    let b = x.data[0];
+    if (hold.holding) {
+      // widen reads the hold's last call, so the hold takes this frame's data first.
+      pairedX(hold, x, yTelem.value());
+      b = hold.widen(b);
+    }
     const { shift } = this;
     return {
       bounds: { lower: b.lower - shift, upper: b.upper - shift },
@@ -475,7 +486,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
    * @returns the y bounds of this line's samples inside the window.
    */
   yBounds(axisWindow: bounds.Bounds): DataBounds {
-    const { xTelem, yTelem } = this.internal;
+    const { xTelem, yTelem, hold } = this.internal;
     const { shift } = this;
     const xWindow = {
       lower: axisWindow.lower + shift,
@@ -485,10 +496,10 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const y = yTelem.value(valueProps);
     const [b, yData] = y.data;
     if (!bounds.isFinite(xWindow)) return { bounds: b, loading: isLoading(y) };
-    const x = xTelem.value(valueProps);
+    const x = xTelem.value(this.xProps(valueProps));
     return {
       bounds: pair.windowBounds(
-        x.data[1],
+        pairedX(hold, x, y),
         yData,
         xWindow,
         DEFAULT_OVERLAP_THRESHOLD,
@@ -499,26 +510,28 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   findByXValue(props: LineProps, axisTarget: number): FindResult {
-    const { xTelem, yTelem } = this.internal;
+    const { xTelem, yTelem, hold } = this.internal;
     const { shift } = this;
     const target = axisTarget + shift;
     const absolute = this.absolute(props);
     const span = absolute.span ?? bounds.INFINITE;
     const valueProps = this.read(view(absolute), span);
-    const [xBounds, xData] = xTelem.value(valueProps).data;
+    const xResult = xTelem.value(this.xProps(valueProps));
+    const yResult = yTelem.value(valueProps);
+    const [xBounds] = xResult.data;
+    const [, yData] = yResult.data;
+    const xData = pairedX(hold, xResult, yResult);
     let [index, series] = [-1, -1];
     xData.series.find((x, i) => {
-      const v = x.binarySearch(target);
-      // The returned value gives us the insert position, so anything that is not
-      // a valid index is not a valid value.
-      const valid = v >= 0 && v < x.length;
+      const v = pair.search(x, target);
+      const valid = v < x.length;
       if (valid) [index, series] = [v, i];
       return valid;
     });
-    // A target past every sample takes the last one, and reaches decides.
-    if (index === -1) {
-      series = xData.series.findLastIndex((x) => x.length > 0);
-      if (series !== -1) index = xData.series[series].length - 1;
+    // A target past every sample takes the last finite one, and reaches decides.
+    for (let i = xData.series.length - 1; index === -1 && i >= 0; i--) {
+      const last = pair.finiteBefore(xData.series[i], xData.series[i].length);
+      if (last !== -1) [index, series] = [last, i];
     }
     const { key } = this;
     const { color, label, tooltipGroup, tooltipLabel } = this.state;
@@ -542,7 +555,6 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       return result;
 
     const xSeries = xData.series[series];
-    const [, yData] = yTelem.value(valueProps).data;
     const alignment = xSeries.alignment + BigInt(index) * xSeries.alignmentMultiple;
     let ySeries: Series | undefined;
     pair.forEach(
@@ -638,12 +650,12 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       i.drawn = [];
       return;
     }
-    const { xTelem, yTelem, lineCtx: ctx, reducer } = i;
+    const { xTelem, yTelem, lineCtx: ctx, reducer, hold } = i;
     const { groupsPerColumn, loadingHidden } = this.state;
     const { dataToDecimalScale } = props;
     const v = view(props);
     const valueProps = this.read(v, span);
-    const x = xTelem.value(valueProps);
+    const x = xTelem.value(this.xProps(valueProps));
     const y = yTelem.value(valueProps);
     // A line whose span holds no time draws nothing, as when another line of its group
     // draws all of its window. Its sources still read the span, so they fetch no tiles.
@@ -660,7 +672,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     // A gap in a source that has not loaded can hold samples not yet read.
     const complete = x.status.variant === "success" && y.status.variant === "success";
     const full = buildDrawOperations(
-      x.data[1],
+      pairedX(hold, x, y),
       y.data[1],
       DEFAULT_OVERLAP_THRESHOLD,
       complete ? y.stretches : undefined,
@@ -668,13 +680,14 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const size = reduce.groupSize(full, v, groupsPerColumn, i.aggregation, i.groupSize);
     i.groupSize = size;
     const cut =
-      x.sorted === true && bounds.isFinite(v.bounds)
+      x.stamps === true && bounds.isFinite(v.bounds)
         ? reduce.inView(full, v.bounds, size)
         : full;
     const ops = reducer.reduce(cut, i.aggregation, size);
     i.drawn = ops;
     if (ops.length === 0) return;
-    ops.forEach(({ x, y }) => {
+    const buffered = ops.filter((op) => op.tail !== true);
+    buffered.forEach(({ x, y }) => {
       x.updateGLBuffer(ctx.renderCtx.buffers);
       y.updateGLBuffer(ctx.renderCtx.buffers);
     });
@@ -691,26 +704,23 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       : undefined;
     try {
       const regionTransform = ctx.renderCtx.scaleRegion(props.region).transform;
-      // Each op draws with the program of its y GL data type, one pass per type.
-      const first = ops[0].y.glDataType;
-      this.drawPass(ctx, ops, first, dataToDecimalScale, regionTransform);
-      for (let i = 1; i < ops.length; i++) {
-        const dt = ops[i].y.glDataType;
-        if (dt.equals(first)) continue;
+      // Each op but a tail draws with the program of its y GL data type, one pass per
+      // type. A tail draws with the bridges.
+      for (let i = 0; i < buffered.length; i++) {
+        const dt = buffered[i].y.glDataType;
         let drawn = false;
-        for (let j = 1; j < i && !drawn; j++) drawn = ops[j].y.glDataType.equals(dt);
-        if (!drawn) this.drawPass(ctx, ops, dt, dataToDecimalScale, regionTransform);
+        for (let j = 0; j < i && !drawn; j++)
+          drawn = buffered[j].y.glDataType.equals(dt);
+        if (!drawn)
+          this.drawPass(ctx, buffered, dt, dataToDecimalScale, regionTransform);
       }
       const bridges = bridgeVertices(ops, dataToDecimalScale);
       if (bridges.length > 0) {
         const bridgeProg = ctx.getProgram(DataType.FLOAT32);
         const clearBridgeProg = bridgeProg.setAsActive();
-        const bridgeInstances = bridgeProg.bindState(
-          this.state,
-          this.internal.background,
-        );
+        bridgeProg.bindState(this.state, this.internal.background);
         bridgeProg.bindScale(scale.XY.IDENTITY.transform, regionTransform);
-        bridgeProg.segments(bridges, bridgeInstances);
+        bridgeProg.bridges(bridges);
         clearBridgeProg();
       }
     } finally {
@@ -728,12 +738,12 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   ): void {
     const prog = ctx.getProgram(dt);
     const clearProg = prog.setAsActive();
-    const instances = prog.bindState(this.state, this.internal.background);
+    prog.bindState(this.state, this.internal.background);
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
       if (!op.y.glDataType.equals(dt)) continue;
       prog.bindScale(offsetScale(dataToDecimalScale, op).transform, regionTransform);
-      prog.draw(op, instances);
+      prog.draw(op);
     }
     clearProg();
   }
@@ -778,13 +788,14 @@ const nearest = (
   let distance = Infinity;
   for (const op of ops) {
     const { x, xOffset, count } = op;
-    const first = Math.max(0, x.binarySearch(span.lower) - xOffset);
-    const end = Math.min(count, x.binarySearch(span.upper) - xOffset);
+    const gaps = x.nonFiniteRanges;
+    const first = Math.max(0, pair.search(x, span.lower, gaps) - xOffset);
+    const end = Math.min(count, pair.search(x, span.upper, gaps) - xOffset);
     const after = bounds.clamp(
       { lower: first, upper: end },
-      x.binarySearch(target) - xOffset,
+      pair.search(x, target, gaps) - xOffset,
     );
-    for (const i of [after - 1, after]) {
+    for (const i of [pair.finiteBefore(x, xOffset + after, gaps) - xOffset, after]) {
       if (i < first || i >= end) continue;
       const d = Math.abs(Number(x.at(xOffset + i, true)) - target);
       if (Number.isNaN(d) || d >= distance) continue;
@@ -813,32 +824,6 @@ const reaches = (
   if (target >= xBounds.lower && target <= xBounds.upper) return true;
   const pixels = Math.abs(scale.pos(x) - scale.pos(target)) * box.width(region);
   return pixels <= HOVER_DISTANCE;
-};
-
-/** Keeps the offset copies of a thick line close together. */
-const THICKNESS_DIVISOR = 5000;
-
-const newTranslationBuffer = (aspect: number, strokeWidth: number): Float32Array =>
-  replicateBuffer(newDirectionBuffer(aspect), Math.ceil(strokeWidth)).map(
-    (v, i) => Math.floor(i / DIRECTION_COUNT) * (1 / (THICKNESS_DIVISOR * aspect)) * v,
-  );
-
-const DIRECTION_COUNT = 5;
-
-const newDirectionBuffer = (aspect: number): Float32Array =>
-  // prettier-ignore
-  new Float32Array([
-    0, 0, // center
-    0, aspect,  // top
-    0, -aspect,  // bottom
-    1, 0, // right
-    -1, 0, // left
-  ]);
-
-const replicateBuffer = (buf: Float32Array, times: number): Float32Array => {
-  const newBuf = new Float32Array(buf.length * times);
-  for (let i = 0; i < times; i++) newBuf.set(buf, i * buf.length);
-  return newBuf;
 };
 
 const offsetScale = (scale: scale.XY, op: DrawOperation): scale.XY =>

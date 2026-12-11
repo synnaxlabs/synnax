@@ -9,7 +9,7 @@
 
 import "@/feature/device/Connect.css";
 
-import type { device, rack } from "@synnaxlabs/client";
+import type { rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -148,7 +148,7 @@ interface FindStepProps {
 }
 
 const FindStep = ({ hardware, rack, close, onBack }: FindStepProps): ReactElement => {
-  const [configuring, setConfiguring] = useState<device.Key | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
   if (configuring == null)
     return (
       <PlatformDevice.Find
@@ -208,21 +208,21 @@ interface EditConnectionParams extends PlatformDevice.ConnectParams {
 const EditConnection = ({
   integration,
   ...rest
-}: Session.Modals.ContentProps<EditConnectionParams, device.Key>): ReactElement => {
+}: Session.Modals.ContentProps<EditConnectionParams, string>): ReactElement => {
   const network = NETWORK.find(({ key }) => key === integration);
   if (network == null) throw new Error(`No network integration named ${integration}`);
   const { Connect: NetworkConnect } = network;
   return <NetworkConnect {...rest} />;
 };
 
-const useEditConnectionPrompt = Modals.createPrompt<device.Key, EditConnectionParams>(
+const useEditConnectionPrompt = Modals.createPrompt<string, EditConnectionParams>(
   EditConnection,
 );
 
 /** Returns an opener for the connect form of a network integration's device. */
 export const useEditConnectionModal = (): ((
   integration: string,
-  deviceKey: device.Key,
+  deviceKey: string,
 ) => void) => {
   const prompt = useEditConnectionPrompt();
   const { data: racks } = PRack.useResultMultiple({});
