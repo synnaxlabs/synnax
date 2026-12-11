@@ -2831,16 +2831,19 @@ TEST_F(ForwarderSpoolTest, EndsASpillWaitOnInterrupt) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should count the frames of a spill that the spool refuses as unspooled,
-/// and deliver the frames that the queue took.
-TEST_F(ForwarderSpoolTest, CountsASpillThatTheSpoolRefuses) {
+/// @brief it should keep the frames of a spill that the spool refuses while the Core
+/// is reachable, and make later writes wait for the Core, so the Core gets every
+/// frame in order.
+TEST_F(ForwarderSpoolTest, KeepsASpillThatTheSpoolRefusesForAReachableCore) {
     const auto server = std::make_shared<GatedFactory>();
+    auto refusals = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .spool = this->spool,
-         .segment_header = [] {
+         .segment_header = [refusals] {
+             ++*refusals;
              return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
          }}
     );
@@ -2848,20 +2851,24 @@ TEST_F(ForwarderSpoolTest, CountsASpillThatTheSpoolRefuses) {
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
     constexpr size_t frames = 20;
-    for (size_t i = 1; i < frames; i++)
-        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    // Once the spool refuses, the writes wait for the Core.
+    std::thread writes([&forwarder] {
+        for (size_t i = 1; i < frames; i++)
+            ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    });
+    // The first call is the claim at the open, before the spill.
+    ASSERT_EVENTUALLY_GE(refusals->load(), 2);
     server->allow(frames);
+    writes.join();
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
     ASSERT_NIL(forwarder.close());
-    const auto unspooled = forwarder.dropped().unspooled;
-    ASSERT_GT(unspooled, 0);
-    ASSERT_EQ(server->written.load() + unspooled, frames);
-    const auto written = server->written_values();
-    ASSERT_TRUE(std::ranges::is_sorted(written));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
 }
 
-/// @brief it should spill again once the spool takes frames after a refusal, and
-/// deliver what it spilled.
-TEST_F(ForwarderSpoolTest, SpillsAgainOnceTheSpoolTakesFrames) {
+/// @brief it should spill again once it sends the frames that the spool refused, and
+/// deliver every frame in order.
+TEST_F(ForwarderSpoolTest, SpillsAgainOnceItSendsTheRefusedFrames) {
     const auto server = std::make_shared<GatedFactory>();
     auto calls = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
@@ -2880,12 +2887,25 @@ TEST_F(ForwarderSpoolTest, SpillsAgainOnceTheSpoolTakesFrames) {
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
     constexpr size_t frames = 20;
-    for (size_t i = 1; i < frames; i++)
-        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    std::thread writes([&forwarder] {
+        for (size_t i = 1; i < frames; i++)
+            ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    });
+    ASSERT_EVENTUALLY_GE(calls->load(), 2);
     server->allow(frames);
+    writes.join();
+    ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
+    ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), frames + 1);
+    std::thread more([&forwarder] {
+        for (size_t i = frames + 1; i < 2 * frames; i++)
+            ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    });
+    server->allow(frames);
+    more.join();
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 2 * frames);
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(forwarder.dropped().unspooled, 1);
-    ASSERT_EQ(server->written.load(), frames - 1);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
 }
 
@@ -2981,9 +3001,9 @@ TEST_F(ForwarderSpoolTest, KeepsAFailedSpillCloseAfterAnOutageSegment) {
     ASSERT_EQ(shown.back().first, "Failed to store spooled frames");
 }
 
-/// @brief it should count a spilled frame as dropped when the sync in its write
-/// fails, since the Core never gets that frame.
-TEST_F(ForwarderSpoolTest, CountsASpillFrameWhoseSyncFailsInItsWrite) {
+/// @brief it should send a spilled frame whose sync fails in its write to a reachable
+/// Core, so no frame drops.
+TEST_F(ForwarderSpoolTest, SendsASpillFrameWhoseSyncFailsInItsWrite) {
     // With one byte segments, each spill frame starts a segment and syncs in its
     // write. From 0 on, it counts the syncs and fails the first.
     auto syncs = std::make_shared<std::atomic<int>>(-1);
@@ -3012,18 +3032,22 @@ TEST_F(ForwarderSpoolTest, CountsASpillFrameWhoseSyncFailsInItsWrite) {
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
     *syncs = 0;
     constexpr size_t frames = 20;
-    for (size_t i = 1; i < frames; i++)
-        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    // Once the spool refuses, the writes wait for the Core.
+    std::thread writes([&forwarder] {
+        for (size_t i = 1; i < frames; i++)
+            ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    });
     ASSERT_EVENTUALLY_GE(syncs->load(), 1);
     server->allow(frames);
+    writes.join();
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         server->written.load(),
-        frames - 1,
+        frames,
         std::chrono::seconds(10),
         std::chrono::milliseconds(5)
     );
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(forwarder.dropped().total(), 1);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
 }
 
@@ -3462,6 +3486,47 @@ TEST_F(ForwarderSpoolTest, ResumesAReplayAfterItsLastCommit) {
     const auto written = server->written_values();
     const auto committed = server->committed.load();
     ASSERT_GT(committed, 0);
+    const std::set<float> confirmed(
+        written.begin(),
+        written.begin() + static_cast<std::ptrdiff_t>(committed)
+    );
+    std::set<float> delivered(written.begin(), written.end());
+    for (const auto v: this->spooled()) {
+        ASSERT_FALSE(confirmed.contains(v)) << v;
+        delivered.insert(v);
+    }
+    ASSERT_EQ(delivered.size(), frames);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should commit a replay on the Core once commit_frames frames go out, so
+/// the rest of the replay starts after the confirmed frames before commit_interval
+/// passes.
+TEST_F(ForwarderSpoolTest, CommitsAReplayAfterCommitFramesFrames) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .commit_interval = x::telem::HOUR,
+         .commit_frames = 2,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(12);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 12);
+    server->lose();
+    ASSERT_NIL(forwarder.close());
+    const auto written = server->written_values();
+    const auto committed = server->committed.load();
+    // The last commit came at most two frames before the loss.
+    ASSERT_GE(committed, written.size() - 2);
     const std::set<float> confirmed(
         written.begin(),
         written.begin() + static_cast<std::ptrdiff_t>(committed)
@@ -4942,13 +5007,14 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     core->lose();
     ASSERT_NIL(low.write(at(0, base)));
-    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND)));
+    // Once low spools a frame, it knows that the Core is gone, so its next write keeps
+    // the frame for the outage before high takes the channel.
     ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND)));
     ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
     *high_holds = true;
     for (int i = 2; i <= 4; i++)
         ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * i)));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
     // high comes back first and waits for the earlier frames of low, then the Core
     // goes away again.
     core->up();
@@ -5070,6 +5136,45 @@ TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {
     ASSERT_NIL(high.close());
     ASSERT_NIL(low.close());
     ASSERT_EQ(core->taken(), (std::vector<float>{0, 1}));
+}
+
+/// @brief it should show a live frame that the Core refused on the task status, and
+/// say that the frames after it can be lost.
+TEST_F(ForwarderSpoolTest, ShowsALiveFrameThatTheCoreRefused) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto high_warnings = std::make_shared<Warnings>();
+    Forwarder low(
+        core,
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    Forwarder high(
+        core,
+        {.channels = {1},
+         .authorities = {0},
+         .subject = {.key = "high", .name = "high"}},
+        {.warn = record(high_warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_NIL(high.opened());
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND * 10)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
+    ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * 5)));
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(high_warnings->snapshot(), [](auto &w) {
+        return w.first == "The Core refused frames" &&
+               w.second.find("can be lost") != std::string::npos;
+    }));
+    ASSERT_NIL(high.close());
+    ASSERT_NIL(low.close());
 }
 
 /// @brief it should spool a frame that a task wrote during an outage, when another
