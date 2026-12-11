@@ -2,6 +2,7 @@
   "name": "@synnaxlabs/freighter",
   "version": "0.0.0",
   "type": "module",
+  "sideEffects": false,
   "description": "Modular transport abstraction for Synnax",
   "keywords": [
     "synnax",
@@ -66,8 +67,8 @@
   },
   "exports": {
     ".": {
-      "types": "./dist/src/index.d.ts",
-      "default": "./dist/freighter.js"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
   "publishConfig": {

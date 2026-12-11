@@ -214,16 +214,13 @@ var _ = Describe("Cutover", func() {
 		Expect(svc.Buses.NewRetrieve().Count(ctx, n.DB)).To(Equal(1))
 	})
 
-	DescribeTable("Should quarantine a CAN device", func(
+	DescribeTable("Should drop a CAN device that cannot move", func(
 		ctx SpecContext,
 		key string,
 		props map[string]any,
 	) {
 		create(ctx, key, props)
 		svc := open(ctx)
-		b, closer := MustSucceed2(n.DB.Get([]byte("sy_device_quarantine/" + key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(key))
 		Expect(svc.Buses.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
 		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
 	},
