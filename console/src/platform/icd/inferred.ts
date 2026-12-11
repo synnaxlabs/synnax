@@ -84,22 +84,40 @@ export const createReadField = (inferred: Labeled, name: string): ReadField => {
   };
 };
 
+const NUMBER_KINDS: ReadonlySet<payload.Kind> = new Set([
+  "integer",
+  "unsigned",
+  "float",
+]);
+
+/**
+ * @returns the kind that holds the values of each kind: one kind, or float for number
+ * kinds that differ. A kind that is not a number keeps the first kind.
+ */
+const widenKind = (kinds: payload.Kind[]): payload.Kind => {
+  const [first] = kinds;
+  if (!kinds.every((k) => NUMBER_KINDS.has(k))) return first;
+  return kinds.every((k) => k === first) ? first : "float";
+};
+
 /**
  * @returns one inferred field for each pointer of fields, in the order of the first
  * field at that pointer. It is that first field with the sorted labels of every field
- * at the pointer, or with no labels when one of them has none.
+ * at the pointer, or with no labels when one of them has none. Number kinds that
+ * differ widen to float.
  */
 export const mergeFields = <
-  F extends Pick<json.InferredField, "pointer" | "enumLabels">,
+  F extends Pick<json.InferredField, "pointer" | "kind" | "enumLabels">,
 >(
   fields: F[],
 ): F[] => {
   const byPointer = new Map<string, F[]>();
   for (const f of fields) map.getOrInsert(byPointer, f.pointer, () => []).push(f);
   return [...byPointer.values()].map((same) => {
+    const kind = widenKind(same.map((f) => f.kind));
     const labels = same.map(({ enumLabels: l }) => l);
-    if (labels.some((l) => l.length === 0)) return { ...same[0], enumLabels: [] };
-    return { ...same[0], enumLabels: [...new Set(labels.flat())].sort() };
+    if (labels.some((l) => l.length === 0)) return { ...same[0], kind, enumLabels: [] };
+    return { ...same[0], kind, enumLabels: [...new Set(labels.flat())].sort() };
   });
 };
 

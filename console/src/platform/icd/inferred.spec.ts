@@ -178,12 +178,41 @@ describe("ICD inferred formats", () => {
     ])("should give no labels when the %s shape has none", (_, labels) => {
       const fields = labels.map((l) => ({
         pointer: "/state",
-        kind: "string",
+        kind: "string" as const,
         enumLabels: l,
       }));
       expect(ICD.mergeFields(fields)).toEqual([
         { pointer: "/state", kind: "string", enumLabels: [] },
       ]);
+    });
+
+    it.each([
+      ["integer", "float", "float"],
+      ["float", "integer", "float"],
+      ["unsigned", "float", "float"],
+      ["integer", "unsigned", "float"],
+      ["unsigned", "unsigned", "unsigned"],
+    ] as const)(
+      "should widen the %s and %s kinds of a pointer to %s",
+      (first, second, kind) => {
+        const fields = [first, second].map((k) => ({
+          pointer: "/speed",
+          kind: k,
+          enumLabels: [],
+        }));
+        expect(ICD.mergeFields(fields)).toEqual([
+          { pointer: "/speed", kind, enumLabels: [] },
+        ]);
+      },
+    );
+
+    it("should keep the kind of the first shape when a kind is not a number", () => {
+      expect(
+        ICD.mergeFields([
+          { pointer: "/v", kind: "string", enumLabels: [] },
+          { pointer: "/v", kind: "float", enumLabels: [] },
+        ]),
+      ).toEqual([{ pointer: "/v", kind: "string", enumLabels: [] }]);
     });
   });
 
