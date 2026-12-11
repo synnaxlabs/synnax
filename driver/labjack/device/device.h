@@ -343,10 +343,11 @@ using Opener = std::function<
 class LJMManager final : public Manager {
     /// @brief guards the handle cache.
     std::mutex mu;
-    /// @brief serializes opens. LJM returns the same handle when an open device is
-    /// opened again, so two racing opens of one device would let the loser's close
-    /// kill the winner's connection.
-    std::mutex open_mu;
+    /// @brief serializes opens and closes. LJM returns the same handle when an open
+    /// device is opened again, so a racing open and close of one device would let the
+    /// close kill the open's connection. Holders share it, as they may outlive the
+    /// manager.
+    std::shared_ptr<std::mutex> open_mu = std::make_shared<std::mutex>();
     std::map<std::string, std::weak_ptr<Device>> handles;
     std::shared_ptr<ljm::API> ljm;
     /// @brief opens a device when no holder remains.
@@ -419,8 +420,8 @@ public:
         if (auto existing = this->cached(serial_number))
             return {existing, x::errors::NIL};
         // Opening can block for seconds on an unreachable device; only other
-        // opens wait on it, never cache hits or the scanner.
-        std::lock_guard open_lock(this->open_mu);
+        // opens and closes wait on it, never cache hits or the scanner.
+        std::lock_guard open_lock(*this->open_mu);
         // A racing caller may have opened the device while we waited.
         if (auto existing = this->cached(serial_number))
             return {existing, x::errors::NIL};
@@ -431,9 +432,17 @@ public:
         if (const auto stop_err = dev->e_stream_stop();
             stop_err && !stop_err.matches(ljm::STREAM_NOT_RUNNING))
             return {nullptr, stop_err};
+        Device *raw = dev.get();
+        std::shared_ptr<Device> held(
+            raw,
+            [opened = std::move(dev), open_mu = this->open_mu](Device *) mutable {
+                std::lock_guard close_lock(*open_mu);
+                opened.reset();
+            }
+        );
         std::lock_guard lock(this->mu);
-        this->handles[serial_number] = dev;
-        return {dev, x::errors::NIL};
+        this->handles[serial_number] = held;
+        return {held, x::errors::NIL};
     }
 };
 }
