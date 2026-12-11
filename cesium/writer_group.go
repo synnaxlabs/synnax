@@ -691,10 +691,12 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 	withClock := slices.Contains(keys, clock) && w.internal[clock].Wrote()
 	if withClock {
 		// A data channel reads the stamp of its last sample, which a reader sees only
-		// once the commit of the clock is visible, as in endDomain.
+		// once the commit of the clock is visible, as in endDomain. The clock commits
+		// through its last stamp, as Commit does, so it leaves the stamps that a later
+		// commit of another holder stored.
 		if _, _, err := w.internal[clock].CommitHeldUnless(
 			ctx,
-			0,
+			w.idx.highWaterMark+1,
 			nil,
 			nil,
 		); err != nil {

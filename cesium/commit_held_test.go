@@ -209,6 +209,29 @@ var _ = Describe("Writer CommitHeld", func() {
 				},
 			)
 
+			It(
+				"Should leave the stamps of its clock that a later commit of another "+
+					"holder stored",
+				func(ctx SpecContext) {
+					clock := openClock(ctx, data)
+					mustWrite(ctx, clock, clockFrame(10, data))
+					streamer := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{idx, data},
+						Clock:    idx,
+						Start:    10 * telem.SecondTS,
+						Unstored: true,
+					}))
+					mustWrite(ctx, streamer, clockFrame(11, data))
+					Expect(mustCommit(ctx, streamer)).To(Equal(11*telem.SecondTS + 1))
+					Expect(streamer.Close()).To(Succeed())
+					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{idx, data})).
+						To(Succeed())
+					Expect(clock.Close()).To(Succeed())
+					Expect(stamps(ctx)).To(Equal(int64(1)))
+					Expect(stored(ctx, data)).To(Equal([]int64{10}))
+				},
+			)
+
 			DescribeTable(
 				"Should leave a channel that the writer did not write, when another "+
 					"holder wrote it and did not commit",
