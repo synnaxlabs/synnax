@@ -207,6 +207,12 @@ func (o ObjectZ) Parse(data, dest any) error {
 		return errors.WithStack(validate.ErrRequired)
 	}
 	destVal = destVal.Elem()
+	if destVal.Kind() == reflect.Pointer {
+		if destVal.IsNil() {
+			destVal.Set(reflect.New(destVal.Type().Elem()))
+		}
+		destVal = destVal.Elem()
+	}
 	dataVal := reflect.ValueOf(data)
 	if dataVal.Kind() != reflect.Map {
 		return NewInvalidDestinationTypeError("map[string]any", dataVal)

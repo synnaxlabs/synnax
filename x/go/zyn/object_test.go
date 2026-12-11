@@ -71,6 +71,18 @@ var _ = Describe("Object", func() {
 			Expect(dest.Address.Street).To(Equal("123 Main St"))
 			Expect(dest.Address.City).To(Equal("Boston"))
 		})
+		Specify("nested object in a pointer field", func() {
+			type Address struct{ City string }
+			type Person struct{ Address *Address }
+			schema := zyn.Object(map[string]zyn.Schema{
+				"Address": zyn.Object(map[string]zyn.Schema{"City": zyn.String()}),
+			})
+			data := map[string]any{"Address": map[string]any{"City": "Boston"}}
+			var dest Person
+			Expect(schema.Parse(data, &dest)).To(Succeed())
+			Expect(dest.Address).ToNot(BeNil())
+			Expect(dest.Address.City).To(Equal("Boston"))
+		})
 	})
 	Describe("Shape", func() {
 		It("Should expose fields via Shape().Fields()", func() {
