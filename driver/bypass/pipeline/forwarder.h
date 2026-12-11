@@ -194,8 +194,9 @@ struct ForwarderConfig {
     /// syncs the read offset to the disk.
     x::telem::TimeSpan commit_interval = x::telem::SECOND;
     /// @brief the most frames between two commits of a spill replay. After a lost Core
-    /// writer, the Core can hold the frames since the last commit, and the next writer
-    /// learns this with one open for each of them.
+    /// writer, the Core can hold the frames since the last commit. The next writer
+    /// finds the first frame that the Core does not hold by a binary search, with about
+    /// log2(commit_frames) opens.
     size_t commit_frames = 65536;
     /// @brief warns while the queue lags, as report() says. Once a frame drops, it
     /// reports the drop count instead, and leaves the final count when the forwarder
