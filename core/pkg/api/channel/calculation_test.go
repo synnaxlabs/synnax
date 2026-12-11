@@ -522,9 +522,14 @@ var _ = Describe("Calculation records", func() {
 				MatchError(ContainSubstring(typo)),
 				Not(MatchError(ContainSubstring(hidden.Name))),
 			))
-			Expect(createChannels(AuthedCtx(ctx, u), req)).Error().To(
-				MatchError(ContainSubstring("did you mean: " + hidden.Name)),
-			)
+			Expect(createChannels(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+				MatchError(ContainSubstring(fmt.Sprintf(
+					"no channel has the name %q. open it in the editor to see similar "+
+						"names",
+					typo,
+				))),
+				Not(MatchError(ContainSubstring(hidden.Name))),
+			))
 		})
 
 		Describe("A heal that a calculation refuses", func() {
