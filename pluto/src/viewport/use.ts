@@ -313,9 +313,9 @@ export const use = ({
   >(null);
   // The bound of the select drag in progress, or null when none is.
   const dragBoundRef = useRef<DragBound | null>(null);
-  // Counts the cancels, so a drag that waits for its bound drops when one comes after
-  // its release.
-  const cancelsRef = useRef(0);
+  // Counts the cancels and the view changes from outside a drag, so a select drag that
+  // waits for its bound drops when one comes after its release.
+  const generationRef = useRef(0);
   const [previewMode, setPreviewMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
   // The cursor of the last pan change. Each change re-renders, so a pan sends one only
@@ -324,6 +324,7 @@ export const use = ({
   const canvasRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    generationRef.current++;
     setMaskBox(box.ZERO);
     setStateRef(() => box.truncate(initial, calculateTruncPrecision(initial)));
   }, [initial]);
@@ -405,6 +406,7 @@ export const use = ({
     if (mode == null) return;
 
     if (mode === "zoomReset") {
+      generationRef.current++;
       setMaskBox(box.ZERO);
       onChange?.({ box: box.DECIMAL, mode, stage, cursor });
       return setStateRef(box.DECIMAL);
@@ -424,9 +426,9 @@ export const use = ({
       const args = { box: box_, button, cursor, mode, canvas };
       // A select drag that ends before its bound arrives commits once it does.
       if (drag != null && drag.bound == null) {
-        const cancels = cancelsRef.current;
+        const generation = generationRef.current;
         void drag.loaded.then((b) => {
-          if (cancelsRef.current === cancels) endDrag(args, b);
+          if (generationRef.current === generation) endDrag(args, b);
         });
       } else endDrag(args, drag?.bound ?? bounds.INFINITE);
       return;
@@ -455,7 +457,7 @@ export const use = ({
   const cancel = (): void => {
     setDragButton(null);
     dragBoundRef.current = null;
-    cancelsRef.current++;
+    generationRef.current++;
     setMaskBox(box.ZERO);
     onChange?.({
       box: stateRef.current,
@@ -510,6 +512,7 @@ export const use = ({
     ref,
     () => ({
       reset: () => {
+        generationRef.current++;
         setMaskBox(box.ZERO);
         setStateRef(box.DECIMAL);
         onChange?.({
@@ -520,6 +523,7 @@ export const use = ({
         });
       },
       sync: (view, selection = box.ZERO) => {
+        generationRef.current++;
         setStateRef(view);
         const canvas = canvasRef.current;
         if (canvas == null || box.areaIsZero(selection)) return setMaskBox(box.ZERO);
@@ -560,6 +564,7 @@ export const use = ({
         x: holdX ? 0 : cursor.x * (1 - sf),
         y: holdY ? 0 : cursor.y * (1 - sf),
       });
+      generationRef.current++;
       setMaskBox(box.ZERO);
       setStateRef(next);
       onChange?.({

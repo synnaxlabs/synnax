@@ -568,6 +568,44 @@ describe("viewport/use", () => {
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
     });
 
+    it("should not commit a select drag that a reset ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.ref.current?.reset());
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoomReset");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a zoom reset gesture ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, { x: 10, y: 20 }, { x: 30, y: 80 }, { held: CONTROL });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoomReset");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a wheel zoom ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => {
+        fireEvent.wheel(h.canvas, { deltaY: -100, ...client({ x: 50, y: 50 }) });
+      });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoom");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a sync ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.ref.current?.sync(box.DECIMAL));
+      await settle();
+      expect(h.onChange).not.toHaveBeenCalled();
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
     it("should not keep the bound of a select drag that a zoom reset ended", () => {
       const { h, starts } = bounded();
       press(h.canvas, { x: 40, y: 20 }, LEFT_BUTTON, ALT);
