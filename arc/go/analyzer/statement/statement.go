@@ -949,6 +949,9 @@ func analyzeForRange(
 	name string,
 	funcCall parser.IFunctionCallSuffixContext,
 ) {
+	if expression.RejectNamedArguments(ctx, funcCall, "range") {
+		return
+	}
 	args := funcCall.ArgumentList()
 	if args == nil {
 		ctx.Diagnostics.Add(codes.FuncArgMissing.Atf(

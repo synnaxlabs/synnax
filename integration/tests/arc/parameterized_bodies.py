@@ -715,6 +715,23 @@ pb_start => $stage_folder
 pb_fold_src -> $seq_folder.pb_fold_seq_relay
 $seq_folder.pb_fold_seq_relay -> $stage_folder.pb_fold_stage_relay
 $stage_folder.pb_fold_stage_relay -> pb_fold_out
+
+// ──── named arguments in the declaration of a variable ────
+sequence named_seq(at chan f32, value f32) {
+    stage run {
+        value -> at
+    }
+}
+stage named_stage(at chan f32, value f32) {
+    value -> at
+}
+named_seq_var := named_seq(
+    value=5,
+    at=pb_named_seq_at,
+)
+named_stage_var := named_stage(value=6, at=pb_named_stage_at)
+pb_start => named_seq_var
+pb_start => named_stage_var
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -883,6 +900,8 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_fold_seq_at": F32,
     "pb_fold_stage_at": F32,
     "pb_fold_out": F32,
+    "pb_named_seq_at": F32,
+    "pb_named_stage_at": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -987,6 +1006,9 @@ class ParameterizedBodies(ArcCase):
     34. A variable of a sequence and a variable of a stage each have the name of a
         folder of channels. A line writes a channel of each folder by its path, and
         a line reads it. Each variable still starts its copy.
+    35. A variable of a sequence and a variable of a stage each name a copy that a
+        call with named arguments declares, in an order that is not the order of
+        the parameters. Each copy gets the value of the argument with its name.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -1087,6 +1109,7 @@ class ParameterizedBodies(ArcCase):
         self._verify_start_from_an_exit()
         self._verify_two_variables_that_start_each_other()
         self._verify_folder_with_the_name_of_a_variable()
+        self._verify_named_arguments_of_a_variable()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -1530,3 +1553,8 @@ class ParameterizedBodies(ArcCase):
         self.log("Writing pb_fold_src=7 to go through the channel of each folder")
         self.writer.write("pb_fold_src", 7.0)
         self.wait_for_eq("pb_fold_out", 7)
+
+    def _verify_named_arguments_of_a_variable(self) -> None:
+        self.log("Each copy must write the value of the argument named value")
+        self.wait_for_eq("pb_named_seq_at", 5)
+        self.wait_for_eq("pb_named_stage_at", 6)
