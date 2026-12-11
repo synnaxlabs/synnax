@@ -18,12 +18,12 @@ import tempfile
 import time
 from pathlib import Path
 from typing import override
-from uuid import uuid4
 
 import synnax as sy
 from examples.serial_sim import reading
 from examples.simulators.device_sim import DeviceSim
 from synnax import udp
+from x import net
 
 
 async def run_server(
@@ -122,20 +122,12 @@ class UDPSim(DeviceSim):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.received_path)
 
-    @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> sy.Device:
-        return sy.Device(
-            key=str(uuid4()),
+    def create_socket(rack_key: int) -> udp.socket.Socket:
+        """Returns the socket that reaches the sim from a rack."""
+        return udp.socket.Socket(
             rack=rack_key,
-            location=f"{UDPSim.host}:{UDPSim.port}",
-            make="udp",
-            model="udp",
             name=UDPSim.device_name,
-            configured=True,
-            properties=udp.Properties(
-                local_address=UDPSim.host,
-                local_port=UDPSim.client_port,
-                remote=udp.Remote(host=UDPSim.host, port=UDPSim.port),
-            ).model_dump(mode="json"),
+            local=net.BindAddress(host=UDPSim.host, port=UDPSim.client_port),
+            remote=net.Endpoint(host=UDPSim.host, port=UDPSim.port),
         )

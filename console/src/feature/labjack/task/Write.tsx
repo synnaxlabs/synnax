@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { channel, labjack, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -227,6 +227,7 @@ const ChannelList = ({ device }: ChannelListProps) => {
 
 const Form: FC = PlatformDevice.wrapTaskForm({
   use: Device.useView,
+  resourceID: labjack.device.resourceID,
   useConfigure,
   useNoneSelected: Device.useNoneSelected,
   Content: ChannelList,
