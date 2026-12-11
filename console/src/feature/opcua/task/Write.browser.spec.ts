@@ -97,7 +97,7 @@ describe("Write", () => {
   });
 
   it("should deploy after a failed deploy that created command indexes", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const taken = await client.channels.create({
       name: `${ch.nodeName}_cmd`,
@@ -119,7 +119,7 @@ describe("Write", () => {
   });
 
   it("should deploy after a failed bindings write", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     const { container } = await renderWrite({ client, taskKey: draft.key });

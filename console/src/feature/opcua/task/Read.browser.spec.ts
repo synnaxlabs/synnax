@@ -321,7 +321,7 @@ describe("Read", () => {
   });
 
   it("should deploy after a failed deploy that created the index", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const other = await client.channels.create({
       name: uniqueName("other_time"),
       dataType: "timestamp",
@@ -359,7 +359,7 @@ describe("Read", () => {
   });
 
   it("should deploy after a failed deploy that created a default index", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const taken = await client.channels.create({
       name: uniqueName("taken"),
       dataType: "float32",
@@ -381,7 +381,7 @@ describe("Read", () => {
   });
 
   it("should deploy after a failed bindings write", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ts = createReadChannel({ isIndex: true, dataType: "timestamp" });
     const ch = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ts, ch]));
@@ -404,7 +404,7 @@ describe("Read", () => {
   });
 
   it("should show the deploy error when the cleanup fails", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
     const { container } = await renderRead({ client, taskKey: draft.key });
