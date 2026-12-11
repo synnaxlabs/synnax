@@ -469,7 +469,7 @@ describe("Read", () => {
   });
 
   it("should give a new index channel the name the form holds", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const name = uniqueName("time");
     const tsChannel = createReadChannel({ isIndex: true, dataType: "timestamp", name });
     const draft = await createDraft(
