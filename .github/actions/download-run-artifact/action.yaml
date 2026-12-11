@@ -31,22 +31,31 @@ inputs:
 runs:
   using: composite
   steps:
+    # Without a token, a download reads this run's artifacts at no cost to the REST
+    # budget.
+    - name: Download the artifact of this run
+      if: inputs.run-id == github.run_id
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+
     # A download from another run calls the REST API with the GITHUB_TOKEN, and every
-    # job of the repository spends the same hourly budget of that token. Without a
-    # token, a download reads this run's artifacts at no cost to that budget.
+    # job of the repository spends the same hourly budget of that token.
     - name: Download the artifact
       id: first
+      if: inputs.run-id != github.run_id
       continue-on-error: true
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: ${{ inputs.name }}
         path: ${{ inputs.path }}
         run-id: ${{ inputs.run-id }}
-        github-token: ${{ inputs.run-id != github.run_id && github.token || '' }}
+        github-token: ${{ github.token }}
 
     # A failure that was not a rate limit fails again on the second try.
     - name: Wait for the REST budget
-      if: steps.first.outcome == 'failure' && inputs.run-id != github.run_id
+      if: steps.first.outcome == 'failure'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -60,4 +69,4 @@ runs:
         name: ${{ inputs.name }}
         path: ${{ inputs.path }}
         run-id: ${{ inputs.run-id }}
-        github-token: ${{ inputs.run-id != github.run_id && github.token || '' }}
+        github-token: ${{ github.token }}
