@@ -424,6 +424,98 @@ var _ = Describe("PathRename", func() {
 	})
 })
 
+var _ = Describe("ImportRename", func() {
+	var (
+		db           *gorp.DB
+		stand, plant group.Group
+	)
+	BeforeEach(func(ctx SpecContext) {
+		fresh := testutil.NewNode(ctx)
+		db = fresh.DB
+		_, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
+		stand = group.Group{Name: "stand", Scope: resource.TypeChannel}
+		plant = group.Group{Name: "plant", Scope: resource.TypeChannel}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := groupSvc.NewWriter(tx)
+			if err := w.Create(ctx, &stand); err != nil {
+				return err
+			}
+			return w.Create(ctx, &plant)
+		})).To(Succeed())
+	})
+	// stored stores a channel named pt_01 with localKey in folder, or at the top level
+	// when folder is nil.
+	stored := func(ctx SpecContext, localKey channel.LocalKey, folder *group.Group) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:        "pt_01",
+			Leaseholder: node.KeyFree,
+			LocalKey:    localKey,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+		}
+		if folder != nil {
+			ch.Group = &folder.Key
+		}
+		createStored(ctx, db, ch)
+		return ch
+	}
+	rewrite := func(ctx SpecContext, renames *channelv1.Renames) string {
+		GinkgoHelper()
+		w := channelv1.Rewriter{Renames: renames, Ambient: stl.NewSymbols()}
+		return MustSucceed(w.Rewrite(ctx, channelv1.Source{
+			Text: "return pt_01 * 2",
+			Form: channelv1.FormCalculation,
+		})).Text
+	}
+
+	It("Should write the path of the one channel that holds a name", func(
+		ctx SpecContext,
+	) {
+		inFolder := stored(ctx, 7, &stand)
+		renames := MustSucceed(channel.ImportRename(
+			ctx,
+			db,
+			[]channel.Channel{inFolder},
+			parser.Config{},
+		))
+		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
+		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
+	})
+
+	It("Should bind the top-level channel of a name that a channel with a higher key "+
+		"in a folder also holds, and keep the name", func(ctx SpecContext) {
+		atTop, inFolder := stored(ctx, 7, nil), stored(ctx, 8, &stand)
+		renames := MustSucceed(channel.ImportRename(
+			ctx,
+			db,
+			[]channel.Channel{atTop, inFolder},
+			parser.Config{},
+		))
+		Expect(MustBeOk(renames.Bound("pt_01"))).To(Equal(atTop.Key()))
+		_, folded := renames.Path(inFolder.Key())
+		Expect(folded).To(BeFalse())
+		Expect(rewrite(ctx, renames)).To(Equal("return pt_01 * 2"))
+	})
+
+	It("Should keep a name that channels in several folders hold, with no path", func(
+		ctx SpecContext,
+	) {
+		inStand, inPlant := stored(ctx, 7, &stand), stored(ctx, 8, &plant)
+		renames := MustSucceed(channel.ImportRename(
+			ctx,
+			db,
+			[]channel.Channel{inStand, inPlant},
+			parser.Config{},
+		))
+		key := MustBeOk(renames.Bound("pt_01"))
+		Expect(key).To(BeElementOf(inStand.Key(), inPlant.Key()))
+		_, folded := renames.Path(key)
+		Expect(folded).To(BeFalse())
+		Expect(rewrite(ctx, renames)).To(Equal("return pt_01 * 2"))
+	})
+})
+
 var _ = Describe("Create over stored duplicates", func() {
 	var (
 		db              *gorp.DB

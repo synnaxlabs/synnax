@@ -34,6 +34,9 @@ type LoaderConfig struct {
 	Ambient func() []*symbol.Symbol
 	// Config is the parser configuration for each module.
 	Config parser.Config
+	// ChannelNamesHidden hides channel names from the hints of each module's root, as
+	// symbol.WithChannelNamesHidden does.
+	ChannelNamesHidden bool
 }
 
 // unit is a loaded module, holding its lowered program and the variable nodes an
@@ -109,6 +112,7 @@ func (l *Loader) load(ctx context.Context, path string) (*unit, error) {
 		ambient,
 		symbol.WithModules(l),
 		symbol.WithParserConfig(l.cfg.Config),
+		symbol.WithChannelNamesHidden(l.cfg.ChannelNamesHidden),
 	)
 	root.Name, root.UserDefined = path, true
 	u, diag := analyzeUnit(ctx, parsed, root, true, []parser.Config{l.cfg.Config})
@@ -147,6 +151,17 @@ func LoadedPaths(root *symbol.Symbol) []string {
 		return nil
 	}
 	return slices.Sorted(maps.Keys(l.units))
+}
+
+// FailedPaths returns the import path of every module that root failed to load, at any
+// depth, sorted. A path that holds no module counts. It is nil when root resolves no
+// modules.
+func FailedPaths(root *symbol.Symbol) []string {
+	l := loaderOf(root)
+	if l == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(l.failed))
 }
 
 // link appends each unit's program to i. A module's top-level members join the

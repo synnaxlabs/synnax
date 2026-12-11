@@ -265,11 +265,13 @@ var _ = Describe("Calculation change stream breaker", func() {
 			c := calculate(ctx, times(in, 2))
 			ch := find(ctx, name)
 			// With no response buffer, the stream checks the first change and holds it
-			// for the spec, so the second change is the oldest that it checks late.
+			// for the spec. The record filter checks the next ahead changes before the
+			// send, so the change after them is the oldest that the stream checks late.
 			done := serve(ctx, ch, []int{1, 0}, false, links(c)...)
+			const ahead = 2
 			// The window holds the frames that the relay, a streamer, and its reader
 			// buffer, and the 300 frames of the request pipe of a signals feed.
-			edits := relayBuffer + streamer.BufferSize + 300 + 1
+			edits := relayBuffer + streamer.BufferSize + 300 + 1 + ahead
 			if past {
 				edits++
 			}
@@ -277,12 +279,19 @@ var _ = Describe("Calculation change stream breaker", func() {
 				edit(ctx, c, times(in, i+3))
 			}
 			Expect(samples(ch)).To(HaveLen(1))
-			// The stream drops the second change when its check is gone and stays open
-			// for the third. An ended stream sends nothing more, so the wait ends when
-			// it does.
-			want := 4
+			// A change checked ahead keeps the answer of its check after the check
+			// leaves the window.
+			for i := range ahead {
+				received := samples(ch)
+				Expect(received).To(HaveLen(1))
+				Expect(received[0]).To(ContainSubstring(times(in, i+4) + `"`))
+			}
+			// The stream drops the oldest change that it checks late when its check is
+			// gone, and stays open for the next. An ended stream sends nothing more, so
+			// the wait ends when it does.
+			want := 4 + ahead
 			if past {
-				want = 5
+				want++
 			}
 			next := make(chan []string, 1)
 			go func() {

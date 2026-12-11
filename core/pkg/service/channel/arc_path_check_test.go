@@ -127,6 +127,23 @@ var _ = Describe(
 			Entry("a folder with a dash while dashed names are off", "stand-c"),
 		)
 
+		It("Should give the general hint, with no folder rename, for a path that "+
+			"differs only in case from a path through a folder that Arc cannot read",
+			func(ctx SpecContext) {
+				ch, _ := inUnreadableFolder(ctx, "Stand Q")
+				Expect(analyze(ctx, "return stand q."+ch.Name+" * 2")).
+					To(MatchError(SatisfyAll(
+						ContainSubstring(
+							`no channel has the name "q.%s". open it in the editor `+
+								"to see similar names",
+							ch.Name,
+						),
+						Not(ContainSubstring("rename the folder")),
+						Not(ContainSubstring("Stand Q")),
+					)))
+			},
+		)
+
 		It("Should resolve a bare name at the top level only, and a channel of the "+
 			"same name in a folder by its path", func(ctx SpecContext) {
 			g := folder(ctx, "repeat_a")

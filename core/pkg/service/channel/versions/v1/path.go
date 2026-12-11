@@ -141,7 +141,7 @@ func (w Rewriter) Held(
 	src Source,
 	res Result,
 ) ([]Key, []Key, error) {
-	reads, writes, analyzed, err := w.channels(ctx, src)
+	reads, writes, analyzed, err := w.Channels(ctx, src)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -157,7 +157,7 @@ func (w Rewriter) Held(
 // or a reference that Arc cannot read, binds, sorted with no repeats. When the text
 // does not parse or bind, or a program does not compile, it returns only the latter.
 func (w Rewriter) Reads(ctx context.Context, src Source, res Result) ([]Key, error) {
-	reads, _, _, err := w.channels(ctx, src)
+	reads, _, _, err := w.Channels(ctx, src)
 	if err != nil {
 		return nil, err
 	}
@@ -202,12 +202,12 @@ func (w Rewriter) Kept(refs []Reference) []Key {
 	return keys
 }
 
-// channels returns the channels that the text of src reads and writes as w.Renames
+// Channels returns the channels that the text of src reads and writes as w.Renames
 // binds its names, each sorted with no repeats: of a program, those of its nodes and
 // functions, of a graph function, those of its body, and of a calculation, those of its
 // expression. It reports false when a program does not compile, or another text does
 // not parse or bind.
-func (w Rewriter) channels(
+func (w Rewriter) Channels(
 	ctx context.Context,
 	src Source,
 ) ([]Key, []Key, bool, error) {
@@ -254,6 +254,22 @@ func (w Rewriter) channels(
 	slices.Sort(r)
 	slices.Sort(wr)
 	return r, wr, true, nil
+}
+
+// Named returns each channel that w.Renames binds to a bare identifier of the text of
+// src, sorted with no repeats, whether or not the text parses or binds. An identifier
+// that the text declares with the name of a channel also counts.
+func (w Rewriter) Named(src Source) []Key {
+	named := make(set.Set[Key])
+	identity := func(i int) int { return i }
+	identifiers(src.Text, w.Config, identity, func(_, _ int, name string) {
+		if key, ok := w.Renames.Bound(name); ok {
+			named.Add(key)
+		}
+	})
+	keys := named.Slice()
+	slices.Sort(keys)
+	return keys
 }
 
 // bare returns, of keys, each channel in a folder that the text that res rewrote still

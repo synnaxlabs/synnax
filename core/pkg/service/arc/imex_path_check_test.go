@@ -28,8 +28,8 @@ import (
 )
 
 var _ = Describe("Check: a bare name that an older Arc file import keeps", func() {
-	It("Should refuse to build the Arc when the bare name reads a top-level channel, "+
-		"and the channel of the name in a folder that Arc cannot read has a higher key",
+	It("Should read the top-level channel of the bare name, when the channel of the "+
+		"name in a folder that Arc cannot read has a higher key",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
 			stand := MustSucceed(groupSvc.CreateOrRetrieve(
@@ -105,9 +105,9 @@ var _ = Describe("Check: a bare name that an older Arc file import keeps", func(
 			Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
 				To(Succeed())
 			Expect(textOf(a.Base()).Materialize().Raw).To(Equal(raw))
-			Expect(svc.CompileProgram(ctx, key)).Error().To(MatchError(SatisfyAll(
-				ContainSubstring(`"`+name+`"`),
-				ContainSubstring(`"`+stand.Name+"."+name+`"`),
-			)))
+			Expect(a.Base().Reads).To(BeEmpty())
+			reads := programReadKeys(MustSucceed(svc.CompileProgram(ctx, key)))
+			Expect(reads).To(ContainElement(chs[0].Key()))
+			Expect(reads).ToNot(ContainElement(chs[1].Key()))
 		})
 })

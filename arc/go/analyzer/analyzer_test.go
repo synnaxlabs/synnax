@@ -10,6 +10,8 @@
 package analyzer_test
 
 import (
+	gocontext "context"
+
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -2245,4 +2247,45 @@ var _ = Describe("Namesakes", func() {
 		Entry("a declaration", "func f() {\n\tx := pt\n\tout = x\n}"),
 		Entry("a flow", "pt -> out"),
 	)
+
+	It("Should record no channel for the lookup of the path of a namesake", func(
+		bCtx SpecContext,
+	) {
+		lookups := &lookupRecorder{StaticResolver: StaticResolver{
+			{
+				Name:      "pt",
+				Kind:      symbol.KindChannel,
+				Type:      types.Chan(types.F32()),
+				ID:        10,
+				Namesakes: []string{"plant.pt"},
+			},
+			{
+				Name: "plant.pt",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   12,
+			},
+		}}
+		root := NewRoot(lookups)
+		prog := MustSucceed(parser.Parse("func f() f32 {\n\treturn pt\n}"))
+		ctx := context.NewRoot(bCtx, prog, root)
+		analyzer.AnalyzeProgram(ctx)
+		Expect(*ctx.Diagnostics).To(BeEmpty())
+		Expect(lookups.names).To(ContainElement("plant.pt"))
+		Expect(root.ResolvedChannels()).To(Equal(map[string]uint32{"pt": 10}))
+	})
 })
+
+// lookupRecorder records each name that a lookup reads from a StaticResolver.
+type lookupRecorder struct {
+	StaticResolver
+	names []string
+}
+
+func (r *lookupRecorder) Resolve(
+	ctx gocontext.Context,
+	name string,
+) (*symbol.Symbol, error) {
+	r.names = append(r.names, name)
+	return r.StaticResolver.Resolve(ctx, name)
+}

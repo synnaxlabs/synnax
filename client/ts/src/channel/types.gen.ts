@@ -231,7 +231,10 @@ export const payloadZ = z.object({
    */
   path: z.string().optional(),
   /** description is free text that says what the channel holds. */
-  description: z.string().check(zod.maxLength(1024)).default(""),
+  description: z
+    .string()
+    .check(zod.maxLength(1024, { label: "Description" }))
+    .default(""),
   /**
    * calculated is true if a calculation writes the channel, whether or not the caller
    * can retrieve the calculation.

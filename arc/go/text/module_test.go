@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	gomegatypes "github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
@@ -71,20 +72,17 @@ var _ = Describe("Loader", func() {
 		sources = map[string]string{}
 		loads = map[string]int{}
 	})
+	source := func(_ context.Context, path string) (text.Text, error) {
+		loads[path]++
+		src, ok := sources[path]
+		if !ok {
+			return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+		}
+		return text.Text{Raw: src}, nil
+	}
 	newRoot := func() *symbol.Symbol {
 		loader := text.NewLoader(text.LoaderConfig{
-			Source: func(_ context.Context, path string) (text.Text, error) {
-				loads[path]++
-				src, ok := sources[path]
-				if !ok {
-					return text.Text{}, errors.Wrapf(
-						symbol.ErrModuleNotFound,
-						"%q",
-						path,
-					)
-				}
-				return text.Text{Raw: src}, nil
-			},
+			Source:   source,
 			Channels: chans,
 			Ambient:  stl.NewSymbols,
 		})
@@ -118,7 +116,67 @@ var _ = Describe("Loader", func() {
 		return text.AnalyzeModule(ctx, parse(source), newRoot())
 	}
 
+	DescribeTable("Should give the hint of a member that a module does not hold",
+		func(ctx SpecContext, hidden bool, hint gomegatypes.GomegaMatcher) {
+			sources["pumps"] = `export func f() i64 { return 1 }`
+			loader := text.NewLoader(text.LoaderConfig{
+				Source:             source,
+				Channels:           chans,
+				Ambient:            stl.NewSymbols,
+				ChannelNamesHidden: hidden,
+			})
+			root := symbol.NewRoot(
+				chans,
+				stl.NewSymbols(),
+				symbol.WithModules(loader),
+				symbol.WithChannelNamesHidden(hidden),
+			)
+			_, diag := text.Analyze(
+				ctx,
+				parse("import pumps\nfunc g() u8 { return pumps.trog }"),
+				root,
+			)
+			Expect(diag.String()).To(SatisfyAll(ContainSubstring("trog"), hint))
+		},
+		Entry("with the similar channel on a root that shows channel names",
+			false,
+			ContainSubstring("trig"),
+		),
+		Entry("with no channel on a root that hides channel names",
+			true,
+			Not(ContainSubstring("trig")),
+		),
+	)
+
 	Describe("Resolution", func() {
+		It(
+			"Should record the channels that a module reads in the root of the module, "+
+				"not in the root that imports it",
+			func(ctx SpecContext) {
+				sources["m"] = "export func f() i64 {\n\treturn out\n}"
+				loader := text.NewLoader(text.LoaderConfig{
+					Source:   source,
+					Channels: chans,
+					Ambient:  stl.NewSymbols,
+				})
+				root := symbol.NewRoot(
+					chans,
+					stl.NewSymbols(),
+					symbol.WithModules(loader),
+				)
+				_, diag := text.Analyze(
+					ctx,
+					parse("import m\n\nfunc g() i64 {\n\treturn m.f() + i64(trig)\n}"),
+					root,
+				)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(root.ResolvedChannels()).
+					To(Equal(map[string]uint32{"trig": 100}))
+				Expect(MustSucceed(loader.Resolve(ctx, "m")).ResolvedChannels()).
+					To(Equal(map[string]uint32{"out": 101}))
+			},
+		)
+
 		It(
 			"Should resolve an exported function of a user module",
 			func(ctx SpecContext) {
@@ -528,6 +586,38 @@ trig > 0 => m.set(out8)
 
 		It("Should list nothing for a root with no module resolver", func() {
 			Expect(text.LoadedPaths(symbol.NewRoot(chans, nil))).To(BeNil())
+		})
+	})
+
+	Describe("Failed paths", func() {
+		It("Should list every module that did not load, at any depth, by path", func(
+			ctx SpecContext,
+		) {
+			sources["d"] = `export func h() i64 { return nope }`
+			sources["a"] = "import d\n\nexport func f() i64 { return d.h() }"
+			root := newRoot()
+			_, diag := text.Analyze(
+				ctx,
+				parse("import a\n\ntrig -> a.f() -> out"),
+				root,
+			)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(text.FailedPaths(root)).To(Equal([]string{"a", "d"}))
+		})
+
+		It("Should list a path that holds no module", func(ctx SpecContext) {
+			root := newRoot()
+			_, diag := text.Analyze(
+				ctx,
+				parse("import missing\n\ntrig -> missing.f() -> out"),
+				root,
+			)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(text.FailedPaths(root)).To(Equal([]string{"missing"}))
+		})
+
+		It("Should list nothing for a root with no module resolver", func() {
+			Expect(text.FailedPaths(symbol.NewRoot(chans, nil))).To(BeNil())
 		})
 	})
 

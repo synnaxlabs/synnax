@@ -377,9 +377,10 @@ var _ = Describe("Writer", func() {
 					return err
 				})
 			}
-			Expect(apply("return pt * 2")).To(MatchError(ContainSubstring(
-				`"pt" now reads a channel that is not in a folder, but it read ` +
-					`channel "plant.pt" before`,
+			Expect(apply("return pt * 2")).To(MatchError(SatisfyAll(
+				ContainSubstring(`"pt" now reads a channel that is not in a folder, `+
+					`but it read a channel in a folder before`),
+				Not(ContainSubstring("plant")),
 			)))
 			Expect(apply("return 2")).To(Succeed())
 			Expect(apply("return pt * 2")).To(Succeed())
