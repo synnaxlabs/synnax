@@ -743,7 +743,9 @@ describe("resolveParams finding the file of Synnax Desktop", () => {
 describe("nodeSystem", () => {
   it("should return undefined in a page with Node.js APIs", () => {
     vi.stubGlobal("document", {});
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     expect(env.nodeSystem()).toBeUndefined();
   });
 
