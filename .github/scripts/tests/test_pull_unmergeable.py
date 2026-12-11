@@ -283,6 +283,25 @@ class TestSweep:
         assert "Fail fast" not in comment[-1]
         assert "Core / Test" not in comment[-1]
 
+    def test_should_post_a_conflict_with_a_link_to_the_pull_request(self) -> None:
+        api = FakeAPI([entry(1, "UNMERGEABLE", mergeable="CONFLICTING")], {})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line == (
+            "Removed #10001: conflicts with main or an entry ahead. "
+            f"https://github.com/{REPO}/pull/10001"
+        )
+
+    def test_should_remove_only_the_frontmost_failing_entry(self) -> None:
+        api = FakeAPI(
+            [entry(1, "UNMERGEABLE"), entry(2, "UNMERGEABLE")],
+            {"sha1": run(), "sha2": run(id=2)},
+        )
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("Removed #10001:")
+        dequeue, _ = api.writes
+        assert dequeue[-1] == "id=PR_1"
+
     def test_should_comment_after_a_failed_dequeue_that_landed(self) -> None:
         api = FakeAPI([entry(4, "UNMERGEABLE")], {"sha4": run()})
         api.refuse = {"dequeue"}
@@ -303,25 +322,6 @@ class TestSweep:
         with pytest.raises(CommentFailed) as e:
             sweep(api.read, api.write, REPO, NOW)
         assert e.value.args[0].startswith("Removed #10004")
-
-    def test_should_post_a_conflict_with_a_link_to_the_pull_request(self) -> None:
-        api = FakeAPI([entry(1, "UNMERGEABLE", mergeable="CONFLICTING")], {})
-        line = sweep(api.read, api.write, REPO, NOW)
-        assert line == (
-            "Removed #10001: conflicts with main or an entry ahead. "
-            f"https://github.com/{REPO}/pull/10001"
-        )
-
-    def test_should_remove_only_the_frontmost_failing_entry(self) -> None:
-        api = FakeAPI(
-            [entry(1, "UNMERGEABLE"), entry(2, "UNMERGEABLE")],
-            {"sha1": run(), "sha2": run(id=2)},
-        )
-        line = sweep(api.read, api.write, REPO, NOW)
-        assert line is not None
-        assert line.startswith("Removed #10001:")
-        dequeue, _ = api.writes
-        assert dequeue[-1] == "id=PR_1"
 
     def test_should_write_nothing_when_no_entry_is_chosen(self) -> None:
         api = FakeAPI([entry(1, "AWAITING_CHECKS")], {})
