@@ -15,7 +15,10 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -27,6 +30,14 @@ import (
 
 // ServiceConfig is the configuration for the group API service.
 type ServiceConfig struct {
+	// DB holds the committed policies that a dispatch checks.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// RBAC checks the access of a dispatch before it prepares.
+	//
+	// [REQUIRED]
+	RBAC *rbac.Service
 	// Group stores and retrieves groups.
 	//
 	// [REQUIRED]
@@ -41,6 +52,8 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
+	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
@@ -49,12 +62,16 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.group")
+	v.NotNil("db", c.DB)
+	v.NotNil("rbac", c.RBAC)
 	v.NotNil("group", c.Group)
 	v.NotNil("tree", c.Tree)
 	return v.Error()
 }
 
 type Service struct {
+	db       *gorp.DB
+	access   *rbac.Service
 	internal *group.Service
 	tree     *tree.Service
 }
@@ -65,6 +82,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
+		db:       cfg.DB,
+		access:   cfg.RBAC,
 		internal: cfg.Group,
 		tree:     cfg.Tree,
 	}, nil
@@ -110,11 +129,22 @@ type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 type DispatchResponse = actions.DispatchResponse[group.Action]
 
 // PrepareDispatch prepares the text part of a dispatch to a channel folder, outside the
-// write lock, for Dispatch. It returns nil for any other group.
+// write lock, for Dispatch. It returns nil for any other group. It returns an error
+// that wraps access.ErrDenied, and reads no group, when the subject cannot update the
+// group of req, whether or not it exists.
 func (s *Service) PrepareDispatch(
 	ctx context.Context,
 	req DispatchRequest,
 ) (*tree.TextPass, error) {
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{group.ResourceID(req.Key)},
+		})
+	}); err != nil {
+		return nil, err
+	}
 	return s.tree.PrepareDispatchGroup(ctx, req.Key, req.Actions...)
 }
 

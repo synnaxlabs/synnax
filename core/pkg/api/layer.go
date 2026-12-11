@@ -1474,6 +1474,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Group, err = group.NewService(group.ServiceConfig{
+		DB:    cfg.Distribution.DB,
+		RBAC:  cfg.Service.RBAC,
 		Group: cfg.Service.Group,
 		Tree:  cfg.Service.Tree,
 	}); err != nil {
