@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"runtime"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -380,4 +381,49 @@ func pointReads(b *testing.B, n, goroutines int, opts ...cesium.Option) {
 			read(r)
 		}
 	})
+}
+
+// BenchmarkReadStrings reads an index and a string channel stored as domains of
+// benchFrameSamples samples, so each read of a domain takes its offsets from the cache.
+func BenchmarkReadStrings(b *testing.B) {
+	for _, count := range []int{1, 100} {
+		b.Run(fmt.Sprintf("domains=%d", count), func(b *testing.B) {
+			benchmarkReadStrings(b, count)
+		})
+	}
+}
+
+func benchmarkReadStrings(b *testing.B, count int) {
+	b.Helper()
+	ctx := b.Context()
+	db := openBenchDB(b, true)
+	keys := []cesium.ChannelKey{1, 2}
+	if err := db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: keys[1], Index: keys[0], DataType: telem.StringT},
+	); err != nil {
+		b.Fatal(err)
+	}
+	stamps := make([]telem.TimeStamp, benchFrameSamples)
+	values := make([]string, benchFrameSamples)
+	for d := range count {
+		start := telem.TimeStamp(d+1) * telem.SecondTS
+		for i := range stamps {
+			stamps[i] = start + telem.TimeStamp(i)
+			values[i] = strconv.Itoa(d*benchFrameSamples + i)
+		}
+		if err := write(ctx, db, start, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
+		})); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if read := readAll(b, db, keys); read != 2*count*benchFrameSamples {
+			b.Fatalf("read %d samples, want %d", read, 2*count*benchFrameSamples)
+		}
+	}
 }
