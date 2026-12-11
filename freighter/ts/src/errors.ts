@@ -128,14 +128,18 @@ const isNoTLS = (err: object): boolean =>
  * does not use TLS. A certificate error for a target without TLS is a RequiresTLS
  * caused by an UntrustedCertificate, because only a redirect to HTTPS can cause it.
  * Otherwise null.
+ * @param proxied - True when a proxy can open the connection, so a certificate error
+ * can be the proxy's.
  */
 export const asTLSFailure = (
   err: unknown,
   target: url.URL,
+  proxied: boolean = false,
 ): UntrustedCertificate | NoTLS | RequiresTLS | null => {
   if (causedBy(err, isUntrusted)) {
     // A WebSocket does not follow redirects, so only an http target was redirected.
-    const redirected = target.protocol === "http";
+    // Through a proxy, the certificate can be the proxy's.
+    const redirected = target.protocol === "http" && !proxied;
     const secure = redirected ? target.replace({ protocol: "https" }) : target;
     const untrusted = new UntrustedCertificate(
       `The certificate of ${secure.toString()} is not trusted`,

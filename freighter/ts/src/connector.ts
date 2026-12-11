@@ -69,8 +69,9 @@ export interface Connector {
    */
   ready?: () => Promise<void>;
   /**
-   * True when a proxy opens each connection to the target. A client then sends no
-   * request to find why a connection failed.
+   * True when a proxy can open the connections to the target. A client then sends no
+   * request to find why a connection failed, and does not read a certificate error as
+   * one of the target.
    */
   proxied?: boolean;
 }
@@ -179,6 +180,8 @@ const nodeConnector = (ca?: string): Connector => {
   undici.catch(() => {});
   const load = async () => await undici;
   return {
+    // NO_PROXY can exempt the target, but a proxy is possible.
+    proxied: proxyVariables().length > 0,
     ready: async () => {
       await undici;
     },

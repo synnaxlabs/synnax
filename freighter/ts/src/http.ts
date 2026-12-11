@@ -426,7 +426,7 @@ export class HTTPClient
   ): Promise<FetchResponse> {
     const cast = async (e: unknown, delivered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
-      const tls = asTLSFailure(err, url);
+      const tls = asTLSFailure(err, url, this.connector.proxied === true);
       if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
       if (!delivered && isBrowserFetchFailure(err)) {
@@ -474,10 +474,13 @@ export class HTTPClient
       this.probe(target, "http", { redirect: "manual" }),
       this.probe(target, "https", { mode: "no-cors" }),
     ]);
-    // A trusted Core with TLS that failed once gives no mismatch to name.
+    const redirected = typeof plain !== "string" && isRedirect(plain);
+    // Only a probe with TLS that fails at once, not one that times out, shows that the
+    // browser does not trust the certificate.
+    const untrusted = secure === "failed";
     if (target.protocol === "https") {
-      if (plain == null || secure != null) return null;
-      if (isRedirect(plain))
+      if (typeof plain === "string" || !untrusted) return null;
+      if (redirected)
         return new UntrustedCertificate(`The certificate of ${name} is not trusted`, {
           cause,
         });
@@ -485,32 +488,38 @@ export class HTTPClient
       // that the target has no TLS.
       return plain.ok ? new NoTLS(`${name} does not use TLS`, { cause }) : null;
     }
-    if (secure != null) return new RequiresTLS(`${name} uses TLS`, { cause });
-    if (plain == null || !isRedirect(plain)) return null;
-    const untrusted = new UntrustedCertificate(
+    if (typeof secure !== "string")
+      return new RequiresTLS(`${name} uses TLS`, { cause });
+    if (!redirected) return null;
+    if (!untrusted) return new RequiresTLS(`${name} uses TLS`, { cause });
+    const certificate = new UntrustedCertificate(
       `The certificate of ${target.replace({ protocol: "https" }).toString()} is not ` +
         "trusted",
       { cause },
     );
-    return new RequiresTLS(`${name} uses TLS`, { cause: untrusted });
+    return new RequiresTLS(`${name} uses TLS`, { cause: certificate });
   }
 
-  // Sends a GET to the root of the target with the protocol. Returns null if it fails.
+  // Sends a GET to the root of the target with the protocol.
   private async probe(
     target: url.URL,
     protocol: string,
     init: Pick<FetchInit, "mode" | "redirect">,
-  ): Promise<FetchResponse | null> {
+  ): Promise<FetchResponse | "failed" | "timeout"> {
     const root = new url.URL({ host: target.host, port: target.port, protocol });
+    const signal = AbortSignal.timeout(PROBE_TIMEOUT.milliseconds);
     try {
       return await this.connector.fetch(root.toString(), {
         ...init,
         method: "GET",
         headers: {},
-        signal: AbortSignal.timeout(PROBE_TIMEOUT.milliseconds),
+        signal,
       });
-    } catch {
-      return null;
+    } catch (e) {
+      // WebKit rejects with an AbortError, not the TimeoutError of the signal.
+      const aborted =
+        e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      return signal.aborted || aborted ? "timeout" : "failed";
     }
   }
 
