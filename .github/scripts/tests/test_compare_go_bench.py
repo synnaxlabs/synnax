@@ -140,12 +140,19 @@ class TestTable:
                     "A": {"allocs/op": Measure(5, 5, 1.0)},
                     "B": {"allocs/op": Measure(5, 6, 0.0)},
                 }
-            }
+            },
+            [],
         )
         rows = [line for line in report.splitlines() if line.startswith("| `")]
         assert "`B`" in rows[0]
         assert "**5 → 6 (+20.0%)**" in rows[0]
         assert "`A`" in rows[1]
+
+    def test_should_name_the_skipped_packages(self) -> None:
+        report = table({}, [Package("core", "./pkg/x", "^BenchmarkX$")])
+        assert "Skipped, with the same test binary in base and head: `core_pkg_x`." in (
+            report
+        )
 
 
 class TestValue:
@@ -170,12 +177,13 @@ class TestValue:
 
 
 GO = """#!/bin/sh
-# go test -c -o OUT -ldflags=... PKG, run in the module of a checkout.
-echo "$(basename "$(dirname "$PWD")") $5" >> "{log}"
+# go test -c -trimpath -o OUT -ldflags=... PKG, run in the module of a checkout.
+[ "$3" = -trimpath ] || exit 1
+echo "$(basename "$(dirname "$PWD")") $6" >> "{log}"
 if [ -e broken ]; then echo "build failed" >&2; exit 1; fi
 if [ -e empty ]; then exit 0; fi
-cp bench.sh "$4"
-chmod +x "$4"
+cp bench.sh "$5"
+chmod +x "$5"
 """
 
 BENCH = """#!/bin/sh
@@ -335,6 +343,22 @@ class TestMain:
         (bench.module("base") / "broken").touch()
         assert bench.run() == 0
         assert bench.stat_log.read_text().count(".txt") == 1
+
+    def test_should_skip_a_package_with_the_same_binary(self, bench: Bench) -> None:
+        (bench.module("base") / "bench.sh").write_bytes(
+            (bench.module("head") / "bench.sh").read_bytes()
+        )
+        assert bench.run() == 0
+        assert not any("-test.bench" in r for r in bench.runs())
+        assert not bench.stat_log.exists()
+        assert "Skipped, with the same test binary" in bench.summary.read_text()
+
+    def test_should_fail_when_a_skipped_package_has_no_matching_benchmark(
+        self, bench: Bench
+    ) -> None:
+        for checkout in ("base", "head"):
+            bench.script(bench.module(checkout) / "bench.sh", "#!/bin/sh\n")
+        assert bench.run() == 1
 
     def test_should_fail_when_the_head_measures_nothing(self, bench: Bench) -> None:
         bench.csv.write_text("")

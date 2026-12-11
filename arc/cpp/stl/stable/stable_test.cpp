@@ -24,18 +24,11 @@
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/stable/stable.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::stable {
 namespace {
-runtime::node::Context make_context() {
-    return runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using testutil::make_context;
 
 /// @brief Builds an IR with an upstream source node connected to a stable_for node.
 struct TestSetup {

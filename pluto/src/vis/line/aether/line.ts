@@ -95,6 +95,14 @@ type Result = telem.Result<[bounds.Bounds, MultiSeries]>;
 
 const isLoading = ({ status }: Result): boolean => status.variant === "loading";
 
+// Returns the x series that pair with the series of y by alignment.
+const pairedX = (hold: pair.Hold, x: Result, y: Result): MultiSeries => {
+  if (x.stamps !== true)
+    return hold.x(x.data[1], x.time, y.data[1], y.time, x.lookBack);
+  hold.release();
+  return pair.stamps(x.data[1], y.data[1], y.time);
+};
+
 type LoadingState = "none" | "loading" | "fetching";
 
 const loadingState = (
@@ -342,6 +350,9 @@ interface InternalState {
   stopListeningYTelem?: destructor.Destructor;
   requestRender: render.Requestor;
   reducer: reduce.Reducer;
+  // xBounds, render, yBounds, and findByXValue share the hold. A source serves one
+  // snapshot at a time, so the calls of a frame get the series that the first one held.
+  hold: pair.Hold;
   // zoom is the log2 span of the last bounds drawn, and settleTimer runs until that
   // zoom has held for ZOOM_SETTLE.
   zoom?: number;
@@ -386,6 +397,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.requestRender = render.useRequestor(ctx);
     i.background = theming.use(ctx).colors.gray.l0;
     i.reducer ??= new reduce.Reducer();
+    i.hold ??= new pair.Hold();
     i.drawn ??= [];
     i.xBounds ??= bounds.INVALID;
     i.groupSize ??= 1;
@@ -402,6 +414,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.xTelem.cleanup?.();
     i.yTelem.cleanup?.();
     i.reducer.release();
+    i.hold.release();
     i.requestRender("layout");
   }
 
@@ -440,9 +453,24 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     };
   }
 
+  // Asks x for its look-back while the line holds x.
+  private xProps(props: telem.ValueProps): telem.ValueProps {
+    return this.internal.hold.holding ? { ...props, lookBack: pair.LOOK_BACK } : props;
+  }
+
+  /**
+   * @returns the bounds of x's samples, widened to the look-back values that y's
+   * samples hold.
+   */
   xBounds(): DataBounds {
-    const x = this.internal.xTelem.value();
-    const b = x.data[0];
+    const { xTelem, yTelem, hold } = this.internal;
+    const x = xTelem.value(this.xProps({}));
+    let b = x.data[0];
+    if (hold.holding) {
+      // widen reads the hold's last call, so the hold takes this frame's data first.
+      pairedX(hold, x, yTelem.value());
+      b = hold.widen(b);
+    }
     const { shift } = this;
     return {
       bounds: { lower: b.lower - shift, upper: b.upper - shift },
@@ -458,7 +486,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
    * @returns the y bounds of this line's samples inside the window.
    */
   yBounds(axisWindow: bounds.Bounds): DataBounds {
-    const { xTelem, yTelem } = this.internal;
+    const { xTelem, yTelem, hold } = this.internal;
     const { shift } = this;
     const xWindow = {
       lower: axisWindow.lower + shift,
@@ -468,10 +496,10 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const y = yTelem.value(valueProps);
     const [b, yData] = y.data;
     if (!bounds.isFinite(xWindow)) return { bounds: b, loading: isLoading(y) };
-    const x = xTelem.value(valueProps);
+    const x = xTelem.value(this.xProps(valueProps));
     return {
       bounds: pair.windowBounds(
-        x.data[1],
+        pairedX(hold, x, y),
         yData,
         xWindow,
         DEFAULT_OVERLAP_THRESHOLD,
@@ -482,26 +510,28 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   findByXValue(props: LineProps, axisTarget: number): FindResult {
-    const { xTelem, yTelem } = this.internal;
+    const { xTelem, yTelem, hold } = this.internal;
     const { shift } = this;
     const target = axisTarget + shift;
     const absolute = this.absolute(props);
     const span = absolute.span ?? bounds.INFINITE;
     const valueProps = this.read(view(absolute), span);
-    const [xBounds, xData] = xTelem.value(valueProps).data;
+    const xResult = xTelem.value(this.xProps(valueProps));
+    const yResult = yTelem.value(valueProps);
+    const [xBounds] = xResult.data;
+    const [, yData] = yResult.data;
+    const xData = pairedX(hold, xResult, yResult);
     let [index, series] = [-1, -1];
     xData.series.find((x, i) => {
-      const v = x.binarySearch(target);
-      // The returned value gives us the insert position, so anything that is not
-      // a valid index is not a valid value.
-      const valid = v >= 0 && v < x.length;
+      const v = pair.search(x, target);
+      const valid = v < x.length;
       if (valid) [index, series] = [v, i];
       return valid;
     });
-    // A target past every sample takes the last one, and reaches decides.
-    if (index === -1) {
-      series = xData.series.findLastIndex((x) => x.length > 0);
-      if (series !== -1) index = xData.series[series].length - 1;
+    // A target past every sample takes the last finite one, and reaches decides.
+    for (let i = xData.series.length - 1; index === -1 && i >= 0; i--) {
+      const last = pair.finiteBefore(xData.series[i], xData.series[i].length);
+      if (last !== -1) [index, series] = [last, i];
     }
     const { key } = this;
     const { color, label, tooltipGroup, tooltipLabel } = this.state;
@@ -525,7 +555,6 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       return result;
 
     const xSeries = xData.series[series];
-    const [, yData] = yTelem.value(valueProps).data;
     const alignment = xSeries.alignment + BigInt(index) * xSeries.alignmentMultiple;
     let ySeries: Series | undefined;
     pair.forEach(
@@ -621,12 +650,12 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       i.drawn = [];
       return;
     }
-    const { xTelem, yTelem, lineCtx: ctx, reducer } = i;
+    const { xTelem, yTelem, lineCtx: ctx, reducer, hold } = i;
     const { groupsPerColumn, loadingHidden } = this.state;
     const { dataToDecimalScale } = props;
     const v = view(props);
     const valueProps = this.read(v, span);
-    const x = xTelem.value(valueProps);
+    const x = xTelem.value(this.xProps(valueProps));
     const y = yTelem.value(valueProps);
     // A line whose span holds no time draws nothing, as when another line of its group
     // draws all of its window. Its sources still read the span, so they fetch no tiles.
@@ -643,7 +672,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     // A gap in a source that has not loaded can hold samples not yet read.
     const complete = x.status.variant === "success" && y.status.variant === "success";
     const full = buildDrawOperations(
-      x.data[1],
+      pairedX(hold, x, y),
       y.data[1],
       DEFAULT_OVERLAP_THRESHOLD,
       complete ? y.stretches : undefined,
@@ -651,13 +680,14 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const size = reduce.groupSize(full, v, groupsPerColumn, i.aggregation, i.groupSize);
     i.groupSize = size;
     const cut =
-      x.sorted === true && bounds.isFinite(v.bounds)
+      x.stamps === true && bounds.isFinite(v.bounds)
         ? reduce.inView(full, v.bounds, size)
         : full;
     const ops = reducer.reduce(cut, i.aggregation, size);
     i.drawn = ops;
     if (ops.length === 0) return;
-    ops.forEach(({ x, y }) => {
+    const buffered = ops.filter((op) => op.tail !== true);
+    buffered.forEach(({ x, y }) => {
       x.updateGLBuffer(ctx.renderCtx.buffers);
       y.updateGLBuffer(ctx.renderCtx.buffers);
     });
@@ -674,15 +704,15 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       : undefined;
     try {
       const regionTransform = ctx.renderCtx.scaleRegion(props.region).transform;
-      // Each op draws with the program of its y GL data type, one pass per type.
-      const first = ops[0].y.glDataType;
-      this.drawPass(ctx, ops, first, dataToDecimalScale, regionTransform);
-      for (let i = 1; i < ops.length; i++) {
-        const dt = ops[i].y.glDataType;
-        if (dt.equals(first)) continue;
+      // Each op but a tail draws with the program of its y GL data type, one pass per
+      // type. A tail draws with the bridges.
+      for (let i = 0; i < buffered.length; i++) {
+        const dt = buffered[i].y.glDataType;
         let drawn = false;
-        for (let j = 1; j < i && !drawn; j++) drawn = ops[j].y.glDataType.equals(dt);
-        if (!drawn) this.drawPass(ctx, ops, dt, dataToDecimalScale, regionTransform);
+        for (let j = 0; j < i && !drawn; j++)
+          drawn = buffered[j].y.glDataType.equals(dt);
+        if (!drawn)
+          this.drawPass(ctx, buffered, dt, dataToDecimalScale, regionTransform);
       }
       const bridges = bridgeVertices(ops, dataToDecimalScale);
       if (bridges.length > 0) {
@@ -758,13 +788,14 @@ const nearest = (
   let distance = Infinity;
   for (const op of ops) {
     const { x, xOffset, count } = op;
-    const first = Math.max(0, x.binarySearch(span.lower) - xOffset);
-    const end = Math.min(count, x.binarySearch(span.upper) - xOffset);
+    const gaps = x.nonFiniteRanges;
+    const first = Math.max(0, pair.search(x, span.lower, gaps) - xOffset);
+    const end = Math.min(count, pair.search(x, span.upper, gaps) - xOffset);
     const after = bounds.clamp(
       { lower: first, upper: end },
-      x.binarySearch(target) - xOffset,
+      pair.search(x, target, gaps) - xOffset,
     );
-    for (const i of [after - 1, after]) {
+    for (const i of [pair.finiteBefore(x, xOffset + after, gaps) - xOffset, after]) {
       if (i < first || i >= end) continue;
       const d = Math.abs(Number(x.at(xOffset + i, true)) - target);
       if (Number.isNaN(d) || d >= distance) continue;
