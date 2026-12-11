@@ -18,6 +18,7 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { FLAGS } from "@/flags";
 import type { Command } from "@/platform/command";
 
 export * from "@/feature/device/Connect";
@@ -41,5 +42,5 @@ export const COMMANDS: Command.Command[] = [
   ...Serial.Port.COMMANDS,
   ...TCP.Server.COMMANDS,
   ...UDP.Socket.COMMANDS,
-  ...CAN.Device.COMMANDS,
+  ...(FLAGS.typedCANBuses ? CAN.Bus.COMMANDS : CAN.Device.COMMANDS),
 ];
