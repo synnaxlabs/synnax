@@ -35,14 +35,14 @@ export const getIcon = (integration: Integration | null): Icon.ReactElement =>
   integration?.icon ?? DEVICE_ICON;
 
 /** Whether the integration's devices are hardware that the Driver finds. */
-export const isHardware = ({ key }: Integration): boolean =>
+const isHardware = ({ key }: Integration): boolean =>
   HARDWARE.some((h) => h.key === key);
 
 /**
  * Returns an opener for the form that sets up a device: the configure form of a
  * hardware integration, or the connect form of a network one.
  */
-export const useConfigureModal = (): ((
+const useConfigureModal = (): ((
   integration: Integration,
   deviceKey: device.Key,
 ) => void) => {

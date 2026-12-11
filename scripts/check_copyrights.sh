@@ -13,7 +13,6 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/common/copyright.sh"
 
-# Find git repository root
 GIT_ROOT=$(git rev-parse --show-toplevel 2> /dev/null || echo ".")
 
 # Detect __batch mode early; in that mode the script processes a chunk of files
@@ -38,10 +37,8 @@ else
     SEARCH_PATH="$GIT_ROOT/$SUBDIR"
 fi
 
-# Get the current year
 CURRENT_YEAR=$(date +%Y)
 
-# Read the base header template from licenses/headers/template.txt
 HEADER_TEMPLATE_FILE="$GIT_ROOT/licenses/headers/template.txt"
 
 if [ ! -f "$HEADER_TEMPLATE_FILE" ]; then
@@ -51,7 +48,6 @@ fi
 
 BASE_HEADER=$(cat "$HEADER_TEMPLATE_FILE")
 
-# Replace {{YEAR}} with current year
 BASE_HEADER="${BASE_HEADER//\{\{YEAR\}\}/$CURRENT_YEAR}"
 
 # Generate a line-comment header. Empty body lines emit just the prefix; non-empty
@@ -86,7 +82,6 @@ generate_block_header() {
     echo "$close"
 }
 
-# Generate expected headers for different comment styles
 EXPECTED_HEADER_SLASHES=$(generate_line_header "//" 1)
 EXPECTED_HEADER_HASH_TWO=$(generate_line_header "#" 2)
 EXPECTED_HEADER_HASH_ONE=$(generate_line_header "#" 1)
@@ -95,13 +90,10 @@ EXPECTED_HEADER_HTML=$(generate_block_header "<!--" "" "  " "  -->")
 EXPECTED_HEADER_REM=$(generate_line_header "rem" 1)
 EXPECTED_HEADER_SEMI=$(generate_line_header ";" 1)
 
-# Read .copyrightignore patterns
 declare -a IGNORE_PATTERNS
 if [ -f "$GIT_ROOT/.copyrightignore" ]; then
     while IFS= read -r pattern; do
-        # Skip empty lines and comments
         [[ -z $pattern || $pattern =~ ^[[:space:]]*# ]] && continue
-        # Remove leading/trailing whitespace
         pattern="${pattern#"${pattern%%[![:space:]]*}"}"
         pattern="${pattern%"${pattern##*[![:space:]]}"}"
         [[ -n $pattern ]] && IGNORE_PATTERNS+=("$pattern")
@@ -393,9 +385,7 @@ if [ "$BATCH_MODE" = "1" ]; then
     exit 0
 fi
 
-# ---------------------------------------------------------------------------
 # Main mode: enumerate files, dispatch to parallel workers, aggregate.
-# ---------------------------------------------------------------------------
 
 echo "Checking copyright headers in source files..."
 echo "Git root: $GIT_ROOT"
