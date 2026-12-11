@@ -844,6 +844,34 @@ describe("folder impact dialog", () => {
       await waitFor(async () => expect(await channelKeysIn(to)).toEqual([ch.key]));
     });
 
+    it("should name the path of a destination that another viewer moved into a new folder while the change stream lags", async () => {
+      const viewer = createTestClient();
+      const changes = holdChanges(viewer);
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(from);
+      await createProgram(pathOf(top.name, from.name, ch.name));
+      await renderChannelTree(top, viewer);
+      await openRow(from.name, ch.name);
+      dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
+      await findEnabled("Move");
+      changes.engage();
+      // The held stream keeps mid out of the viewer's cache.
+      const mid = await createFolder(top);
+      const move = impact.moveGroups([to.key], mid.key);
+      const { token } = await client.impact.plan(move);
+      await client.impact.apply(move, { token });
+      fireEvent.click(findLastButton("Move"));
+      await screen.findByText(CHANGED);
+      await findDialog(
+        `Move channel ${ch.name} to ${pathOf(top.name, mid.name, to.name)}`,
+      );
+      expect(changes.held()).toBeGreaterThan(0);
+      fireEvent.click(await findEnabled("Move"));
+      await waitFor(async () => expect(await channelKeysIn(to)).toEqual([ch.key]));
+    });
+
     it("should leave the folder where it was when the user cancels the move", async () => {
       const top = await createFolder();
       const folder = await createFolder(top);
