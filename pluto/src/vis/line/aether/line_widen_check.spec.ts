@@ -124,7 +124,7 @@ const mount = (x: Read, y: Read, back?: telem.LookBack) => {
   const l = h.child<line.Line>("line");
   // Draws a frame, then returns the x bounds of the next frame.
   const bounds = (): bounds.Bounds => {
-    l.render(PROPS);
+    lineTest.frame(l, PROPS);
     return l.xBounds().bounds;
   };
   // Serves new data for x, with new series.
