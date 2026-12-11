@@ -479,7 +479,7 @@ var _ = Describe("Text pass", Ordered, func() {
 				to := createFolder(ctx, UniqueChannelName(), nil)
 				ch := createIn(ctx, &from)
 				a := createArc(ctx, fn(ch.Name+" + "+from.Name+"."+ch.Name))
-				calc := createCalculated(ctx, "return "+from.Name+"."+ch.Name)
+				calc := createCalculation(ctx, "return "+from.Name+"."+ch.Name)
 				name, dir := ch.Name, from.Name
 				var acts []channel.Action
 				if renamed {
@@ -493,7 +493,7 @@ var _ = Describe("Text pass", Ordered, func() {
 				dispatch(ctx, ch.Key(), prepared, acts...)
 				Expect(arcText(ctx, a)).To(Equal(fn(name + " + " + dir + "." + name)))
 				Expect(
-					expression(ctx, calc.Key()),
+					expression(ctx, calc.Key),
 				).To(Equal("return " + dir + "." + name))
 			},
 			Entry("a rename, prepared outside the write lock", true, false, true),
