@@ -715,8 +715,7 @@ parameter list, and the list cannot be empty.
 - A `stage` or `sequence` parameter takes a variable that
   [names a copy](#named-top-level-stages-and-sequences) of a stage or sequence, or a
   `stage` or `sequence` parameter of the caller. An `inline` call can also pass a stage
-  of its own sequence (the next PR of this stack, SY-7475, deprecates `inline`). A line
-  that names the parameter acts on the argument.
+  of its own sequence. A line that names the parameter acts on the argument.
 - A top-level sequence or stage cannot be an argument. Declare a variable for it and
   pass the variable.
 
