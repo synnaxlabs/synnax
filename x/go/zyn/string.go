@@ -51,7 +51,7 @@ func (s StringZ) validateDestinationValue(dest reflect.Value) error {
 	for destType.Kind() == reflect.Pointer {
 		destType = destType.Elem()
 	}
-	if destType.Kind() == reflect.String || destType.String() == "uuid.UUID" {
+	if destType.Kind() == reflect.String || destType == reflect.TypeFor[uuid.UUID]() {
 		return nil
 	}
 	if s.expectedType != nil &&
@@ -160,7 +160,7 @@ func (s StringZ) Parse(data, dest any) error {
 		}
 		destVal = destVal.Elem()
 	}
-	if s.expectedType != nil && s.expectedType == reflect.TypeFor[uuid.UUID]() {
+	if s.dataType == UUIDT || destVal.Type() == reflect.TypeFor[uuid.UUID]() {
 		return s.setUUID(destVal, strData)
 	}
 	destVal.SetString(strData)

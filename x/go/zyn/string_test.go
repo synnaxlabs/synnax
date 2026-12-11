@@ -128,6 +128,20 @@ var _ = Describe("String", func() {
 			).To(MatchError(zyn.ErrInvalidDestinationType))
 		})
 
+		Specify("UUID destination", func() {
+			var dest uuid.UUID
+			Expect(
+				zyn.String().Parse("123e4567-e89b-12d3-a456-426614174000", &dest),
+			).To(Succeed())
+			Expect(dest.String()).To(Equal("123e4567-e89b-12d3-a456-426614174000"))
+		})
+
+		Specify("invalid string into a UUID destination", func() {
+			var dest uuid.UUID
+			Expect(zyn.String().Parse("hello", &dest)).
+				To(MatchError(validate.ErrValidation))
+		})
+
 		Specify("nil pointer", func() {
 			var dest *string
 			Expect(
