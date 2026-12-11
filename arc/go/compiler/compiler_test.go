@@ -3313,6 +3313,11 @@ var _ = Describe("Compiler", func() {
 				t := s[:2]
 				return f64(len(t)) + t[1]
 			}`, 4.0),
+			Entry("series slice with no bounds", `{
+				s series f64 := [1.0, 2.0, 3.0, 4.0, 5.0]
+				t := s[:]
+				return f64(len(t)) + t[4]
+			}`, 10.0),
 			Entry("series slice with a negative end", `{
 				s series f64 := [1.0, 2.0, 3.0, 4.0, 5.0]
 				t := s[0:-1]
