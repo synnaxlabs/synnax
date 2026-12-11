@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -38,8 +39,8 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 
-	It("Should give one entry to a calculation that the delete restricts and whose "+
-		"bare name it notes", func(ctx SpecContext) {
+	It("Should give one entry to a calculation whose bare name a delete notes, apart "+
+		"from the entry of its output", func(ctx SpecContext) {
 		f := group.Group{
 			Name:  "rig " + UniqueChannelName(),
 			Scope: resource.TypeChannel,
@@ -50,45 +51,53 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			IsIndex:  true,
 		}
 		x := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		calc := channel.Channel{Name: UniqueChannelName()}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Group.NewWriter(tx).Create(ctx, &f); err != nil {
+		calc := calculation.Calculation{}
+		var created []channel.Channel
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			if err = layer.Group.NewWriter(tx).Create(ctx, &f); err != nil {
 				return err
 			}
 			w := layer.Channel.NewWriter(tx)
 			idx.Group, x.Group = &f.Key, &f.Key
-			if err := w.Create(ctx, &idx); err != nil {
+			if err = w.Create(ctx, &idx); err != nil {
 				return err
 			}
 			x.LocalIndex = idx.LocalKey
-			if err := w.Create(ctx, &x); err != nil {
+			if err = w.Create(ctx, &x); err != nil {
 				return err
 			}
 			calc.Expression = "return " + x.Name
-			return w.Create(ctx, &calc)
+			created, err = layer.Calculation.NewWriter(tx).CreateOutput(
+				ctx,
+				&calc,
+				channel.Channel{Name: UniqueChannelName()},
+			)
+			return err
 		})).To(Succeed())
-		Expect(layer.Channel.NewRetrieve().
-			Where(channel.MatchKeys(calc.Key())).
-			Entry(&calc).
-			Exec(ctx, db)).To(Succeed())
-		Expect(calc.LocalIndex).ToNot(BeZero())
-		id := channel.ResourceID(calc.Key())
-		// The delete of the calculation's index restricts the calculation, and the
-		// delete of x notes its bare name.
+		Expect(created).To(HaveLen(2))
+		output, index := created[0], created[1]
+		// The delete of the output's index restricts the output, and the delete of x
+		// notes the bare name of the calculation.
 		planned := MustSucceed(layer.Impact.Plan(
 			ctx,
 			db,
 			[]resource.ID{
 				channel.ResourceID(x.Key()),
-				channel.ResourceID(calc.Index()),
+				channel.ResourceID(index.Key()),
 			},
 			impact.PlanOptions{},
 		))
-		of := lo.Filter(planned.Entries, func(e impact.Entry, _ int) bool {
-			return e.Record == id
-		})
-		Expect(of).To(HaveLen(1))
-		Expect(of[0].Effect).To(Equal(impact.EffectRestrict))
-		Expect(of[0].Notes).To(Equal([]impact.Note{impact.NoteBareRebind}))
+		of := func(id resource.ID) []impact.Entry {
+			return lo.Filter(planned.Entries, func(e impact.Entry, _ int) bool {
+				return e.Record == id
+			})
+		}
+		noted := of(calculation.ResourceID(calc.Key))
+		Expect(noted).To(HaveLen(1))
+		Expect(noted[0].Notes).To(Equal([]impact.Note{impact.NoteBareRebind}))
+		restricted := of(channel.ResourceID(output.Key()))
+		Expect(restricted).To(HaveLen(1))
+		Expect(restricted[0].Effect).To(Equal(impact.EffectRestrict))
+		Expect(restricted[0].Notes).To(BeEmpty())
 	})
 })

@@ -11,6 +11,8 @@ package apikey_test
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -21,6 +23,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -46,6 +49,8 @@ func TestAPIKey(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
+	// seal seals the tokens of keyed creates in specs.
+	seal        cipher.AEAD
 	db          *gorp.DB
 	node        disttestutil.Node
 	authSvc     *auth.Service
@@ -104,6 +109,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			APIKey:   apiKeySvc,
 		},
 	}))
+	seal = MustSucceed(cipher.NewGCMWithRandomNonce(
+		MustSucceed(aes.NewCipher(make([]byte, 32))),
+	))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),
@@ -112,7 +120,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
 	}))
-	createKey = bind.Write(binder, apiSvc.Create)
+	createKey = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	retrieveKeys = bind.Read(binder, func(
 		ctx context.Context,
 		snap bind.Snapshot,
@@ -128,6 +136,7 @@ func newService(svc *auth.Service) *apiapikey.Service {
 	return MustSucceed(apiapikey.NewService(apiapikey.ServiceConfig{
 		Auth:   svc,
 		APIKey: apiKeySvc,
+		Seal:   seal,
 	}))
 }
 
