@@ -62,6 +62,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(layer.Open(ctx, node))
 	apiSvc = MustSucceed(apigroup.NewService(apigroup.ServiceConfig{
+		DB:    db,
+		RBAC:  svc.RBAC,
 		Group: svc.Group,
 		Tree:  svc.Tree,
 	}))
