@@ -169,8 +169,9 @@ describe("group tree item", () => {
       parentID: group.resourceID(parent.key),
       stateOverrides: { nodes, expanded: [nodeKey(parent), nodeKey(child)] },
     });
+    const ungroup = await screen.findByText("Ungroup");
     const clicked = TimeStamp.now();
-    fireEvent.click(await screen.findByText("Ungroup"));
+    fireEvent.click(ungroup);
     await waitFor(async () =>
       expect(
         await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
