@@ -122,13 +122,13 @@ func openBenchWriter(b *testing.B, db *gorp.DB, layer *service.Layer) benchWrite
 		b.Fatalf("failed to grant: %v", err)
 	}
 	return benchWriter{
-		create:   bind.WriteRetrievable(binder, svc.Create),
+		create: bind.WriteRetrievable(binder, svc.Create),
 		dispatch: bind.WritePreparedRetrievable(
 			binder,
 			svc.PrepareDispatch,
 			svc.DispatchPrepared,
 		),
-		subject:  AuthedCtx(b.Context(), u),
+		subject: AuthedCtx(b.Context(), u),
 	}
 }
 
