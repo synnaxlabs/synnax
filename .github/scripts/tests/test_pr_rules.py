@@ -181,6 +181,9 @@ class TestStackDeadline:
 class TestMain:
     """Tests the reads and the exit status of the command."""
 
+    paths: list[str]
+    """The paths that the last run read."""
+
     def run(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -188,13 +191,16 @@ class TestMain:
         *argv: str,
         base_changes: str = "",
     ) -> None:
+        self.paths = []
+
         def gh(*args: str) -> str:
-            path = args[-3] if "--jq" in args else args[-1]
+            self.paths.append(args[-3] if "--jq" in args else args[-1])
+            path = self.paths[-1].split("?")[0]
             if path.endswith("/files"):
                 return "core/a.go\n"
             if path.endswith("/timeline"):
                 return base_changes
-            if "head=" in path:
+            if "head=" in self.paths[-1]:
                 return "3\n"
             return json.dumps(reads.pop(0) if len(reads) > 1 else reads[0])
 
@@ -203,6 +209,14 @@ class TestMain:
         monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
         monkeypatch.setattr(sys, "argv", ["pr_rules.py", "12", *argv])
         pr_rules.main()
+
+    def test_reads_lists_in_pages_of_100(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        with pytest.raises(SystemExit):
+            self.run(monkeypatch, [pull(base="sy-1-parent")], "180")
+        ends = ("/files", "/timeline")
+        lists = [p for p in self.paths if p.split("?")[0].endswith(ends)]
+        assert len(lists) == 2
+        assert all(p.endswith("?per_page=100") for p in lists)
 
     def test_passes(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

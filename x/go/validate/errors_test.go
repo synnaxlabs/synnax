@@ -19,7 +19,15 @@ import (
 
 type fieldError struct{ msg string }
 
-func (e *fieldError) Error() string { return e.msg }
+// Error panics on a nil receiver instead of reading through it. On some Windows CPUs,
+// the exception frame of a nil dereference overruns the goroutine stack and corrupts
+// the heap (golang/go#81238).
+func (e *fieldError) Error() string {
+	if e == nil {
+		panic("nil fieldError")
+	}
+	return e.msg
+}
 
 var _ = Describe("Errors", func() {
 	Describe("PathedError", func() {

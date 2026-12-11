@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import certificate, device, secret
+from synnax import certificate, secret
 from x import filter
 
 # A self-signed P-256 certificate valid until 2126, its key, and an unrelated key.
@@ -91,19 +91,23 @@ class TestCertificate:
         assert key.uses == [certificate.resource_id(c.key)]
 
     def test_retrieve_uses(self, client: sy.Synnax) -> None:
-        """Should return the devices that use a certificate when asked."""
+        """Should return the servers that use a certificate when asked."""
         c = client.certificates.create(certificate.NewStored(name="Server", pem=PEM))
-        dev = client.devices.create(
-            sy.opcua.Device(
+        server = client.opcua.servers.create(
+            sy.opcua.server.Server(
                 name="Uses server",
-                location="opc.tcp://localhost:4840",
                 rack=client.racks.retrieve_embedded_rack().key,
-                endpoint="opc.tcp://localhost:4840",
-                server_certificate=c.key,
+                connection=sy.opcua.server.Connection(
+                    endpoint="opc.tcp://localhost:4840",
+                    security=sy.opcua.server.SignSecurity(
+                        policy="Basic256Sha256",
+                        server_trust=sy.opcua.server.PinnedTrust(certificate=c.key),
+                    ),
+                ),
             )
         )
         retrieved = client.certificates.retrieve(key=c.key, include_uses=True)
-        assert retrieved.uses == [device.resource_id(dev.key)]
+        assert retrieved.uses == [sy.opcua.server.resource_id(server.key)]
         assert client.certificates.retrieve(key=c.key).uses is None
 
     def test_create_mismatched_key(self, client: sy.Synnax) -> None:

@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"sync"
 
 	"github.com/cockroachdb/cmux"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
@@ -38,13 +40,26 @@ type Listener struct {
 	Address address.Address
 	// TLS is the TLS configuration served on this Listener. It is nil in insecure mode.
 	TLS *tls.Config
-	// Loopback binds the Listener to the IPv4 loopback interface only. When false, the
-	// Listener binds the port on every interface.
+	// Loopback binds the Listener to the loopback interface only. A Listener with the
+	// host localhost also binds the IPv6 loopback interface when the machine has one,
+	// because clients can resolve localhost to ::1 first. When false, the Listener
+	// binds the port on every interface.
 	Loopback bool
 }
 
-// loopbackHost is the interface a Loopback Listener binds.
-const loopbackHost = "127.0.0.1"
+const (
+	// loopbackHost is the interface a Loopback Listener binds.
+	loopbackHost = "127.0.0.1"
+	// ipv6LoopbackHost is the second interface a Loopback Listener with the host
+	// localhost binds.
+	ipv6LoopbackHost = "::1"
+)
+
+// bindsIPv6Loopback reports whether the Listener also binds the IPv6 loopback
+// interface.
+func (l Listener) bindsIPv6Loopback() bool {
+	return l.Loopback && l.Address.Host() == "localhost"
+}
 
 // bindAddress returns the address the Listener passes to net.Listen.
 func (l Listener) bindAddress() string {
@@ -66,6 +81,10 @@ type Config struct {
 	Listeners []Listener
 	// Branches is a list of branches to serve.
 	Branches []Branch
+	// FaultGuard checks each panic that a branch recovers from a request handler.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
 }
 
 // Report implements the alamos.ReportProvider interface.
@@ -118,6 +137,8 @@ func (c Config) Override(other Config) Config {
 	c.Branches = override.Slice(c.Branches, other.Branches)
 	c.Debug = override.Nil(c.Debug, other.Debug)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
+	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
+	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
 	return c
 }
 
@@ -136,7 +157,7 @@ func (c Config) Validate() error {
 // It can also serve secure branches behind a TLS listener.
 type Server struct {
 	shutdown io.Closer
-	// listeners holds the bound listener of each Listener, in configuration order.
+	// listeners holds every bound socket. A Listener can bind more than one.
 	listeners []net.Listener
 	// addresses holds the resolved address of each Listener, in configuration order.
 	addresses []address.Address
@@ -182,17 +203,45 @@ func (s *Server) start() (err error) {
 		}
 		s.addresses = append(
 			s.addresses,
-			address.Newf("%s:%d", l.Address.Host(), tcpAddr.Port),
+			address.Address(
+				net.JoinHostPort(l.Address.Host(), strconv.Itoa(tcpAddr.Port)),
+			),
 		)
-		sCtx.Go(func(ctx context.Context) error {
-			mux := cmux.New(lis)
-			if *s.Security.Insecure {
-				return s.serveInsecure(sCtx, l, mux)
-			}
-			return s.serveSecure(sCtx, l, mux)
-		}, signal.WithKey("server_"+l.Address.String()), signal.RecoverWithErrOnPanic())
+		s.serve(sCtx, l, lis)
+		if l.bindsIPv6Loopback() {
+			s.bindIPv6Loopback(sCtx, l, tcpAddr.Port)
+		}
 	}
 	return nil
+}
+
+// bindIPv6Loopback binds the IPv6 loopback interface on the port the Listener bound
+// over IPv4. A machine without IPv6 cannot bind it, and the Listener still serves
+// IPv4, so a failed bind is only logged.
+func (s *Server) bindIPv6Loopback(sCtx signal.Context, l Listener, port int) {
+	addr := net.JoinHostPort(ipv6LoopbackHost, strconv.Itoa(port))
+	bound, err := net.Listen("tcp", addr)
+	if err != nil {
+		s.L.Warn(
+			"failed to bind the IPv6 loopback interface, serving IPv4 only",
+			zap.String("listener", l.Address.String()),
+			zap.Error(err),
+		)
+		return
+	}
+	lis := &sharedListener{Listener: bound}
+	s.listeners = append(s.listeners, lis)
+	s.serve(sCtx, l, lis)
+}
+
+func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
+	sCtx.Go(func(ctx context.Context) error {
+		mux := cmux.New(lis)
+		if *s.Security.Insecure {
+			return s.serveInsecure(sCtx, l, mux)
+		}
+		return s.serveSecure(sCtx, l, mux)
+	}, signal.WithKey("server_"+lis.Addr().String()), signal.RecoverWithErrOnPanic())
 }
 
 // Addresses returns the address each Listener bound to, in configuration order. A
@@ -308,6 +357,7 @@ func (s *Server) baseBranchContext(l Listener) BranchContext {
 		Security:        s.Security,
 		ServerName:      l.Address.Host(),
 		TLS:             l.TLS,
+		FaultGuard:      s.FaultGuard,
 	}
 }
 

@@ -32,7 +32,6 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   return [enter, beside, rename].filter((a) => a != null);
 };
 
-/** The channel as a list, empty when no channel is set. */
 const toList = (key: channel.Key | undefined): channel.Key[] =>
   key == null || key === 0 ? [] : [key];
 
