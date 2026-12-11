@@ -201,9 +201,11 @@ x::errors::Error Config::load_remote() {
     );
 }
 
-x::errors::Error Config::check_core() const {
-    const auto client = synnax::Synnax(this->connection);
-    const auto core = client.connectivity->check();
+x::errors::Error Config::check_core(const Compatible &compatible) const {
+    // A new client warns of the version mismatch again at its first check.
+    const auto client = this->hold.client != nullptr ? this->hold.client
+                                                     : this->new_client();
+    const auto core = client->connectivity->check();
     const auto [cluster_key, err] = parse_cluster_key(core);
     if (err) return err;
     if (cluster_key != this->remote_info.cluster_key)
@@ -213,16 +215,19 @@ x::errors::Error Config::check_core() const {
                 this->remote_info.cluster_key.to_string() +
                 ". The Driver stops so that it can start again on the new cluster"
         );
-    const bool incompatible = !synnax::connection::versions_compatible(
-        driver::version::get(),
-        core.node_version
-    );
-    if (incompatible != this->incompatible_core_version.has_value())
+    const bool incompatible = !compatible(core.node_version);
+    if (incompatible == this->incompatible_core_version.has_value())
+        return x::errors::NIL;
+    if (incompatible)
         return x::errors::Error(
-            CORE_CHANGED,
-            "the Core now runs version " + core.node_version +
-                ". The Driver stops so that it can start again for this version"
+            NEEDS_UPDATE,
+            "Core " + core.node_version + " runs another minor than Driver " +
+                std::string(driver::version::get()) + "."
         );
-    return x::errors::NIL;
+    return x::errors::Error(
+        CORE_CHANGED,
+        "the Core now runs version " + core.node_version +
+            ". The Driver stops so that it can start again for this version"
+    );
 }
 }

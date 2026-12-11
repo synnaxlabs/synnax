@@ -19,6 +19,9 @@
 #endif
 
 #include "absl/crc/crc32c.h"
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/auth/auth.h"
@@ -273,6 +276,102 @@ TEST_F(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
     const auto status = scanner().status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
     EXPECT_FALSE(status.details.running);
+    ASSERT_NIL(r.stop());
+}
+
+/// @brief returns the HTTP scanner task of rack with its status, or an empty task when
+/// the rack has none yet.
+synnax::task::Task http_scanner(const synnax::rack::Rack &rack) {
+    auto tasks = ASSERT_NIL_P(rack.tasks.retrieve(
+        synnax::task::Where{.type = http::SCAN_TASK_TYPE},
+        synnax::task::RetrieveOptions{.include_status = true}
+    ));
+    EXPECT_LE(tasks.size(), 1);
+    return tasks.empty() ? synnax::task::Task{} : tasks[0];
+}
+
+/// @brief returns the message of the status of rack, or an empty string when it has
+/// none.
+std::string rack_message(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
+    const auto [remote, err] = client.racks.retrieve(
+        rack.key,
+        synnax::rack::RetrieveOptions{.include_status = true}
+    );
+    return err || !remote.status.has_value() ? "" : remote.status->message;
+}
+
+/// @brief counts the error lines that contain text while in scope.
+class ErrorCounter final : public absl::LogSink {
+    const std::string text;
+    std::atomic<size_t> lines = 0;
+
+public:
+    explicit ErrorCounter(std::string text): text(std::move(text)) {
+        absl::AddLogSink(this);
+    }
+
+    ~ErrorCounter() override { absl::RemoveLogSink(this); }
+
+    void Send(const absl::LogEntry &entry) override {
+        if (entry.log_severity() == absl::LogSeverity::kError &&
+            entry.text_message().contains(this->text))
+            ++this->lines;
+    }
+
+    [[nodiscard]] size_t count() const { return this->lines.load(); }
+};
+
+/// @brief it should keep a running task through a reconnect to a Core on another minor,
+/// report that the Driver needs an update, and run as before once the Core is
+/// compatible again.
+TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("new minor rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic compatible = true;
+    std::atomic shut_down = false;
+    std::atomic<size_t> checks = 0;
+    Rack r(FAST_RETRY, [&](const std::string &) {
+        ++checks;
+        return compatible.load();
+    });
+    r.start(args, [&] { shut_down = true; });
+    const auto scanner_running = [&] {
+        const auto t = http_scanner(rack);
+        return t.status.has_value() && t.status->details.running;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        scanner_running(),
+        std::chrono::seconds(30),
+        std::chrono::milliseconds(100)
+    );
+    pipe.pause();
+    compatible = false;
+    pipe.resume();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        NEEDS_UPDATE_MSG,
+        std::chrono::seconds(30),
+        std::chrono::milliseconds(100)
+    );
+    // The rack waits between the checks of a Core on another minor without a log
+    // line for each check.
+    const ErrorCounter retries("retry");
+    const auto checked = checks.load();
+    ASSERT_EVENTUALLY_GE(checks.load(), checked + 5);
+    ASSERT_EQ(retries.count(), 0);
+    ASSERT_FALSE(shut_down);
+    ASSERT_TRUE(scanner_running());
+    compatible = true;
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        "Driver is running",
+        std::chrono::seconds(30),
+        std::chrono::milliseconds(100)
+    );
+    ASSERT_TRUE(scanner_running());
+    ASSERT_FALSE(shut_down);
     ASSERT_NIL(r.stop());
 }
 

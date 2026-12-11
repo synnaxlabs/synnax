@@ -22,6 +22,7 @@ cc_library(
         "//client/cpp/status",
         "//driver/common",
         "//driver/pipeline",
+        "//driver/rack/gate",
         "//driver/task",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
