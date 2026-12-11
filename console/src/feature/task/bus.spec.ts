@@ -127,7 +127,9 @@ describe.each(MAKES)("$name tasks", ({ sentenceName, task: t, createDevice }) =>
     const created = await client.tasks.retrieve({ key: tab.resource.key });
     expect(created.type).toBe(t.READ_TYPE);
     // Other specs on the shared Core can hold devices of the make too, so the draft
-    // binds this device only when it is the one device of the make.
-    expect(["", dev.key]).toContain((created.config as { device: string }).device);
+    // binds this device only when it is the one device of the make. An unbound draft
+    // has no device, or an empty one.
+    const { device } = created.config as { device?: string };
+    expect([undefined, "", dev.key]).toContain(device);
   });
 });
