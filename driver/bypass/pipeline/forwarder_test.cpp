@@ -4444,9 +4444,9 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffAfterTheDrainerWritesTheStoppedGiver) {
     ASSERT_EQ(low.dropped().total(), 0);
 }
 
-/// @brief it should open at an authority that the task lowered to while it waited for
-/// its turn, so the reconnect does not take back a channel that the task gave up.
-TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityItLoweredToDuringItsTurnWait) {
+/// @brief it should open at the authority of the frames that it queued while it waited
+/// for its turn, and send a decrease that it queued after them once it sends them.
+TEST_F(ForwarderSpoolTest, SendsADecreaseOfItsTurnWaitAfterItsQueuedFrames) {
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     {
         Forwarder high(
@@ -4481,8 +4481,17 @@ TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityItLoweredToDuringItsTurnWait) {
     for (const auto key: shared)
         ASSERT_NIL(this->spool->remove(key));
     ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
-    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{50}));
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{200}));
+    ASSERT_EVENTUALLY_EQ(server->authority_changes->size(), 1);
     ASSERT_NIL(low.close());
+    ASSERT_EQ(
+        server->authority_changes->at(0).authorities,
+        (std::vector<x::control::Authority>{50})
+    );
+    using ::driver::pipeline::testutil::OpType;
+    ASSERT_EQ(server->ops->size(), 2);
+    ASSERT_EQ(server->ops->at(0), OpType::Write);
+    ASSERT_EQ(server->ops->at(1), OpType::SetAuthority);
 }
 
 /// @brief it should give a replay that the Core refuses to the drainer, show the
