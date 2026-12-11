@@ -581,7 +581,9 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		content := MustContentOf(resp, "types.gen.ts")
-		Expect(content).To(ContainSubstring(".min(1).check(zod.maxLength(64))"))
+		Expect(
+			content,
+		).To(ContainSubstring(`name: z.string().min(1, "Name is required").check(zod.maxLength(64, { label: "Name", when: zod.filled }))`))
 		Expect(content).To(ContainSubstring(`import { zod } from "@synnaxlabs/x"`))
 	})
 
@@ -594,7 +596,10 @@ var _ = Describe("Validation Rules", func() {
 			}
 		`
 		resp := MustGenerate(source, "item", loader, p)
-		ExpectContent(resp, "types.gen.ts").ToContain(`.check(zod.minLength(2))`)
+		ExpectContent(
+			resp,
+			"types.gen.ts",
+		).ToContain(`.check(zod.minLength(2, { label: "Name" }))`)
 	})
 
 	It("Should check the decoded byte count of a bytes field", func() {
@@ -612,7 +617,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`data: binary.bytesZ.check(zod.minBytes(1)).check(zod.maxBytes(64))`,
+			`data: binary.bytesZ.check(zod.minBytes(1, { label: "Data" })).check(zod.maxBytes(64, { label: "Data" }))`,
 			`import { binary, zod } from "@synnaxlabs/x"`,
 		)
 	})
@@ -654,7 +659,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
-			ToContain(`node: z.string().check(zod.maxUTF8Bytes(4096))`)
+			ToContain(`node: z.string().check(zod.maxUTF8Bytes(4096, { label: "Node" }))`)
 	})
 
 	It("Should check a multiple_of step on a number", func() {
@@ -737,9 +742,9 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`points: pointZ.array().min(2, "must hold at least 2 items")`+
+			`points: pointZ.array().min(2, "Points must hold at least 2 items")`+
 				`.check(zod.increasing((item: Point) => item.preScaled, "preScaled")),`,
-			`.array().min(1, "must be non-empty")`+
+			`.array().min(1, "Coeffs is required")`+
 				`.check(zod.increasing((item: number) => item)),`,
 		)
 	})
@@ -754,7 +759,48 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
-			ToContain(`z.string().check(zod.maxLength(64)).default("x")`)
+			ToContain(`z.string().check(zod.maxLength(64, { label: "Name" })).default("x")`)
+	})
+
+	It("Should name a field of several words in its length check", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				redirect_uri string @validate { max_length 2048 }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(`zod.maxLength(2048, { label: "Redirect URI" })`)
+	})
+
+	It("Should leave out a minimum length of 1 on a required string", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				name string @validate {
+					required
+					min_length 1
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(`name: z.string().min(1, "Name is required"),`)
+	})
+
+	It("Should leave out a minimum length of 0", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				name string @validate { min_length 0 }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(`name: z.string(),`)
 	})
 
 	It("Should emit min(1, ...) for required string", func() {
@@ -784,7 +830,24 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`host: z.string().min(1, "Host is required").check(zod.maxLength(253, { when: zod.filled })).refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
+			`host: z.string().min(1, "Host is required").check(zod.maxLength(253, { label: "Host", when: zod.filled })).refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
+		)
+	})
+
+	It("Should treat a minimum length of 1 as required", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				host string @validate {
+					min_length 1
+					pattern "^[a-z]+$" "must be lowercase letters"
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`host: z.string().min(1, "Host is required").refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
 		)
 	})
 
@@ -802,7 +865,7 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`code: z.string().min(1, "Code is required").check(zod.minLength(3, { when: zod.filled })).check(zod.maxUTF8Bytes(64, { when: zod.filled }))`,
+			`code: z.string().min(1, "Code is required").check(zod.minLength(3, { label: "Code", when: zod.filled })).check(zod.maxUTF8Bytes(64, { label: "Code", when: zod.filled }))`,
 		)
 	})
 
@@ -848,7 +911,7 @@ var _ = Describe("Validation Rules", func() {
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
 			ToContain(
-				`names: z.string().array().min(1, "names is required"),`,
+				`names: z.string().array().min(1, "Names is required"),`,
 				`tags: zod.nullToUndefined(z.string().array()),`,
 			)
 	})

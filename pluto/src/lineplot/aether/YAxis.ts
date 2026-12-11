@@ -7,20 +7,41 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, box, direction, location, scale, xy } from "@synnaxlabs/x";
+import { bounds, box, direction, location, scale } from "@synnaxlabs/x";
 
-import { type AxisRenderProps, BaseAxis, baseAxisStateZ } from "@/lineplot/aether/axis";
-import type { Layout, Trace } from "@/lineplot/aether/layout";
+import {
+  AXES,
+  type AxisLayoutContext,
+  BaseAxis,
+  baseAxisStateZ,
+} from "@/lineplot/aether/axis";
+import type { Coordinates, Trace } from "@/lineplot/aether/coordinates";
 import { rule } from "@/lineplot/rule/aether";
+import type { axis } from "@/vis/axis";
 import { line } from "@/vis/line/aether";
+import { render } from "@/vis/render";
 
 export const yAxisStateZ = baseAxisStateZ.extend({
   location: location.xZ.default("left"),
 });
 
-export interface YAxisProps extends AxisRenderProps {
-  /** The layout of the parent x axis. Y bounds cover only samples inside its bounds. */
-  layout: Layout;
+export interface YAxisLayoutContext extends AxisLayoutContext {
+  /** The coordinates of the parent x axis. Y bounds cover only samples inside them. */
+  coordinates: Coordinates;
+}
+
+/** What a y axis draws in a frame. */
+export interface YAxisLayout {
+  coordinates: Coordinates;
+  plot: box.Box;
+  /** Maps the values of the axis to decimal positions across the viewport. */
+  scale: scale.Transform;
+  /** The ticks of the axis, or null when the frame does not draw them. */
+  axis: axis.Layout | null;
+  /** The lines and the rules of the axis, in that order. */
+  children: render.Entry[];
+  /** The first error that the bounds of the axis or a child met. */
+  error: Error | null;
 }
 
 type Children = line.Line | rule.Rule;
@@ -35,19 +56,23 @@ const invalidArea = (region: box.Box): boolean =>
 // lineProps returns the props of the line of key, which draws with the scale of its
 // segment.
 const lineProps = (
-  layout: Layout,
-  region: box.Box,
-  yScale: scale.Transform,
+  { coordinates, plot, scale: yScale }: YAxisLayout,
   key: string,
 ): line.LineProps => ({
-  region,
-  dataToDecimalScale: new scale.XY(layout.segment(key).scale, yScale),
-  span: layout.span(key),
+  region: plot,
+  dataToDecimalScale: new scale.XY(coordinates.segment(key).scale, yScale),
+  span: coordinates.span(key),
 });
 
-export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
+const PASSES = [AXES];
+
+export class YAxis
+  extends BaseAxis<typeof baseAxisStateZ, Children>
+  implements render.Element<YAxisLayoutContext, YAxisLayout>
+{
   static readonly TYPE = "YAxis";
   override schema = baseAxisStateZ;
+  readonly passes = PASSES;
 
   /** @returns the window of each visible line. */
   traces(): Trace[] {
@@ -58,98 +83,80 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
     }));
   }
 
-  bounds(hold: boolean, layout: Layout): bounds.Bounds {
-    const [bound, err] = this.iBounds(hold, () => this.dataBounds(layout));
+  bounds(hold: boolean, coordinates: Coordinates): bounds.Bounds {
+    const [bound, err] = this.iBounds(hold, () => this.dataBounds(coordinates));
     if (err != null) throw err;
     return bound;
   }
 
   /**
-   * Draws the axis, its rules, and its lines that are not raised. Adds a draw of each
-   * raised line to raised, for the plot to run after every axis draws.
+   * Lays out the ticks of the axis, and each line and rule that draws in the frame of
+   * ctx. An error does not stop the layout, so the axis still shows.
    */
-  render(props: YAxisProps, raised: Array<() => void>): void {
-    if (this.deleted) return;
-    const [dataToDecimalScale, error] = this.dataToDecimalScale(props);
+  layout(ctx: YAxisLayoutContext): YAxisLayout {
+    const { coordinates, plot, container, canvases } = ctx;
+    const [dataToDecimalScale, boundsErr] = this.dataToDecimalScale(ctx);
     // The y-axis is inverted in decimal space.
     const decimalToDataScale = dataToDecimalScale.invert().reverse();
-    this.renderAxis(props, decimalToDataScale);
-    this.renderLines(props, dataToDecimalScale, raised);
-    this.renderRules(props, decimalToDataScale);
-
-    // Throw after the render so that the user still has a visible axis.
-    if (error != null) throw error;
-  }
-
-  private renderLines(
-    { layout, plot, canvases }: YAxisProps,
-    yScale: scale.Transform,
-    raised: Array<() => void>,
-  ): void {
-    if (!canvases.includes("gl") || invalidArea(plot)) return;
-    this.lines.forEach((el) => {
-      const props = lineProps(layout, plot, yScale, el.key);
-      if (el.raised) raised.push(() => el.render(props));
-      else el.render(props);
-    });
-  }
-
-  private renderRules(
-    { container, plot, canvases }: YAxisProps,
-    decimalToDataScale: scale.Transform,
-  ): void {
-    if (!canvases.includes("upper2d")) return;
+    const layout: YAxisLayout = {
+      coordinates,
+      plot,
+      scale: dataToDecimalScale,
+      axis: this.layoutAxis(ctx, decimalToDataScale),
+      children: [],
+      error: boundsErr,
+    };
+    const add = <C extends render.LayoutContext, L>(
+      el: render.Element<C, L>,
+      childCtx: C,
+    ): void => {
+      if (!render.drawsOn(el.passes, canvases)) return;
+      try {
+        layout.children.push(render.entry(el, el.layout(childCtx)));
+      } catch (e) {
+        layout.error ??= e as Error;
+      }
+    };
+    if (!invalidArea(plot))
+      this.lines.forEach((el) => add(el, { ...ctx, ...lineProps(layout, el.key) }));
     const { location } = this.state;
-    const { render } = this.internal;
-    const scissor = box.construct(
-      box.left(container),
-      box.top(plot),
-      box.width(container),
-      box.height(plot),
+    this.rules.forEach((el) =>
+      add(el, { ...ctx, container, plot, decimalToDataScale, location }),
     );
-    const clearScissor = render.scissor(scissor, xy.ZERO, ["upper2d"]);
-    const props = { container, plot, decimalToDataScale, location };
-    this.rules.map((el) => el.render(props));
-    clearScissor();
+    return layout;
   }
 
-  findByXValue(props: Omit<YAxisProps, "canvases">, target: number): line.FindResult[] {
-    const yScale = this.yScale(props);
+  draw(layout: YAxisLayout): void {
+    this.drawAxis(layout.axis);
+  }
+
+  afterDraw(layout: YAxisLayout): void {
+    this.storeSize(layout.axis);
+  }
+
+  findByXValue(layout: YAxisLayout, target: number): line.FindResult[] {
     return this.lines.map((el) => ({
-      ...el.findByXValue(lineProps(props.layout, props.plot, yScale, el.key), target),
+      ...el.findByXValue(lineProps(layout, el.key), target),
       units: this.state.label,
     }));
   }
 
-  /** @returns the point each line drew at its last render whose x is nearest target. */
-  findDrawnByXValue(
-    props: Omit<YAxisProps, "canvases">,
-    target: number,
-  ): line.FindResult[] {
-    const yScale = this.yScale(props);
+  /** @returns the point each line drew in its last frame whose x is nearest target. */
+  findDrawnByXValue(layout: YAxisLayout, target: number): line.FindResult[] {
     return this.lines.map((el) => ({
-      ...el.findDrawnByXValue(
-        lineProps(props.layout, props.plot, yScale, el.key),
-        target,
-      ),
+      ...el.findDrawnByXValue(lineProps(layout, el.key), target),
       units: this.state.label,
     }));
-  }
-
-  private yScale(props: Omit<YAxisProps, "canvases">): scale.Transform {
-    const [s, error] = this.dataToDecimalScale(props);
-    if (error != null) throw error;
-    return s;
   }
 
   // dataToDecimalScale returns the scale from the axis values to decimal positions
   // across the viewport, with the error that the bounds of the axis met.
   private dataToDecimalScale({
     hold,
-    layout,
+    coordinates,
     viewport,
-  }: Omit<YAxisProps, "canvases">): [scale.Transform, Error | null] {
-    const [b, err] = this.iBounds(hold, () => this.dataBounds(layout));
+  }: YAxisLayoutContext): [scale.Transform, Error | null] {
+    const [b, err] = this.iBounds(hold, () => this.dataBounds(coordinates));
     const dir = direction.swap(direction.construct(this.state.location));
     return [
       scale.Transform.scale<number>(b)
@@ -170,9 +177,12 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
 
   // dataBounds returns the y bounds of each visible line over its span inside the
   // bounds of the x axis. A line with no time there gives none.
-  private dataBounds(layout: Layout): line.DataBounds[] {
+  private dataBounds(coordinates: Coordinates): line.DataBounds[] {
     return this.visibleLines.flatMap((el) => {
-      const window = bounds.intersection([layout.span(el.key), layout.bounds]);
+      const window = bounds.intersection([
+        coordinates.span(el.key),
+        coordinates.bounds,
+      ]);
       return window.lower < window.upper ? [el.yBounds(window)] : [];
     });
   }

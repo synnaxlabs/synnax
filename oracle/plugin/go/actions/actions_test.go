@@ -65,6 +65,53 @@ var _ = Describe("Go Actions Plugin", func() {
 			})
 		})
 
+		Context("types that Go omits", func() {
+			It("Should emit no actions for the omitted type", func() {
+				source := `
+					@go output "core/pkg/service/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+
+						@go omit
+					}
+
+					Gauge struct {
+						key uuid
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				Expect(resp.Files).To(BeEmpty())
+			})
+		})
+
+		Context("two types with actions in one output", func() {
+			It("Should return an error", func() {
+				source := `
+					@go output "core/pkg/service/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+					}
+
+					Gauge struct {
+						key uuid
+
+						action Clear {}
+					}
+				`
+				req := MustGenerateRequest(source, "counter", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"core/pkg/service/counter: only one type with actions is allowed per " +
+						"output, found counter.Counter and counter.Gauge",
+				)))
+			})
+		})
+
 		Context("unions with actions", func() {
 			It("Should emit actions that reduce the union", func() {
 				source := `
