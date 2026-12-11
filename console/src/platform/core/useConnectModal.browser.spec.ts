@@ -23,12 +23,18 @@ import {
 } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
-import { type ConsolePreloadedState, findDialogTriggerByText } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  findDialogTriggerByText,
+  TLS_PROXY,
+} from "@/testutil";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreSelectable: boolean } => ({
-  engine: "web",
-  coreSelectable: true,
-}));
+const mocks = vi.hoisted(
+  (): { engine: "web" | "tauri"; coreSelectable: boolean; tlsProxy?: string } => ({
+    engine: "web",
+    coreSelectable: true,
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -124,6 +130,7 @@ describe("useConnectModal", () => {
   describe("CNSA 2.0", () => {
     afterEach(() => {
       mocks.engine = "web";
+      mocks.tlsProxy = undefined;
     });
 
     it("should not offer CNSA 2.0 in a browser", async () => {
@@ -133,8 +140,15 @@ describe("useConnectModal", () => {
 
     it("should offer CNSA 2.0 on desktop", async () => {
       mocks.engine = "tauri";
+      mocks.tlsProxy = TLS_PROXY;
       await openConnect([]);
       expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
+    });
+
+    it("should not offer CNSA 2.0 on desktop when the proxy did not start", async () => {
+      mocks.engine = "tauri";
+      await openConnect([]);
+      expect(await securityValues("None")).toEqual(["None", "TLS"]);
     });
 
     it("should keep CNSA 2.0 for an edited CNSA 2.0 Core in a browser", async () => {
@@ -181,8 +195,10 @@ describe("useConnectModal", () => {
       ["TLS (CNSA 2.0)", true],
     ])("should save %s as TLS with cnsa2 %s", async (value, cnsa2) => {
       mocks.engine = "tauri";
+      mocks.tlsProxy = TLS_PROXY;
       onTestFinished(() => {
         mocks.engine = "web";
+        mocks.tlsProxy = undefined;
       });
       const { store } = await openConnect([]);
       fillConnectForm("TLSTest", "localhost", "9092");

@@ -67,12 +67,13 @@ const CNSA2_TOOLTIP = (
 );
 
 /**
- * Only the desktop Console has the proxy that offers the CNSA 2.0 algorithms. In a
- * browser, a Core that already uses them keeps the value, so a save does not drop it.
+ * Only the proxy of the desktop Console offers the CNSA 2.0 algorithms, so the value
+ * shows only while the proxy runs. A Core that already uses them keeps the value, so a
+ * save does not drop it.
  */
 const SecurityField = (): ReactElement => {
   const security = Form.useFieldValue(path.security);
-  const cnsa2 = Session.Runtime.ENGINE === "tauri" || security === "cnsa2";
+  const cnsa2 = Session.Runtime.TLS_PROXY != null || security === "cnsa2";
   return (
     <Form.Field<Security> path={path.security} label="Security">
       {(p) => (
