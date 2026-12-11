@@ -2677,7 +2677,8 @@ TEST_F(ForwarderSpoolTest, KeepsASpillThatTheSpoolRefusesForAReachableCore) {
         for (size_t i = 1; i < frames; i++)
             ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     });
-    ASSERT_EVENTUALLY_GE(refusals->load(), 1);
+    // The first call is the claim at the open, before the spill.
+    ASSERT_EVENTUALLY_GE(refusals->load(), 2);
     server->allow(frames);
     writes.join();
     ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
@@ -2711,7 +2712,7 @@ TEST_F(ForwarderSpoolTest, SpillsAgainOnceItSendsTheRefusedFrames) {
         for (size_t i = 1; i < frames; i++)
             ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     });
-    ASSERT_EVENTUALLY_TRUE(refused->load());
+    ASSERT_EVENTUALLY_GE(calls->load(), 2);
     server->allow(frames);
     writes.join();
     ASSERT_EVENTUALLY_EQ(server->written.load(), frames);
@@ -3329,7 +3330,7 @@ TEST_F(ForwarderSpoolTest, CommitsAReplayAfterCommitFramesFrames) {
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .commit_interval = x::telem::HOUR,
-         .commit_frames = 5,
+         .commit_frames = 2,
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = segment_header()}
@@ -3345,7 +3346,8 @@ TEST_F(ForwarderSpoolTest, CommitsAReplayAfterCommitFramesFrames) {
     ASSERT_NIL(forwarder.close());
     const auto written = server->written_values();
     const auto committed = server->committed.load();
-    ASSERT_GE(committed, 5);
+    // The last commit came at most two frames before the loss.
+    ASSERT_GE(committed, written.size() - 2);
     const std::set<float> confirmed(
         written.begin(),
         written.begin() + static_cast<std::ptrdiff_t>(committed)
