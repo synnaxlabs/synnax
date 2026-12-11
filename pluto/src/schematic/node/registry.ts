@@ -93,7 +93,6 @@ export const channelsOf = (config: Config): channel.Key[] => {
   return unique.unique(keys.filter((key) => key !== 0));
 };
 
-// The channels that the symbol the config draws writes commands to.
 const commandChannelsOf = (config: Config): channel.Key[] => {
   if (config.variant !== SYMBOL_VARIANT)
     return "commandChannel" in config ? [config.commandChannel] : [];

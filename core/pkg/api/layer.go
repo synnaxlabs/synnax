@@ -15,6 +15,7 @@ package api
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/samber/lo"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
@@ -247,6 +249,21 @@ type Transport struct {
 	ColorDispatch freighter.UnaryServer[color.DispatchRequest, color.DispatchResponse]
 	// ColorRetrieveBuiltins returns the shipped values of the built-in named colors.
 	ColorRetrieveBuiltins freighter.UnaryServer[struct{}, color.RetrieveBuiltinsResponse]
+	// CALCULATION
+	CalculationCreate freighter.UnaryServer[
+		calculation.CreateRequest,
+		calculation.CreateResponse,
+	]
+	CalculationRetrieve freighter.UnaryServer[
+		calculation.RetrieveRequest,
+		calculation.RetrieveResponse,
+	]
+	CalculationDelete freighter.UnaryServer[calculation.DeleteRequest, struct{}]
+	// CalculationDispatch applies path actions to a calculation.
+	CalculationDispatch freighter.UnaryServer[
+		calculation.DispatchRequest,
+		calculation.DispatchResponse,
+	]
 	// ENUMERATION
 	EnumerationCreate freighter.UnaryServer[
 		enumeration.CreateRequest,
@@ -522,6 +539,7 @@ type Layer struct {
 	Label          *label.Service
 	Color          *color.Service
 	Enumeration    *enumeration.Service
+	Calculation    *calculation.Service
 	Rack           *rack.Service
 	Task           *task.Service
 	Device         *device.Service
@@ -741,6 +759,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.ColorDispatch,
 		t.ColorRetrieveBuiltins,
 
+		// CALCULATION
+		t.CalculationCreate,
+		t.CalculationRetrieve,
+		t.CalculationDelete,
+		t.CalculationDispatch,
+
 		// ENUMERATION
 		t.EnumerationCreate,
 		t.EnumerationRetrieve,
@@ -925,7 +949,7 @@ func (l *Layer) BindTo(t Transport) {
 		return l.Session.Retrieve(ctx, snap, req)
 	}))
 	t.AuthSessionDelete.BindHandler(bind.Write(l.binder, l.Session.Delete))
-	t.AuthAPIKeyCreate.BindHandler(bind.Write(l.binder, l.APIKey.Create))
+	bind.Create(l.binder, t.AuthAPIKeyCreate, l.APIKey.Create, l.APIKey.Replay())
 	t.AuthAPIKeyRetrieve.BindHandler(bind.Read(l.binder, func(
 		ctx context.Context,
 		snap bind.Snapshot,
@@ -990,14 +1014,16 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
+	t.ChannelCreate.BindHandler(bind.WriteRetrievable(l.binder, l.Channel.Create))
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
 	t.ImpactPlan.BindHandler(bind.Read(l.binder, l.Impact.Plan))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	t.ChannelCountLimited.BindHandler(bind.Read(l.binder, l.Channel.CountLimited))
-	t.ChannelDispatch.BindHandler(bind.Write(l.binder, l.Channel.Dispatch))
+	t.ChannelDispatch.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
+	)
 
 	// FRAME
 	t.FrameWriter.BindHandler(l.Framer.Write)
@@ -1015,13 +1041,13 @@ func (l *Layer) BindTo(t Transport) {
 	t.ResourceRetrieve.BindHandler(bind.Read(l.binder, l.Resource.Retrieve))
 
 	// GROUP
-	t.GroupCreate.BindHandler(bind.Write(l.binder, l.Group.Create))
+	bind.Create(l.binder, t.GroupCreate, l.Group.Create, l.Group.Replay())
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
 	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
 	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
 
 	// BATCH
-	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
+	t.Batch.BindHandler(bind.WriteRetrievable(l.binder, l.Batch.Exec))
 
 	// RANGE
 	t.RangeRetrieve.BindHandler(bind.Read(l.binder, l.Range.Retrieve))
@@ -1036,7 +1062,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.KVDispatch.BindHandler(bind.Write(l.binder, l.KV.Dispatch))
 
 	// PROJECT
-	t.ProjectCreate.BindHandler(bind.Write(l.binder, l.Project.Create))
+	bind.Create(l.binder, t.ProjectCreate, l.Project.Create, l.Project.Replay())
 	t.ProjectDelete.BindHandler(bind.Write(l.binder, l.Project.Delete))
 	t.ProjectRetrieve.BindHandler(bind.Read(l.binder, l.Project.Retrieve))
 	t.ProjectDispatch.BindHandler(bind.Write(l.binder, l.Project.Dispatch))
@@ -1046,7 +1072,7 @@ func (l *Layer) BindTo(t Transport) {
 	)
 
 	// SCHEMATIC
-	t.SchematicCreate.BindHandler(bind.Write(l.binder, l.Schematic.Create))
+	bind.Create(l.binder, t.SchematicCreate, l.Schematic.Create, l.Schematic.Replay())
 	t.SchematicRetrieve.BindHandler(bind.Read(l.binder, l.Schematic.Retrieve))
 	t.SchematicDelete.BindHandler(bind.Write(l.binder, l.Schematic.Delete))
 	t.SchematicDispatch.BindHandler(bind.Write(l.binder, l.Schematic.Dispatch))
@@ -1068,7 +1094,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.SchematicSymbolRetrieveBuiltins.BindHandler(l.Symbol.RetrieveBuiltins)
 
 	// LINE PLOT
-	t.LinePlotCreate.BindHandler(bind.Write(l.binder, l.LinePlot.Create))
+	bind.Create(l.binder, t.LinePlotCreate, l.LinePlot.Create, l.LinePlot.Replay())
 	t.LinePlotDispatch.BindHandler(bind.Write(l.binder, l.LinePlot.Dispatch))
 	t.LinePlotRetrieve.BindHandler(bind.Read(l.binder, l.LinePlot.Retrieve))
 	t.LinePlotDelete.BindHandler(bind.Write(l.binder, l.LinePlot.Delete))
@@ -1089,29 +1115,39 @@ func (l *Layer) BindTo(t Transport) {
 	t.PanelDispatch.BindHandler(bind.Write(l.binder, l.Panel.Dispatch))
 
 	// LOG
-	t.LogCreate.BindHandler(bind.Write(l.binder, l.Log.Create))
+	bind.Create(l.binder, t.LogCreate, l.Log.Create, l.Log.Replay())
 	t.LogRetrieve.BindHandler(bind.Read(l.binder, l.Log.Retrieve))
 	t.LogDelete.BindHandler(bind.Write(l.binder, l.Log.Delete))
 	t.LogDispatch.BindHandler(bind.Write(l.binder, l.Log.Dispatch))
 
 	// TABLE
-	t.TableCreate.BindHandler(bind.Write(l.binder, l.Table.Create))
+	bind.Create(l.binder, t.TableCreate, l.Table.Create, l.Table.Replay())
 	t.TableRetrieve.BindHandler(bind.Read(l.binder, l.Table.Retrieve))
 	t.TableDelete.BindHandler(bind.Write(l.binder, l.Table.Delete))
 	t.TableDispatch.BindHandler(bind.Write(l.binder, l.Table.Dispatch))
 
 	// LABEL
-	t.LabelCreate.BindHandler(bind.Write(l.binder, l.Label.Create))
+	bind.Create(l.binder, t.LabelCreate, l.Label.Create, l.Label.Replay())
 	t.LabelRetrieve.BindHandler(bind.Read(l.binder, l.Label.Retrieve))
 	t.LabelDelete.BindHandler(bind.Write(l.binder, l.Label.Delete))
 	t.LabelDispatch.BindHandler(bind.Write(l.binder, l.Label.Dispatch))
 
 	// COLOR
-	t.ColorCreate.BindHandler(bind.Write(l.binder, l.Color.Create))
+	bind.Create(l.binder, t.ColorCreate, l.Color.Create, l.Color.Replay())
 	t.ColorRetrieve.BindHandler(bind.Read(l.binder, l.Color.Retrieve))
 	t.ColorDelete.BindHandler(bind.Write(l.binder, l.Color.Delete))
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
+
+	// CALCULATION
+	t.CalculationCreate.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Calculation.Create),
+	)
+	t.CalculationRetrieve.BindHandler(bind.Read(l.binder, l.Calculation.Retrieve))
+	t.CalculationDelete.BindHandler(bind.Write(l.binder, l.Calculation.Delete))
+	t.CalculationDispatch.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Calculation.Dispatch),
+	)
 
 	// ENUMERATION
 	t.EnumerationCreate.BindHandler(bind.Write(l.binder, l.Enumeration.Create))
@@ -1122,7 +1158,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.EnumerationRetrieveBuiltins.BindHandler(l.Enumeration.RetrieveBuiltins)
 
 	// RACK
-	t.RackCreate.BindHandler(bind.Write(l.binder, l.Rack.Create))
+	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
 	t.RackRetrieve.BindHandler(bind.Read(l.binder, l.Rack.Retrieve))
 	t.RackDelete.BindHandler(bind.Write(l.binder, l.Rack.Delete))
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
@@ -1302,6 +1338,19 @@ func (l *Layer) BindTo(t Transport) {
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
 	t.ImExExport.BindHandler(bind.Read(l.binder, l.ImEx.Export))
+	l.binder.RejectKeys(t.all()...)
+}
+
+// all returns every server of t.
+func (t Transport) all() []freighter.Transport {
+	v := reflect.ValueOf(t)
+	servers := make([]freighter.Transport, 0, v.NumField())
+	for _, field := range v.Fields() {
+		if s, ok := reflect.TypeAssert[freighter.Transport](field); ok && s != nil {
+			servers = append(servers, s)
+		}
+	}
+	return servers
 }
 
 // NewLayer instantiates the server API layer using the provided Configs. This should
@@ -1320,6 +1369,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
 		Mirrors:           svcchannel.MirrorTables(),
+		Compound:          calculation.CompoundTables(),
 		Vouched:           secret.Vouched(cfg.Service.Certificate),
 		Holders:           cfg.Service.TaskHolders,
 	}); err != nil {
@@ -1343,6 +1393,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.APIKey, err = apikey.NewService(apikey.ServiceConfig{
 		Auth:   cfg.Service.Auth,
 		APIKey: cfg.Service.APIKey,
+		Seal:   cfg.Service.IdempotencySeal,
 	}); err != nil {
 		return nil, err
 	}
@@ -1393,6 +1444,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:              cfg.Distribution.DB,
 		Framer:          cfg.Service.Framer,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
 		Errors:          cfg.Errors,
@@ -1405,13 +1457,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Channel, err = channel.NewService(channel.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		RBAC:    cfg.Service.RBAC,
-		Channel: cfg.Service.Channel,
-		Status:  cfg.Service.Status,
-		Holders: cfg.Service.TaskHolders,
-		Impact:  cfg.Service.Impact,
-		Tree:    cfg.Service.Tree,
+		DB:          cfg.Distribution.DB,
+		RBAC:        cfg.Service.RBAC,
+		Channel:     cfg.Service.Channel,
+		Status:      cfg.Service.Status,
+		Calculation: cfg.Service.Calculation,
+		Holders:     cfg.Service.TaskHolders,
+		Impact:      cfg.Service.Impact,
+		Tree:        cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}
@@ -1506,6 +1559,13 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Enumeration, err = enumeration.NewService(enumeration.ServiceConfig{
 		Enumeration: cfg.Service.Enumeration,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Calculation, err = calculation.NewService(calculation.ServiceConfig{
+		Calculation: cfg.Service.Calculation,
+		Status:      cfg.Service.Status,
+		RBAC:        cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -1644,8 +1704,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Arc:             cfg.Service.Arc,
 		Status:          cfg.Service.Status,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
-		DispatchChannel: bind.Write(l.binder, l.Channel.Dispatch),
+		DispatchChannel: bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
 		Stopper:         cfg.Service.TaskStopper,
 	}); err != nil {
 		return nil, err

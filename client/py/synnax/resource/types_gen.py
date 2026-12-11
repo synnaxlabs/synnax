@@ -101,6 +101,8 @@ TYPE_SERIAL_PORT: Literal["serial_port"] = "serial_port"
 
 TYPE_CAN_BUS: Literal["can_bus"] = "can_bus"
 
+TYPE_CALCULATION: Literal["calculation"] = "calculation"
+
 
 Type = Literal[
     "arc",
@@ -147,4 +149,5 @@ Type = Literal[
     "udp_socket",
     "serial_port",
     "can_bus",
+    "calculation",
 ]

@@ -303,4 +303,31 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(`ids: unknown resource type "user"`))
 		})
 	})
+
+	Describe("Names", func() {
+		It("Should return the name of each ID in the order of the IDs", func(
+			ctx SpecContext,
+		) {
+			Expect(MustSucceed(svc.Names(ctx, db, []resource.ID{
+				racks.id("2"),
+				channels.id("3"),
+				channels.id("3"),
+			}))).To(Equal([]string{"pump station rack", "valve", "valve"}))
+		})
+
+		It("Should keep an empty name for an ID that names no resource", func(
+			ctx SpecContext,
+		) {
+			Expect(MustSucceed(svc.Names(ctx, db, []resource.ID{
+				channels.id("99"),
+				racks.id("1"),
+			}))).To(Equal([]string{"", "pump"}))
+		})
+
+		It("Should refuse an ID of a type with no Provider", func(ctx SpecContext) {
+			Expect(svc.Names(ctx, db, []resource.ID{
+				{Type: resource.TypeUser, Key: "1"},
+			})).Error().To(MatchError(`ids: unknown resource type "user"`))
+		})
+	})
 })

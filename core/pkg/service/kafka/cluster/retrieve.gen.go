@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -41,6 +42,7 @@ type Retrieve struct {
 type indexes struct {
 	name         *gorp.SortedIndex[Key, Cluster, string]
 	rack         *gorp.KeyReference[Key, Cluster, rack.Key]
+	group        *gorp.KeyReference[Key, Cluster, group.Key]
 	readsIndex   *gorp.KeyReference[Key, Cluster, channel.Key]
 	readsChannel *gorp.KeyReference[Key, Cluster, channel.Key]
 	search       *gorp.SearchIndex[Key, Cluster]
@@ -71,6 +73,32 @@ func newIndexes() indexes {
 			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
+				}
+				return nil
+			},
+		}),
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Cluster, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Cluster) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Cluster, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Cluster,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
 				}
 				return nil
 			},
@@ -206,6 +234,7 @@ func (i indexes) all() []gorp.Index[Key, Cluster] {
 func (i indexes) references() []gorp.Reference[Key, Cluster] {
 	return []gorp.Reference[Key, Cluster]{
 		i.rack,
+		i.group,
 		i.readsIndex,
 		i.readsChannel,
 	}
@@ -328,6 +357,38 @@ func MatchNames(vals ...string) Filter {
 			}),
 		)
 	}
+}
+
+// MatchGroups returns a filter for clusters
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Cluster] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for clusters whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Cluster] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// clusters with keys to v.
+func setGroup(
+	table *gorp.Table[Key, Cluster],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, Cluster] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Cluster](keys...)).
+		Change(func(_ gorp.Context, e Cluster) Cluster {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

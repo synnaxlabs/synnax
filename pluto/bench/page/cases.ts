@@ -17,6 +17,7 @@ export const CASE_NAMES = [
   "pan",
   "values",
   "table",
+  "contend",
 ] as const;
 export type CaseName = (typeof CASE_NAMES)[number];
 
@@ -54,4 +55,4 @@ export const caseLabel = ({ name, lines }: Case): string =>
 
 /** @returns true when the case writes new samples on each tick. */
 export const isLive = ({ name }: Case): boolean =>
-  name === "live" || name === "values" || name === "table";
+  name === "live" || name === "values" || name === "table" || name === "contend";
