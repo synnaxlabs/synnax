@@ -711,6 +711,22 @@ func (w *Writer) stampedCount(
 	return min(n, run), nil
 }
 
+// heldEnd returns the end and the count of a commit of the first of the n samples of
+// the session of dw that the index stamps. It returns a zero end when the index stamps
+// none of them. The caller holds the claim's lock.
+func (w *Writer) heldEnd(
+	ctx context.Context,
+	dw *sharedWriter,
+	n int64,
+) (telem.TimeStamp, int64, error) {
+	k, err := w.stampedCount(ctx, dw, n)
+	if err != nil || k == 0 {
+		return 0, 0, err
+	}
+	end, err := w.stampedEnd(ctx, dw, n, k)
+	return end, k, err
+}
+
 // stampedEnd returns the end of a commit of the first k of the n samples of the session
 // of dw, which the index stamps. The caller holds the claim's lock.
 func (w *Writer) stampedEnd(
@@ -814,15 +830,17 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. The commit ends past the stamp of the last sample
-// of the domain when that is after end. A zero end commits every written sample of the
-// domain through the last one. It leaves the commit when the series of the writer's
-// last write is stored through a non-zero end: the end of the domain of the write
-// committed it, or a commit after the write stored the domain that the writer shares
-// with the other holders of its claim, and the domain reaches end or starts at or after
-// it. It checks whether to leave the commit before it calls skip, and calls skip under
-// the claim's lock, so the decision holds for the commit. When g is not nil, readers
-// see the commit only once g publishes. It returns true for left when it leaves the
-// commit, and true for skipped when it skips the commit for skip.
+// of the domain when that is after end. For an index, a zero end commits every written
+// sample of the domain through the last one. For a data channel, a zero end commits the
+// samples that the index stamps through the stamp of the last one, and the leave check
+// uses that end. It leaves the commit when the series of the writer's last write is
+// stored through a non-zero end: the end of the domain of the write committed it, or a
+// commit after the write stored the domain that the writer shares with the other
+// holders of its claim, and the domain reaches end or starts at or after it. It checks
+// whether to leave the commit before it calls skip, and calls skip under the claim's
+// lock, so the decision holds for the commit. When g is not nil, readers see the commit
+// only once g publishes. It returns true for left when it leaves the commit, and true
+// for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -850,12 +868,29 @@ func (w *Writer) CommitIndexHeldUnless(
 		return false, false, w.wrapError(ErrWriterClosed)
 	}
 	var thenErr error
-	err = w.claim.Use(func(dw *sharedWriter) error {
+	err = w.claim.Use(func(dw *sharedWriter) (err error) {
+		var k int64
+		held := end.IsZero() && !w.Channel.IsIndex
+		if held {
+			if end, k, err = w.heldEnd(
+				ctx,
+				dw,
+				dw.tracker.count(dw.Writer),
+			); err != nil {
+				return err
+			}
+		}
 		if left = w.stored(dw, end); !left {
 			if skipped = skip != nil && skip(w.Channel.Key); skipped {
 				return nil
 			}
-			if _, err := w.commitTo(ctx, dw, end, g); err != nil {
+			switch {
+			case !held:
+				_, err = w.commitTo(ctx, dw, end, g)
+			case k > dw.session.committed:
+				err = w.commitAt(ctx, dw, end, k, g)
+			}
+			if err != nil {
 				return err
 			}
 		}

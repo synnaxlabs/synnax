@@ -30,9 +30,6 @@ type unaryWriterState struct {
 	// uncommitted is true when a write landed in the channel and no commit of the group
 	// stored the channel since.
 	uncommitted bool
-	// end is the exclusive end of the index series of the last write that landed in the
-	// channel, or zero when the group does not write its index.
-	end telem.TimeStamp
 }
 
 // idxWriter is a writer to a set of channels that all share the same index.
@@ -207,7 +204,7 @@ func (w *idxWriter) write(
 		}
 		w.landed(key)
 		landed = true
-		uWriter.uncommitted, uWriter.end = true, idx.timeRange.End
+		uWriter.uncommitted = true
 		series.Alignment = written
 		if idx.written {
 			series.TimeRange = idx.timeRange
@@ -476,8 +473,8 @@ func (w *idxWriter) Commit(
 	}
 	// because the range is exclusive, we need to add 1 nanosecond to the end
 	end.Lower++
-	// No reader sees a channel of the commit before every channel has committed, so no
-	// read finds an index sample without its data.
+	// No reader sees a channel of the commit before every channel that no write held
+	// has committed, so no read finds an index sample without its data.
 	defer w.group.Publish()
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of
@@ -526,28 +523,24 @@ func (w *idxWriter) Commit(
 }
 
 // commitData commits every data channel of the group with end, except the channels for
-// which skip returns true. A held channel commits through the stamp of its own last
-// sample. With onlyPending, it commits only the pending channels. It leaves a channel
-// as Commit does. It returns the channels that it skipped, and true for committed when
-// it committed one. It does not stop at an error, and returns the first error.
+// which skip returns true. A held channel commits through the stamp of the last sample
+// that the commit stores, after the group publishes the other channels. With
+// onlyPending, it commits only the pending channels. It leaves a channel as Commit
+// does. It returns the channels that it skipped, and true for committed when it
+// committed one. It does not stop at an error, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
 	skip func(ChannelKey) bool,
 	onlyPending bool,
 ) (skipped set.Set[ChannelKey], committed bool, err error) {
-	for key, chW := range w.internal {
-		if key == w.idx.ch.Key || (onlyPending && !w.pending.Contains(key)) {
-			continue
-		}
-		chEnd := end
-		if len(w.held) > 0 && w.held.Contains(key) {
-			if !chW.uncommitted {
-				continue
-			}
-			chEnd = chW.end
-		}
-		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, chEnd, &w.group, skip)
+	commit := func(
+		key ChannelKey,
+		chW *unaryWriterState,
+		end telem.TimeStamp,
+		g *domain.Group,
+	) {
+		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, g, skip)
 		if cErr == nil && !keySkipped {
 			chW.uncommitted = false
 		}
@@ -560,6 +553,29 @@ func (w *idxWriter) commitData(
 		committed = committed || cErr == nil && !left && !keySkipped
 		if err == nil {
 			err = cErr
+		}
+	}
+	held := false
+	for key, chW := range w.internal {
+		if key == w.idx.ch.Key || (onlyPending && !w.pending.Contains(key)) {
+			continue
+		}
+		if len(w.held) > 0 && w.held.Contains(key) {
+			held = held || chW.uncommitted
+			continue
+		}
+		commit(key, chW, end, &w.group)
+	}
+	if !held {
+		return skipped, committed, err
+	}
+	// A zero end resolves through the stamps of this commit, which a lookup sees only
+	// once the group publishes them.
+	w.group.Publish()
+	for key, chW := range w.internal {
+		if w.held.Contains(key) && chW.uncommitted &&
+			(!onlyPending || w.pending.Contains(key)) {
+			commit(key, chW, 0, nil)
 		}
 	}
 	return skipped, committed, err
