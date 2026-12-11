@@ -12,6 +12,7 @@ import {
   type Middleware,
   NoTLS,
   RequiresTLS,
+  Timeout,
   type UnaryClient,
   Unreachable,
   UntrustedCertificate,
@@ -1435,7 +1436,9 @@ describe("connection", () => {
       new NoTLS("no TLS"),
       new RequiresTLS("uses TLS"),
       new UntrustedCertificate("not trusted"),
-    ])("should not check without auth for a TLS mismatch: %s", async (err) => {
+      new Timeout("timed out"),
+      new DisconnectedError("disconnected"),
+    ])("should not check without auth after a connection error: %s", async (err) => {
       const unary: UnaryClient = {
         send: vi.fn().mockRejectedValue(err),
         use: vi.fn(),
