@@ -238,6 +238,41 @@ func (d *document) resolveSymbolAtPosition(
 	)
 }
 
+// channelReads returns the range of each token of lexed, in code and in the
+// placeholders of format strings, that reads a channel by the bare name. analysis is
+// the analysis of the content of lexed, a block when block is true.
+func channelReads(
+	ctx context.Context,
+	lexed contentTokens,
+	analysis ir.IR,
+	block bool,
+	name string,
+) []protocol.Range {
+	var ranges []protocol.Range
+	for _, tokens := range append([][]antlr.Token{lexed.tokens}, lexed.placeholders...) {
+		paths := pathChannelIdents(ctx, tokens, importContextIdents(tokens), analysis)
+		for i, t := range tokens {
+			if t.GetTokenType() != parser.ArcLexerIDENTIFIER || t.GetText() != name ||
+				paths.Contains(i) {
+				continue
+			}
+			start := diagnostics.TokenStart(t)
+			sym, err := findScopeAt(analysis.Symbols, block, start).ResolveName(
+				ctx,
+				parser.Name{Head: name, Callee: calleeAt(tokens, i)},
+				symbol.WithoutUsageTracking,
+			)
+			if err == nil && sym.Kind == symbol.KindChannel {
+				ranges = append(
+					ranges,
+					protocol.Range{Start: start, End: diagnostics.TokenEnd(t)},
+				)
+			}
+		}
+	}
+	return ranges
+}
+
 // calleeAt reports whether a call follows the name of code that holds pos.
 func (d *document) calleeAt(pos protocol.Position) bool {
 	tokens := d.tokens.of(d.displayContent()).tokens
