@@ -27,6 +27,7 @@
 #include <csignal>
 
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -203,6 +204,18 @@ class CorePipe {
         shutdown(conn->client, SHUT_BOTH);
     }
 
+    /// @brief turns off Nagle, so a small frame does not wait on a delayed ACK.
+    static void set_no_delay(const Socket s) {
+        const int on = 1;
+        setsockopt(
+            s,
+            IPPROTO_TCP,
+            TCP_NODELAY,
+            reinterpret_cast<const char *>(&on),
+            sizeof(on)
+        );
+    }
+
     /// @brief waits up to 50 ms for a connection on the listener.
     [[nodiscard]] bool readable() const {
         pollfd fd{};
@@ -245,6 +258,8 @@ class CorePipe {
                 close_socket(upstream);
                 continue;
             }
+            set_no_delay(client);
+            set_no_delay(upstream);
             this->sockets.insert(this->sockets.end(), {client, upstream});
             auto conn = std::make_shared<Connection>(client);
             this->connections.push_back(conn);
