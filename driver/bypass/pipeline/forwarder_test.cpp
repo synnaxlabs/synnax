@@ -196,9 +196,16 @@ public:
         return this->opened_starts;
     }
 
+    /// @returns the authorities of the config of each writer that opened, in order.
+    std::vector<std::vector<x::control::Authority>> authorities() {
+        std::lock_guard lock(this->mu);
+        return this->opened_authorities;
+    }
+
 private:
     std::vector<float> values;
     std::vector<x::telem::Timestamp> opened_starts;
+    std::vector<std::vector<x::control::Authority>> opened_authorities;
     x::telem::Timestamp held_end = x::telem::Timestamp(0);
 
 public:
@@ -261,6 +268,7 @@ public:
             return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
         }
         this->opened_starts.push_back(config.start);
+        this->opened_authorities.push_back(config.authorities);
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
@@ -2298,6 +2306,182 @@ TEST_F(ForwarderSpoolTest, GivesAnOutageToTheDrainerInOrderOnAStop) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should send each authority change of an outage between the frames that
+/// came before and after it.
+TEST_F(ForwarderSpoolTest, ReplaysTheAuthorityChangesOfAnOutageInOrder) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    auto closes = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.on_close = [closes] { ++*closes; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_EVENTUALLY_GE(closes->load(), 1);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_GE(closes->load(), 2);
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 3);
+    ASSERT_NIL(forwarder.close());
+    constexpr auto mark = GatedFactory::AUTHORITY_MARK;
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, mark, 1, mark, 2}));
+    ASSERT_EQ(this->spooled(), std::vector<float>{});
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should give the held segments of an outage with authority changes to the
+/// drainer in order when it stops during a backoff.
+TEST_F(ForwarderSpoolTest, GivesAnOutageWithAuthorityChangesToTheDrainerInOrder) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    auto closes = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .on_close = [closes] { ++*closes; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_EVENTUALLY_GE(closes->load(), 1);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_GE(closes->load(), 2);
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1, 2}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should keep the order of the frames and authority changes of an outage
+/// when its replay fails after a change.
+TEST_F(ForwarderSpoolTest, KeepsTheOrderOfAnOutageReplayThatFailsAfterAChange) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    auto closes = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.on_close = [closes] { ++*closes; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {100}}));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_EVENTUALLY_GE(closes->load(), 1);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_GE(closes->load(), 2);
+    server->restore();
+    server->allow(1);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 2);
+    server->lose();
+    ASSERT_EVENTUALLY_GE(closes->load(), 3);
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 3);
+    ASSERT_NIL(forwarder.close());
+    constexpr auto mark = GatedFactory::AUTHORITY_MARK;
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, mark, 1, mark, 2}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief a forwarder that has lost the Core, with counts of its open callbacks.
+struct Reconnect {
+    std::shared_ptr<GatedFactory> server = std::make_shared<GatedFactory>();
+    std::shared_ptr<std::atomic<int>> opens = std::make_shared<std::atomic<int>>(0);
+    std::shared_ptr<std::atomic<int>> closes = std::make_shared<std::atomic<int>>(0);
+    std::unique_ptr<Forwarder> forwarder;
+
+    Reconnect(const std::shared_ptr<spool::Spool> &spool, SegmentHeader header) {
+        this->server->lose();
+        this->forwarder = std::make_unique<Forwarder>(
+            this->server,
+            synnax::framer::WriterConfig{.channels = {1}},
+            ForwarderConfig{
+                .on_open = [o = this->opens] { ++*o; },
+                .on_close = [c = this->closes] { ++*c; },
+                .breaker = {.base_interval = x::telem::HOUR},
+                .spool = spool,
+                .segment_header = std::move(header),
+            }
+        );
+    }
+
+    /// @brief queues an outage of two frames, with an authority change between them
+    /// when changed is true, and reaches the Core again with no write credit, so the
+    /// replay waits on its first frame.
+    void reconnect(const bool changed) const {
+        ASSERT_NIL(this->forwarder->write(frame(0)));
+        if (changed)
+            ASSERT_NIL(
+                this->forwarder->set_authority({.keys = {1}, .authorities = {100}})
+            );
+        ASSERT_NIL(this->forwarder->write(frame(1)));
+        ASSERT_EVENTUALLY_GE(this->closes->load(), 1);
+        ASSERT_TRUE(this->forwarder->retry());
+        ASSERT_EVENTUALLY_GE(this->closes->load(), 2);
+        this->server->restore();
+        ASSERT_TRUE(this->forwarder->retry());
+        ASSERT_EVENTUALLY_EQ(this->server->started.load(), 1);
+    }
+};
+
+/// @brief it should report that it opened with the newest authorities at the open of
+/// an outage with no authority change, before its replay ends.
+TEST_F(ForwarderSpoolTest, OpensAtOnceAfterAnOutageWithNoChange) {
+    Reconnect r(this->spool, segment_header());
+    x::defer::defer release([&r] { r.server->allow(1000); });
+    r.reconnect(false);
+    ASSERT_EVENTUALLY_EQ(r.opens->load(), 1);
+    ASSERT_EQ(r.server->written.load(), 0);
+    r.server->allow(1000);
+    ASSERT_EVENTUALLY_EQ(r.server->written.load(), 2);
+    ASSERT_NIL(r.forwarder->close());
+}
+
+/// @brief it should report that it opened with the newest authorities only once the
+/// replay sends the last change of an outage.
+TEST_F(ForwarderSpoolTest, WaitsForTheChangesOfAnOutageBeforeTheNextGate) {
+    Reconnect r(this->spool, segment_header());
+    x::defer::defer release([&r] { r.server->allow(1000); });
+    r.reconnect(true);
+    ASSERT_EQ(r.opens->load(), 0);
+    r.server->allow(1000);
+    ASSERT_EVENTUALLY_EQ(r.server->written.load(), 2);
+    ASSERT_EVENTUALLY_EQ(r.opens->load(), 1);
+    ASSERT_NIL(r.forwarder->close());
+}
+
 /// @brief it should drop and count the frames that it cannot spool.
 TEST_F(ForwarderSpoolTest, CountsFramesItCannotSpool) {
     const auto server = factory({freighter::UNREACHABLE});
@@ -2456,9 +2640,10 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSubjectIsTaken) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should open the next writer with an authority change that it took from
-/// the queue during a spooled backoff, and report that open.
-TEST_F(ForwarderSpoolTest, OpensWithTheAuthoritiesOfASpooledBackoff) {
+/// @brief it should send an authority change that it took from the queue during a
+/// spooled backoff after the frames before it, open at no more than that authority,
+/// and report the open once it sends the change.
+TEST_F(ForwarderSpoolTest, SendsTheAuthoritiesOfASpooledBackoffAfterItsFrames) {
     const auto server = factory({freighter::UNREACHABLE});
     std::promise<void> gate;
     server->open_gate = gate.get_future().share();
@@ -2477,7 +2662,7 @@ TEST_F(ForwarderSpoolTest, OpensWithTheAuthoritiesOfASpooledBackoff) {
     ASSERT_EVENTUALLY_EQ(opens.load(), 1);
     ASSERT_EQ(server->writer_opens.load(), 2);
     ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{100}));
-    ASSERT_TRUE(server->authority_changes->empty());
+    ASSERT_EQ(server->authority_changes->size(), 1);
     ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->writes->at(0).at<float>(1, 0), 0);
@@ -4241,5 +4426,100 @@ TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) 
         expected[i] = static_cast<float>(i);
     ASSERT_EQ(written, expected);
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+/// @brief it should open after an outage at the authority that the task lowered to
+/// during the outage, and replay the changes of the outage at most at it, so the
+/// reconnect does not take back a channel that the task gave up.
+TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityItLoweredToDuringAnOutage) {
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{freighter::UNREACHABLE}
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .authorities = {200}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.set_authority({.authorities = {50}}));
+    ASSERT_NIL(forwarder.set_authority({.authorities = {150}}));
+    ASSERT_NIL(forwarder.write(frame(2)));
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 2);
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{150}));
+    ASSERT_NIL(forwarder.close());
+    std::vector<x::control::Authority> sent;
+    for (const auto &auth: server->authority_changes->snapshot())
+        sent.insert(sent.end(), auth.authorities.begin(), auth.authorities.end());
+    ASSERT_EQ(sent, (std::vector<x::control::Authority>{50, 150}));
+}
+
+/// @brief it should open at the authority that its queued frames were written with,
+/// and not at a lower authority that is still in the queue, so the Core takes those
+/// frames before the change.
+TEST(ForwarderTest, OpensAtTheAuthorityOfItsQueuedFrames) {
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{freighter::UNREACHABLE}
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .authorities = {200}},
+        {.breaker = {.base_interval = x::telem::HOUR}}
+    );
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.set_authority({.authorities = {50}}));
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 2);
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{200}));
+    ASSERT_EVENTUALLY_EQ(server->authority_changes->size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->size(), 1);
+    ASSERT_EQ(
+        server->authority_changes->at(0).authorities,
+        (std::vector<x::control::Authority>{50})
+    );
+}
+
+/// @brief it should keep the authority of an outage decrease for a writer that it
+/// opens again before the replay sends the decrease.
+TEST_F(ForwarderSpoolTest, KeepsTheOutageCapWhenItReopensDuringAReplay) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    const auto budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .authorities = {200}},
+        {.budget = budget,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    for (int i = 0; i < 4; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.set_authority({.authorities = {50}}));
+    // The backoff moves the frames and the decrease into the outage.
+    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
+    // The Core holds the first frames, so the replay reopens past them.
+    server->hold({0, 1}, stamp(1));
+    server->allow(1000);
+    server->restore();
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(
+        std::ranges::count(server->written_values(), GatedFactory::AUTHORITY_MARK),
+        1
+    );
+    ASSERT_NIL(forwarder.close());
+    size_t opens = 0;
+    for (const auto &authorities: server->authorities()) {
+        // The checks for held frames open at authority 0.
+        if (authorities == std::vector<x::control::Authority>{0}) continue;
+        opens++;
+        ASSERT_EQ(authorities, (std::vector<x::control::Authority>{50}));
+    }
+    ASSERT_GE(opens, 2);
 }
 }

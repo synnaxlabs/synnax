@@ -108,13 +108,22 @@ returns it and the task stops as today (`acquisition.cpp:162-167`).
 Today the local mirror applies only increases (`driver/control/state.h:79-92`). While
 the Core is down, `control::States` tracks each local writer's authority per channel and
 applies decreases and closes too, so two tasks on one Driver can hand off a channel. The
-forwarder opens each Core writer with the authorities in effect. While the Core is
-connected, its holder of a channel decides for the writers open on the Core. A writer
-that has not opened on the Core yet competes with that holder by the Core's rule, so a
-reconnect never hands a channel to a writer with less authority. The read of control
-state after a reconnect ends the backoff of each forwarder that still waits, one at a
-time in the order their gates opened. A forwarder whose own backoff ends first opens
-before that read, so the Core can then break a tie in a different order than the gates.
+forwarder opens each Core writer at the lower of the authority it last sent and the
+newest authority of the outage, for each channel, so a reconnect never takes back a
+channel the task let go. A change that is still in the live queue, and not in the
+outage, does not lower the open, so the frames queued before it go to the Core at the
+authority they were written with. It then replays the frames and authority changes of
+the outage in order. Frames written before a decrease thus go to the Core at the lower
+authority. When another writer holds the channel at an authority between the two values,
+the Core refuses those frames, and the forwarder counts them as uncontrolled drops. The
+next gate opens only after the writer sends the last change it queued before the open.
+While the Core is connected, its holder of a channel decides for the writers open on the
+Core. A writer that has not opened on the Core yet competes with that holder by the
+Core's rule, so a reconnect never hands a channel to a writer with less authority. The
+read of control state after a reconnect ends the backoff of each forwarder that still
+waits, one at a time in the order their gates opened. A forwarder whose own backoff ends
+first opens before that read, so the Core can then break a tie in a different order than
+the gates.
 
 Authority changes go through the forwarder queue in order with the frames. While the
 Core is up, only an increase applies to the local mirror at once. A decrease reaches the
