@@ -18,23 +18,34 @@ import {
   setExpression,
 } from "@/calculation/actions.gen";
 import type { Key } from "@/calculation/types.gen";
+import type { channel } from "@/channel";
+
+export interface ClientConfig {
+  unary: UnaryClient;
+  /** The client whose cached channels take the changes to their calculations. */
+  channels: channel.Client;
+}
 
 /** Changes the calculations that write calculated channels. */
 export class Client {
   private readonly send: actions.SendDispatch<Key, Action>;
+  private readonly channels: channel.Client;
 
-  constructor(unary: UnaryClient) {
+  constructor({ unary, channels }: ClientConfig) {
     this.send = actions.sender(
       unary,
       "/calculation/dispatch",
       dispatchReqZ,
       dispatchResZ,
     );
+    this.channels = channels;
   }
 
   /**
    * Applies actions to a calculation, in order, in one transaction. A refused action
-   * changes nothing.
+   * changes nothing. When the client caches the output channel of the calculation, the
+   * cached channel holds the expression, operations, and data type that the Core stored
+   * before the dispatch resolves.
    * @param key - The key of the calculation.
    * @param actions - The actions to apply, such as a {@link setExpression}.
    * @throws {ExpressionChangedError} if a {@link setExpression} has a base and an
@@ -44,14 +55,24 @@ export class Client {
    * @throws {ValidationError} if an action or the result is not valid.
    * @throws {AccessDeniedError} if the caller cannot retrieve the calculation or a
    * channel it reads after the actions.
+   * @throws {Error} the error of the read of the cached output channel. The Core
+   * applied the actions, so a send of the same actions again is safe.
    */
   async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
     await this.send(key, array.toArray(actions), "");
+    const { store } = this.channels;
+    const outputs = store.get((ch) => ch.payload.calculation === key);
+    if (outputs.length > 0)
+      await store.retrieve(
+        outputs.map((ch) => ch.key),
+        { refresh: true },
+      );
   }
 
   /**
    * Sets the expression of a calculation. The Core infers the data type of its output
-   * from the new expression.
+   * from the new expression. When the client caches the output channel, the cached
+   * channel holds the new expression and data type before the set resolves.
    * @param key - The key of the calculation.
    * @param expression - The new expression.
    * @param base - The stored expression that the edit started from. When it is set and
@@ -63,6 +84,8 @@ export class Client {
    * @throws {ValidationError} if the expression is empty or does not compile.
    * @throws {AccessDeniedError} if the caller cannot retrieve the calculation, or a
    * channel the new expression reads.
+   * @throws {Error} the error of the read of the cached output channel. The Core set
+   * the expression, so a set of the same expression again is safe.
    */
   async setExpression(key: Key, expression: string, base?: string): Promise<void> {
     await this.dispatch(key, setExpression({ expression, base }));

@@ -582,7 +582,6 @@ export default class Synnax extends framer.Client {
     this.transport = transport;
     const unary = this.transport.unary;
     this.batch = new batch.Client(unary);
-    this.calculations = new calculation.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
     this.impact = new impact.Client({
       unary,
@@ -627,6 +626,7 @@ export default class Synnax extends framer.Client {
       batch: this.batch,
       groups: this.groups,
     });
+    this.calculations = new calculation.Client({ unary, channels: this.channels });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
       unary,

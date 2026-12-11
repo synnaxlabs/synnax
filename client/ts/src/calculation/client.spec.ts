@@ -13,7 +13,14 @@ import { describe, expect, it } from "vitest";
 import { calculation } from "@/calculation";
 import type { channel } from "@/channel";
 import { ExpressionChangedError, NotFoundError } from "@/index";
-import { createTestClient } from "@/testutil";
+import {
+  createTestClient,
+  failRequests,
+  holdChanges,
+  requestsTo,
+  spyOnSend,
+  waitForCacheCurrent,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -110,6 +117,44 @@ describe("calculation", () => {
         }),
       );
       expect((await storedOf(ch)).operations).toEqual(operations);
+    });
+  });
+
+  describe("cached output", () => {
+    it("should cache the new expression and data type before the echo", async () => {
+      const streamed = createTestClient();
+      const changes = holdChanges(streamed);
+      await streamed.connect();
+      await waitForCacheCurrent(streamed);
+      const { ch, key } = await createCalculated();
+      await streamed.channels.retrieve(ch.key);
+      changes.engage();
+      await streamed.calculations.setExpression(key, "return 1.5");
+      const cached = await streamed.channels.retrieve(ch.key);
+      expect(cached.expression).toEqual("return 1.5");
+      expect(cached.dataType).toEqual(DataType.FLOAT64);
+    });
+
+    it("should read no channel when the client does not cache the output", async () => {
+      const fresh = createTestClient();
+      const { ch, key } = await createCalculated();
+      const send = spyOnSend(fresh);
+      await fresh.calculations.setExpression(key, "return 2");
+      expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
+        expect.objectContaining({ where: { key: { in: [ch.key] } } }),
+      );
+      expect((await storedOf(ch)).expression).toEqual("return 2");
+    });
+
+    it("should throw the error of the read of the output after the Core sets the expression", async () => {
+      const reader = createTestClient();
+      const { ch, key } = await createCalculated();
+      await reader.channels.retrieve(ch.key);
+      failRequests(reader, "/channel/retrieve", new Error("read failed"));
+      await expect(reader.calculations.setExpression(key, "return 2")).rejects.toThrow(
+        "read failed",
+      );
+      expect((await storedOf(ch)).expression).toEqual("return 2");
     });
   });
 });
