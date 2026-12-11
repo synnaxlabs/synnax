@@ -31,8 +31,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Make is the make of a device that the Driver reaches on a CAN bus.
-const Make = "can"
+// deviceMake is the make of the legacy devices that the Driver reached on a CAN bus.
+const deviceMake = "can"
 
 // ServiceConfig is the configuration for opening the CAN service.
 type ServiceConfig struct {
@@ -48,10 +48,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
-	// Device holds the CAN devices that configs read from and write to.
+	// Legacy holds the devices that open moves into the bus table. Nil leaves the
+	// legacy devices in place.
 	//
-	// [REQUIRED]
-	Device *device.Service
+	// [OPTIONAL]
+	Legacy *device.Service
 	// Status stores the status of each bus.
 	//
 	// [REQUIRED]
@@ -70,7 +71,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.ICD = override.Nil(c.ICD, other.ICD)
-	c.Device = override.Nil(c.Device, other.Device)
+	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
@@ -83,7 +84,6 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
-	v.NotNil("device", c.Device)
 	v.NotNil("status", c.Status)
 	return v.Error()
 }
@@ -117,12 +117,22 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Buses) {
 		return nil, err
 	}
-	c := checker{icds: cfg.ICD, devices: cfg.Device}
+	if cfg.Legacy != nil {
+		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       "can_cutover",
+			Migrations:      []gorp.Migration{legacyMigration(cfg, s.Buses)},
+		}); err != nil {
+			return nil, err
+		}
+	}
+	c := checker{icds: cfg.ICD, buses: s.Buses}
 	if s.Service, err = bus.OpenService(ctx, bus.ServiceConfig[ReadConfig, WriteConfig]{
 		DB:              cfg.DB,
 		Channels:        icd.ReadChannels(cfg.Channel),
 		ICD:             cfg.ICD,
-		Make:            Make,
+		Make:            deviceMake,
 		ReadLadder:      versions.ReadConfigLadder,
 		WriteLadder:     versions.WriteConfigLadder,
 		ReadReferences:  readConfigReferences(),
