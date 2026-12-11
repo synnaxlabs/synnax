@@ -36,8 +36,8 @@ type counter struct {
 	floor int64
 	// max is the largest value that an add can reach.
 	max int64
-	// full is the error of an add past max.
-	full error
+	// errFull is the error of an add past max.
+	errFull error
 	// atFirstOpen is the value that storage held at the first open of a counter of
 	// local keys.
 	atFirstOpen int64
@@ -54,7 +54,7 @@ func newLocalCounter(
 	if err != nil {
 		return nil, err
 	}
-	c := &counter{ctr: ctr, max: int64(math.MaxUint20), full: errChannelsUsedUp}
+	c := &counter{ctr: ctr, max: int64(math.MaxUint20), errFull: errChannelsUsedUp}
 	if c.atFirstOpen, err = firstOpenValue(ctx, db, key, ctr.Value()); err != nil {
 		return nil, err
 	}
@@ -96,13 +96,13 @@ func (c *counter) issued(local LocalKey) bool {
 }
 
 // add adds delta to the counter, counting up from floor while the counter holds less,
-// and returns the new value. It returns full when the new value would pass max.
+// and returns the new value. It returns errFull when the new value would pass max.
 func (c *counter) add(ctx context.Context, delta int64) (int64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	from := max(c.ctr.Value(), c.floor)
 	if from+delta > c.max {
-		return 0, c.full
+		return 0, c.errFull
 	}
 	return c.ctr.Add(ctx, from-c.ctr.Value()+delta)
 }

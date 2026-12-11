@@ -94,8 +94,7 @@ var _ = Describe("ClockLease", func() {
 		db = newLeaseKV(store.KV)
 		handled = make(chan error, 64)
 	})
-	// openService opens the service of host on db, and counts the Sets after its
-	// open.
+	// openService opens the service of host on db, and counts the Sets after its open.
 	openService := func(ctx context.Context, host node.Key) *channel.Service {
 		GinkgoHelper()
 		svc := MustSucceed(channel.NewService(ctx, channel.ServiceConfig{
@@ -259,9 +258,9 @@ var _ = Describe("ClockLease", func() {
 			"waits for a lease", func(ctx SpecContext) {
 			l := openLease(openService(ctx, 1))
 			StartRun(l.Run)
-			MustSucceed(l.Take(ctx, 128))
+			MustSucceed(l.Take(ctx, 1))
 			DeferCleanup(db.hold())
-			MustSucceed(l.Take(ctx, 0))
+			MustSucceed(l.Take(ctx, 127))
 			Eventually(db.held).Should(Receive())
 			ended, cancel := context.WithCancel(ctx)
 			cancel()
@@ -316,9 +315,9 @@ var _ = Describe("ClockLease", func() {
 			func(ctx SpecContext) {
 				l := openLease(openService(ctx, 1))
 				stop := StartRun(l.Run)
-				MustSucceed(l.Take(ctx, 128))
+				MustSucceed(l.Take(ctx, 1))
 				DeferCleanup(db.hold())
-				MustSucceed(l.Take(ctx, 0))
+				MustSucceed(l.Take(ctx, 127))
 				Eventually(db.held).Should(Receive())
 				stop()
 				Expect(handled).To(BeEmpty())

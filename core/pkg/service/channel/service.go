@@ -204,9 +204,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	// The channel limit counts each non-virtual channel, and checkStorage raises the
-	// key
-	// counters above each key. Declare takes the built-ins out after the scan. This is
-	// the only walk of the table: no index holds Virtual.
+	// key counters above each key. Declare takes the built-ins out after the scan. This
+	// is the only walk of the table: no index holds Virtual.
 	var channels []Channel
 	if err = s.table.NewRetrieve().Entries(&channels).Exec(ctx, cfg.DB); !ok(err, nil) {
 		return nil, err

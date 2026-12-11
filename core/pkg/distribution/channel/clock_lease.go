@@ -35,8 +35,8 @@ var (
 	// ErrClockLeaseUnbound is returned by a Take on a ClockLease that Bind has not
 	// bound to a Service.
 	ErrClockLeaseUnbound = errors.New("clock lease is not bound to a channel service")
-	// ErrClockKeysHalfUsed reaches the error handler of a ClockLease when its first
-	// lease reaches half of the clock keys.
+	// ErrClockKeysHalfUsed reaches the error handler of a ClockLease once, at the first
+	// of its leases that reaches half of the clock keys.
 	ErrClockKeysHalfUsed = errors.New("half of the clock keys are used")
 	// ErrClockKeysUsedUp is returned by a Take that needs a lease past the last clock
 	// key.
@@ -56,19 +56,18 @@ func newClockCounter(
 		return nil, err
 	}
 	return &counter{
-		ctr:   ctr,
-		floor: int64(NewKey(host, LocalKey(math.MaxUint20))),
-		max:   clockKeysEnd - 1,
-		full:  ErrClockKeysUsedUp,
+		ctr:     ctr,
+		floor:   int64(NewKey(host, LocalKey(math.MaxUint20))),
+		max:     clockKeysEnd - 1,
+		errFull: ErrClockKeysUsedUp,
 	}, nil
 }
 
 // ClockLeaseConfig is the configuration of a ClockLease.
 type ClockLeaseConfig struct {
-	// ErrorHandler gets each error that the lease survives: ErrClockKeysHalfUsed when
-	// its first lease reaches half of the clock keys, and the error of each failed
-	// lease
-	// that Run takes. It must not block.
+	// ErrorHandler gets each error that the lease survives: ErrClockKeysHalfUsed at the
+	// first lease that reaches half of the clock keys, and the error of each failed
+	// lease that Run takes. It must not block.
 	//
 	// [REQUIRED]
 	ErrorHandler func(error)
@@ -89,11 +88,10 @@ func (c ClockLeaseConfig) Override(other ClockLeaseConfig) ClockLeaseConfig {
 	return c
 }
 
-// ClockLease gives new clock keys from the clock counter of a Service, in leases of
-// 256 keys, so that a Take that the keys left can serve writes nothing. Run takes the
-// next lease once a Take leaves half of a lease or less. A restart loses the keys left
-// and the keys of a lease that runs: at most 384. A ClockLease is safe for concurrent
-// use.
+// ClockLease gives new clock keys from the clock counter of a Service, in leases of 256
+// keys, so that a Take that the keys left can serve writes nothing. Run takes the next
+// lease once a Take leaves half of a lease or less. A restart loses the keys left and
+// the keys of a lease that runs: at most 384. A ClockLease is safe for concurrent use.
 type ClockLease struct {
 	cfg  ClockLeaseConfig
 	wake chan struct{}
@@ -102,8 +100,8 @@ type ClockLease struct {
 		svc *Service
 		// spans holds the keys left, oldest first.
 		spans []keySpan
-		// leasing is the lease that runs now, or nil.
-		leasing *leaseResult
+		// leasing closes when the lease that runs ends. It is nil when none runs.
+		leasing chan struct{}
 		// warned is true once the lease reported ErrClockKeysHalfUsed.
 		warned bool
 	}
@@ -111,12 +109,6 @@ type ClockLease struct {
 
 // keySpan holds the keys from next up to end.
 type keySpan struct{ next, end Key }
-
-// leaseResult is the result of one lease. err is set before done closes.
-type leaseResult struct {
-	done chan struct{}
-	err  error
-}
 
 // NewClockLease returns a ClockLease of cfgs. Bind it to a Service before a Take.
 func NewClockLease(cfgs ...ClockLeaseConfig) (*ClockLease, error) {
@@ -157,17 +149,17 @@ func (l *ClockLease) Take(ctx context.Context, n int) (Keys, error) {
 		if running := l.mu.leasing; running != nil {
 			l.mu.Unlock()
 			select {
-			case <-running.done:
+			case <-running:
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
 			l.mu.Lock()
 			continue
 		}
-		res := l.begin()
+		done := l.begin()
 		size := max(leaseSize, n-l.left())
 		l.mu.Unlock()
-		if err := l.lease(ctx, svc, res, size); err != nil {
+		if err := l.lease(ctx, svc, done, size); err != nil {
 			return nil, err
 		}
 		l.mu.Lock()
@@ -190,28 +182,28 @@ func (l *ClockLease) Run(ctx context.Context) error {
 			l.mu.Unlock()
 			continue
 		}
-		res := l.begin()
+		done := l.begin()
 		l.mu.Unlock()
-		if err := l.lease(ctx, svc, res, leaseSize); err != nil && ctx.Err() == nil {
+		if err := l.lease(ctx, svc, done, leaseSize); err != nil && ctx.Err() == nil {
 			l.cfg.ErrorHandler(err)
 		}
 	}
 }
 
-// begin marks a lease as running and returns its result. Hold mu.
-func (l *ClockLease) begin() *leaseResult {
-	res := &leaseResult{done: make(chan struct{})}
-	l.mu.leasing = res
-	return res
+// begin marks a lease as running and returns a channel that closes at its end. Hold mu.
+func (l *ClockLease) begin() chan struct{} {
+	done := make(chan struct{})
+	l.mu.leasing = done
+	return done
 }
 
 // lease adds size keys to the clock counter of svc, adds them to the keys left, and
-// ends res with the error of the write. It reports ErrClockKeysHalfUsed for the first
-// lease that reaches half of the clock keys.
+// closes done. It reports ErrClockKeysHalfUsed for the first lease that reaches half of
+// the clock keys.
 func (l *ClockLease) lease(
 	ctx context.Context,
 	svc *Service,
-	res *leaseResult,
+	done chan struct{},
 	size int,
 ) error {
 	last, err := svc.clockCounter.add(ctx, int64(size))
@@ -225,9 +217,8 @@ func (l *ClockLease) lease(
 		l.mu.warned = l.mu.warned || warn
 		l.signalAtHalf()
 	}
-	res.err = err
 	l.mu.Unlock()
-	close(res.done)
+	close(done)
 	if warn {
 		l.cfg.ErrorHandler(ErrClockKeysHalfUsed)
 	}
