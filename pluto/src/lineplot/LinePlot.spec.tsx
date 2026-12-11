@@ -1001,7 +1001,7 @@ describe("LinePlot", () => {
       const view = (): box.Box => onViewport.mock.lastCall?.[0].box;
       // seamX returns the x on the canvas of the seam of x1 in view.
       const seamX = (view: box.Box = box.DECIMAL): number => {
-        const region = grid.visualizationBox(plot.state.grid, plot.state.container);
+        const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
         const [seam] = plot.getSeams();
         if (seam == null) throw new Error("x1 has no seam");
         const { lower, upper } = box.xBounds(view);

@@ -76,19 +76,19 @@ func (e childEntry) GorpKey() int32 { return e.ID }
 var _ = Describe("Idempotency", func() {
 	var (
 		db      *gorp.DB
-		entries *gorp.Table[int32, entry]
-		uuids   *gorp.Table[uuid.UUID, uuidEntry]
+		entries *gorp.Table[int32, *entry]
+		uuids   *gorp.Table[uuid.UUID, *uuidEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(OpenGorpMsgpackDB())
 		StartRun(db.Run)
-		entries = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+		entries = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 			DB:              db,
 			Name:            "entry",
 			IdempotencyData: true,
 		}))
 		uuids = MustOpen(
-			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, uuidEntry]{DB: db}),
+			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *uuidEntry]{DB: db}),
 		)
 	})
 
@@ -102,7 +102,9 @@ var _ = Describe("Idempotency", func() {
 
 	Describe("OpenTable", func() {
 		It("Should refuse a table under the idempotency prefix", func(ctx SpecContext) {
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, prefixedEntry]{DB: db})).
+			Expect(
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *prefixedEntry]{DB: db}),
+			).
 				Error().
 				To(MatchError(ContainSubstring("prefix of idempotency records")))
 		})
@@ -110,7 +112,9 @@ var _ = Describe("Idempotency", func() {
 		It("Should refuse a table whose prefix covers idempotency records", func(
 			ctx SpecContext,
 		) {
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, coveringEntry]{DB: db})).
+			Expect(
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *coveringEntry]{DB: db}),
+			).
 				Error().
 				To(MatchError(ContainSubstring("prefix of idempotency records")))
 		})
@@ -237,14 +241,14 @@ var _ = Describe("Idempotency", func() {
 			func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := entries.NewCreate().
-						Entry(&entry{ID: 1, Data: "a"}).Exec(ctx, tx); err != nil {
+						Entry(new(&entry{ID: 1, Data: "a"})).Exec(ctx, tx); err != nil {
 						return err
 					}
 					return entries.Idempotency().Set(ctx, tx, "user", "a", record(1, 1))
 				})).To(Succeed())
-				var res []entry
+				var res []*entry
 				Expect(entries.NewRetrieve().Entries(&res).Exec(ctx, db)).To(Succeed())
-				Expect(res).To(Equal([]entry{{ID: 1, Data: "a"}}))
+				Expect(res).To(Equal([]*entry{{ID: 1, Data: "a"}}))
 			},
 		)
 
@@ -275,7 +279,7 @@ var _ = Describe("Idempotency", func() {
 		It("Should clear the data of only the records that made a deleted entry", func(
 			ctx SpecContext,
 		) {
-			Expect(entries.NewCreate().Entry(&entry{ID: 2}).Exec(ctx, db)).
+			Expect(entries.NewCreate().Entry(new(&entry{ID: 2})).Exec(ctx, db)).
 				To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				idx := entries.Idempotency()
@@ -291,7 +295,7 @@ var _ = Describe("Idempotency", func() {
 				return idx.Set(ctx, tx, "user", "c", withData(3))
 			})).To(Succeed())
 			Expect(entries.NewDelete().
-				Where(gorp.MatchKeys[int32, entry](2)).
+				Where(gorp.MatchKeys[int32, *entry](2)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(entries.Idempotency().Get(db, "user", "d")).To(Equal(record(1, 2)))
 			Expect(entries.Idempotency().Get(db, "user", "a")).
@@ -304,25 +308,25 @@ var _ = Describe("Idempotency", func() {
 			ctx SpecContext,
 		) {
 			children := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[int32, childEntry]{
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *childEntry]{
 					DB:              db,
 					IdempotencyData: true,
-					References: []gorp.Reference[int32, childEntry]{
+					References: []gorp.Reference[int32, *childEntry]{
 						gorp.NewKeyReference(
-							gorp.KeyReferenceConfig[int32, childEntry, int32]{
+							gorp.KeyReferenceConfig[int32, *childEntry, int32]{
 								Name:     "parent",
 								Table:    "entry",
 								OnDelete: gorp.Cascade,
 								Kind:     gorp.Place,
-								Targets:  func(c *childEntry) []int32 { return []int32{c.Parent} },
+								Targets:  func(c **childEntry) []int32 { return []int32{(*c).Parent} },
 							},
 						),
 					},
 				}),
 			)
-			Expect(entries.NewCreate().Entry(&entry{ID: 1}).Exec(ctx, db)).
+			Expect(entries.NewCreate().Entry(new(&entry{ID: 1})).Exec(ctx, db)).
 				To(Succeed())
-			Expect(children.NewCreate().Entry(&childEntry{ID: 10, Parent: 1}).
+			Expect(children.NewCreate().Entry(new(&childEntry{ID: 10, Parent: 1})).
 				Exec(ctx, db)).To(Succeed())
 			rec := gorp.IdempotencyRecord[int32]{
 				Keys: []int32{10},
@@ -332,7 +336,7 @@ var _ = Describe("Idempotency", func() {
 				return children.Idempotency().Set(ctx, tx, "user", "a", rec)
 			})).To(Succeed())
 			Expect(entries.NewDelete().
-				Where(gorp.MatchKeys[int32, entry](1)).
+				Where(gorp.MatchKeys[int32, *entry](1)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(children.Idempotency().Get(db, "user", "a")).
 				To(Equal(gorp.IdempotencyRecord[int32]{Keys: []int32{10}}))
@@ -343,7 +347,7 @@ var _ = Describe("Idempotency", func() {
 				return entries.Idempotency().Set(ctx, tx, "user", "a", withData(1))
 			})).To(Succeed())
 			Expect(entries.NewDelete().
-				Where(gorp.MatchKeys[int32, entry](1)).
+				Where(gorp.MatchKeys[int32, *entry](1)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(entries.Idempotency().Get(db, "user", "a")).To(Equal(withData(1)))
 		})
@@ -352,11 +356,11 @@ var _ = Describe("Idempotency", func() {
 			errFault := errors.New("fault")
 			deleteIn := func(ctx context.Context, tx gorp.Tx) error {
 				return entries.NewDelete().
-					Where(gorp.MatchKeys[int32, entry](1)).
+					Where(gorp.MatchKeys[int32, *entry](1)).
 					Exec(ctx, tx)
 			}
 			BeforeEach(func(ctx SpecContext) {
-				Expect(entries.NewCreate().Entry(&entry{ID: 1}).Exec(ctx, db)).
+				Expect(entries.NewCreate().Entry(new(&entry{ID: 1})).Exec(ctx, db)).
 					To(Succeed())
 			})
 
@@ -399,7 +403,7 @@ var _ = Describe("Idempotency", func() {
 			ctx SpecContext,
 		) {
 			k := uuid.New()
-			Expect(uuids.NewCreate().Entry(&uuidEntry{ID: k}).Exec(ctx, db)).
+			Expect(uuids.NewCreate().Entry(new(&uuidEntry{ID: k})).Exec(ctx, db)).
 				To(Succeed())
 			rec := gorp.IdempotencyRecord[uuid.UUID]{
 				Keys: []uuid.UUID{k},
@@ -409,7 +413,7 @@ var _ = Describe("Idempotency", func() {
 				return uuids.Idempotency().Set(ctx, tx, "user", "a", rec)
 			})).To(Succeed())
 			Expect(uuids.NewDelete().
-				Where(gorp.MatchKeys[uuid.UUID, uuidEntry](k)).
+				Where(gorp.MatchKeys[uuid.UUID, *uuidEntry](k)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(uuids.Idempotency().Get(db, "user", "a")).To(Equal(rec))
 		})
