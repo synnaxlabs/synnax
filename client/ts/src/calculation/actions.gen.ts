@@ -56,7 +56,7 @@ export type MovePayload = patch.Move;
  * dispatch compares its base with the expression that this action sets.
  */
 export const setExpressionPayloadZ = z.object({
-  expression: z.string().min(1),
+  expression: z.string().min(1, "Expression is required"),
   base: z.string().optional(),
 });
 

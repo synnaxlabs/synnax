@@ -11,7 +11,6 @@ package compiler
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/samber/lo"
@@ -108,8 +107,9 @@ func calculationSymbols() []*symbol.Symbol {
 	})
 }
 
-// AnalysisResult holds the output of a calculation analysis. On error, Unresolved may
-// be populated even though ChanDataType and Deps are zero-valued.
+// AnalysisResult holds the output of a calculation analysis. When the expression fails
+// analysis with diagnostics, Unresolved and Deps hold what the analysis resolved, and
+// the other fields are zero.
 type AnalysisResult struct {
 	// ChanDataType is the inferred type of the expression when combined with
 	// operations. For example, a derivative operation will convert the channels return
@@ -129,7 +129,8 @@ type AnalysisResult struct {
 // return type, and extracts the set of channel dependencies. A derivative operation
 // makes the output a float64 channel. The output is cached so that later calls can
 // reference it by name. An expression that fails analysis returns
-// *diagnostics.Diagnostics. A channel read that fails returns its error.
+// *diagnostics.Diagnostics, with positions in the expression. A channel read that fails
+// returns its error.
 func (a *Analyzer) AnalyzeExpression(
 	ctx context.Context,
 	output channel.Channel,
@@ -139,9 +140,9 @@ func (a *Analyzer) AnalyzeExpression(
 	a.resolver.SymbolResolver = resolver.NewConsistent(a.symbols)
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
-	t, err := parser.ParseBlock(fmt.Sprintf("{%s}", expression), a.cfg)
+	t, err := parser.ParseBlock(parser.WrapBlock(expression), a.cfg)
 	if err != nil {
-		return AnalysisResult{}, err
+		return AnalysisResult{}, parser.UnwrapDiagnostics(err, expression)
 	}
 	if a.stl == nil {
 		a.stl = calculationSymbols()
@@ -156,14 +157,14 @@ func (a *Analyzer) AnalyzeExpression(
 		return AnalysisResult{
 			Deps:       reads(aCtx, t),
 			Unresolved: a.resolver.unresolved.Slice(),
-		}, aCtx.Diagnostics
+		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	inferredDataType, ok := dataType.ToTelem()
 	if !ok {
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
 			t, "the expression of calculated channel %q returns no value", output.Name,
 		))
-		return AnalysisResult{}, aCtx.Diagnostics
+		return AnalysisResult{}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	s := &symbol.Symbol{
 		Name: output.Name,

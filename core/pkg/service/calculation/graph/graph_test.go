@@ -224,9 +224,6 @@ func batchRestores(r graph.Changes, prev channel.Channel) bool {
 	return false
 }
 
-// makeStale overwrites the stored DataType of an existing channel with a wrong value,
-// without analysis, so the graph has something to repair. It mirrors how a stored
-// DataType drifts from what a calculated channel's expression now infers.
 // createStoredCalc stores output and a calculation of expression that writes it
 // straight to db, past the compile of a save, as a shipped Core could leave them.
 func createStoredCalc(
@@ -248,6 +245,9 @@ func createStoredCalc(
 	return output
 }
 
+// makeStale overwrites the stored DataType of an existing channel with a wrong value,
+// without analysis, so the graph has something to repair. It mirrors how a stored
+// DataType drifts from what a calculated channel's expression now infers.
 func makeStale(ctx context.Context, ch channel.Channel, stale telem.DataType) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

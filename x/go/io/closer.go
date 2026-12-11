@@ -16,21 +16,37 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
+// errNilCloser is the panic of a Close on a nil closer. Close checks for nil itself,
+// because on some Windows CPUs a recovered nil dereference corrupts the heap
+// (golang/go#81238).
+var errNilCloser = errors.New("io: Close called on a nil closer")
+
 // CloserFunc allows a function to implement the io.Closer interface.
 type CloserFunc func() error
 
 var _ io.Closer = CloserFunc(nil)
 
-// Close implements io.Closer.
-func (c CloserFunc) Close() error { return c() }
+// Close implements io.Closer. It panics when c is nil.
+func (c CloserFunc) Close() error {
+	if c == nil {
+		panic(errNilCloser)
+	}
+	return c()
+}
 
 // NoFailCloserFunc is an io.Closer that executes a function and returns nil.
 type NoFailCloserFunc func()
 
 var _ io.Closer = NoFailCloserFunc(nil)
 
-// Close implements io.Closer.
-func (c NoFailCloserFunc) Close() error { c(); return nil }
+// Close implements io.Closer. It panics when c is nil.
+func (c NoFailCloserFunc) Close() error {
+	if c == nil {
+		panic(errNilCloser)
+	}
+	c()
+	return nil
+}
 
 // MultiCloser is a collection of io.Closer objects that can be closed together. The
 // Close method will close each closer in the collection in the reverse order they were
@@ -39,9 +55,13 @@ type MultiCloser []io.Closer
 
 var _ io.Closer = MultiCloser(nil)
 
+// Close implements io.Closer. It panics when m holds a nil closer.
 func (m MultiCloser) Close() error {
 	var err error
 	for _, v := range slices.Backward(m) {
+		if v == nil {
+			panic(errNilCloser)
+		}
 		err = errors.Join(err, v.Close())
 	}
 	return err
