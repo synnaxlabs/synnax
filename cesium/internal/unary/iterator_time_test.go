@@ -10,6 +10,8 @@
 package unary_test
 
 import (
+	"testing"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -279,6 +281,95 @@ var _ = Describe("Timed iteration", func() {
 					var cache *unary.StampCache
 					Expect(cache.Reset).ToNot(Panic())
 				})
+
+				DescribeTable("Should give a further channel of the clock its stamps "+
+					"from the cache with no more allocations than its data", func(
+					ctx SpecContext,
+					domains int,
+					backward, reused bool,
+				) {
+					if domains > 1 {
+						later := make([]telem.TimeStamp, len(stamps))
+						for i := range later {
+							later[i] = stamps[i] + 20*telem.SecondTS
+						}
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							later[0],
+							telem.NewSeries(later),
+						)).To(Succeed())
+						for _, db := range []*unary.DB{data, other} {
+							Expect(unary.Write(
+								ctx,
+								db,
+								later[0],
+								telem.NewSeries(make([]int64, len(later))),
+							)).To(Succeed())
+						}
+					}
+					read := func(iter *unary.Iterator) bool {
+						span := telem.TimeSpan(1e6) * telem.Second
+						if backward {
+							return iter.SeekLast(ctx) && iter.Prev(ctx, span)
+						}
+						return iter.SeekFirst(ctx) && iter.Next(ctx, span)
+					}
+					cache := unary.NewStampCache()
+					timed := unary.IteratorConfig{Timed: true, Stamps: cache}
+					Expect(read(MustOpen(data.OpenIterator(
+						unary.IterRange(telem.TimeRangeMax),
+						timed,
+					)))).To(BeTrue())
+					allocs := func(cfg unary.IteratorConfig) float64 {
+						GinkgoHelper()
+						var (
+							iter   *unary.Iterator
+							err    error
+							ok     bool
+							series int
+						)
+						if reused {
+							iter = MustOpen(other.OpenIterator(
+								unary.IterRange(telem.TimeRangeMax),
+								cfg,
+							))
+						}
+						n := testing.AllocsPerRun(20, func() {
+							if !reused {
+								if iter, err = other.OpenIterator(
+									unary.IterRange(telem.TimeRangeMax),
+									cfg,
+								); err != nil {
+									return
+								}
+							}
+							ok = read(iter)
+							series = iter.Value().Count()
+							if !reused {
+								err = iter.Close()
+							}
+						})
+						Expect(err).ToNot(HaveOccurred())
+						Expect(ok).To(BeTrue())
+						Expect(series).To(Equal(domains))
+						return n
+					}
+					Expect(allocs(timed)).To(BeNumerically(
+						"<=",
+						allocs(unary.IteratorConfig{}),
+					))
+				},
+					Entry("for a read of one domain", 1, false, false),
+					Entry("for a backward read of one domain", 1, true, false),
+					Entry("for reads of two domains by one iterator", 2, false, true),
+					Entry(
+						"for backward reads of two domains by one iterator",
+						2,
+						true,
+						true,
+					),
+				)
 			})
 		})
 	}

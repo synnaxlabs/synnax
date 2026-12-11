@@ -104,7 +104,8 @@ type Iterator struct {
 	Channel  channel.Channel
 	// track holds the series that the iterator read.
 	track
-	// time holds the stamps of the series of track when the iterator is timed.
+	// time holds the stamps of the series of track when the iterator is timed. It keeps
+	// its storage across reads, and timeKeys and timeSeries back it for one series.
 	time track
 	// segments is scratch space for the index segments of a read.
 	segments []index.Segment
@@ -124,19 +125,25 @@ type Iterator struct {
 	// groupSize is the number of samples per aggregation group over bounds on the clock
 	// of the current range. groups holds the size of each clock that the iterator sized
 	// since bounds last changed, and groupArr backs it for one clock.
-	groupSize uint32
-	groups    []clockGroup
-	groupArr  [1]clockGroup
+	groupSize  uint32
+	groups     []clockGroup
+	groupArr   [1]clockGroup
+	timeKeys   [1]channel.Key
+	timeSeries [1]telem.Series
 }
 
-// track holds the series of one key that a read gives, with summaries of the cut groups
-// at the start and end of its frame, so a read of the rest of a group can complete it.
-// Each summary is nil when its group is whole. A forward read keeps only tail current,
-// and a backward read only head.
+// track holds the series that a read gives under their keys, with summaries of the cut
+// groups at the start and end of the series, so a read of the rest of a group can
+// complete it. Each summary is nil when its group is whole. A forward read keeps only
+// tail current, and a backward read only head.
 type track struct {
-	frame      channel.Frame
+	keys       []channel.Key
+	series     []telem.Series
 	head, tail *telem.Group
 }
+
+// frame returns the series of t under their keys, in the storage of t.
+func (t *track) frame() channel.Frame { return telem.MultiFrame(t.keys, t.series) }
 
 func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
 	cfg, err := config.New(IteratorConfig{
@@ -182,6 +189,7 @@ func newIterator(
 		i.aggregation, i.pointLimit = r.Aggregation, r.PointLimit
 	}
 	i.groups = i.groupArr[:0]
+	i.time.keys, i.time.series = i.timeKeys[:0], i.timeSeries[:0]
 	i.SetBounds(cfg.Bounds)
 	return i
 }
@@ -228,14 +236,14 @@ func (i *Iterator) EndAfter(ctx context.Context, n int64) (telem.TimeStamp, erro
 	return end, channel.Wrap(i.Channel.Key, err)
 }
 
-func (i *Iterator) Value() channel.Frame { return i.frame }
+func (i *Iterator) Value() channel.Frame { return i.frame() }
 
 // Time returns the stamps of the series of Value when the iterator is timed: for each
 // series, a series of the same alignment bounds and multiple under the key of its
 // clock, reduced as the series is. A reduced point takes the stamp of the samples of
 // the clock in its group within the bounds, cut at the last seek, even when the series
-// holds only part of the group.
-func (i *Iterator) Time() channel.Frame { return i.time.frame }
+// holds only part of the group. The next seek or read reuses the storage of the frame.
+func (i *Iterator) Time() channel.Frame { return i.time.frame() }
 
 func (i *Iterator) View() telem.TimeRange { return i.view }
 
@@ -774,7 +782,8 @@ func (i *Iterator) read(
 	tr := domainTR.BoundBy(i.view)
 	// The frame holds either earlier domains or later ones, so a read that does not
 	// follow the frame goes in front of it, last segment first.
-	if i.frame.Empty() || i.frame.SeriesAt(-1).TimeRange.End.BeforeEq(tr.Start) {
+	if len(i.series) == 0 ||
+		i.series[len(i.series)-1].TimeRange.End.BeforeEq(tr.Start) {
 		for _, seg := range i.segments {
 			res, err := i.readSegment(ctx, r, seg, start, tr)
 			if err != nil {
@@ -831,14 +840,14 @@ type segmentRead struct {
 func (t *track) joins(res segmentRead) bool {
 	return res.series.Len() > 0 && t.tail != nil && res.head != nil &&
 		t.tail.Start() == res.head.Start() &&
-		t.frame.SeriesAt(-1).Clock == res.series.Clock
+		t.series[len(t.series)-1].Clock == res.series.Clock
 }
 
 // joinsFront mirrors joins for prepend and the frame's first series.
 func (t *track) joinsFront(res segmentRead) bool {
 	return res.series.Len() > 0 && t.head != nil && res.tail != nil &&
 		res.tail.Start() == t.head.Start() &&
-		t.frame.SeriesAt(0).Clock == res.series.Clock
+		t.series[0].Clock == res.series.Clock
 }
 
 // append adds res to the end of the frame under key and returns the series it added.
@@ -850,17 +859,18 @@ func (t *track) append(key channel.Key, res segmentRead) telem.Series {
 		return s
 	}
 	if t.joins(res) {
-		last, rest, merged := t.frame.SeriesAt(-1).AbsorbNext(s, *t.tail, *res.head)
-		t.frame.SetSeriesAt(-1, last)
+		n := len(t.series) - 1
+		last, rest, merged := t.series[n].AbsorbNext(s, *t.tail, *res.head)
+		t.series[n] = last
 		if s = rest; s.Len() == 0 && res.tail != nil {
 			res.tail = &merged
 		}
 	}
 	if s.Len() > 0 {
-		if t.frame.Empty() {
+		if len(t.series) == 0 {
 			t.head = res.head
 		}
-		t.frame = t.frame.Append(key, s)
+		t.keys, t.series = append(t.keys, key), append(t.series, s)
 	}
 	t.tail = res.tail
 	return s
@@ -874,17 +884,23 @@ func (t *track) prepend(key channel.Key, res segmentRead) telem.Series {
 		return s
 	}
 	if t.joinsFront(res) {
-		first, rest, merged := t.frame.SeriesAt(0).AbsorbPrev(s, *res.tail, *t.head)
-		t.frame.SetSeriesAt(0, first)
+		first, rest, merged := t.series[0].AbsorbPrev(s, *res.tail, *t.head)
+		t.series[0] = first
 		if s = rest; s.Len() == 0 && res.head != nil {
 			res.head = &merged
 		}
 	}
 	if s.Len() > 0 {
-		t.frame = t.frame.Prepend(key, s)
+		t.keys, t.series = slices.Insert(t.keys, 0, key), slices.Insert(t.series, 0, s)
 	}
 	t.head = res.head
 	return s
+}
+
+// truncate empties t and keeps its storage.
+func (t *track) truncate() {
+	clear(t.series)
+	*t = track{keys: t.keys[:0], series: t.series[:0]}
 }
 
 // readSegment reads the samples of seg, the first of which is sample start of the
@@ -1348,7 +1364,7 @@ func (i *Iterator) cutGroupEnd(ctx context.Context, start, limit int64) (int64, 
 		return start, err
 	}
 	seg := i.segments[0]
-	if i.frame.SeriesAt(-1).Clock != i.clock() ||
+	if i.series[len(i.series)-1].Clock != i.clock() ||
 		telem.GroupStart(seg.Alignment, i.groupSize) != i.tail.Start() {
 		return start, nil
 	}
@@ -1364,7 +1380,7 @@ func (i *Iterator) cutGroupStart(ctx context.Context, first, end int64) (int64, 
 	}
 	seg := i.segments[len(i.segments)-1]
 	last := seg.Alignment.AddSamples(uint32(seg.Len - 1))
-	if i.frame.SeriesAt(0).Clock != i.clock() ||
+	if i.series[0].Clock != i.clock() ||
 		telem.GroupStart(last, i.groupSize) != i.head.Start() {
 		return end, nil
 	}
@@ -1763,12 +1779,12 @@ func (i *Iterator) approximateEnd(
 	return endApprox, err
 }
 
-func (i *Iterator) partiallySatisfied() bool { return i.frame.HasData() }
+func (i *Iterator) partiallySatisfied() bool { return i.frame().HasData() }
 
 func (i *Iterator) reset(nextView telem.TimeRange) {
 	i.track = track{}
 	if i.Timed {
-		i.time = track{}
+		i.time.truncate()
 	}
 	i.view = nextView
 }
