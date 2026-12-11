@@ -153,8 +153,7 @@ protected:
             .position = {.x = 1.5F, .y = 2.5F},
         };
         server = std::make_unique<testutil::Server>(server_cfg);
-        server->start();
-        ASSERT_TRUE(server->wait_until_ready());
+        ASSERT_TRUE(server->start_and_wait());
 
         connection::Config conn_cfg;
         conn_cfg.endpoint = server->endpoint();
@@ -494,8 +493,7 @@ TEST_F(TestReadTask, testUnknownFieldSkipsIndex) {
 TEST_F(TestReadTask, testReadsFieldOfAddedNode) {
     server->stop();
     server->cfg.motor.reset();
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     const auto source = this->create_source(this->motor_cfg({"Speed"}));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
@@ -658,8 +656,7 @@ TEST_F(TestReadTask, testNamespaceReorderAcrossRestart) {
     server_cfg.namespaces = {"urn:a", "urn:b"};
     server_cfg.test_nodes = {shared_node(2, 1.0f), shared_node(3, 2.0f)};
     server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     const auto source = this->create_source({
         {"data_saving_disabled", false},
         {"device", this->opc_server.key.to_string()},
@@ -682,8 +679,7 @@ TEST_F(TestReadTask, testNamespaceReorderAcrossRestart) {
     server_cfg.namespaces = {"urn:b", "urn:a"};
     server_cfg.test_nodes = {shared_node(2, 2.0f), shared_node(3, 1.0f)};
     server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     ASSERT_NIL(source->read(breaker, fr).error);
     EXPECT_FLOAT_EQ(fr.at<float>(this->float_channel.key, 0), 2.0f);
     EXPECT_EQ(conn_pool->size(), 1);
@@ -728,8 +724,7 @@ TEST_F(TestReadTask, testNamespaceAddedAfterStart) {
 TEST_F(TestReadTask, testSplitsReadAtServerLimit) {
     server->stop();
     server->cfg.max_nodes_per_read = 3;
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     const auto source = this->create_source(task_cfg_json);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
@@ -753,8 +748,7 @@ TEST_F(TestReadTask, testRecoversAfterServerRestart) {
     ASSERT_NIL(source->read(breaker, fr).error);
     server->stop();
     ASSERT_MATCHES(source->read(breaker, fr).error, errors::UNREACHABLE);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     ASSERT_NIL(source->read(breaker, fr).error);
     EXPECT_EQ(fr.size(), 11);
     EXPECT_EQ(conn_pool->size(), 1);
@@ -769,8 +763,7 @@ TEST_F(TestReadTask, testStartsWhileServerOff) {
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
     ASSERT_MATCHES(source->read(breaker, fr).error, errors::UNREACHABLE);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     ASSERT_NIL(source->read(breaker, fr).error);
     EXPECT_EQ(fr.size(), 11);
     ASSERT_NIL(source->stop());
@@ -781,8 +774,7 @@ TEST_F(TestReadTask, testStartsWhileServerOff) {
 TEST_F(TestReadTask, testReconnectUsesUpdatedServer) {
     auto moved_server_cfg = testutil::ServerConfig::create_default();
     testutil::Server moved_server(moved_server_cfg);
-    moved_server.start();
-    ASSERT_TRUE(moved_server.wait_until_ready());
+    ASSERT_TRUE(moved_server.start_and_wait());
     const std::string endpoint = moved_server.endpoint();
     const auto source = this->create_source(task_cfg_json);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
@@ -821,8 +813,7 @@ TEST_F(TestReadTask, testServerOutageWarns) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
     const auto writes = mock_factory->writes->size();
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         mock_factory->writes->size(),
@@ -1030,8 +1021,7 @@ TEST_F(TestReadTask, testConnectionPoolReuse) {
 TEST_F(TestReadTask, testStartUsesUpdatedServer) {
     auto moved_server_cfg = testutil::ServerConfig::create_default();
     testutil::Server moved_server(moved_server_cfg);
-    moved_server.start();
-    ASSERT_TRUE(moved_server.wait_until_ready());
+    ASSERT_TRUE(moved_server.start_and_wait());
     const std::string endpoint = moved_server.endpoint();
     const auto rt = create_task();
     ASSERT_NIL(
@@ -1060,8 +1050,7 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     secured_cfg.identity = server_id;
     secured_cfg.trusted_clients = {old.certificate};
     auto secured = std::make_unique<testutil::Server>(secured_cfg);
-    secured->start();
-    ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_TRUE(secured->start_and_wait());
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *ctx->client,
@@ -1088,8 +1077,7 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     secured_cfg.port = secured->port();
     secured_cfg.trusted_clients = {next.certificate};
     secured = std::make_unique<testutil::Server>(secured_cfg);
-    secured->start();
-    ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_TRUE(secured->start_and_wait());
     ASSERT_NIL(source.read(breaker, fr).error);
     ASSERT_NIL(source.stop());
 }
@@ -1101,8 +1089,7 @@ TEST_F(TestReadTask, testReadLogsInWithPasswordSecret) {
     secured_cfg.identity = server_id;
     secured_cfg.users = {{"user", x::x509::testutil::KEY}};
     const auto secured = std::make_unique<testutil::Server>(secured_cfg);
-    secured->start();
-    ASSERT_TRUE(secured->wait_until_ready());
+    ASSERT_TRUE(secured->start_and_wait());
     auto conn = testutil::secured_connection(
         secured->endpoint(),
         secret::testutil::create_certificate(*ctx->client, server_id.certificate.pem())
@@ -1409,8 +1396,7 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
     // Uses a separate mock server on different port with invalid data
     auto invalid_server_cfg = testutil::ServerConfig::create_with_invalid_data();
     auto invalid_server = std::make_unique<testutil::Server>(invalid_server_cfg);
-    invalid_server->start();
-    ASSERT_TRUE(invalid_server->wait_until_ready());
+    ASSERT_TRUE(invalid_server->start_and_wait());
 
     // Create a separate rack and device for the invalid data server
     auto invalid_rack = ASSERT_NIL_P(
@@ -1479,8 +1465,7 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
     // Test that UnaryReadTaskSource skips samples when float data has null pointer
     auto invalid_server_cfg = testutil::ServerConfig::create_with_invalid_data();
     auto invalid_server = std::make_unique<testutil::Server>(invalid_server_cfg);
-    invalid_server->start();
-    ASSERT_TRUE(invalid_server->wait_until_ready());
+    ASSERT_TRUE(invalid_server->start_and_wait());
 
     // Create a separate rack and device for the invalid data server
     auto invalid_rack = ASSERT_NIL_P(
@@ -1547,8 +1532,7 @@ TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
     // Test that ArrayReadTaskSource clears frames with zero-length arrays
     auto invalid_server_cfg = testutil::ServerConfig::create_with_invalid_data();
     auto invalid_server = std::make_unique<testutil::Server>(invalid_server_cfg);
-    invalid_server->start();
-    ASSERT_TRUE(invalid_server->wait_until_ready());
+    ASSERT_TRUE(invalid_server->start_and_wait());
 
     // Create a separate rack and device for the invalid data server
     auto invalid_rack = ASSERT_NIL_P(

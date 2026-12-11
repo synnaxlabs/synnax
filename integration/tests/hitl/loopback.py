@@ -8,7 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any, Protocol
 
 import synnax as sy
@@ -23,6 +24,50 @@ class WriteChannel(Protocol):
 
     @property
     def state_channel(self) -> int: ...
+
+
+@contextmanager
+def open_loopback(
+    client: sy.Synnax,
+    read: Task,
+    write: Task,
+    channels: Sequence[WriteChannel],
+    inputs: list[int],
+    timeout: float | sy.TimeSpan,
+) -> Iterator[tuple[sy.Streamer, Callable[[Sequence[float]], None]]]:
+    """Configure write, run read beside it, and yield a streamer of inputs and a
+    function that writes one value to each of channels. Delete write and channels on
+    exit.
+
+    :param channels: The channels of write.
+    :param timeout: Bounds each start and stop of the tasks.
+    """
+    client.tasks.configure(write)
+    commands = [ch.cmd_channel for ch in channels]
+    cmd_index = client.channels.retrieve(commands[0]).index
+    try:
+        with (
+            read.run(timeout=timeout),
+            write.run(timeout=timeout),
+            client.open_streamer(inputs) as streamer,
+            client.open_writer(
+                sy.Timestamp.now(), [*commands, cmd_index], enable_auto_commit=True
+            ) as writer,
+        ):
+
+            def command(values: Sequence[float]) -> None:
+                writer.write(
+                    {
+                        **dict(zip(commands, values, strict=True)),
+                        cmd_index: sy.Timestamp.now(),
+                    }
+                )
+
+            yield streamer, command
+    finally:
+        # The Core refuses to delete a channel that a task uses.
+        client.tasks.delete(write.key)
+        delete_channels(client, commands + [ch.state_channel for ch in channels])
 
 
 def run_loopback(
@@ -46,33 +91,15 @@ def run_loopback(
     :param output_name: Names the outputs of write in the log.
     """
     assert case.tsk is not None
-    case.client.tasks.configure(write)
-    commands = [ch.cmd_channel for ch in channels]
-    cmd_index = case.client.channels.retrieve(commands[0]).index
-    try:
-        with (
-            case.tsk.run(timeout=case.COMMAND_TIMEOUT),
-            write.run(timeout=case.COMMAND_TIMEOUT),
-            case.client.open_streamer(inputs) as streamer,
-            case.client.open_writer(
-                sy.Timestamp.now(), [*commands, cmd_index], enable_auto_commit=True
-            ) as writer,
-        ):
-            for level in levels:
-                case.log(f"Testing: {output_name} at {level}")
-                writer.write(
-                    {
-                        **dict(zip(commands, level, strict=True)),
-                        cmd_index: sy.Timestamp.now(),
-                    }
-                )
-                means = _read_level(streamer, inputs, level, tolerance)
-                if means is not None:
-                    case.fail(f"{input_name} read {means}, not {list(level)}")
-    finally:
-        # The Core refuses to delete a channel that a task uses.
-        case.client.tasks.delete(write.key)
-        delete_channels(case.client, commands + [ch.state_channel for ch in channels])
+    with open_loopback(
+        case.client, case.tsk, write, channels, inputs, case.COMMAND_TIMEOUT
+    ) as (streamer, command):
+        for level in levels:
+            case.log(f"Testing: {output_name} at {level}")
+            command(level)
+            means = _read_level(streamer, inputs, level, tolerance)
+            if means is not None:
+                case.fail(f"{input_name} read {means}, not {list(level)}")
 
 
 def _read_level(

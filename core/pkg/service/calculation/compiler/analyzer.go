@@ -11,7 +11,6 @@ package compiler
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/samber/lo"
@@ -25,6 +24,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -67,6 +67,9 @@ type Analyzer struct {
 	// stl holds the Arc standard library symbols, built on the first analysis.
 	// symbol.NewRoot copies them into each analysis, so later analyses reuse them.
 	stl []*symbol.Symbol
+	// allowed returns whether the reader of the diagnostics may retrieve a record. With
+	// none, the diagnostics name no channel that the expression does not.
+	allowed func(resource.ID) bool
 }
 
 // NewAnalyzer returns an Analyzer that resolves channels through symbols. snap reads
@@ -96,6 +99,14 @@ func (a *Analyzer) WithChannels(
 	lookups *resolver.Lookups,
 ) *Analyzer {
 	a.channels, a.lookups = channels, lookups
+	return a
+}
+
+// WithAllowed makes the diagnostics of a name the channels that the reader may see:
+// those that allowed accepts, with each of their folders. Use it only when a search of
+// the symbols of a finds only such channels. It returns a.
+func (a *Analyzer) WithAllowed(allowed func(resource.ID) bool) *Analyzer {
+	a.allowed = allowed
 	return a
 }
 
@@ -146,11 +157,32 @@ func (r *cachingResolver) Resolve(
 	return sym, nil
 }
 
+// analysisRoot returns the root of one analysis. Its diagnostics name no channel that
+// the expression does not, unless a has a reader (WithAllowed).
+func (a *Analyzer) analysisRoot() *symbol.Symbol {
+	if a.stl == nil {
+		a.stl = calculationSymbols()
+	}
+	return symbol.NewRoot(
+		a.resolver,
+		a.stl,
+		symbol.WithParserConfig(a.cfg),
+		symbol.WithChannelNamesHidden(a.allowed == nil),
+	)
+}
+
 // newRoot returns the root that the expression of a calculation resolves in: the
 // channels that symbols gives and the standard library with no module that a program
-// can import, since a calculation imports none. cfg is how the expression is lexed.
+// can import, since a calculation imports none. cfg is how the expression is lexed. Its
+// diagnostics name no channel that the expression does not, since no reader filters
+// symbols.
 func newRoot(symbols arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
-	return symbol.NewRoot(symbols, calculationSymbols(), symbol.WithParserConfig(cfg))
+	return symbol.NewRoot(
+		symbols,
+		calculationSymbols(),
+		symbol.WithParserConfig(cfg),
+		symbol.WithChannelNamesHidden(true),
+	)
 }
 
 func calculationSymbols() []*symbol.Symbol {
@@ -185,7 +217,8 @@ type AnalysisResult struct {
 // type. kept holds the channels that the stored calculation reads: an expression that
 // reads a channel in a folder of kept by a bare name fails, as resolver.BareGuard
 // describes. Analyzing with kept needs WithChannels. An expression that fails analysis
-// returns *diagnostics.Diagnostics. A channel read that fails returns its error.
+// returns *diagnostics.Diagnostics, with positions in the expression. A channel read
+// that fails returns its error.
 func (a *Analyzer) AnalyzeExpression(
 	ctx context.Context,
 	output channel.Channel,
@@ -198,14 +231,11 @@ func (a *Analyzer) AnalyzeExpression(
 		return AnalysisResult{}, err
 	}
 	a.resolver.reset(guard)
-	t, parseErr := parser.ParseBlock(fmt.Sprintf("{%s}", expression), a.cfg)
+	t, parseErr := parser.ParseBlock(parser.WrapBlock(expression), a.cfg)
 	if parseErr != nil {
-		return AnalysisResult{}, parseErr
+		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
 	}
-	if a.stl == nil {
-		a.stl = calculationSymbols()
-	}
-	root := symbol.NewRoot(a.resolver, a.stl, symbol.WithParserConfig(a.cfg))
+	root := a.analysisRoot()
 	guard.Bind(root)
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
@@ -220,14 +250,14 @@ func (a *Analyzer) AnalyzeExpression(
 		return AnalysisResult{
 			Deps:       reads(aCtx, t),
 			Unresolved: a.resolver.unresolved.Slice(),
-		}, failed
+		}, parser.UnwrapDiagnostics(failed, expression)
 	}
 	inferredDataType, ok := dataType.ToTelem()
 	if !ok {
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
 			t, "the expression of calculated channel %q returns no value", output.Name,
 		))
-		return AnalysisResult{}, aCtx.Diagnostics
+		return AnalysisResult{}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	chanType := types.Chan(dataType)
 	if output.LocalKey != 0 {
@@ -270,6 +300,7 @@ func (a *Analyzer) guard(
 		lookups,
 		resolver.NewConsistent(a.symbols),
 		kept,
+		a.allowed,
 	)
 }
 

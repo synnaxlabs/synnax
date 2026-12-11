@@ -60,9 +60,12 @@ var _ = Describe("BareGuard", Ordered, func() {
 		return ch.Key()
 	}
 	// guarded returns a root whose channel resolver is a BareGuard for the kept
-	// channels with keys, and that guard.
+	// channels with keys, and that guard. allowed is the reader of the guard, and
+	// hidden hides channel names from the diagnostics of the root.
 	guarded := func(
 		ctx context.Context,
+		allowed func(resource.ID) bool,
+		hidden bool,
 		keys ...channel.Key,
 	) (*symbol.Symbol, *resolver.BareGuard) {
 		GinkgoHelper()
@@ -74,16 +77,28 @@ var _ = Describe("BareGuard", Ordered, func() {
 			lookups,
 			resolver.NewChecked(svc, db, lookups),
 			keys,
+			allowed,
 		))
-		root := symbol.NewRoot(guard, stl.NewSymbols())
+		root := symbol.NewRoot(
+			guard,
+			stl.NewSymbols(),
+			symbol.WithChannelNamesHidden(hidden),
+		)
 		guard.Bind(root)
 		return root, guard
 	}
-	// compile compiles raw against a root that guards the kept channels with keys, and
-	// returns the error of the compile or of the check of the guard.
-	compile := func(ctx context.Context, raw string, keys ...channel.Key) error {
+	// compileAs compiles raw against a root that guards the kept channels with keys for
+	// the reader allowed, and returns the error of the compile or of the check of the
+	// guard. hidden hides channel names from the diagnostics of the root.
+	compileAs := func(
+		ctx context.Context,
+		allowed func(resource.ID) bool,
+		hidden bool,
+		raw string,
+		keys ...channel.Key,
+	) error {
 		GinkgoHelper()
-		root, guard := guarded(ctx, keys...)
+		root, guard := guarded(ctx, allowed, hidden, keys...)
 		program, err := arc.CompileText(ctx, arc.Text{Raw: raw}, root)
 		if err != nil {
 			return err
@@ -93,6 +108,11 @@ var _ = Describe("BareGuard", Ordered, func() {
 			held = append(held, f.Channels)
 		}
 		return guard.Check(ctx, held)
+	}
+	// compile compiles raw as compileAs does for any reader, with channel names shown.
+	compile := func(ctx context.Context, raw string, keys ...channel.Key) error {
+		GinkgoHelper()
+		return compileAs(ctx, nil, false, raw, keys...)
 	}
 
 	Describe("Resolve", func() {
@@ -104,7 +124,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 				name := UniqueChannelName()
 				create(ctx, name, nil)
 				kept := create(ctx, name, folder(ctx, "Stand A"))
-				root, _ := guarded(ctx, kept)
+				root, _ := guarded(ctx, nil, false, kept)
 				Expect(root.Resolve(ctx, name)).To(HaveField("ID", int(kept)))
 			},
 		)
@@ -114,14 +134,14 @@ var _ = Describe("BareGuard", Ordered, func() {
 			name := UniqueChannelName()
 			top := create(ctx, name, nil)
 			kept := create(ctx, name, folder(ctx, "plant"))
-			root, _ := guarded(ctx, kept)
+			root, _ := guarded(ctx, nil, false, kept)
 			Expect(root.Resolve(ctx, name)).To(HaveField("ID", int(top)))
 		})
 
 		It("Should leave out a key that no channel holds", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			top := create(ctx, name, nil)
-			root, _ := guarded(ctx, channel.Key(1<<31))
+			root, _ := guarded(ctx, nil, false, channel.Key(1<<31))
 			Expect(root.Resolve(ctx, name)).To(HaveField("ID", int(top)))
 		})
 	})
@@ -202,6 +222,147 @@ var _ = Describe("BareGuard", Ordered, func() {
 			}),
 		)
 
+		DescribeTable(
+			"Should name only the bare name of a kept channel whose path the reader "+
+				"may not see",
+			func(
+				ctx SpecContext,
+				place string,
+				top bool,
+				refuse func(g *group.Key) func(resource.ID) bool,
+				hidden bool,
+				raw func(name string) string,
+				expected func(name string) string,
+			) {
+				name := UniqueChannelName()
+				if top {
+					create(ctx, name, nil)
+				}
+				g := folder(ctx, place)
+				kept := create(ctx, name, g)
+				Expect(compileAs(ctx, refuse(g), hidden, raw(name), kept)).To(
+					MatchError(SatisfyAll(
+						ContainSubstring(expected(name)+"\n  note: open it in the "+
+							"editor to see the channel and how to fix it"),
+						Not(ContainSubstring(place)),
+					)),
+				)
+			},
+			Entry(
+				"a folder that Arc cannot read, beside a top-level channel of the name, "+
+					"on a root that hides channel names",
+				"Stand A",
+				true,
+				func(*group.Key) func(resource.ID) bool { return nil },
+				true,
+				func(name string) string { return "func f() f64 { return " + name + " }" },
+				func(name string) string {
+					return `"` + name + `" read a channel in a folder that Arc ` +
+						`cannot read by its path, but a bare name now reads only a ` +
+						`channel that is not in a folder`
+				},
+			),
+			Entry(
+				"a folder that Arc cannot read, with no top-level channel of the name, "+
+					"on a root that hides channel names",
+				"Stand A",
+				false,
+				func(*group.Key) func(resource.ID) bool { return nil },
+				true,
+				func(name string) string { return "func f() f64 { return " + name + " }" },
+				func(name string) string {
+					return `"` + name + `" read a channel in a folder that Arc ` +
+						`cannot read by its path, but a bare name now reads only a ` +
+						`channel that is not in a folder, and no such channel has the ` +
+						`name`
+				},
+			),
+			Entry(
+				"a folder that the reader may not see",
+				"Stand A",
+				true,
+				func(g *group.Key) func(resource.ID) bool {
+					return func(id resource.ID) bool { return id != group.ResourceID(*g) }
+				},
+				false,
+				func(name string) string { return "func f() f64 { return " + name + " }" },
+				func(name string) string {
+					return `"` + name + `" read a channel in a folder that Arc ` +
+						`cannot read by its path, but a bare name now reads only a ` +
+						`channel that is not in a folder`
+				},
+			),
+			Entry(
+				"a read that moved, on a root that hides channel names",
+				"plant",
+				true,
+				func(*group.Key) func(resource.ID) bool { return nil },
+				true,
+				func(name string) string { return "func f() f64 { return " + name + " }" },
+				func(name string) string {
+					return `"` + name + `" now reads a channel that is not in a ` +
+						`folder, but it read a channel in a folder before`
+				},
+			),
+			Entry(
+				"a read that moved from a folder that the reader may not see",
+				"plant",
+				true,
+				func(g *group.Key) func(resource.ID) bool {
+					return func(id resource.ID) bool { return id != group.ResourceID(*g) }
+				},
+				false,
+				func(name string) string { return "func f() f64 { return " + name + " }" },
+				func(name string) string {
+					return `"` + name + `" now reads a channel that is not in a ` +
+						`folder, but it read a channel in a folder before`
+				},
+			),
+		)
+
+		It(
+			"Should give the stored text for a path through an imported module that the "+
+				"reader may not see",
+			func(ctx SpecContext) {
+				create(ctx, "nan", nil)
+				g := folder(ctx, "math")
+				kept := create(ctx, "nan", g)
+				refuse := func(id resource.ID) bool { return id != group.ResourceID(*g) }
+				Expect(compileAs(
+					ctx,
+					refuse,
+					false,
+					"import math\nfunc f() f64 { return nan }",
+					kept,
+				)).To(MatchError(SatisfyAll(
+					ContainSubstring(
+						`"nan" read a channel in a folder that Arc cannot read by `+
+							`its path, but a bare name now reads only a channel that `+
+							`is not in a folder`+"\n  note: open it in the editor to "+
+							"see the channel and how to fix it",
+					),
+					Not(ContainSubstring("an imported module holds")),
+					Not(ContainSubstring("math")),
+				)))
+			},
+		)
+
+		It("Should name the path of a kept channel that the reader may see", func(
+			ctx SpecContext,
+		) {
+			name := UniqueChannelName()
+			kept := create(ctx, name, folder(ctx, "Stand A"))
+			Expect(compileAs(
+				ctx,
+				func(resource.ID) bool { return true },
+				false,
+				"func f() f64 { return "+name+" }",
+				kept,
+			)).To(MatchError(ContainSubstring(
+				`"` + name + `" reads channel "Stand A.` + name + `"`,
+			)))
+		})
+
 		It("Should pass a text that reads the channel of a bare name that is kept "+
 			"beside a kept channel of the name in a folder", func(ctx SpecContext) {
 			name := UniqueChannelName()
@@ -271,6 +432,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 				lookups,
 				resolver.NewChecked(svc, db, lookups),
 				[]channel.Key{kept},
+				nil,
 			))
 			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

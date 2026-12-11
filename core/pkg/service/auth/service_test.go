@@ -59,14 +59,14 @@ func (c changingPassword) Authenticate(
 var _ = Describe("ServiceConfig", func() {
 	var (
 		cfg   auth.ServiceConfig
-		auths map[auth.Method]auth.Authenticator
+		auths auth.Authenticators
 	)
 	BeforeEach(func(ctx SpecContext) {
 		pw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
 			DB:         db,
 			WeakHashes: new(true),
 		}))
-		auths = map[auth.Method]auth.Authenticator{auth.MethodPassword: pw}
+		auths = auth.Authenticators{Password: pw}
 		cfg = auth.ServiceConfig{
 			DB:                db,
 			Authenticators:    auths,
@@ -110,7 +110,7 @@ var _ = Describe("ServiceConfig", func() {
 			),
 			Entry(
 				"authenticators",
-				func(c *auth.ServiceConfig) { c.Authenticators = nil },
+				func(c *auth.ServiceConfig) { c.Authenticators = auth.Authenticators{} },
 				"authenticators: must not be empty",
 			),
 			Entry(
@@ -132,7 +132,7 @@ var _ = Describe("Service", func() {
 	const idle = time.Hour
 	var (
 		svc            *auth.Service
-		authenticators map[auth.Method]auth.Authenticator
+		authenticators auth.Authenticators
 		pw             *password.Service
 		clock          *timetestutil.Clock
 		idleTimeout    time.Duration
@@ -157,7 +157,7 @@ var _ = Describe("Service", func() {
 		clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
 		idleTimeout = idle
 		holdCheck = 30 * time.Second
-		authenticators = map[auth.Method]auth.Authenticator{auth.MethodPassword: pw}
+		authenticators = auth.Authenticators{Password: pw}
 		alice = subject()
 		username = uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -219,7 +219,7 @@ var _ = Describe("Service", func() {
 		})
 		Describe("With no authenticator for the method", func() {
 			BeforeEach(func() {
-				authenticators = map[auth.Method]auth.Authenticator{"other": pw}
+				authenticators = auth.Authenticators{APIKey: pw}
 			})
 			It("Should reject the proof", func(ctx SpecContext) {
 				Expect(svc.LogIn(ctx, proof(username, "secret"))).Error().
@@ -231,7 +231,7 @@ var _ = Describe("Service", func() {
 		})
 	})
 	Describe("Methods", func() {
-		BeforeEach(func() { authenticators[auth.MethodAPIKey] = pw })
+		BeforeEach(func() { authenticators.APIKey = pw })
 		It("Should list the accepted methods in order", func() {
 			Expect(svc.Methods()).To(Equal([]auth.Method{
 				auth.MethodAPIKey,
@@ -275,16 +275,16 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			on := MustSucceed(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
-				Authenticators: map[auth.Method]auth.Authenticator{
-					auth.MethodPassword: otherPw,
+				Authenticators: auth.Authenticators{
+					Password: otherPw,
 				},
 			}))
 			session, token := MustSucceed2(on.LogIn(ctx, proof(username, "secret")))
 			Expect(on.Close()).To(Succeed())
 			off := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
-				Authenticators: map[auth.Method]auth.Authenticator{
-					auth.MethodAPIKey: MustOpen(apikey.OpenService(
+				Authenticators: auth.Authenticators{
+					APIKey: MustOpen(apikey.OpenService(
 						ctx,
 						apikey.ServiceConfig{DB: other},
 					)),
@@ -323,8 +323,8 @@ var _ = Describe("Service", func() {
 		)
 		Describe("With a password that changes during its login", func() {
 			BeforeEach(func() {
-				authenticators = map[auth.Method]auth.Authenticator{
-					auth.MethodPassword: changingPassword{
+				authenticators = auth.Authenticators{
+					Password: changingPassword{
 						Service: pw,
 						change: func(ctx context.Context) {
 							GinkgoHelper()
@@ -499,7 +499,7 @@ var _ = Describe("Service", func() {
 					DB:    db,
 					Clock: clock,
 				}))
-				authenticators[auth.MethodAPIKey] = keys
+				authenticators.APIKey = keys
 			})
 			It("Should end its sessions once the key expires", func(ctx SpecContext) {
 				expires := telem.NewTimeStamp(clock.Now().Add(idle / 2))

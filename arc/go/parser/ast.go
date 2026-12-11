@@ -478,6 +478,21 @@ type Name struct {
 	// text is the source of a qualified name that holds no space, which Head and Tail
 	// slice. String returns it without joining them.
 	text string
+	// start is the first token of a qualified name.
+	start antlr.Token
+}
+
+// Before returns the source on the line of n before n, or "" when n is not a qualified
+// name of a parse tree.
+func (n Name) Before() string {
+	if n.start == nil || n.start.GetStart() <= 0 {
+		return ""
+	}
+	before := n.start.GetInputStream().GetText(0, n.start.GetStart()-1)
+	if nl := strings.LastIndexAny(before, "\r\n"); nl >= 0 {
+		return before[nl+1:]
+	}
+	return before
 }
 
 // KeywordSegment reports whether n is a dotted name with a keyword segment, which only
@@ -538,10 +553,10 @@ func qualifiedName(qid IQualifiedIdentifierContext) Name {
 	text := start.GetInputStream().GetText(start.GetStart(), stop.GetStop())
 	if strings.ContainsAny(text, " \t\r\n/") {
 		head, tail := QualifiedNameParts(qid)
-		return Name{Head: head, Tail: tail}
+		return Name{Head: head, Tail: tail, start: start}
 	}
 	dot := strings.IndexByte(text, '.')
-	return Name{Head: text[:dot], Tail: text[dot+1:], text: text}
+	return Name{Head: text[:dot], Tail: text[dot+1:], text: text, start: start}
 }
 
 // IdentifierName returns the name of a flow identifier. A bare identifier returns its

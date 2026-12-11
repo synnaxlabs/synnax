@@ -188,6 +188,26 @@ var _ = Describe("Paths", func() {
 			Entry("a dashed segment that the root does not allow", "stand-b.pt", false),
 		)
 
+		DescribeTable(
+			"Should read the channel at a path whose folder a declared symbol "+
+				"names",
+			func(ctx SpecContext, kind symbol.Kind) {
+				declared := symbol.NewRoot(
+					StaticResolver{pathChannel("pump.pt", 7)},
+					stl.NewSymbols(),
+				)
+				MustSucceed(declared.Add(ctx, symbol.Symbol{
+					Name: "pump",
+					Kind: kind,
+					Type: types.F64(),
+				}))
+				Expect(declared.ReadsPath(ctx, "pump.pt")).To(BeTrue())
+			},
+			Entry("a variable", symbol.KindVariable),
+			Entry("a constant", symbol.KindConstant),
+			Entry("a function", symbol.KindFunction),
+		)
+
 		It("Should lex the path with the parser config of the root", func(
 			ctx SpecContext,
 		) {

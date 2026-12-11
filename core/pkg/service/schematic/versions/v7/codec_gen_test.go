@@ -140,6 +140,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v7.Schematic]()).To(Equal("Schematic"))
+			Expect(types.Name[*v7.Schematic]()).To(Equal("Schematic"))
 		})
 	})
 })

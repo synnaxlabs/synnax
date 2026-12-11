@@ -84,7 +84,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	MatchTasks func(arcs ...Key) task.Filter
-	// Status is used to check whether an Arc's task is running before undeploying it.
+	// Status reads whether an Arc's task is running before an undeploy, and holds the
+	// warnings that an import of an older file writes.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -243,21 +244,25 @@ func (s *Service) checkedRoot(
 		lookups,
 		channels,
 		keys,
+		nil,
 	)
 	if err != nil {
 		return nil, nil, err
 	}
-	root := s.newRoot(guard, channels, s.checkedModuleSource(snap, lookups), nil)
+	root := s.newRoot(guard, channels, s.checkedModuleSource(snap, lookups), nil, true)
 	guard.Bind(root)
 	return root, guard, nil
 }
 
 // newRoot builds a root that resolves its channel names with channels and the channel
-// names of each module it imports with modules.
+// names of each module it imports with modules. With hidden, its diagnostics name no
+// channel that its text does not, for a root whose channels are not only those that the
+// reader of the diagnostics may see.
 func (s *Service) newRoot(
 	channels, modules symbol.Resolver,
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
+	hidden bool,
 ) *symbol.Symbol {
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	loader := arctext.NewLoader(arctext.LoaderConfig{
@@ -273,6 +278,7 @@ func (s *Service) newRoot(
 		symbol.WithModules(loader),
 		symbol.WithParserConfig(cfg),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
+		symbol.WithChannelNamesHidden(hidden),
 	)
 }
 
@@ -397,6 +403,7 @@ func (s *Service) newLSPRoot(
 		channels,
 		s.moduleSource(s.cfg.DB, readable),
 		s.modulePaths(access.allows),
+		false,
 	)
 }
 
@@ -557,6 +564,9 @@ type Build struct {
 	program arc.Program
 	// loaded holds the path of each module that the compile loaded, at any depth.
 	loaded []string
+	// failed holds the path of each module that the compile failed to load, at any
+	// depth.
+	failed []string
 	// err is the reason that the Arc does not compile.
 	err error
 	// reads and writes hold the channels that a compile that passed found, sorted.
@@ -576,7 +586,11 @@ func (s *Service) Build(ctx context.Context, key Key) (Build, error) {
 		snap gorp.Snapshot,
 		lookups *resolver.Lookups,
 	) (Build, error) {
-		return s.buildIn(ctx, snap, lookups, key)
+		b, err := s.buildIn(ctx, snap, lookups, key)
+		if err != nil || b.err == nil {
+			return b, err
+		}
+		return b, s.buildFailed(ctx, snap, &b)
 	})
 }
 
@@ -620,6 +634,7 @@ func (s *Service) buildIn(
 		var program arc.Program
 		program, b.err = s.compileWith(ctx, root, v)
 		b.loaded = arctext.LoadedPaths(root)
+		b.failed = arctext.FailedPaths(root)
 		_, graph := v.Source.Variant.(GraphSource)
 		held := programChannels(program.IR, graph)
 		if b.err == nil {
@@ -636,7 +651,9 @@ func (s *Service) buildIn(
 		}
 	case ModuleArc:
 		var analysis ir.IR
-		if analysis, b.err = s.analyzeModule(ctx, root, v); b.err == nil {
+		analysis, b.err = s.analyzeModule(ctx, root, v)
+		b.failed = arctext.FailedPaths(root)
+		if b.err == nil {
 			held := programChannels(analysis, false)
 			if b.err = guard.Check(ctx, held); b.err == nil {
 				b.reads, b.writes = channelKeys(held)
@@ -655,18 +672,7 @@ func (s *Service) buildModules(
 	snap gorp.Snapshot,
 	b *Build,
 ) error {
-	moduleKey := resolver.CheckedRead(
-		snap,
-		b.lookups,
-		func(ctx context.Context, snap gorp.Snapshot, path string) (Key, error) {
-			m, err := s.retrieveModule(ctx, snap, path)
-			if err != nil {
-				return Key{}, err
-			}
-			return m.Base().Key, nil
-		},
-		func(a, b Key) bool { return a == b },
-	)
+	moduleKey := s.checkedModuleKey(snap, b.lookups)
 	for _, path := range b.loaded {
 		key, err := moduleKey(ctx, path)
 		if err != nil {
@@ -682,6 +688,62 @@ func (s *Service) buildModules(
 		}
 	}
 	return nil
+}
+
+// buildFailed builds alone each module that the compile of b failed to load, as buildIn
+// does. The compile reads a module through the loader with no guard of the lists of the
+// module, so a module whose bare name reads a kept channel in a folder fails there as
+// an unknown name. Alone, the guard of its lists refuses the bare name. b.err joins the
+// failure of each module that does not build alone, named by its path, before its own.
+// A path that holds no module is left out. buildFailed reads through snap and records
+// each lookup in b.
+func (s *Service) buildFailed(ctx context.Context, snap gorp.Snapshot, b *Build) error {
+	moduleKey := s.checkedModuleKey(snap, b.lookups)
+	var failures []error
+	for _, path := range b.failed {
+		key, err := moduleKey(ctx, path)
+		if err != nil {
+			return err
+		}
+		if key == (Key{}) {
+			continue
+		}
+		m, err := s.buildIn(ctx, snap, b.lookups, key)
+		if err != nil {
+			return err
+		}
+		if m.err != nil {
+			failures = append(failures, errors.Wrapf(m.err, "module %q", path))
+		}
+	}
+	b.err = errors.Join(append(failures, b.err)...)
+	return nil
+}
+
+// checkedModuleKey returns a read of the key of the module at an import path through
+// snap, or the zero Key when the path holds no module. It records each read in lookups.
+func (s *Service) checkedModuleKey(
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+) func(context.Context, string) (Key, error) {
+	return resolver.CheckedRead(
+		snap,
+		lookups,
+		func(ctx context.Context, snap gorp.Snapshot, path string) (Key, error) {
+			a, err := s.retrieveArc(ctx, snap, path)
+			if errors.Is(err, symbol.ErrModuleNotFound) {
+				return Key{}, nil
+			}
+			if err != nil {
+				return Key{}, err
+			}
+			if a.Type() != TypeModule {
+				return Key{}, nil
+			}
+			return a.Base().Key, nil
+		},
+		func(a, b Key) bool { return a == b },
+	)
 }
 
 // programChannels returns the channels of each node, function, and declared stage and

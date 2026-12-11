@@ -318,6 +318,25 @@ describe("Command.Keyboard", () => {
     ).toBeNull();
   });
 
+  it("should forget the pressed keys when Escape ends a search by keys", async () => {
+    await renderKeyboard();
+    fireEvent.click(screen.getByRole("button", { name: "Search by pressed keys" }));
+    act(() => {
+      fireEvent.keyDown(screen.getByPlaceholderText("Press keys"), SHIFT_1);
+    });
+    act(() => {
+      fireEvent.keyDown(screen.getByRole("textbox"), {
+        key: "Escape",
+        code: "Escape",
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search by pressed keys" }));
+    expect(screen.getByPlaceholderText("Press keys")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Change the keys of Undo" }),
+    ).toBeTruthy();
+  });
+
   it("should find a command by name", async () => {
     await renderKeyboard();
     fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {
