@@ -281,6 +281,19 @@ var _ = Describe("Text holder", func() {
 			Expect(sym.Kind).To(Equal(symbol.KindChannel))
 		})
 
+		It("Should give the scopes of an expression that returns no value, where a "+
+			"local variable binds", func(ctx SpecContext) {
+			data := createData(ctx)
+			c := create(ctx, "return "+data.Name)
+			src := data.Name + " := 1.0\n" + data.Name + " + 1"
+			scopeAt, parsed := MustSucceed2(
+				svc.AnalyzeText(ctx, db, &resolver.Lookups{}, c.Key, src),
+			)
+			Expect(parsed).To(BeTrue())
+			sym := MustSucceed(scopeAt(2, 0).Resolve(ctx, data.Name))
+			Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+		})
+
 		It("Should bind channels at the root, and record each lookup, for an "+
 			"expression that does not parse", func(ctx SpecContext) {
 			data := createData(ctx)
