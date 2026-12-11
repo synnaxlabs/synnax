@@ -1852,6 +1852,7 @@ public:
         return x::errors::NIL;
     }
 
+private:
     /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
     /// takes it.
     x::errors::Error write_frame(x::telem::Frame &fr, control::Routed routed = {}) {
@@ -1939,6 +1940,7 @@ public:
         return {run, x::errors::NIL};
     }
 
+public:
     /// @brief ends a write that waits for space, and keeps later writes from waiting.
     /// Safe to call from any thread.
     void interrupt() {
