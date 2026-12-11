@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "client/cpp/framer/framer.h"
+#include "x/cpp/defer/defer.h"
 
 namespace synnax::framer {
 /// @brief enumeration of possible writer commands.
@@ -63,6 +64,8 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
 
 x::errors::Error Writer::write(const x::telem::Frame &fr) {
     if (this->close_err) return this->close_err;
+    if (this->pending->failed.load(std::memory_order_acquire))
+        return this->close(x::errors::NIL);
     if (const auto err = this->init_request(fr)) return this->close(err);
     return this->exec(*this->cached_write_req, false).second;
 }
@@ -135,19 +138,52 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
     if (this->close_err) return this->close_err.skip(WRITER_CLOSED);
     this->close_err = err;
     stream->close_send();
-    while (true) {
-        if (this->close_err) return this->close_err.skip(WRITER_CLOSED);
+    if (this->close_err) return this->close_err.skip(WRITER_CLOSED);
+    std::lock_guard lock(*this->recv_mu);
+    while (!this->end_err) {
         auto [res, recv_err] = stream->receive();
         if (recv_err)
-            this->close_err = recv_err.matches(freighter::ERR_EOF) ? WRITER_CLOSED
-                                                                   : recv_err;
+            this->end_err = recv_err.matches(freighter::ERR_EOF) ? WRITER_CLOSED
+                                                                 : recv_err;
         else
-            this->close_err = x::errors::Error(res.error());
+            this->end_err = x::errors::Error(res.error());
     }
+    this->close_err = this->end_err;
+    return this->close_err.skip(WRITER_CLOSED);
+}
+
+void Writer::wait() {
+    std::lock_guard lock(*this->recv_mu);
+    grpc::framer::WriterResponse res;
+    while (!this->end_err && this->stream->read(res)) {
+        this->end_err = x::errors::Error(res.error());
+        if (this->end_err) {
+            this->pending->failed.store(true, std::memory_order_release);
+            break;
+        }
+        std::lock_guard ack_lock(this->pending->mu);
+        if (this->pending->command == res.command()) {
+            this->pending->res = res;
+            this->pending->cv.notify_all();
+        }
+    }
+    std::lock_guard ack_lock(this->pending->mu);
+    this->pending->done = true;
+    this->pending->cv.notify_all();
 }
 
 std::pair<grpc::framer::WriterResponse, x::errors::Error>
 Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
+    if (ack) {
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->command = req.command();
+        this->pending->res.reset();
+    }
+    x::defer::defer clear([this, ack] {
+        if (!ack) return;
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->command.reset();
+    });
     if (const auto err = this->stream->send(req); err) {
         // A send fails once the stream has ended. The stream status holds the cause,
         // such as an unreachable Core. A stream that ended with no error keeps the
@@ -157,12 +193,31 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
         this->close_err = err;
         return {grpc::framer::WriterResponse(), err};
     }
-    while (ack) {
+    if (!ack) return {grpc::framer::WriterResponse(), x::errors::NIL};
+    std::unique_lock read_lock(*this->recv_mu, std::try_to_lock);
+    if (!read_lock.owns_lock()) {
+        // wait() reads the stream, so it hands over the response.
+        std::unique_lock ack_lock(this->pending->mu);
+        this->pending->cv.wait(ack_lock, [this] {
+            return this->pending->res.has_value() || this->pending->done;
+        });
+        if (auto res = std::exchange(this->pending->res, std::nullopt))
+            return {std::move(*res), x::errors::NIL};
+        ack_lock.unlock();
+        if (const auto err = this->close(x::errors::NIL)) return {{}, err};
+        return {{}, WRITER_CLOSED};
+    }
+    while (true) {
         auto [res, res_err] = stream->receive();
-        if (res_err) return {res, this->close(res_err)};
-        if (auto err = x::errors::Error(res.error())) return {res, this->close(err)};
+        if (res_err) {
+            read_lock.unlock();
+            return {res, this->close(res_err)};
+        }
+        if (auto err = x::errors::Error(res.error())) {
+            read_lock.unlock();
+            return {res, this->close(err)};
+        }
         if (res.command() == req.command()) return {res, x::errors::NIL};
     }
-    return {grpc::framer::WriterResponse(), x::errors::NIL};
 }
 }

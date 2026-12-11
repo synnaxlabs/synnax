@@ -93,7 +93,15 @@ struct EndToEnd {
         const x::control::Subject subject{.key = "bench-key", .name = "bench"};
         this->bus->register_channels(channels);
         for (const auto key: this->keys)
-            this->states->apply_increase(subject, key, x::control::AUTHORITY_ABSOLUTE);
+            this->states->apply({
+                .transfers = {{
+                    .to = x::control::State<synnax::channel::Key>{
+                        .subject = subject,
+                        .resource = key,
+                        .authority = x::control::AUTHORITY_ABSOLUTE,
+                    },
+                }},
+            });
         this->writer = std::make_unique<driver::bypass::pipeline::Writer>(
             std::make_unique<driver::bypass::pipeline::Forwarder>(
                 std::make_shared<CopyFactory>(),
@@ -101,7 +109,8 @@ struct EndToEnd {
             ),
             this->bus,
             this->states,
-            synnax::framer::WriterConfig{.channels = this->keys, .subject = subject}
+            synnax::framer::WriterConfig{.channels = this->keys, .subject = subject},
+            this->states->writer_id()
         );
         this->sub = this->bus->subscribe(this->keys);
     }
