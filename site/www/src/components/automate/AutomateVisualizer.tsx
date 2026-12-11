@@ -20,6 +20,7 @@ import {
 } from "@/components/automate/timeline";
 import { CodePanel } from "@/components/common/CodePanel";
 import { useTimeline } from "@/components/common/useTimeline";
+import { VizProgress } from "@/components/common/VizProgress";
 import { VizTabs } from "@/components/common/VizTabs";
 import type { CalcDiagramState } from "@/components/stream/calcTimeline";
 import { AUTOMATE_ALARM_DIAGRAM, Diagram } from "@/components/stream/diagrams";
@@ -120,19 +121,7 @@ export const AutomateVisualizer = ({
           )}
         </div>
       </div>
-      <div className="viz-progress">
-        {example.steps.map((s, i) => (
-          <div
-            key={i === stepIndex ? playKey : i}
-            className={`viz-dot${i === stepIndex ? " viz-dot--active" : ""}`}
-            style={
-              i === stepIndex
-                ? ({ "--step-duration": `${s.duration}ms` } as React.CSSProperties)
-                : undefined
-            }
-          />
-        ))}
-      </div>
+      <VizProgress steps={example.steps} stepIndex={stepIndex} playKey={playKey} />
     </div>
   );
 };

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, rack, Synnax as Client } from "@synnaxlabs/client";
+import type { rack, Synnax as Client } from "@synnaxlabs/client";
 import type { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
@@ -22,7 +22,7 @@ export interface Selected {
 }
 
 /** Reads the fields of the device with the key that a task form reads. */
-export type RetrieveSelected = (client: Client, key: device.Key) => Promise<Selected>;
+export type RetrieveSelected = (client: Client, key: string) => Promise<Selected>;
 
 /**
  * Returns what a task form runs after its device changes: it sets the task's rack to
@@ -31,10 +31,10 @@ export type RetrieveSelected = (client: Client, key: device.Key) => Promise<Sele
  * nothing.
  */
 export const useHandleChange = (
-  onConfigure: (key: device.Key) => void,
-  devicePath: deep.Target<device.Key | undefined>,
+  onConfigure: (key: string) => void,
+  devicePath: deep.Target<string | undefined>,
   retrieve: RetrieveSelected,
-): ((key: device.Key, ctx: Form.ContextValue) => void) => {
+): ((key: string, ctx: Form.ContextValue) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   return (key, { get, set }) => {

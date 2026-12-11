@@ -22,7 +22,7 @@ import {
 import { Empty } from "@/platform/empty";
 import { Task } from "@/platform/task";
 
-const path = deep.path<{ config: { device: device.Key } }>();
+const path = deep.path<{ config: { device: string } }>();
 
 /** What a task form offers while it has no device. */
 export interface NoneSelectedParams {
@@ -47,7 +47,7 @@ export interface AnyProps {
 }
 
 export interface NoneSelectedProps extends NoneSelectedParams {
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 interface BodyProps extends Omit<NoneSelectedProps, "source"> {
@@ -103,7 +103,7 @@ export const NoneSelected = ({ source, ...rest }: NoneSelectedProps): ReactEleme
 export interface UnconfiguredProps {
   device: Pick<device.Device, "key" | "name">;
   canConfigure: boolean;
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 export const Unconfigured = ({
