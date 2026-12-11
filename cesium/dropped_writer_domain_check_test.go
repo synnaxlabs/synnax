@@ -208,8 +208,8 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 			)
 
 			DescribeTable(
-				"Should store at most one sample at each stamp, each at its own stamp, "+
-					"when the writer whose write dropped commits",
+				"Should store the sample that another writer wrote before the drop, "+
+					"and not its later sample, when the writer whose write dropped commits",
 				func(ctx SpecContext, storedFirst bool, o ...cesium.Option) {
 					create(ctx, o...)
 					stamp(ctx, 10, 11, 12, 13)
@@ -234,18 +234,9 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					closed12, closed13 := at(ctx, 12), at(ctx, 13)
 					Expect(closeErrs).To(HaveEach(Succeed()))
 					Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
-					Expect(
-						at12,
-					).To(Or(BeEmpty(), Equal([]int64{120})), "12 s after commit")
-					Expect(
-						at13,
-					).To(Or(BeEmpty(), Equal([]int64{130})), "13 s after commit")
-					Expect(
-						closed12,
-					).To(Or(BeEmpty(), Equal([]int64{120})), "12 s after close")
-					Expect(
-						closed13,
-					).To(Or(BeEmpty(), Equal([]int64{130})), "13 s after close")
+					Expect([][]int64{at12, at13, closed12, closed13}).To(Equal(
+						[][]int64{{120}, {}, {120}, {}},
+					))
 				},
 				Entry(
 					"after the writer stored in a domain that ended, in one file",
@@ -609,8 +600,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				got := commit(ctx, open(ctx, 13, data))
 				at13 := at(ctx, 13)
 				Expect(closeAll()).To(HaveEach(Succeed()))
-				Expect(got.err).ToNot(HaveOccurred())
-				Expect(got.skipped).To(BeFalse())
+				Expect(got).To(Equal(result{end: 13 * telem.SecondTS}))
 				Expect(at13).To(Equal([]int64{130}))
 				Expect(reports()).To(BeEmpty())
 			})
