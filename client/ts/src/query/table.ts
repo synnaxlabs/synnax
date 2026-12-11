@@ -347,10 +347,13 @@ export class Table<
   // Holds the stamp of the last write that carried a seq, for a fetch that read no seq.
   private readonly sequencedStamps = new Map<Key, Stamp>();
   // For each entry: seq, at or below which each change stream frame is in the entry
-  // (see seqOf); floor, at or below which a read is older than the entry; and at, the
-  // stamp from which the entry holds a Core record. A write with no seq replaces the
-  // record, so it sets floor to -1, and each later frame raises it.
-  private readonly seqs = new Map<Key, { seq: number; floor: number; at: Stamp }>();
+  // (see seqOf); floor, at or below which a read is older than the entry; and replaced,
+  // whether a write with no seq came after the read that the entry holds, or at all if
+  // it holds none. Such a write sets floor to -1, and each later frame raises it.
+  private readonly seqs = new Map<
+    Key,
+    { seq: number; floor: number; replaced: boolean }
+  >();
   // The write sequence when the change stream last opened. A fetch from before it can
   // hold the seq of a Core that has since restarted and numbered its commits again.
   private seqsClearedAt = 0;
@@ -722,7 +725,7 @@ export class Table<
     const held = this.seqs.get(key);
     if (seq == null) {
       this.unsequencedStamps.set(key, stamp);
-      if (held != null) this.seqs.set(key, { ...held, floor: -1 });
+      if (held != null) this.seqs.set(key, { ...held, floor: -1, replaced: true });
     } else {
       this.sequencedStamps.set(key, stamp);
       // Other batches of the frame's commit can still come.
@@ -730,11 +733,11 @@ export class Table<
       this.seqs.set(
         key,
         held == null
-          ? { seq: below, floor: below, at: stamp }
+          ? { seq: below, floor: below, replaced: this.unsequencedStamps.has(key) }
           : {
               seq: Math.max(held.seq, below),
               floor: Math.max(held.floor, below),
-              at: held.at,
+              replaced: held.replaced,
             },
       );
     }
@@ -762,10 +765,8 @@ export class Table<
   private skipStamp(key: Key, since: Stamp, reconcile: boolean): Stamp | undefined {
     if (!this.entries.has(key)) return undefined;
     const unsequenced = this.unsequencedStamps.get(key) ?? 0;
-    const held = this.seqs.get(key);
-    const replaced = held != null && unsequenced > held.at;
     const stamp =
-      reconcile || replaced
+      reconcile || this.seqs.get(key)?.replaced === true
         ? Math.max(unsequenced, this.sequencedStamps.get(key) ?? 0)
         : unsequenced;
     return stamp > since ? stamp : undefined;
@@ -915,7 +916,7 @@ export class Table<
   // left its value as it was.
   private holdSeq(key: Key, seq?: number, since?: Stamp): void {
     if (seq == null || (since != null && since < this.seqsClearedAt)) return;
-    this.seqs.set(key, { seq, floor: seq, at: this.writeSeq });
+    this.seqs.set(key, { seq, floor: seq, replaced: false });
   }
 
   /**
