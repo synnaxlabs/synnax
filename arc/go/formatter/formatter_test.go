@@ -914,6 +914,27 @@ var _ = Describe("Formatter", func() {
 			result := formatter.FormatRange(input, 5, 10)
 			Expect(result).To(Equal(input))
 		})
+		DescribeTable("should format the whole top-level items that hold the range",
+			func(input string, start, end int, expected string) {
+				Expect(formatter.FormatRange(input, start, end)).To(Equal(expected))
+			},
+			Entry("a line in a function",
+				"a:=1\nfunc f() {\n    x:=1\n}\nb:=2", 2, 2,
+				"a:=1\nfunc f() {\n    x := 1\n}\nb:=2",
+			),
+			Entry("the closing braces of a block",
+				"func f() {\nif x {\ny = 1\n}\n}", 3, 4,
+				"func f() {\n    if x {\n        y = 1\n    }\n}",
+			),
+			Entry("a line in a multi-line string",
+				"func f() {\n    a := `one\n  two   three\n`\n}", 2, 2,
+				"func f() {\n    a := `one\n  two   three\n`\n}",
+			),
+			Entry("a line in a block comment",
+				"a:=1\n/* c\n  d */\nb:=2", 2, 2,
+				"a:=1\n/* c\n  d */\nb:=2",
+			),
+		)
 	})
 
 	Describe("Real World Code", func() {
