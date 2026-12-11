@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeSpan, uuid } from "@synnaxlabs/x";
+import { DataType, id, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { calculation } from "@/calculation";
@@ -18,10 +18,13 @@ import {
   createChannelGroup,
   createTestClient,
   expectLive,
+  failRequests,
+  holdChanges,
   holdResponses,
   newVirtualChannel,
   requestsTo,
   spyOnSend,
+  waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -315,6 +318,44 @@ describe("calculation", () => {
       expect(await client.calculations.retrieve({ output: c.output })).toEqual([]);
       const output = await createTestClient().channels.retrieve(c.output);
       expect(output.calculated).toBe(false);
+    });
+  });
+
+  describe("cached output", () => {
+    it("should cache the new expression and data type of the output before the echo", async () => {
+      const streamed = createTestClient();
+      const changes = holdChanges(streamed);
+      await streamed.connect();
+      await waitForCacheCurrent(streamed);
+      const c = await createCalculation();
+      await streamed.channels.retrieve(c.output);
+      changes.engage();
+      await streamed.calculations.setExpression(c.key, "return 1.5");
+      const cached = await streamed.channels.retrieve(c.output);
+      expect(cached.expression).toEqual("return 1.5");
+      expect(cached.dataType).toEqual(DataType.FLOAT64);
+    });
+
+    it("should read no channel when the client does not cache the output", async () => {
+      const fresh = createTestClient();
+      const c = await createCalculation();
+      const send = spyOnSend(fresh);
+      await fresh.calculations.setExpression(c.key, "return 2");
+      expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
+        expect.objectContaining(query.keysRequest([c.output])),
+      );
+      expect((await storedOf(c)).expression).toEqual("return 2");
+    });
+
+    it("should throw the error of the read of the output after the Core sets the expression", async () => {
+      const reader = createTestClient();
+      const c = await createCalculation();
+      await reader.channels.retrieve(c.output);
+      failRequests(reader, "/channel/retrieve", new Error("read failed"));
+      await expect(
+        reader.calculations.setExpression(c.key, "return 2"),
+      ).rejects.toThrow("read failed");
+      expect((await storedOf(c)).expression).toEqual("return 2");
     });
   });
 });
