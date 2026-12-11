@@ -3638,7 +3638,7 @@ var _ = Describe("DB Persist", func() {
 })
 
 var _ = Describe("Writer Wrote", func() {
-	open := func(ctx SpecContext, unstored bool) *unary.Writer {
+	open := func(ctx SpecContext, unstored bool) (*unary.DB, *unary.Writer) {
 		GinkgoHelper()
 		db := DeferClose(MustSucceed(unary.Open(ctx, unary.Config{
 			FS: fs.NewMem(),
@@ -3649,7 +3649,7 @@ var _ = Describe("Writer Wrote", func() {
 			},
 			Instrumentation: PanicLogger(),
 		})))
-		return DeferClose(MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+		return db, DeferClose(MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
 			Start:    10 * telem.SecondTS,
 			Unstored: new(unstored),
 		})))
@@ -3657,16 +3657,21 @@ var _ = Describe("Writer Wrote", func() {
 	DescribeTable(
 		"Should report a write once the writer wrote a series",
 		func(ctx SpecContext, unstored bool) {
-			w := open(ctx, unstored)
+			db, w := open(ctx, unstored)
 			Expect(w.Wrote()).To(BeFalse())
-			MustSucceed2(w.WriteUnless(telem.NewSeriesSecondsTSV(10), nil))
+			MustSucceed2(w.WriteAtUnless(
+				telem.NewSeriesSecondsTSV(10),
+				MustSucceed(db.NewAlignment()),
+				0,
+				nil,
+			))
 			Expect(w.Wrote()).To(BeTrue())
 		},
 		Entry("on a stored writer", false),
 		Entry("on an unstored writer", true),
 	)
 	It("Should not report a write that skip refused", func(ctx SpecContext) {
-		w := open(ctx, false)
+		_, w := open(ctx, false)
 		_, skipped := MustSucceed2(w.WriteUnless(
 			telem.NewSeriesSecondsTSV(10),
 			func(channel.Key) bool { return true },
