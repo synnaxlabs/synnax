@@ -1321,6 +1321,18 @@ var _ = Describe("Writer", func() {
 				),
 			)))
 		})
+
+		It("Should return as taken the visible data whose stamps the clock takes "+
+			"back, and not again at the data's own take back", func() {
+			Expect(data.Commit(commit(1, n, 1, 110, 110, slot(id, 8)))).To(Succeed())
+			_, taken := MustSucceed2(clock.TakeBack())
+			Expect(taken).To(Equal([]state.Taken{
+				{Key: 5, TimeRange: telem.TimeStamp(100).Range(121)},
+				{Key: 6, TimeRange: telem.TimeStamp(110).Range(111)},
+			}))
+			_, taken = MustSucceed2(data.TakeBack())
+			Expect(taken).To(BeEmpty())
+		})
 	})
 
 	Describe("HandOn", func() {

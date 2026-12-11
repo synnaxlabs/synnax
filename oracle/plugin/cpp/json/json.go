@@ -297,15 +297,8 @@ func (p *Plugin) resolveExtendsType(
 		}
 	}
 
-	if len(extendsRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(extendsRef.TypeArgs))
-		for _, arg := range extendsRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-
-	return name
+	params := resolution.TypeParams(parent.Form)
+	return name + p.typeArgsToCpp(params, extendsRef.TypeArgs, data)
 }
 
 func (p *Plugin) processStruct(
@@ -914,14 +907,8 @@ func (p *Plugin) typeRefToCpp(typeRef resolution.TypeRef, data *templateData) st
 		data.AddInternal(foreignInclude(resolved, outputPath, data))
 		name = qualify(outputPath, name)
 	}
-	if len(typeRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(typeRef.TypeArgs))
-		for _, arg := range typeRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-	return name
+	params := resolution.TypeParams(resolved.Form)
+	return name + p.typeArgsToCpp(params, typeRef.TypeArgs, data)
 }
 
 func (p *Plugin) mapToCpp(typeRef resolution.TypeRef, data *templateData) string {

@@ -45,7 +45,7 @@ const renderTree = async (key: can.bus.Key) =>
           Tree.toResource("can_bus"),
         ),
       ]),
-      ...CAN.Bus.TREE_ITEMS,
+      ...CAN.TREE_ITEMS,
     },
   });
 
@@ -59,6 +59,18 @@ describe("CAN bus tree context menu", async () => {
     const edit = await screen.findByText("Edit connection");
     await act(async () => fireEvent.click(edit));
     expect(await screen.findByDisplayValue("can0")).toBeTruthy();
+  });
+
+  it("should offer read and write tasks for one bus", async () => {
+    const bus = await createBus(client, rack.key);
+    const { ContextMenu } = CAN.TREE_ITEMS.can_bus;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(can.bus.resourceID(bus.key), bus.name)],
+    });
+    await screen.findByText("Create read task");
+    expect(screen.getByText("Create write task")).toBeTruthy();
   });
 
   it("should rename the bus from the tree", async () => {
@@ -78,7 +90,7 @@ describe("CAN bus tree context menu", async () => {
       await createBus(client, rack.key),
       await createBus(client, rack.key),
     ];
-    const { ContextMenu } = CAN.Bus.TREE_ITEMS.can_bus;
+    const { ContextMenu } = CAN.TREE_ITEMS.can_bus;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
@@ -104,7 +116,7 @@ describe("CAN bus tree link", () => {
     const writeText = stubClipboardWriteText();
     const rack = await createBusRack(client);
     const bus = await createBus(client, rack.key);
-    const { ContextMenu } = CAN.Bus.TREE_ITEMS.can_bus;
+    const { ContextMenu } = CAN.TREE_ITEMS.can_bus;
     assertDefined(ContextMenu);
     const id = can.bus.resourceID(bus.key);
     const core = createCore("Alpha", { clusterKey: "cluster-1" });
