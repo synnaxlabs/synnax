@@ -65,6 +65,7 @@ var _ = Describe("Check: a module read during a compile", func() {
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
 			ImEx:             imex.NewService(),
+			Calculation:      calculationSvc,
 			TaskSyncDebounce: 5 * telem.Millisecond,
 			Compile: func(
 				cctx context.Context,
