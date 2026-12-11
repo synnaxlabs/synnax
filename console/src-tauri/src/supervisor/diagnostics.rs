@@ -27,10 +27,8 @@ const TAIL_BYTES: u64 = 64 * 1024;
 
 /// Returns the total size in bytes of the files under `dir`, or zero when it is absent.
 pub fn dir_size(dir: &Path) -> io::Result<u64> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
-        Err(err) => return Err(err),
+    let Some(entries) = unless_removed(std::fs::read_dir(dir))? else {
+        return Ok(0);
     };
     let mut size = 0;
     for entry in entries {
@@ -49,10 +47,8 @@ pub fn dir_size(dir: &Path) -> io::Result<u64> {
 
 /// Returns the last whole lines of the Core log, or an empty string when it is absent.
 pub fn log_tail(log_dir: &Path) -> io::Result<String> {
-    let mut file = match File::open(log_dir.join(LOG)) {
-        Ok(file) => file,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(String::new()),
-        Err(err) => return Err(err),
+    let Some(mut file) = unless_removed(File::open(log_dir.join(LOG)))? else {
+        return Ok(String::new());
     };
     let len = file.metadata()?.len();
     let start = len.saturating_sub(TAIL_BYTES);
@@ -137,13 +133,38 @@ pub fn export(
 }
 
 /// Returns None for the result of a file that was removed after the directory listed
-/// it. The Core removes files from its data and log directories while it runs.
+/// it. The Core removes files from its data and log directories while it runs. Call it
+/// on the result of the file operation at once, on the same thread.
 fn unless_removed<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) if removed(&err) => Ok(None),
         Err(err) => Err(err),
     }
+}
+
+/// Windows gives a file that is being removed the same error code as a file the user
+/// may not read. Only the status of the failed call tells them apart.
+fn removed(err: &io::Error) -> bool {
+    match err.kind() {
+        io::ErrorKind::NotFound => true,
+        #[cfg(windows)]
+        io::ErrorKind::PermissionDenied => delete_pending(),
+        _ => false,
+    }
+}
+
+/// Reports whether the last failed file operation of this thread found the file
+/// pending removal.
+#[cfg(windows)]
+fn delete_pending() -> bool {
+    const STATUS_DELETE_PENDING: i32 = 0xC000_0056_u32 as i32;
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn RtlGetLastNtStatus() -> i32;
+    }
+    // SAFETY: the call only reads the status that this thread stored last.
+    unsafe { RtlGetLastNtStatus() == STATUS_DELETE_PENDING }
 }
 
 #[cfg(test)]
@@ -210,6 +231,75 @@ mod tests {
             .unwrap();
         }
         remover.join().unwrap();
+    }
+
+    /// Keeps a file of the log directory pending removal while the archive is written.
+    #[cfg(windows)]
+    #[test]
+    fn archives_the_logs_while_a_file_in_them_is_pending_removal() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+
+        #[repr(C)]
+        struct DispositionInfo {
+            delete_file: u8,
+        }
+        const FILE_DISPOSITION_INFO: i32 = 4;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetFileInformationByHandle(
+                file: *mut std::ffi::c_void,
+                class: i32,
+                info: *const std::ffi::c_void,
+                size: u32,
+            ) -> i32;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join(LOG), "a log line\n").unwrap();
+        let pending = logs.join("pending.log");
+        std::fs::write(&pending, "removed\n").unwrap();
+        const DELETE: u32 = 0x0001_0000;
+        let handle = std::fs::OpenOptions::new()
+            .access_mode(DELETE)
+            .open(&pending)
+            .unwrap();
+        let info = DispositionInfo { delete_file: 1 };
+        // SAFETY: the handle is open with delete access, and info outlives the call.
+        let set = unsafe {
+            SetFileInformationByHandle(
+                handle.as_raw_handle(),
+                FILE_DISPOSITION_INFO,
+                std::ptr::from_ref(&info).cast(),
+                size_of::<DispositionInfo>() as u32,
+            )
+        };
+        assert_ne!(set, 0, "{}", io::Error::last_os_error());
+        assert_eq!(
+            File::open(&pending).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+
+        let dest = dir.path().join("out.zip");
+        let history = History::default();
+        export(
+            &dest,
+            "0.58.0",
+            None,
+            &Status::Stopped,
+            &history,
+            &dir.path().join("data"),
+            &logs,
+        )
+        .unwrap();
+        drop(handle);
+
+        let archive = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
+        let names: Vec<_> = archive.file_names().collect();
+        assert!(names.contains(&"logs/core.log"), "{names:?}");
+        assert!(!names.contains(&"logs/pending.log"), "{names:?}");
     }
 
     #[test]
