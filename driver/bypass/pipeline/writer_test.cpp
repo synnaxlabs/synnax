@@ -1580,9 +1580,10 @@ TEST(WriterTest, SpoolsWithTheAuthorityItHeldBeforeAChange) {
     EXPECT_EQ(spooled[0].size(), 1);
 }
 
-/// @brief it should drop and count the frames of an outage as unspooled until it gets
-/// the channels of the writer from the Core.
-TEST(WriterTest, CountsFramesAsUnspooledBeforeItGetsTheChannels) {
+/// @brief it should keep the frames of an outage in its queue, not in the spool, until
+/// it gets the channels of the writer from the Core, and count them as stopped when
+/// the task stops first.
+TEST(WriterTest, KeepsFramesOutOfTheSpoolBeforeItGetsTheChannels) {
     const auto dir = std::filesystem::temp_directory_path() /
                      ("writer_test_" + x::uuid::create().to_string());
     x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
@@ -1617,7 +1618,7 @@ TEST(WriterTest, CountsFramesAsUnspooledBeforeItGetsTheChannels) {
     ASSERT_FALSE(warnings->empty());
     ASSERT_EQ(
         warnings->at(warnings->size() - 1),
-        "Dropped 1 frame because the Driver could not keep them for the Core."
+        "Dropped 1 frame because the task stopped before delivery to the Core."
     );
 }
 
@@ -1733,6 +1734,71 @@ TEST(WriterTest, SpoolsAFrameWrittenBeforeALaterHandOff) {
     }
     ASSERT_EQ(spooled.size(), 1);
     EXPECT_EQ(spooled[0].size(), 1);
+}
+
+/// @brief it should spool only the channels that the task held when it wrote a frame,
+/// and no frame of which it held none.
+TEST(WriterTest, SpoolsOnlyTheChannelsThatTheTaskHeldAtTheWrite) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<StallingFactory>();
+    WriterFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        std::make_shared<control::States>(),
+        7,
+        [](const std::vector<synnax::channel::Key> &,
+           const std::shared_ptr<freighter::Canceler> &) {
+            return std::pair{
+                std::vector<synnax::channel::Channel>{
+                    {.key = 1, .data_type = x::telem::FLOAT32_T},
+                    {.key = 2, .data_type = x::telem::FLOAT32_T},
+                },
+                x::errors::NIL,
+            };
+        },
+        {.breaker = {.base_interval = x::telem::HOUR}},
+        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+    );
+    auto low = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1, 2},
+         .authorities = {200},
+         .subject = {.key = "low", .name = "low"}},
+        nullptr
+    ));
+    auto high = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {2},
+         .authorities = {250},
+         .subject = {.key = "high", .name = "high"}},
+        nullptr
+    ));
+    x::telem::Frame some;
+    some.emplace(1, x::telem::Series(1.5f));
+    some.emplace(2, x::telem::Series(2.5f));
+    ASSERT_NIL(low->write(some));
+    x::telem::Frame none;
+    none.emplace(2, x::telem::Series(3.5f));
+    ASSERT_NIL(low->write(none));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    server->lose();
+    ASSERT_NIL(low->close());
+    ASSERT_NIL(high->close());
+    std::vector<x::telem::Frame> spooled;
+    for (const auto &key: spool->segments()) {
+        const auto reader = ASSERT_NIL_P(spool->open_reader(key));
+        if (reader->header.subject.name != "low") continue;
+        while (true) {
+            auto next = ASSERT_NIL_P(reader->read());
+            if (!next.has_value()) break;
+            spooled.push_back(std::move(next.value()));
+        }
+    }
+    ASSERT_EQ(spooled.size(), 1);
+    ASSERT_EQ(spooled[0].size(), 1);
+    EXPECT_EQ(spooled[0].channels->at(0), 1);
+    EXPECT_EQ(spooled[0].at<float>(1, 0), 1.5f);
 }
 
 }

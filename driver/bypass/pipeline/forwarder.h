@@ -52,6 +52,10 @@ constexpr size_t FRAME_OVERHEAD = sizeof(x::telem::Frame) +
 constexpr size_t SERIES_OVERHEAD = sizeof(x::telem::Series) +
                                    sizeof(synnax::channel::Key) +
                                    2 * ALLOCATION_OVERHEAD;
+/// @brief the spool cannot start a segment yet, such as before the Driver gets the
+/// channels of the task from the Core. The frames then wait in the queue.
+inline const x::errors::Error SPOOL_UNREADY("bypass.spool_unready", "");
+
 /// @brief the bytes a queued authority change holds in addition to its keys and
 /// authorities.
 constexpr size_t AUTHORITIES_OVERHEAD = sizeof(::driver::pipeline::Authorities) +
@@ -797,14 +801,27 @@ class Forwarder {
     /// @brief stores the frames of batch in the spool, drops and counts the ones it
     /// does not take, and adds the segments of its spills and its authority changes to
     /// the outage in order.
-    void spool_batch() {
+    /// When the spool cannot start a segment yet, it puts the rest of batch back in
+    /// the queue.
+    /// @returns true when it put ops back in the queue.
+    bool spool_batch() {
         size_t unspooled = 0;
+        bool unready = false;
         const auto kept = this->kept_frames();
         for (size_t i = 0; i < this->batch.size(); i++) {
             const auto &entry = this->batch[i];
             if (std::holds_alternative<x::telem::Frame>(entry.op)) {
                 const auto err = kept[i].empty() ? x::errors::NIL
                                                  : this->store(kept[i]);
+                if (err.matches(SPOOL_UNREADY)) {
+                    this->batch.erase(
+                        this->batch.begin(),
+                        this->batch.begin() + static_cast<std::ptrdiff_t>(i)
+                    );
+                    this->unsent();
+                    unready = true;
+                    break;
+                }
                 if (err) {
                     if (!this->spool_err)
                         LOG(WARNING)
@@ -831,10 +848,11 @@ class Forwarder {
             this->budget->release(entry.bytes);
         }
         this->batch.clear();
-        if (unspooled == 0) return;
+        if (unspooled == 0) return unready;
         std::lock_guard lock(this->mu);
         this->drops.unspooled += unspooled;
         this->dropped_total = this->drops.total();
+        return unready;
     }
 
     /// @brief closes the segment of the outage, and keeps its keys in outage.
@@ -1015,7 +1033,7 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 this->batch.swap(this->queue);
             }
-            this->spool_batch();
+            static_cast<void>(this->spool_batch());
             this->end_segment();
         }
         this->drop_queue(&Drops::stopped);
@@ -1490,10 +1508,12 @@ class Forwarder {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name << " retry "
                      << this->failures << " in " << interval.seconds() << " s: " << err;
         const auto until = std::chrono::steady_clock::now() + interval.chrono();
+        // The queue keeps the frames that the spool cannot take yet.
+        bool spooling = spooled;
         while (true) {
-            const auto woke = this->wait_batch(until, spooled);
+            const auto woke = this->wait_batch(until, spooling);
             if (woke == Woke::STOP) return false;
-            if (spooled) this->spool_batch();
+            if (spooling && this->spool_batch()) spooling = false;
             const bool done = woke == Woke::RETRY ||
                               std::chrono::steady_clock::now() >= until;
             // The next open can block for longer than the sync interval.
