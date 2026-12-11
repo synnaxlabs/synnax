@@ -227,16 +227,17 @@ var _ = Describe("Hold-all checks", func() {
 				}, first, second)
 			})
 
-			It("Should commit the channels that a later write lands in after a write "+
-				"that lands nowhere", func(ctx SpecContext) {
+			It("Should commit each channel through its own last stamp at once after a "+
+				"partial write", func(ctx SpecContext) {
 				w := open(ctx, 10, all...)
 				write(ctx, w, all, nil, 10, 11)
 				Expect(write(ctx, w, all, skipAll, 12)).To(BeTrue())
 				Expect(write(ctx, w, all, skipOf(b), 13)).To(BeTrue())
-				Expect(commit(ctx, w, nil)).To(Equal(sec(10)))
 				Expect(commit(ctx, w, nil)).To(Equal(sec(13) + 1))
 				expectStored(ctx, idx, 10, 11, 13)
 				expectStored(ctx, a, 10, 11, 13)
+				expectStored(ctx, b, 10, 11)
+				Expect(commit(ctx, w, nil)).To(Equal(sec(13) + 1))
 				write(ctx, w, all, nil, 14)
 				Expect(commit(ctx, w, nil)).To(Equal(sec(14) + 1))
 				settle(ctx, map[cesium.ChannelKey][]int64{
@@ -443,14 +444,16 @@ var _ = Describe("Hold-all checks", func() {
 				Entry("after a write that skips one channel", true),
 			)
 
-			It("Should end a data channel at its own last stamp after a write that "+
-				"skips the other", func(ctx SpecContext) {
+			It("Should end each data channel at its own last stamp at once after a "+
+				"write that skips one", func(ctx SpecContext) {
 				stamps(ctx)
 				w := open(ctx, 10, data...)
 				write(ctx, w, data, nil, 10, 11)
 				refused(ctx, w, skipOf(a))
 				Expect(write(ctx, w, data, skipOf(b), 12)).To(BeTrue())
-				Expect(commit(ctx, w, nil)).To(Equal(sec(10)))
+				Expect(commit(ctx, w, nil)).To(Equal(sec(12) + 1))
+				expectStored(ctx, a, 10, 11, 12)
+				expectStored(ctx, b, 10, 11)
 				Expect(commit(ctx, w, nil)).To(Equal(sec(12) + 1))
 				settle(ctx, map[cesium.ChannelKey][]int64{
 					a: {10, 11, 12}, b: {10, 11},
