@@ -244,6 +244,16 @@ var _ = Describe("Entries", func() {
 			}, impact.EffectDetach),
 		)
 
+		It("Should leave the note off the entry of a record that the delete cascades "+
+			"to", func(ctx SpecContext) {
+			kind = func(e gorp.DeleteEffect) gorp.DeleteEffects {
+				return gorp.DeleteEffects{Cascades: []gorp.DeleteEffect{e}}
+			}
+			Expect(plan(ctx).Entries).To(Equal([]impact.Entry{
+				{Record: rangeOf("r"), Effect: impact.EffectCascade},
+			}))
+		})
+
 		It("Should list a record that keeps a weak link once, as the noted entry", func(
 			ctx SpecContext,
 		) {
