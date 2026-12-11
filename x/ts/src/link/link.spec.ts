@@ -36,6 +36,20 @@ describe("is", () => {
     expect(link.is("http://example.com/path?query=123#section")).toBe(true);
   });
 
+  it("should return true for a query with slashes, colons, and question marks", () => {
+    expect(link.is("https://example.com/login?next=https://example.com/a?b")).toBe(
+      true,
+    );
+  });
+
+  it("should return true for a path with parentheses", () => {
+    expect(link.is("https://en.wikipedia.org/wiki/Mercury_(planet)")).toBe(true);
+  });
+
+  it("should return true for a fragment with slashes", () => {
+    expect(link.is("https://example.com/#/settings/profile")).toBe(true);
+  });
+
   it("should return false for a URL with invalid characters", () => {
     expect(link.is("http://example.com/invalid|character")).toBe(false);
   });

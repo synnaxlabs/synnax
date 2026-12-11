@@ -9,13 +9,14 @@
 
 import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client";
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { createElement, type ReactElement } from "react";
+import { createElement, type PropsWithChildren, type ReactElement } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
 
@@ -42,6 +43,13 @@ import {
 } from "@/feature/schematic/testutil";
 import { Command } from "@/platform/command";
 import {
+  createFile,
+  fakeFileEntry,
+  FileDragSource,
+  fireFileDrop,
+  startFileDrag,
+} from "@/platform/fs/testutil";
+import {
   findButton,
   findLastButton,
   pressSubmit,
@@ -52,6 +60,7 @@ import {
   awaitTextEditingElement,
   CaptureStatuses,
   commitTextEdit,
+  createConsoleWrapper,
   dragHandle,
   fakePickedFile,
   getIconButton,
@@ -1790,6 +1799,65 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         const saved = await client.schematics.symbols.retrieve(symbol.key);
         expect(saved.data.commands).toEqual([]);
         expect(saved.data.interactions).toEqual([]);
+      });
+    });
+
+    // withFileDrag wraps the editor in a haul whose file drags the spec starts.
+    const withFileDrag: typeof createConsoleWrapper = async (params) => {
+      const { wrapper: Console, store } = await createConsoleWrapper(params);
+      const wrapper = ({ children }: PropsWithChildren): ReactElement =>
+        createElement(
+          Console,
+          null,
+          createElement(Haul.Provider, null, createElement(FileDragSource), children),
+        );
+      return { wrapper, store };
+    };
+
+    it("drops the clicks of the old parts when a new drawing replaces them", async () => {
+      const grp = await createParentGroup();
+      const payload = createSymbolPayload(uniqueName("replaced"));
+      const symbol = await client.schematics.symbols.create({
+        ...payload,
+        group: grp.key,
+        data: {
+          ...payload.data,
+          parts: [BODY],
+          states: [createState()],
+          commands: [{ key: "on", name: "On", value: { type: "fixed", value: 1 } }],
+          interactions: [
+            { type: "fire", key: "c", part: "body", command: "on" },
+            { type: "fire", key: "w", command: "on" },
+          ],
+        },
+      });
+      await renderModalOpener(
+        Schematic.Symbol.Edit.useModal,
+        [{ symbolKey: symbol.key, group: grp.key }],
+        {
+          client,
+          additionalRegistry: theming.REGISTRY,
+          bindings: BINDINGS,
+          createWrapper: withFileDrag,
+        },
+      );
+      await screen.findByText("No schematic uses this symbol yet");
+      await screen.findByText("Body");
+      const zone = document.querySelector<HTMLElement>(".console-schematic-file-drop");
+      assertDefined(zone, "the preview has no drop zone");
+      const next =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+        '<circle id="dot" cx="5" cy="5" r="5" fill="#ff0000"/></svg>';
+      startFileDrag();
+      fireFileDrop(zone, [fakeFileEntry(createFile("valve.svg", next))]);
+      await waitFor(() => expect(screen.queryByText("Body")).toBeNull());
+      fireEvent.click(findButton("Save"));
+      await waitFor(async () => {
+        const saved = await retrieveStored(symbol.key);
+        expect(saved.data.drawing.markup).toContain("dot");
+        expect(saved.data.interactions).toEqual([
+          { type: "fire", key: "w", command: "on" },
+        ]);
       });
     });
 
