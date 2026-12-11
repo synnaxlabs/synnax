@@ -22,7 +22,6 @@ import {
 import { connectionZ, type Device, modelZ, portsZ } from "@/labjack/device/types.gen";
 import { rack } from "@/rack";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),

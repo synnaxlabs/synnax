@@ -35,22 +35,22 @@ var _ = Describe("UniqueError", func() {
 var _ = Describe("UniqueIndex delete checks", func() {
 	var (
 		db      *gorp.DB
-		items   *gorp.Table[uint32, uniqueItem]
-		folders *gorp.Table[string, uniqueFolder]
+		items   *gorp.Table[uint32, *uniqueItem]
+		folders *gorp.Table[string, *uniqueFolder]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		folders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, uniqueFolder]{
+		folders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *uniqueFolder]{
 			DB:      db,
 			Name:    "folder",
-			Indexes: []gorp.Index[string, uniqueFolder]{newFolderIndex()},
+			Indexes: []gorp.Index[string, *uniqueFolder]{newFolderIndex()},
 		}))
-		items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+		items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
 			DB:         db,
 			Name:       "item",
-			Indexes:    []gorp.Index[uint32, uniqueItem]{newItemIndex()},
-			References: []gorp.Reference[uint32, uniqueItem]{newItemFolderRef()},
+			Indexes:    []gorp.Index[uint32, *uniqueItem]{newItemIndex()},
+			References: []gorp.Reference[uint32, *uniqueItem]{newItemFolderRef()},
 		}))
 	})
 
@@ -58,33 +58,33 @@ var _ = Describe("UniqueIndex delete checks", func() {
 		ctx SpecContext,
 	) {
 		Expect(folders.NewCreate().
-			Entry(&uniqueFolder{Key: "a", Name: "pt"}).
+			Entry(new(&uniqueFolder{Key: "a", Name: "pt"})).
 			Exec(ctx, db)).To(Succeed())
 		Expect(items.NewCreate().
-			Entry(&uniqueItem{Key: 1, Folder: "a", Name: "pt"}).
+			Entry(new(&uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
 			Exec(ctx, db)).To(Succeed())
 		Expect(folders.NewDelete().
-			Where(gorp.MatchKeys[string, uniqueFolder]("a")).
+			Where(gorp.MatchKeys[string, *uniqueFolder]("a")).
 			Exec(ctx, db)).To(Succeed())
-		var item uniqueItem
+		var item *uniqueItem
 		Expect(items.NewRetrieve().
-			Where(gorp.MatchKeys[uint32, uniqueItem](1)).
+			Where(gorp.MatchKeys[uint32, *uniqueItem](1)).
 			Entry(&item).
 			Exec(ctx, db)).To(Succeed())
-		Expect(item).To(Equal(uniqueItem{Key: 1, Name: "pt"}))
+		Expect(item).To(Equal(&uniqueItem{Key: 1, Name: "pt"}))
 	})
 
 	It("Should delete two folders when an item of one takes the other's name", func(
 		ctx SpecContext,
 	) {
 		Expect(folders.NewCreate().
-			Entries(&[]uniqueFolder{{Key: "x", Name: "x"}, {Key: "y", Name: "pt"}}).
+			Entries(&[]*uniqueFolder{{Key: "x", Name: "x"}, {Key: "y", Name: "pt"}}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(items.NewCreate().
-			Entry(&uniqueItem{Key: 1, Folder: "x", Name: "pt"}).
+			Entry(new(&uniqueItem{Key: 1, Folder: "x", Name: "pt"})).
 			Exec(ctx, db)).To(Succeed())
 		Expect(folders.NewDelete().
-			Where(gorp.MatchKeys[string, uniqueFolder]("x", "y")).
+			Where(gorp.MatchKeys[string, *uniqueFolder]("x", "y")).
 			Exec(ctx, db)).To(Succeed())
 		Expect(folders.NewRetrieve().Count(ctx, db)).To(Equal(0))
 	})

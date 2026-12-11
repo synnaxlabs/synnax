@@ -127,8 +127,8 @@ export interface Holder<Key extends record.Key> {
    * Learns of keys whose fetched records a write during the fetch kept out of the
    * table, when the entry can lack a change that the Core committed: the write carried
    * no seq, a write with no seq replaced the entry after its last read, or the fetch
-   * was a reconcile. Each key maps to the stamp of the write, as {@link Table.track}
-   * hands out. A fetch that starts at or after it repairs the key.
+   * was for a reconcile. Each key maps to the {@link Table.track} stamp of the write. A
+   * fetch that starts at or after it repairs the key.
    */
   skipped?: (writes: ReadonlyMap<Key, Stamp>) => void;
 }
@@ -1039,7 +1039,7 @@ export class Table<
             });
           } else if (fetched.length > 0) this.ingest(fetched, { since, seq });
         });
-        if (this.reconciles !== reconciles) this.refetch(misses);
+        if (this.reconciles !== reconciles) this.refetchKeys(misses, true);
       }
     }
     const seen = new Set<Key>();
@@ -1170,6 +1170,12 @@ export class Table<
    * Reports a failure other than a lost connection to the table's error sink.
    */
   refetch(keys: Key[]): void {
+    this.refetchKeys(keys, false);
+  }
+
+  // With reconcile, the fetch is the repair of keys whose last fetch spanned a
+  // reconcile, so it reports skips as a reconcile does.
+  private refetchKeys(keys: Key[], reconcile: boolean): void {
     const { fetchBatcher } = this;
     if (fetchBatcher == null || keys.length === 0) return;
     const fetch = async (keys: Key[]) => {
@@ -1177,9 +1183,9 @@ export class Table<
       return await fetchBatcher.enqueue(keys);
     };
     const reconciles = this.reconciles;
-    this.refresh(keys, fetch, false)
+    this.refresh(keys, fetch, { changed: true, reconcile })
       .then(() => {
-        if (this.reconciles !== reconciles) this.refetch(keys);
+        if (this.reconciles !== reconciles) this.refetchKeys(keys, true);
       })
       .catch((exc: unknown) => {
         // The reconcile after the next reconnect fetches them.
@@ -1210,20 +1216,21 @@ export class Table<
         throw this.closed ? closedError(exc) : errors.fromUnknown(exc);
       }
     };
-    await this.refresh(keys, fetch, true);
+    await this.refresh(keys, fetch, { changed: false, reconcile: true });
   }
 
   /**
    * Fetches the keys with fetch, then refreshes the entries it finds, tombstones the
    * entries that vanished, and evicts the entries that the caller cannot retrieve.
-   * @param reconcile - Whether the fetch is the repair after the stream opened or
-   * missed frames. Its records are not changes, as in {@link IngestOptions}. Each
-   * holder learns of each entry that a write during the fetch kept from it.
+   * @param opts.changed - Whether the records are changes, as in {@link IngestOptions}.
+   * @param opts.reconcile - Whether the fetch repairs the entries after the stream
+   * opened or missed frames. Each holder learns of each entry that a write during the
+   * fetch kept from it.
    */
   private async refresh(
     keys: Key[],
     fetch: NonNullable<TableParams<Key, Value>["fetch"]>,
-    reconcile: boolean,
+    { changed, reconcile }: { changed: boolean; reconcile: boolean },
   ): Promise<void> {
     await this.track(async (since) => {
       const { found: values, denied, seq } = await fetchSurvivors(fetch, keys);
@@ -1239,11 +1246,7 @@ export class Table<
         if (vanished.length > 0) this.remove(vanished, "confirmed");
         if (forgotten.length > 0) this.remove(forgotten, "evict");
         if (values.length > 0)
-          this.ingestRecords(
-            values,
-            { mode: "set", since, changed: !reconcile, seq },
-            reconcile,
-          );
+          this.ingestRecords(values, { mode: "set", since, changed, seq }, reconcile);
       });
     });
   }
