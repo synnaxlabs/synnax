@@ -434,6 +434,7 @@ x::errors::Error Writer::end_segment() {
 }
 
 x::errors::Error Writer::write(const x::telem::Frame &frame) {
+    this->kept = false;
     if (this->closed) return x::errors::Error(BASE_ERROR, "writer is closed");
     if (this->failed) {
         ++this->spool.refused_count;
@@ -506,6 +507,7 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
         ))
         return this->fail(w_err, bytes, marker);
     this->size += bytes;
+    this->kept = true;
     return x::errors::NIL;
 }
 
@@ -513,6 +515,16 @@ x::errors::Error Writer::sync_if_due() {
     if (this->failed || this->file == nullptr) return this->failed;
     this->failed = this->file->sync_if_due();
     return this->failed;
+}
+
+x::errors::Error Writer::sync() {
+    if (this->failed || this->file == nullptr) return this->failed;
+    this->failed = this->file->sync();
+    return this->failed;
+}
+
+x::telem::TimeSpan Writer::sync_interval() const {
+    return this->spool.cfg.sync_interval;
 }
 
 x::errors::Error Writer::fail(
@@ -526,6 +538,7 @@ x::errors::Error Writer::fail(
     const auto end = this->size + reserved;
     if (this->file != nullptr && this->file->pos() == end) {
         this->size = end;
+        this->kept = true;
         return this->failed;
     }
     this->spool.release(reserved + marker);

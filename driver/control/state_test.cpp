@@ -309,6 +309,69 @@ x::telem::Frame sample(const double v) {
 }
 }
 
+/// @brief it should publish the whole frame and keep no copy when the subject may
+/// write every channel of the frame.
+TEST(StatesTest, RouteChecksAFrameThatTheSubjectMayWrite) {
+    States states;
+    states.set({{.subject = ARC, .resource = 1, .authority = 200}});
+    size_t published = 0;
+    const auto routed = states.route(sample(1), ARC, [&](const x::telem::Frame &) {
+        published++;
+    });
+    ASSERT_TRUE(routed.checked);
+    ASSERT_FALSE(routed.kept.has_value());
+    ASSERT_EQ(published, 1);
+}
+
+/// @brief it should publish and keep only the channels that the subject may write.
+TEST(StatesTest, RouteKeepsTheChannelsThatTheSubjectMayWrite) {
+    States states;
+    states.set({
+        {.subject = ARC, .resource = 1, .authority = 200},
+        {.subject = OPERATOR, .resource = 2, .authority = 200},
+    });
+    x::telem::Frame fr(1, x::telem::Series(1.0));
+    fr.emplace(2, x::telem::Series(2.0));
+    std::vector<synnax::channel::Key> published;
+    const auto routed = states.route(fr, ARC, [&](const x::telem::Frame &out) {
+        published = *out.channels;
+    });
+    ASSERT_TRUE(routed.checked);
+    ASSERT_TRUE(routed.kept.has_value());
+    ASSERT_EQ(*routed.kept.value().channels, (std::vector<synnax::channel::Key>{1}));
+    ASSERT_EQ(published, (std::vector<synnax::channel::Key>{1}));
+}
+
+/// @brief it should publish nothing and keep an empty frame with no buffers when the
+/// subject may write no channel of the frame.
+TEST(StatesTest, RouteKeepsAnEmptyFrameWhenTheSubjectMayWriteNone) {
+    States states;
+    states.set({{.subject = ARC, .resource = 1, .authority = 200}});
+    size_t published = 0;
+    const auto routed = states.route(sample(1), OPERATOR, [&](const x::telem::Frame &) {
+        published++;
+    });
+    ASSERT_TRUE(routed.checked);
+    ASSERT_TRUE(routed.kept.has_value());
+    ASSERT_TRUE(routed.kept.value().empty());
+    ASSERT_EQ(routed.kept.value().channels, nullptr);
+    ASSERT_EQ(published, 0);
+}
+
+/// @brief it should not check a frame during a hold or before the first set.
+TEST(StatesTest, RouteDoesNotCheckAFrameDuringAHoldOrBeforeTheFirstSet) {
+    States states;
+    const Publish publish = [](const x::telem::Frame &) {};
+    states.close();
+    auto routed = states.route(sample(1), ARC, publish);
+    ASSERT_FALSE(routed.checked);
+    ASSERT_FALSE(routed.kept.has_value());
+    states.hold();
+    routed = states.route(sample(2), ARC, publish);
+    ASSERT_FALSE(routed.checked);
+    ASSERT_FALSE(routed.kept.has_value());
+}
+
 /// @brief it should publish nothing while a hold lasts, then publish the held frames
 /// of a subject with authority in order, and drop the held frames of one without it.
 TEST(StatesTest, HoldPublishesHeldFramesAfterSet) {
@@ -480,6 +543,20 @@ TEST(StatesTest, HolderReturnsTheStateOfAChannel) {
     ASSERT_EQ(holder.subject, OPERATOR);
     ASSERT_EQ(holder.authority, 200);
     ASSERT_FALSE(states.holder(2).has_value());
+}
+
+/// @brief it should return the keys that a subject holds and the keys with no state,
+/// but not the keys that another subject holds.
+TEST(StatesTest, WritableKeepsHeldAndFreeKeys) {
+    States states;
+    states.set({
+        {.subject = OPERATOR, .resource = 1, .authority = 200},
+        {.subject = ARC, .resource = 2, .authority = 200},
+    });
+    ASSERT_EQ(
+        states.writable(OPERATOR, {1, 2, 3}),
+        (std::vector<synnax::channel::Key>{1, 3})
+    );
 }
 
 /// @brief it should ignore a read that began before a stream restart and lands after

@@ -11,6 +11,8 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -20,8 +22,74 @@
 #include "driver/bypass/pipeline/forwarder.h"
 #include "driver/control/state.h"
 #include "driver/pipeline/acquisition.h"
+#include "driver/spool/spool.h"
 
 namespace driver::bypass::pipeline {
+/// @brief keeps the channels of a frame that a subject may write. Once frozen, it keeps
+/// the channels that the subject held at the freeze. Safe for concurrent use.
+class SubjectFilter {
+    std::shared_ptr<control::States> states;
+    x::control::Subject subject;
+    mutable std::mutex mu;
+    std::shared_ptr<const std::unordered_set<synnax::channel::Key>> frozen;
+
+public:
+    SubjectFilter(std::shared_ptr<control::States> states, x::control::Subject subject):
+        states(std::move(states)), subject(std::move(subject)) {}
+
+    [[nodiscard]] x::telem::Frame operator()(const x::telem::Frame &fr) const {
+        std::shared_ptr<const std::unordered_set<synnax::channel::Key>> held;
+        {
+            // Held through the read of states, so a freeze and the gate close after
+            // it cannot come between the check and the read.
+            std::lock_guard lock(this->mu);
+            if (this->frozen == nullptr) return this->states->filter(fr, this->subject);
+            held = this->frozen;
+        }
+        return keep(*held, fr);
+    }
+
+    /// @returns a filter that keeps the channels of keys that the subject holds now,
+    /// or at the freeze once frozen.
+    [[nodiscard]] Filter pin(const std::vector<synnax::channel::Key> &keys) const {
+        std::shared_ptr<const std::unordered_set<synnax::channel::Key>> held;
+        {
+            std::lock_guard lock(this->mu);
+            held = this->frozen != nullptr ? this->frozen : this->held(keys);
+        }
+        return [held](const x::telem::Frame &fr) { return keep(*held, fr); };
+    }
+
+    /// @brief keeps the channels of keys that the subject holds now for every later
+    /// call.
+    void freeze(const std::vector<synnax::channel::Key> &keys) {
+        auto set = this->held(keys);
+        std::lock_guard lock(this->mu);
+        this->frozen = std::move(set);
+    }
+
+private:
+    [[nodiscard]] std::shared_ptr<const std::unordered_set<synnax::channel::Key>>
+    held(const std::vector<synnax::channel::Key> &keys) const {
+        const auto writable = this->states->writable(this->subject, keys);
+        return std::make_shared<const std::unordered_set<synnax::channel::Key>>(
+            writable.begin(),
+            writable.end()
+        );
+    }
+
+    static x::telem::Frame keep(
+        const std::unordered_set<synnax::channel::Key> &held,
+        const x::telem::Frame &fr
+    ) {
+        x::telem::Frame out;
+        out.reserve(fr.size());
+        for (auto [key, series]: fr)
+            if (held.contains(key)) out.emplace(key, series.shallow_copy());
+        return out;
+    }
+};
+
 /// @brief a pipeline Writer that publishes frames to the local bus, then hands them to
 /// a Forwarder that delivers them to the Core in the background. It keeps a gate in
 /// control::States, so its authority changes and its close hand channels between local
@@ -33,6 +101,8 @@ class Writer final : public ::driver::pipeline::Writer {
     synnax::framer::WriterConfig cfg;
     /// @brief the id of this writer in states.
     std::uint64_t id;
+    /// @brief the spool filter of the forwarder, or null without a spool.
+    std::shared_ptr<SubjectFilter> filter;
     /// @brief publishes to the bus. It owns the bus, since a held frame publishes after
     /// write returns.
     control::Publish publish;
@@ -43,27 +113,31 @@ public:
         std::shared_ptr<Bus> bus,
         std::shared_ptr<control::States> states,
         synnax::framer::WriterConfig cfg,
-        const std::uint64_t id
+        const std::uint64_t id,
+        std::shared_ptr<SubjectFilter> filter
     ):
         forwarder(std::move(forwarder)),
         bus(std::move(bus)),
         states(std::move(states)),
         cfg(std::move(cfg)),
         id(id),
+        filter(std::move(filter)),
         publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }) {}
 
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override {
-        this->states->route(fr, this->cfg.subject, this->publish);
-        return this->forwarder->write(fr);
+        // The Core gets the full frame and decides what to take. The spool keeps the
+        // channels that the bus took, as the Core cannot decide during an outage.
+        auto routed = this->states->route(fr, this->cfg.subject, this->publish);
+        return this->forwarder->write(fr, std::move(routed));
     }
 
     /// @brief publishes fr to the bus and moves it into the queue for the Core.
     /// @returns the Core error that stopped delivery, if any.
     [[nodiscard]] x::errors::Error write_and_clear(x::telem::Frame &fr) override {
-        this->states->route(fr, this->cfg.subject, this->publish);
-        if (auto err = this->forwarder->write(fr)) return err;
+        auto routed = this->states->route(fr, this->cfg.subject, this->publish);
+        if (auto err = this->forwarder->write(fr, std::move(routed))) return err;
         fr.clear();
         return x::errors::NIL;
     }
@@ -78,20 +152,34 @@ public:
     [[nodiscard]] x::errors::Error
     set_authority(const ::driver::pipeline::Authorities &authorities) override {
         if (auto err = authorities.validate()) return err;
+        // The frames queued before the change spool with the channels held before it.
+        // The forwarder queues the change before states changes, so it can tell which
+        // frames came before.
+        Filter before;
+        if (this->filter != nullptr) before = this->filter->pin(this->cfg.channels);
+        auto err = this->forwarder->set_authority(authorities, std::move(before));
         this->states->set_authority(
             this->cfg.subject,
             this->id,
             authorities.keys.empty() ? this->cfg.channels : authorities.keys,
             authorities.authorities
         );
-        return this->forwarder->set_authority(authorities);
+        return err;
     }
 
-    ~Writer() override { this->states->close_gate(this->cfg.subject, this->id); }
+    ~Writer() override { this->close_gate(); }
 
     [[nodiscard]] x::errors::Error close() override {
-        this->states->close_gate(this->cfg.subject, this->id);
+        this->close_gate();
         return this->forwarder->close();
+    }
+
+private:
+    /// @brief closes the gate of this writer. The spool filter first keeps the
+    /// authority that this writer holds now, so the queue spools with it.
+    void close_gate() {
+        if (this->filter != nullptr) this->filter->freeze(this->cfg.channels);
+        this->states->close_gate(this->cfg.subject, this->id);
     }
 };
 
@@ -111,7 +199,7 @@ class ClockFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     std::shared_ptr<Bus> bus;
     RetrieveChannels retrieve_channels;
-    bool registered = false;
+    std::vector<synnax::channel::Channel> retrieved;
 
 public:
     ClockFactory(
@@ -128,15 +216,50 @@ public:
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler
     ) override {
-        if (!this->registered) {
+        if (this->retrieved.empty()) {
             auto [channels, err] = this->retrieve_channels(config.channels, canceler);
             if (err) return {nullptr, err};
             this->bus->register_channels(channels);
-            this->registered = true;
+            this->retrieved = std::move(channels);
         }
         return this->server->open_writer(config, canceler);
     }
+
+    /// @returns the channels of the writer, or none before the first retrieve
+    /// succeeds.
+    [[nodiscard]] const std::vector<synnax::channel::Channel> &channels() const {
+        return this->retrieved;
+    }
 };
+
+/// @brief where a WriterFactory spools the frames that the Core could not take.
+struct SpoolConfig {
+    /// @brief the spool of the Driver. Null drops and counts the frames.
+    std::shared_ptr<spool::Spool> spool;
+    /// @brief the cluster, task, rack, and Driver version of each segment.
+    spool::Header header;
+};
+
+/// @returns the header of a segment for a writer: base with the channels and subject
+/// of the writer, and the time now.
+inline spool::Header segment_header(
+    spool::Header base,
+    const std::vector<synnax::channel::Channel> &channels,
+    const x::control::Subject &subject
+) {
+    std::unordered_set<synnax::channel::Key> keys;
+    for (const auto &ch: channels)
+        keys.insert(ch.key);
+    for (const auto &ch: channels) {
+        const auto index = ch.is_index ? ch.key : ch.index;
+        base.channels.push_back(ch.key);
+        base.indexes.push_back(keys.contains(index) ? index : 0);
+        base.data_types.push_back(ch.data_type);
+    }
+    base.subject = subject;
+    base.created = x::telem::Timestamp::now();
+    return base;
+}
 
 /// @brief a WriterFactory that wraps writers with bus publish capability. It waits for
 /// the first Core open, and returns once it succeeds, fails for good, or fails with a
@@ -151,6 +274,7 @@ class WriterFactory final : public ::driver::pipeline::WriterFactory {
     std::uint32_t group;
     RetrieveChannels retrieve_channels;
     ForwarderConfig forwarder;
+    SpoolConfig spool;
 
 public:
     WriterFactory(
@@ -159,14 +283,16 @@ public:
         const std::shared_ptr<control::States> &states,
         const std::uint32_t group,
         RetrieveChannels retrieve_channels,
-        ForwarderConfig forwarder = {}
+        ForwarderConfig forwarder = {},
+        SpoolConfig spool = {}
     ):
         server(std::move(server)),
         bus(bus),
         states(states),
         group(group),
         retrieve_channels(std::move(retrieve_channels)),
-        forwarder(std::move(forwarder)) {}
+        forwarder(std::move(forwarder)),
+        spool(std::move(spool)) {}
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -184,12 +310,36 @@ public:
         forwarder_cfg.on_close = [states = this->states, subject = cfg.subject, id] {
             states->closed_on_core(subject, id);
         };
+        auto clock = std::make_shared<ClockFactory>(
+            this->server,
+            this->bus,
+            this->retrieve_channels
+        );
+        std::shared_ptr<SubjectFilter> filter;
+        if (this->spool.spool != nullptr) {
+            filter = std::make_shared<SubjectFilter>(this->states, cfg.subject);
+            forwarder_cfg.filter = [filter](const x::telem::Frame &fr) {
+                return (*filter)(fr);
+            };
+            forwarder_cfg.open_segment =
+                [clock, spool = this->spool, subject = cfg.subject]()
+                -> std::pair<std::unique_ptr<spool::Writer>, x::errors::Error> {
+                if (clock->channels().empty())
+                    return {
+                        nullptr,
+                        x::errors::Error(
+                            SPOOL_UNREADY,
+                            "the Driver has not reached the Core to get the channels "
+                            "of the task"
+                        )
+                    };
+                return spool.spool->open_writer(
+                    segment_header(spool.header, clock->channels(), subject)
+                );
+            };
+        }
         auto forwarder = std::make_unique<Forwarder>(
-            std::make_shared<ClockFactory>(
-                this->server,
-                this->bus,
-                this->retrieve_channels
-            ),
+            clock,
             cfg,
             forwarder_cfg,
             canceler
@@ -206,8 +356,14 @@ public:
         VLOG(1) << "[bus.writer_factory] opened writer for " << cfg.channels.size()
                 << " channels, group=" << this->group;
         return {
-            std::make_unique<
-                Writer>(std::move(forwarder), this->bus, this->states, cfg, id),
+            std::make_unique<Writer>(
+                std::move(forwarder),
+                this->bus,
+                this->states,
+                cfg,
+                id,
+                std::move(filter)
+            ),
             x::errors::NIL,
         };
     }

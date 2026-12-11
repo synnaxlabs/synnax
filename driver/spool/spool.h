@@ -150,6 +150,8 @@ class Writer {
     std::uint64_t size = 0;
     bool refused = false;
     bool closed = false;
+    /// @brief true when the last write put its frame in the segment.
+    bool kept = false;
     x::errors::Error failed;
     /// @brief the error of the last segment end, which close returns.
     x::errors::Error end_err;
@@ -177,9 +179,20 @@ public:
     /// fails, the frame stays in the segment, and readers can read it.
     x::errors::Error write(const x::telem::Frame &frame);
 
-    /// @brief syncs the segment when a sync is due. Call it when no frames come, so the
-    /// last frames reach the disk in one second.
+    /// @returns true when the last write put its frame in the segment, also when it
+    /// returned the error of the sync after the frame.
+    [[nodiscard]] bool kept_last() const { return this->kept; }
+
+    /// @brief syncs the segment when a sync is due. Call it at least once per
+    /// sync_interval() when no frames come, so the last frames reach the disk in time.
     x::errors::Error sync_if_due();
+
+    /// @brief syncs the segment now.
+    x::errors::Error sync();
+
+    /// @returns the longest time between a write and the sync after it,
+    /// Config::sync_interval.
+    [[nodiscard]] x::telem::TimeSpan sync_interval() const;
 
     /// @brief ends the segment with a close record, then syncs and closes it, so
     /// readers can open it. Readers then treat any damage in the segment as CORRUPT.
