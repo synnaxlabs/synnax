@@ -1208,13 +1208,12 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			type result struct {
 				end     telem.TimeStamp
 				refused bool
-				err     error
 			}
 			done := make(chan result, 1)
 			go func() {
 				defer GinkgoRecover()
-				end, refused, err := clock.Commit(ctx, holdAtData)
-				done <- result{end: end, refused: refused, err: err}
+				end, refused := MustSucceed2(clock.Commit(ctx, holdAtData))
+				done <- result{end: end, refused: refused}
 			}()
 			Eventually(asked).Should(Receive())
 			Expect(stamps(ctx)).To(Equal([]telem.TimeStamp{
@@ -1226,7 +1225,6 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			close(release)
 			var r result
 			Eventually(done).Should(Receive(&r))
-			Expect(r.err).To(Succeed())
 			Expect(r.refused).To(BeFalse())
 			Expect(r.end).To(Equal(11*telem.SecondTS + 1))
 			Expect(stored(ctx, data)).To(Equal([]int64{10}))
