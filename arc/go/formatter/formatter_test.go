@@ -544,6 +544,26 @@ var _ = Describe("Formatter", func() {
 			"import ( // note\n    math\n    time\n)",
 			"import ( // note\n    math\n    time\n)\n",
 		),
+		Entry(
+			"keep a comment in an empty authority block apart from its paren",
+			"authority ( // note\n)",
+			"authority ( // note\n)\n",
+		),
+		Entry(
+			"keep a comment in an empty input list apart from its paren",
+			"func f( // note\n) {\n    x := 1\n}",
+			"func f( // note\n) {\n    x := 1\n}\n",
+		),
+		Entry(
+			"keep the parens of a one-item import block with a comment",
+			"import ( // note\n    math\n)",
+			"import ( // note\n    math\n)\n",
+		),
+		Entry(
+			"keep the parens of a one-item import block with a leading comment",
+			"import (\n    // note\n    math\n)",
+			"import (\n    // note\n    math\n)\n",
+		),
 	)
 
 	DescribeTable(

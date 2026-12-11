@@ -710,7 +710,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 		items := countImportItems(idx, tokens)
 		p.parenContextStack = append(p.parenContextStack, ctx)
 		depth := len(p.parenContextStack)
-		if items == 1 {
+		if items == 1 && !p.hasCommentsInBlock(idx, tokens) {
 			p.importCollapseDepths.Add(depth)
 			p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
 			// The suppressed LPAREN would otherwise leave the next token
@@ -821,7 +821,9 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 
 	if p.multilineParens.Contains(depth) {
 		p.multilineParens.Remove(depth)
-		isEmptyList := idx > 0 && tokens[idx-1].GetTokenType() == parser.ArcLexerLPAREN
+		isEmptyList := idx > 0 &&
+			tokens[idx-1].GetTokenType() == parser.ArcLexerLPAREN &&
+			!p.commentOnOpenLine(idx-1, tokens)
 		if !isEmptyList {
 			p.flushPendingTrailingComment()
 			p.indentLevel--
@@ -989,7 +991,8 @@ func (p *printer) isEmptyParenList(idx int, tokens []antlr.Token) bool {
 	if idx+1 >= len(tokens) {
 		return false
 	}
-	return tokens[idx+1].GetTokenType() == parser.ArcLexerRPAREN
+	return tokens[idx+1].GetTokenType() == parser.ArcLexerRPAREN &&
+		!p.commentOnOpenLine(idx, tokens)
 }
 
 func (p *printer) handleOpenBracket() {
@@ -1323,8 +1326,9 @@ func (p *printer) needsSpaceBeforeParen(tok antlr.Token) bool {
 	return false
 }
 
-// commentOnOpenLine reports whether the empty block that opens at idx has a comment
-// after its brace and closes on a later line, so the comment needs a line of its own.
+// commentOnOpenLine reports whether the empty block or list that opens at idx has a
+// comment after its delimiter and closes on a later line, so the comment needs a line
+// of its own.
 func (p *printer) commentOnOpenLine(idx int, tokens []antlr.Token) bool {
 	return p.hasCommentsInBlock(idx, tokens) &&
 		tokens[idx+1].GetLine() > lastLine(tokens[idx])
