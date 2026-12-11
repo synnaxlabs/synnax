@@ -387,17 +387,20 @@ TEST_F(DrainerTest, LeavesATaskOnlyTheNewerSegmentsOfItsRunAfterARestart) {
     live.emplace(this->data.key, x::telem::Series(1.5f));
     frames.push_back(std::move(live));
     const auto header = this->header(this->cluster);
+    const auto time = [&header](const x::telem::Frame &fr) {
+        return first_timestamp(header, fr).value_or(x::telem::Timestamp(0));
+    };
     std::ranges::sort(frames, [&](const auto &a, const auto &b) {
-        return *first_timestamp(header, a) < *first_timestamp(header, b);
+        return time(a) < time(b);
     });
     auto writer = ASSERT_NIL_P(this->client->telem.open_writer(absolute_writer_config(
         {this->index.key, this->data.key},
-        *first_timestamp(header, frames.front()),
+        time(frames.front()),
         "task"
     )));
     for (const auto &fr: frames)
         ASSERT_NIL(writer.write(fr));
-    ASSERT_NIL(writer.commit().second);
+    ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
     for (const auto key: claimed)
         ASSERT_NIL(this->spool->remove(key));
