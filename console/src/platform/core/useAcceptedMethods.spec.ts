@@ -66,4 +66,15 @@ describe("useAcceptedMethods", () => {
       `${TLS_PROXY}/127.0.0.1/9098/api/v1/auth/methods`,
     ]);
   });
+
+  it("should read the methods through the TLS proxy that the caller passes", async () => {
+    const answered = answerMethods(["oidc"]);
+    const { result } = renderHook(() =>
+      Core.useAcceptedMethods({ ...CORE, insecure: false, tlsProxy: TLS_PROXY }),
+    );
+    await waitFor(() => expect(result.current.oidc).toBe(true));
+    expect(fetchURLsOf(answered)).toEqual([
+      `${TLS_PROXY}/127.0.0.1/9098/api/v1/auth/methods`,
+    ]);
+  });
 });
