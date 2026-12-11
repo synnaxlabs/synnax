@@ -263,9 +263,11 @@ struct ForwarderConfig {
 /// frames. When it stops, the drainer gets those segments. While the queue is full,
 /// writes go to the spool, and the forwarder sends them to the Core in their place in
 /// the queue. Without a spool, or while the spool refuses frames, a task also waits on
-/// the Core while the queue is full and the Core writer is open. Any other Core error
-/// stops it, drops and counts what it holds, and its next write returns that error.
-/// All methods are safe to call from one task thread.
+/// the Core while the queue is full and the Core writer is open. Once the spool
+/// refuses frames while the Core is unreachable, writes to a full queue drop until a
+/// Core writer opens. Any other Core error stops it, drops and counts what it holds,
+/// and its next write returns that error. All methods are safe to call from one task
+/// thread.
 class Forwarder {
     using Op = std::variant<
         x::telem::Frame,
@@ -454,6 +456,10 @@ class Forwarder {
     /// @brief true while a spill holds frames that the spool refused. A write to a full
     /// budget then waits for the Core, as without a spool.
     std::atomic<bool> spill_refused = false;
+    /// @brief true once the spool refuses a spill while the Core is unreachable. A
+    /// write to a full budget then drops in place of a new spill, until a Core writer
+    /// opens.
+    std::atomic<bool> spool_refused = false;
     /// @brief true while a write waits for the queue to drain.
     std::atomic<bool> pacing = false;
     /// @brief the steady clock time at which a write last waited for the queue to
@@ -723,6 +729,7 @@ class Forwarder {
     void set_reachable(const bool value) {
         this->reachable = value;
         if (value) {
+            this->spool_refused = false;
             this->progressed.store(
                 this->clock().time_since_epoch().count(),
                 std::memory_order_relaxed
@@ -1115,14 +1122,16 @@ class Forwarder {
                     continue;
                 }
                 // A reachable Core can take the frame, so the spill keeps it for the
-                // Core, and later writes wait for the Core. Later writes go to a new
-                // spill otherwise, which tries the spool again.
+                // Core, and later writes wait for the Core. Otherwise, later writes
+                // to a full queue drop until a Core writer opens.
                 run.refused = true;
                 if (this->reachable) {
                     run.unstored.push_back(out->shallow_copy());
                     this->spill_refused = true;
-                } else
+                } else {
+                    this->spool_refused = true;
                     refused++;
+                }
                 // The next frame starts a new segment, so the spill takes frames
                 // again once the spool does.
                 refused += this->close_spill_writer(run);
@@ -2073,7 +2082,9 @@ private:
             }
             if (reserved)
                 wake = this->push_locked(frame_entry(fr, bytes, filtered, held));
-            else if (this->spool != nullptr) {
+            else if (
+                this->spool != nullptr && (!this->spool_refused || this->reachable)
+            ) {
                 this->spill = std::make_shared<Spill>();
                 run = this->spill;
                 // Started before the forwarder thread can reach the spill to end it.
