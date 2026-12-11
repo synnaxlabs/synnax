@@ -1005,8 +1005,6 @@ export a := fill(fn_out, 1)
 				"trig == 1 => m.monitor(m.a)", int64(16)),
 			Entry("as a variable of the program",
 				"b := m.fill(fn_out, 2)\ntrig == 1 => m.monitor(b)", int64(17)),
-			Entry("as a call of a sequence that the module exports",
-				"trig == 1 => m.monitor(m.fill(fn_out, 3))", int64(18)),
 		)
 
 		It("Should go to the step an exported stage gets from a call", func(

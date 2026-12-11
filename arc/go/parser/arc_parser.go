@@ -85,7 +85,7 @@ func arcparserParserInit() {
 	}
 	staticData.PredictionContextCache = antlr.NewPredictionContextCache()
 	staticData.serializedATN = []int32{
-		4, 1, 74, 798, 2, 0, 7, 0, 2, 1, 7, 1, 2, 2, 7, 2, 2, 3, 7, 3, 2, 4, 7,
+		4, 1, 74, 799, 2, 0, 7, 0, 2, 1, 7, 1, 2, 2, 7, 2, 2, 3, 7, 3, 2, 4, 7,
 		4, 2, 5, 7, 5, 2, 6, 7, 6, 2, 7, 7, 7, 2, 8, 7, 8, 2, 9, 7, 9, 2, 10, 7,
 		10, 2, 11, 7, 11, 2, 12, 7, 12, 2, 13, 7, 13, 2, 14, 7, 14, 2, 15, 7, 15,
 		2, 16, 7, 16, 2, 17, 7, 17, 2, 18, 7, 18, 2, 19, 7, 19, 2, 20, 7, 20, 2,
@@ -163,13 +163,13 @@ func arcparserParserInit() {
 		66, 713, 8, 66, 1, 67, 1, 67, 1, 67, 3, 67, 718, 8, 67, 1, 68, 1, 68, 1,
 		68, 5, 68, 723, 8, 68, 10, 68, 12, 68, 726, 9, 68, 1, 69, 1, 69, 1, 69,
 		1, 69, 1, 69, 1, 69, 3, 69, 734, 8, 69, 1, 69, 1, 69, 3, 69, 738, 8, 69,
-		1, 69, 3, 69, 741, 8, 69, 1, 70, 1, 70, 3, 70, 745, 8, 70, 1, 70, 1, 70,
-		1, 71, 1, 71, 1, 71, 1, 71, 1, 71, 1, 71, 1, 71, 1, 71, 3, 71, 757, 8,
-		71, 1, 72, 1, 72, 1, 72, 1, 72, 1, 72, 1, 73, 1, 73, 1, 73, 1, 73, 1, 73,
-		3, 73, 769, 8, 73, 1, 74, 3, 74, 772, 8, 74, 1, 74, 1, 74, 1, 74, 3, 74,
-		777, 8, 74, 1, 75, 1, 75, 3, 75, 781, 8, 75, 1, 75, 1, 75, 1, 76, 1, 76,
-		1, 77, 1, 77, 1, 77, 5, 77, 790, 8, 77, 10, 77, 12, 77, 793, 9, 77, 1,
-		77, 3, 77, 796, 8, 77, 1, 77, 0, 0, 78, 0, 2, 4, 6, 8, 10, 12, 14, 16,
+		1, 69, 3, 69, 741, 8, 69, 1, 70, 1, 70, 1, 70, 3, 70, 746, 8, 70, 1, 70,
+		1, 70, 1, 71, 1, 71, 1, 71, 1, 71, 1, 71, 1, 71, 1, 71, 1, 71, 3, 71, 758,
+		8, 71, 1, 72, 1, 72, 1, 72, 1, 72, 1, 72, 1, 73, 1, 73, 1, 73, 1, 73, 1,
+		73, 3, 73, 770, 8, 73, 1, 74, 3, 74, 773, 8, 74, 1, 74, 1, 74, 1, 74, 3,
+		74, 778, 8, 74, 1, 75, 1, 75, 3, 75, 782, 8, 75, 1, 75, 1, 75, 1, 76, 1,
+		76, 1, 77, 1, 77, 1, 77, 5, 77, 791, 8, 77, 10, 77, 12, 77, 794, 9, 77,
+		1, 77, 3, 77, 797, 8, 77, 1, 77, 0, 0, 78, 0, 2, 4, 6, 8, 10, 12, 14, 16,
 		18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52,
 		54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88,
 		90, 92, 94, 96, 98, 100, 102, 104, 106, 108, 110, 112, 114, 116, 118, 120,
@@ -177,7 +177,7 @@ func arcparserParserInit() {
 		152, 154, 0, 15, 2, 0, 15, 15, 69, 69, 1, 0, 11, 12, 2, 0, 31, 31, 34,
 		34, 2, 0, 29, 30, 69, 69, 1, 0, 36, 40, 1, 0, 16, 23, 1, 0, 24, 25, 1,
 		0, 47, 48, 1, 0, 49, 52, 1, 0, 41, 42, 1, 0, 43, 45, 2, 0, 60, 60, 74,
-		74, 2, 0, 56, 56, 73, 73, 1, 0, 65, 66, 1, 0, 29, 30, 854, 0, 159, 1, 0,
+		74, 2, 0, 56, 56, 73, 73, 1, 0, 65, 66, 1, 0, 29, 30, 856, 0, 159, 1, 0,
 		0, 0, 2, 184, 1, 0, 0, 0, 4, 197, 1, 0, 0, 0, 6, 199, 1, 0, 0, 0, 8, 204,
 		1, 0, 0, 0, 10, 212, 1, 0, 0, 0, 12, 225, 1, 0, 0, 0, 14, 233, 1, 0, 0,
 		0, 16, 235, 1, 0, 0, 0, 18, 254, 1, 0, 0, 0, 20, 265, 1, 0, 0, 0, 22, 275,
@@ -198,9 +198,9 @@ func arcparserParserInit() {
 		0, 0, 120, 659, 1, 0, 0, 0, 122, 667, 1, 0, 0, 0, 124, 675, 1, 0, 0, 0,
 		126, 683, 1, 0, 0, 0, 128, 691, 1, 0, 0, 0, 130, 699, 1, 0, 0, 0, 132,
 		712, 1, 0, 0, 0, 134, 714, 1, 0, 0, 0, 136, 719, 1, 0, 0, 0, 138, 740,
-		1, 0, 0, 0, 140, 742, 1, 0, 0, 0, 142, 756, 1, 0, 0, 0, 144, 758, 1, 0,
-		0, 0, 146, 768, 1, 0, 0, 0, 148, 771, 1, 0, 0, 0, 150, 778, 1, 0, 0, 0,
-		152, 784, 1, 0, 0, 0, 154, 786, 1, 0, 0, 0, 156, 158, 3, 2, 1, 0, 157,
+		1, 0, 0, 0, 140, 742, 1, 0, 0, 0, 142, 757, 1, 0, 0, 0, 144, 759, 1, 0,
+		0, 0, 146, 769, 1, 0, 0, 0, 148, 772, 1, 0, 0, 0, 150, 779, 1, 0, 0, 0,
+		152, 785, 1, 0, 0, 0, 154, 787, 1, 0, 0, 0, 156, 158, 3, 2, 1, 0, 157,
 		156, 1, 0, 0, 0, 158, 161, 1, 0, 0, 0, 159, 157, 1, 0, 0, 0, 159, 160,
 		1, 0, 0, 0, 160, 162, 1, 0, 0, 0, 161, 159, 1, 0, 0, 0, 162, 163, 5, 0,
 		0, 1, 163, 1, 1, 0, 0, 0, 164, 185, 3, 4, 2, 0, 165, 185, 3, 12, 6, 0,
@@ -421,35 +421,35 @@ func arcparserParserInit() {
 		0, 0, 734, 735, 1, 0, 0, 0, 735, 737, 5, 63, 0, 0, 736, 738, 3, 118, 59,
 		0, 737, 736, 1, 0, 0, 0, 737, 738, 1, 0, 0, 0, 738, 739, 1, 0, 0, 0, 739,
 		741, 5, 61, 0, 0, 740, 727, 1, 0, 0, 0, 740, 731, 1, 0, 0, 0, 741, 139,
-		1, 0, 0, 0, 742, 744, 7, 12, 0, 0, 743, 745, 3, 70, 35, 0, 744, 743, 1,
-		0, 0, 0, 744, 745, 1, 0, 0, 0, 745, 746, 1, 0, 0, 0, 746, 747, 5, 57, 0,
-		0, 747, 141, 1, 0, 0, 0, 748, 757, 3, 146, 73, 0, 749, 757, 3, 60, 30,
-		0, 750, 757, 5, 69, 0, 0, 751, 752, 5, 56, 0, 0, 752, 753, 3, 118, 59,
-		0, 753, 754, 5, 57, 0, 0, 754, 757, 1, 0, 0, 0, 755, 757, 3, 144, 72, 0,
-		756, 748, 1, 0, 0, 0, 756, 749, 1, 0, 0, 0, 756, 750, 1, 0, 0, 0, 756,
-		751, 1, 0, 0, 0, 756, 755, 1, 0, 0, 0, 757, 143, 1, 0, 0, 0, 758, 759,
-		3, 102, 51, 0, 759, 760, 5, 56, 0, 0, 760, 761, 3, 118, 59, 0, 761, 762,
-		5, 57, 0, 0, 762, 145, 1, 0, 0, 0, 763, 769, 3, 148, 74, 0, 764, 769, 5,
-		68, 0, 0, 765, 769, 5, 67, 0, 0, 766, 769, 3, 150, 75, 0, 767, 769, 3,
-		152, 76, 0, 768, 763, 1, 0, 0, 0, 768, 764, 1, 0, 0, 0, 768, 765, 1, 0,
-		0, 0, 768, 766, 1, 0, 0, 0, 768, 767, 1, 0, 0, 0, 769, 147, 1, 0, 0, 0,
-		770, 772, 5, 42, 0, 0, 771, 770, 1, 0, 0, 0, 771, 772, 1, 0, 0, 0, 772,
-		773, 1, 0, 0, 0, 773, 776, 7, 13, 0, 0, 774, 775, 4, 74, 3, 0, 775, 777,
-		5, 69, 0, 0, 776, 774, 1, 0, 0, 0, 776, 777, 1, 0, 0, 0, 777, 149, 1, 0,
-		0, 0, 778, 780, 5, 60, 0, 0, 779, 781, 3, 154, 77, 0, 780, 779, 1, 0, 0,
-		0, 780, 781, 1, 0, 0, 0, 781, 782, 1, 0, 0, 0, 782, 783, 5, 61, 0, 0, 783,
-		151, 1, 0, 0, 0, 784, 785, 7, 14, 0, 0, 785, 153, 1, 0, 0, 0, 786, 791,
-		3, 118, 59, 0, 787, 788, 5, 62, 0, 0, 788, 790, 3, 118, 59, 0, 789, 787,
-		1, 0, 0, 0, 790, 793, 1, 0, 0, 0, 791, 789, 1, 0, 0, 0, 791, 792, 1, 0,
-		0, 0, 792, 795, 1, 0, 0, 0, 793, 791, 1, 0, 0, 0, 794, 796, 5, 62, 0, 0,
-		795, 794, 1, 0, 0, 0, 795, 796, 1, 0, 0, 0, 796, 155, 1, 0, 0, 0, 96, 159,
-		167, 172, 176, 180, 184, 193, 197, 202, 209, 221, 225, 233, 239, 244, 247,
-		250, 259, 263, 269, 275, 283, 287, 299, 303, 308, 312, 318, 322, 325, 331,
-		335, 338, 345, 350, 354, 356, 366, 370, 374, 379, 383, 393, 397, 409, 414,
-		425, 429, 438, 445, 453, 465, 472, 476, 487, 491, 498, 502, 508, 521, 525,
-		535, 545, 572, 582, 586, 610, 618, 622, 626, 633, 637, 646, 650, 655, 664,
-		672, 680, 688, 696, 704, 712, 717, 722, 724, 733, 737, 740, 744, 756, 768,
-		771, 776, 780, 791, 795,
+		1, 0, 0, 0, 742, 745, 7, 12, 0, 0, 743, 746, 3, 64, 32, 0, 744, 746, 3,
+		70, 35, 0, 745, 743, 1, 0, 0, 0, 745, 744, 1, 0, 0, 0, 745, 746, 1, 0,
+		0, 0, 746, 747, 1, 0, 0, 0, 747, 748, 5, 57, 0, 0, 748, 141, 1, 0, 0, 0,
+		749, 758, 3, 146, 73, 0, 750, 758, 3, 60, 30, 0, 751, 758, 5, 69, 0, 0,
+		752, 753, 5, 56, 0, 0, 753, 754, 3, 118, 59, 0, 754, 755, 5, 57, 0, 0,
+		755, 758, 1, 0, 0, 0, 756, 758, 3, 144, 72, 0, 757, 749, 1, 0, 0, 0, 757,
+		750, 1, 0, 0, 0, 757, 751, 1, 0, 0, 0, 757, 752, 1, 0, 0, 0, 757, 756,
+		1, 0, 0, 0, 758, 143, 1, 0, 0, 0, 759, 760, 3, 102, 51, 0, 760, 761, 5,
+		56, 0, 0, 761, 762, 3, 118, 59, 0, 762, 763, 5, 57, 0, 0, 763, 145, 1,
+		0, 0, 0, 764, 770, 3, 148, 74, 0, 765, 770, 5, 68, 0, 0, 766, 770, 5, 67,
+		0, 0, 767, 770, 3, 150, 75, 0, 768, 770, 3, 152, 76, 0, 769, 764, 1, 0,
+		0, 0, 769, 765, 1, 0, 0, 0, 769, 766, 1, 0, 0, 0, 769, 767, 1, 0, 0, 0,
+		769, 768, 1, 0, 0, 0, 770, 147, 1, 0, 0, 0, 771, 773, 5, 42, 0, 0, 772,
+		771, 1, 0, 0, 0, 772, 773, 1, 0, 0, 0, 773, 774, 1, 0, 0, 0, 774, 777,
+		7, 13, 0, 0, 775, 776, 4, 74, 3, 0, 776, 778, 5, 69, 0, 0, 777, 775, 1,
+		0, 0, 0, 777, 778, 1, 0, 0, 0, 778, 149, 1, 0, 0, 0, 779, 781, 5, 60, 0,
+		0, 780, 782, 3, 154, 77, 0, 781, 780, 1, 0, 0, 0, 781, 782, 1, 0, 0, 0,
+		782, 783, 1, 0, 0, 0, 783, 784, 5, 61, 0, 0, 784, 151, 1, 0, 0, 0, 785,
+		786, 7, 14, 0, 0, 786, 153, 1, 0, 0, 0, 787, 792, 3, 118, 59, 0, 788, 789,
+		5, 62, 0, 0, 789, 791, 3, 118, 59, 0, 790, 788, 1, 0, 0, 0, 791, 794, 1,
+		0, 0, 0, 792, 790, 1, 0, 0, 0, 792, 793, 1, 0, 0, 0, 793, 796, 1, 0, 0,
+		0, 794, 792, 1, 0, 0, 0, 795, 797, 5, 62, 0, 0, 796, 795, 1, 0, 0, 0, 796,
+		797, 1, 0, 0, 0, 797, 155, 1, 0, 0, 0, 96, 159, 167, 172, 176, 180, 184,
+		193, 197, 202, 209, 221, 225, 233, 239, 244, 247, 250, 259, 263, 269, 275,
+		283, 287, 299, 303, 308, 312, 318, 322, 325, 331, 335, 338, 345, 350, 354,
+		356, 366, 370, 374, 379, 383, 393, 397, 409, 414, 425, 429, 438, 445, 453,
+		465, 472, 476, 487, 491, 498, 502, 508, 521, 525, 535, 545, 572, 582, 586,
+		610, 618, 622, 626, 633, 637, 646, 650, 655, 664, 672, 680, 688, 696, 704,
+		712, 717, 722, 724, 733, 737, 740, 745, 757, 769, 772, 777, 781, 792, 796,
 	}
 	deserializer := antlr.NewATNDeserializer(nil)
 	staticData.atn = deserializer.Deserialize(staticData.serializedATN)
@@ -14034,6 +14034,7 @@ type IFunctionCallSuffixContext interface {
 	RPAREN() antlr.TerminalNode
 	LPAREN() antlr.TerminalNode
 	CALL_LPAREN() antlr.TerminalNode
+	NamedInputValues() INamedInputValuesContext
 	ArgumentList() IArgumentListContext
 
 	// IsFunctionCallSuffixContext differentiates from other interfaces.
@@ -14082,6 +14083,22 @@ func (s *FunctionCallSuffixContext) LPAREN() antlr.TerminalNode {
 
 func (s *FunctionCallSuffixContext) CALL_LPAREN() antlr.TerminalNode {
 	return s.GetToken(ArcParserCALL_LPAREN, 0)
+}
+
+func (s *FunctionCallSuffixContext) NamedInputValues() INamedInputValuesContext {
+	var t antlr.RuleContext
+	for _, ctx := range s.GetChildren() {
+		if _, ok := ctx.(INamedInputValuesContext); ok {
+			t = ctx.(antlr.RuleContext)
+			break
+		}
+	}
+
+	if t == nil {
+		return nil
+	}
+
+	return t.(INamedInputValuesContext)
 }
 
 func (s *FunctionCallSuffixContext) ArgumentList() IArgumentListContext {
@@ -14147,22 +14164,28 @@ func (p *ArcParser) FunctionCallSuffix() (localctx IFunctionCallSuffixContext) {
 			p.Consume()
 		}
 	}
-	p.SetState(744)
+	p.SetState(745)
 	p.GetErrorHandler().Sync(p)
-	if p.HasError() {
-		goto errorExit
-	}
-	_la = p.GetTokenStream().LA(1)
 
-	if (int64((_la-14)) & ^0x3f) == 0 && ((int64(1)<<(_la-14))&69882760306753535) != 0 {
+	if p.GetInterpreter().AdaptivePredict(p.BaseParser, p.GetTokenStream(), 88, p.GetParserRuleContext()) == 1 {
 		{
 			p.SetState(743)
+			p.NamedInputValues()
+		}
+
+	} else if p.HasError() { // JIM
+		goto errorExit
+	} else if p.GetInterpreter().AdaptivePredict(p.BaseParser, p.GetTokenStream(), 88, p.GetParserRuleContext()) == 2 {
+		{
+			p.SetState(744)
 			p.ArgumentList()
 		}
 
+	} else if p.HasError() { // JIM
+		goto errorExit
 	}
 	{
-		p.SetState(746)
+		p.SetState(747)
 		p.Match(ArcParserRPAREN)
 		if p.HasError() {
 			// Recognition error - abort rule
@@ -14344,7 +14367,7 @@ func (s *PrimaryExpressionContext) Accept(visitor antlr.ParseTreeVisitor) interf
 func (p *ArcParser) PrimaryExpression() (localctx IPrimaryExpressionContext) {
 	localctx = NewPrimaryExpressionContext(p, p.GetParserRuleContext(), p.GetState())
 	p.EnterRule(localctx, 142, ArcParserRULE_primaryExpression)
-	p.SetState(756)
+	p.SetState(757)
 	p.GetErrorHandler().Sync(p)
 	if p.HasError() {
 		goto errorExit
@@ -14354,21 +14377,21 @@ func (p *ArcParser) PrimaryExpression() (localctx IPrimaryExpressionContext) {
 	case 1:
 		p.EnterOuterAlt(localctx, 1)
 		{
-			p.SetState(748)
+			p.SetState(749)
 			p.Literal()
 		}
 
 	case 2:
 		p.EnterOuterAlt(localctx, 2)
 		{
-			p.SetState(749)
+			p.SetState(750)
 			p.QualifiedIdentifier()
 		}
 
 	case 3:
 		p.EnterOuterAlt(localctx, 3)
 		{
-			p.SetState(750)
+			p.SetState(751)
 			p.Match(ArcParserIDENTIFIER)
 			if p.HasError() {
 				// Recognition error - abort rule
@@ -14379,7 +14402,7 @@ func (p *ArcParser) PrimaryExpression() (localctx IPrimaryExpressionContext) {
 	case 4:
 		p.EnterOuterAlt(localctx, 4)
 		{
-			p.SetState(751)
+			p.SetState(752)
 			p.Match(ArcParserLPAREN)
 			if p.HasError() {
 				// Recognition error - abort rule
@@ -14387,11 +14410,11 @@ func (p *ArcParser) PrimaryExpression() (localctx IPrimaryExpressionContext) {
 			}
 		}
 		{
-			p.SetState(752)
+			p.SetState(753)
 			p.Expression()
 		}
 		{
-			p.SetState(753)
+			p.SetState(754)
 			p.Match(ArcParserRPAREN)
 			if p.HasError() {
 				// Recognition error - abort rule
@@ -14402,7 +14425,7 @@ func (p *ArcParser) PrimaryExpression() (localctx IPrimaryExpressionContext) {
 	case 5:
 		p.EnterOuterAlt(localctx, 5)
 		{
-			p.SetState(755)
+			p.SetState(756)
 			p.TypeCast()
 		}
 
@@ -14547,11 +14570,11 @@ func (p *ArcParser) TypeCast() (localctx ITypeCastContext) {
 	p.EnterRule(localctx, 144, ArcParserRULE_typeCast)
 	p.EnterOuterAlt(localctx, 1)
 	{
-		p.SetState(758)
+		p.SetState(759)
 		p.Type_()
 	}
 	{
-		p.SetState(759)
+		p.SetState(760)
 		p.Match(ArcParserLPAREN)
 		if p.HasError() {
 			// Recognition error - abort rule
@@ -14559,11 +14582,11 @@ func (p *ArcParser) TypeCast() (localctx ITypeCastContext) {
 		}
 	}
 	{
-		p.SetState(760)
+		p.SetState(761)
 		p.Expression()
 	}
 	{
-		p.SetState(761)
+		p.SetState(762)
 		p.Match(ArcParserRPAREN)
 		if p.HasError() {
 			// Recognition error - abort rule
@@ -14723,7 +14746,7 @@ func (s *LiteralContext) Accept(visitor antlr.ParseTreeVisitor) interface{} {
 func (p *ArcParser) Literal() (localctx ILiteralContext) {
 	localctx = NewLiteralContext(p, p.GetParserRuleContext(), p.GetState())
 	p.EnterRule(localctx, 146, ArcParserRULE_literal)
-	p.SetState(768)
+	p.SetState(769)
 	p.GetErrorHandler().Sync(p)
 	if p.HasError() {
 		goto errorExit
@@ -14733,14 +14756,14 @@ func (p *ArcParser) Literal() (localctx ILiteralContext) {
 	case ArcParserMINUS, ArcParserINTEGER_LITERAL, ArcParserFLOAT_LITERAL:
 		p.EnterOuterAlt(localctx, 1)
 		{
-			p.SetState(763)
+			p.SetState(764)
 			p.NumericLiteral()
 		}
 
 	case ArcParserSTR_LITERAL:
 		p.EnterOuterAlt(localctx, 2)
 		{
-			p.SetState(764)
+			p.SetState(765)
 			p.Match(ArcParserSTR_LITERAL)
 			if p.HasError() {
 				// Recognition error - abort rule
@@ -14751,7 +14774,7 @@ func (p *ArcParser) Literal() (localctx ILiteralContext) {
 	case ArcParserSTR_LITERAL_MULTI:
 		p.EnterOuterAlt(localctx, 3)
 		{
-			p.SetState(765)
+			p.SetState(766)
 			p.Match(ArcParserSTR_LITERAL_MULTI)
 			if p.HasError() {
 				// Recognition error - abort rule
@@ -14762,14 +14785,14 @@ func (p *ArcParser) Literal() (localctx ILiteralContext) {
 	case ArcParserLBRACKET:
 		p.EnterOuterAlt(localctx, 4)
 		{
-			p.SetState(766)
+			p.SetState(767)
 			p.SeriesLiteral()
 		}
 
 	case ArcParserTRUE, ArcParserFALSE:
 		p.EnterOuterAlt(localctx, 5)
 		{
-			p.SetState(767)
+			p.SetState(768)
 			p.BooleanLiteral()
 		}
 
@@ -14892,7 +14915,7 @@ func (p *ArcParser) NumericLiteral() (localctx INumericLiteralContext) {
 	var _la int
 
 	p.EnterOuterAlt(localctx, 1)
-	p.SetState(771)
+	p.SetState(772)
 	p.GetErrorHandler().Sync(p)
 	if p.HasError() {
 		goto errorExit
@@ -14901,7 +14924,7 @@ func (p *ArcParser) NumericLiteral() (localctx INumericLiteralContext) {
 
 	if _la == ArcParserMINUS {
 		{
-			p.SetState(770)
+			p.SetState(771)
 			p.Match(ArcParserMINUS)
 			if p.HasError() {
 				// Recognition error - abort rule
@@ -14911,7 +14934,7 @@ func (p *ArcParser) NumericLiteral() (localctx INumericLiteralContext) {
 
 	}
 	{
-		p.SetState(773)
+		p.SetState(774)
 		_la = p.GetTokenStream().LA(1)
 
 		if !(_la == ArcParserINTEGER_LITERAL || _la == ArcParserFLOAT_LITERAL) {
@@ -14921,18 +14944,18 @@ func (p *ArcParser) NumericLiteral() (localctx INumericLiteralContext) {
 			p.Consume()
 		}
 	}
-	p.SetState(776)
+	p.SetState(777)
 	p.GetErrorHandler().Sync(p)
 
 	if p.GetInterpreter().AdaptivePredict(p.BaseParser, p.GetTokenStream(), 92, p.GetParserRuleContext()) == 1 {
-		p.SetState(774)
+		p.SetState(775)
 
 		if !(p.TokensAdjacent(p.GetTokenStream().LT(-1), p.GetTokenStream().LT(1))) {
 			p.SetError(antlr.NewFailedPredicateException(p, "p.TokensAdjacent(p.GetTokenStream().LT(-1), p.GetTokenStream().LT(1))", ""))
 			goto errorExit
 		}
 		{
-			p.SetState(775)
+			p.SetState(776)
 			p.Match(ArcParserIDENTIFIER)
 			if p.HasError() {
 				// Recognition error - abort rule
@@ -15066,14 +15089,14 @@ func (p *ArcParser) SeriesLiteral() (localctx ISeriesLiteralContext) {
 
 	p.EnterOuterAlt(localctx, 1)
 	{
-		p.SetState(778)
+		p.SetState(779)
 		p.Match(ArcParserLBRACKET)
 		if p.HasError() {
 			// Recognition error - abort rule
 			goto errorExit
 		}
 	}
-	p.SetState(780)
+	p.SetState(781)
 	p.GetErrorHandler().Sync(p)
 	if p.HasError() {
 		goto errorExit
@@ -15082,13 +15105,13 @@ func (p *ArcParser) SeriesLiteral() (localctx ISeriesLiteralContext) {
 
 	if (int64((_la-14)) & ^0x3f) == 0 && ((int64(1)<<(_la-14))&69882760306753535) != 0 {
 		{
-			p.SetState(779)
+			p.SetState(780)
 			p.ExpressionList()
 		}
 
 	}
 	{
-		p.SetState(782)
+		p.SetState(783)
 		p.Match(ArcParserRBRACKET)
 		if p.HasError() {
 			// Recognition error - abort rule
@@ -15201,7 +15224,7 @@ func (p *ArcParser) BooleanLiteral() (localctx IBooleanLiteralContext) {
 
 	p.EnterOuterAlt(localctx, 1)
 	{
-		p.SetState(784)
+		p.SetState(785)
 		_la = p.GetTokenStream().LA(1)
 
 		if !(_la == ArcParserTRUE || _la == ArcParserFALSE) {
@@ -15362,10 +15385,10 @@ func (p *ArcParser) ExpressionList() (localctx IExpressionListContext) {
 
 	p.EnterOuterAlt(localctx, 1)
 	{
-		p.SetState(786)
+		p.SetState(787)
 		p.Expression()
 	}
-	p.SetState(791)
+	p.SetState(792)
 	p.GetErrorHandler().Sync(p)
 	if p.HasError() {
 		goto errorExit
@@ -15377,7 +15400,7 @@ func (p *ArcParser) ExpressionList() (localctx IExpressionListContext) {
 	for _alt != 2 && _alt != antlr.ATNInvalidAltNumber {
 		if _alt == 1 {
 			{
-				p.SetState(787)
+				p.SetState(788)
 				p.Match(ArcParserCOMMA)
 				if p.HasError() {
 					// Recognition error - abort rule
@@ -15385,12 +15408,12 @@ func (p *ArcParser) ExpressionList() (localctx IExpressionListContext) {
 				}
 			}
 			{
-				p.SetState(788)
+				p.SetState(789)
 				p.Expression()
 			}
 
 		}
-		p.SetState(793)
+		p.SetState(794)
 		p.GetErrorHandler().Sync(p)
 		if p.HasError() {
 			goto errorExit
@@ -15400,7 +15423,7 @@ func (p *ArcParser) ExpressionList() (localctx IExpressionListContext) {
 			goto errorExit
 		}
 	}
-	p.SetState(795)
+	p.SetState(796)
 	p.GetErrorHandler().Sync(p)
 	if p.HasError() {
 		goto errorExit
@@ -15409,7 +15432,7 @@ func (p *ArcParser) ExpressionList() (localctx IExpressionListContext) {
 
 	if _la == ArcParserCOMMA {
 		{
-			p.SetState(794)
+			p.SetState(795)
 			p.Match(ArcParserCOMMA)
 			if p.HasError() {
 				// Recognition error - abort rule

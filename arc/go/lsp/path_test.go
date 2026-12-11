@@ -345,7 +345,8 @@ sequence hotfire {
         1 -> vent_cmd
     }
 }
-start_cmd => monitor(hotfire)
+x := hotfire
+start_cmd => monitor(x)
 `
 	var (
 		server *lsp.Server

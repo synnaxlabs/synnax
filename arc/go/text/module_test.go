@@ -154,6 +154,8 @@ hidden := fill(out8)
 			Entry("a write to a channel path that starts with its name",
 				"import m\n\ntrig == 1 => m.a\ntrig -> m.a.cmd8"),
 			Entry("a variable that names it", "import m\n\nu := m.a\ntrig == 1 => u"),
+			Entry("a variable that a call of its body by name declares",
+				"import m\n\nu := m.fill(valve=out8)\ntrig == 1 => u"),
 			Entry("a stage of a variable that names it",
 				"import m\n\nu := m.a\ntrig == 1 => u.close"),
 		)

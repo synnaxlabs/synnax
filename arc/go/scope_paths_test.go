@@ -437,27 +437,7 @@ a == 1 => holder`,
 				{{"holder", "two", "main", "first"}},
 			},
 		),
-		Entry("a sequence that a call passes with no name", `sequence main {
-    stage first {
-        go == 1 => next
-    }
-    stage second {
-        go == 2 => next
-    }
-}
-stage monitor(hf sequence) {
-    b == 1 => hf
-}
-a == 1 => monitor(main)`,
-			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{
-				{{"monitor"}},
-				{{"monitor"}, {"main", "first"}},
-				{{"monitor"}, {"main", "second"}},
-			},
-		),
-		Entry("a sequence that a call passes with the line of the call",
-			`sequence main {
+		Entry("a variable that a call passes", `sequence main {
     stage first {
         go == 1 => next
     }
@@ -469,39 +449,12 @@ y := main
 stage monitor(hf sequence) {
     b == 1 => hf
 }
-a == 1 => monitor(main)
-a == 1 => y`,
+a == 1 => monitor(y)`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
-				{{"main[y]", "first"}, {"monitor"}},
-				{{"main[y]", "first"}, {"monitor"}, {"main[13]", "first"}},
-				{{"main[y]", "second"}, {"monitor"}, {"main[13]", "second"}},
-			},
-		),
-		Entry("a sequence that each of two calls passes with the line of each call",
-			`sequence main {
-    stage first {
-        go == 1 => next
-    }
-    stage second {
-        go == 2 => next
-    }
-}
-stage monitor(t chan u8, hf sequence) {
-    t == 1 => hf
-}
-a == 1 => monitor(b, main)
-a == 1 => monitor(go, main)`,
-			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{
-				{{"monitor[12]"}, {"monitor[13]"}},
-				{{"monitor[12]"}, {"monitor[13]"}, {"main[12]", "first"}},
-				{
-					{"monitor[12]"},
-					{"monitor[13]"},
-					{"main[12]", "second"},
-					{"main[13]", "first"},
-				},
+				{{"monitor"}},
+				{{"monitor"}, {"main", "first"}},
+				{{"monitor"}, {"main", "second"}},
 			},
 		),
 		Entry("a copy as a step", `stage watch {

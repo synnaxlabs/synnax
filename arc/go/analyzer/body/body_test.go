@@ -1444,19 +1444,25 @@ var _ = Describe("Parameters", func() {
 				stage press(limit f64) {
 				}
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or sequence can have parameters"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
+		Entry("a parameter list on a stage in a stage", `
+			stage main {
+				stage inner(limit f64) {
+				}
+			}
+		`, "invalid stage or sequence declaration: stage members cannot declare parameters"),
 		Entry("a parameter list on a sequence in a sequence", `
 			sequence main {
 				sequence inner(limit f64) {
 					0.0 -> valve_cmd
 				}
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or sequence can have parameters"),
+		`, "invalid stage or sequence declaration: sequence members cannot declare parameters"),
 		Entry("a parameter list on an anonymous stage", `
 			start_cmd => stage(limit f64) {
 				0.0 -> valve_cmd
 			}
-		`, "invalid stage or sequence declaration: only a top-level stage or sequence can have parameters"),
+		`, "invalid stage or sequence declaration: a stage in a flow cannot declare parameters"),
 		Entry("a parameter list on a sequence with no name", `
 			sequence(limit f64) {
 				0.0 -> valve_cmd
@@ -1629,6 +1635,16 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`, "invalid assignment: a channel parameter cannot have an alias, use 'valve' directly"),
+		Entry("an alias of a stage parameter", `
+			stage watch(target stage) {
+				a := target
+			}
+		`, "invalid assignment: a stage parameter cannot have an alias, use 'target' directly"),
+		Entry("an alias of a sequence parameter", `
+			stage monitor(run sequence) {
+				a := run
+			}
+		`, "invalid assignment: a sequence parameter cannot have an alias, use 'run' directly"),
 		Entry("two parameters with one name", `
 			sequence main(limit f64, limit f64) {
 				stage press {

@@ -2921,6 +2921,19 @@ var _ = Describe("Statement", func() {
 				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.FuncArgMissing.Code))
 			})
 
+			It("should reject range with named arguments", func(bCtx SpecContext) {
+				stmt := MustSucceed(
+					parser.ParseStatement(`for i := range(stop=3) { x := i }`),
+				)
+				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
+				statement.Analyze(ctx)
+				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
+					"function 'range' cannot take named arguments in an expression",
+				))
+				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.NotCallable.Code))
+			})
+
 			It("should reject range with 4 arguments", func(bCtx SpecContext) {
 				stmt := MustSucceed(
 					parser.ParseStatement(`for i := range(1, 2, 3, 4) { x := i }`),

@@ -274,7 +274,11 @@ func registerAnonymousBody(
 	decl parser.Declaration,
 	counter *int,
 ) *symbol.Symbol {
-	collectParameters(ctx, decl, "", "", false)
+	kind := "sequence"
+	if _, ok := decl.(parser.IStageDeclarationContext); ok {
+		kind = "stage"
+	}
+	collectParameters(ctx, decl, "", "", "a "+kind+" in a flow")
 	if decl.IDENTIFIER() != nil {
 		ctx.Diagnostics.Add(namedFlowBody(decl))
 		return nil
@@ -350,40 +354,52 @@ func AnalyzeAnonymous(ctx context.Context[parser.IProgramContext]) {
 	walk(ctx.Scope)
 }
 
-// emptyParameters returns the diagnostic for the empty parentheses of decl.
-func emptyParameters(decl parser.Declaration) diagnostics.Diagnostic {
+// parentheses returns the range of the parentheses of decl, and the range that also
+// has the blanks between the name and the parentheses.
+func parentheses(decl parser.Declaration) (list, withBlanks protocol.Range) {
 	open, closed := decl.LPAREN().GetSymbol(), decl.RPAREN().GetSymbol()
-	start := protocol.Position{
+	list.Start = protocol.Position{
 		Line:      uint32(open.GetLine() - 1),
 		Character: uint32(open.GetColumn()),
 	}
-	end := protocol.Position{
+	list.End = protocol.Position{
 		Line:      uint32(closed.GetLine() - 1),
 		Character: uint32(closed.GetColumn() + 1),
 	}
-	// The fix also removes the blanks between the name and the parentheses.
-	from := start
+	withBlanks = list
 	for input, i := open.GetInputStream(), open.GetStart()-1; i >= 0; i-- {
 		if c := input.GetText(i, i); c != " " && c != "\t" {
 			break
 		}
-		from.Character--
+		withBlanks.Start.Character--
 	}
-	return codes.BodyDeclaration.Atf(decl, "a parameter list cannot be empty").
-		WithRange(start, end).
-		WithNote("add a parameter or remove the parentheses").
-		WithEdits(
-			"Remove the empty parentheses",
-			protocol.TextEdit{Range: protocol.Range{Start: from, End: end}},
-		)
+	return list, withBlanks
 }
 
-// collectParameters returns the parameters of a named top-level sequence or stage.
+// emptyParameters returns the diagnostic for the empty parentheses of decl.
+func emptyParameters(decl parser.Declaration) diagnostics.Diagnostic {
+	list, withBlanks := parentheses(decl)
+	return codes.BodyDeclaration.Atf(decl, "a parameter list cannot be empty").
+		WithRange(list.Start, list.End).
+		WithNote("add a parameter or remove the parentheses").
+		WithEdits("Remove the empty parentheses", protocol.TextEdit{Range: withBlanks})
+}
+
+// extraParameters returns the diagnostic for the parameters of decl, which who cannot
+// declare, with the fix that removes them.
+func extraParameters(decl parser.Declaration, who string) diagnostics.Diagnostic {
+	_, withBlanks := parentheses(decl)
+	return codes.BodyDeclaration.Atf(
+		decl.InputList(), "%s cannot declare parameters", who,
+	).WithEdits("Remove the parameters", protocol.TextEdit{Range: withBlanks})
+}
+
+// collectParameters returns the parameters of a named top-level sequence or stage. A
+// declaration that is not at the top level gives holder, which names what holds it.
 func collectParameters[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	decl parser.Declaration,
-	kind, name string,
-	topLevel bool,
+	kind, name, holder string,
 ) types.Params {
 	if decl == nil {
 		return nil
@@ -395,9 +411,8 @@ func collectParameters[T antlr.ParserRuleContext](
 		}
 		return nil
 	}
-	if !topLevel {
-		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(inputList,
-			"only a top-level stage or sequence can have parameters"))
+	if holder != "" {
+		ctx.Diagnostics.Add(extraParameters(decl, holder))
 		return nil
 	}
 	if name == "" {
@@ -430,6 +445,14 @@ func collectParameters[T antlr.ParserRuleContext](
 	return inputs
 }
 
+// memberHolder names the members of the stage or sequence parent, or is empty for top.
+func memberHolder(top, parent *symbol.Symbol) string {
+	if parent == top {
+		return ""
+	}
+	return flow.BodyNoun(parent) + " members"
+}
+
 // collectSequenceDecl registers a sequence and returns its scope, nil on an error.
 // Anonymous sequences (no IDENTIFIER) get a synthetic name from
 // AutoName so the scope is still addressable via GetChildByParserRule.
@@ -443,7 +466,7 @@ func collectSequenceDecl(
 	}
 	t := types.Sequence()
 	t.Inputs = collectParameters(
-		ctx, ctx.AST, "sequence", name, parentScope == ctx.Scope,
+		ctx, ctx.AST, "sequence", name, memberHolder(ctx.Scope, parentScope),
 	)
 	seqScope, err := parentScope.Add(ctx, symbol.Symbol{
 		Name: name,
@@ -473,7 +496,7 @@ func collectStageDecl(
 	}
 	t := types.Stage()
 	t.Inputs = collectParameters(
-		ctx, ctx.AST, "stage", stageName, parentScope == ctx.Scope,
+		ctx, ctx.AST, "stage", stageName, memberHolder(ctx.Scope, parentScope),
 	)
 	stageScope, err := parentScope.Add(ctx, symbol.Symbol{
 		Name: stageName,

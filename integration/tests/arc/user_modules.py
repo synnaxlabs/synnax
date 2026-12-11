@@ -122,7 +122,8 @@ um_copy_skip_cmd => $library.scaled_copy.second
 um_start_cmd => $library.to_first_copy
 um_start_cmd => $watcher.watch_copy
 
-um_start_cmd => $library.skip($library.scaled(um_param_scaled, 3))
+um_param_copy := $library.scaled(um_param_scaled, 3)
+um_start_cmd => $library.skip(um_param_copy)
 
 sequence um_param_main {
     stage first {
@@ -169,10 +170,10 @@ class UserModules(ArcCase):
        library each pass an exported variable to a stage that names its ``first``
        stage. A third trigger moves each running copy back to that stage.
     10. The library exports a stage with a sequence parameter and a stage with a
-        stage parameter. A call passes a call of an exported sequence to the first,
-        and a trigger starts that copy of the sequence at its ``second`` stage. A
-        call passes a stage of a sequence of the automation to the second, and a
-        trigger sends that sequence to the stage.
+        stage parameter. A call passes a variable of an exported sequence to the
+        first, and a trigger starts the copy of the sequence of the variable at its
+        ``second`` stage. A call passes a stage of a sequence of the automation to
+        the second, and a trigger sends that sequence to the stage.
     """
 
     arc_source = AUTOMATION_SOURCE.template

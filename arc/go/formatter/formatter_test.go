@@ -772,6 +772,9 @@ var _ = Describe("Formatter", func() {
 		Entry("not with and", "x := not a and b", "x := not a and b\n"),
 		Entry("and with not", "x := a and not b", "x := a and not b\n"),
 		Entry("negation in call argument", "x := f(-1)", "x := f(-1)\n"),
+		Entry("named arguments in a declaration",
+			"a := fill(valve = valve_a,limit = 10)",
+			"a := fill(valve=valve_a, limit=10)\n"),
 		Entry("negation in index", "x := a[-1]", "x := a[-1]\n"),
 	)
 

@@ -540,6 +540,23 @@ pb_fold_src -> $seq_folder.pb_fold_seq_relay
 $seq_folder.pb_fold_seq_relay -> $stage_folder.pb_fold_stage_relay
 $stage_folder.pb_fold_stage_relay -> pb_fold_out
 
+// ──── named arguments in the declaration of a variable ────
+sequence named_seq(at chan f32, value f32) {
+    stage run {
+        value -> at
+    }
+}
+stage named_stage(at chan f32, value f32) {
+    value -> at
+}
+named_seq_var := named_seq(
+    value=5,
+    at=pb_named_seq_at,
+)
+named_stage_var := named_stage(value=6, at=pb_named_stage_at)
+pb_start => named_seq_var
+pb_start => named_stage_var
+
 // ──── a stage of the caller as an argument ────
 stage arg_watch(level chan f32, target stage) {
     level > 10 => target
@@ -555,7 +572,7 @@ sequence arg_main {
 }
 pb_start => arg_main
 
-// ──── a call of a sequence as an argument ────
+// ──── a variable for each of two calls ────
 sequence arg_cycle(at chan f32, level chan f32, echo chan f32) {
     stage low {
         1 -> at
@@ -570,23 +587,17 @@ stage arg_skip(go chan bool, alive chan f32, run sequence) {
     pb_arg_probe -> alive
     go => run.high
 }
-pb_start => arg_skip(
-    pb_arg_own_go_a,
-    pb_arg_own_alive_a,
-    arg_cycle(pb_arg_own_at_a, pb_arg_own_level, pb_arg_own_echo_a)
-)
-pb_start => arg_skip(
-    pb_arg_own_go_b,
-    pb_arg_own_alive_b,
-    arg_cycle(pb_arg_own_at_b, pb_arg_own_level, pb_arg_own_echo_b)
-)
+arg_own_a := arg_cycle(pb_arg_own_at_a, pb_arg_own_level, pb_arg_own_echo_a)
+arg_own_b := arg_cycle(pb_arg_own_at_b, pb_arg_own_level, pb_arg_own_echo_b)
+pb_start => arg_skip(pb_arg_own_go_a, pb_arg_own_alive_a, arg_own_a)
+pb_start => arg_skip(pb_arg_own_go_b, pb_arg_own_alive_b, arg_own_b)
 
-// ──── a variable as an argument ────
+// ──── a variable that a line starts as an argument ────
 arg_var := arg_cycle(pb_arg_var_at, pb_arg_var_level, pb_arg_var_echo)
 pb_start => arg_var
 pb_start => arg_skip(pb_arg_var_go, pb_arg_var_alive, arg_var)
 
-// ──── a sequence by its name as an argument ────
+// ──── a variable of a sequence with no parameters as an argument ────
 sequence arg_named {
     stage low {
         1 -> pb_arg_named_at
@@ -599,7 +610,8 @@ sequence arg_named {
 stage arg_start(go chan bool, run sequence) {
     go => run
 }
-pb_start => arg_start(pb_arg_named_go, arg_named)
+arg_named_var := arg_named
+pb_start => arg_start(pb_arg_named_go, arg_named_var)
 
 // ──── a parameter where it is written ────
 stage arg_place(run sequence) {
@@ -612,10 +624,8 @@ pb_arg_place_go => arg_place(arg_placed)
 stage arg_outer(go chan bool, run sequence) {
     arg_start(go, run)
 }
-pb_start => arg_outer(
-    pb_arg_pass_go,
-    arg_cycle(pb_arg_pass_at, pb_arg_pass_level, pb_arg_pass_echo)
-)
+arg_pass := arg_cycle(pb_arg_pass_at, pb_arg_pass_level, pb_arg_pass_echo)
+pb_start => arg_outer(pb_arg_pass_go, arg_pass)
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -770,6 +780,8 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_fold_seq_at": F32,
     "pb_fold_stage_at": F32,
     "pb_fold_out": F32,
+    "pb_named_seq_at": F32,
+    "pb_named_stage_at": F32,
     "pb_arg_step_at": F32,
     "pb_arg_own_alive_a": F32,
     "pb_arg_own_alive_b": F32,
@@ -867,20 +879,23 @@ class ParameterizedBodies(ArcCase):
     26. A variable of a sequence and a variable of a stage each have the name of a
         folder of channels. A line writes a channel of each folder by its path, and
         a line reads it. Each variable still starts its copy.
-    27. A call passes a stage of its sequence to a stage parameter. A line of the
+    27. A variable of a sequence and a variable of a stage each name a copy that a
+        call with named arguments declares, in an order that is not the order of
+        the parameters. Each copy gets the value of the argument with its name.
+    28. A call passes a stage of its sequence to a stage parameter. A line of the
         called stage names the parameter, and the sequence goes to that stage.
-    28. Two calls of one stage each pass a call of one sequence to a sequence
-        parameter. Each call has its own copy of the sequence. A line that names a
-        stage of the parameter starts that copy of the sequence at the stage, and
-        the stage that holds the line runs on.
-    29. A call passes a variable to a sequence parameter. A line that names a stage
-        of the parameter moves the copy of the sequence of the variable to that
-        stage.
-    30. A call passes a sequence with no parameters by its name. A line that names
+    29. Two calls of one stage each pass a variable of one sequence to a sequence
+        parameter. A line that names a stage of the parameter starts the copy of
+        the sequence of that variable at the stage, and the stage that holds the
+        line runs on. The copy of the other variable does not start.
+    30. A call passes a variable that a line starts to a sequence parameter. A line
+        that names a stage of the parameter moves the copy of the sequence of the
+        variable to that stage.
+    31. A call passes a variable of a sequence with no parameters. A line that names
         the parameter starts the copy of the sequence from its first stage.
-    31. A stage names a sequence parameter alone on a line. The copy of the
+    32. A stage names a sequence parameter alone on a line. The copy of the
         sequence runs in place.
-    32. A call passes its sequence parameter to a second stage. A line of the second
+    33. A call passes its sequence parameter to a second stage. A line of the second
         stage starts the copy of the sequence that the first call got.
     """
 
@@ -973,8 +988,9 @@ class ParameterizedBodies(ArcCase):
         self._verify_two_variables_of_one_name()
         self._verify_start_in_an_earlier_stage()
         self._verify_folder_with_the_name_of_a_variable()
+        self._verify_named_arguments_of_a_variable()
         self._verify_step_as_an_argument()
-        self._verify_call_as_an_argument()
+        self._verify_a_variable_for_each_call()
         self._verify_variable_as_an_argument()
         self._verify_name_as_an_argument()
         self._verify_parameter_in_place()
@@ -1321,13 +1337,18 @@ class ParameterizedBodies(ArcCase):
         self.writer.write("pb_fold_src", 7.0)
         self.wait_for_eq("pb_fold_out", 7)
 
+    def _verify_named_arguments_of_a_variable(self) -> None:
+        self.log("Each copy must write the value of the argument named value")
+        self.wait_for_eq("pb_named_seq_at", 5)
+        self.wait_for_eq("pb_named_stage_at", 6)
+
     def _verify_step_as_an_argument(self) -> None:
         self.wait_for_eq("pb_arg_step_at", 1)
         self.log("Driving the level above 10 for arg_watch to send arg_main to vent")
         self.writer.write("pb_arg_step_level", 15.0)
         self.wait_for_eq("pb_arg_step_at", 2)
 
-    def _verify_call_as_an_argument(self) -> None:
+    def _verify_a_variable_for_each_call(self) -> None:
         self.log("Writing pb_arg_probe=1 for each copy of arg_skip to show it runs")
         self.writer.write("pb_arg_probe", 1.0)
         for call in ("a", "b"):
