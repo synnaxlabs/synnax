@@ -168,6 +168,7 @@ var _ = Describe("Directory dispatch", func() {
 				Key:         d.Key,
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []directory.Action{
 					directory.NewCreateAction(directory.CreatePayload{Directory: d}),
 				},
@@ -176,6 +177,7 @@ var _ = Describe("Directory dispatch", func() {
 				Key:         lib.Key,
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions:     []directory.Action{set("name", "core")},
 			},
 		}))

@@ -9,39 +9,23 @@
 
 // @vitest-environment node
 
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { ComponentProps } from "astro/types";
 import { describe, expect, it } from "vitest";
 
 import { Releases as Components } from "@/components/releases";
-import { type Release, Releases } from "@/util/releases";
-
-const release = (tag_name: string): Release => ({
-  tag_name,
-  prerelease: false,
-  draft: false,
-  published_at: null,
-});
+import { createRelease, renderWithReleases } from "@/testutil/releases";
+import type { Release } from "@/util/releases";
 
 const RELEASES: Release[] = [
-  release("core/v0.62.1"),
-  release("core/v0.61.4"),
-  release("driver/v0.62.0"),
-  release("driver/v0.61.5"),
+  createRelease("core/v0.62.1"),
+  createRelease("core/v0.61.4"),
+  createRelease("driver/v0.62.0"),
+  createRelease("driver/v0.61.5"),
 ];
 
 const render = async (
   props: ComponentProps<typeof Components.Version>,
-): Promise<string> => {
-  const container = await AstroContainer.create();
-  const releases = new Releases({
-    fetch: async () => new Response(JSON.stringify(RELEASES)),
-  });
-  return await container.renderToString(Components.Version, {
-    locals: { releases },
-    props,
-  });
-};
+): Promise<string> => await renderWithReleases(Components.Version, RELEASES, props);
 
 describe("Version", () => {
   it("should show the documented Core release", async () => {
