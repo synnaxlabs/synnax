@@ -19,9 +19,10 @@
 #                            service. A runner registered under another name is
 #                            registered again as <seat>-r<k>, unless it runs a job: then
 #                            it fails, and a later run renames it. It adds runners, never
-#                            removes them, and is safe to run again. A seat that was
-#                            stopped is stopped again, since only the fleet controller
-#                            gives a seat a login. It starts the seat on its next job.
+#                            removes them, and is safe to run again. A Claude seat with
+#                            no login is stopped at the end, also when the script fails,
+#                            since only the fleet controller gives a seat a login. It
+#                            starts the seat on its next job.
 #   seat.sh login <seat>     Signs the seat's agent CLI in, interactively.
 #   seat.sh token <login>    Stores a token from `claude setup-token`, read from stdin,
 #                            as the login, named login-<account>. It clears the login's
@@ -95,14 +96,25 @@ if [ "$action" = token ]; then
 fi
 
 tag() { echo "Tags[?Key==\`$1\`]|[0].Value"; }
-fields="InstanceId,State.Name,$(tag agent),$(tag pool),$(tag runners)"
-read -r id state agent pool runners <<< "$(aws ec2 describe-instances --output text \
+fields="InstanceId,$(tag agent),$(tag pool),$(tag runners),$(tag login)"
+read -r id agent pool runners login <<< "$(aws ec2 describe-instances --output text \
     --filters Name=tag:project,Values=synnax-agents Name=tag:seat,Values="$seat" \
     Name=instance-state-name,Values=pending,running,stopping,stopped \
     --query "Reservations[].Instances[].[$fields]")"
 if [ -z "$id" ]; then
     echo "No instance for seat $seat in $AWS_REGION" >&2
     exit 1
+fi
+# A Claude seat runs on the shared login in its `login` tag. The controller owns the
+# holders of each login, and releases a login that it did not give, so register gives
+# none. A Claude seat with no login fails each job it takes, so its runners stay
+# stopped, and the seat stops on every exit. Until then, runners that a boot started
+# can take a job.
+svc=start
+if [ "$action" = register ] && [ "$agent" = claude ] && [ "$login" = None ]; then
+    svc=stop
+    trap 'aws ec2 stop-instances --instance-ids "$id" > /dev/null
+        echo "Stopped seat $seat. The fleet controller starts it on a login." >&2' EXIT
 fi
 aws ec2 start-instances --instance-ids "$id" > /dev/null
 aws ec2 wait instance-running --instance-ids "$id"
@@ -148,11 +160,6 @@ case $action in
             echo "Seat $seat has no runners tag: run terraform apply" >&2
             exit 1
         fi
-        # A seat that this script starts has no login: the controller owns the
-        # holders of each login, and releases a login that it did not give. Such a
-        # seat takes no job, and stops again.
-        svc=start
-        if [ "$state" = stopped ]; then svc=stop; fi
         if [ "$pool" = review ]; then
             labels=review,seat-$seat
         else
@@ -194,10 +201,6 @@ for i in \$(seq $runners); do
     ./svc.sh $svc
 done
 [ -z \"\$busy\" ]"
-        if [ "$state" = stopped ]; then
-            aws ec2 stop-instances --instance-ids "$id" > /dev/null
-            echo "Stopped seat $seat. The fleet controller starts it on a login."
-        fi
         ;;
     login)
         case $agent in
