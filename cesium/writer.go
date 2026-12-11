@@ -119,7 +119,7 @@ func (w *Writer) Close() error {
 	if w.closed {
 		return w.err
 	}
-	if w.err == nil && w.log == nil && len(w.idx.promised) > 0 {
+	if w.err == nil && w.log == nil && len(w.idx.promised)+len(w.idx.changed) > 0 {
 		w.err = w.idx.commitPromised(context.Background())
 	}
 	w.closed = true
