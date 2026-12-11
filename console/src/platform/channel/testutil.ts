@@ -50,3 +50,15 @@ export const createTestCalculatedChannel = async (
     virtual: true,
     expression: "return 1",
   });
+
+/**
+ * Returns the decoded URI of the document of the expression editor, which Monaco
+ * writes on the DOM node of the editor. Throws when no editor holds a document.
+ */
+export const getExpressionEditorURI = (): string => {
+  const uri = document
+    .querySelector(".pluto-editor [data-uri]")
+    ?.getAttribute("data-uri");
+  if (uri == null) throw new Error("expression editor not found");
+  return decodeURIComponent(uri);
+};
