@@ -675,6 +675,63 @@ TEST_F(AnalogReadTest, testTemporaryReadErrorRebuildsHardware) {
     EXPECT_EQ(make_hw_calls, 2);
 }
 
+/// @brief it should show a read error that a restart does not fix, instead of
+/// restarting the hardware again and again with no warning.
+TEST_F(AnalogReadTest, testRestartReportsReadError) {
+    parse_config();
+    const auto rt = create_task(
+        std::make_unique<hardware::mock::Reader<double>>(
+            std::vector{x::errors::NIL},
+            std::vector{x::errors::NIL},
+            std::vector<hardware::mock::Reader<double>::ReadResponse>{
+                {.error = daqmx::ADC_CONVERSION_ERROR}
+            }
+        )
+    );
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        ctx->statuses.size(),
+        2,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    const auto read_err_state = ctx->statuses[1];
+    EXPECT_EQ(read_err_state.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(read_err_state.message, "Failed to read data");
+    rt->stop("stop_cmd", true);
+    EXPECT_LE(make_hw_calls, 3);
+}
+
+/// @brief it should stop the hardware on a read error that needs a restart and
+/// rebuild it only after the breaker wait, so the hardware does not acquire unread
+/// samples during the wait.
+TEST_F(AnalogReadTest, testRestartErrorStopsHardwareDuringWait) {
+    parse_config();
+    const auto rt = create_task(
+        std::make_unique<hardware::mock::Reader<double>>(
+            std::vector{x::errors::NIL},
+            std::vector{x::errors::NIL},
+            std::vector<hardware::mock::Reader<double>::ReadResponse>{
+                {.error = daqmx::DEVICE_DISCONNECTED},
+                {.data = {0.5}}
+            }
+        )
+    );
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(make_hw_calls, 1);
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        mock_factory->writes->size(),
+        1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(make_hw_calls, 2);
+}
+
 /// @brief it should make no read with hardware that a read rebuilt after the task
 /// stopped, since the stop found no hardware to abort.
 TEST_F(AnalogReadTest, testStopDuringRebuildSkipsRead) {

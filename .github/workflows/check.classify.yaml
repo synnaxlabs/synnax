@@ -249,8 +249,10 @@ jobs:
           CGO_ENABLED: 0
           # The head's surface.sh runs, and a head older than its -trimpath flag would
           # build the Core twice without a cache, which takes more than 45 minutes on
-          # Windows. Go applies this flag only to the commands that take it.
-          GOFLAGS: -trimpath
+          # Windows. Some Core packages take 2 GB each to compile, and eight at once ran
+          # a 16 GB build bot out of memory, so -p caps the compiles at four. Go applies
+          # these flags only to the commands that take them.
+          GOFLAGS: -trimpath -p=4
           SURFACE: ${{ matrix.surface }}
         run: |
           # A branch older than the surface reports cannot be compared, so a human

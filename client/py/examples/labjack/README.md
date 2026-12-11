@@ -142,7 +142,7 @@ because the device is on another subnet, add the device's IP address to LJM's
 - **Thermocouples**: Typically 10 Hz maximum (due to CJC calculations)
 - **Digital I/O**: Up to 50 kHz
 
-**Stream Rate**: Set lower than sample rate to buffer samples before streaming to
+**Stream rate**: Set lower than sample rate to buffer samples before streaming to
 Synnax. For example, 100 Hz sampling with 25 Hz streaming sends 4 samples per packet.
 
 ## Troubleshooting
