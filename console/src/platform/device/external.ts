@@ -28,6 +28,5 @@ export * from "@/platform/device/Select";
 export * from "@/platform/device/TaskContextMenuItems";
 export * from "@/platform/device/TreeItemContent";
 export * from "@/platform/device/types";
-export * from "@/platform/device/useConfigureMany";
 export * from "@/platform/device/useFromConfig";
 export * from "@/platform/device/wrapTaskForm";
