@@ -43,6 +43,8 @@ message Master {
   repeated string slaves = 6;
   // status is the current operational status of the master.
   optional .service.status.pb.Status status = 7;
+  // group is the group the master sits in, if any.
+  optional string group = 8;
 }
 message WhereList {
   repeated Where values = 1;
@@ -71,6 +73,9 @@ message RackKeySet {
   // in matches a value equal to an element of in.
   RackKeyList in = 2;
 }
+message GroupKeyList {
+  repeated string values = 1;
+}
 
 // Where is a filter that selects EtherCAT masters.
 message Where {
@@ -88,6 +93,10 @@ message Where {
   optional .x.filter.pb.String interface = 6;
   // rack selects by rack.
   optional RackKeySet rack = 7;
+  // groups matches the masters in any of the given groups.
+  GroupKeyList groups = 8;
+  // grouped matches the masters in a group, or in no group when false.
+  optional bool grouped = 9;
 }
 
 // Identity holds the master fields that the scanner owns.
