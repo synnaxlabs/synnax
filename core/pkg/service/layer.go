@@ -1612,8 +1612,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		RecordOf: l.TaskHolders.RecordOf,
 		DB:       cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
-			resource.TypeArc:     arcText(l.Arc),
-			resource.TypeChannel: expressionText(l.Channel),
+			resource.TypeArc:         arcText(l.Arc),
+			resource.TypeCalculation: calculationText(l.Calculation),
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -1840,7 +1840,7 @@ func arcText(svc *arc.Service) tree.TextHolder {
 		Analyze: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
-			lookups *channel.Lookups,
+			lookups *resolver.Lookups,
 			id resource.ID,
 			src string,
 		) (func(line, column int) *symbol.Symbol, bool, error) {
@@ -1853,47 +1853,48 @@ func arcText(svc *arc.Service) tree.TextHolder {
 	}
 }
 
-// expressionText returns the tree.TextHolder of calculated channels, as the expression
-// functions of svc read and analyze them.
-func expressionText(svc *channel.Service) tree.TextHolder {
-	keyOf := func(id resource.ID) (channel.Key, error) {
-		keys, err := channel.KeysFromResourceIDs([]resource.ID{id})
-		if err != nil {
-			return 0, err
-		}
-		return keys[0], nil
-	}
+// calculationText returns the tree.TextHolder of calculations, as the text functions of
+// svc read and analyze them.
+func calculationText(svc *calculation.Service) tree.TextHolder {
 	return tree.TextHolder{
 		Written: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			since uint64,
 		) ([]resource.ID, uint64, error) {
-			keys, now, err := svc.ExpressionsWritten(ctx, snap, since)
+			keys, now, err := svc.TextWritten(ctx, snap, since)
 			if err != nil {
 				return nil, 0, err
 			}
-			return channel.ResourceIDsFromKeys(keys), now, nil
+			ids := make([]resource.ID, len(keys))
+			for i, k := range keys {
+				ids[i] = calculation.ResourceID(k)
+			}
+			return ids, now, nil
 		},
 		Read: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			id resource.ID,
 		) (string, bool, error) {
-			key, err := keyOf(id)
+			key, err := resource.ParseUUIDKey(id)
 			if err != nil {
 				return "", false, err
 			}
-			return svc.ReadExpression(ctx, snap, key)
+			return svc.ReadText(ctx, snap, key)
 		},
 		Analyze: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
-			lookups *channel.Lookups,
-			_ resource.ID,
+			lookups *resolver.Lookups,
+			id resource.ID,
 			src string,
 		) (func(line, column int) *symbol.Symbol, bool, error) {
-			return svc.AnalyzeExpression(ctx, snap, lookups, src)
+			key, err := resource.ParseUUIDKey(id)
+			if err != nil {
+				return nil, false, err
+			}
+			return svc.AnalyzeText(ctx, snap, lookups, key, src)
 		},
 	}
 }

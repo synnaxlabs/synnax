@@ -20,12 +20,13 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
 )
 
 // TextHolder reads and analyzes the text of one type of record that names channels in
-// Arc text, such as a text-mode Arc or a calculated channel.
+// Arc text, such as a text-mode Arc or a calculation.
 type TextHolder struct {
 	// Written returns the records whose text a commit changed after since, each record
 	// that the transaction snap reads through has written so far, and the stamp now.
@@ -51,7 +52,7 @@ type TextHolder struct {
 	Analyze func(
 		ctx context.Context,
 		snap gorp.Snapshot,
-		lookups *channel.Lookups,
+		lookups *resolver.Lookups,
 		id resource.ID,
 		src string,
 	) (scopeAt func(line, column int) *symbol.Symbol, parsed bool, err error)
@@ -265,7 +266,7 @@ func (s *Service) rebindsRecord(
 	}) {
 		return false, nil
 	}
-	scopeAt, _, err := h.Analyze(ctx, snap, &channel.Lookups{}, id, src)
+	scopeAt, _, err := h.Analyze(ctx, snap, &resolver.Lookups{}, id, src)
 	if err != nil {
 		return false, err
 	}

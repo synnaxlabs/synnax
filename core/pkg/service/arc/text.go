@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -98,7 +98,7 @@ func (s *Service) ReadText(
 func (s *Service) AnalyzeText(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	lookups *channel.Lookups,
+	lookups *resolver.Lookups,
 	key Key,
 	src string,
 ) (func(line, column int) *symbol.Symbol, bool, error) {
@@ -113,7 +113,7 @@ func (s *Service) AnalyzeText(
 	parsed, diag := arctext.Parse(arctext.Text{Raw: src}, cfg)
 	if parses := diag == nil || diag.Ok(); !parses {
 		channels := symbol.NewRoot(
-			s.cfg.Channel.NewCheckedResolver(snap, lookups),
+			resolver.NewChecked(s.cfg.Channel, snap, lookups),
 			nil,
 			symbol.WithParserConfig(cfg),
 		)

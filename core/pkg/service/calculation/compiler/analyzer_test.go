@@ -702,3 +702,71 @@ func disappearingEntries() []TableEntry {
 	}
 	return entries
 }
+
+var _ = Describe("Scopes", func() {
+	sensor := symbol.Symbol{
+		Name: "sensor",
+		Kind: symbol.KindChannel,
+		Type: types.Chan(types.F64()),
+		ID:   10,
+	}
+
+	It("Should give the scope at a position, where a local variable binds", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor})
+		res := MustSucceed(analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "sensor := 1.0\nreturn sensor",
+		}))
+		Expect(res.Scoped()).To(BeTrue())
+		sym := MustSucceed(res.ScopeAt(2, 7).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+	})
+
+	It("Should bind a channel on the first line", func(ctx SpecContext) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor})
+		res := MustSucceed(analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "return sensor",
+		}))
+		sym := MustSucceed(res.ScopeAt(1, 7).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).To(Equal(symbol.KindChannel))
+	})
+
+	It("Should hold the scopes of an expression that does not compile", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor})
+		res, err := analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "x := missing\nreturn sensor",
+		})
+		Expect(err).To(MatchError(ContainSubstring("missing")))
+		Expect(res.Scoped()).To(BeTrue())
+		sym := MustSucceed(res.ScopeAt(2, 7).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).To(Equal(symbol.KindChannel))
+	})
+
+	DescribeTable("Should hold no scope", func(
+		ctx SpecContext,
+		expression string,
+		message string,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor})
+		res, err := analyze(ctx, a, formula{Name: "calc", Expression: expression})
+		Expect(err).To(And(
+			BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
+			MatchError(ContainSubstring(message)),
+		))
+		Expect(res.Scoped()).To(BeFalse())
+		Expect(res.ScopeAt(1, 0)).To(BeNil())
+	},
+		Entry("for an expression that does not parse", "return (", "syntax error"),
+		Entry(
+			"for an expression that returns no value",
+			"sensor + 1",
+			"returns no value",
+		),
+	)
+})

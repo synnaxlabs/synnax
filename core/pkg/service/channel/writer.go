@@ -161,9 +161,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	if next.Expression != prev.Expression {
-		w.stampExpressions(key)
-	}
 	var computed []Action
 	if next.DataType != prev.DataType {
 		computed = append(computed, dataTypeAction(next.DataType))
@@ -1222,29 +1219,24 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	// The closures capture one value, so the delete allocates once for both lists.
-	var found struct{ claimed, calculated Keys }
+	var claimed Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
 			if !c.Key().Free() {
-				found.claimed = append(found.claimed, c.Key())
-			}
-			if c.IsCalculated() {
-				found.calculated = append(found.calculated, c.Key())
+				claimed = append(claimed, c.Key())
 			}
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	w.stampExpressions(found.calculated...)
 	if err := w.clearLimitStatus(ctx); err != nil {
 		return err
 	}
-	pending := PendingDrop{Key: uuid.New(), Keys: found.claimed}
+	pending := PendingDrop{Key: uuid.New(), Keys: claimed}
 	var release func()
-	if len(found.claimed) > 0 {
+	if len(claimed) > 0 {
 		if err := w.svc.pendingDrops.NewCreate().
 			Entry(&pending).
 			Exec(ctx, w.tx); err != nil {
@@ -1254,7 +1246,7 @@ func (w Writer) delete(
 		// holds nothing.
 		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			var err error
-			release, err = w.svc.cfg.Framer.ClaimDelete(found.claimed)
+			release, err = w.svc.cfg.Framer.ClaimDelete(claimed)
 			return err
 		})
 	}

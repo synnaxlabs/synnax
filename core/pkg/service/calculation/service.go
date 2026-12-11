@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -72,6 +73,8 @@ type Service struct {
 	// outputChecks holds the check of each channel action batch that announces the
 	// calculation fields of an output.
 	outputChecks *gorp.Attachment[batchCheck[channel.Key]]
+	// written stamps each calculation whose expression a commit writes.
+	written *stamp.Set[Key]
 }
 
 // batchCheck checks one action batch by the calculation as the batch leaves it.
@@ -110,6 +113,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		channels:     cfg.Channel,
 		checks:       gorp.NewAttachment[batchCheck[Key]](),
 		outputChecks: gorp.NewAttachment[batchCheck[channel.Key]](),
+		written:      stamp.New[Key](),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
