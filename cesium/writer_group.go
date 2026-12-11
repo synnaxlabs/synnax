@@ -718,11 +718,13 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 			cErr = index.ErrDiscontinuous
 		}
 		if cErr == nil {
-			if _, _, cErr = chW.CommitHeldUnless(ctx, 0, &w.group, nil); cErr == nil {
-				chW.uncommitted = false
-				delete(w.promised, key)
-				delete(w.changed, key)
-			}
+			_, _, cErr = chW.CommitHeldUnless(ctx, 0, &w.group, nil)
+		}
+		// Uncommitted stamps of the writer's own clock can leave samples uncommitted.
+		if cErr == nil && !ownStamps {
+			chW.uncommitted = false
+			delete(w.promised, key)
+			delete(w.changed, key)
 		}
 		if errors.IsAny(cErr, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
 			if ownStamps {
