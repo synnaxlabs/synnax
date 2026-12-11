@@ -4322,6 +4322,50 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayToTheDrainer) {
     ASSERT_NIL(forwarder.close());
 }
 
+/// @brief it should open again after a refused replay only once the drainer writes the
+/// valid frames after the refused one, so they reach the Core before newer frames.
+TEST_F(ForwarderSpoolTest, OpensAfterTheDrainerWritesARefusedReplay) {
+    const auto core = std::make_shared<OrderedCore>();
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        core,
+        {.channels = {1}, .subject = {.key = "task", .name = "task"}},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    for (int i = 1; i <= 5; i++)
+        ASSERT_NIL(
+            forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
+        );
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->hold(base + x::telem::MILLISECOND * 2);
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_FALSE(this->spool->segments().empty());
+    ASSERT_NIL(forwarder.write(at(6, x::telem::Timestamp::now() + x::telem::SECOND)));
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, TURN_WARNING));
+    ASSERT_TRUE(core->taken().empty());
+    // The spec writes each shared segment, then removes it, as the drainer does.
+    for (const auto key: this->spool->segments()) {
+        {
+            const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
+            const auto writer = ASSERT_NIL_P(core->open_writer({}, nullptr));
+            while (true) {
+                const auto fr = ASSERT_NIL_P(reader->read());
+                if (!fr.has_value()) break;
+                static_cast<void>(writer->write(fr.value()));
+            }
+        }
+        ASSERT_NIL(this->spool->remove(key));
+    }
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 5);
+    ASSERT_EQ(core->taken(), (std::vector<float>{2, 3, 4, 5, 6}));
+    ASSERT_NIL(forwarder.close());
+}
+
 /// @brief it should keep the marks of a replayed segment at its first frame that the
 /// Core has not confirmed, when the Core goes away before a commit.
 TEST_F(ForwarderSpoolTest, KeepsTheMarksOfUnconfirmedReplayedFrames) {
@@ -5019,7 +5063,7 @@ TEST_F(ForwarderSpoolTest, SpoolsAnOpThatWaitsForItsTurnPastTheClose) {
 }
 
 /// @brief it should give a replay whose commit the Core refuses to the drainer, and go
-/// on with the frames after it.
+/// on with the frames after it once the drainer is done with it.
 TEST_F(ForwarderSpoolTest, GivesARefusedReplayCommitToTheDrainer) {
     const auto core = std::make_shared<OrderedCore>();
     const auto warnings = std::make_shared<Warnings>();
@@ -5041,6 +5085,9 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayCommitToTheDrainer) {
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
     ASSERT_EVENTUALLY_FALSE(this->spool->segments().empty());
+    // The drainer removes the segment once the Core refuses its frames again.
+    for (const auto key: this->spool->segments())
+        ASSERT_NIL(this->spool->remove(key));
     ASSERT_NIL(forwarder.write(at(4, x::telem::Timestamp::now())));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
     ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3, 4}));
