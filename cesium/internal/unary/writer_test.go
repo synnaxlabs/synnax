@@ -5008,7 +5008,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								)).Series() {
 									stamps = append(
 										stamps,
-										s.Unmarshal[telem.TimeStamp]()...)
+										s.Unmarshal[telem.TimeStamp]()...,
+									)
 								}
 								return stamps
 							}
