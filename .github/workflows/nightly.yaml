@@ -93,6 +93,58 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  # The pull request gate leaves out the Gorp benchmarks, so this run compares them on
+  # main against the head of the last scheduled run whose bench compared, whatever it
+  # found. A regression fails one run, and the relay reports it. The next run compares
+  # against the regressed commit, so an accepted slowdown needs no action. When a base
+  # build or run fails, the next run keeps the base once, then moves it with a warning.
+  # With no new commit since the base, the bench does not run.
+  go-bench-base:
+    name: Find the Go benchmark base
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    outputs:
+      sha: ${{ steps.base.outputs.sha }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Find the base
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(python3 .github/scripts/go_bench_base.py "$GITHUB_REPOSITORY" \
+            "$GITHUB_RUN_ID" "$GITHUB_SHA" "$RUNNER_TEMP/state.json")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Save the base state
+        if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: go-bench-base
+          path: ${{ runner.temp }}/state.json
+          retention-days: 90
+
+  go-bench:
+    name: Go benchmarks
+    needs: go-bench-base
+    if: needs.go-bench-base.outputs.sha != ''
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.go.yaml
+    with:
+      base: ${{ needs.go-bench-base.outputs.sha }}
+      manifest: .github/bench-go-nightly.json
+
   # Only this run saves the Go caches of most modules, and a failed run saves some.
   prune:
     name: Prune older caches
@@ -188,6 +240,8 @@ jobs:
     name: Relay the failure
     needs:
       - ci
+      - go-bench-base
+      - go-bench
       - typescript-window
       - latest-runtimes
       - prune
