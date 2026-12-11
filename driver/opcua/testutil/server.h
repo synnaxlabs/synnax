@@ -609,10 +609,15 @@ public:
         this->pause_requested = true;
     }
 
-    /// @brief blocks until the pause that pause_after_next_session asked for starts.
-    void wait_paused() {
+    /// @brief blocks until the pause that pause_after_next_session asked for starts,
+    /// or for at most timeout.
+    /// @returns true if the pause started.
+    [[nodiscard]] bool
+    wait_paused(const std::chrono::milliseconds timeout = std::chrono::seconds(5)) {
         std::unique_lock lock(this->added_mu);
-        this->added_cv.wait(lock, [this] { return this->paused || !this->ready; });
+        return this->added_cv.wait_for(lock, timeout, [this] {
+            return this->paused || !this->ready;
+        }) && this->paused;
     }
 
     /// @brief ends the pause that pause_after_next_session asked for.
