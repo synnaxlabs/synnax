@@ -862,11 +862,7 @@ export class Table<
     let skipped: Key[] | undefined;
     const arr = values.filter(({ key }) => {
       if (this.ingestible(key, since, seq)) return true;
-      if (
-        mode === "set" &&
-        since != null &&
-        this.skipReported(key, since, reconcile)
-      )
+      if (mode === "set" && since != null && this.skipReported(key, since, reconcile))
         (skipped ??= []).push(key);
       return false;
     });
