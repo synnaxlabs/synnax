@@ -80,6 +80,42 @@ var _ = Describe("Writer Commit with a skip", func() {
 			}
 		},
 	)
+
+	It(
+		"Should report no skip when the second pass of a commit stores a data channel "+
+			"that its first pass skipped",
+		func(ctx SpecContext) {
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
+			index, data := GenerateChannelKey(), GenerateChannelKey()
+			createWithIndex(ctx, db, index, data, telem.Int64T)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index, data},
+				Start:    10 * telem.SecondTS,
+				Clock:    index,
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))
+			held := true
+			end, refused := MustSucceed2(w.Commit(ctx, func(k cesium.ChannelKey) bool {
+				if k != data || !held {
+					return false
+				}
+				held = false
+				return true
+			}))
+			Expect(held).To(BeFalse())
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(11*telem.SecondTS + 1))
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
+				To(Equal(int64(2)))
+			Expect(w.Close()).To(Succeed())
+		},
+	)
 })
 
 var _ = Describe("Writer Commit with control after a commit with a skip", func() {
