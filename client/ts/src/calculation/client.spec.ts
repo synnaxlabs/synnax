@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeSpan, uuid } from "@synnaxlabs/x";
+import { DataType, deep, id, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { calculation } from "@/calculation";
@@ -350,8 +350,16 @@ describe("calculation", () => {
     it("should throw the error of the read of the output after the Core sets the expression", async () => {
       const reader = createTestClient();
       const c = await createCalculation();
+      await reader.connect();
+      await waitForCacheCurrent(reader);
       await reader.channels.retrieve(c.output);
-      failRequests(reader, "/channel/retrieve", new Error("read failed"));
+      failRequests(
+        reader,
+        (target, req) =>
+          target === "/channel/retrieve" &&
+          deep.equal(req, query.keysRequest([c.output])),
+        new Error("read failed"),
+      );
       await expect(
         reader.calculations.setExpression(c.key, "return 2"),
       ).rejects.toThrow("read failed");
