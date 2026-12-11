@@ -14,7 +14,7 @@
 #include <string>
 #include <utility>
 
-#include "client/cpp/device/device.h"
+#include "client/cpp/rack/key.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/transport/connection.h"
