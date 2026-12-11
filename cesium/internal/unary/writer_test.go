@@ -279,6 +279,35 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(live.Close()).To(Succeed())
 						},
 					)
+					It(
+						"Should commit the samples that a writer that stores wrote in the "+
+							"shared domain, as it has no sample of its own to end at",
+						func(ctx SpecContext) {
+							live := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(live.WriteUnless(
+								ctx,
+								telem.NewSeriesSecondsTSV(10, 11),
+								nil,
+							))
+							unstored := MustSucceed(db.OpenWriter(ctx, cfg))
+							MustSucceed2(unstored.WriteAtUnless(
+								ctx,
+								telem.NewSeriesSecondsTSV(12),
+								MustSucceed(db.NewAlignment()),
+								unary.Stamps{},
+								nil,
+							))
+							Expect(MustSucceed(unstored.Commit(ctx))).
+								To(Equal(11*telem.SecondTS + 1))
+							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
+							Expect(f.SeriesAt(0)).
+								To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)))
+							Expect(unstored.Close()).To(Succeed())
+							Expect(live.Close()).To(Succeed())
+						},
+					)
 				})
 				Specify(
 					"WriteCursor only tracks the region covering the timestamp",
