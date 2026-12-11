@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,123 +26,58 @@
 #include "driver/task/task.h"
 
 namespace driver::common {
-/// @brief reports the same devices on every scan.
-class FixedScanner final : public Scanner {
-public:
-    std::vector<synnax::device::Device> devices;
-    std::atomic<size_t> scan_count = 0;
-    std::atomic<size_t> reload_count = 0;
+/// @brief counts its scans and records the strings of each signal it gets.
+class SignalScanner final : public Scanner {
+    std::string channel;
 
-    explicit FixedScanner(std::vector<synnax::device::Device> devices):
-        devices(std::move(devices)) {}
+public:
+    std::atomic<size_t> scans = 0;
+    std::mutex mu;
+    std::vector<std::string> received;
+
+    explicit SignalScanner(std::string channel): channel(std::move(channel)) {}
 
     [[nodiscard]] ScannerConfig config() const override {
-        return {.make = "test_make", .log_prefix = "[test] "};
+        return {.log_prefix = "[test] ", .signals = {this->channel}};
     }
 
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const ScannerContext &) override {
-        this->scan_count++;
-        return {this->devices, x::errors::NIL};
+    x::errors::Error scan(const ScannerContext &) override {
+        this->scans++;
+        return x::errors::NIL;
     }
 
-    void on_device_set(const synnax::device::Device &) override {
-        this->reload_count++;
-    }
-};
-
-/// @brief talks to a real Core and records the key of every device it writes.
-class RecordingClusterAPI final : public ClusterAPI {
-    SynnaxClusterAPI api;
-
-public:
-    std::vector<std::string> written;
-    /// @brief the error of the latest update_statuses call.
-    x::errors::Error status_err;
-
-    explicit RecordingClusterAPI(const std::shared_ptr<synnax::Synnax> &client):
-        api(client) {}
-
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    retrieve_devices(const synnax::rack::Key &rack, const std::string &make) override {
-        return this->api.retrieve_devices(rack, make);
-    }
-
-    std::pair<synnax::device::Device, x::errors::Error>
-    retrieve_device(const std::string &key) override {
-        return this->api.retrieve_device(key);
-    }
-
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    retrieve_devices(const std::vector<std::string> &keys) override {
-        return this->api.retrieve_devices(keys);
-    }
-
-    x::errors::Error
-    create_devices(std::vector<synnax::device::Device> &devs) override {
-        for (const auto &dev: devs)
-            this->written.push_back(dev.key);
-        return this->api.create_devices(devs);
-    }
-
-    x::errors::Error dispatch_device(
-        const std::string &key,
-        const std::vector<synnax::device::Action> &actions
+    void on_signal(
+        const synnax::channel::Channel &,
+        const x::telem::Series &series
     ) override {
-        this->written.push_back(key);
-        return this->api.dispatch_device(key, actions);
+        std::lock_guard lock(this->mu);
+        for (const auto &s: series.strings())
+            this->received.push_back(s);
     }
 
-    x::errors::Error
-    update_statuses(std::vector<synnax::device::Status> statuses) override {
-        this->status_err = this->api.update_statuses(std::move(statuses));
-        return this->status_err;
-    }
-
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config) override {
-        return this->api.open_streamer(std::move(config));
-    }
-
-    std::pair<std::vector<synnax::channel::Channel>, x::errors::Error>
-    retrieve_channels(const std::vector<std::string> &names) override {
-        return this->api.retrieve_channels(names);
+    size_t received_count() {
+        std::lock_guard lock(this->mu);
+        return this->received.size();
     }
 };
 
-/// @brief it should write each device once, even as set signals reload it.
-TEST(TestScanTask, testWritesDeviceHierarchyOnce) {
+/// @brief it should stream a channel that the scanner names from the Core to the
+/// scanner.
+TEST(TestScanTask, testStreamsScannerSignalsFromTheCore) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto rack = synnax::rack::Rack{.name = "scan_task_test_rack"};
-    ASSERT_NIL(client->racks.create(rack));
-
-    synnax::device::Device chassis{
-        .key = "chassis_" + std::to_string(rack.key),
-        .rack = rack.key,
-        .location = "chassis",
-        .make = "test_make",
-        .model = "test_model",
-        .name = "chassis",
+    synnax::channel::Channel ch{
+        .name = make_unique_channel_name("scan_task_signal"),
+        .data_type = x::telem::STRING_T,
+        .is_virtual = true,
     };
-    synnax::device::Device child = chassis;
-    child.key = "child_" + std::to_string(rack.key);
-    child.location = "child";
-    child.parent = chassis.key;
-
-    auto scanner = std::make_unique<FixedScanner>(
-        std::vector<synnax::device::Device>{chassis, child}
-    );
-    const auto *scanner_ptr = scanner.get();
-    auto cluster_api = std::make_unique<RecordingClusterAPI>(client);
-    const auto *cluster_api_ptr = cluster_api.get();
-
+    ASSERT_NIL(client->channels.create(ch));
+    auto scanner = std::make_unique<SignalScanner>(ch.name);
+    auto *scanner_ptr = scanner.get();
     synnax::task::Task task;
     task.key = x::uuid::create();
-    task.rack = rack.key;
     task.name = "Test Scan Task";
     synnax::task::ScanConfig cfg;
     cfg.rate = x::telem::HERTZ * 100;
-
     ScanTask scan_task(
         std::move(scanner),
         std::make_shared<task::MockContext>(
@@ -150,150 +86,21 @@ TEST(TestScanTask, testWritesDeviceHierarchyOnce) {
         ),
         task,
         x::breaker::Config{},
-        cfg,
-        std::move(cluster_api)
+        cfg
     );
-
     scan_task.start();
     x::defer::defer stop([&] { scan_task.stop(); });
-    ASSERT_EVENTUALLY_GE(scanner_ptr->reload_count.load(), 2);
-    const auto scans = scanner_ptr->scan_count.load();
-    ASSERT_EVENTUALLY_GE(scanner_ptr->scan_count.load(), scans + 10);
-    scan_task.stop();
-
-    EXPECT_EQ(
-        cluster_api_ptr->written,
-        (std::vector<std::string>{chassis.key, child.key})
+    // The scan task opens its streamer before the first scan.
+    ASSERT_EVENTUALLY_GE(scanner_ptr->scans.load(), 1);
+    auto writer = ASSERT_NIL_P(client->telem.open_writer(
+        {.channels = {ch.key}, .start = x::telem::Timestamp::now()}
+    ));
+    ASSERT_NIL(
+        writer.write(x::telem::Frame(ch.key, x::telem::Series(std::string("a"))))
     );
-}
-
-/// @brief it should send the status of a device that the first scan creates, and the
-/// Core should take it.
-TEST(TestScanTask, testSendsTheStatusOfANewDevice) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto rack = ASSERT_NIL_P(client->racks.create("scan_task_status_rack"));
-    synnax::device::Device dev{
-        .key = "new_" + std::to_string(rack.key),
-        .rack = rack.key,
-        .location = "usb",
-        .make = "test_make",
-        .model = "test_model",
-        .name = "new device",
-    };
-    synnax::device::Status status{
-        .name = dev.name,
-        .owner = synnax::device::resource_id(dev.key),
-    };
-    status.variant = synnax::status::VARIANT_SUCCESS;
-    status.message = "Device found";
-    dev.status = status;
-    auto cluster_api = std::make_unique<RecordingClusterAPI>(client);
-    const auto *cluster_api_ptr = cluster_api.get();
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = rack.key;
-    task.name = "Test Scan Task";
-    synnax::task::ScanConfig cfg;
-    cfg.rate = x::telem::HERTZ * 100;
-    ScanTask scan_task(
-        std::make_unique<FixedScanner>(std::vector{dev}),
-        std::make_shared<task::MockContext>(
-            client,
-            ::driver::outbox::testutil::open(client->statuses)
-        ),
-        task,
-        x::breaker::Config{},
-        cfg,
-        std::move(cluster_api)
-    );
-
-    ASSERT_NIL(scan_task.init());
-    ASSERT_NIL(scan_task.scan().err);
-    EXPECT_NIL(cluster_api_ptr->status_err);
-    EXPECT_EQ(cluster_api_ptr->written, std::vector{dev.key});
-}
-
-/// @brief returns a scan task on rack that reports the devices once per scan.
-std::unique_ptr<ScanTask> new_scan_task(
-    const std::shared_ptr<synnax::Synnax> &client,
-    const synnax::rack::Key rack,
-    std::vector<synnax::device::Device> devices
-) {
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = rack;
-    task.name = "Test Scan Task";
-    synnax::task::ScanConfig cfg;
-    cfg.rate = x::telem::HERTZ * 100;
-    return std::make_unique<ScanTask>(
-        std::make_unique<FixedScanner>(std::move(devices)),
-        std::make_shared<task::MockContext>(
-            client,
-            ::driver::outbox::testutil::open(client->statuses)
-        ),
-        task,
-        x::breaker::Config{},
-        cfg,
-        std::make_unique<SynnaxClusterAPI>(client)
-    );
-}
-
-/// @brief it should move a device that another rack holds to its own rack, and keep the
-/// name and configured flag of the device.
-TEST(TestScanTask, testTakesOverDeviceOnOtherRack) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto old_rack = ASSERT_NIL_P(client->racks.create("scan_task_old_rack"));
-    const auto new_rack = ASSERT_NIL_P(client->racks.create("scan_task_new_rack"));
-    synnax::device::Device dev{
-        .key = "taken_" + std::to_string(new_rack.key),
-        .rack = old_rack.key,
-        .location = "usb",
-        .make = "test_make",
-        .model = "test_model",
-        .name = "user name",
-        .configured = true,
-    };
-    ASSERT_NIL(client->devices.create(dev));
-    auto scanned = dev;
-    scanned.rack = new_rack.key;
-    scanned.name = "scanner name";
-    scanned.configured = false;
-    const auto scan_task = new_scan_task(client, new_rack.key, {scanned});
-
-    ASSERT_NIL(scan_task->init());
-    ASSERT_NIL(scan_task->scan().err);
-    const auto got = ASSERT_NIL_P(client->devices.retrieve(dev.key));
-    EXPECT_EQ(got.rack, new_rack.key);
-    EXPECT_EQ(got.name, "user name");
-    EXPECT_TRUE(got.configured);
-}
-
-/// @brief it should set the location of a device that a scan finds elsewhere, and keep
-/// the name a user gave the device.
-TEST(TestScanTask, testUpdatesDeviceLocation) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto rack = ASSERT_NIL_P(client->racks.create("scan_task_location_rack"));
-    synnax::device::Device dev{
-        .key = "moved_" + std::to_string(rack.key),
-        .rack = rack.key,
-        .location = "slot-1",
-        .make = "test_make",
-        .model = "test_model",
-        .name = "user name",
-        .properties = {{"user_key", "user_value"}},
-    };
-    ASSERT_NIL(client->devices.create(dev));
-    auto scanned = dev;
-    scanned.location = "slot-2";
-    scanned.name = "scanner name";
-    scanned.properties = {};
-    const auto scan_task = new_scan_task(client, rack.key, {scanned});
-
-    ASSERT_NIL(scan_task->init());
-    ASSERT_NIL(scan_task->scan().err);
-    const auto got = ASSERT_NIL_P(client->devices.retrieve(dev.key));
-    EXPECT_EQ(got.location, "slot-2");
-    EXPECT_EQ(got.name, "user name");
-    EXPECT_EQ(x::json::json(got.properties), x::json::json(dev.properties));
+    ASSERT_NIL(writer.close());
+    ASSERT_EVENTUALLY_GE(scanner_ptr->received_count(), 1);
+    std::lock_guard lock(scanner_ptr->mu);
+    EXPECT_EQ(scanner_ptr->received[0], "a");
 }
 }

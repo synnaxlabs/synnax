@@ -10,7 +10,7 @@
 import { alamos } from "@synnaxlabs/alamos";
 import { TimeStamp } from "@synnaxlabs/x";
 import { test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 

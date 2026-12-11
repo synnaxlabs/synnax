@@ -9,7 +9,7 @@
 
 import { status } from "@synnaxlabs/client";
 import { control, deep, type destructor } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
@@ -75,6 +75,4 @@ export class Chip
     this.internal.source.cleanup?.();
     this.internal.sink.cleanup?.();
   }
-
-  render(): void {}
 }

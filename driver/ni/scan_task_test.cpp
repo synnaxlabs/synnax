@@ -24,12 +24,16 @@
 #include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
+#include "client/cpp/ni/chassis/chassis.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/lib/lib.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/errors/errors.h"
+#include "driver/ni/daqmx/api.h"
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/ni.h"
 #include "driver/ni/resources.h"
@@ -63,10 +67,16 @@ public:
     struct Resource {
         std::string serial;
         std::string product;
+        bool is_chassis = false;
+        /// @brief the link the resource connects to. Empty for none.
+        std::string connects_to;
+        /// @brief the link the resource provides. Empty for none.
+        std::string provides;
     };
 
 private:
     std::size_t next = 0;
+    std::size_t next_expert = 0;
 
     [[nodiscard]] const Resource &at(NISysCfgResourceHandle handle) const {
         return this->resources[reinterpret_cast<std::uintptr_t>(handle) - 1];
@@ -81,6 +91,22 @@ public:
     std::optional<std::size_t> fail_after;
     /// @brief the serial number of a resource whose IsSimulated read fails.
     std::optional<std::string> unreadable_serial;
+    /// @brief the experts that each session lists.
+    std::vector<std::string> experts = {"daqmx", "nisyscfg", "network"};
+    /// @brief whether the last session opened forces a property refresh.
+    std::optional<NISysCfgBool> refresh;
+    /// @brief the expert names that the last search asked.
+    std::string searched_experts;
+    /// @brief each property read, as the serial number of its resource and the
+    /// property.
+    std::vector<std::pair<std::string, NISysCfgResourceProperty>> reads;
+
+    /// @brief returns how many times the property of the resource with the serial
+    /// number was read.
+    [[nodiscard]] std::size_t
+    reads_of(const std::string &serial, const NISysCfgResourceProperty property) const {
+        return std::ranges::count(this->reads, std::pair{serial, property});
+    }
 
     explicit FakeAPI(std::vector<Resource> resources):
         resources(std::move(resources)) {}
@@ -90,12 +116,30 @@ public:
         const char *,
         const char *,
         NISysCfgLocale,
-        NISysCfgBool,
+        const NISysCfgBool refresh,
         const unsigned int timeout_ms,
-        NISysCfgEnumExpertHandle *,
+        NISysCfgEnumExpertHandle *experts,
         NISysCfgSessionHandle *
     ) override {
+        this->refresh = refresh;
         this->session_timeout_ms = timeout_ms;
+        if (experts != nullptr) {
+            this->next_expert = 0;
+            *experts = reinterpret_cast<NISysCfgEnumExpertHandle>(1);
+        }
+        return NISysCfg_OK;
+    }
+
+    NISYSCFGCFUNC NextExpertInfo(
+        NISysCfgEnumExpertHandle,
+        char name[],
+        char display_name[],
+        char version[]
+    ) override {
+        if (this->next_expert == this->experts.size()) return NISysCfg_EndOfEnum;
+        std::strcpy(name, this->experts[this->next_expert++].c_str());
+        display_name[0] = '\0';
+        version[0] = '\0';
         return NISysCfg_OK;
     }
 
@@ -114,9 +158,10 @@ public:
         NISysCfgSessionHandle,
         NISysCfgFilterMode,
         NISysCfgFilterHandle,
-        const char *,
+        const char *experts,
         NISysCfgEnumResourceHandle *
     ) override {
+        this->searched_experts = experts == nullptr ? "" : experts;
         this->next = 0;
         // As NI System Configuration does, a search that finds nothing ends at once.
         if (this->resources.empty()) return NISysCfg_EndOfEnum;
@@ -141,14 +186,28 @@ public:
         void *value
     ) override {
         const auto &res = this->at(handle);
+        this->reads.emplace_back(res.serial, property);
         if (property == NISysCfgResourcePropertyIsSimulated &&
             this->unreadable_serial == res.serial)
             return NISysCfg_PropDoesNotExist;
+        const auto link = [&](const std::string &name) {
+            if (name.empty()) return NISysCfg_PropDoesNotExist;
+            std::strcpy(static_cast<char *>(value), name.c_str());
+            return NISysCfg_OK;
+        };
         switch (property) {
             case NISysCfgResourcePropertyIsSimulated:
-            case NISysCfgResourcePropertyIsChassis:
                 *static_cast<NISysCfgBool *>(value) = NISysCfgBoolFalse;
                 return NISysCfg_OK;
+            case NISysCfgResourcePropertyIsChassis:
+                *static_cast<NISysCfgBool *>(value) = res.is_chassis
+                                                        ? NISysCfgBoolTrue
+                                                        : NISysCfgBoolFalse;
+                return NISysCfg_OK;
+            case NISysCfgResourcePropertyConnectsToLinkName:
+                return link(res.connects_to);
+            case NISysCfgResourcePropertyProvidesLinkName:
+                return link(res.provides);
             case NISysCfgResourcePropertySerialNumber:
                 std::strcpy(static_cast<char *>(value), res.serial.c_str());
                 return NISysCfg_OK;
@@ -324,7 +383,7 @@ TEST(ScannerTest, testLogsIgnoredDeviceOnce) {
     );
     CaptureSink sink;
     for (std::size_t i = 0; i < 3; i++)
-        ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{.count = i}));
+        ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = i}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
@@ -332,12 +391,116 @@ TEST(ScannerTest, testLogsIgnoredDeviceOnce) {
     EXPECT_EQ(sink.count("skipping cRIO-9045 (" + crio_b + ")"), 1);
 }
 
+/// @brief it should open the session without a forced property refresh, which reads
+/// each property from the hardware again.
+TEST(ScannerTest, testOpensSessionWithoutForcedRefresh) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI 9485"},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->refresh, NISysCfgBoolFalse);
+}
+
+/// @brief it should search only the NI-DAQmx expert.
+TEST(ScannerTest, testSearchesOnlyDaqmxExpert) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI 9485"},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->searched_experts, "daqmx");
+}
+
+/// @brief it should also search the PXI Platform Services expert where it is
+/// installed.
+TEST(ScannerTest, testSearchesPxiExpertWhereInstalled) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI PXIe-4303"},
+    });
+    api->experts = {"ni-pxi", "nisyscfg", "daqmx", "network"};
+    CoreScanner s(api);
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->searched_experts, "daqmx,ni-pxi");
+}
+
+/// @brief it should fail with the missing NI-DAQmx error, and store no devices, when
+/// the NI-DAQmx expert is not installed.
+TEST(ScannerTest, testFailsWithoutDaqmxExpert) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI 9485"},
+    });
+    api->experts = {"nisyscfg", "network"};
+    CoreScanner s(api);
+    const auto err = s.scanner.scan(common::ScannerContext{});
+    ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
+    EXPECT_EQ(
+        err.message(),
+        driver::errors::missing_lib(daqmx::LIBRARY_INFO).message()
+    );
+    EXPECT_TRUE(api->searched_experts.empty());
+    EXPECT_TRUE(s.devices().empty());
+}
+
+/// @brief it should store the devices on the first scan after NI-DAQmx installs its
+/// expert, wherever the expert is in the list.
+TEST(ScannerTest, testFindsDevicesOnceDaqmxExpertInstalls) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI 9485"},
+    });
+    api->experts = {"nisyscfg", "network"};
+    CoreScanner s(api);
+    ASSERT_OCCURRED_AS(s.scanner.scan(common::ScannerContext{}), x::lib::LOAD_ERROR);
+    api->experts = {"nisyscfg", "network", "daqmx"};
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = 1}));
+    EXPECT_EQ(api->searched_experts, "daqmx");
+    EXPECT_EQ(s.devices().size(), 1);
+}
+
+/// @brief it should read the link a chassis provides and the link a module connects
+/// to, and no other link, then put the module under its chassis.
+TEST(ScannerTest, testReadsOneLinkPerResource) {
+    const auto chassis = unique_serial();
+    const auto module = unique_serial();
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {chassis, "NI cDAQ-9185", true, "", "link"},
+        {module, "NI 9211", false, "link", ""},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->reads_of(chassis, NISysCfgResourcePropertyProvidesLinkName), 1);
+    EXPECT_EQ(api->reads_of(chassis, NISysCfgResourcePropertyConnectsToLinkName), 0);
+    EXPECT_EQ(api->reads_of(module, NISysCfgResourcePropertyConnectsToLinkName), 1);
+    EXPECT_EQ(api->reads_of(module, NISysCfgResourcePropertyProvidesLinkName), 0);
+    const auto stored = ASSERT_NIL_P(
+        s.client->ni.chassis.retrieve(synnax::ni::chassis::Where{.rack = s.rack.key})
+    );
+    ASSERT_EQ(stored.size(), 1);
+    const auto devices = s.devices();
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].chassis, stored[0].key);
+}
+
+/// @brief it should read no chassis or link property of a resource that the model
+/// filter ignores.
+TEST(ScannerTest, testReadsNoLinksOfIgnoredModels) {
+    const auto crio = unique_serial();
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {crio, "NI cRIO-9041", true, "", "link"},
+    });
+    CoreScanner s(api);
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->reads_of(crio, NISysCfgResourcePropertyIsChassis), 0);
+    EXPECT_EQ(api->reads_of(crio, NISysCfgResourcePropertyProvidesLinkName), 0);
+    EXPECT_EQ(api->reads_of(crio, NISysCfgResourcePropertyConnectsToLinkName), 0);
+}
+
 /// @brief it should open the session with a timeout of 1 second at a scan rate of
 /// 10 Hz.
 TEST(ScannerTest, testSessionTimeoutAtFastRate) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{});
     CoreScanner s(api, std::make_shared<daqmx::MockAPI>(), {{"rate", 10.0}});
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->session_timeout_ms, 1000);
 }
 
@@ -346,7 +509,7 @@ TEST(ScannerTest, testSessionTimeoutAtFastRate) {
 TEST(ScannerTest, testSessionTimeoutAtOneHz) {
     auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{});
     CoreScanner s(api, std::make_shared<daqmx::MockAPI>(), {{"rate", 1.0}});
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(api->session_timeout_ms, 1000);
 }
 
@@ -360,7 +523,7 @@ TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
         });
         api->fail_after = fail_after;
         CoreScanner s(api);
-        ASSERT_OCCURRED_AS_P(
+        ASSERT_OCCURRED_AS(
             s.scanner.scan(common::ScannerContext{}),
             x::errors::Error(
                 "failed to retrieve error message for status code -2147467263"
@@ -381,7 +544,7 @@ TEST(ScannerTest, testSkipsDeviceWithUnreadableSimulatedProperty) {
     });
     api->unreadable_serial = unreadable;
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
@@ -402,7 +565,7 @@ TEST(ScannerTest, testSkipsIgnoredModels) {
             {serial, "NI 9485"},
         })
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].serial, serial);
@@ -421,7 +584,7 @@ TEST(ScannerTest, testKeepsOtherModels) {
             {unique_serial(), "Regular-Device"},
         })
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(
         s.models(),
         std::vector<std::string>({"NI-DAQ", "PXI-6255", "Regular-Device", "cDAQ-9178"})
@@ -440,7 +603,7 @@ TEST(ScannerTest, testIgnoresSavedPatterns) {
         std::make_shared<daqmx::MockAPI>(),
         {{"ignored_models", x::json::json::array({"^Test.*", "^Mock.*", "PXI-.*"})}}
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     EXPECT_EQ(
         s.models(),
         std::vector<std::string>({"MockDevice123", "PXI-6255", "TestDevice"})
@@ -454,7 +617,7 @@ TEST(ScannerTest, testStoresAlias) {
             {unique_serial(), "NI 9485"},
         })
     );
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].alias, "Dev1");
@@ -469,8 +632,7 @@ TEST(ScannerTest, testWritesNoLegacyDevices) {
             {unique_serial(), "NI 9485"},
         })
     );
-    const auto legacy = ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
-    EXPECT_TRUE(legacy.empty());
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto stored = ASSERT_NIL_P(s.client->devices.retrieve(
         synnax::device::Where{.rack = s.rack.key},
         synnax::device::RetrieveOptions{}
@@ -484,10 +646,10 @@ TEST(ScannerTest, testMarksMissingDeviceDisconnected) {
         {unique_serial(), "NI 9485"},
     });
     CoreScanner s(api);
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     ASSERT_TRUE(s.devices().at(0).status.value().details.connected);
     api->resources.clear();
-    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{}));
     const auto devices = s.devices();
     ASSERT_EQ(devices.size(), 1);
     EXPECT_EQ(devices[0].status.value().message, "Device disconnected");
@@ -634,7 +796,7 @@ struct HardwareScanner {
 
     /// @brief scans once and returns the stored hardware of the device.
     std::optional<::synnax::ni::device::Hardware> scan() {
-        ASSERT_NIL_P(this->core.scanner.scan(common::ScannerContext{}));
+        EXPECT_NIL(this->core.scanner.scan(common::ScannerContext{}));
         const auto devices = this->core.devices();
         EXPECT_EQ(devices.size(), 1);
         if (devices.empty()) return std::nullopt;
@@ -773,7 +935,8 @@ TEST(ScannerTest, testWarnsUntilLibraryLoads) {
                 ),
                 x::errors::NIL
             };
-        }
+        },
+        nullptr
     );
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = create_rack(*client);

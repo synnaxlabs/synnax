@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { array } from "@/array";
 import { binary } from "@/binary";
@@ -181,7 +181,6 @@ export class Series<T extends TelemValue = TelemValue> {
   /** Cached index ranges of non-finite samples, scanned up to nonFiniteScanned. */
   private nonFinite?: bounds.Bounds[];
   private nonFiniteScanned: number = 0;
-  /** The write position of the buffer. */
   private writePos: number = FULL_BUFFER;
   /** Tracks the number of entities currently using this array. */
   private _refCount: number = 0;
@@ -189,7 +188,7 @@ export class Series<T extends TelemValue = TelemValue> {
   private cachedLength?: number;
   /** Caches the indexes of the array for variable length data types. */
   private _cachedIndexes?: number[];
-  /** Caches the full typed-array view for ArrayBuffer-backed series. */
+  /** Caches the full typed-array view of the backing store. */
   private cachedUnderlyingView?: TypedArray;
   /** Caches the partial view returned by data while the series is filling. */
   private cachedDataView?: TypedArray;
@@ -200,10 +199,7 @@ export class Series<T extends TelemValue = TelemValue> {
   /** The write position cachedAlignmentBounds was built at. */
   private cachedAlignmentBoundsWritePos: number = FULL_BUFFER;
 
-  /**
-   * A zod schema that can be used to validate that a particular value
-   * can be constructed into a series.
-   */
+  /** Validates a value that the Series constructor accepts. */
   static readonly crudeZ = z.object({
     timeRange: TimeRange.z.optional(),
     dataType: DataType.z,
@@ -511,15 +507,15 @@ export class Series<T extends TelemValue = TelemValue> {
 
   /** @returns the underlying buffer backing this array. */
   get buffer(): ArrayBuffer {
-    if (isArrayBuffer(this._data)) return this._data;
-    return this._data.buffer;
+    return this.underlyingData.buffer;
   }
 
   // The backing store and data type never change after construction, so the view is
-  // cached.
+  // cached. The check of the store's tag allocates a string, so it runs only here.
   private get underlyingData(): TypedArray {
-    if (!isArrayBuffer(this._data)) return this._data;
-    return (this.cachedUnderlyingView ??= new this.dataType.Array(this._data));
+    return (this.cachedUnderlyingView ??= isArrayBuffer(this._data)
+      ? new this.dataType.Array(this._data)
+      : this._data);
   }
 
   /**
@@ -529,12 +525,10 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   get data(): TypedArray {
     if (this.writePos === FULL_BUFFER) return this.underlyingData;
-    if (!isArrayBuffer(this._data))
-      throw new Error("a partially written series must be backed by an ArrayBuffer");
     let view = this.cachedDataView;
     if (view == null || this.cachedDataViewWritePos !== this.writePos) {
       const length = this.writePos * elementsPerSample(this.dataType);
-      view = new this.dataType.Array(this._data, 0, length);
+      view = this.underlyingData.subarray(0, length);
       this.cachedDataView = view;
       this.cachedDataViewWritePos = this.writePos;
     }

@@ -7,15 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import type { aether } from "@/aether/aether";
+import type { Priority } from "@/vis/render/loop";
 
 export const renderReasonZ = z.enum(["layout", "data", "tool"]);
 export type RenderReason = z.infer<typeof renderReasonZ>;
 
 export interface Requestor {
-  (reason: RenderReason): void;
+  /**
+   * @param priority - Defaults to the priority of reason ({@link priorityOf}). A change
+   * that no input made, such as a timer, can ask for low, so it waits for the budget as
+   * new data does.
+   */
+  (reason: RenderReason, priority?: Priority): void;
 }
 
 const CONTEXT_KEY = "pluto-vis-renderer";
@@ -27,8 +33,8 @@ export const control = (ctx: aether.Context, f: Requestor): void => {
 export const useRequestor = (ctx: aether.Context): Requestor =>
   ctx.get<Requestor>(CONTEXT_KEY);
 
-export const useOptionalRequestor = (ctx: aether.Context): Requestor | null =>
-  ctx.getOptional<Requestor>(CONTEXT_KEY);
-
-export const request = (ctx: aether.Context, reason: RenderReason): void =>
-  useRequestor(ctx)(reason);
+export const request = (
+  ctx: aether.Context,
+  reason: RenderReason,
+  priority?: Priority,
+): void => useRequestor(ctx)(reason, priority);

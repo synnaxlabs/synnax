@@ -30,6 +30,7 @@ const client = createTestClient();
 
 const useDelete = Tree.createUseDelete({
   type: "Rack",
+  icon: "Rack",
   useUpdate: Rack.useDelete,
   convertKey: Number,
 });

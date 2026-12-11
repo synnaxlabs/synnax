@@ -373,8 +373,10 @@ func (f *textEncodeField) append(dst, sample []byte) ([]byte, error) {
 		return f.appendFloat(dst, f.float(sample))
 	case payload.KindString, payload.KindTimestamp, payload.KindJSON,
 		payload.KindUUID, payload.KindBytes:
+		fallthrough
+	default:
+		panic(errors.Newf("codec: %s channels never write text fields", f.kind))
 	}
-	panic(errors.Newf("codec: %s channels never write text fields", f.kind))
 }
 
 // appendFloat appends the text of v, a float sample, to dst.

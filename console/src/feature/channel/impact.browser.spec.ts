@@ -27,7 +27,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Channel } from "@/feature/channel";
 import {
@@ -43,6 +43,7 @@ import {
   pickChoice,
   waitForDelete,
 } from "@/feature/channel/testutil";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { CSS } from "@/platform/css";
 import { findLastButton, findSurface } from "@/platform/modals/testutil";
 import { UncappedFeed } from "@/platform/notifications/testutil";
@@ -124,6 +125,14 @@ describe("impact dialog", () => {
       await openDelete(client, [ch]);
       const group = await screen.findByRole("region", { name: "Deleted with it" });
       await within(group).findByText(name);
+    });
+
+    it("lists the calculation of a deleted output by the output's name", async () => {
+      const output = await createTestCalculatedChannel(client);
+      await openDelete(client, [output]);
+      const group = await screen.findByRole("region", { name: "Deleted with it" });
+      await within(group).findByText(output.name);
+      await waitForDelete();
     });
 
     it("counts a table that keeps a link to the channel", async () => {
@@ -241,6 +250,20 @@ describe("impact dialog", () => {
         .getAllByText(new RegExp(`^${prefix}-`))
         .map((el) => el.textContent);
       expect(shown).toEqual(names.toSorted());
+    });
+
+    it("orders the numbers in the names of a group by value", async () => {
+      const ch = await createVirtualChannel(client);
+      const prefix = uniqueName("plot");
+      const names = ["10", "2", "1"].map((s) => `${prefix}-${s}`);
+      for (const n of names) await createPlot(client, ch.key, n);
+      await openDelete(client, [ch]);
+      const loses = await screen.findByRole("region", { name: "Loses the channel" });
+      await within(loses).findByText(names[0]);
+      const shown = within(loses)
+        .getAllByText(new RegExp(`^${prefix}-`))
+        .map((el) => el.textContent);
+      expect(shown).toEqual([`${prefix}-1`, `${prefix}-2`, `${prefix}-10`]);
     });
   });
 

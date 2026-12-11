@@ -1,0 +1,106 @@
+{
+  "cases": [
+    {
+      "name": "an exact word",
+      "text": "inlet pressure",
+      "term": "pressure",
+      "match": "pressure"
+    },
+    {
+      "name": "the start of a word",
+      "text": "inlet pressure",
+      "term": "press",
+      "match": "pressure"
+    },
+    {
+      "name": "a word in another case",
+      "text": "Inlet Pressure",
+      "term": "PRESS",
+      "match": "Pressure"
+    },
+    {
+      "name": "a word after a slash",
+      "text": "open/close state",
+      "term": "close",
+      "match": "close"
+    },
+    {
+      "name": "a word after an underscore",
+      "text": "tank_pressure",
+      "term": "pressure",
+      "match": "pressure"
+    },
+    {
+      "name": "a word after a dot",
+      "text": "ox.press",
+      "term": "press",
+      "match": "press"
+    },
+    {
+      "name": "a word after a dash",
+      "text": "ox-press",
+      "term": "press",
+      "match": "press"
+    },
+    {
+      "name": "the first of two words that match",
+      "text": "valve open/close state",
+      "term": "state open",
+      "match": "open"
+    },
+    {
+      "name": "a word with one letter missing",
+      "text": "inlet pressure",
+      "term": "presure",
+      "match": "pressure"
+    },
+    {
+      "name": "a word with one letter added",
+      "text": "inlet pressure",
+      "term": "pressuure",
+      "match": "pressure"
+    },
+    {
+      "name": "a word with one letter changed",
+      "text": "inlet pressure",
+      "term": "pressore",
+      "match": "pressure"
+    },
+    {
+      "name": "a three letter word with one letter changed",
+      "text": "pre 01",
+      "term": "pro",
+      "match": "pre"
+    },
+    {
+      "name": "no word two edits away",
+      "text": "inlet pressure",
+      "term": "presore",
+      "match": null
+    },
+    {
+      "name": "no word one edit from a two letter term",
+      "text": "pt 01",
+      "term": "pu",
+      "match": null
+    },
+    {
+      "name": "no word whose start is one edit away",
+      "text": "pressure",
+      "term": "prass",
+      "match": null
+    },
+    {
+      "name": "no word that the term does not start",
+      "text": "pressure",
+      "term": "sure",
+      "match": null
+    },
+    {
+      "name": "no word at all",
+      "text": "inlet pressure",
+      "term": "valve",
+      "match": null
+    }
+  ]
+}

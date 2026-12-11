@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { patch } from "@synnaxlabs/x";
+import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { rack } from "@/rack";
@@ -29,6 +29,7 @@ const documentZ = z.object({
   address: z.object({ host: z.string(), port: z.number().optional() }),
   transport: transportZ,
   apiKey: secret.keyZ,
+  group: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Environment>, action: patch.Action): HandlerResult =>

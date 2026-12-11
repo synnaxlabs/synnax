@@ -15,6 +15,7 @@ import (
 
 	"github.com/cockroachdb/cmux"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/x/fault"
 )
 
 // BranchContext is the context for operating a Branch.
@@ -31,6 +32,8 @@ type BranchContext struct {
 	TLS *tls.Config
 	// Debug is a flag to enable debugging endpoints and utilities.
 	Debug bool
+	// FaultGuard checks each panic that the branch recovers from a request handler.
+	FaultGuard fault.Guard
 }
 
 // RoutingPolicy determines how a Branch should be served depending on the security

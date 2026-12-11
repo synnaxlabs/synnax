@@ -9,13 +9,14 @@
 
 import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client";
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { createElement, type ReactElement } from "react";
+import { createElement, type PropsWithChildren, type ReactElement } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
 
@@ -42,6 +43,13 @@ import {
 } from "@/feature/schematic/testutil";
 import { Command } from "@/platform/command";
 import {
+  createFile,
+  fakeFileEntry,
+  FileDragSource,
+  fireFileDrop,
+  startFileDrag,
+} from "@/platform/fs/testutil";
+import {
   findButton,
   findLastButton,
   pressSubmit,
@@ -52,6 +60,8 @@ import {
   awaitTextEditingElement,
   CaptureStatuses,
   commitTextEdit,
+  createConsoleWrapper,
+  dragHandle,
   fakePickedFile,
   getIconButton,
   interceptFilePicker,
@@ -337,6 +347,25 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(async () => {
         const created = await client.schematics.symbols.retrieve(createKey);
         expect(created.name).toBe(name);
+      });
+    });
+
+    it("saves a scale drag at a whole percent", async () => {
+      const createKey = uuid.create();
+      const { picker } = await openCreateModal({ createKey });
+      await loadSVG(picker);
+      fireEvent.change(findNameInput(), {
+        target: { value: uniqueName("scaled_symbol") },
+      });
+      const scale = screen.getByLabelText<HTMLInputElement>("Scale");
+      // Past the 15 px threshold, the scale changes by half a percent per pixel.
+      const { release } = dragHandle(scale, 15 + 7);
+      await waitFor(() => expect(scale.value).toBe("104"));
+      release();
+      fireEvent.click(findButton("Create"));
+      await waitFor(async () => {
+        const created = await client.schematics.symbols.retrieve(createKey);
+        expect(created.data.scale).toBe(1.04);
       });
     });
 
@@ -694,8 +723,9 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
 
     // openUsedSymbol opens the editor on a symbol that two schematics use. The nodes of
-    // used bind the Vent command, and the node of unbound binds nothing.
-    const openUsedSymbol = async () => {
+    // used bind the Vent command, and the node of unbound binds nothing. Each of others
+    // names one more schematic whose node binds nothing.
+    const openUsedSymbol = async (others: string[] = []) => {
       const grp = await createParentGroup();
       const payload = createSymbolPayload(uniqueName("vessel"));
       payload.data.commands = [
@@ -735,6 +765,12 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         name: uniqueName("spare"),
         nodes: [createNode("spare", "Spare vessel", false)],
       });
+      for (const name of others)
+        await client.schematics.create({
+          project: project.key,
+          name,
+          nodes: [createNode("spare", "Spare vessel", false)],
+        });
       await renderEditor(symbol.key, grp.key);
       await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
       return { symbol, used, unbound };
@@ -837,6 +873,21 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(async () =>
         expect(await retrieveStoredCommands(used.key)).toEqual([[], []]),
       );
+    });
+
+    it("lists the schematics that use the symbol with the numbers in names by value", async () => {
+      const base = uniqueName("rig");
+      await openUsedSymbol(["10", "2", "1"].map((n) => `${base}-${n}`));
+      removeVent();
+      fireEvent.click(findButton("Save"));
+      await screen.findByText(`${base}-10`);
+      const listed = screen.getAllByText((text) => text.startsWith(base));
+      expect(listed.map((el) => el.textContent)).toEqual([
+        `${base}-1`,
+        `${base}-2`,
+        `${base}-10`,
+      ]);
+      fireEvent.click(findLastButton("Cancel"));
     });
 
     it("keeps the symbol and its bindings when the save confirm is canceled", async () => {
@@ -1751,6 +1802,65 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
     });
 
+    // withFileDrag wraps the editor in a haul whose file drags the spec starts.
+    const withFileDrag: typeof createConsoleWrapper = async (params) => {
+      const { wrapper: Console, store } = await createConsoleWrapper(params);
+      const wrapper = ({ children }: PropsWithChildren): ReactElement =>
+        createElement(
+          Console,
+          null,
+          createElement(Haul.Provider, null, createElement(FileDragSource), children),
+        );
+      return { wrapper, store };
+    };
+
+    it("drops the clicks of the old parts when a new drawing replaces them", async () => {
+      const grp = await createParentGroup();
+      const payload = createSymbolPayload(uniqueName("replaced"));
+      const symbol = await client.schematics.symbols.create({
+        ...payload,
+        group: grp.key,
+        data: {
+          ...payload.data,
+          parts: [BODY],
+          states: [createState()],
+          commands: [{ key: "on", name: "On", value: { type: "fixed", value: 1 } }],
+          interactions: [
+            { type: "fire", key: "c", part: "body", command: "on" },
+            { type: "fire", key: "w", command: "on" },
+          ],
+        },
+      });
+      await renderModalOpener(
+        Schematic.Symbol.Edit.useModal,
+        [{ symbolKey: symbol.key, group: grp.key }],
+        {
+          client,
+          additionalRegistry: theming.REGISTRY,
+          bindings: BINDINGS,
+          createWrapper: withFileDrag,
+        },
+      );
+      await screen.findByText("No schematic uses this symbol yet");
+      await screen.findByText("Body");
+      const zone = document.querySelector<HTMLElement>(".console-schematic-file-drop");
+      assertDefined(zone, "the preview has no drop zone");
+      const next =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+        '<circle id="dot" cx="5" cy="5" r="5" fill="#ff0000"/></svg>';
+      startFileDrag();
+      fireFileDrop(zone, [fakeFileEntry(createFile("valve.svg", next))]);
+      await waitFor(() => expect(screen.queryByText("Body")).toBeNull());
+      fireEvent.click(findButton("Save"));
+      await waitFor(async () => {
+        const saved = await retrieveStored(symbol.key);
+        expect(saved.data.drawing.markup).toContain("dot");
+        expect(saved.data.interactions).toEqual([
+          { type: "fire", key: "w", command: "on" },
+        ]);
+      });
+    });
+
     const GO: schematic.symbol.Command = {
       key: "go",
       name: "Go",
@@ -2575,6 +2685,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(() => expect(findButton("Save").disabled).toBe(false));
       await expectWhole();
       addItem("command");
+      await awaitTextEditingElement();
       fireEvent.click(findButton("Save"));
       await expectPart("Body");
       expect(screen.getByText(SHAPES_ISSUE)).toBeDefined();

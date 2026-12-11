@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { createOf, reduceAll } from "@/access/policy/actions";
 import { type Action, scopedActionZ } from "@/access/policy/actions.gen";
@@ -109,6 +109,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Po
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      onMissed: (callback) => cache.onMissed(callback),
       applied: async () => await cache.applied(),
       reduce: reduceAll,
       createOf,

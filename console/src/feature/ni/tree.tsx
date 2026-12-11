@@ -21,13 +21,13 @@ import { Device } from "@/feature/ni/device";
 import { Task } from "@/feature/ni/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Group } from "@/platform/group";
 import { Task as PlatformTask } from "@/platform/task";
 import { Tree } from "@/platform/tree";
 
-const NO_KEYS: ni.device.Key[] = [];
-
 const useDeleteDevice = Tree.createUseDelete({
   type: "NI device",
+  icon: "Logo.NI",
   useUpdate: Device.useDelete,
   convertKey: String,
 });
@@ -141,8 +141,11 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const configure = PlatformDevice.useConfigureModal();
   const deviceKeys = ids.map(({ key }) => key);
   const several = deviceKeys.length > 1;
-  const devices = Device.useTypedByKeys(several ? deviceKeys : NO_KEYS);
+  const devices = Device.useTypedByKeys(deviceKeys);
   if (ids.length === 0) return null;
+  // The Core keeps a module that a chassis holds out of every group.
+  const groupable =
+    devices?.length === deviceKeys.length && devices.every((d) => d.chassis == null);
   // A task runs on one rack.
   const oneRack =
     devices?.length === deviceKeys.length &&
@@ -186,6 +189,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && groupable && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
@@ -229,3 +233,6 @@ const TreeItem = Tree.createItem({
 });
 
 export const TREE_ITEMS = { ni_device: TreeItem } satisfies Tree.Items;
+
+/** Lists the records that sit in a group. */
+export const GROUP_MEMBER = Group.createMember("ni_device", (c) => c.ni.devices);

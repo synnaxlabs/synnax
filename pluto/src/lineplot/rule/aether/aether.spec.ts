@@ -10,7 +10,7 @@
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, scale } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { rule } from "@/lineplot/rule/aether";
@@ -23,7 +23,7 @@ const RULE_KEY = "rule";
 const PLOT = box.construct(0, 0, 100, 100);
 
 /** Supplies the render requestor the rule reads, which production gets from the plot.
- * The test drives drawing by calling render itself. */
+ * The test drives each frame itself. */
 class Requestor extends aether.Composite<typeof Requestor.stateZ> {
   static readonly TYPE = "rule-test-requestor";
   static readonly stateZ = z.object({});
@@ -42,6 +42,13 @@ const PROPS: rule.RuleProps = {
   container: PLOT,
 };
 
+const CTX: rule.LayoutContext = {
+  ...PROPS,
+  region: PLOT,
+  canvases: ["upper2d"],
+  pointer: null,
+};
+
 const mount = (state: Partial<z.input<typeof rule.ruleStateZ>> = { position: 2 }) => {
   const h = renderAether(Requestor, {
     state: {},
@@ -56,11 +63,21 @@ const mount = (state: Partial<z.input<typeof rule.ruleStateZ>> = { position: 2 }
   // Main writes only these fields, so each update is a partial state as main sends it.
   const send = (s: Partial<z.input<typeof rule.ruleStateZ>>): void =>
     h.setChildState(RULE_KEY, rule.Rule.TYPE, s);
-  const draw = (): void => component.render(PROPS);
+  const draw = (): void => {
+    canvasTest.frame(component, CTX);
+  };
   return { component, send, draw };
 };
 
 describe("Rule", () => {
+  it("should lay out its pixel and set no state", () => {
+    const { component } = mount();
+    const layout = component.layout(CTX);
+    expect(layout.pixel).toBe(20);
+    expect(layout.clearValue).toBe(false);
+    expect(component.state.pixelPosition).toBeUndefined();
+  });
+
   it("should draw at the position that main stores", () => {
     const { component, draw } = mount();
     draw();

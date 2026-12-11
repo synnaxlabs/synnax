@@ -71,8 +71,9 @@ jobs:
         env:
           CANCEL: ${{ steps.drain.outputs.cancel == 'true' }}
         run: |
-          gh workflow run agent.requeue.yaml --ref main -f run="$GITHUB_RUN_ID" \
-            -f cancelled="$CANCEL"
+          gh api -X POST \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/agent.requeue.yaml/dispatches" \
+            -f ref=main -f "inputs[run]=$GITHUB_RUN_ID" -f "inputs[cancelled]=$CANCEL"
 
       # Report - Failures reads this attempt, so a rerun that Agent - Requeue starts
       # does not hide the failure. Agent - Requeue reports a cancelled run that it
@@ -82,8 +83,10 @@ jobs:
           ${{ !cancelled() && env.REPORT == 'true' && steps.drain.outputs.cancel !=
           'true' }}
         run: |
-          gh workflow run report.failures.yaml --ref main -f run="$GITHUB_RUN_ID" \
-            -f attempt="$GITHUB_RUN_ATTEMPT"
+          gh api -X POST \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/report.failures.yaml/dispatches" \
+            -f ref=main -f "inputs[run]=$GITHUB_RUN_ID" \
+            -f "inputs[attempt]=$GITHUB_RUN_ATTEMPT"
 
       - name: Cancel the run
         if: steps.drain.outputs.cancel == 'true'

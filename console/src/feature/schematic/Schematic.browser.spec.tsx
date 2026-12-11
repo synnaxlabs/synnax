@@ -43,7 +43,6 @@ import {
   client,
   createSymbolPayload,
   createValveNode,
-  dragHandle,
   getCanvas,
   getElement,
   getPane,
@@ -65,6 +64,7 @@ import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
   createTestClientWithGrants,
+  dragHandle,
   getIconButton,
   type Grants,
   HaulProvider,
@@ -106,7 +106,7 @@ const waitForMeasured = async (...keys: string[]): Promise<void> =>
     keys.forEach((k) => expect(getElement(k).style.visibility).toBe("visible")),
   );
 
-preloadTab();
+await preloadTab();
 
 describe("Schematic tab content", () => {
   describe("when the canvas has no GPU", () => {

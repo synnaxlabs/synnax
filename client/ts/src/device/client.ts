@@ -17,7 +17,7 @@ import {
   type record,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { createOf, reduceAll } from "@/device/actions";
@@ -193,8 +193,7 @@ export class Client extends query.Retriever<
     const statusStore = statuses.store;
     const affectedDeviceKeys = (event: query.TableEvent<status.Key, status.Status>) =>
       statuses.ownerKeys(event, "device");
-    // Explicitly omit 'status' from the device type to make sure we aren't
-    // storing two copies of the statuses in the store.
+    // The status table holds device statuses, so this table omits them.
     const store = cache.createTable<Key, Omit<Device, "status">>({
       name: "devices",
       fetch: async (keys) =>
@@ -211,6 +210,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      onMissed: (callback) => cache.onMissed(callback),
       applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/device/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,

@@ -17,7 +17,7 @@ import {
   TimeStamp,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { SynnaxError } from "@/errors";
@@ -36,7 +36,9 @@ export enum WriterMode {
 /** `autoIndexPersistInterval` that flushes the index on every auto commit. */
 export const ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT: TimeSpan = new TimeSpan(-1);
 
-export class WriterClosedError extends SynnaxError.sub("writer_closed") {
+export class WriterClosedError
+  extends /* @__PURE__ */ SynnaxError.sub("writer_closed")
+{
   constructor() {
     super("WriterClosed");
   }

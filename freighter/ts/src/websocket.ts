@@ -16,13 +16,14 @@ import {
   TimeSpan,
   url,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type Connector, defaultConnector, type Socket } from "@/connector";
 import {
   asTLSFailure,
   EOF,
   ReceiveOverflow,
+  registerErrors,
   StreamClosed,
   Timeout,
   Unreachable,
@@ -502,6 +503,7 @@ export class WebSocketClient extends MiddlewareCollector implements StreamClient
     keepAlive = {},
   }: WebSocketClientConfig) {
     super();
+    registerErrors();
     this.secure = secure;
     this.flowControl = { ...DEFAULT_FLOW_CONTROL, ...flowControl };
     this.keepAlive = resolveKeepAlive(keepAlive);

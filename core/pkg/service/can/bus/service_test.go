@@ -457,6 +457,37 @@ var _ = Describe("Channels", func() {
 		Expect(retrieve(ctx, p.Key).Writes["target#cmd"].Channel).To(BeZero())
 	})
 
+	Describe("DropDangling", func() {
+		It("Should drop the channels that do not exist and report it", func(
+			ctx SpecContext,
+		) {
+			deleteChannel(ctx, ch[2])
+			deleteChannel(ctx, ch[3])
+			b := bus.Bus{
+				Reads: map[string]bus.ReadChannels{
+					"entry#message": {
+						Index:    ch[0],
+						Channels: map[string]channel.Key{"/rpm": ch[1], "/temp": ch[2]},
+					},
+				},
+				Writes: map[string]bus.WriteChannel{"target#cmd": {Channel: ch[3]}},
+			}
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.DropDangling(ctx, tx, &b)).To(BeTrue())
+			Expect(b.Reads["entry#message"].Index).To(Equal(ch[0]))
+			Expect(b.Reads["entry#message"].Channels).
+				To(Equal(map[string]channel.Key{"/rpm": ch[1]}))
+			Expect(b.Writes["target#cmd"].Channel).To(BeZero())
+		})
+
+		It("Should report no drop when every channel exists", func(ctx SpecContext) {
+			b := bus.Bus{Writes: map[string]bus.WriteChannel{"t#c": {Channel: ch[3]}}}
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.DropDangling(ctx, tx, &b)).To(BeFalse())
+			Expect(b.Writes["t#c"].Channel).To(Equal(ch[3]))
+		})
+	})
+
 	It("Should replace the reads as one set", func(ctx SpecContext) {
 		p := createWithChannels(ctx)
 		reads := map[string]bus.ReadChannels{
@@ -482,6 +513,45 @@ var _ = Describe("Channels", func() {
 			))
 		})).To(Succeed())
 		Expect(retrieve(ctx, p.Key).Writes).To(Equal(writes))
+	})
+
+	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		read := bus.ReadChannels{
+			Index:    ch[0],
+			Channels: map[string]channel.Key{"/alt": ch[2]},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, p.Key, bus.NewSetAction(
+				bus.SetPayload{Path: []string{"reads", "entry#other"}, Value: read},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Reads).To(Equal(map[string]bus.ReadChannels{
+			"entry#message": p.Reads["entry#message"],
+			"entry#other":   read,
+		}))
+	})
+
+	It("Should remove one entry of the writes and keep the others", func(
+		ctx SpecContext,
+	) {
+		p := createWithChannels(ctx)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.NewWriter(tx).Apply(ctx, p.Key, bus.NewSetAction(
+				bus.SetPayload{
+					Path:  []string{"writes", "target#valve"},
+					Value: bus.WriteChannel{Channel: ch[2]},
+				},
+			)); err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Apply(ctx, p.Key, bus.NewRemoveAction(
+				bus.RemovePayload{Path: []string{"writes"}, Key: "target#cmd"},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Writes).To(Equal(map[string]bus.WriteChannel{
+			"target#valve": {Channel: ch[2]},
+		}))
 	})
 
 	DescribeTable(

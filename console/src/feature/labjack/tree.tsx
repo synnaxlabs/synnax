@@ -16,10 +16,12 @@ import { Device } from "@/feature/labjack/device";
 import { Task } from "@/feature/labjack/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = Tree.createUseDelete({
   type: "LabJack device",
+  icon: "Logo.LabJack",
   useUpdate: Device.useDelete,
   convertKey: String,
 });
@@ -95,6 +97,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
@@ -129,3 +132,9 @@ const TreeItem = Tree.createItem({
 });
 
 export const TREE_ITEMS = { labjack_device: TreeItem } satisfies Tree.Items;
+
+/** Lists the records that sit in a group. */
+export const GROUP_MEMBER = Group.createMember(
+  "labjack_device",
+  (c) => c.labjack.devices,
+);

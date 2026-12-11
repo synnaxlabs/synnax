@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeStamp } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 const entryZ = z.looseObject({
   level: z.string(),

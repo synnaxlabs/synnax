@@ -9,7 +9,7 @@
 
 import { status } from "@synnaxlabs/client";
 import { color } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
@@ -55,8 +55,6 @@ export class Indicator extends aether.Leaf<typeof indicatorStateZ, InternalState
     this.internal.statusSource.cleanup?.();
     this.internal.colorSource?.cleanup?.();
   }
-
-  render(): void {}
 
   updateState(): void {
     const colorVal = this.internal.colorSource?.value().data;

@@ -78,7 +78,7 @@ const REFUSED = "unable to dial: dial tcp 127.0.0.1:9092: connect: connection re
 const TLS_HINT =
   "Check that the TLS and SASL settings match the listener of the broker.";
 
-preloadForms(Kafka.Task.FORMS);
+await preloadForms(Kafka.Task.FORMS);
 
 const TOPIC = "oven";
 
