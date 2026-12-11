@@ -1023,9 +1023,10 @@ Node union on variant {
 		)
 
 		It(
-			"Should keep an output alive through the actions of a union",
+			"Should error when only omitted types declare actions",
 			func() {
 				source := `
+				@go output "out"
 				@ts output "ts/out"
 				Entry union on type {
 					a {}
@@ -1034,11 +1035,14 @@ Node union on variant {
 						name string
 					}
 
+					@go omit
 					@ts omit
 				}
 			`
 				_, diag := Analyze(source, "test", loader)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring("remove the @go output"))
+				Expect(diag.String()).To(ContainSubstring("remove the @ts output"))
 			},
 		)
 
@@ -6072,6 +6076,50 @@ Mode enum {
 					),
 				))
 			},
+		)
+
+		DescribeTable(
+			"Should check the fields a union's bases add to the variant",
+			func(base, union, want string) {
+				source := "Base struct {\n\t" + base + "\n}\n\n" + union +
+					"\n\nItem struct {\n\tshape Shape = line\n}\n"
+				_, diag := Analyze(source, "test", loader)
+				if want == "" {
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+				} else {
+					Expect(diag.Error()).To(ContainSubstring(want))
+				}
+			},
+			Entry(
+				"rejecting a required base field",
+				"name string",
+				"Shape union on kind extends Base {\n\tline {}\n}",
+				`defaults to union variant "line", whose field "name" is required`,
+			),
+			Entry(
+				"accepting a base field the variant restates with a default",
+				"name string",
+				"Shape union on kind extends Base {\n\tline {\n\t\tname string = \"a\"\n\t}\n}",
+				"",
+			),
+			Entry(
+				"accepting a base field the variant drops",
+				"name string",
+				"Shape union on kind extends Base {\n\tline {\n\t\t-name\n\t}\n}",
+				"",
+			),
+			Entry(
+				"rejecting a defaulted base field the variant restates as required",
+				`name string = "x"`,
+				"Shape union on kind extends Base {\n\tline {\n\t\tname string\n\t}\n}",
+				`defaults to union variant "line", whose field "name" is required`,
+			),
+			Entry(
+				"rejecting an optional base field the variant restates as required",
+				"name? string",
+				"Shape union on kind extends Base {\n\tline {\n\t\tname string\n\t}\n}",
+				`defaults to union variant "line", whose field "name" is required`,
+			),
 		)
 
 		DescribeTable(

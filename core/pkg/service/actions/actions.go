@@ -19,6 +19,7 @@ package actions
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
@@ -48,6 +49,9 @@ type Scoped[K comparable, A any] struct {
 	// Seq is the gorp.Commit.Seq of the commit that applied the batch. The batches of
 	// one commit share it.
 	Seq uint64 `json:"seq"`
+	// ID is the number that Attach returned for the batch, unique among the batches of
+	// its State. It stays in the Core: no client or stored record receives it.
+	ID uint64 `json:"-"`
 	// Actions is the action sequence applied in order. Subscribers receive the
 	// sequence verbatim; reducing it is the consumer's responsibility.
 	Actions []A `json:"actions"`
@@ -101,6 +105,8 @@ type State[K comparable, A any] struct {
 	attached *gorp.Attachment[Scoped[K, A]]
 	// dropped holds the keys whose batches a commit leaves out.
 	dropped *gorp.Attachment[K]
+	// id is the ID of the last batch attached.
+	id atomic.Uint64
 }
 
 // NewState constructs a State on db.
@@ -165,13 +171,17 @@ func (d Dispatcher[K, A]) WithDispatchKey(dispatchKey string) Dispatcher[K, A] {
 }
 
 // Attach attaches actions on the entry with key to tx as one batch, after the batches
-// attached to tx before. The commit of tx delivers them. It panics when tx is a DB.
-func (d Dispatcher[K, A]) Attach(tx gorp.Tx, key K, actions ...A) {
+// attached to tx before, and returns the ID of the batch. The commit of tx delivers
+// them. It panics when tx is a DB.
+func (d Dispatcher[K, A]) Attach(tx gorp.Tx, key K, actions ...A) uint64 {
+	id := d.state.id.Add(1)
 	d.state.attached.Add(tx, Scoped[K, A]{
 		Key:         key,
 		DispatchKey: d.dispatchKey,
+		ID:          id,
 		Actions:     actions,
 	})
+	return id
 }
 
 // Drop leaves out of the commit of tx each batch on the entries with keys, including

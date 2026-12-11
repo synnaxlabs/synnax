@@ -117,19 +117,6 @@ void StatusCache::claim(const synnax::task::Key &key) {
 }
 
 namespace {
-/// @returns the lookup of the name and rack of the legacy devices that devices reads.
-StatusOwnerLookup
-legacy_devices(std::shared_ptr<const synnax::device::Client> devices) {
-    return [devices = std::move(devices)](const std::vector<std::string> &keys) {
-        std::unordered_map<std::string, StatusOwner> found;
-        auto [devs, err] = devices->retrieve(keys);
-        if (err) return std::pair{found, err};
-        for (const auto &dev: devs)
-            found[dev.key] = StatusOwner{.name = dev.name, .rack = dev.rack};
-        return std::pair{found, x::errors::NIL};
-    };
-}
-
 /// @returns the lookup of the name and rack of the serial ports that ports reads. A key
 /// that is not a UUID names no port.
 StatusOwnerLookup
@@ -187,28 +174,12 @@ DeviceStatusCache::DeviceStatusCache(
     statuses(std::move(statuses)), owners(std::move(owners)), rack(rack) {}
 
 DeviceStatusCache::DeviceStatusCache(
-    synnax::status::Client statuses,
-    std::shared_ptr<const synnax::device::Client> devices,
-    const synnax::rack::Key rack
-):
-    DeviceStatusCache(
-        std::move(statuses),
-        {{synnax::device::resource_id("").type, legacy_devices(std::move(devices))}},
-        rack
-    ) {}
-
-DeviceStatusCache::DeviceStatusCache(
     const std::shared_ptr<synnax::Synnax> &client,
     const synnax::rack::Key rack
 ):
     DeviceStatusCache(
         client->statuses,
         {
-            {synnax::device::resource_id("").type,
-             // Keeps client, which holds the device client, alive with the cache.
-             legacy_devices(
-                 std::shared_ptr<const synnax::device::Client>(client, &client->devices)
-             )},
             {synnax::serial::port::TYPE_RESOURCE_ID.type,
              serial_ports(
                  std::shared_ptr<const synnax::serial::port::Client>(
@@ -240,12 +211,6 @@ void DeviceStatusCache::set(synnax::status::Status<x::json::json> status) {
         .status = std::move(status),
         .version = ++this->versions,
     };
-}
-
-void DeviceStatusCache::set(const synnax::device::Status &status) {
-    this->set(
-        synnax::status::Status<x::json::json>::parse(x::json::Parser(status.to_json()))
-    );
 }
 
 x::errors::Error DeviceStatusCache::flush() {

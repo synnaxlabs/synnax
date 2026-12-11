@@ -96,12 +96,17 @@ func (s *Server) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
 	return conn.Err()
 }
 
-// getDocument retrieves a document from the cache by URI.
+// getDocument returns a copy of the cached document at docURI, so a call handler can
+// read it while DidChange edits the cached one.
 func (s *Server) getDocument(docURI uri.URI) (*document, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	doc, ok := s.documents[docURI]
-	return doc, ok
+	if !ok {
+		return nil, false
+	}
+	snapshot := *doc
+	return &snapshot, true
 }
 
 // Initialize handles the initialize request.
@@ -257,7 +262,6 @@ func (s *Server) Formatting(
 		return nil, err
 	}
 
-	// If no changes, return empty
 	if formatted == doc.Content {
 		return nil, nil
 	}

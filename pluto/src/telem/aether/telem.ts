@@ -78,6 +78,23 @@ export interface ValueProps {
    * outside it, but may return data that crosses its edges.
    */
   span?: bounds.Bounds;
+  /**
+   * How many samples before its first sample a channel source also returns, as lookBack
+   * in its result. Each value call that wants them asks again.
+   */
+  lookBack?: number;
+}
+
+/** Samples of a channel before the first sample in a result's data, and their time. */
+export interface LookBack {
+  data: MultiSeries;
+  time: MultiSeries;
+  /**
+   * The stamp the samples were read up to: that of the result's first sample at the
+   * read. The channel can have samples from end up to the result's first sample now, so
+   * the look-back gives no value at or after end.
+   */
+  end: TimeStamp;
 }
 
 export interface Telem {
@@ -99,8 +116,11 @@ export interface Result<V> {
   status: status.Status;
   /** The aggregation that reduced data, when the source reduces it. */
   aggregation?: Aggregation;
-  /** True when the samples of each series in data ascend. */
-  sorted?: boolean;
+  /**
+   * True when data holds stamps: each series ascends, and its value at a stamp is that
+   * stamp.
+   */
+  stamps?: boolean;
   /** Set when the bounds in data end at the newest sample. */
   edge?: Edge;
   /** The end of the newest sample's span. */
@@ -110,6 +130,18 @@ export interface Result<V> {
    * samples on its clock. Undefined when one is unknown.
    */
   stretches?: bigint[];
+  /**
+   * The time of each series in data, in its order: one series of the same length per
+   * series. Undefined when the time of one sample is unknown, or the channel has no
+   * clock.
+   */
+  time?: MultiSeries;
+  /**
+   * The samples before the first sample in data that the props asked for, or the last
+   * of them while a read for a new first sample loads. Undefined until the first read
+   * lands, or when their time is unknown.
+   */
+  lookBack?: LookBack;
   /**
    * The count of samples that arrived at the source. A history change leaves it
    * unchanged, so a count that grows marks an arrival.

@@ -75,6 +75,15 @@ describe("Suggestion.suggest", () => {
     });
   });
 
+  it("should add one to a trailing number too long for a float", async () => {
+    const parent = await createAt(uniqueName("parent"), 0);
+    await createAt("run-123456789012345678", 1, parent.key);
+    expect(await Suggestion.suggest(client, parent.key)).toEqual({
+      name: "run-123456789012345679",
+      color: undefined,
+    });
+  });
+
   it("should suggest no name for a last child with no trailing number", async () => {
     const parent = await createAt(uniqueName("parent"), 0);
     await createAt("Hotfire", 1, parent.key);

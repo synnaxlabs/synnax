@@ -27,6 +27,9 @@ import (
 type unaryWriterState struct {
 	unary.Writer
 	lastWriteCall int
+	// uncommitted is true when a write landed in the channel and no commit of the group
+	// stored the channel since.
+	uncommitted bool
 }
 
 // idxWriter is a writer to a set of channels that all share the same index.
@@ -49,11 +52,15 @@ type idxWriter struct {
 	// single logical channel. i.e. N channels with M samples will result in a sample
 	// count of M.
 	sampleCount int64
+	// landedCount is the sample count through the last write that put samples in the
+	// group. A skipped series takes positions past it with no samples.
+	landedCount int64
 	start       telem.TimeStamp
-	// anchor is the index write cursor observed at this group's first write, valid only
-	// when writingToIdx is false. Every subsequent write is stamped at anchor plus the
-	// number of samples the group has already written, so a group that does not write
-	// the index still lands in the index's sample space.
+	// anchor is the alignment of the group's first sample, set only for a group that
+	// does not store or does not write the index. A group that does not store anchors
+	// on a new alignment domain of the index, so that no stored sample takes its
+	// alignments. Any other group anchors on the index write cursor at its first write.
+	// Each later write is at anchor plus the samples written since.
 	anchor telem.Alignment
 	// anchorSet reports whether anchor has been resolved.
 	anchorSet bool
@@ -66,13 +73,19 @@ type idxWriter struct {
 	// successful commit. This prevents stale commits when another writer of the claim
 	// advances the domain writer's prevCommit beyond this writer's highWaterMark.
 	hasUncommittedData bool
-	// dataPending is true when a skipped index held back data that the writer wrote. A
-	// later Commit commits it with the index, and leaves each channel that another
-	// holder's commit stored.
-	dataPending bool
-	// writeSkipped is true when a write skipped a channel of the group and no later
-	// write landed in it. The next Commit then commits nothing.
+	// pending holds each channel whose samples a skip held back. A write that skips a
+	// channel and lands in none holds back every channel when the group has uncommitted
+	// samples. A later Commit with no new samples commits only these channels, and
+	// leaves each one that a commit stored.
+	pending set.Set[ChannelKey]
+	// writeSkipped is true when a write skipped a channel of the group, landed in none,
+	// and no later write landed in the group. The next Commit then commits nothing.
 	writeSkipped bool
+	// held holds the data channels that a write skipped while it landed in another
+	// channel of the group, with no later write landing in them. A commit commits their
+	// samples through the stamp of their own last sample, and skips one that skip holds
+	// only while it has uncommitted samples.
+	held set.Set[ChannelKey]
 	// warn receives each error that a write survives.
 	warn func(error)
 	// lastCommitEnd stores the end timestamp from the last successful commit,
@@ -83,20 +96,24 @@ type idxWriter struct {
 }
 
 // resolveAlignment returns the alignment for the current write when no index series is
-// available to establish it. A group that writes the index takes the index's cursor
-// directly. A group that does not anchors on the cursor covering its start timestamp,
-// resolved once, and offsets by the number of samples it has written since, so the
+// available to establish it, and for each index series of a group that does not store.
+// A group that stores and writes the index takes the index's cursor directly. Any other
+// group anchors once and offsets by the number of samples it has written since, so the
 // index is consulted once per writer rather than once per write.
 func (w *idxWriter) resolveAlignment() (telem.Alignment, error) {
-	if w.writingToIdx {
+	if w.writingToIdx && !w.unstored {
 		return w.idx.db.WriteCursor(w.start)
 	}
 	if !w.anchorSet {
-		anchor, err := w.idx.db.WriteCursor(w.start)
+		var err error
+		if w.unstored {
+			w.anchor, err = w.idx.db.NewAlignment()
+		} else {
+			w.anchor, err = w.idx.db.WriteCursor(w.start)
+		}
 		if err != nil {
 			return 0, err
 		}
-		w.anchor = anchor
 		w.anchorSet = true
 	}
 	return w.anchor.AddSamples(uint32(w.sampleCount)), nil
@@ -136,6 +153,11 @@ func (w *idxWriter) write(
 		alignment              = idx.alignment
 		alignmentSet           = idx.written
 		incrementedSampleCount = idx.written
+		landed                 = idx.written
+		// position is the position of the first sample of the write, from the start of
+		// a group that does not write its index. The first data series moves
+		// sampleCount past it.
+		position = w.sampleCount
 	)
 	// Pass 2: every data channel is stamped with the index's alignment rather than its
 	// own position in its own domain. The alignment is resolved lazily so a frame that
@@ -171,6 +193,7 @@ func (w *idxWriter) write(
 				uWriter,
 				series,
 				alignment,
+				position,
 				idx.last,
 				skip,
 			)
@@ -189,35 +212,50 @@ func (w *idxWriter) write(
 			skipped = true
 			continue
 		}
-		w.landed()
+		w.landed(key)
+		landed = true
+		uWriter.uncommitted = true
 		series.Alignment = written
 		if idx.written {
 			series.TimeRange = idx.timeRange
 		}
 		fr.SetRawSeriesAt(i, series)
 	}
-	if skipped {
-		w.holdBack(idx.skipped)
+	switch {
+	case skipped && !landed:
+		w.holdBack()
+	case skipped:
+		w.hold(*excluded)
 	}
 	return fr, nil
 }
 
 // writeAfterGap writes series, stamped with a, after another holder of the claim of
-// uWriter wrote its domain to another position. It restarts the domain and writes
-// series there. When the index does not stamp the samples of the domain or the first
-// sample of series yet, it writes series at the next position of the domain instead,
-// and sends a warning to the error handler, as those samples read at the wrong stamps.
-// It returns the alignment of the first sample written, and true when skip holds a
-// channel.
+// uWriter wrote its domain to another position, or when the domain holds no samples
+// after an earlier write of the group wrote or skipped the channel. It restarts the
+// domain and writes series there. When the index does not stamp the samples of the
+// domain or the first sample of series yet, it writes series at the next position of
+// the domain instead, and sends a warning to the error handler, as those samples read
+// at the wrong stamps. It returns the alignment of the first sample written, and true
+// when skip holds a channel.
 func (w *idxWriter) writeAfterGap(
 	ctx context.Context,
 	uWriter *unaryWriterState,
 	series telem.Series,
 	a telem.Alignment,
+	position int64,
 	last telem.TimeStamp,
 	skip func(ChannelKey) bool,
 ) (telem.Alignment, bool, error) {
-	written, skipped, err := w.restartAt(ctx, uWriter, series, a, last, skip)
+	written, skipped, err := w.restartAt(
+		ctx,
+		uWriter,
+		series,
+		a,
+		position,
+		last,
+		skip,
+	)
 	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
 		errors.Is(unstamped, domain.ErrRangeNotFound) {
 		written, skipped, err = uWriter.AppendAtUnless(series, a, last, skip)
@@ -247,13 +285,15 @@ func (w *idxWriter) writeAfterGap(
 // end through the committed index. It returns an error that wraps
 // index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no domain of a data
 // channel, when the index does not stamp the samples of the domain or the first stamp
-// of the new domain yet. It returns the alignment of the first sample written, and true
-// when skip holds a channel.
+// of the new domain yet. A group that does not write its index starts the new domain at
+// the stamp of position, the position of the first sample of series. It returns the
+// alignment of the first sample written, and true when skip holds a channel.
 func (w *idxWriter) restartAt(
 	ctx context.Context,
 	uWriter *unaryWriterState,
 	series telem.Series,
 	a telem.Alignment,
+	position int64,
 	last telem.TimeStamp,
 	skip func(ChannelKey) bool,
 ) (written telem.Alignment, skipped bool, err error) {
@@ -261,8 +301,8 @@ func (w *idxWriter) restartAt(
 	var start telem.TimeStamp
 	if !w.writingToIdx {
 		start = w.start
-		if w.sampleCount > 0 {
-			if start, err = w.stamp(ctx, w.sampleCount); err != nil {
+		if position > 0 {
+			if start, err = w.stamp(ctx, position); err != nil {
 				return 0, false, err
 			}
 		}
@@ -300,12 +340,35 @@ func (w *idxWriter) restartAt(
 	return written, false, nil
 }
 
-// holdBack ends the uncommitted data of a write that skipped a channel. The data that a
-// skipped index held back stays pending for a later commit.
-func (w *idxWriter) holdBack(indexSkipped bool) {
-	w.dataPending = w.dataPending || (indexSkipped && w.hasUncommittedData)
+// holdBack ends the uncommitted data of a write that skipped a channel and landed in
+// none. The uncommitted samples of each channel stay pending for a later commit.
+func (w *idxWriter) holdBack() {
+	if w.hasUncommittedData {
+		w.holdAll()
+	}
 	w.hasUncommittedData = false
 	w.writeSkipped = true
+}
+
+// hold records that a write skipped each data channel of keys while it landed in
+// another channel of the group.
+func (w *idxWriter) hold(keys []ChannelKey) {
+	if w.held == nil {
+		w.held = make(set.Set[ChannelKey], len(keys))
+	}
+	for _, key := range keys {
+		w.held.Add(key)
+	}
+}
+
+// holdAll makes every channel of the group pending.
+func (w *idxWriter) holdAll() {
+	if w.pending == nil {
+		w.pending = make(set.Set[ChannelKey], len(w.internal))
+	}
+	for key := range w.internal {
+		w.pending.Add(key)
+	}
 }
 
 // dataSeries returns the series at raw position i of fr and the writer of its data
@@ -351,7 +414,8 @@ func (w *idxWriter) writeIndex(
 		}
 		first := series.ValueAt[telem.TimeStamp](0)
 		uWriter.SetDomainStart(first)
-		if idx.alignment, idx.skipped, err = uWriter.WriteUnless(
+		if idx.alignment, idx.skipped, err = w.writeIndexSeries(
+			uWriter,
 			series,
 			skip,
 		); err != nil {
@@ -365,7 +429,7 @@ func (w *idxWriter) writeIndex(
 		w.idx.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
 		idx.last = w.idx.highWaterMark
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
-		w.landed()
+		w.landed(key)
 		series.Alignment = idx.alignment
 		// The index series carries the timestamps for the whole group, so data series
 		// can be stamped with a real time range without consulting the index on disk.
@@ -375,6 +439,23 @@ func (w *idxWriter) writeIndex(
 		return idx, nil
 	}
 	return idx, nil
+}
+
+// writeIndexSeries writes the index series at the next position of the index, or at the
+// group's own alignments when the group does not store.
+func (w *idxWriter) writeIndexSeries(
+	uWriter *unaryWriterState,
+	series telem.Series,
+	skip func(ChannelKey) bool,
+) (telem.Alignment, bool, error) {
+	if !w.unstored {
+		return uWriter.WriteUnless(series, skip)
+	}
+	a, err := w.resolveAlignment()
+	if err != nil {
+		return 0, false, err
+	}
+	return uWriter.WriteAtUnless(series, a, 0, skip)
 }
 
 // countSamples records the n samples of the first data series a write stamps with
@@ -389,18 +470,27 @@ func (w *idxWriter) countSamples(alignment telem.Alignment, n int64) {
 	}
 }
 
-// landed records that a write put samples in the group.
-func (w *idxWriter) landed() {
+// landed records that a write put samples in the channel key of the group.
+func (w *idxWriter) landed(key ChannelKey) {
 	w.hasUncommittedData = true
 	w.writeSkipped = false
+	if len(w.held) > 0 {
+		delete(w.held, key)
+	}
+	w.landedCount = w.sampleCount
 }
 
 // Commit commits every channel of the group except the channels for which skip returns
-// true. It leaves a channel when another holder's commit stored its samples with an end
-// at or past the end of the commit. It returns true when it skipped a channel and the
-// group had samples to commit. The first commit after a write that skipped a channel
-// commits nothing and returns the end of the last commit. So does a commit that leaves
-// every channel of the samples that a skipped index held back.
+// true. It leaves a channel, and does not call skip for it, when a commit after the
+// last write to the channel stored its samples through the end of the commit. It
+// returns true when it skipped a channel and the group had samples to commit. A later
+// commit stores the samples of a skipped channel. With no new samples, it commits only
+// the channels whose samples a skip held back. The first commit after a write that
+// skipped a channel and landed in none commits nothing and returns the end of the last
+// commit. So does a commit that leaves every channel of the samples that a skipped
+// channel held back. After a write that skipped a data channel and landed in another, a
+// commit stores the samples of the skipped channel through the stamp of its own last
+// sample.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -409,7 +499,7 @@ func (w *idxWriter) Commit(
 		w.writeSkipped = false
 		return w.lastCommitEnd, false, nil
 	}
-	if w.sampleCount == 0 || (!w.hasUncommittedData && !w.dataPending) {
+	if w.sampleCount == 0 || (!w.hasUncommittedData && len(w.pending) == 0) {
 		return w.lastCommitEnd, false, nil
 	}
 	heldBack := !w.hasUncommittedData
@@ -423,13 +513,17 @@ func (w *idxWriter) Commit(
 	}
 	// because the range is exclusive, we need to add 1 nanosecond to the end
 	end.Lower++
-	// No reader sees a channel of the commit before every channel has committed, so no
-	// read finds an index sample without its data.
+	// No reader sees the commit before each channel that is not held has committed. A
+	// held channel commits after the group publishes, so a read can find the index
+	// stamps before the samples of a held channel, never the reverse.
 	defer w.group.Publish()
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of
 	// this writer, so the group waits.
-	var indexSkipped, dataSkipped, committed bool
+	var (
+		indexSkipped, committed bool
+		skipped                 set.Set[ChannelKey]
+	)
 	if w.writingToIdx {
 		// The data commits run under the index claim's lock, so no holder writes the
 		// index between the two. A stored index is left before skip is asked, so its
@@ -441,23 +535,25 @@ func (w *idxWriter) Commit(
 			&w.group,
 			skip,
 			func() (err error) {
-				dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip)
+				skipped, committed, err = w.commitData(ctx, end.Lower, skip, heldBack)
 				return err
 			},
 		)
 		committed = committed || (!left && !indexSkipped)
 	} else {
-		dataSkipped, committed, err = w.commitData(ctx, end.Lower, skip)
+		skipped, committed, err = w.commitData(ctx, end.Lower, skip, heldBack)
 	}
 	if err != nil {
 		return 0, false, err
 	}
-	// A skipped index holds the data back until a later commit. A skipped data channel
-	// ends its uncommitted data: the writer that commits it may advance its domain past
-	// this writer's high water mark.
-	w.dataPending = indexSkipped
+	switch {
+	case !indexSkipped:
+		w.pending = skipped
+	case !heldBack:
+		w.holdAll()
+	}
 	w.hasUncommittedData = false
-	if indexSkipped || dataSkipped {
+	if indexSkipped || len(skipped) > 0 {
 		return 0, true, nil
 	}
 	if heldBack && !committed {
@@ -468,31 +564,67 @@ func (w *idxWriter) Commit(
 }
 
 // commitData commits every data channel of the group with end, except the channels for
-// which skip returns true. It leaves a channel as Commit does. It returns true for
-// skipped when it skipped a channel, and true for committed when it committed one. It
-// commits every channel, and returns the first error.
+// which skip returns true. A held channel commits through the stamp of the last sample
+// that the commit stores, after the group publishes the other channels. With
+// onlyPending, it commits only the pending channels. It leaves a channel as Commit
+// does. It returns the channels that it skipped, and true for committed when it
+// committed one. It does not stop at an error, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
 	skip func(ChannelKey) bool,
-) (skipped, committed bool, err error) {
-	for key, chW := range w.internal {
-		if key == w.idx.ch.Key {
-			continue
+	onlyPending bool,
+) (skipped set.Set[ChannelKey], committed bool, err error) {
+	commit := func(
+		key ChannelKey,
+		chW *unaryWriterState,
+		end telem.TimeStamp,
+		g *domain.Group,
+	) {
+		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, g, skip)
+		if cErr == nil && !keySkipped {
+			chW.uncommitted = false
 		}
-		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
-		skipped = skipped || keySkipped
+		if keySkipped {
+			if skipped == nil {
+				skipped = make(set.Set[ChannelKey], 1)
+			}
+			skipped.Add(key)
+		}
 		committed = committed || cErr == nil && !left && !keySkipped
 		if err == nil {
 			err = cErr
 		}
 	}
+	var held []ChannelKey
+	for key, chW := range w.internal {
+		if key == w.idx.ch.Key || (onlyPending && !w.pending.Contains(key)) {
+			continue
+		}
+		if len(w.held) > 0 && w.held.Contains(key) {
+			if chW.uncommitted {
+				held = append(held, key)
+			}
+			continue
+		}
+		commit(key, chW, end, &w.group)
+	}
+	if len(held) == 0 {
+		return skipped, committed, err
+	}
+	// A zero end resolves through the stamps of this commit, which a lookup sees only
+	// once the group publishes them.
+	w.group.Publish()
+	for _, key := range held {
+		commit(key, w.internal[key], 0, nil)
+	}
 	return skipped, committed, err
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
-// of its index. Each end commits the samples of every holder that the index stamps. It
-// ends nothing when the commit skips a channel, and stops at a channel that skip holds.
+// of its index. A held channel commits through the stamp of the last sample that the
+// commit stores. Each end commits the samples of every holder that the index stamps. It
+// ends nothing when a commit skips a channel, and stops at a channel that skip holds.
 // It returns true when the index keeps its domain for skip.
 func (w *idxWriter) endDomain(
 	ctx context.Context,
@@ -503,6 +635,7 @@ func (w *idxWriter) endDomain(
 	if _, skipped, err := w.Commit(ctx, skip); err != nil || skipped {
 		return skipped, err
 	}
+	clear(w.held)
 	// The data ends run under the index claim's lock after the index commits, so each
 	// finds the stamps of its samples. A data domain that outlives its index domain
 	// cannot resolve its samples, so the index ends last, and only if every data domain
@@ -705,15 +838,15 @@ func (w *idxWriter) unstampedUnstored(err error) bool {
 }
 
 // resolveCommitEnd returns the end timestamp for a commit. For an index channel, this
-// returns the high watermark. For a non-index channel, this returns a stamp to the
-// approximation of the end.
+// returns the high watermark. For a non-index channel, this returns the stamp of the
+// last sample that a write put in the group.
 func (w *idxWriter) resolveCommitEnd(
 	ctx context.Context,
 ) (index.TimeStampApproximation, error) {
 	if w.writingToIdx {
 		return index.Exactly(w.idx.highWaterMark), nil
 	}
-	end, err := w.stamp(ctx, w.sampleCount-1)
+	end, err := w.stamp(ctx, w.landedCount-1)
 	return index.Exactly(end), err
 }
 
