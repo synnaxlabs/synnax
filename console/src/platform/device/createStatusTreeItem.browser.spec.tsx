@@ -81,7 +81,7 @@ describe("Device.createStatusTreeItem", () => {
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client: await createTestClientWithGrants(client, {
-        retrieve: [device.TYPE_RESOURCE_ID],
+        retrieve: [Device.SCOPE_RESOURCE_ID],
         create: [task.TYPE_RESOURCE_ID],
       }),
       resources: [createResource(device.resourceID("one"), "One")],
@@ -93,8 +93,8 @@ describe("Device.createStatusTreeItem", () => {
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client: await createTestClientWithGrants(client, {
-        retrieve: [device.TYPE_RESOURCE_ID],
-        delete: [device.TYPE_RESOURCE_ID],
+        retrieve: [Device.SCOPE_RESOURCE_ID],
+        delete: [Device.SCOPE_RESOURCE_ID],
       }),
       resources: [createResource(device.resourceID("one"), "One")],
     });
@@ -138,7 +138,7 @@ describe("Device.createStatusTreeItem", () => {
     await renderTreeContextMenu(ContextMenu, {
       client,
       resources: [createResource(device.resourceID("one"), "One")],
-      rootID: device.TYPE_RESOURCE_ID,
+      rootID: Device.SCOPE_RESOURCE_ID,
       parentID: rack.resourceID(1),
     });
     expect(await screen.findByText("Group selection")).toBeTruthy();

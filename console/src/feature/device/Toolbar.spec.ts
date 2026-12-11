@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, group, rack as rackClient } from "@synnaxlabs/client";
+import { group, rack as rackClient } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -114,7 +114,7 @@ describe("device toolbar permissions", () => {
   });
 
   const READS = [
-    device.TYPE_RESOURCE_ID,
+    Device.SCOPE_RESOURCE_ID,
     rackClient.TYPE_RESOURCE_ID,
     group.TYPE_RESOURCE_ID,
   ];

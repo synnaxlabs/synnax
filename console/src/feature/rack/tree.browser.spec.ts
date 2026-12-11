@@ -36,6 +36,7 @@ import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import { Rack } from "@/feature/rack";
 import { Arc } from "@/platform/arc";
+import { Device } from "@/platform/device";
 import { answerNextCommand } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -119,7 +120,7 @@ const createRackWriter = async (...creatable: resource.ID[]) =>
 
 describe("rack tree item", () => {
   describe("drop", () => {
-    const root = device.TYPE_RESOURCE_ID;
+    const root = Device.SCOPE_RESOURCE_ID;
     const destination = createResource(rack.resourceID(1), "rack");
     const canDrop = (id: resource.ID, ancestors: resource.ID[]): boolean =>
       Item.canDrop({
@@ -306,7 +307,7 @@ describe("rack groups", () => {
     // device scope.
     await renderLiveTree({
       client,
-      root: device.TYPE_RESOURCE_ID,
+      root: Device.SCOPE_RESOURCE_ID,
       items: {
         ...Rack.TREE_ITEMS,
         ...NI.Chassis.TREE_ITEMS,
@@ -392,7 +393,7 @@ describe("permission to write the rack", () => {
 
   it("should offer Connect device to a subject who may create devices", async () => {
     const r = await createRack();
-    await renderMenu([r], await createRackWriter(device.TYPE_RESOURCE_ID));
+    await renderMenu([r], await createRackWriter(Device.SCOPE_RESOURCE_ID));
     expect(await screen.findByText("Connect device")).toBeTruthy();
   });
 

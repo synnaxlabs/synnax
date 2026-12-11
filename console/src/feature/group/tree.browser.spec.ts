@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, device, group, rack, resource } from "@synnaxlabs/client";
+import { channel, DataType, group, rack, resource } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
@@ -20,6 +20,7 @@ import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
 import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
+import { Device } from "@/platform/device";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 import {
@@ -79,7 +80,7 @@ describe("group tree item", () => {
   });
 
   it("should refuse a rack into a group under a rack", () => {
-    const root = device.TYPE_RESOURCE_ID;
+    const root = Device.SCOPE_RESOURCE_ID;
     const DeviceItem = Group.createTreeItems([Rack.GROUP_MEMBER]).group;
     const canDrop = (ancestors: resource.ID[]): boolean =>
       DeviceItem.canDrop({
@@ -481,7 +482,7 @@ describe("ungrouping under a rack", () => {
     await renderTreeContextMenu(DeviceItem.ContextMenu, {
       client,
       resources: [groupResource(g)],
-      rootID: device.TYPE_RESOURCE_ID,
+      rootID: Device.SCOPE_RESOURCE_ID,
       parentID: rack.resourceID(r.key),
     });
     fireEvent.click(await screen.findByText("Ungroup"));

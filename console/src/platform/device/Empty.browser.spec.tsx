@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, device, type Synnax } from "@synnaxlabs/client";
+import { channel, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -99,7 +99,7 @@ const renderNoneSelected = async ({
         />
       </Errors.SuspenseBoundary>
       <FormProbe />
-      <CreateGrantProbe resource={connect.resource ?? device.TYPE_RESOURCE_ID} />
+      <CreateGrantProbe resource={connect.resource ?? Device.SCOPE_RESOURCE_ID} />
     </>,
     { deviceKey: "", client: as, mode },
   );
@@ -210,7 +210,7 @@ describe("device empty states", () => {
           resource: channel.TYPE_RESOURCE_ID,
         },
         as: await createTestClientWithGrants(client, {
-          create: [device.TYPE_RESOURCE_ID],
+          create: [Device.SCOPE_RESOURCE_ID],
         }),
       });
       await screen.findByText("No test devices connected");
