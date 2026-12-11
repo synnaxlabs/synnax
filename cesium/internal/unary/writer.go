@@ -823,9 +823,15 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 		return false
 	}
 	if w.wrote != nil && w.wrote.ended {
-		return w.wrote.committed >= w.wroteTo
+		return w.endStored()
 	}
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
+}
+
+// endStored reports whether the domain of the writer's last write ended, and a commit
+// of that domain stored the series of the write.
+func (w *Writer) endStored() bool {
+	return w.wrote != nil && w.wrote.ended && w.wrote.committed >= w.wroteTo
 }
 
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
@@ -876,7 +882,9 @@ func (w *Writer) CommitIndexHeldUnless(
 				return err
 			}
 		}
-		if left = w.stored(dw, end); !left {
+		// A data channel with no stamped sample in dw still leaves when the end of the
+		// domain of its last write stored that write.
+		if left = w.stored(dw, end) || prefix && w.endStored(); !left {
 			if skipped = skip != nil && skip(w.Channel.Key); skipped {
 				return nil
 			}
