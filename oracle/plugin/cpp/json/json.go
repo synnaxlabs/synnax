@@ -297,15 +297,8 @@ func (p *Plugin) resolveExtendsType(
 		}
 	}
 
-	if len(extendsRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(extendsRef.TypeArgs))
-		for _, arg := range extendsRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-
-	return name
+	params := resolution.TypeParams(parent.Form)
+	return name + p.typeArgsToCpp(params, extendsRef.TypeArgs, data)
 }
 
 func (p *Plugin) processStruct(
@@ -914,14 +907,8 @@ func (p *Plugin) typeRefToCpp(typeRef resolution.TypeRef, data *templateData) st
 		data.AddInternal(foreignInclude(resolved, outputPath, data))
 		name = qualify(outputPath, name)
 	}
-	if len(typeRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(typeRef.TypeArgs))
-		for _, arg := range typeRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-	return name
+	params := resolution.TypeParams(resolved.Form)
+	return name + p.typeArgsToCpp(params, typeRef.TypeArgs, data)
 }
 
 func (p *Plugin) mapToCpp(typeRef resolution.TypeRef, data *templateData) string {
@@ -1153,12 +1140,13 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 		if f.field.Optional {
 			return fmt.Sprintf(
 				`[&]() -> std::optional<std::vector<%s>> {
-        if (!parser.has("%s")) return std::nullopt;
+        if (!parser.has("%s") || parser.field<x::json::json>("%s").is_null())
+            return std::nullopt;
         std::vector<%s> result;
         parser.iter("%s", [&result](x::json::Parser& p) { result.push_back(%s(p)); });
         return result;
     }()`,
-				innerType, f.jsonName, innerType, f.jsonName, parseFn,
+				innerType, f.jsonName, f.jsonName, innerType, f.jsonName, parseFn,
 			)
 		}
 		return fmt.Sprintf(
