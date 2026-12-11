@@ -47,8 +47,7 @@ type index struct {
 	// of the deletes that made them.
 	deletes atomic.Uint64
 	// holds guards snapshots. A delete takes it under mu, so no caller of holds may
-	// wait
-	// for mu.
+	// wait for mu.
 	holds sync.Mutex
 	// snapshots holds each count of deletes that a reader holds, in order, with the
 	// index as readers saw it at that count once a delete changed it.
