@@ -79,6 +79,7 @@ func openCounted(
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithReadsChecked(),
+		cesium.WithLogFileSize(minLogFileSize),
 	))
 	StartRun(db.Run)
 	createWithIndex(ctx, db, idx, data, telem.Int64T)
