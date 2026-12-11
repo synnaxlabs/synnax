@@ -245,8 +245,8 @@ type ImportResponse struct {
 	ICD ICD `json:"icd"`
 }
 
-// Import replaces the messages of an ICD in tx with those parsed from a DBC file or a
-// field table. With a name, it creates the ICD that holds them.
+// Import replaces the messages of an ICD in tx with those parsed from a DBC file, a
+// field table, or an XTCE file. With a name, it creates the ICD that holds them.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

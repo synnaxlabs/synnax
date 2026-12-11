@@ -25,10 +25,20 @@ import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Synnax } from "@/synnax";
 
+/**
+ * The description of a channel without its outer whitespace, checked by the rule the
+ * Core stores it under.
+ */
+export const descriptionZ = z
+  .string()
+  .trim()
+  .pipe(channel.payloadZ.shape.description.unwrap());
+
 export const formSchema = channel.payloadZ
   .required({ expression: true })
   .extend({
     name: channel.nameZ,
+    description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
   })
@@ -185,6 +195,7 @@ const updateForm = async ({
 }: Flux.FormUpdateParams<typeof formSchema | typeof calculatedFormSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
+  values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const ch = await client.channels.create(values);
     set(formPath.key, ch.key);
@@ -193,6 +204,7 @@ const updateForm = async ({
   const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
     "expression",
     "operations",
+    "description",
   ]);
   if (stored?.name !== values.name)
     edits.unshift(channel.rename({ name: values.name }));
@@ -305,3 +317,25 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
     return data;
   },
 });
+
+export interface SetDescriptionParams {
+  key: channel.Key;
+  /** The description of the channel. An empty one removes it. */
+  description: string;
+}
+
+export const { useUpdate: useSetDescription } = Flux.createUpdate<SetDescriptionParams>(
+  {
+    name: RESOURCE_NAME,
+    verbs: verbs.UPDATE,
+    update: async ({ client, data }) => {
+      const { key } = data;
+      const value = descriptionZ.parse(data.description);
+      await client.channels.dispatch(
+        key,
+        channel.set({ path: ["description"], value }),
+      );
+      return data;
+    },
+  },
+);
