@@ -1749,6 +1749,69 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						)))
 					},
 				)
+				Specify(
+					"Undecided of a holder while samples that a closed writer handed to "+
+						"the domain wait, also with no write in the domain, until a "+
+						"commit stores them",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a, _ := MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						w := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						h := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(
+							w.WriteUnless(ctx, telem.NewSeries([]int64{0, 1, 2}), nil),
+						)
+						Expect(
+							MustSucceed(w.Commit(ctx)),
+						).To(Equal(12*telem.SecondTS + 1))
+						Expect(MustSucceed(w.Undecided())).To(BeFalse())
+						Expect(MustSucceed(h.Undecided())).To(BeFalse())
+						d := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(d.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{3}),
+							a.AddSamples(3),
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed2(
+							d.CommitHeldUnless(ctx, 13*telem.SecondTS+1, nil, nil),
+						)
+						Expect(d.Close()).To(Succeed())
+						Expect(MustSucceed(w.Undecided())).To(BeTrue())
+						Expect(MustSucceed(h.Undecided())).To(BeTrue())
+						MustSucceed2(
+							iw.WriteUnless(ctx, telem.NewSeriesSecondsTSV(13), nil),
+						)
+						MustSucceed(iw.Commit(ctx))
+						MustSucceed2(
+							h.CommitHeldUnless(ctx, 13*telem.SecondTS+1, nil, nil),
+						)
+						Expect(stored(ctx)).To(Equal([]int64{0, 1, 2, 3}))
+						Expect(MustSucceed(w.Undecided())).To(BeFalse())
+						Expect(MustSucceed(h.Undecided())).To(BeFalse())
+						Expect(h.Close()).To(Succeed())
+						Expect(w.Close()).To(Succeed())
+						Expect(reports).To(BeEmpty())
+					},
+				)
 				DescribeTable(
 					"Close of a writer whose last write skip held, which reports only "+
 						"the samples that the writer wrote",

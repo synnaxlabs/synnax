@@ -5864,3 +5864,166 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			))
 		})
 })
+
+var _ = Describe("Writer commit of the samples that a closed holder handed", func() {
+	for fsName, openFS := range FileSystems {
+		Context("FS: "+fsName, func() {
+			var (
+				db          *cesium.DB
+				clock, data cesium.ChannelKey
+				reports     chan error
+			)
+			BeforeEach(func(ctx SpecContext) {
+				reports = make(chan error, 64)
+				db = mustOpenDBOnFS(
+					ctx,
+					openFS(),
+					cesium.WithErrorHandler(func(err error) { reports <- err }),
+				)
+				clock, data = GenerateChannelKey(), GenerateChannelKey()
+				createWithIndex(ctx, db, clock, data, telem.Int64T)
+			})
+			open := func(
+				ctx context.Context,
+				start telem.TimeStamp,
+				autoCommit bool,
+				keys ...cesium.ChannelKey,
+			) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels:         keys,
+					Clock:            clock,
+					Start:            start,
+					EnableAutoCommit: new(autoCommit),
+				}))
+			}
+			frameAt := func(seconds ...telem.TimeStamp) cesium.Frame {
+				values := make([]int64, len(seconds))
+				for i, s := range seconds {
+					values[i] = int64(s)
+				}
+				return telem.MultiFrame(
+					[]cesium.ChannelKey{clock, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(seconds...),
+						telem.NewSeriesV(values...),
+					},
+				)
+			}
+			dataFrame := func(values ...int64) cesium.Frame {
+				return telem.UnaryFrame(data, telem.NewSeriesV(values...))
+			}
+			values := func(
+				ctx context.Context,
+				tr telem.TimeRange,
+			) []int64 {
+				GinkgoHelper()
+				series := MustSucceed(db.Read(ctx, tr, data)).Get(data)
+				out := make([]int64, 0, series.Len())
+				for _, s := range series.Series {
+					out = append(out, s.Unmarshal[int64]()...)
+				}
+				return out
+			}
+			// dropReport matches the report for the data sample of a's write at 13 s,
+			// which the index stamps at the position that the handed sample holds.
+			dropReport := func() OmegaMatcher {
+				return And(
+					MatchError(index.ErrDiscontinuous),
+					MatchError(ContainSubstring("dropped the samples of the writer "+
+						"from sample 4 of the domain")),
+				)
+			}
+
+			DescribeTable(
+				"Should store a handed sample at the commit that stamps it, so a read "+
+					"right after the commit returns it",
+				func(ctx SpecContext, autoCommit, wrote bool) {
+					a := open(ctx, 10*telem.SecondTS, autoCommit, clock, data)
+					if wrote {
+						mustWrite(ctx, a, frameAt(10, 11, 12))
+						if !autoCommit {
+							Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
+						}
+					} else {
+						c := open(ctx, 10*telem.SecondTS, false, clock)
+						mustWrite(
+							ctx,
+							c,
+							telem.UnaryFrame(
+								clock,
+								telem.NewSeriesSecondsTSV(10, 11, 12),
+							),
+						)
+						Expect(mustCommit(ctx, c)).To(Equal(12*telem.SecondTS + 1))
+						Expect(c.Close()).To(Succeed())
+						b := open(ctx, 10*telem.SecondTS, false, data)
+						mustWrite(ctx, b, dataFrame(10, 11, 12))
+						Expect(mustCommit(ctx, b)).To(Equal(12*telem.SecondTS + 1))
+						Expect(b.Close()).To(Succeed())
+					}
+					d := open(ctx, 13*telem.SecondTS, false, data)
+					mustWrite(ctx, d, dataFrame(130))
+					Expect(mustCommit(ctx, d)).To(Equal(12*telem.SecondTS + 1))
+					Expect(d.Close()).To(Succeed())
+					mustWrite(ctx, a, frameAt(13))
+					if !autoCommit {
+						MustSucceed2(a.Commit(ctx, nil))
+					}
+					Expect(values(ctx, telem.NewRangeSeconds(13, 14))).
+						To(Equal([]int64{130}))
+					Expect(a.Close()).To(Succeed())
+					Expect(reports).To(Receive(dropReport()))
+					Expect(reports).ToNot(Receive())
+				},
+				Entry(
+					"by a writer that wrote earlier samples of the domain",
+					false,
+					true,
+				),
+				Entry(
+					"by a writer with auto commit that wrote earlier samples of the domain",
+					true,
+					true,
+				),
+				Entry(
+					"by a writer whose only data write in the domain dropped",
+					false,
+					false,
+				),
+			)
+
+			It("Should not store at the commit of a writer whose write dropped the "+
+				"samples that another holder wrote after the drop",
+				func(ctx SpecContext) {
+					a := open(ctx, 10*telem.SecondTS, false, clock, data)
+					mustWrite(ctx, a, frameAt(10, 11, 12))
+					Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
+					o := open(ctx, 13*telem.SecondTS, false, data)
+					mustWrite(ctx, o, dataFrame(130))
+					mustWrite(ctx, a, frameAt(13))
+					mustWrite(ctx, o, dataFrame(140))
+					c := open(ctx, 14*telem.SecondTS, false, clock)
+					mustWrite(
+						ctx,
+						c,
+						telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(14)),
+					)
+					Expect(mustCommit(ctx, c)).To(Equal(14*telem.SecondTS + 1))
+					_, skipped := MustSucceed2(a.Commit(ctx, nil))
+					Expect(skipped).To(BeFalse())
+					Expect(values(ctx, telem.NewRangeSeconds(13, 14))).
+						To(Equal([]int64{130}))
+					Expect(values(ctx, telem.NewRangeSeconds(14, 15))).To(BeEmpty())
+					Expect(mustCommit(ctx, o)).To(Equal(14*telem.SecondTS + 1))
+					Expect(values(ctx, telem.NewRangeSeconds(14, 15))).
+						To(Equal([]int64{140}))
+					Expect(o.Close()).To(Succeed())
+					Expect(c.Close()).To(Succeed())
+					Expect(a.Close()).To(Succeed())
+					Expect(reports).To(Receive(dropReport()))
+					Expect(reports).ToNot(Receive())
+				})
+		})
+	}
+})

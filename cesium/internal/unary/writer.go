@@ -1207,8 +1207,12 @@ func (w *Writer) commitHanded(
 	return true, false, w.commitAt(ctx, dw, end, k, g)
 }
 
-// Undecided returns true when no commit stores samples of the writer's last write until
-// the index can place the stamps of a write that comes before them or with them.
+// Undecided returns true when a commit of the writer stores more samples once it sees
+// the stamps of the index commit that runs with it. That is when no commit stores
+// samples of the writer's last write until the index can place the stamps of a write
+// that comes before them or with them, or when the domain holds samples that closed
+// holders handed to it and that no commit stored, whether or not the writer wrote in
+// the domain.
 func (w *Writer) Undecided() (bool, error) {
 	if w.closed {
 		return false, w.wrapError(ErrWriterClosed)
@@ -1217,7 +1221,8 @@ func (w *Writer) Undecided() (bool, error) {
 	err := w.claim.Use(func(dw *sharedWriter) error {
 		s := dw.session
 		undecided = w.wrote == s && len(s.pairings) > 0 &&
-			s.pairings[0].verdict == pending && s.pairings[0].from < w.wroteTo
+			s.pairings[0].verdict == pending && s.pairings[0].from < w.wroteTo ||
+			s.handedTo() > s.committed.Load()
 		return nil
 	})
 	return undecided, w.wrapError(err)
@@ -1231,8 +1236,9 @@ func (w *Writer) Dropped() bool { return w.dropped }
 // WrittenTo returns where the last sample that a commit of the writer stores sits: it
 // is sample n-1 counted from the stamp ref, in the index of the writer's channel. That
 // is the last sample that the writer stored or, when its last write dropped, the last
-// sample of the domain at the drop, as the writer still commits that domain. It returns
-// a zero n when there is no such sample.
+// sample of the domain at the drop, as the writer still commits that domain. A dropped
+// write takes no positions, so a commit of the writer stores no sample that another
+// holder writes after the drop. It returns a zero n when there is no such sample.
 func (w *Writer) WrittenTo() (ref telem.TimeStamp, n int64) {
 	switch {
 	case *w.cfg.Unstored:
