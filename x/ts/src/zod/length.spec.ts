@@ -83,6 +83,43 @@ describe("length", () => {
     });
   });
 
+  describe("label", () => {
+    it.each([
+      [
+        "minLength",
+        z.string().check(zod.minLength(4, { label: "Name" })),
+        "ab",
+        "Name must be at least 4 characters long",
+      ],
+      [
+        "maxLength",
+        z.string().check(zod.maxLength(1, { label: "Name" })),
+        "ab",
+        "Name must be at most 1 characters long",
+      ],
+      [
+        "minBytes",
+        binary.bytesZ.check(zod.minBytes(1, { label: "Sync" })),
+        "",
+        "Sync must be at least 1 bytes long",
+      ],
+      [
+        "maxBytes",
+        binary.bytesZ.check(zod.maxBytes(1, { label: "Sync" })),
+        "AQI=",
+        "Sync must be at most 1 bytes long",
+      ],
+      [
+        "maxUTF8Bytes",
+        z.string().check(zod.maxUTF8Bytes(2, { label: "Node" })),
+        "abc",
+        "Node must be at most 2 bytes long",
+      ],
+    ])("should name the field in the message of %s", (_, schema, value, message) => {
+      expect(schema.safeParse(value).error?.issues[0]?.message).toEqual(message);
+    });
+  });
+
   // Each text decodes to fewer bytes than it has characters, so a bound that counted
   // the text would give the wrong result.
   describe("minBytes", () => {

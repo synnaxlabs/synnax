@@ -135,6 +135,5 @@ class Button(Symbol):
         return props
 
     def press(self) -> None:
-        """Press button."""
         self._disable_edit_mode()
         self.click()

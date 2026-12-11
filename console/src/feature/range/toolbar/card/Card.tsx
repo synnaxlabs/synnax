@@ -22,6 +22,7 @@ import { type CSSProperties, Fragment, type ReactElement } from "react";
 
 import { Time } from "@/feature/range/toolbar/time";
 import { CSS } from "@/platform/css";
+import { Range } from "@/platform/range";
 
 const B = "range-card";
 const CHILD_LIMIT = 6;
@@ -117,22 +118,24 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
           ))}
         </div>
       )}
-      <div className={CSS.BE(B, "time")}>
-        <Text.Text el="span" variant="numeric">
-          {at(tr.start, now, true)}
-          {!openEnd && (
-            <>
-              <Icon.Arrow.Right />
-              {live ? "Now" : at(end, now, !sameDay)}
-            </>
-          )}
-        </Text.Text>
-        {!openEnd && (
-          <Text.Text el="span" variant="numeric" className={CSS.BE(B, "total")}>
-            {Time.formatSpan(tr.start, end)}
+      {Range.scheduled(tr) && (
+        <div className={CSS.BE(B, "time")}>
+          <Text.Text el="span" variant="numeric">
+            {at(tr.start, now, true)}
+            {!openEnd && (
+              <>
+                <Icon.Arrow.Right />
+                {live ? "Now" : at(end, now, !sameDay)}
+              </>
+            )}
           </Text.Text>
-        )}
-      </div>
+          {!openEnd && (
+            <Text.Text el="span" variant="numeric" className={CSS.BE(B, "total")}>
+              {Time.formatSpan(tr.start, end)}
+            </Text.Text>
+          )}
+        </div>
+      )}
       {children.length > 0 && (
         <>
           {/* A strip needs both ends and every child to place them in time. */}
@@ -158,9 +161,11 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
                 >
                   <span className={CSS.BE(B, "mark")} />
                   <span className={CSS.BE(B, "child-name")}>{c.name}</span>
-                  <Text.Text el="span" variant="numeric" color={9}>
-                    {Time.formatSpan(v.start, running ? now : v.end)}
-                  </Text.Text>
+                  {(running || !v.end.equals(TimeStamp.MAX)) && (
+                    <Text.Text el="span" variant="numeric" color={9}>
+                      {Time.formatSpan(v.start, running ? now : v.end)}
+                    </Text.Text>
+                  )}
                 </div>
               );
             })}

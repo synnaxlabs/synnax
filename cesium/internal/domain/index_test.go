@@ -53,23 +53,34 @@ var _ = Describe("Index", func() {
 		commitDuringConflicts := func(ctx context.Context, conflicting *domain.Writer) {
 			GinkgoHelper()
 			grown := openWriter(ctx, conflictAt)
-			Expect(grown.Commit(ctx, conflictAt+1, nil)).To(Succeed())
+			Expect(
+				grown.CommitPrefix(ctx, conflictAt+1, grown.Len(), nil),
+			).To(Succeed())
 			var wg sync.WaitGroup
 			wg.Go(func() {
 				defer GinkgoRecover()
 				for range commits {
 					Expect(
-						conflicting.Commit(ctx, conflictAt+telem.SecondTS, nil),
+						conflicting.CommitPrefix(
+							ctx,
+							conflictAt+telem.SecondTS,
+							conflicting.Len(),
+							nil,
+						),
 					).To(MatchError(domain.ErrWriteConflict))
 				}
 			})
 			wg.Go(func() {
 				defer GinkgoRecover()
 				for i := range commits {
-					Expect(grown.Commit(
-						ctx,
-						conflictAt+telem.TimeStamp(i)+2, nil,
-					)).To(Succeed())
+					Expect(
+						grown.CommitPrefix(
+							ctx,
+							conflictAt+telem.TimeStamp(i)+2,
+							grown.Len(),
+							nil,
+						),
+					).To(Succeed())
 				}
 			})
 			wg.Wait()
@@ -85,7 +96,7 @@ var _ = Describe("Index", func() {
 			ctx SpecContext,
 		) {
 			w := openWriter(ctx, 5*telem.SecondTS)
-			Expect(w.Commit(ctx, 6*telem.SecondTS, nil)).To(Succeed())
+			Expect(w.CommitPrefix(ctx, 6*telem.SecondTS, w.Len(), nil)).To(Succeed())
 			commitDuringConflicts(ctx, w)
 		})
 	})

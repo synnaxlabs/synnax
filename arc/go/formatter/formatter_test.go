@@ -151,6 +151,16 @@ var _ = Describe("Formatter", func() {
 			"sequence main {\n    stage s {\n        true => next\n    }\n    a := 1 }",
 		),
 		Entry(
+			"moves a declaration with a multi-line string as a block",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` // note\n}",
+			"sequence main {\n    a := `one\ntwo` // note\n    stage s {\n        true => next\n    }\n}",
+		),
+		Entry(
+			"leaves a multi-line string that ends on the closing brace's line alone",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` }",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` }",
+		),
+		Entry(
 			"hoists below a parameter list on several lines",
 			"sequence main(\n    x f32,\n) {\n    stage s {\n        true => next\n    }\n    a := 1\n}",
 			"sequence main(\n    x f32,\n) {\n    a := 1\n    stage s {\n        true => next\n    }\n}",
@@ -1004,6 +1014,16 @@ var _ = Describe("Formatter", func() {
 			"default at end moves to top",
 			"authority (valve 100 vent 150 200)",
 			"authority (\n    200\n    valve 100\n    vent 150\n)\n",
+		),
+		Entry(
+			"keeps the dots of a channel path",
+			"authority (sensors.valve 100 200)",
+			"authority (\n    200\n    sensors.valve 100\n)\n",
+		),
+		Entry(
+			"keeps the dots of a path on its own line",
+			"authority (\n    sensors.valve 100\n    vent 150\n)",
+			"authority (\n    sensors.valve 100\n    vent 150\n)\n",
 		),
 	)
 

@@ -53,6 +53,20 @@ describe("errors", () => {
       expect(ErrorOne.matches(decoded)).toBe(true);
     });
 
+    it("should keep one provider when the same pair registers twice", () => {
+      class Twice extends errors.createTyped("twice") {}
+      let calls = 0;
+      const encode: errors.Encoder = () => {
+        calls++;
+        return null;
+      };
+      const decode: errors.Decoder = () => null;
+      errors.register({ encode, decode });
+      errors.register({ encode, decode });
+      errors.encode(new Twice());
+      expect(calls).toBe(1);
+    });
+
     test("should correctly encode/decode a null error", () => {
       const encoded = errors.encode(null);
       expect(encoded.type).toEqual(errors.NONE);

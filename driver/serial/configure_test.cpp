@@ -311,7 +311,7 @@ TEST_F(SerialConfigure, WritesPortStatusToCore) {
         ASSERT_NIL_P(retrieve(*this->client, this->port.key.to_string()))
     );
     report(transport::Reach::REACHED, x::errors::NIL);
-    const auto reported = this->ctx->resource_snapshot();
+    const auto reported = this->ctx->device_snapshot();
     ASSERT_EQ(reported.size(), 1);
     task::DeviceStatusCache cache(this->client, this->port.rack);
     cache.set(reported[0]);

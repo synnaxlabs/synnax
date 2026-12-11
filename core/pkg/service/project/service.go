@@ -129,6 +129,9 @@ func (s *Service) Children(
 	return resource.Dependents(ctx, snap, s.table, key)
 }
 
+// Idempotency returns the idempotency index of projects.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		indexes: s.indexes,

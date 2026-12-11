@@ -455,6 +455,26 @@ describe("Joins", () => {
       expect(joins.joined(INDEX)).toBe(true);
     });
 
+    it("should hold data that comes ahead of its index after a stream-only stretch", () => {
+      const { joins } = createJoins();
+      joins.landed(INDEX, waitsOf(joins, INDEX, DATA));
+      // A stream-only writer streams in a stretch above the one that the writer which
+      // stores after it continues.
+      const streamOnly = block.alignmentOf(5, 0);
+      joins.write(
+        createFrame(
+          [INDEX, createIndex([1, 2], streamOnly)],
+          [DATA, createData([10, 20], streamOnly)],
+        ),
+      );
+      const { waiting } = joins.write(createFrame([DATA, createData([30, 40], 0n)]));
+      expect(waiting).toEqual(new Set([INDEX]));
+      joins.write(createFrame([INDEX, createIndex([3, 4], 0n)]));
+      expect(joins.held(DATA).map((h) => Array.from(h.series).map(Number))).toEqual([
+        [30, 40],
+      ]);
+    });
+
     describe("pauses", () => {
       it("should place a data series after a pause past a hole", () => {
         const { store, joins } = createJoined();
