@@ -102,6 +102,9 @@ struct Spill {
     x::errors::Error close_err;
     /// @brief the held segments of the closed writer that are not yet sent.
     std::deque<std::uint64_t> keys;
+    /// @brief the frames after keys that the spool refused while the Core was
+    /// reachable. They go to the Core after keys.
+    std::deque<x::telem::Frame> unstored;
     /// @brief encodes and stores pending in the spool.
     std::thread thread;
 };
@@ -186,6 +189,10 @@ struct ForwarderConfig {
     /// @brief the shortest time between two commits of a spill replay. Each commit
     /// syncs the read offset to the disk.
     x::telem::TimeSpan commit_interval = x::telem::SECOND;
+    /// @brief the most frames between two commits of a spill replay. After a lost Core
+    /// writer, the Core can hold the frames since the last commit, and the next writer
+    /// learns this with one open for each of them.
+    size_t commit_frames = 256;
     /// @brief warns while the queue lags, as report() says. Once a frame drops, it
     /// reports the drop count instead, and leaves the final count when the forwarder
     /// closes. Called from the forwarder thread only.
@@ -337,6 +344,7 @@ class Forwarder {
     const std::chrono::nanoseconds drop_report_interval;
     const std::chrono::nanoseconds drain_timeout;
     const std::chrono::nanoseconds commit_interval;
+    const size_t commit_frames;
     const Warn warn;
     /// @brief the description of the warning that the queue lags.
     const std::string lag_description;
@@ -472,6 +480,9 @@ class Forwarder {
     std::atomic<bool> reachable = false;
     /// @brief true once interrupt() ends the writes that wait for space.
     std::atomic<bool> interrupted = false;
+    /// @brief true while a spill holds frames that the spool refused. A write to a full
+    /// budget then waits for the Core, as without a spool.
+    std::atomic<bool> spill_refused = false;
     /// @brief true while a write waits for the queue to drain.
     std::atomic<bool> pacing = false;
     /// @brief the steady clock time at which a write last waited for the queue to
@@ -961,11 +972,9 @@ class Forwarder {
         firsts.reserve(keys.size());
         for (const auto key: keys)
             firsts.emplace_back(this->first_time(key), key);
-        std::stable_sort(
-            firsts.begin(),
-            firsts.end(),
-            [](const auto &a, const auto &b) { return a.first < b.first; }
-        );
+        std::ranges::stable_sort(firsts, [](const auto &a, const auto &b) {
+            return a.first < b.first;
+        });
         for (size_t i = 0; i < keys.size(); i++)
             keys[i] = firsts[i].second;
         if (keys.empty()) return false;
@@ -977,7 +986,7 @@ class Forwarder {
 
     /// @returns the first timestamp of the held segment key, or zero when it cannot
     /// be read or has no frame, so peek() handles it first.
-    x::telem::Timestamp first_time(const std::uint64_t key) const {
+    [[nodiscard]] x::telem::Timestamp first_time(const std::uint64_t key) const {
         auto [reader, err] = this->spool->open_reader(key);
         if (err) return x::telem::Timestamp(0);
         const auto [fr, r_err] = reader->read();
@@ -1434,6 +1443,14 @@ class Forwarder {
                     out = &kept;
                 }
                 if (out->empty()) continue;
+                // The frames after a refused one stay in memory, in order.
+                if (!run.unstored.empty()) {
+                    if (this->reachable)
+                        run.unstored.push_back(out->shallow_copy());
+                    else
+                        refused++;
+                    continue;
+                }
                 x::errors::Error err;
                 if (run.writer == nullptr)
                     std::tie(run.writer, err) = this->open_segment(true, true);
@@ -1442,7 +1459,13 @@ class Forwarder {
                     run.err = x::errors::NIL;
                     continue;
                 }
-                refused++;
+                // A reachable Core can take the frame, so the spill keeps it for the
+                // Core, and later writes wait for the Core.
+                if (this->reachable) {
+                    run.unstored.push_back(out->shallow_copy());
+                    this->spill_refused = true;
+                } else
+                    refused++;
                 // The next frame starts a new segment, so the spill takes frames
                 // again once the spool does.
                 refused += this->close_spill_writer(run);
@@ -1527,6 +1550,12 @@ class Forwarder {
         for (const auto key: run.keys)
             this->spool->share(key);
         run.keys.clear();
+        size_t unspooled = 0;
+        for (const auto &fr: run.unstored)
+            if (this->store(fr)) unspooled++;
+        run.unstored.clear();
+        this->spill_refused = false;
+        if (unspooled > 0) this->count_unspooled(unspooled);
     }
 
     /// @brief sets aside the spill segment key when err shows that it fails its
@@ -1688,13 +1717,13 @@ class Forwarder {
         return x::errors::Error(SPILL_STORED, message);
     }
 
-    /// @brief sends the frames of run to writer in order. Once commit_interval passes,
-    /// and at the end of each segment, it commits on the Core, then stores the read
-    /// offset, so a reader of the segment starts after the frames that the Core
-    /// confirmed. It removes each segment once the Core confirms all of
-    /// it, and gives what is left to the drainer once the drain timeout passes. When a
-    /// commit lacks control, it counts the frames of the commit as Drops::uncontrolled
-    /// and goes on.
+    /// @brief sends the frames of run to writer in order. Once commit_interval passes
+    /// or commit_frames frames go out, and at the end of each segment, it commits on
+    /// the Core, then stores the read offset, so a reader of the segment starts after
+    /// the frames that the Core confirmed. It removes each segment once the Core
+    /// confirms all of it, and gives what is left to the drainer once the drain timeout
+    /// passes. When a commit lacks control, it counts the frames of the commit as
+    /// Drops::uncontrolled and goes on.
     /// @returns the Core error, SPILL_UNREAD, SPILL_SHARED, or SPILL_STORED that
     /// stopped it. run keeps the unsent segments then. The spool marks the unconfirmed
     /// frames as sent, or, after an overlap at a marked frame, stores the read offset
@@ -1803,8 +1832,9 @@ class Forwarder {
                     }
                     unconfirmed += frame_bytes(*fr);
                     frames++;
-                    if (!marked && std::chrono::steady_clock::now() - committed_at <
-                                       this->commit_interval)
+                    if (!marked && frames < this->commit_frames &&
+                        std::chrono::steady_clock::now() - committed_at <
+                            this->commit_interval)
                         continue;
                 }
                 if (const auto c_err = writer.commit()) {
@@ -1843,6 +1873,11 @@ class Forwarder {
             }
             run.keys.pop_front();
         }
+        while (!run.unstored.empty()) {
+            if (const auto w_err = writer.write(run.unstored.front())) return w_err;
+            run.unstored.pop_front();
+        }
+        this->spill_refused = false;
         return x::errors::NIL;
     }
 
@@ -2264,6 +2299,7 @@ public:
         drop_report_interval(cfg.drop_report_interval.chrono()),
         drain_timeout(cfg.drain_timeout.chrono()),
         commit_interval(cfg.commit_interval.chrono()),
+        commit_frames(cfg.commit_frames),
         warn(cfg.warn),
         lag_description(
             "More than " + format_size(this->budget->size() / 2) +
@@ -2364,7 +2400,8 @@ private:
                 if (this->err) return this->err;
                 run = this->spill;
             }
-            if (run == nullptr) {
+            // While the spool refuses the spill, a reachable Core takes the frame.
+            if (run == nullptr || (this->spill_refused && this->reachable)) {
                 auto [started, err] = this->queue_frame(fr, bytes, filtered, held);
                 if (err || started == nullptr) return err;
                 run = std::move(started);
@@ -2413,7 +2450,8 @@ private:
         };
         bool reserved = fits();
         if (!reserved) this->waited = true;
-        if (!reserved && this->spool == nullptr && this->reachable) {
+        if (!reserved && (this->spool == nullptr || this->spill_refused) &&
+            this->reachable) {
             const auto need = bytes > this->budget->size() ? 0 : bytes;
             this->budget->wait(need, [&] {
                 reserved = fits();
