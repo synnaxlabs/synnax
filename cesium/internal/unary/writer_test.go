@@ -1614,9 +1614,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						).Count()).To(Equal(0))
 					},
 				)
-				Specify(
+				DescribeTable(
 					"Write at an alignment into an empty domain after a skipped write",
-					func(ctx SpecContext) {
+					func(ctx SpecContext, firstHeld int) {
 						Expect(unary.Write(
 							ctx,
 							indexDB,
@@ -1628,11 +1628,15 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							unary.WriterConfig{Start: 10 * telem.SecondTS},
 						)))
 						a := telem.NewAlignment(5, 0)
+						asked := 0
 						_, skipped := MustSucceed2(w.WriteAtUnless(
 							telem.NewSeries([]int64{1}),
 							a,
 							0,
-							func(channel.Key) bool { return true },
+							func(channel.Key) bool {
+								asked++
+								return asked >= firstHeld
+							},
 						))
 						Expect(skipped).To(BeTrue())
 						Expect(w.WriteAtUnless(
@@ -1667,6 +1671,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						}
 						Expect(values).To(Equal([]int64{2}))
 					},
+					Entry("before the claim's lock", 1),
+					Entry("under the claim's lock", 2),
 				)
 				Specify(
 					"Commit end after a control handoff",

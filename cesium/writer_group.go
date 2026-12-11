@@ -208,13 +208,13 @@ func (w *idxWriter) write(
 }
 
 // writeAfterGap writes series, stamped with a, after another holder of the claim of
-// uWriter wrote its domain to another position, or after writes that skipped the
-// channel left it no domain. It restarts the domain and writes series there. When the
-// index does not stamp the samples of the domain or the first sample of series yet, it
-// writes series at the next position of the domain instead, and sends a warning to the
-// error handler, as those samples read at the wrong stamps.
-// It returns the alignment of the first sample written, and true when skip holds a
-// channel.
+// uWriter wrote its domain to another position, or when the domain holds no samples
+// after an earlier write of the group wrote or skipped the channel. It restarts the
+// domain and writes series there. When the index does not stamp the samples of the
+// domain or the first sample of series yet, it writes series at the next position of
+// the domain instead, and sends a warning to the error handler, as those samples read
+// at the wrong stamps. It returns the alignment of the first sample written, and true
+// when skip holds a channel.
 func (w *idxWriter) writeAfterGap(
 	ctx context.Context,
 	uWriter *unaryWriterState,
