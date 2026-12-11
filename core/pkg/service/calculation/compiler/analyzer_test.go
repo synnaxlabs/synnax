@@ -748,25 +748,30 @@ var _ = Describe("Scopes", func() {
 		Expect(sym.Kind).To(Equal(symbol.KindChannel))
 	})
 
-	DescribeTable("Should hold no scope", func(
+	It("Should hold the scopes of an expression that returns no value", func(
 		ctx SpecContext,
-		expression string,
-		message string,
 	) {
 		a := compiler.NewAnalyzer(StaticResolver{sensor})
-		res, err := analyze(ctx, a, formula{Name: "calc", Expression: expression})
+		res, err := analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "sensor := 1.0\nsensor + 1",
+		})
+		Expect(err).To(MatchError(ContainSubstring("returns no value")))
+		Expect(res.Scoped()).To(BeTrue())
+		sym := MustSucceed(res.ScopeAt(2, 0).Resolve(ctx, "sensor"))
+		Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
+	})
+
+	It("Should hold no scope for an expression that does not parse", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{sensor})
+		res, err := analyze(ctx, a, formula{Name: "calc", Expression: "return ("})
 		Expect(err).To(And(
 			BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
-			MatchError(ContainSubstring(message)),
+			MatchError(ContainSubstring("syntax error")),
 		))
 		Expect(res.Scoped()).To(BeFalse())
 		Expect(res.ScopeAt(1, 0)).To(BeNil())
-	},
-		Entry("for an expression that does not parse", "return (", "syntax error"),
-		Entry(
-			"for an expression that returns no value",
-			"sensor + 1",
-			"returns no value",
-		),
-	)
+	})
 })

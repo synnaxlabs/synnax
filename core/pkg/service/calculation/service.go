@@ -129,6 +129,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
+	disconnect := s.table.Observe().OnChange(s.moveCascadeStamps)
+	if !ok(nil, xio.NoFailCloserFunc(disconnect)) {
+		return nil, err
+	}
 	return s, nil
 }
 

@@ -30,7 +30,8 @@ import (
 // through has written so far, and the newest stamp, for a later call to pass as since.
 // A key can name a calculation that a commit deleted. A zero since returns every
 // calculation in snap, and only a zero since reads snap. Called under a snapshot or the
-// write lock, its answer agrees with what snap reads.
+// write lock, its answer agrees with what snap reads, except that a calculation that a
+// cascade deletes shows only once its commit returns.
 func (s *Service) TextWritten(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -159,4 +160,17 @@ func (s *Service) moveStamps(tx gorp.Tx, keys ...Key) {
 		s.written.Move(keys...)
 		return nil
 	})
+}
+
+// moveCascadeStamps moves the write stamp of each calculation that a commit deletes by
+// a cascade, such as the delete of its output, which runs no code of the service.
+func (s *Service) moveCascadeStamps(
+	_ context.Context,
+	changes gorp.TxReader[Key, Calculation],
+) {
+	for c := range changes {
+		if c.Kind == gorp.ChangeDelete && c.Derived {
+			s.written.Move(c.Key)
+		}
+	}
 }
