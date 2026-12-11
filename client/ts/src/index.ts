@@ -65,6 +65,7 @@ export {
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,
+  UnsupportedRuntimeError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";

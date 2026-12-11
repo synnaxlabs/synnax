@@ -22,6 +22,7 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { FLAGS } from "@/flags";
 import type { Device as PlatformDevice } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
@@ -95,3 +96,16 @@ export const FIND_HARDWARE: Findable[] = [
   { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
   ETHERCAT_HARDWARE,
 ];
+
+const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
+  ...(FLAGS.typedCANBuses ? { [CAN.Device.INTEGRATION_KEY]: CAN.Bus.Connect } : {}),
+};
+
+/**
+ * The integrations that the connect picker connects by address. With `typedCANBuses`
+ * on, a new CAN bus goes to its typed bus table.
+ */
+export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
+  const Connect = TYPED_CONNECTS[n.key];
+  return Connect == null ? n : { ...n, Connect };
+});

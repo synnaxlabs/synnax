@@ -19,7 +19,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "failure_log"
 
 # The texts that GitHub and the tools print, as they show in job logs and annotations.
 LOST = (
-    "The self-hosted runner: agent-claude-7 lost communication with the server. Verify"
+    "The self-hosted runner: host-agent-1-r3 lost communication with the server. Verify"
     " the machine is running and has a healthy network connection."
 )
 SHUTDOWN = (
