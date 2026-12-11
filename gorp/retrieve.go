@@ -336,8 +336,9 @@ func (r Retrieve[K, E]) countScan(
 	}()
 	var (
 		gorpCtx = newContext(ctx, snap)
-		s       = newSink(Entries[K, E]{}, false)
+		s       sink[K, E]
 	)
+	s.bind(&Entries[K, E]{}, false)
 	for iter.First(); iter.Valid(); iter.Next() {
 		rawKey := iter.Key()
 		rawValue := iter.Iterator.Value()
@@ -403,8 +404,12 @@ func (f Filter[K, E]) read(
 		match, err = f.matchRaw(encoded, value)
 	}
 	var e *E
-	if match && err == nil {
-		e, err = s.decode(reader.snap, value)
+	if match && err == nil && s.pointer {
+		e, err = s.decodePointer(reader.snap, value)
+	} else if match && err == nil {
+		e = s.target()
+		err = reader.snap.Decode(value, e)
+		s.cur = e
 	}
 	if match && err == nil {
 		match, err = f.matchEval(ctx, e, encoded, value)
@@ -451,7 +456,8 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 	r.entries.ensureCap(capacity)
 	// Nothing can reject the one candidate of a read of one key with no eval filter, so
 	// it decodes straight into the bound entry.
-	s := newSink(r.entries, len(keys) == 1 && r.filter.eval == nil)
+	var s sink[K, E]
+	s.bind(&r.entries, len(keys) == 1 && r.filter.eval == nil)
 	for i, k := range keys {
 		if stops && validCount == r.limit {
 			break
@@ -526,8 +532,9 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		validCount int
 		match      bool
 		gorpCtx    = newContext(ctx, snap)
-		s          = newSink(r.entries, false)
+		s          sink[K, E]
 	)
+	s.bind(&r.entries, false)
 	reader := wrapReader[K, E](snap, r.keyPrefix)
 	iter, err := reader.OpenIterator(
 		IterOptions{prefix: r.prefix, after: r.encodedAfter()},
@@ -603,7 +610,8 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	if r.limit > 0 {
 		batch = max(r.limit, minWalkBatch)
 	}
-	s := newSink(Entries[K, E]{entries: &matched, isMultiple: true}, false)
+	var s sink[K, E]
+	s.bind(&Entries[K, E]{entries: &matched, isMultiple: true}, false)
 	// A walk with no limit keeps every match and sorts them into place at the end.
 	snapshot := batch == 0
 	for k, holds := range r.orderBy.walk(r.filter.keys, batch) {

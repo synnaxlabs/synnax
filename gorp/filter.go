@@ -296,8 +296,9 @@ func keptBy[K Key, E Entry[K]](
 		reader  = wrapReader[K, E](snap, nil)
 		gorpCtx = newContext(ctx, snap)
 		checks  = Filter[K, E]{raw: raw, eval: eval}
-		s       = newSink(Entries[K, E]{}, false)
+		s       sink[K, E]
 	)
+	s.bind(&Entries[K, E]{}, false)
 	return func(k K) (bool, error) {
 		for _, contains := range probes {
 			if !contains(k) {

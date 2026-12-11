@@ -152,11 +152,11 @@ type sink[K Key, E Entry[K]] struct {
 	direct bool
 }
 
-// newSink returns a sink that keeps candidates in the binding of entries. A direct sink
+// bind sets a zero sink to keep candidates in the binding of entries. A direct sink
 // decodes a value candidate into the bound entry, so its read must keep any candidate
 // it decodes. The read adds kept to the changes of entries when it ends.
-func newSink[K Key, E Entry[K]](entries Entries[K, E], direct bool) sink[K, E] {
-	s := sink[K, E]{pointer: isPointer[E]()}
+func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
+	s.pointer = isPointer[E]()
 	switch {
 	case entries.values != nil:
 		s.values = entries.values
@@ -169,7 +169,6 @@ func newSink[K Key, E Entry[K]](entries Entries[K, E], direct bool) sink[K, E] {
 		s.entry = entries.entry
 		s.direct = direct && !s.pointer && s.entry != nil
 	}
-	return s
 }
 
 // decode decodes data into a zeroed value and returns a pointer to it.
@@ -177,12 +176,7 @@ func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (*E, error) {
 	if s.pointer {
 		return s.decodePointer(d, data)
 	}
-	var e *E
-	if s.entries != nil {
-		e = s.next()
-	} else {
-		e = s.valueTarget()
-	}
+	e := s.target()
 	if err := d.Decode(data, e); err != nil {
 		return nil, err
 	}
@@ -190,25 +184,19 @@ func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (*E, error) {
 	return e, nil
 }
 
-// next zeroes the element of buf past its length, growing buf when it is full, and
-// returns a pointer to that element.
-func (s *sink[K, E]) next() *E {
-	if len(s.buf) == cap(s.buf) {
-		s.buf = slices.Grow(s.buf, 1)
-	}
-	e := &s.buf[:len(s.buf)+1][len(s.buf)]
-	var zero E
-	*e = zero
-	return e
-}
-
-// valueTarget returns the zeroed value that a candidate of a value E decodes into when
-// the read binds no slice.
-func (s *sink[K, E]) valueTarget() *E {
+// target returns the zeroed value that a candidate of a value E decodes into. The
+// caller sets cur to it after the decode.
+func (s *sink[K, E]) target() *E {
 	var e *E
-	if s.direct {
+	switch {
+	case s.entries != nil:
+		if len(s.buf) == cap(s.buf) {
+			s.buf = slices.Grow(s.buf, 1)
+		}
+		e = &s.buf[:len(s.buf)+1][len(s.buf)]
+	case s.direct:
 		e = s.entry
-	} else {
+	default:
 		if s.scratch == nil {
 			s.scratch = new(E)
 		}
