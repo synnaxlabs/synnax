@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -73,7 +74,9 @@ struct DrainerConfig {
 };
 
 /// @brief sends the closed segments of a spool to the Core on its own thread, oldest
-/// first, whenever the Core is reachable. It writes each segment through a PersistOnly
+/// first, whenever the Core is reachable. When segments share a channel, it sends
+/// their frames in time order, and switches between their writers where their times
+/// cross. It writes each segment through a PersistOnly
 /// writer that starts at the first timestamp of the segment, with auto commit off, and
 /// moves the read offset of the segment only after a commit succeeds. It removes each
 /// segment once the Core has all of it.
@@ -97,8 +100,22 @@ class Drainer {
     void run();
     /// @brief waits for span or a stop. Returns false on a stop.
     bool wait(x::telem::TimeSpan span);
-    /// @brief sends the segment, and removes or sets it aside when done.
-    x::errors::Error drain(std::uint64_t key);
+    /// @brief the channels of a segment and the time of its next frame to send.
+    struct Head {
+        std::vector<std::uint32_t> channels;
+        std::optional<x::telem::Timestamp> next;
+    };
+
+    /// @returns the head of each segment of keys that the drainer can read now.
+    [[nodiscard]] std::map<std::uint64_t, Head>
+    heads(const std::vector<std::uint64_t> &keys) const;
+    /// @brief sends the segment, and removes or sets it aside when done. Stops before
+    /// the first frame later than bound, and sets paused to its time.
+    x::errors::Error drain(
+        std::uint64_t key,
+        std::optional<x::telem::Timestamp> bound,
+        std::optional<x::telem::Timestamp> &paused
+    );
     /// @returns an error when the Core that the client reaches is not the cluster of
     /// the drainer.
     [[nodiscard]] x::errors::Error check_cluster() const;
