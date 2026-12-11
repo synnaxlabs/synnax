@@ -21,6 +21,7 @@ import {
 
 import { Aether } from "@/aether";
 import { canvas } from "@/vis/canvas/aether";
+import { render } from "@/vis/render";
 
 interface ContextValue {
   move: (target: readonly string[], client: xy.XY) => void;
@@ -53,8 +54,8 @@ export interface PointerProps extends PropsWithChildren {
 export const Pointer = ({ container, children }: PointerProps): ReactElement => {
   const { setState } = Aether.useLifecycle({
     type: canvas.Pointer.TYPE,
-    schema: canvas.pointerStateZ,
-    initialState: canvas.ZERO_POINTER_STATE,
+    schema: render.pointerStateZ,
+    initialState: render.ZERO_POINTER_STATE,
   });
   const pending = useRef<Move | null>(null);
   const frame = useRef<number | null>(null);
@@ -93,7 +94,7 @@ export const Pointer = ({ container, children }: PointerProps): ReactElement => 
     flush();
     if (sent.current == null || !deep.equal(sent.current, target)) return;
     sent.current = null;
-    setState(canvas.ZERO_POINTER_STATE);
+    setState(render.ZERO_POINTER_STATE);
   };
 
   useEffect(

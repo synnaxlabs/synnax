@@ -72,10 +72,10 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 import type { Viewport } from "@/viewport";
-import type { canvas } from "@/vis/canvas/aether";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
+import type { render as visRender } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
@@ -643,7 +643,10 @@ describe("LinePlot", () => {
       await waitFor(() => expect(pointer.value.target).toBeNull());
     });
 
-    const plotPointer = (): { pointer: canvas.PointerContext; viewport: Element } => {
+    const plotPointer = (): {
+      pointer: visRender.PointerContext;
+      viewport: Element;
+    } => {
       const plotRoot = roots.find((r) =>
         all(r).some((c) => c instanceof lineplot.LinePlot),
       );
