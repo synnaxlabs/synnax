@@ -163,8 +163,8 @@ func (w *Writer) waitStamps(
 
 // pullBack cuts back to its durable view the visible data of each writer that pins the
 // clock of w, the stamps of which w took back in taken, so no reader finds data without
-// its stamps, and returns the samples that it took. It then fails the waits that need
-// those stamps.
+// its stamps. It then fails the waits that need those stamps, and returns the samples
+// that it cut.
 func (s *State) pullBack(w *Writer, taken []Taken) []Taken {
 	clock := w.cfg.Clock
 	if _, written := w.types[clock]; !written {
