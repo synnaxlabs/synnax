@@ -298,6 +298,7 @@ var _ = Describe("Writer CommitHeld", func() {
 					mustWrite(ctx, clock, clockFrame(11, data, other))
 					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{data})).
 						To(Succeed())
+					Expect(stored(ctx, data)).To(Equal([]int64{10}))
 					_, skipped := MustSucceed2(
 						clock.Write(ctx, clockFrame(12, data, other), skipData),
 					)
