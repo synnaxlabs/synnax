@@ -736,7 +736,23 @@ jobs:
           echo "suites=${suites//$'\n'/ }" >> "$GITHUB_OUTPUT"
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
+          echo "suites: ${#suites[@]}; cpus: $(nproc)"; free -m
+          vmstat -n -S M 10 > "$RUNNER_TEMP/vmstat.txt" &
+          sampler=$!
+          SECONDS=0
+          if [[ ${PREBUILD:-} == true ]]; then
+            go list -export -race -deps -test -f '{{.ImportPath}}' "${suites[@]}" \
+              > /dev/null
+            echo "prebuild seconds: $SECONDS"
+          fi
           go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
+          echo "build seconds: $SECONDS"
+          kill "$sampler"
+          awk 'NR > 2 { if ($3 > swap) swap = $3; if (min == "" || $4 < min) min = $4;
+            si += $7; so += $8; id += $15; wa += $16; n++ }
+            END { printf "peak swap %d MB, min free %d MB, swap in %d, swap out %d, " \
+              "idle %.0f%%, iowait %.0f%%\n", swap, min, si, so, id / n, wa / n }' \
+            "$RUNNER_TEMP/vmstat.txt"
         working-directory: ${{ inputs.directory }}
 
       # A suite that fails to build fails the job, and the suites that built still run.
