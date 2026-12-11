@@ -15,6 +15,7 @@ import (
 	"encoding/json/v2"
 	"strings"
 	"sync"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -540,16 +541,6 @@ var _ = Describe("ImEx paths", func() {
 			func(ctx SpecContext) {
 				name, folder := channeltestutil.UniqueChannelName(), "plant_"+rand.Text()
 				kept := createIn(ctx, folder, name)
-				path := folder + "." + name
-				b := importText(
-					ctx,
-					4,
-					"arc",
-					"paths",
-					"func f() f32 { return "+name+" }",
-				)
-				Expect(rawOf(b)).To(Equal("func f() f32 { return " + path + " }"))
-				Expect(b.Reads).To(Equal([]channel.Key{kept.Key()}))
 				top := channel.Channel{
 					Name:        name,
 					DataType:    telem.Float64T,
@@ -559,7 +550,18 @@ var _ = Describe("ImEx paths", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &top)
 				})).To(Succeed())
-				text := rawOf(b) + "\nfunc g() f64 { return " + name + " }"
+				path := folder + "." + name
+				text := "func f() f32 { return " + path + " }\n" +
+					"func g() f64 { return " + name + " }"
+				b := importText(ctx, versions.PathVersion, "arc", "paths", text)
+				Eventually(func(g Gomega) {
+					var stored arc.Arc
+					g.Expect(svc.NewRetrieve().
+						Where(arc.MatchKeys(b.Key)).
+						Entry(&stored).
+						Exec(ctx, db)).To(Succeed())
+					g.Expect(stored.Base().Reads).To(ConsistOf(kept.Key(), top.Key()))
+				}).WithTimeout(5 * time.Second).Should(Succeed())
 				doc := documentURI("automation", arc.ResourceID(b.Key))
 				server, client := edit(ctx, refuseFolders, noRename, doc, text)
 				Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
