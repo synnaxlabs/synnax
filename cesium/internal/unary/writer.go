@@ -77,7 +77,8 @@ var (
 	)
 	// ErrMisaligned is returned by WriteAtUnless when the domain that the holders of
 	// the writer's claim share holds samples, and the series does not start at the
-	// domain's next position.
+	// domain's next position. It is also returned when the domain holds no samples, and
+	// the writer's domain start does not name the first sample of the series.
 	ErrMisaligned = errors.New(
 		"series does not start at the next position of the domain",
 	)
@@ -348,6 +349,9 @@ type Writer struct {
 	// domainStart is where the domain starts if this writer persists its first
 	// sample. Defaults to cfg.Start, or to the open time when cfg.Start is zero.
 	domainStart telem.TimeStamp
+	// domainStartStale is true once a write call wrote or skipped its series after
+	// domainStart was set, so it no longer names the first sample of the next write.
+	domainStartStale bool
 	// closed stores whether the writer is closed. Operations like Write and Commit do
 	// not succeed on closed writers.
 	closed bool
@@ -511,7 +515,10 @@ type position struct {
 // written, and true when it skipped the series. When the shared domain holds samples
 // and a is before its next position in the same alignment domain, it writes series at
 // that position, with the alignment of that position. It writes nothing and returns
-// ErrMisaligned when a is any other position.
+// ErrMisaligned when a is any other position. When the shared domain holds no samples,
+// it starts one only at a domain start set since the writer last wrote or skipped a
+// series, or at Start before the writer first does. It writes nothing and returns
+// ErrMisaligned otherwise.
 //
 // When stamps is zero and the shared domain holds samples of other writers, the first
 // write of the writer in the domain that it stores at the next position in place of its
@@ -605,7 +612,7 @@ func (w *Writer) RestartAtUnless(
 			}
 		}
 		if dw.Len() == 0 {
-			w.domainStart = start
+			w.SetDomainStart(start)
 		}
 		a, err = w.writeLocked(ctx, dw, series, a, stamps, aligned)
 		return err
@@ -710,6 +717,7 @@ func (w *Writer) useUnless(
 		return false, w.wrapError(err)
 	}
 	if skip != nil && skip(w.Channel.Key) {
+		w.domainStartStale = true
 		return true, nil
 	}
 	err = w.claim.Use(func(dw *sharedWriter) error {
@@ -718,6 +726,9 @@ func (w *Writer) useUnless(
 		}
 		return f(dw)
 	})
+	if err == nil {
+		w.domainStartStale = true
+	}
 	return skipped, w.wrapError(err)
 }
 
@@ -725,6 +736,12 @@ func (w *Writer) useUnless(
 // a is not its next position.
 func (w *Writer) pastGap(dw *sharedWriter, a telem.Alignment) bool {
 	return !*w.cfg.Unstored && dw.Len() > 0 && a != dw.loadAlignment()
+}
+
+// unplaced returns true when the stored domain that the writer shares holds no samples,
+// and the writer's domain start does not name the first sample of the next write.
+func (w *Writer) unplaced(dw *sharedWriter) bool {
+	return !*w.cfg.Unstored && dw.Len() == 0 && w.domainStartStale
 }
 
 // overtaken returns true when the writer stored a write before and a is in another
@@ -780,7 +797,7 @@ func (w *Writer) writeLocked(
 	}
 	if p == aligned && w.behind(dw, a) {
 		p = derived
-	} else if p == aligned && w.pastGap(dw, a) {
+	} else if p == aligned && (w.pastGap(dw, a) || w.unplaced(dw)) {
 		return 0, ErrMisaligned
 	}
 	anchor, placed, err := w.placeWrite(ctx, dw, from, stamps, p)
@@ -1258,8 +1275,12 @@ func (w *Writer) WrittenTo() (ref telem.TimeStamp, n int64) {
 // SetDomainStart sets where the writer's domain starts, in place of Start. It applies
 // at the next persisted write, and only while the domain holds no data. The writer's
 // claim moves to the start, unless the writer is bounded and the start comes after the
-// claim.
-func (w *Writer) SetDomainStart(start telem.TimeStamp) { w.domainStart = start }
+// claim. The start names the first sample of the next series that the writer writes or
+// skips, and no later one.
+func (w *Writer) SetDomainStart(start telem.TimeStamp) {
+	w.domainStart = start
+	w.domainStartStale = false
+}
 
 // EndDomainUnless commits the samples of the domain the writer holds that the index
 // stamps, then ends the domain and drops the samples past them, unless skip returns
