@@ -9,7 +9,7 @@
 
 import "@/feature/device/Connect.css";
 
-import type { device, rack } from "@synnaxlabs/client";
+import type { rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -20,7 +20,12 @@ import { Rack as PRack } from "@synnaxlabs/pluto";
 import { type ReactElement, startTransition, useState } from "react";
 
 import { ConfigureHardware } from "@/feature/device/Configure";
-import { FIND_HARDWARE, type Findable, NETWORK } from "@/feature/device/integrations";
+import {
+  CONNECT_NETWORK,
+  FIND_HARDWARE,
+  type Findable,
+  NETWORK,
+} from "@/feature/device/integrations";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Modals } from "@/platform/modals";
@@ -120,7 +125,7 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
       <Modal.Body gap="huge" justify="start">
         <Group
           title="Connect by address"
-          integrations={NETWORK}
+          integrations={CONNECT_NETWORK}
           getReason={getReason}
           onSelect={onSelect}
         />
@@ -143,7 +148,7 @@ interface FindStepProps {
 }
 
 const FindStep = ({ hardware, rack, close, onBack }: FindStepProps): ReactElement => {
-  const [configuring, setConfiguring] = useState<device.Key | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
   if (configuring == null)
     return (
       <PlatformDevice.Find
@@ -172,7 +177,7 @@ const Connect = ({
 }: Session.Modals.ContentProps<ConnectModalParams, void>): ReactElement => {
   const { data: racks, variant } = PRack.useResultMultiple({});
   const [selected, setSelected] = useState<string | null>(integration ?? null);
-  const network = NETWORK.find(({ key }) => key === selected);
+  const network = CONNECT_NETWORK.find(({ key }) => key === selected);
   // A network form reads its default rack once, so it waits while the rack list loads.
   if (selected == null || (network != null && variant === "loading"))
     return <Picker racks={racks} rack={rackKey} onSelect={setSelected} />;
@@ -203,21 +208,21 @@ interface EditConnectionParams extends PlatformDevice.ConnectParams {
 const EditConnection = ({
   integration,
   ...rest
-}: Session.Modals.ContentProps<EditConnectionParams, device.Key>): ReactElement => {
+}: Session.Modals.ContentProps<EditConnectionParams, string>): ReactElement => {
   const network = NETWORK.find(({ key }) => key === integration);
   if (network == null) throw new Error(`No network integration named ${integration}`);
   const { Connect: NetworkConnect } = network;
   return <NetworkConnect {...rest} />;
 };
 
-const useEditConnectionPrompt = Modals.createPrompt<device.Key, EditConnectionParams>(
+const useEditConnectionPrompt = Modals.createPrompt<string, EditConnectionParams>(
   EditConnection,
 );
 
 /** Returns an opener for the connect form of a network integration's device. */
 export const useEditConnectionModal = (): ((
   integration: string,
-  deviceKey: device.Key,
+  deviceKey: string,
 ) => void) => {
   const prompt = useEditConnectionPrompt();
   const { data: racks } = PRack.useResultMultiple({});
