@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -30,7 +31,7 @@ import (
 )
 
 // TextHolder reads, analyzes, and edits the text of one type of record that names
-// channels in Arc text, such as a text-mode Arc or a calculated channel.
+// channels in Arc text, such as a text-mode Arc or a calculation.
 type TextHolder struct {
 	// Written returns the records whose text a commit changed after since, each record
 	// that the transaction snap reads through has written so far, and the stamp now.
@@ -56,7 +57,7 @@ type TextHolder struct {
 	Analyze func(
 		ctx context.Context,
 		snap gorp.Snapshot,
-		lookups *channel.Lookups,
+		lookups *resolver.Lookups,
 		id resource.ID,
 		src string,
 	) (scopeAt func(line, column int) *symbol.Symbol, parsed bool, err error)
@@ -307,7 +308,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 // holderText is the text plan of one holder record.
 type holderText struct {
 	// lookups records the channel lookups of the analysis of src.
-	lookups *channel.Lookups
+	lookups *resolver.Lookups
 	// edits are the edits that the plan makes to src.
 	edits []text.Edit
 	// notes are what the plan notes about the record, sorted.
@@ -396,7 +397,7 @@ func (s *Service) planSource(
 	src string,
 ) (holderText, bool, error) {
 	cfg := s.textConfig()
-	ht := holderText{lookups: &channel.Lookups{}}
+	ht := holderText{lookups: &resolver.Lookups{}}
 	scopeAt, parsed, err := s.cfg.TextHolders[id.Type].Analyze(
 		ctx,
 		snap,
@@ -900,7 +901,7 @@ func (s *Service) rebindsRecord(
 	}) {
 		return false, nil
 	}
-	scopeAt, _, err := h.Analyze(ctx, snap, &channel.Lookups{}, id, src)
+	scopeAt, _, err := h.Analyze(ctx, snap, &resolver.Lookups{}, id, src)
 	if err != nil {
 		return false, err
 	}

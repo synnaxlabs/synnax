@@ -17,8 +17,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -27,7 +29,10 @@ import (
 var _ = Describe("Untyped channel deletion", func() {
 	It("Should delete each unreferenced channel with no data type and keep the rest",
 		func(ctx SpecContext) {
-			dist := testutil.NewNode(ctx)
+			// The computing holder has no generated codec, so the store encodes with
+			// msgpack.
+			db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+			StartRun(db.Run)
 			free := func(name string, local channel.LocalKey) channel.Channel {
 				return channel.Channel{
 					Name:        name,
@@ -40,28 +45,59 @@ var _ = Describe("Untyped channel deletion", func() {
 			typed := free("typed", 7102)
 			typed.DataType = telem.Float64T
 			calculated := free("calculated", 7103)
-			calculated.Expression = "return 1"
 			restricted := free("restricted", 7104)
 			restricted.IsIndex = true
 			holder := free("holder", 7105)
 			holder.DataType = telem.Float64T
 			holder.LocalIndex = restricted.LocalKey
-			createStored(
-				ctx, dist.DB, unreferenced, typed, calculated, restricted, holder,
-			)
+			createStored(ctx, db, unreferenced, typed, calculated, restricted, holder)
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
 			}))
-			svc := openService(ctx, dist)
+			cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
+			svc := MustOpen(channel.OpenService(ctx, cfg, channel.ServiceConfig{
+				Computes: func(u channel.Use) bool {
+					return u.Holder.Table == "computing_holder" &&
+						u.Direction == channel.DirectionWrite
+				},
+			}))
+			computing := MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[string, taggedHolder]{
+					DB:   db,
+					Name: "computing_holder",
+					References: []gorp.Reference[string, taggedHolder]{
+						gorp.NewKeyReference(
+							gorp.KeyReferenceConfig[string, taggedHolder, channel.Key]{
+								Name:     "channel",
+								Table:    "channel",
+								OnDelete: gorp.Cascade,
+								Kind:     gorp.Use,
+								Tag:      channel.DirectionWrite.Tag(),
+								Targets: func(h *taggedHolder) []channel.Key {
+									return []channel.Key{h.Channel}
+								},
+								Detach: func(h *taggedHolder, _ channel.Key) {
+									h.Channel = 0
+								},
+							},
+						),
+					},
+				}),
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return computing.NewCreate().
+					Entry(&taggedHolder{Key: "calculation", Channel: calculated.Key()}).
+					Exec(ctx, tx)
+			})).To(Succeed())
 			ins := alamos.New("test", alamos.WithLogger(logger))
-			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.UntypedDeleteMigration().Run(ctx, tx, ins)
 			})).To(Succeed())
 			var stored []channel.Channel
 			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
 				Entries(&stored).
-				Exec(ctx, dist.DB)).To(Succeed())
+				Exec(ctx, db)).To(Succeed())
 			keys := channel.KeysFromChannels(stored)
 			Expect(keys).To(ContainElements(
 				typed.Key(), calculated.Key(), restricted.Key(), holder.Key(),

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, NotFoundError } from "@synnaxlabs/client";
+import { channel, DataType, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -17,6 +17,7 @@ import { Channel } from "@/feature/channel";
 import { waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
+import { createTestClientWithGrants } from "@/testutil";
 
 const client = createTestClient();
 
@@ -87,6 +88,20 @@ describe("Channel.ContextMenu", () => {
         { client },
       );
       // Rename needs the same grant as Edit calculation.
+      expect(await screen.findByText("Rename")).toBeTruthy();
+      expect(screen.queryByText("Edit calculation")).toBeNull();
+    });
+
+    it("should leave out Edit calculation when the user cannot retrieve it", async () => {
+      const ch = await createTestCalculatedChannel(client);
+      const user = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+        update: [channel.TYPE_RESOURCE_ID],
+      });
+      await renderResourceMenu(
+        <Channel.ContextMenu keys={[ch.key]} onRename={() => {}} />,
+        { client: user },
+      );
       expect(await screen.findByText("Rename")).toBeTruthy();
       expect(screen.queryByText("Edit calculation")).toBeNull();
     });
