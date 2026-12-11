@@ -36,6 +36,7 @@ runs:
   steps:
     # A download from another run calls the REST API with the GITHUB_TOKEN, and every
     # job of the repository spends the same hourly budget of that token.
+    # That is the default of github-token. An App token has a budget of its own.
     - name: Download the artifact
       id: first
       continue-on-error: true
