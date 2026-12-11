@@ -439,6 +439,15 @@ func BodyItems(body IBodyContext) []IBodyItemContext {
 	return body.AllBodyItem()
 }
 
+// PlacedName returns the name that item holds alone on its line, or the zero Name.
+func PlacedName(item IBodyItemContext) Name {
+	single := item.SingleInvocation()
+	if single == nil || single.Expression() == nil {
+		return Name{}
+	}
+	return ExpressionName(single.Expression())
+}
+
 // QualifiedNameParts returns the first segment of a qualified identifier and the rest,
 // joined by dots: "math" and "avg" for `math.avg`, and "a" and "b.c" for `a.b.c`. It
 // reads the terminal children, so a lexer keyword (AUTHORITY first, FOR last) works.

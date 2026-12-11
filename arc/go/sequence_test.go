@@ -11276,6 +11276,138 @@ var _ = Describe("Sequence", func() {
 		})
 
 		Describe("A start at a member", func() {
+			DescribeTable("Should go to a member of a sequence by its name",
+				func(ctx SpecContext, source string, key uint32, value int) {
+					h := open(ctx, fill+source)
+					trigger(h, ctx, startA)
+					out, _ := h.Flush()
+					Expect(written(out, key)).To(BeFalse())
+
+					trigger(h, ctx, startB)
+					out, _ = h.Flush()
+					Expect(lastU8(out, key)).To(BeEquivalentTo(value))
+				},
+				Entry("a variable with its place", `
+				sequence run {
+				    a := fill(10, valve_a)
+				    stage wait {
+				        gate == 1 => next
+				    }
+				    a
+				}
+				r := run
+				start_a == 1 => r
+				start_b == 1 => r.a`, valveA, 1),
+				Entry("a variable with no place", `
+				sequence run {
+				    b := fill(10, valve_b)
+				    stage wait {
+				        gate == 1 => next
+				    }
+				}
+				r := run
+				start_a == 1 => r
+				start_b == 1 => r.b`, valveB, 1),
+				Entry("a stage of a variable", `
+				sequence run {
+				    a := fill(10, valve_a)
+				    stage wait {
+				        gate == 1 => next
+				    }
+				    a
+				}
+				r := run
+				start_a == 1 => r
+				start_b == 1 => r.a.close`, valveA, 0),
+				Entry("a parameter with its place", `
+				sequence run(last sequence) {
+				    stage wait {
+				        gate == 1 => next
+				    }
+				    last
+				}
+				x := fill(10, valve_a)
+				r := run(x)
+				start_a == 1 => r
+				start_b == 1 => r.last`, valveA, 1),
+				Entry("a stage of a step, from the sequence that declares it", `
+				sequence run {
+				    a := fill(10, valve_a)
+				    stage wait {
+				        start_b == 1 => a.close
+				    }
+				    a
+				}
+				start_a == 1 => run`, valveA, 0),
+				Entry("a stage of a step, from a sequence that no trigger starts", `
+				sequence run {
+				    a := fill(10, valve_a)
+				    stage wait {
+				        start_b == 1 => a.close
+				    }
+				    a
+				}
+				stage main {
+				    run
+				}
+				start_a == 1 => main`, valveA, 0),
+			)
+
+			DescribeTable("Should run a sequence that passes its abort to its steps",
+				func(ctx SpecContext, fault func(*runtimeHarness, SpecContext)) {
+					h := open(ctx, `
+				stage safe(valve chan u8) {
+				    0 -> valve
+				}
+				sequence abort(valve chan u8, on_done stage) {
+				    stage vent {
+				        1 -> valve
+				        tank < 5 => on_done
+				    }
+				}
+				sequence work(valve chan u8, on_fault sequence) {
+				    stage open {
+				        1 -> valve
+				        tank > 10 => next
+				        tank < 0 => on_fault
+				    }
+				}
+				sequence hotfire {
+				    s := safe(valve_a)
+				    a := abort(valve_b, s)
+				    w := work(valve_a, a)
+				    stage ready {
+				        gate == 1 => next
+				    }
+				    w
+				    s
+				}
+				hf := hotfire
+				start_a == 1 => hf
+				start_b == 1 => hf.a`)
+					trigger(h, ctx, startA)
+					trigger(h, ctx, gate)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+					// The abort opens valve_b, and then safe closes valve_a.
+					fault(h, ctx)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+					level(h, ctx, 2)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				},
+				Entry("from the step", func(h *runtimeHarness, ctx SpecContext) {
+					level(h, ctx, -1)
+					level(h, ctx, 7)
+				}),
+				Entry("from a line outside", func(h *runtimeHarness, ctx SpecContext) {
+					level(h, ctx, 7)
+					trigger(h, ctx, startB)
+				}),
+			)
+
 			It("Should start a stopped copy of a sequence at the stage", func(
 				ctx SpecContext,
 			) {

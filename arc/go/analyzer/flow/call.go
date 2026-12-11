@@ -205,15 +205,6 @@ func placedAt(
 	).WithNote("did you mean 'cond => " + name + "'?")
 }
 
-// PlacedName returns the name that item holds alone on its line, or the zero Name.
-func PlacedName(item parser.IBodyItemContext) parser.Name {
-	single := item.SingleInvocation()
-	if single == nil || single.Expression() == nil {
-		return parser.Name{}
-	}
-	return parser.ExpressionName(single.Expression())
-}
-
 // checkPlace reports a name alone on a line that cannot be the place of sym.
 func checkPlace(
 	ctx context.Context[parser.IExpressionContext],
@@ -235,7 +226,7 @@ func checkPlace(
 		if item.GetStart().GetTokenIndex() >= ctx.AST.GetStart().GetTokenIndex() {
 			return
 		}
-		n := PlacedName(item)
+		n := parser.PlacedName(item)
 		variable, path, err := ctx.Scope.CopyVariable(
 			ctx,
 			n,
@@ -490,6 +481,15 @@ func BodyNoun(body *symbol.Symbol) string {
 	return "sequence"
 }
 
+// BodyName returns the words that name body in a diagnostic, with its name if it has
+// one.
+func BodyName(body *symbol.Symbol) string {
+	if body.IsTemplate() {
+		return BodyNoun(body) + " '" + body.Name + "'"
+	}
+	return "this " + BodyNoun(body)
+}
+
 // checkGoToCall reports a call after an arrow of a stage or sequence that is no member
 // of the stage or sequence that holds the line. It returns false after a report.
 func checkGoToCall(ctx context.Context[parser.IFunctionContext]) bool {
@@ -514,11 +514,7 @@ func checkGoTo[T antlr.ParserRuleContext](
 	if holder == nil {
 		return true
 	}
-	noun := BodyNoun(holder)
-	where := "this " + noun
-	if holder.IsTemplate() {
-		where = noun + " '" + holder.Name + "'"
-	}
+	noun, where := BodyNoun(holder), BodyName(holder)
 	if sym.IsTemplate() {
 		d := codes.TransitionTarget.Atf(
 			node, "'%s' is not a member of %s", name, where,

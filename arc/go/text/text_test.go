@@ -11518,28 +11518,41 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(findTopLevelScope(inter, "holder").Transitions).To(BeEmpty())
 	})
 
-	It("Should report a start at a member of a variable that is a step", func(
-		ctx SpecContext,
-	) {
-		parsed := MustSucceed(text.Parse(text.Text{Raw: declaration + `
-			sequence holder {
-				a := main(50.0, valve)
-				stage idle {
-					start => a.vent
-				}
+	DescribeTable("Should report a member with no place that can end",
+		func(ctx SpecContext, line string, messages ...string) {
+			parsed := MustSucceed(text.Parse(text.Text{Raw: `sequence fill {
+    stage open {
+        start => next
+    }
+}
+sequence run(last sequence) {
+    last
+}
+sequence holder {
+    a := fill
+    r := run(a)
+    stage idle {
+        ` + line + `
+    }
+    r
+}
+start => holder`}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			errs := diagnostics.Errors()
+			Expect(errs).To(HaveLen(len(messages)), diagnostics.String())
+			for i, message := range messages {
+				Expect(
+					errs[i].Message,
+				).To(Equal("invalid transition target: " + message))
+				Expect(errs[i].Range.Start.Line + 1).To(BeEquivalentTo(10))
 			}
-		`}))
-		_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
-		Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
-		d := diagnostics.Errors()[0]
-		Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
-		Expect(d.Message).To(Equal("invalid transition target: cannot go to a " +
-			"member of 'a' from the sequence that declares it"))
-		Expect(d.Notes).To(HaveLen(1))
-		Expect(d.Notes[0].Message).To(Equal(
-			"go to 'a', which starts at its first step",
-		))
-	})
+		},
+		Entry("when a line goes to it", "start => a",
+			"'a' unused in sequence 'holder'"),
+		Entry("when a line goes to a member of it", "start => a.open",
+			"'a' unused in sequence 'holder'"),
+		Entry("not when only a call gets it", "start => next"),
+	)
 
 	It("Should start the copy of a body from a flow before the declaration", func(
 		ctx SpecContext,
