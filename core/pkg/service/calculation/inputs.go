@@ -87,6 +87,18 @@ func (s *Service) Inputs(
 	outputs channel.Keys,
 	unsaved []Unsaved,
 ) (channel.Keys, error) {
+	return s.walk(ctx, snap, outputs, unsaved, true)
+}
+
+// walk returns the channels that Inputs returns, without the channels that reset
+// operations and the calculations that only they reach, unless withResets is true.
+func (s *Service) walk(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	outputs channel.Keys,
+	unsaved []Unsaved,
+	withResets bool,
+) (channel.Keys, error) {
 	var (
 		visited = set.New[channel.Key]()
 		inputs  channel.Keys
@@ -113,7 +125,7 @@ func (s *Service) Inputs(
 	for len(level) > 0 {
 		var next channel.Keys
 		for _, u := range level {
-			reads, err := calculationReads(ctx, analyzer, u)
+			reads, err := calculationReads(ctx, analyzer, u, withResets)
 			if err != nil {
 				return nil, err
 			}
@@ -163,16 +175,21 @@ func (s *Service) pendingOf(
 	return level, nil
 }
 
-// calculationReads returns the channels that u reads, and the channels that reset its
-// operations. When its expression fails analysis, it returns the channels the analysis
-// resolved.
+// calculationReads returns the channels that u reads, and with withResets, the
+// channels that reset its operations. When its expression fails analysis, it returns
+// the channels the analysis resolved.
 func calculationReads(
 	ctx context.Context,
 	analyzer *compiler.Analyzer,
 	u Unsaved,
+	withResets bool,
 ) (channel.Keys, error) {
+	var resetKeys channel.Keys
+	if withResets {
+		resetKeys = resets(u.Operations)
+	}
 	if u.Compiled {
-		return slices.Concat(u.Reads, resets(u.Operations)), nil
+		return slices.Concat(u.Reads, resetKeys), nil
 	}
 	result, err := analyzer.AnalyzeExpression(
 		ctx,
@@ -184,5 +201,5 @@ func calculationReads(
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 		return nil, err
 	}
-	return append(result.Deps, resets(u.Operations)...), nil
+	return append(result.Deps, resetKeys...), nil
 }

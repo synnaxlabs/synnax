@@ -1063,14 +1063,118 @@ var _ = Describe("Writer", func() {
 			Expect(primaryOf(ctx, "return inner + empty")).To(Equal(new(s.Key())))
 		})
 
-		It("Should pick the first input with an index when every input is virtual",
-			func(ctx SpecContext) {
-				createVirtual(ctx, "live")
-				inner := calculated(ctx, "inner", "return live * 2")
-				Expect(inner.Index()).ToNot(BeZero())
-				Expect(primaryOf(ctx, "return live + inner")).
-					To(Equal(new(inner.Key())))
+		It("Should pick the first input with a stored index when every input is "+
+			"virtual", func(ctx SpecContext) {
+			createVirtual(ctx, "live")
+			stored(ctx, "empty")
+			inner := calculated(ctx, "inner", "return empty * 2")
+			Expect(primaryOf(ctx, "return live + inner")).To(Equal(new(inner.Key())))
+		})
+
+		Describe("Calculated inputs", func() {
+			// chains creates calculations whose reads reach a stored channel or not,
+			// and
+			// returns each channel by name.
+			chains := func(ctx SpecContext) map[string]channel.Channel {
+				GinkgoHelper()
+				createVirtual(ctx, "a")
+				createVirtual(ctx, "b")
+				stored(ctx, "empty")
+				resetIndex := createChannel(ctx, channel.Channel{
+					Name:     "level_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				})
+				level := createChannel(ctx, channel.Channel{
+					Name:       "level",
+					DataType:   telem.BooleanT,
+					LocalIndex: resetIndex.LocalKey,
+				})
+				var reset []channel.Channel
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					reset, err = svc.NewWriter(tx).CreateOutput(
+						ctx,
+						&calculation.Calculation{
+							Expression: "return a * 2",
+							Operations: []calculation.Operation{{
+								Variant: calculation.MaxOperation{
+									Window: calculation.Window{Reset: new(level.Key())},
+								},
+							}},
+						},
+						channel.Channel{Name: "sum_reset"},
+					)
+					return err
+				})).To(Succeed())
+				chs := map[string]channel.Channel{"sum_reset": reset[0]}
+				chs["live"] = createVirtual(ctx, "live")
+				chs["sum_virtual"] = calculated(ctx, "sum_virtual", "return a + b")
+				chs["calc_stored"] = calculated(ctx, "calc_stored", "return empty * 2")
+				chs["calc_nested"] = calculated(
+					ctx,
+					"calc_nested",
+					"return calc_stored + 1",
+				)
+				return chs
+			}
+
+			DescribeTable("Should pick by whether the reads of a calculated input "+
+				"reach a stored channel", func(ctx SpecContext, expression, want string) {
+				chs := chains(ctx)
+				Expect(primaryOf(ctx, expression)).To(Equal(new(chs[want].Key())))
+			},
+				Entry("a calculation that reaches one beside one that does not",
+					"return sum_virtual + calc_stored", "calc_stored"),
+				Entry("the first input when no calculation reaches one",
+					"return live + sum_virtual", "live"),
+				Entry("a calculation that reaches one through another calculation",
+					"return sum_virtual + calc_nested", "calc_nested"),
+				Entry("not by a stored channel that only resets an operation",
+					"return live + sum_reset", "live"),
+			)
+
+			It(
+				"Should refuse a named calculated primary that reaches no stored channel "+
+					"beside an input with a stored index",
+				func(ctx SpecContext) {
+					chs := chains(ctx)
+					out := createVirtual(ctx, "out")
+					c := calculation.Calculation{
+						Output:     out.Key(),
+						Expression: "return sum_virtual + calc_stored",
+						Primary:    new(chs["sum_virtual"].Key()),
+					}
+					Expect(create(ctx, &c)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"channel sum_virtual has no stored index, so it cannot time the "+
+								"calculation while channel calc_stored has one",
+						)),
+					))
+					Expect(retrieve(ctx, out.Key())).To(BeEmpty())
+				},
+			)
+
+			It("Should pick by the reads of calculated inputs in the migration", func(
+				ctx SpecContext,
+			) {
+				chs := chains(ctx)
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return sum_virtual + calc_stored",
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				clearPrimary(ctx, c.Key)
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:         node.DB,
+					Namespace:  "primary_chain_spec",
+					Migrations: []gorp.Migration{svc.PrimaryMigration()},
+				})).To(Succeed())
+				Expect(retrieve(ctx, out.Key())[0].Primary).
+					To(Equal(new(chs["calc_stored"].Key())))
 			})
+		})
 
 		It("Should pick the first input when no input has an index", func(
 			ctx SpecContext,
@@ -1125,7 +1229,8 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
 		})
 
-		It("Should refuse a named primary with no index beside an input with one",
+		It("Should refuse a named primary with no stored index beside an input with "+
+			"one",
 			func(ctx SpecContext) {
 				live := createVirtual(ctx, "live")
 				stored(ctx, "empty")
@@ -1139,8 +1244,8 @@ var _ = Describe("Writer", func() {
 				Expect(err).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"channel live has no index, so it cannot time the calculation "+
-							"while channel empty has one",
+						"channel live has no stored index, so it cannot time the "+
+							"calculation while channel empty has one",
 					)),
 				))
 				Expect(MustBeOk(errors.AsType[validate.PathError](err)).Path).
@@ -1173,8 +1278,8 @@ var _ = Describe("Writer", func() {
 			}}))
 		})
 
-		It("Should pick again when a kept primary has no index beside an input with "+
-			"one", func(ctx SpecContext) {
+		It("Should pick again when a kept primary has no stored index beside an input "+
+			"with one", func(ctx SpecContext) {
 			live := createVirtual(ctx, "live")
 			out := createVirtual(ctx, "out")
 			c := calculation.Calculation{Output: out.Key(), Expression: "return live"}
@@ -1276,9 +1381,9 @@ var _ = Describe("Writer", func() {
 			Entry("when the new expression no longer reads it",
 				"return fast + slow", "slow", "return fast * 2",
 				"not a channel that the expression reads"),
-			Entry("when it has no index beside an input with one",
+			Entry("when it has no stored index beside an input with one",
 				"return live", "live", "return live + fast",
-				"channel live has no index, so it cannot time the calculation "+
+				"channel live has no stored index, so it cannot time the calculation "+
 					"while channel fast has one"),
 		)
 
