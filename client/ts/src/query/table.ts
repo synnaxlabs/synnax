@@ -738,16 +738,12 @@ export class Table<
   }
 
   // Returns whether each holder learns that a write kept out the read of the key by a
-  // fetch that started at since.
-  private skipReported(
-    key: Key,
-    since: Stamp,
-    seq: number | undefined,
-    reconcile: boolean,
-  ): boolean {
+  // fetch that started at since. A reconcile also reports a write that carried a seq.
+  private skipReported(key: Key, since: Stamp, reconcile: boolean): boolean {
     if (!this.entries.has(key)) return false;
-    if (reconcile) return this.writtenSince(key, since, seq);
-    return (this.unsequencedStamps.get(key) ?? 0) > since;
+    const unsequenced = this.unsequencedStamps.get(key) ?? 0;
+    if (!reconcile) return unsequenced > since;
+    return Math.max(unsequenced, this.sequencedStamps.get(key) ?? 0) > since;
   }
 
   /**
@@ -845,7 +841,7 @@ export class Table<
       } else if (
         mode === "set" &&
         since != null &&
-        this.skipReported(key, since, seq, false)
+        this.skipReported(key, since, false)
       )
         this.holders.forEach((holder) => holder.skipped?.([key]));
       this.touch(key);
@@ -869,7 +865,7 @@ export class Table<
       if (
         mode === "set" &&
         since != null &&
-        this.skipReported(key, since, seq, reconcile)
+        this.skipReported(key, since, reconcile)
       )
         (skipped ??= []).push(key);
       return false;

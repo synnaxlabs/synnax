@@ -2168,6 +2168,51 @@ describe("a fetch against a write during it", () => {
       expect(skipped).toHaveBeenCalledExactlyOnceWith(["k1"]);
     });
   });
+
+  describe("by a reconcile", () => {
+    const newHeld = () => {
+      const answers: Array<(answer: query.Answer<Doc>) => void> = [];
+      const table = new query.Table<string, Doc>({
+        ...TABLE_PARAMS,
+        fetch: async () =>
+          await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
+      });
+      const skipped = vi.fn();
+      table.hold({ held: () => [], skipped });
+      table.ingest([doc("a")], { seq: 3 });
+      return { table, answers, skipped };
+    };
+
+    it("should tell each holder of a key that a frame during it kept out", async () => {
+      const { table, answers, skipped } = newHeld();
+      const reconciled = table.reconcile();
+      table.mirrorSet("k1", doc("frame"), 5);
+      answers[0]({ records: [doc("read")], seq: 4 });
+      await reconciled;
+      expect(table.get("k1")).toEqual(doc("frame"));
+      expect(skipped).toHaveBeenCalledExactlyOnceWith(["k1"]);
+    });
+
+    it("should not tell a holder of a key whose entry holds the read", async () => {
+      const { table, answers, skipped } = newHeld();
+      const reconciled = table.reconcile();
+      answers[0]({ records: [doc("a")], seq: 3 });
+      await reconciled;
+      expect(skipped).not.toHaveBeenCalled();
+    });
+
+    it("should not tell a holder of a key that a newer read during it kept out", async () => {
+      const { table, answers, skipped } = newHeld();
+      const reconciled = table.reconcile();
+      await table.track(async (since) => {
+        table.ingest([doc("newer")], { since, mode: "set", seq: 6 });
+      });
+      answers[0]({ records: [doc("read")], seq: 5 });
+      await reconciled;
+      expect(table.get("k1")).toEqual(doc("newer"));
+      expect(skipped).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("refetch", () => {
