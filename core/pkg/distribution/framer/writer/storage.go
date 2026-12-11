@@ -40,12 +40,7 @@ func (s *Service) newStorage(
 	channels []cesium.Channel,
 	leased leasedChannels,
 ) (StreamWriter, error) {
-	indexes := make(map[cesium.ChannelKey]cesium.ChannelKey, len(channels))
-	for _, ch := range channels {
-		if !ch.IsIndex && ch.Index != 0 {
-			indexes[ch.Key] = ch.Index
-		}
-	}
+	indexes := channel.StampedIndexes(channels)
 	var (
 		autoIndex *indexStamper
 		err       error
@@ -90,7 +85,7 @@ func (s *Service) newStorage(
 	if err == nil {
 		if err = join(ctx, s.cfg.TS, ws); err != nil {
 			transfers = append(transfers, g.release()...)
-			err = errors.Join(s.controls.nameHolder(err), leaveClocks(ws))
+			err = errors.Join(s.controls.nameHolder(err), leaveClocks(ctx, ws))
 			followAll(ctx, s.cfg.TS, ws)
 		}
 	}
@@ -171,6 +166,7 @@ func (s *Service) clockWriters(
 	for _, clock := range clocks {
 		c := &clockWriter{
 			clock: clock,
+			ts:    s.cfg.TS,
 			member: &clockMember{
 				subject: cfg.ControlSubject,
 				keys:    keys[clock],
@@ -218,11 +214,11 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 }
 
 // leaveClocks leaves each shared clock of ws. The caller holds the entries' locks.
-func leaveClocks(ws []*clockWriter) error {
+func leaveClocks(ctx context.Context, ws []*clockWriter) error {
 	var err error
 	for _, c := range ws {
 		if c.shares {
-			err = errors.Join(err, c.entry.leave(c.member))
+			err = errors.Join(err, c.entry.leave(ctx, c.member))
 		}
 	}
 	return err

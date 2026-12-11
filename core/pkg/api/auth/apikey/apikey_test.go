@@ -10,7 +10,10 @@
 package apikey_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"strings"
 	"time"
 	"uuid"
 
@@ -18,17 +21,23 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -48,7 +57,11 @@ func setBuiltinRole(ctx context.Context, subject user.Key, name string) {
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() apiapikey.ServiceConfig {
-		return apiapikey.ServiceConfig{Auth: &auth.Service{}, APIKey: &apikey.Service{}}
+		return apiapikey.ServiceConfig{
+			Auth:   &auth.Service{},
+			APIKey: &apikey.Service{},
+			Seal:   seal,
+		}
 	}
 
 	Describe("Validate", func() {
@@ -73,6 +86,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiapikey.ServiceConfig) { c.APIKey = nil },
 				"api_key: must be non-nil",
 			),
+			Entry(
+				"seal",
+				func(c *apiapikey.ServiceConfig) { c.Seal = nil },
+				"seal: must be non-nil",
+			),
 		)
 	})
 
@@ -82,6 +100,7 @@ var _ = Describe("ServiceConfig", func() {
 			merged := apiapikey.ServiceConfig{}.Override(cfg)
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
+			Expect(merged.Seal).To(BeIdenticalTo(cfg.Seal))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -89,6 +108,7 @@ var _ = Describe("ServiceConfig", func() {
 			merged := cfg.Override(apiapikey.ServiceConfig{})
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
+			Expect(merged.Seal).To(BeIdenticalTo(cfg.Seal))
 		})
 	})
 })
@@ -116,6 +136,91 @@ var _ = Describe("Disabled API key method", func() {
 			apiapikey.CreateRequest{Name: "ci"},
 		)).Error().To(MatchError(validate.ErrValidation))
 	})
+
+	It("Should refuse to replay an API key create", func(ctx SpecContext) {
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+			DB:             other,
+			Authenticators: auth.Authenticators{Password: passwordSvc},
+		})))
+		Expect(disabled.Replay().Retrieve(
+			ctx,
+			nil,
+			gorp.IdempotencyRecord[apikey.Key]{Keys: []apikey.Key{uuid.New()}},
+		)).Error().To(MatchError(validate.ErrValidation))
+	})
+})
+
+var _ = Describe("API key replay", func() {
+	var (
+		clock *timetestutil.Clock
+		other *gorp.DB
+		svc   *apiapikey.Service
+		k     apikey.APIKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		other = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		clock = timetestutil.NewClock(time.Now())
+		keys := MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+			DB:    other,
+			Clock: clock,
+		}))
+		svc = MustSucceed(apiapikey.NewService(apiapikey.ServiceConfig{
+			Auth:   authSvc,
+			APIKey: keys,
+			Seal:   seal,
+		}))
+		users := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[user.Key, user.User]{
+			DB:   other,
+			Name: string(resource.TypeUser),
+		}))
+		dave := user.User{Key: uuid.New(), Name: "dave"}
+		Expect(users.NewCreate().Entry(&dave).Exec(ctx, other)).To(Succeed())
+		Expect(other.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			k, _, err = keys.NewWriter(tx).Create(
+				ctx,
+				dave.ResourceID(),
+				"driver",
+				telem.NewTimeStamp(clock.Now().Add(time.Hour)),
+			)
+			return err
+		})).To(Succeed())
+	})
+
+	replay := func(ctx context.Context, data []byte) error {
+		return other.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.Replay().Retrieve(ctx, tx, gorp.IdempotencyRecord[apikey.Key]{
+				Keys: []apikey.Key{k.Key},
+				Data: data,
+			})
+			return err
+		})
+	}
+
+	It("Should refuse to replay the create of an expired key", func(ctx SpecContext) {
+		clock.Advance(time.Hour)
+		Expect(replay(ctx, []byte("sealed"))).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("expired")),
+		))
+	})
+
+	It("Should return not found when the record holds no token", func(
+		ctx SpecContext,
+	) {
+		Expect(replay(ctx, nil)).To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should refuse a token that was not sealed for the key", func(
+		ctx SpecContext,
+	) {
+		wrong := uuid.New()
+		sealed := seal.Seal(nil, nil, []byte("token"), wrong[:])
+		Expect(replay(ctx, sealed)).
+			To(MatchError(ContainSubstring("message authentication failed")))
+	})
 })
 
 var _ = Describe("Maximum lifetime", func() {
@@ -130,6 +235,7 @@ var _ = Describe("Maximum lifetime", func() {
 				DB:          other,
 				MaxLifetime: maxLifetime,
 			})),
+			Seal: seal,
 		}))
 	})
 	DescribeTable(
@@ -185,6 +291,124 @@ var _ = Describe("API keys", func() {
 		rackID = r.ResourceID()
 	})
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var key string
+			BeforeEach(func() { key = uuid.New().String() })
+			send := func(
+				ctx context.Context,
+				token string,
+				req apiapikey.CreateRequest,
+			) (apiapikey.CreateResponse, error) {
+				return createKey(apitestutil.KeyedCtx(authed(ctx, token), key), req)
+			}
+
+			It("Should give a retry the same response, token included", func(
+				ctx SpecContext,
+			) {
+				req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
+				first := MustSucceed(send(ctx, rootToken, req))
+				session := logIn(ctx, keyProof(first.Token))
+				Expect(send(ctx, rootToken, req)).To(Equal(first))
+				Expect(authSvc.Authenticate(ctx, session)).
+					To(HaveField("Subject", rackID))
+				keys := MustSucceed(retrieveKeys(
+					authed(ctx, rootToken),
+					apiapikey.RetrieveRequest{Subjects: []resource.ID{rackID}},
+				))
+				Expect(keys.Keys).To(HaveLen(1))
+			})
+
+			It("Should give concurrent retries the same token", func(ctx SpecContext) {
+				req := apiapikey.CreateRequest{Name: "ci"}
+				first := MustSucceed(send(ctx, bobToken, req))
+				results := make(chan error, 2)
+				for range 2 {
+					go func() {
+						defer GinkgoRecover()
+						res, err := send(ctx, bobToken, req)
+						if err == nil && (res.Token != first.Token ||
+							res.Key.Key != first.Key.Key) {
+							err = errors.New("a retry got another API key or token")
+						}
+						results <- err
+					}()
+				}
+				for range 2 {
+					Eventually(results).Should(Receive(Or(
+						BeNil(),
+						MatchError(idempotency.ErrInProgress),
+					)))
+				}
+				MustSucceed2(authSvc.LogIn(ctx, keyProof(first.Token)))
+			})
+
+			It("Should not store the token as plain text", func(ctx SpecContext) {
+				first := MustSucceed(
+					send(ctx, bobToken, apiapikey.CreateRequest{Name: "ci"}),
+				)
+				rec := MustSucceed(
+					apiKeySvc.Idempotency().Get(db, bob.ResourceID().String(), key),
+				)
+				Expect(rec.Data).ToNot(BeEmpty())
+				Expect(string(rec.Data)).ToNot(ContainSubstring(first.Token))
+				body := first.Token[strings.Index(first.Token, "_")+1:]
+				raw := MustSucceed(base64.RawURLEncoding.DecodeString(body))
+				Expect(bytes.Contains(rec.Data, raw[len(raw)-32:])).To(BeFalse())
+			})
+
+			It("Should create a new key for a retry after the record expires", func(
+				ctx SpecContext,
+			) {
+				req := apiapikey.CreateRequest{Name: "ci"}
+				first := MustSucceed(send(ctx, bobToken, req))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := gorp.SweepIdempotency(ctx, tx, telem.TimeStampMax)
+					return err
+				})).To(Succeed())
+				second := MustSucceed(send(ctx, bobToken, req))
+				Expect(second.Key.Key).ToNot(Equal(first.Key.Key))
+			})
+
+			It(
+				"Should refuse a retry from a caller that lost create on the owner",
+				func(
+					ctx SpecContext,
+				) {
+					carol := createUser(ctx, "carol-"+uuid.New().String(), "p")
+					p := MustSucceed(rbactestutil.Grant(
+						ctx,
+						db,
+						rbacSvc,
+						userSvc,
+						carol.Key,
+						[]access.Action{access.ActionCreate, access.ActionRetrieve},
+						rackID,
+					))
+					carolToken := logIn(ctx, passwordProof(carol.Name, "p"))
+					req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
+					MustSucceed(send(ctx, carolToken, req))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return rbacSvc.Policy.NewWriter(tx, false).Delete(ctx, p.Key)
+					})).To(Succeed())
+					Expect(send(ctx, carolToken, req)).
+						Error().To(MatchError(access.ErrDenied))
+				},
+			)
+
+			It("Should return a not found error for a deleted key", func(
+				ctx SpecContext,
+			) {
+				req := apiapikey.CreateRequest{Name: "ci"}
+				first := MustSucceed(send(ctx, bobToken, req))
+				MustSucceed(deleteKeys(
+					authed(ctx, bobToken),
+					apiapikey.DeleteRequest{Keys: []apikey.Key{first.Key.Key}},
+				))
+				Expect(send(ctx, bobToken, req)).
+					Error().To(MatchError(query.ErrNotFound))
+			})
+		})
+
 		It("Should create a key for the caller that logs in as the caller", func(
 			ctx SpecContext,
 		) {
