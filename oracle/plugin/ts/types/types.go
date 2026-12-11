@@ -3099,6 +3099,27 @@ func isBigInt(
 	return isBigIntPrimitive(validationType(typeRef, table, ""))
 }
 
+// isStringTyped reports whether the schema of a value of typeRef, with the field-level
+// tsTypeOverride, parses to a string through a @ts type override.
+func isStringTyped(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+	tsTypeOverride string,
+) bool {
+	if tsTypeOverride != "" {
+		return tsTypeOverride == "string"
+	}
+	for _, t := range validation.TypeChain(typeRef, table) {
+		if o := getTypeTypeOverride(t); o != "" {
+			return o == "string"
+		}
+		if omit.IsSkipped(t, "ts") {
+			return false
+		}
+	}
+	return false
+}
+
 func isBigIntPrimitive(primitive string) bool {
 	return primitive == "int64" || primitive == "uint64"
 }
@@ -3424,24 +3445,8 @@ func intDefault(
 	data *templateData,
 	tsTypeOverride string,
 ) string {
-	stringTyped := tsTypeOverride == "string"
-	if !stringTyped {
-		if resolved, ok := typeRef.Resolve(table); ok &&
-			getTypeTypeOverride(resolved) == "string" {
-			stringTyped = true
-		}
-	}
-	if stringTyped {
-		// A uint64 surfaced as a string (e.g. Key uint64 { @ts type string }) accepts
-		// string input, so an integer default must be emitted as a string literal.
-		return fmt.Sprintf(
-			"%s.default(%s)",
-			zodType,
-			tsStringLiteral(strconv.FormatInt(value, 10)),
-		)
-	}
 	expr, ok := "", false
-	if tsTypeOverride == "" {
+	if tsTypeOverride == "" && !isStringTyped(typeRef, table, tsTypeOverride) {
 		expr, ok = tsTelemNumericDefault(
 			typeRef,
 			table,
@@ -3461,13 +3466,18 @@ func intDefault(
 }
 
 // intLiteral renders value as a literal of the TypeScript type that the schema of
-// typeRef parses to: a bigint or a number.
+// typeRef parses to: a string, a bigint, or a number.
 func intLiteral(
 	value int64,
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 	tsTypeOverride string,
 ) string {
+	// A uint64 surfaced as a string (e.g. Key uint64 { @ts type string }) takes string
+	// input, so an integer default must be emitted as a string literal.
+	if isStringTyped(typeRef, table, tsTypeOverride) {
+		return tsStringLiteral(strconv.FormatInt(value, 10))
+	}
 	if isBigInt(typeRef, table, tsTypeOverride) {
 		return strconv.FormatInt(value, 10) + "n"
 	}
