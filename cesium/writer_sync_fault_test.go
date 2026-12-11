@@ -294,6 +294,53 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("of the log", &faults.logSyncs, errSyncFault, true),
 		Entry("that a full log disk refuses", &faults.logFull, syscall.ENOSPC, false),
 	)
+
+	It("Should report to history the data of another writer that a failed sync of "+
+		"its clock takes out of view, once", func(ctx SpecContext) {
+		var changes []cesium.HistoryChange
+		DeferCleanup(db.OnHistoryChange(
+			func(_ context.Context, c cesium.HistoryChange) {
+				changes = append(changes, c)
+			},
+		))
+		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{idx},
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(clock.Write(
+			ctx,
+			telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(10)),
+			nil,
+		))
+		MustSucceed2(clock.Commit(ctx, nil))
+		values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{data},
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(values.Write(
+			ctx,
+			telem.UnaryFrame(data, telem.NewSeriesV[int64](10)),
+			nil,
+		))
+		MustSucceed2(values.Commit(ctx, nil))
+		faults.segmentSyncs.Store(true)
+		Expect(clock.Sync(ctx)).To(MatchError(errSyncFault))
+		faults.segmentSyncs.Store(false)
+		tr := (10 * telem.SecondTS).Range(10*telem.SecondTS + 1)
+		Expect(changes).To(ConsistOf(
+			cesium.HistoryChange{Key: idx, TimeRange: tr},
+			cesium.HistoryChange{Key: data, TimeRange: tr},
+		))
+		Expect(values.Sync(ctx)).To(MatchError(
+			ContainSubstring("took back the stamps"),
+		))
+		Expect(changes).To(HaveLen(2))
+		Expect(stored(ctx)).To(BeEmpty())
+		Expect(values.Close()).To(MatchError(ContainSubstring("took back the stamps")))
+		Expect(clock.Close()).To(MatchError(errSyncFault))
+	})
 })
 
 // syncFaults are the faults that a syncFaultFS injects while each is set: a failed

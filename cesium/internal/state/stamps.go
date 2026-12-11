@@ -163,11 +163,12 @@ func (w *Writer) waitStamps(
 
 // pullBack cuts back to its durable view the visible data of each writer that pins the
 // clock of w, the stamps of which w took back in taken, so no reader finds data without
-// its stamps. It then fails the waits that need those stamps.
-func (s *State) pullBack(w *Writer, taken []Taken) {
+// its stamps, and returns the samples that it took. It then fails the waits that need
+// those stamps.
+func (s *State) pullBack(w *Writer, taken []Taken) []Taken {
 	clock := w.cfg.Clock
 	if _, written := w.types[clock]; !written {
-		return
+		return nil
 	}
 	var tr telem.TimeRange
 	for _, t := range taken {
@@ -177,8 +178,9 @@ func (s *State) pullBack(w *Writer, taken []Taken) {
 	}
 	ch := s.core.channels[clock]
 	if tr.IsZero() || ch == nil {
-		return
+		return nil
 	}
+	var pulled []Taken
 	for _, cl := range ch.claims {
 		if !cl.pinned || cl.w == nil || cl.w == w {
 			continue
@@ -186,10 +188,12 @@ func (s *State) pullBack(w *Writer, taken []Taken) {
 		for _, seg := range cl.w.held {
 			if t, ok := undurable(seg); ok && t.OverlapsWith(tr) {
 				s.cutToDurable(seg)
+				pulled = append(pulled, Taken{Key: seg.key, TimeRange: t})
 			}
 		}
 	}
 	s.checkStampWaits()
+	return pulled
 }
 
 // cutToDurable takes the visible view of seg back to its durable view, and keeps it
