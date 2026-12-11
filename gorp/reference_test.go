@@ -959,7 +959,7 @@ var _ = Describe("Reference", func() {
 		It("Should return each target of an entry in the order of the references", func(
 			ctx SpecContext,
 		) {
-			d := refDevice{Key: "a", Rack: 1, Parent: "p", Labels: []string{"x", "y"}}
+			d := &refDevice{Key: "a", Rack: 1, Parent: "p", Labels: []string{"x", "y"}}
 			Expect(devices.Targets(&d)).To(Equal([]gorp.Target{
 				{Table: "rack", Key: "1"},
 				{Table: "device", Key: "p"},
@@ -969,7 +969,7 @@ var _ = Describe("Reference", func() {
 		})
 
 		It("Should return nothing for an entry that holds no target", func() {
-			Expect(statuses.Targets(&refStatus{Key: "s"})).To(BeEmpty())
+			Expect(statuses.Targets(new(&refStatus{Key: "s"}))).To(BeEmpty())
 		})
 	})
 
