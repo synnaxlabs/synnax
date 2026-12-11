@@ -145,4 +145,37 @@ describe("Check: the fetch after reads that a write kept out", () => {
     // The read was kept out, so a fetch that starts after the write repairs it.
     await expect.poll(() => store.get(ch.key)?.name).toBe(renamed);
   });
+
+  it("Should repair a stale write when a frame lands during its fetch", async () => {
+    const { store } = client.channels;
+    const other = createTestClient();
+    try {
+      const renamed = `${ch.name}_renamed`;
+      await client.channels.rename(ch.key, renamed);
+      await expect.poll(() => store.get(ch.key)?.name).toBe(renamed);
+      await store.retrieve([ch.key], { refresh: true });
+      await countRequests(client);
+      retrieves.hold();
+      const refresh = store.retrieve([ch.key], { refresh: true });
+      await expect.poll(() => retrieves.held).toBe(1);
+      // A write with no seq that lacks the rename, as a late create answer.
+      store.set(ch);
+      retrieves.releaseNext();
+      await refresh;
+      // The fetch that the skip starts, answered before the next commit.
+      await expect.poll(() => retrieves.held).toBe(1);
+      retrieves.close();
+      // The frame changes only the description of the stale write.
+      await other.channels.dispatch(ch.key, {
+        type: "set",
+        set: { path: ["description"], value: "described", guards: [] },
+      });
+      await expect.poll(() => store.get(ch.key)?.description).toBe("described");
+      retrieves.release();
+      await expect.poll(() => store.get(ch.key)?.name).toBe(renamed);
+      expect(store.get(ch.key)?.description).toBe("described");
+    } finally {
+      await other.close();
+    }
+  });
 });
