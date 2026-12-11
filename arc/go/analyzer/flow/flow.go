@@ -912,7 +912,9 @@ func analyzeOutputRoutingEntry(
 		return
 	}
 	if len(flowNodes) != 1 || targetParamName != "" || IsBodyInPlace(flowNodes[0]) {
-		analyzeRoutingEntryChain(ctx, flowNodes, nextFuncType, targetParamName)
+		analyzeRoutingEntryChain(
+			ctx, flowNodes, prevNode, outputName, nextFuncType, targetParamName,
+		)
 		return
 	}
 	// A bare value has no target to receive it.
@@ -942,7 +944,7 @@ func analyzeBareRoutingTarget(
 		return
 	}
 	sourceType, _ := flowSourceType(ctx, prevNode, output)
-	analyzeRoutingTargetWithParam(ctx, prevNode, true, sourceType, types.Type{}, nil)
+	analyzeRoutingTargetWithParam(ctx, prevNode, false, sourceType, types.Type{}, nil)
 }
 
 // entryTargetParam returns the entry's `: param` target, or "" if it has none. It
@@ -984,11 +986,13 @@ func entryTargetParam(
 }
 
 // analyzeRoutingEntryChain analyzes the flow nodes of one routing entry. The first
-// node is the head of the entry's flow statement: it is analyzed with no upstream and
-// feeds the rest of the chain.
+// node is the head of the entry's flow statement and feeds the rest of the chain. The
+// output named output of prevNode feeds a head func with a free trigger.
 func analyzeRoutingEntryChain(
 	ctx context.Context[parser.IRoutingTableContext],
 	flowNodes []parser.IFlowNodeContext,
+	prevNode parser.IFlowNodeContext,
+	output string,
 	nextFuncType types.Type,
 	targetParamName string,
 ) {
@@ -997,7 +1001,11 @@ func analyzeRoutingEntryChain(
 		isLastNode := i == len(flowNodes)-1
 		child := ctx.Child(flowNode)
 		if i == 0 {
-			analyzeNode(child, nil, false)
+			if !isLastNode && hasFreeTrigger(child) {
+				analyzeBareRoutingTarget(child, prevNode, output)
+			} else {
+				analyzeNode(child, nil, false)
+			}
 			if isLastNode {
 				checkEntryHeadParamMapping(child, nextFuncType, targetParamName)
 			} else {
@@ -1021,6 +1029,23 @@ func analyzeRoutingEntryChain(
 			nodeSourceType = inferFlowNodeOutputType(child)
 		}
 	}
+}
+
+// hasFreeTrigger reports whether node is a func call that does not bind its trigger.
+func hasFreeTrigger(ctx context.Context[parser.IFlowNodeContext]) bool {
+	fn := ctx.AST.Function()
+	if fn == nil {
+		return false
+	}
+	head, tail := parser.FunctionNameParts(fn)
+	sym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
+	if err != nil || sym.Kind != symbol.KindFunction || sym.Trigger.Target == "" {
+		return false
+	}
+	args := symbol.FunctionArguments(fn)
+	return !suppliedNames(args, sym.Type, sym.Trigger.Target).Contains(
+		sym.Trigger.Target,
+	)
 }
 
 // IsBodyInPlace reports whether the flow node is a stage or sequence that runs in

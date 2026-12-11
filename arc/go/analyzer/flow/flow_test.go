@@ -3586,21 +3586,18 @@ var _ = Describe("Routing entry strictness", func() {
 			"alarm is not a channel"),
 	)
 
-	It("Should not feed the routed value into an entry's head func",
+	It("Should feed the routed value into an entry's head func",
 		func(bCtx SpecContext) {
 			ast := MustSucceed(parser.Parse(`
-			func amplify() {value f64} f64 {
-			    return value * 2.0
+			func amplify() {value u8} u8 {
+			    return value * 2
 			}
 			flag -> select() -> {
-			    true: amplify() -> log_str
+			    true: amplify() -> vlv_u8
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(routingResolver))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-			Expect(ctx.Diagnostics.String()).To(ContainSubstring(
-				"missing required argument: parameter 'value' of func 'amplify'",
-			))
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
 	)
 
