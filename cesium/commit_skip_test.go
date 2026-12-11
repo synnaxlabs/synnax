@@ -1086,6 +1086,24 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		},
 	)
 	It(
+		"Should refuse a commit of an unstored writer for a skipped data channel that "+
+			"it wrote in and lacks control of",
+		func(ctx SpecContext) {
+			clock := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index, data},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+				Unstored: true,
+			}))
+			mustWrite(ctx, clock, clockFrame(10, data))
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			Expect(skipped).To(BeTrue())
+			end, refused := MustSucceed2(clock.Commit(ctx, skipData))
+			Expect(refused).To(BeTrue())
+			Expect(end).To(BeZero())
+		},
+	)
+	It(
 		"Should commit the stamps of each write while another writer holds the data "+
 			"channel",
 		func(ctx SpecContext) {
