@@ -519,8 +519,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.docs.hold({
       held: () => [...this.rebases.keys(), ...this.queues.keys(), ...this.undos.keys()],
       drop: (keys) => keys.forEach((key) => this.reads.delete(key)),
+      written: (keys) => keys.forEach((key) => this.markFetch(key)),
       creating: () => this.creating(),
-      skipped: (keys) => keys.forEach((key) => this.refetch(key)),
+      // A fetch in flight started after the write, or the write marked it to run again.
+      skipped: (keys) =>
+        keys.forEach((key) => {
+          if (!this.fetching.has(key)) this.refetch(key);
+        }),
     });
     this.docs.intercept({
       base: (key) => (this.writing ? undefined : this.rebases.get(key)?.base),

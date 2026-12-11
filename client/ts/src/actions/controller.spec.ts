@@ -2417,6 +2417,44 @@ describe("actions.Controller", () => {
       expect(docs.get("k")?.values).toEqual({ a: 1, b: 0 });
     });
 
+    it("fetches the doc once when a write keeps out several reads", async () => {
+      const held = createHeldFetch();
+      const { docs } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const first = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      const second = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      docs.set("k", { values: { a: 0, b: 1 } });
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      held.calls[1](readOf(1, { a: 0, b: 0 }));
+      await Promise.all([first, second]);
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(2, { a: 5, b: 1 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(3);
+    });
+
+    it("fetches the doc again when a write keeps out the read of its fetch", async () => {
+      const held = createHeldFetch();
+      const { docs } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      docs.set("k", { values: { a: 0, b: 1 } });
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      await refreshed;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      docs.set("k", { values: { a: 0, b: 2 } });
+      held.calls[1](readOf(2, { a: 5, b: 1 }));
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(3, { a: 5, b: 2 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 2 }));
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(3);
+    });
+
     it("fetches the doc again until a read after a reconcile lands", async () => {
       const held = createHeldFetch();
       const { docs, controller } = setupStore({ fetch: held.fetch });
