@@ -530,9 +530,6 @@ var _ = Describe("Write task", func() {
 				target := fieldTarget(ctx, "plant/reconnect", ch, field)
 				start(ctx, writeConfig(dev, target))
 				Eventually(broker.clientCount).Should(Equal(1))
-				// Each attempt waits twice as long as the one before it. The attempts
-				// of the test interval come 0.2, 0.6, and 1.4 s after the drop. With
-				// the default of 1 s, only one attempt comes in the first 2 s.
 				broker.refusing.Store(true)
 				broker.dropClients()
 				Eventually(broker.refused.Load, 2*time.Second).

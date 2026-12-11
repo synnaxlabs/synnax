@@ -1,0 +1,9 @@
+[
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/label",
+    "receiver": "Service",
+    "name": "Idempotency",
+    "caller": "sy-7440-idempotent-data-and-workspace-creates"
+  }
+]

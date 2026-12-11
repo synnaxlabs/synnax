@@ -59,6 +59,18 @@ on:
         required: false
         type: boolean
         default: false
+      macos_intel:
+        description: Whether to test on macOS on Intel
+        required: false
+        type: boolean
+        default: false
+      newest:
+        description:
+          Whether to resolve the newest runtime dependencies, pre-releases included, on
+          the oldest and newest supported Python, which catches a break in a next major
+        required: false
+        type: boolean
+        default: false
       test:
         description: Whether to run the tests
         required: false
@@ -127,6 +139,7 @@ jobs:
         os:
           [
             macos-latest,
+            macos-26-intel,
             ubuntu-latest,
             ubuntu-24.04-arm,
             windows-latest,
@@ -134,11 +147,12 @@ jobs:
           ]
         # The versions follow SPEC 0. oldest is the lower bound of requires-python.
         python:
-          ${{ fromJSON(inputs.lowest && '["oldest"]' || format('["oldest", "3.14",
-          "3.15"{0}{1}]', inputs.free_threaded && ', "3.14t"' || '',
-          inputs.free_threaded_latest && ', "3.15t"' || '')) }}
+          ${{ fromJSON(inputs.lowest && '["oldest"]' || inputs.newest && '["oldest",
+          "3.15"]' || format('["oldest", "3.14", "3.15"{0}{1}]', inputs.free_threaded &&
+          ', "3.14t"' || '', inputs.free_threaded_latest && ', "3.15t"' || '')) }}
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
+          - os: ${{ !inputs.macos_intel && 'macos-26-intel' }}
           - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
           - os: ${{ !inputs.ubuntu_arm && 'ubuntu-24.04-arm' }}
           - os: ${{ !inputs.windows && 'windows-latest' }}
@@ -191,11 +205,14 @@ jobs:
 
       # A locked run fails on a stale uv.lock instead of rewriting it. A lowest-direct
       # resolution does not match uv.lock, so it relocks instead, and skips releases
-      # under a week old: one still uploading its wheels breaks the install.
+      # under a week old: one still uploading its wheels breaks the install. A newest
+      # run relocks the runtime dependencies to their newest versions, then uses that
+      # lock as it is.
       - name: Configure uv
         shell: bash
         env:
           LOWEST: ${{ inputs.lowest }}
+          NEWEST: ${{ inputs.newest }}
           PYTHON: ${{ matrix.python }}
         run: |
           if [ "$PYTHON" = oldest ]; then
@@ -209,28 +226,39 @@ jobs:
           if [ "$LOWEST" = true ]; then
             echo "UV_RESOLUTION=lowest-direct" >> "$GITHUB_ENV"
             echo "UV_EXCLUDE_NEWER=7 days" >> "$GITHUB_ENV"
+          elif [ "$NEWEST" = true ]; then
+            uv run --no-project python "$GITHUB_WORKSPACE/.github/scripts/relock_newest_py.py"
+            echo "UV_FROZEN=1" >> "$GITHUB_ENV"
           else
             echo "UV_LOCKED=1" >> "$GITHUB_ENV"
           fi
 
       # Ruff output depends on the Ruff version, so only the locked one checks it.
       - name: Lint
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        if:
+          matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
+          !inputs.newest
         run: uv run ruff check .
 
       # Fails on an import that pyproject.toml does not list, a listed dependency that
       # nothing imports, and a dev dependency that shipped code imports. deptry is in
       # its own group, because it has no free-threaded wheel to install.
       - name: Check dependencies
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        if:
+          matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
+          !inputs.newest
         run: uv run --group deptry deptry .
 
       - name: Check docstrings
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        if:
+          matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
+          !inputs.newest
         run: uv run python "$GITHUB_WORKSPACE/scripts/check_docstrings_py.py"
 
       - name: Check formatting
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        if:
+          matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
+          !inputs.newest
         run: |
           uv run ruff format --check --diff . ||
             { echo "::error::Run scripts/fix.sh to format the changed files."; exit 1; }
@@ -240,6 +268,7 @@ jobs:
       # rows use the same stubs, and a Windows ARM row can lack dev dependencies that
       # have no wheel for it, so only the x64 row checks them when both run.
       - name: Check types
+        id: types
         if: runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows
         shell: bash
         env:
@@ -277,9 +306,13 @@ jobs:
         run: echo 'PYTEST_ADDOPTS=-m "not http and not ws"' >> "$GITHUB_ENV"
 
       # Without a limit, a hung test run holds the job for up to 6 hours. Only Python
-      # 3.15 measures coverage.
+      # 3.15 measures coverage. A newest run still tests after a type error, as a new
+      # type stub must not hide a runtime break.
       - name: Test
-        if: inputs.test && (inputs.coverage_module == '' || matrix.python != '3.15')
+        if:
+          inputs.test && (inputs.coverage_module == '' || matrix.python != '3.15') &&
+          (success() || !cancelled() && inputs.newest && steps.types.outcome ==
+          'failure')
         timeout-minutes: 5
         run: uv run pytest
 

@@ -90,7 +90,7 @@ func newLegacyProperties() legacyProperties {
 // legacyMigration moves each Modbus device of the legacy device table into the server
 // table, under device.TypedKey of its key, and its channels into bindings. Each moved
 // device keeps its status. A device whose properties do not decode or whose server is
-// invalid is quarantined. Every Modbus device leaves the legacy table.
+// invalid is dropped. Every Modbus device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_modbus_typed_servers",
@@ -143,7 +143,8 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	}
 	if err != nil {
 		reason := errors.Wrap(err, "properties do not decode").Error()
-		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
+		device.Drop(m.ins, d, reason)
+		return nil
 	}
 	next, reason := newServer(d, p)
 	if reason == "" {
@@ -156,7 +157,8 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		}
 	}
 	if reason != "" {
-		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
+		device.Drop(m.ins, d, reason)
+		return nil
 	}
 	if d.Group != nil {
 		m.ins.L.Warn(
