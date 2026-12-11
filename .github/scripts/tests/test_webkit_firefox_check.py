@@ -144,7 +144,6 @@ class Harness:
             "RUNNER_TEMP": str(path),
             "DIRECTORY": str(path),
             "PACKAGE": "client",
-            "PAGE_FILES": "0",
             "SHARD": "1",
             "SHARDS": "1",
             "SPECS": "",
@@ -193,44 +192,27 @@ def test_runs_each_file_once_across_the_shards(
 
 
 @pytest.mark.parametrize(
-    ("shards", "webkit", "page_files", "pages", "calls"),
+    ("shards", "webkit", "calls"),
     [
-        (3, 2, "0", "2", [["WEBKIT --shard=1/2"], ["WEBKIT --shard=2/2"], []]),
+        (3, 2, [["WEBKIT --shard=1/2"], ["WEBKIT --shard=2/2"], []]),
         (
             3,
-            4,
-            "1",
-            "1",
-            [
-                ["WEBKIT --shard=1/4", "WEBKIT --shard=2/4"],
-                ["WEBKIT --shard=3/4", "WEBKIT --shard=4/4"],
-                [],
-            ],
+            191,
+            [["WEBKIT --shard=1/3"], ["WEBKIT --shard=2/3"], ["WEBKIT --shard=3/3"]],
         ),
-        (3, 1, "0", "2", [["WEBKIT"], [], []]),
+        (3, 1, [["WEBKIT"], [], []]),
     ],
 )
-def test_runs_webkit_in_no_more_runs_than_files(
-    tmp_path: Path,
-    shards: int,
-    webkit: int,
-    page_files: str,
-    pages: str,
-    calls: list[list[str]],
+def test_runs_webkit_once_a_shard_in_no_more_shards_than_files(
+    tmp_path: Path, shards: int, webkit: int, calls: list[list[str]]
 ) -> None:
-    """Should run each WebKit file once in no more runs than files, with no WebKit call
-    on a shard past them"""
+    """Should run each WebKit file once in one run a shard, with no WebKit call on a
+    shard past the files"""
     harness = Harness(tmp_path)
     listed = files("webkit", webkit)
     for shard, expected in enumerate(calls, start=1):
         made = len(harness.calls())
-        result = harness.run(
-            listed,
-            SHARDS=str(shards),
-            SHARD=str(shard),
-            PAGE_FILES=page_files,
-            PAGES=pages,
-        )
+        result = harness.run(listed, SHARDS=str(shards), SHARD=str(shard))
         assert result.returncode == 0, result.stdout + result.stderr
         assert harness.calls()[made:] == expected
     assert sorted(harness.ran()) == sorted(listed)
@@ -245,7 +227,7 @@ def test_runs_each_project_name_form(tmp_path: Path) -> None:
         + files("webkit (webkit)", 2)
         + files("firefox (firefox)", 4)
     )
-    result = harness.run(browsers + files("chromium", 2), PAGE_FILES="1")
+    result = harness.run(browsers + files("chromium", 2))
     assert result.returncode == 0, result.stdout + result.stderr
     assert sorted(harness.ran()) == sorted(browsers)
 
@@ -285,15 +267,13 @@ def test_warns_when_webkit_lives_while_firefox_runs(
     assert warned == linger
 
 
-def test_runs_webkit_in_runs_of_at_most_the_page_files_then_firefox(
-    tmp_path: Path,
-) -> None:
-    """Should run 191 WebKit files in two runs at 60 files a page, then Firefox once"""
+def test_runs_webkit_in_one_run_then_firefox(tmp_path: Path) -> None:
+    """Should run 191 WebKit files in one run, then Firefox once"""
     harness = Harness(tmp_path)
     listed = files("webkit (webkit)", 191) + files("firefox (firefox)", 191)
-    result = harness.run(listed, PAGE_FILES="60")
+    result = harness.run(listed)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert harness.calls() == ["WEBKIT --shard=1/2", "WEBKIT --shard=2/2", "FIREFOX"]
+    assert harness.calls() == ["WEBKIT", "FIREFOX"]
     assert sorted(harness.ran()) == sorted(listed)
 
 
@@ -317,7 +297,7 @@ def test_fails_with_no_vitest_run_for_a_list_it_cannot_split(
     """Should fail before any Vitest run when a label misses a listed spec file, or
     when Vitest lists no WebKit spec file"""
     harness = Harness(tmp_path)
-    result = harness.run(listed, PAGE_FILES="60")
+    result = harness.run(listed)
     assert result.returncode == 1
     assert f"::error::Vitest listed {counts}" in result.stdout
     assert harness.calls() == []

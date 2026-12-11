@@ -10,7 +10,6 @@
 import "@/platform/task/Form.css";
 
 import {
-  type device,
   DisconnectedError,
   type rack,
   status,
@@ -71,9 +70,9 @@ export const useFlushFirst = (flush: Flush): void => {
 
 export interface getInitialValuesParams {
   client: Synnax;
-  deviceKey?: device.Key;
+  deviceKey?: string;
   /** The devices the task starts on, deviceKey included. */
-  deviceKeys: device.Key[];
+  deviceKeys: string[];
   config?: unknown;
 }
 

@@ -10,6 +10,7 @@
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 
 import { Arc } from "@/feature/arc";
+import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
 import { Device } from "@/feature/device";
@@ -60,6 +61,7 @@ const useLinks = (): void => {
       task: Task.useLink(),
       tcp_server: TCP.Server.useLink(),
       udp_socket: UDP.Socket.useLink(),
+      can_bus: CAN.Bus.useLink(),
     },
     DEPS,
   );

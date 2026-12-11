@@ -41,8 +41,7 @@ func (c LoggerConfig) Override(other LoggerConfig) LoggerConfig {
 	return c
 }
 
-// Logger provides logging functionality. It's an enhanced wrapper around a zap.Logger
-// that provides no-lop logging when nil.
+// Logger wraps a zap.Logger. A nil Logger does no logging.
 type Logger struct {
 	config LoggerConfig
 	zap    *zap.Logger
