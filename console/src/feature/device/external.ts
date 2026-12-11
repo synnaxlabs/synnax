@@ -23,7 +23,6 @@ import type { Command } from "@/platform/command";
 export * from "@/feature/device/Connect";
 export { INTEGRATIONS } from "@/feature/device/integrations";
 export * from "@/feature/device/Toolbar";
-export * from "@/feature/device/tree";
 export * from "@/platform/device/external";
 
 export const COMMANDS: Command.Command[] = [

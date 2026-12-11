@@ -195,7 +195,6 @@ export const GROUP_MEMBER: Group.Member = {
 
 const DROPPABLE_TYPES = new Set<resource.Type>([
   "group",
-  "device",
   "ni_chassis",
   "ni_device",
   "opcua_server",
@@ -217,11 +216,6 @@ const TreeItem = Tree.createItem({
   typeName: "Driver",
   children: ({ client, id }) => [
     Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
-    Tree.createSource(
-      client.devices,
-      { where: { rack: { eq: Number(id.key) }, grouped: false, nested: false } },
-      Tree.toResource("device"),
-    ),
     Tree.createSource(
       client.ni.chassis,
       { where: { rack: { eq: Number(id.key) }, grouped: false } },

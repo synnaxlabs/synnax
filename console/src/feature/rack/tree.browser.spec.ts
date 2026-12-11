@@ -30,7 +30,6 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
@@ -40,12 +39,10 @@ import { Arc } from "@/platform/arc";
 import { answerNextCommand } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
-  createHostItems,
   createResource,
   expandTreeRow,
   findModalButton,
   findTreeRow,
-  HOST_ID,
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
@@ -134,24 +131,16 @@ describe("rack tree item", () => {
         moved: [{ id, ancestors }],
       });
 
-    it("should accept a device or group of its own rack", () => {
-      expect(canDrop(device.resourceID("d"), [rack.resourceID(1), root])).toBe(true);
+    it("should accept a group of its own rack", () => {
       expect(canDrop(group.resourceID("g"), [rack.resourceID(1), root])).toBe(true);
     });
 
-    it("should refuse a device or group from another rack", () => {
-      expect(canDrop(device.resourceID("d"), [rack.resourceID(2), root])).toBe(false);
+    it("should refuse a group from another rack", () => {
       expect(canDrop(group.resourceID("g"), [rack.resourceID(2), root])).toBe(false);
     });
 
-    it("should refuse a device under another device", () => {
-      expect(
-        canDrop(device.resourceID("d"), [
-          device.resourceID("p"),
-          rack.resourceID(1),
-          root,
-        ]),
-      ).toBe(false);
+    it("should refuse a legacy device", () => {
+      expect(canDrop(device.resourceID("d"), [rack.resourceID(1), root])).toBe(false);
     });
 
     it("should accept a typed device of its own rack out of a group", () => {
@@ -293,42 +282,6 @@ describe("rack tree item", () => {
       });
       expect(after.config.disabled).toBe(!scanTask.config.disabled);
     });
-  });
-});
-
-describe("rack children", () => {
-  it("should list only the devices that sit directly on the rack", async () => {
-    const r = await createRack();
-    const make = async (name: string, parent?: device.Key) =>
-      await client.devices.create({
-        key: uniqueName(name),
-        name: uniqueName(name),
-        rack: r.key,
-        location: name,
-        make: "make",
-        model: "model",
-        properties: {},
-        parent,
-      });
-    const chassis = await make("chassis");
-    const module = await make("module", chassis.key);
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...Rack.TREE_ITEMS,
-        ...Device.TREE_ITEMS,
-        ...createHostItems((c) => [
-          Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
-            Tree.toResource("rack")(rk.payload),
-          ),
-        ]),
-      },
-    });
-    await findTreeRow(r.name);
-    expandTreeRow(r.name);
-    await findTreeRow(chassis.name);
-    expect(screen.queryByText(module.name)).toBeNull();
   });
 });
 

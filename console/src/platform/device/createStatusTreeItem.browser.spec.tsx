@@ -41,7 +41,7 @@ const SpecTaskItem: Device.TaskContextMenuItem = Object.assign(
   ({ deviceKeys }: Device.TaskContextMenuItemProps) => (
     <span>Create spec task on {deviceKeys.join(", ")}</span>
   ),
-  { itemKey: "spec.task", multiDevice: false },
+  { itemKey: "spec.task" },
 );
 
 const { ContextMenu } = Device.createStatusTreeItem({
