@@ -52,7 +52,7 @@ func MatchPaths(paths ...string) Filter {
 				s, found, err := r.siblingAt(
 					ctx,
 					ctx.Snapshot,
-					normalizeName(p),
+					NormalizeName(p),
 				)
 				if err != nil {
 					return nil, err
@@ -92,7 +92,7 @@ func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string
 ) {
 	var parent group.Key
 	for {
-		i := strings.IndexByte(path, pathSeparator)
+		i := strings.IndexByte(path, PathSeparator)
 		if i < 0 {
 			return group.Sibling{Parent: parent, Name: path}, true, nil
 		}
@@ -146,7 +146,7 @@ func PathTexts(paths []Path) []string {
 	for i, p := range paths {
 		for _, g := range p.Folders {
 			b.WriteString(g.Name)
-			b.WriteByte(pathSeparator)
+			b.WriteByte(PathSeparator)
 		}
 		b.WriteString(p.Name)
 		ends[i] = b.Len()
@@ -186,8 +186,8 @@ func Paths(
 	return paths, nil
 }
 
-// visible reports whether a subject that allowed accepts can see each folder of p.
-func (p Path) visible(allowed func(resource.ID) bool) bool {
+// Visible reports whether a subject that allowed accepts can see each folder of p.
+func (p Path) Visible(allowed func(resource.ID) bool) bool {
 	return lo.EveryBy(p.Folders, func(g group.Group) bool {
 		return allowed(g.ResourceID())
 	})
@@ -239,10 +239,10 @@ func (s *Service) notFound(
 	allowed func(resource.ID) bool,
 	path string,
 ) error {
-	name := path[strings.LastIndexByte(path, pathSeparator)+1:]
+	name := path[strings.LastIndexByte(path, PathSeparator)+1:]
 	var named []Channel
 	if err := s.NewRetrieve().
-		Where(MatchNames(normalizeName(name))).
+		Where(MatchNames(NormalizeName(name))).
 		Entries(&named).
 		Exec(ctx, snap); err != nil {
 		return err
@@ -257,7 +257,7 @@ func (s *Service) notFound(
 	texts := PathTexts(paths)
 	var seen []string
 	for i, p := range paths {
-		if p.visible(allowed) {
+		if p.Visible(allowed) {
 			seen = append(seen, texts[i])
 		}
 	}

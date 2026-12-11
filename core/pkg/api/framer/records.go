@@ -72,7 +72,9 @@ func (s *recordFilter) Flow(ctx signal.Context, opts ...confluence.Option) {
 // delete removes what let the subject read it. A frame left with no samples is not
 // sent. When the policies grant other access than at the last check, filter then passes
 // a missed marker to a stream that asked for one, since the stream did not carry the
-// changes to records that the subject could not read.
+// changes to records that the subject could not read. filter also drops each sample
+// whose check is gone because the stream lags, and then passes a missed marker in the
+// same way.
 func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 	if !s.carriesRecords(res.Frame) {
 		return signal.SendUnderContext(ctx, s.Out.Inlet(), res)
@@ -85,6 +87,7 @@ func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 	var (
 		keys   channel.Keys
 		series []telem.Series
+		gone   bool
 	)
 	for key, sr := range res.Frame.Entries() {
 		if record, ok := s.service.records[key]; ok {
@@ -92,9 +95,11 @@ func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 			if record.Deleted {
 				keep = deleted
 			}
-			if sr, err = keepAllowed(sr, record.Of, keep); err != nil {
+			var lost bool
+			if sr, lost, err = keepAllowed(sr, record, keep); err != nil {
 				return err
 			}
+			gone = gone || lost
 			if sr.Size() == 0 {
 				continue
 			}
@@ -108,7 +113,7 @@ func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 			return err
 		}
 	}
-	if !changed || !s.missedRequested {
+	if (!changed && !gone) || !s.missedRequested {
 		return nil
 	}
 	return signal.SendUnderContext(
@@ -119,7 +124,8 @@ func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 }
 
 // missedRanges maps each record channel to the zero range, because a change of access
-// can hide a change on any of them, and record channels store no samples.
+// or a gone check can hide a change on any of them, and record channels store no
+// samples.
 func (s *recordFilter) missedRanges() map[channel.Key]telem.TimeRange {
 	ranges := make(map[channel.Key]telem.TimeRange, len(s.service.records))
 	for key := range s.service.records {
@@ -161,13 +167,40 @@ func (s *recordFilter) carriesRecords(fr Frame) bool {
 	return false
 }
 
-// keepAllowed returns a copy of the series with only the samples whose record allowed
-// accepts. Streams share the series they receive, so it never changes them.
+// admits returns whether a subject that allowed admits may receive sample, a sample of
+// the channel of record: by the check of record when it has one, and else by the record
+// of the sample. It also returns whether the check of sample is gone, which admits
+// none.
+func admits(
+	record signals.Record,
+	allowed func(resource.ID) bool,
+	sample []byte,
+) (admitted, gone bool, err error) {
+	if record.Check != nil {
+		check, found := record.Check(sample)
+		if !found {
+			return false, true, nil
+		}
+		// A batch with no check of its own goes by its resource.
+		if check != nil {
+			return check(allowed), false, nil
+		}
+	}
+	id, err := record.Of(sample)
+	if err != nil {
+		return false, false, err
+	}
+	return allowed(id), false, nil
+}
+
+// keepAllowed returns a copy of the series with only the samples that a subject that
+// allowed admits may receive, and whether it dropped a sample whose check is gone.
+// Streams share the series they receive, so it never changes them.
 func keepAllowed(
 	series telem.Series,
-	recordOf signals.RecordOf,
+	record signals.Record,
 	allowed func(resource.ID) bool,
-) (telem.Series, error) {
+) (telem.Series, bool, error) {
 	kept := telem.Series{
 		TimeRange:         series.TimeRange,
 		DataType:          series.DataType,
@@ -176,12 +209,14 @@ func keepAllowed(
 		Clock:             series.Clock,
 	}
 	variable := series.DataType.IsVariable()
+	anyGone := false
 	for sample := range series.Samples() {
-		record, err := recordOf(sample)
+		ok, gone, err := admits(record, allowed, sample)
 		if err != nil {
-			return telem.Series{}, err
+			return telem.Series{}, false, err
 		}
-		if !allowed(record) {
+		anyGone = anyGone || gone
+		if !ok {
 			continue
 		}
 		if variable {
@@ -189,5 +224,5 @@ func keepAllowed(
 		}
 		kept.Data = append(kept.Data, sample...)
 	}
-	return kept, nil
+	return kept, anyGone, nil
 }

@@ -149,22 +149,20 @@ bool Acquisition::run_once(Run &run) {
     // A running breaker means the pipeline user has not called stop.
     while (this->breaker.running()) {
         if (fr.empty() && authorities.empty()) {
-            auto source_err_i = this->source->read(this->breaker, fr, authorities);
-            if (source_err_i) {
+            if (auto err = this->source->read(this->breaker, fr, authorities)) {
                 fr.clear();
                 authorities = Authorities{};
-                source_err = source_err_i;
-                if (!source_err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
-                    LOG(ERROR) << "[acquisition] failed to read source: "
-                               << source_err.message();
+                if (!err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
+                    LOG(ERROR)
+                        << "[acquisition] failed to read source: " << err.message();
                 // With a temporary error, we just continue the loop. With any other
                 // error we break and shut things down.
-                if (source_err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                    this->breaker.wait(source_err.message()))
+                if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
+                    this->breaker.wait(err.message()))
                     continue;
+                source_err = err;
                 break;
             }
-            if (source_err) source_err = x::errors::NIL;
             if (fr.empty() && authorities.empty()) {
                 this->breaker.reset();
                 continue;
@@ -202,8 +200,10 @@ bool Acquisition::run_once(Run &run) {
     // A stop that came as the writer opened cancels the writer as well.
     if (cancelled && writer_err.matches(x::errors::CANCELLED))
         writer_err = x::errors::NIL;
-    if (this->wait_for_core(writer_err)) return true;
-    if (source_err && !source_err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
+    const bool source_failed = source_err &&
+                               !source_err.matches(errors::NOMINAL_SHUTDOWN_ERROR);
+    if (!source_failed && this->wait_for_core(writer_err)) return true;
+    if (source_failed)
         this->source->stopped_with_err(source_err);
     else if (writer_err)
         this->source->stopped_with_err(writer_err);

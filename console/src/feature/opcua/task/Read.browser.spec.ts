@@ -388,6 +388,27 @@ describe("Read", () => {
     });
   });
 
+  it("should give a new index channel the name the form holds", async () => {
+    const dev = await createOPCDevice(client);
+    const name = uniqueName("time");
+    const tsChannel = createReadChannel({ isIndex: true, dataType: "timestamp", name });
+    const draft = await createDraft(
+      client,
+      createReadConfig(dev.key, [tsChannel, createReadChannel()]),
+    );
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(name);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    const index = await client.channels.retrieve(config.channels[0].channel);
+    expect(index.isIndex).toBe(true);
+    expect(index.name).toBe(name);
+  });
+
   it("should use the flagged timestamp channel as the index and reuse it on redeploy", async () => {
     const dev = await createOPCDevice(client);
     const tsChannel = createReadChannel({ isIndex: true, dataType: "timestamp" });

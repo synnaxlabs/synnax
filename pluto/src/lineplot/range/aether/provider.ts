@@ -159,7 +159,7 @@ export class Provider
     i.runAsync = status.useErrorHandler(ctx);
     i.retrieve ??= new flux.Retrieve({
       definition: aetherRanger.listDefinition,
-      onChange: () => i.requestRender("tool"),
+      onChange: () => i.requestRender("tool", "low"),
       onError: (error) => i.runAsync(error, "Failed to retrieve ranges"),
     });
     i.named ??= new Map();
@@ -167,7 +167,7 @@ export class Provider
       definition: aetherColor.listDefinition,
       onChange: () => {
         i.named = new Map((i.colors.value ?? []).map((c) => [c.key, c]));
-        i.requestRender("tool");
+        i.requestRender("tool", "low");
       },
       onError: (error) => i.runAsync(error, "Failed to retrieve colors"),
     });
@@ -183,14 +183,16 @@ export class Provider
   }
 
   // Draws the strip again after delay milliseconds, or never when delay is undefined.
-  // Each frame sets it again, so the timer stops when the plot stops drawing.
+  // Each frame sets it again, so the timer stops when the plot stops drawing. Like the
+  // loads above, the timer asks for low priority: no input made the change, so the
+  // strip waits for the budget with the plot's data.
   private redrawIn(delay: number | undefined): void {
     const { internal: i } = this;
     clearTimeout(i.timer);
     i.timer =
       delay == null
         ? undefined
-        : setTimeout(() => i.requestRender("tool"), Math.min(delay, MAX_DELAY));
+        : setTimeout(() => i.requestRender("tool", "low"), Math.min(delay, MAX_DELAY));
   }
 
   layout(props: LayoutContext): Layout {
