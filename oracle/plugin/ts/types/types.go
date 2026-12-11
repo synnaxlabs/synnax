@@ -1860,10 +1860,10 @@ func (p *Plugin) overrideSchema(
 	// The override replaces the schema of every type in the chain, so the field applies
 	// all of their rules. The override names the element type of an array field, so the
 	// rules apply to the element. A fixed-size array then takes its tuple here, and its
-	// default applies to the tuple. wrapArray wraps a list later.
+	// default applies to the tuple. wrapArray wraps a list later, with its default.
 	fixed := isArrayTypeRef(field.Type) && field.Type.ArraySize != nil
 	elemDefault := field.Default
-	if fixed {
+	if isArrayTypeRef(field.Type) {
 		elemDefault = nil
 	}
 	rules := validation.FieldRules(field, table)
