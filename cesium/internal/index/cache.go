@@ -25,18 +25,25 @@ type Cache struct {
 	distances map[distanceKey]DistanceApproximation
 	stamps    map[stampKey]TimeStampApproximation
 	segments  map[segmentsKey][]Segment
+	// counts holds the count of deletes of each index at which the Cache holds its
+	// results. It starts on first, so that a read of one index allocates nothing.
+	counts []indexCount
+	first  [1]indexCount
+}
+
+type indexCount struct {
+	idx     *Domain
+	deletes uint64
 }
 
 type distanceKey struct {
 	idx        *Domain
-	deletes    uint64
 	tr         telem.TimeRange
 	continuous bool
 }
 
 type stampKey struct {
 	idx        *Domain
-	deletes    uint64
 	ref        telem.TimeStamp
 	offset     int64
 	continuous bool
@@ -44,18 +51,19 @@ type stampKey struct {
 
 type segmentsKey struct {
 	idx        *Domain
-	deletes    uint64
 	ts         telem.TimeStamp
 	start, end int64
 }
 
 // NewCache returns an empty Cache.
 func NewCache() *Cache {
-	return &Cache{
+	c := &Cache{
 		distances: make(map[distanceKey]DistanceApproximation),
 		stamps:    make(map[stampKey]TimeStampApproximation),
 		segments:  make(map[segmentsKey][]Segment),
 	}
+	c.counts = c.first[:0]
+	return c
 }
 
 // Reset removes every cached result.
@@ -63,6 +71,26 @@ func (c *Cache) Reset() {
 	clear(c.distances)
 	clear(c.stamps)
 	clear(c.segments)
+	c.counts = c.counts[:0]
+}
+
+// at drops every result of the Cache when idx has changed from the count of deletes at
+// which the Cache holds its results. A lookup calls it only at the count that the index
+// has now, so the count of an index only grows.
+func (c *Cache) at(idx *Domain, deletes uint64) {
+	for i := range c.counts {
+		if c.counts[i].idx != idx {
+			continue
+		}
+		if c.counts[i].deletes != deletes {
+			clear(c.distances)
+			clear(c.stamps)
+			clear(c.segments)
+			c.counts[i].deletes = deletes
+		}
+		return
+	}
+	c.counts = append(c.counts, indexCount{idx: idx, deletes: deletes})
 }
 
 // Distance returns idx.Distance(ctx, tr, continuous) as the index was at deletes, from
@@ -80,8 +108,9 @@ func (c *Cache) Distance(
 	if idx.Deletes() != deletes {
 		return approx, true, nil
 	}
-	key := distanceKey{idx: idx, deletes: deletes, tr: tr, continuous: continuous}
+	key := distanceKey{idx: idx, tr: tr, continuous: continuous}
 	if c != nil {
+		c.at(idx, deletes)
 		if approx, ok := c.distances[key]; ok {
 			return approx, false, nil
 		}
@@ -111,12 +140,12 @@ func (c *Cache) Stamp(
 	}
 	key := stampKey{
 		idx:        idx,
-		deletes:    deletes,
 		ref:        ref,
 		offset:     offset,
 		continuous: continuous,
 	}
 	if c != nil {
+		c.at(idx, deletes)
 		if approx, ok := c.stamps[key]; ok {
 			return approx, false, nil
 		}
@@ -144,8 +173,9 @@ func (c *Cache) AppendSegments(
 	if idx.Deletes() != deletes {
 		return dst, true, nil
 	}
-	key := segmentsKey{idx: idx, deletes: deletes, ts: ts, start: start, end: end}
+	key := segmentsKey{idx: idx, ts: ts, start: start, end: end}
 	if c != nil {
+		c.at(idx, deletes)
 		if segments, ok := c.segments[key]; ok {
 			return append(dst, segments...), false, nil
 		}
