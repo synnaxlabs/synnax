@@ -529,9 +529,10 @@ jobs:
         -gcflags=all=-dwarf=false
         '-gcflags=github.com/synnaxlabs/synnax/...=-dwarf=false -l' -ldflags=-w
       SYNNAX_TEST_FULL_SWEEP: ${{ inputs.full_sweep }}
-      # A --cover build recompiles the package of each suite and the packages that
-      # import it, which no cache serves. The pull request already sent its coverage.
-      COVERED: ${{ github.event_name != 'merge_group' }}
+      # The warm cache of a warmed module holds no --cover builds, so --cover recompiles
+      # the package of each suite and its importers. The pull request already sent its
+      # coverage. Other modules restore the covered cache of the Nightly.
+      COVERED: ${{ github.event_name != 'merge_group' || !inputs.warmed }}
       # A filter leaves most suites with no specs, so a filtered run counts the specs
       # that ran, and the specs job fails it when no suite of an OS ran one.
       FILTERED:
