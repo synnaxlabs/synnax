@@ -29,17 +29,6 @@ import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
-// Covers the calls the line programs make when they compile.
-const GL = {
-  createProgram: () => ({}),
-  createShader: () => ({}),
-  shaderSource: () => {},
-  compileShader: () => {},
-  getShaderParameter: () => true,
-  attachShader: () => {},
-  linkProgram: () => {},
-};
-
 const seriesValue = (data: number[]): [bounds.Bounds, MultiSeries] => {
   const s = new Series({
     data: new Float32Array(data),
@@ -502,7 +491,7 @@ describe("XAxis", () => {
     xState: Record<string, unknown> = {},
     recorder: canvasTest.Recorder = canvasTest.record(),
   ): lineplot.XAxis => {
-    (recorder as { gl: unknown }).gl = GL;
+    (recorder as { gl: unknown }).gl = canvasTest.createGL().gl;
     const stack = buildStack({
       registry: {
         [lineTest.Host.TYPE]: lineTest.Host,

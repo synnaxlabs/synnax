@@ -104,6 +104,52 @@ var _ = Describe("Analyze", func() {
 		Expect(res.Unresolved).To(BeEmpty())
 	})
 
+	It("Should analyze an expression whose last line ends in a comment", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{})
+		res := MustSucceed(analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "return 1 + 1 // two",
+		}))
+		Expect(res.ChanDataType).To(Equal(telem.Int64T))
+	})
+
+	DescribeTable(
+		"Should place an error at its position in the expression",
+		func(ctx SpecContext, expression, message string) {
+			a := compiler.NewAnalyzer(StaticResolver{})
+			Expect(
+				analyze(ctx, a, formula{Name: "calc", Expression: expression}),
+			).
+				Error().
+				To(MatchError(ContainSubstring(message)))
+		},
+		Entry(
+			"for a parse error at the end of the text",
+			"return 1 +",
+			"1:10 error [E1000]: syntax error: mismatched input '}'",
+		),
+		Entry(
+			"for a parse error at the end of a second line",
+			"x := 1\nreturn x +",
+			"2:10 error [E1000]: syntax error: mismatched input '}'",
+		),
+	)
+
+	It("Should place an analysis error on the first line at its position", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(StaticResolver{})
+		res, err := analyze(
+			ctx,
+			a,
+			formula{Name: "calc", Expression: `return "a" + 1`},
+		)
+		Expect(err).To(MatchError(ContainSubstring("1:7 error")))
+		Expect(res.Unresolved).To(BeEmpty())
+	})
+
 	It("Should reject an expression that returns no value", func(ctx SpecContext) {
 		a := compiler.NewAnalyzer(StaticResolver{})
 		Expect(analyze(ctx, a, formula{Name: "calc", Expression: "1 + 1"})).
@@ -321,6 +367,24 @@ var _ = Describe("Analyze", func() {
 				Expect(res.Deps).To(ConsistOf(first.Key()))
 			},
 		)
+
+		It("Should return the keys of the channels that an expression with an "+
+			"undefined name reads", func(ctx SpecContext) {
+			a := compiler.NewAnalyzer(StaticResolver{{
+				Name: "sensor",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   10,
+			}})
+			res, err := analyze(ctx, a, formula{
+				Name:       "calc",
+				Expression: "return sensor + missing",
+			})
+			Expect(err).To(MatchError(ContainSubstring("undefined symbol: missing")))
+			Expect(res.Deps).To(ConsistOf(channel.Key(10)))
+			Expect(res.Unresolved).To(ConsistOf("missing"))
+			Expect(res.ChanDataType).To(BeZero())
+		})
 	})
 
 	Describe("Channel Caching", func() {

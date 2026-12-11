@@ -81,9 +81,10 @@ func decodeDetails[D any](details any) (D, error) {
 	return decoded, nil
 }
 
-// resolveDetails returns an error if the owner of s cannot decode its details, since
-// such a status fails every read. A rack status takes its decoded details, so a status
-// sent without them reads as not running in every client.
+// resolveDetails returns an error at the owner or details path if the owner of s
+// cannot decode its details, since such a status fails every read. A rack status takes
+// its decoded details, so a status sent without them reads as not running in every
+// client.
 func resolveDetails(s *status.Status[any]) error {
 	if s.Owner == nil {
 		return nil
@@ -119,8 +120,14 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus:
+	default:
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"unknown owner type %s",
+			s.Owner.Type,
+		), "owner")
 	}
-	return err
+	return validate.PathedError(err, "details")
 }
 
 // SetRequest is a request to set (create or update) statuses in the cluster.
@@ -151,9 +158,7 @@ func (s *Service) Set(
 			return SetResponse{}, err
 		}
 		if err := resolveDetails(st); err != nil {
-			return SetResponse{}, validate.PathedError(
-				err, "statuses", strconv.Itoa(i), "details",
-			)
+			return SetResponse{}, validate.PathedError(err, "statuses", strconv.Itoa(i))
 		}
 		if err := w.Set(ctx, st); err != nil {
 			return SetResponse{}, err
