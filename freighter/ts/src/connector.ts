@@ -12,10 +12,14 @@ import { runtime } from "@synnaxlabs/x";
 /** The request fields a transport sends with. */
 export interface FetchInit {
   method: string;
-  body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array> | Blob;
+  body?: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array> | Blob;
   headers: Record<string, string>;
   signal?: AbortSignal;
   duplex?: "half";
+  /** "no-cors" lets a browser send a request whose response has no CORS headers. */
+  mode?: "cors" | "no-cors";
+  /** "manual" returns a redirect instead of following it. */
+  redirect?: "follow" | "manual";
 }
 
 /** The response fields a transport reads. */
@@ -25,6 +29,8 @@ export interface FetchResponse {
   readonly statusText: string;
   arrayBuffer: () => Promise<ArrayBuffer>;
   readonly body: ReadableStream<Uint8Array> | null;
+  /** The Fetch response type, such as "opaqueredirect" for a manual redirect. */
+  readonly type?: string;
 }
 
 /** Sends an HTTP request, like the global fetch. */
@@ -62,6 +68,11 @@ export interface Connector {
    * @throws {Error} if the setup fails.
    */
   ready?: () => Promise<void>;
+  /**
+   * True when a proxy opens each connection to the target. A client then sends no
+   * request to find why a connection failed.
+   */
+  proxied?: boolean;
 }
 
 // Node, Bun, and Deno take a headers option that the DOM types do not have.
@@ -297,6 +308,7 @@ export const viaTLSProxy = (
   const wsProtocol = base.protocol === "https:" ? "wss:" : "ws:";
   return {
     ready: connector.ready,
+    proxied: true,
     fetch: async (target, init) =>
       await connector.fetch(rewrite(target, base.protocol), init),
     dial: async (url, headers) =>

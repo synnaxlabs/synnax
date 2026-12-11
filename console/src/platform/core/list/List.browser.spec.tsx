@@ -273,7 +273,10 @@ describe("Core List", () => {
     const tooltip = await screen.findByRole("tooltip");
     expect(within(tooltip).getByText("Cannot reach Core")).toBeTruthy();
     expect(
-      within(tooltip).getByText(`Cannot reach Core at ${BRAVO.host}:${BRAVO.port}`),
+      within(tooltip).getByText(
+        `Cannot reach Core at ${BRAVO.host}:${BRAVO.port}. The server may be down, ` +
+          "or it may use TLS",
+      ),
     ).toBeTruthy();
   });
 });

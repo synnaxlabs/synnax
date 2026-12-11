@@ -23,7 +23,15 @@ import {
   type FetchInit,
   type FetchResponse,
 } from "@/connector";
-import { asTLSFailure, registerErrors, Timeout, Unreachable } from "@/errors";
+import {
+  asTLSFailure,
+  NoTLS,
+  registerErrors,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
 import type { UnaryClient } from "@/unary";
@@ -110,7 +118,10 @@ const isGoAwayRefusal = (err: unknown): boolean =>
   GOAWAY_REFUSAL.test(err.cause.message);
 
 const BROWSER_CERTIFICATE_HINT =
-  "The server may be down, or the browser may not trust its certificate";
+  "The server may be down, may not use TLS, or the browser may not trust its " +
+  "certificate";
+
+const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS";
 
 const MIXED_CONTENT_HINT =
   "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
@@ -130,8 +141,13 @@ const browserHint = (target: url.URL, err: Error, delivered: boolean) => {
   if (delivered || !isBrowserFetchFailure(err)) return undefined;
   if (target.protocol === "https") return BROWSER_CERTIFICATE_HINT;
   if (blocksMixedContent(target)) return MIXED_CONTENT_HINT;
-  return undefined;
+  return BROWSER_PLAIN_HINT;
 };
+
+const PROBE_TIMEOUT = TimeSpan.seconds(2);
+
+const isRedirect = ({ type, status }: FetchResponse): boolean =>
+  type === "opaqueredirect" || (status >= 300 && status < 400);
 
 const HTTP_STATUS_BAD_REQUEST = 400;
 
@@ -265,7 +281,9 @@ export class HTTPClient
    * @throws {Unreachable} if the target cannot be reached.
    * @throws {UntrustedCertificate} if the runtime does not trust the certificate of
    * the target.
-   * @throws {NoTLS} in Node, if the request uses TLS and the target does not.
+   * @throws {NoTLS} if the request uses TLS and the target does not.
+   * @throws {RequiresTLS} if the request does not use TLS and the target does. Its
+   * cause is an UntrustedCertificate when the runtime does not trust the certificate.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -406,11 +424,15 @@ export class HTTPClient
     target: string,
     request: FetchInit,
   ): Promise<FetchResponse> {
-    const cast = (e: unknown, delivered: boolean): Error => {
+    const cast = async (e: unknown, delivered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
       const tls = asTLSFailure(err, url);
       if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
+      if (!delivered && isBrowserFetchFailure(err)) {
+        const mismatch = await this.tlsMismatch(url, err);
+        if (mismatch != null) return mismatch;
+      }
       const hint = browserHint(url, err, delivered);
       return new Unreachable({ url, cause: err, delivered, hint });
     };
@@ -419,7 +441,7 @@ export class HTTPClient
         return await this.connector.fetch(target, request);
       } catch (e) {
         if (replayable && isGoAwayRefusal(e)) return await send(false);
-        throw cast(e, false);
+        throw await cast(e, false);
       }
     };
     const res = await send(!(request.body instanceof ReadableStream));
@@ -433,10 +455,63 @@ export class HTTPClient
         try {
           return await res.arrayBuffer();
         } catch (e) {
-          throw cast(e, true);
+          throw await cast(e, true);
         }
       },
     };
+  }
+
+  // A browser hides why a request failed, so two more requests find the TLS setting
+  // of the target. A CORS preflight cannot follow a redirect, so the failed request
+  // cannot show the redirect from a Core with TLS. A GET without TLS that does not
+  // follow redirects can: it gets a redirect from a Core with TLS, and a response
+  // from a Core without TLS. A no-cors GET with TLS settles only when the browser
+  // trusts the certificate.
+  private async tlsMismatch(target: url.URL, cause: Error): Promise<Error | null> {
+    if (this.connector.proxied === true) return null;
+    const name = target.toString();
+    const [plain, secure] = await Promise.all([
+      this.probe(target, "http", { redirect: "manual" }),
+      this.probe(target, "https", { mode: "no-cors" }),
+    ]);
+    // A trusted Core with TLS that failed once gives no mismatch to name.
+    if (target.protocol === "https") {
+      if (plain == null || secure != null) return null;
+      if (isRedirect(plain))
+        return new UntrustedCertificate(`The certificate of ${name} is not trusted`, {
+          cause,
+        });
+      // A TLS front end can answer plain HTTP with an error, so only a success proves
+      // that the target has no TLS.
+      return plain.ok ? new NoTLS(`${name} does not use TLS`, { cause }) : null;
+    }
+    if (secure != null) return new RequiresTLS(`${name} uses TLS`, { cause });
+    if (plain == null || !isRedirect(plain)) return null;
+    const untrusted = new UntrustedCertificate(
+      `The certificate of ${target.replace({ protocol: "https" }).toString()} is not ` +
+        "trusted",
+      { cause },
+    );
+    return new RequiresTLS(`${name} uses TLS`, { cause: untrusted });
+  }
+
+  // Sends a GET to the root of the target with the protocol. Returns null if it fails.
+  private async probe(
+    target: url.URL,
+    protocol: string,
+    init: Pick<FetchInit, "mode" | "redirect">,
+  ): Promise<FetchResponse | null> {
+    const root = new url.URL({ host: target.host, port: target.port, protocol });
+    try {
+      return await this.connector.fetch(root.toString(), {
+        ...init,
+        method: "GET",
+        headers: {},
+        signal: AbortSignal.timeout(PROBE_TIMEOUT.milliseconds),
+      });
+    } catch {
+      return null;
+    }
   }
 
   private decodeError(
