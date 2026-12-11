@@ -63,20 +63,24 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
       if (!this.state.visible) return;
       this.requestRender("low");
     });
-    if (!this.state.visible && !this.prevState.visible) return;
+    if (!this.state.visible) {
+      i.renderCtx.loop.remove(this.renderKey);
+      return;
+    }
     this.requestRender("high");
   }
 
   override afterDelete(): void {
     this.internal.stopListeningRestore?.();
-    this.requestRender("high");
+    this.internal.renderCtx.loop.remove(this.renderKey);
   }
 
-  render(): render.Cleanup | undefined {
-    if (this.deleted) return;
-    const eraseRegion = box.copy(this.state.region);
-    if (!this.state.visible)
-      return () => this.internal.renderCtx.erase(eraseRegion, this.state.clearOverScan);
+  private get renderKey(): string {
+    return `${Table.TYPE}-${this.key}`;
+  }
+
+  render(): void {
+    if (this.deleted || !this.state.visible) return;
     const { renderCtx, handleError } = this.internal;
     const viewportScale = scale.XY.translate(
       xy.sub(box.topLeft(this.state.region), this.state.scroll),
@@ -100,21 +104,27 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
         pointer: null,
         viewportScale,
       };
-      const errors = render.drawElements(PASSES, this.children.filter(shown), ctx);
+      const errors = render.drawElements(
+        PASSES,
+        this.children.filter(shown),
+        ctx,
+        renderCtx,
+      );
       if (errors.length > 0) handleError(errors[0], "Failed to render table");
     } finally {
       clearScissor();
     }
-    return () => this.internal.renderCtx.erase(eraseRegion, this.state.clearOverScan);
   }
 
   private requestRender(priority: render.Priority): void {
     const { renderCtx } = this.internal;
     renderCtx.loop.set({
-      key: `${Table.TYPE}-${this.key}`,
+      key: this.renderKey,
       render: this.render.bind(this),
       priority,
       canvases: CANVASES,
+      region: box.construct(this.state.region),
+      overscan: xy.construct(this.state.clearOverScan),
     });
   }
 }

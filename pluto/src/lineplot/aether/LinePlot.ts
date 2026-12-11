@@ -189,15 +189,22 @@ export class LinePlot
       this.internal.pointed = pointed;
       if (this.state.visible) this.requestRender("low", "tool");
     });
-    if (!this.state.visible && !this.prevState.visible) return;
+    if (!this.state.visible) {
+      this.internal.renderCtx.loop.remove(this.renderKey);
+      this.syncLoading();
+      return;
+    }
     this.requestRender("high", "layout");
   }
 
   override afterDelete(ctx: aether.Context): void {
     this.internal.stopListeningRestore?.();
     this.internal.stopListeningPointer?.();
-    this.internal.renderCtx = render.Context.use(ctx);
-    this.requestRender("high", "layout");
+    render.Context.use(ctx).loop.remove(this.renderKey);
+  }
+
+  private get renderKey(): string {
+    return `${this.type}-${this.key}`;
   }
 
   private get axes(): readonly XAxis[] {
@@ -271,15 +278,9 @@ export class LinePlot
     return grid.visualizationBox(this.state.grid, this.state.container);
   }
 
-  private render(canvases: render.CanvasVariant[]): render.Cleanup | undefined {
+  private render(canvases: render.CanvasVariant[]): void {
     const { renderCtx, handleError } = this.internal;
-    if (this.deleted) return;
-    if (!this.state.visible) {
-      this.syncLoading();
-      return ({ canvases }) =>
-        renderCtx.erase(this.state.container, this.state.clearOverScan, ...canvases);
-    }
-
+    if (this.deleted || !this.state.visible) return;
     const plot = this.calculatePlot();
     const os = xy.construct(this.state.clearOverScan);
 
@@ -302,10 +303,6 @@ export class LinePlot
       removeGLScissor();
     }
     this.syncLoading();
-    const eraseRegion = box.copy(this.state.container);
-
-    return ({ canvases }) =>
-      renderCtx.erase(eraseRegion, this.state.clearOverScan, ...canvases);
   }
 
   // frame lays out each x axis and tool that draws on canvases, gives the hit at the
@@ -373,7 +370,9 @@ export class LinePlot
     );
     const point = pointer.within(this.path) ? pointer.value.position : null;
     if (point != null) render.findHit(PASSES, entries, point);
-    errors.push(...render.drawPasses(PASSES, entries, canvases));
+    errors.push(
+      ...render.drawPasses(PASSES, entries, canvases, this.internal.renderCtx),
+    );
     entries.forEach((e) => {
       try {
         e.afterDraw();
@@ -391,10 +390,12 @@ export class LinePlot
     // Tooltips, measures, and other tools render only the upper2d canvas.
     if (reason === "tool") canvases = TOOL_RENDER_CANVASES;
     ctx.loop.set({
-      key: `${this.type}-${this.key}`,
+      key: this.renderKey,
       render: () => this.render(canvases),
       priority,
       canvases,
+      region: this.state.container,
+      overscan: xy.construct(this.state.clearOverScan),
       reason,
     });
   }

@@ -162,7 +162,7 @@ func (w *linkWriter) prefix(folder group.Key) (link, error) {
 	)
 	for _, g := range paths[folder] {
 		b.WriteString(g.Name)
-		b.WriteByte(pathSeparator)
+		b.WriteByte(PathSeparator)
 		prefix = link{
 			text:   b.String(),
 			hidden: prefix.hidden || !w.readable(g.ResourceID()),
