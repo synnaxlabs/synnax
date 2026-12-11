@@ -2020,7 +2020,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
-          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
           echo "Gate: $verdict"
           [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \

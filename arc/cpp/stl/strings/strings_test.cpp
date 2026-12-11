@@ -414,6 +414,27 @@ TEST(StrModule, FormatI32MatchesGoFmtSprintf) {
     EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 65, "c"), "A");
 }
 
+/// @brief it should apply the 0 and + flags to the rune verbs %c and %q as Go's fmt
+/// does.
+TEST(StrModule, FormatRuneFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto fmt = [&f](const int32_t v, const std::string &spec) {
+        return call_format<int32_t>(f, "call_format_i32", v, spec);
+    };
+    EXPECT_EQ(fmt(65, "05c"), "0000A");
+    EXPECT_EQ(fmt(65, "-05c"), "A    ");
+    EXPECT_EQ(fmt(65, "08q"), "00000'A'");
+    EXPECT_EQ(fmt(0xE9, "06q"), "000'\xC3\xA9'");
+    EXPECT_EQ(fmt(0xE9, "q"), "'\xC3\xA9'");
+    EXPECT_EQ(fmt(0xE9, "+q"), "'\\u00e9'");
+    EXPECT_EQ(fmt(0x1F600, "+q"), "'\\U0001f600'");
+    EXPECT_EQ(fmt(0xD800, "q"), "'\xEF\xBF\xBD'");
+    EXPECT_EQ(fmt(0xD800, "+q"), "'\\ufffd'");
+    EXPECT_EQ(fmt(0x110000, "+q"), "'\\ufffd'");
+    EXPECT_EQ(fmt(-1, "q"), "'\xEF\xBF\xBD'");
+    EXPECT_EQ(call_format<int32_t>(f, "call_format_u32", -1, "+q"), "'\\ufffd'");
+}
+
 TEST(StrModule, FormatU32MatchesGoFmtSprintf) {
     StrModuleFixture f;
     EXPECT_EQ(call_format<int32_t>(f, "call_format_u32", 255, "x"), "ff");
@@ -641,6 +662,37 @@ TEST(StrModule, FormatStringWithQVerbQuotesGoStyle) {
 
     const auto h_empty = f.state->create("");
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_empty), "q"), "\"\"");
+}
+
+/// @brief it should apply the 0, #, and + flags and escape invalid UTF-8 in string
+/// specs as Go's fmt does.
+TEST(StrModule, FormatStringFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto fmt = [&f](const std::string &v, const std::string &spec) {
+        return call_format_str(f, static_cast<int32_t>(f.state->create(v)), spec);
+    };
+    EXPECT_EQ(fmt("a", "05s"), "0000a");
+    EXPECT_EQ(fmt("a", "08q"), "00000\"a\"");
+    EXPECT_EQ(fmt("a", "-05s"), "a    ");
+    EXPECT_EQ(fmt("h\xC3\xA9llo", "#q"), "`h\xC3\xA9llo`");
+    EXPECT_EQ(fmt("a\tb", "#q"), "`a\tb`");
+    EXPECT_EQ(fmt("a`b", "#q"), "\"a`b\"");
+    EXPECT_EQ(fmt("a\nb", "#q"), "\"a\\nb\"");
+    EXPECT_EQ(fmt("\xFF", "#q"), "\"\\xff\"");
+    EXPECT_EQ(fmt("h\xC3\xA9llo", "+q"), "\"h\\u00e9llo\"");
+    EXPECT_EQ(fmt("\xF0\x9F\x98\x80", "+q"), "\"\\U0001f600\"");
+    EXPECT_EQ(fmt("\xE6\x97\xA5\xE6\x9C\xAC", "q"), "\"\xE6\x97\xA5\xE6\x9C\xAC\"");
+    EXPECT_EQ(fmt("\xFF", "q"), "\"\\xff\"");
+    EXPECT_EQ(fmt("a\xE2\x82", "q"), "\"a\\xe2\\x82\"");
+    EXPECT_EQ(fmt("\xED\xA0\x80", "q"), "\"\\xed\\xa0\\x80\"");
+    EXPECT_EQ(fmt("\xC0\xAF", "q"), "\"\\xc0\\xaf\"");
+    EXPECT_EQ(
+        fmt("\x80"
+            "abc",
+            ".1s"),
+        "\x80"
+    );
+    EXPECT_EQ(fmt("\x80", "3s"), "  \x80");
 }
 
 TEST(StrModule, FormatStringWithXVerbHexEncodesBytes) {

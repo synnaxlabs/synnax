@@ -41,7 +41,7 @@ EOF
     echo "fetchRetries: 5"
     if [ -n "$deps" ]; then
         echo "overrides:"
-        for name in $deps; do echo "  \"@synnaxlabs/$name\": file:$work/$name.tgz"; done
+        for name in $deps; do echo "  \"@synnaxlabs/$name\": file:./$name.tgz"; done
     fi
 } > pnpm-workspace.yaml
 pnpm install --reporter=silent
