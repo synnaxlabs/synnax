@@ -304,7 +304,8 @@ type Symbol struct {
 	// when a name is not found among Children. Set on the root only via NewRoot.
 	globalResolver Resolver
 	// resolvedChannels holds the key of each channel that a lookup with usage tracking
-	// got from globalResolver, by the name or path that the lookup read.
+	// got from globalResolver, by the name or path that the lookup read. Set on the
+	// root only.
 	resolvedChannels map[string]uint32
 	// moduleResolver supplies the modules the ambient prelude does not hold.
 	moduleResolver ModuleResolver
@@ -1130,11 +1131,11 @@ func (s *Symbol) recordChannel(name string, sym *Symbol, opts resolveOpts) {
 }
 
 // ResolvedChannels returns the key of each channel that a lookup got from the global
-// resolver of s, by the name or path that the lookup read. A lookup with
+// resolver of the root of s, by the name or path that the lookup read. A lookup with
 // WithoutUsageTracking, such as that of ReadsPath, leaves no record, and neither does
 // a lookup by key. The result is nil when no lookup got a channel.
 func (s *Symbol) ResolvedChannels() map[string]uint32 {
-	return maps.Clone(s.resolvedChannels)
+	return maps.Clone(s.Root().resolvedChannels)
 }
 
 // Search returns symbols matching the given prefix or fuzzy term using the

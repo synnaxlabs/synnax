@@ -311,19 +311,11 @@ func readsOf(
 	aCtx acontext.Context[parser.IBlockContext],
 	t parser.IBlockContext,
 ) map[uint32]string {
-	return channelsOf(aCtx, t).Read
-}
-
-// channelsOf returns the channels that the analysis of block t resolved.
-func channelsOf(
-	aCtx acontext.Context[parser.IBlockContext],
-	t parser.IBlockContext,
-) types.Channels {
 	funcScope, err := aCtx.Scope.GetChildByParserRule(t)
 	if err != nil {
-		return types.Channels{}
+		return nil
 	}
-	return funcScope.Channels
+	return funcScope.Channels.Read
 }
 
 // keysOf returns the keys of names, in order.

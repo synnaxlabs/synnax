@@ -257,6 +257,19 @@ var _ = Describe("Paths", func() {
 				To(Equal(map[string]uint32{"other": 2024, "stand.pt_01": 1}))
 		})
 
+		It("Should return the record of the root from a nested scope", func(
+			ctx SpecContext,
+		) {
+			fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+				Type: types.Function(types.FunctionProperties{}),
+			}))
+			MustSucceed(fn.Resolve(ctx, "other"))
+			Expect(fn.ResolvedChannels()).To(Equal(map[string]uint32{"other": 2024}))
+			Expect(root.ResolvedChannels()).To(Equal(map[string]uint32{"other": 2024}))
+		})
+
 		It("Should record nothing for a lookup with no usage tracking", func(
 			ctx SpecContext,
 		) {

@@ -164,8 +164,9 @@ func (g *BareGuard) Resolve(ctx context.Context, name string) (*symbol.Symbol, e
 // reads the channel of its bare name, which is not kept. Each names the path of its
 // channel only as NewBareGuard describes. It returns nil when there is none.
 func (g *BareGuard) Check(ctx context.Context) error {
+	resolved := g.root.ResolvedChannels()
 	return g.check(ctx, func(yield func(channel.Key, string) bool) {
-		for name, key := range g.root.ResolvedChannels() {
+		for name, key := range resolved {
 			if !yield(channel.Key(key), name) {
 				return
 			}
