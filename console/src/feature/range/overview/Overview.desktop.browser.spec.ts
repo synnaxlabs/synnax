@@ -16,7 +16,7 @@ import { createTestRange } from "@/platform/range/testutil";
 
 const client = createTestClient();
 
-preloadOverview();
+await preloadOverview();
 
 describe("range/overview", () => {
   it("should offer no copy link in the more menu when links are disabled", async () => {

@@ -47,19 +47,7 @@
 
 namespace driver::serial {
 namespace {
-/// @brief returns a channel of dt with key that index indexes.
-synnax::channel::Channel channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &dt,
-    const synnax::channel::Key index
-) {
-    synnax::channel::Channel ch;
-    ch.key = key;
-    ch.data_type = dt;
-    ch.index = index;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
-    return ch;
-}
+using bus::testutil::channel;
 
 /// @brief Lines is an ICD of lines such as "T,12.5" whose second item writes to float64
 /// channel 2, on index channel 1.
