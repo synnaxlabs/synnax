@@ -23,15 +23,18 @@ export const tableStateZ = z.object({
   hidden: z.array(z.string()).default([]),
 });
 
-interface CellProps {
+/** What the table gives each cell to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the table's unscrolled coordinates to canvas pixels. */
   viewportScale: scale.XY;
 }
 
-export interface Cell extends aether.Component {
-  /** The cell's position in the table's unscrolled layout coordinates. */
-  readonly box: box.Box;
-  render: ({ viewportScale }: CellProps) => void;
-}
+// A cell lays out only while its box, in the table's unscrolled coordinates, meets the
+// visible part of the table, so a cell off screen measures no text.
+type Cell = render.Element<LayoutContext, unknown, unknown> & { readonly box: box.Box };
+
+const isCell = (c: aether.Component): c is aether.Component & Cell =>
+  render.isElement<LayoutContext, aether.Component>(c) && "box" in c;
 
 interface InternalState {
   renderCtx: render.Context;
@@ -41,7 +44,9 @@ interface InternalState {
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
 
-export class Table extends aether.Composite<typeof tableStateZ, InternalState, Cell> {
+const PASSES = [render.LOWER_2D, render.UPPER_2D];
+
+export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
   static readonly TYPE = "Table";
   static readonly stateZ = tableStateZ;
   override schema = Table.stateZ;
@@ -84,15 +89,19 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
 
     const visible = box.construct(this.state.scroll, box.dims(this.state.region));
     const hidden = new Set(this.state.hidden);
+    const shown = (c: aether.Component): c is aether.Component & Cell =>
+      isCell(c) &&
+      !hidden.has(c.key) &&
+      !box.areaIsZero(box.intersection(c.box, visible));
     try {
-      for (const child of this.children)
-        if (
-          !hidden.has(child.key) &&
-          !box.areaIsZero(box.intersection(child.box, visible))
-        )
-          child.render({ viewportScale });
-    } catch (e) {
-      handleError(e, "Failed to render table");
+      const ctx: LayoutContext = {
+        region: this.state.region,
+        canvases: CANVASES,
+        pointer: null,
+        viewportScale,
+      };
+      const errors = render.drawElements(PASSES, this.children.filter(shown), ctx);
+      if (errors.length > 0) handleError(errors[0], "Failed to render table");
     } finally {
       clearScissor();
     }

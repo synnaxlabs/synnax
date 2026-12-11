@@ -26,6 +26,13 @@ const PROPS: axis.AxisProps = {
   decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, 100),
 };
 
+// frame lays out and draws one frame of canvas.
+const frame = (canvas: axis.Axis, props: axis.AxisProps): axis.Layout => {
+  const layout = canvas.layout(props);
+  canvas.draw(layout);
+  return layout;
+};
+
 const state = (loc: location.Outer) =>
   axis.axisStateZ.parse({
     color: "#000000",
@@ -33,6 +40,18 @@ const state = (loc: location.Outer) =>
     font: "12px sans-serif",
     location: loc,
   });
+
+// Two segments of 0 to 50 and 1000 to 1050 that meet at the middle of the axis.
+const SEGMENTS = [
+  {
+    position: { lower: -Infinity, upper: 0.5 },
+    decimalToDataScale: scale.Transform.scale<number>(0, 0.5).scale(0, 50),
+  },
+  {
+    position: { lower: 0.5, upper: Infinity },
+    decimalToDataScale: scale.Transform.scale<number>(0.5, 1).scale(1000, 1050),
+  },
+];
 
 describe("axis/canvas", () => {
   describe("ambient canvas text state", () => {
@@ -52,7 +71,7 @@ describe("axis/canvas", () => {
       surface.canvas.textAlign = align;
       surface.canvas.textBaseline = baseline;
       surface.clear();
-      canvas.render(PROPS);
+      frame(canvas, PROPS);
       return surface.glyphs();
     };
 
@@ -89,9 +108,9 @@ describe("axis/canvas", () => {
       it(`should draw ${loc} tick labels inside the size it reports`, () => {
         const surface = canvasTest.atlasSurface();
         const canvas = axis.newCanvas(loc, surface.context, state(loc));
-        const { size } = canvas.render(PROPS);
+        const { size } = canvas.layout(PROPS);
         surface.clear();
-        canvas.render({ ...PROPS, size });
+        frame(canvas, { ...PROPS, size });
         const glyphs = surface.glyphs();
         expect(glyphs.length).toBeGreaterThan(0);
         const inkOffset =
@@ -107,23 +126,11 @@ describe("axis/canvas", () => {
   });
 
   describe("breaks", () => {
-    // Two segments of 0 to 50 and 1000 to 1050 that meet at the middle of the axis.
-    const SEGMENTS = [
-      {
-        position: { lower: -Infinity, upper: 0.5 },
-        decimalToDataScale: scale.Transform.scale<number>(0, 0.5).scale(0, 50),
-      },
-      {
-        position: { lower: 0.5, upper: Infinity },
-        decimalToDataScale: scale.Transform.scale<number>(0.5, 1).scale(1000, 1050),
-      },
-    ];
-
     const render = (ticks: axis.Tick[]) => {
       const r = canvasTest.record();
       const canvas = new axis.Bottom(r.context, state("bottom"));
       vi.spyOn(canvas.tickFactory, "create").mockReturnValue(ticks);
-      canvas.render({ ...PROPS, segments: SEGMENTS });
+      frame(canvas, { ...PROPS, segments: SEGMENTS });
       const { calls } = r.lower2d;
       const labels = calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
       const ends = calls.filter((c) => c.op === "lineTo").map((c) => c.args[0]);
@@ -133,7 +140,7 @@ describe("axis/canvas", () => {
     it("should draw a faint mark at each open break", () => {
       const r = canvasTest.record();
       const canvas = axis.newCanvas("bottom", r.context, state("bottom"));
-      canvas.render({ ...PROPS, openBreaks: [0.25] });
+      frame(canvas, { ...PROPS, openBreaks: [0.25] });
       const { calls } = r.lower2d;
       const faint = calls.findIndex(
         ({ op, args: [alpha] }) =>
@@ -213,7 +220,7 @@ describe("axis/canvas", () => {
       vi.spyOn(canvas.tickFactory, "create").mockReturnValue([
         { position: 40, label: "10:00", anchorLabel: "Nov 17 10:00", segment: 0 },
       ]);
-      canvas.render({ ...PROPS, segments: SEGMENTS });
+      frame(canvas, { ...PROPS, segments: SEGMENTS });
       expect(fonts.length).toBeGreaterThan(0);
       fonts.forEach((font) => expect(font).toEqual(state("bottom").font));
     });
@@ -221,9 +228,50 @@ describe("axis/canvas", () => {
     it("should draw every label of an axis with no breaks", () => {
       const r = canvasTest.record();
       const canvas = axis.newCanvas("bottom", r.context, state("bottom"));
-      canvas.render(PROPS);
+      frame(canvas, PROPS);
       const labels = r.lower2d.calls.filter((c) => c.op === "fillText");
       expect(labels.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("measures", () => {
+    // counts returns how many times a frame of canvas measures each label.
+    const counts = (
+      loc: location.Outer,
+      props: axis.AxisProps,
+      ticks?: axis.Tick[],
+    ): Map<string, number> => {
+      const r = canvasTest.record();
+      const measured = new Map<string, number>();
+      const dimensions = r.text.dimensions.bind(r.text);
+      vi.spyOn(r.text, "dimensions").mockImplementation((value, font, opts) => {
+        measured.set(value, (measured.get(value) ?? 0) + 1);
+        return dimensions(value, font, opts);
+      });
+      const canvas = axis.newCanvas(loc, r.context, state(loc));
+      if (ticks != null)
+        vi.spyOn((canvas as axis.Bottom).tickFactory, "create").mockReturnValue(ticks);
+      frame(canvas, props);
+      return measured;
+    };
+
+    LOCATIONS.forEach((loc) =>
+      it(`should measure each ${loc} tick label once in a frame`, () => {
+        const measured = counts(loc, PROPS);
+        expect(measured.size).toBeGreaterThan(0);
+        measured.forEach((n) => expect(n).toBe(1));
+      }),
+    );
+
+    it("should measure each label once on an axis with breaks", () => {
+      const measured = counts("bottom", { ...PROPS, segments: SEGMENTS }, [
+        { position: 30, label: "10:00", anchorLabel: "Nov 17 10:00", segment: 0 },
+        { position: 70, label: "10:01", anchorLabel: "Nov 17 10:01", segment: 0 },
+        { position: 220, label: "14:31", anchorLabel: "Nov 18 14:31", segment: 1 },
+      ]);
+      expect([...measured.keys()]).toContain("Nov 17 10:00");
+      expect([...measured.keys()]).toContain("10:01");
+      measured.forEach((n) => expect(n).toBe(1));
     });
   });
 });

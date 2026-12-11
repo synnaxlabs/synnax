@@ -10,11 +10,13 @@
 package label_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -150,6 +152,56 @@ var _ = Describe("Dispatch", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), resource.ID{
+				Type: resource.TypeLabel,
+			})
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+				Type: resource.TypeLabel,
+			})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apilabel.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apilabel.CreateRequest{
+				Labels: []label.Label{{Name: name, Color: labelColor}},
+			})
+		}
+
+		It("Should return the same label for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Labels).To(Equal(first.Labels))
+			var labels []label.Label
+			Expect(svc.Label.NewRetrieve().
+				Where(label.MatchNames(key)).
+				Entries(&labels).
+				Exec(ctx, db)).To(Succeed())
+			Expect(labels).To(HaveLen(1))
+		})
+
+		It(
+			"Should return a not found error for a deleted label",
+			func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Label.NewWriter(tx).Delete(ctx, first.Labels[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			},
+		)
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
