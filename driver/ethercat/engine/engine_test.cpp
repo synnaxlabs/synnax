@@ -153,13 +153,16 @@ Config slow_retry_config() {
     return cfg;
 }
 
+/// @brief an engine configuration whose slave settings are configs.
+Config saving(const std::vector<SavedSlave> &configs) {
+    Config cfg;
+    cfg.slave_configs = [configs] { return std::pair{configs, x::errors::NIL}; };
+    return cfg;
+}
+
 /// @brief an engine configuration whose slave settings disable slave.
 Config disabling(const slave::Properties &slave) {
-    Config cfg;
-    cfg.slave_configs = [slave] {
-        return std::pair{std::vector{saved(slave, {.enabled = false})}, x::errors::NIL};
-    };
-    return cfg;
+    return saving({saved(slave, {.enabled = false})});
 }
 }
 
@@ -1393,13 +1396,7 @@ TEST_F(EngineTest, StartupParametersReachTheMaster) {
          .data_type = x::telem::UINT16_T,
          .value = 3}
     };
-    Config cfg;
-    cfg.slave_configs = [params] {
-        return std::pair{
-            std::vector{saved(io_slave(1), {.startup_parameters = params})},
-            x::errors::NIL
-        };
-    };
+    const auto cfg = saving({saved(io_slave(1), {.startup_parameters = params})});
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
     EXPECT_EQ(this->master->config(1).startup_parameters, params);
@@ -1422,13 +1419,7 @@ TEST_F(EngineTest, MovedSlaveTakesItsSavedSettings) {
     };
     auto saved_at_1 = moved;
     saved_at_1.position = 1;
-    Config cfg;
-    cfg.slave_configs = [saved_at_1, params] {
-        return std::pair{
-            std::vector{saved(saved_at_1, {.startup_parameters = params})},
-            x::errors::NIL
-        };
-    };
+    const auto cfg = saving({saved(saved_at_1, {.startup_parameters = params})});
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(2));
     EXPECT_EQ(this->master->config(2).startup_parameters, params);
@@ -1448,13 +1439,7 @@ TEST_F(EngineTest, SlaveWithAnUnreadSerialTakesTheSettingsAtItsPosition) {
          .data_type = x::telem::UINT16_T,
          .value = 3}
     };
-    Config cfg;
-    cfg.slave_configs = [unit, params] {
-        return std::pair{
-            std::vector{saved(unit, {.startup_parameters = params})},
-            x::errors::NIL
-        };
-    };
+    const auto cfg = saving({saved(unit, {.startup_parameters = params})});
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
     EXPECT_EQ(this->master->config(1).startup_parameters, params);
@@ -1473,13 +1458,7 @@ TEST_F(EngineTest, StartingSlaveTakesTheSettingsAtItsPosition) {
          .data_type = x::telem::UINT16_T,
          .value = 3}
     };
-    Config cfg;
-    cfg.slave_configs = [unit, params] {
-        return std::pair{
-            std::vector{saved(unit, {.startup_parameters = params})},
-            x::errors::NIL
-        };
-    };
+    const auto cfg = saving({saved(unit, {.startup_parameters = params})});
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
     EXPECT_EQ(this->master->config(1).startup_parameters, params);
@@ -1632,13 +1611,7 @@ TEST_F(EngineTest, SavedSlaveOffTheBusLeavesTheDefaults) {
     this->master->add_slave(io_slave(1));
     auto absent = io_slave(1);
     absent.serial = 9;
-    Config cfg;
-    cfg.slave_configs = [absent] {
-        return std::pair{
-            std::vector{saved(absent, {.enabled = false})},
-            x::errors::NIL
-        };
-    };
+    const auto cfg = saving({saved(absent, {.enabled = false})});
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
     EXPECT_TRUE(this->master->config(1).enabled);
@@ -1699,22 +1672,15 @@ TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnStart) {
     auto shared = io_slave(1);
     shared.settings = SHARED_SETTINGS;
     this->master->add_slave(shared);
-    Config cfg;
-    cfg.slave_configs = [] {
-        return std::pair{
-            std::vector{saved(
-                io_slave(1),
-                {.startup_parameters =
-                     {
-                         {.index = 0x8040,
-                          .sub_index = 2,
-                          .data_type = x::telem::UINT16_T,
-                          .value = 3},
-                     }}
-            )},
-            x::errors::NIL
-        };
-    };
+    const auto cfg = saving({saved(
+        io_slave(1),
+        {.startup_parameters = {
+             {.index = 0x8040,
+              .sub_index = 2,
+              .data_type = x::telem::UINT16_T,
+              .value = 3},
+         }}
+    )});
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->engine->open_reader(
         {on_slave(IN_I16, 1)},
@@ -1738,22 +1704,15 @@ TEST_F(EngineTest, WritesNoSettingsToASharedSlaveOnARunningBus) {
     auto shared = io_slave(1);
     shared.settings = SHARED_SETTINGS;
     this->master->add_slave(shared);
-    Config cfg;
-    cfg.slave_configs = [] {
-        return std::pair{
-            std::vector{saved(
-                io_slave(1),
-                {.startup_parameters =
-                     {
-                         {.index = 0x8040,
-                          .sub_index = 2,
-                          .data_type = x::telem::UINT16_T,
-                          .value = 3},
-                     }}
-            )},
-            x::errors::NIL
-        };
-    };
+    const auto cfg = saving({saved(
+        io_slave(1),
+        {.startup_parameters = {
+             {.index = 0x8040,
+              .sub_index = 2,
+              .data_type = x::telem::UINT16_T,
+              .value = 3},
+         }}
+    )});
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto first = ASSERT_NIL_P(this->open_i16_reader());
     const auto second = ASSERT_NIL_P(this->open_i16_reader(1));
