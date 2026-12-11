@@ -147,6 +147,18 @@ var _ = Describe("Text holder", func() {
 			Expect(written(ctx, since)).To(Equal([]calculation.Key{c.Key}))
 		})
 
+		It("Should list a calculation after the delete of its output", func(
+			ctx SpecContext,
+		) {
+			data := createData(ctx)
+			c := create(ctx, "return "+data.Name)
+			since := stamp(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Delete(ctx, c.Output, false)
+			})).To(Succeed())
+			Expect(written(ctx, since)).To(Equal([]calculation.Key{c.Key}))
+		})
+
 		It("Should list a calculation that the start migration creates", func(
 			ctx SpecContext,
 		) {
