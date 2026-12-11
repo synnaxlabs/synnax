@@ -113,7 +113,7 @@ export class Gauge
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
-      i.requestRender("layout");
+      i.requestRender("data");
     });
 
     i.strokeColor =
@@ -196,40 +196,35 @@ export class Gauge
     const { lower, upper } = this.state.bounds;
     const { gray } = i.theme.colors;
     const canvas = i.render.upper2d;
-    canvas.save();
     canvas.setTransform(transform);
-    try {
-      const label = (content: string, position: xy.XY, font: string, c: color.Color) =>
-        canvas.text({
-          text: content,
-          position,
-          font,
-          color: c,
-          justify: "center",
-          align: "center",
-          useAtlas: true,
-        });
-      label(value, i.valueTextPos, i.valueFont, gray.l10);
-      label(this.state.units, i.unitsTextPos, i.unitsFont, gray.l8);
-      label(lower.toString(), i.minLabelPos, i.labelFont, gray.l7);
-      label(upper.toString(), i.maxLabelPos, i.labelFont, gray.l7);
-      canvas.circle({
-        stroke: gray.l5,
-        radius: { inner: i.innerRadius, outer: i.outerRadius },
-        position: i.centerPos,
-        angle: { lower: i.gaugeStartAngle, upper: i.gaugeEndAngle },
-        lineCap: "round",
+    const label = (content: string, position: xy.XY, font: string, c: color.Color) =>
+      canvas.text({
+        text: content,
+        position,
+        font,
+        color: c,
+        justify: "center",
+        align: "center",
+        useAtlas: true,
       });
-      canvas.circle({
-        stroke: i.strokeColor,
-        radius: { inner: i.innerRadius, outer: i.outerRadius },
-        position: i.centerPos,
-        angle: { lower: i.gaugeStartAngle, upper: valueAngle },
-        lineCap: "round",
-      });
-    } finally {
-      canvas.restore();
-    }
+    label(value, i.valueTextPos, i.valueFont, gray.l10);
+    label(this.state.units, i.unitsTextPos, i.unitsFont, gray.l8);
+    label(lower.toString(), i.minLabelPos, i.labelFont, gray.l7);
+    label(upper.toString(), i.maxLabelPos, i.labelFont, gray.l7);
+    canvas.circle({
+      stroke: gray.l5,
+      radius: { inner: i.innerRadius, outer: i.outerRadius },
+      position: i.centerPos,
+      angle: { lower: i.gaugeStartAngle, upper: i.gaugeEndAngle },
+      lineCap: "round",
+    });
+    canvas.circle({
+      stroke: i.strokeColor,
+      radius: { inner: i.innerRadius, outer: i.outerRadius },
+      position: i.centerPos,
+      angle: { lower: i.gaugeStartAngle, upper: valueAngle },
+      lineCap: "round",
+    });
   }
 }
 

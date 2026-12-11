@@ -28,7 +28,6 @@ import (
 // periods that a Driver spends offline before it retries an enrollment.
 const DefaultTTL = 14 * 24 * time.Hour
 
-// minInterval is the shortest time between two sweeps.
 const minInterval = time.Second
 
 // SweeperConfig is the configuration for creating a Sweeper.
@@ -100,13 +99,10 @@ func NewSweeper(cfgs ...SweeperConfig) (*Sweeper, error) {
 	return &Sweeper{cfg: cfg}, nil
 }
 
-// interval returns the time between two sweeps: a 24th of the TTL, and at least one
-// second.
 func (s *Sweeper) interval() time.Duration {
 	return max(s.cfg.TTL/24, minInterval)
 }
 
-// sweep deletes the records older than the TTL.
 func (s *Sweeper) sweep(ctx context.Context) error {
 	before := s.cfg.Now().Add(-telem.TimeSpan(s.cfg.TTL))
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {

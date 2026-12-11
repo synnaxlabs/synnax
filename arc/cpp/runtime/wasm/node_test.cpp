@@ -1978,8 +1978,8 @@ func labeler() {x i64} (label str, value i64) {
     value = x * 2
 }
 )arc" + input_name +
-        " -> labeler() -> {label: \"ok\" -> " + label_out_name + ", value: 0 -> " +
-        value_out_name + "}";
+        " -> labeler() -> {label: " + label_out_name + ", value: " + value_out_name +
+        "}";
 
     auto mod = testutil::compile_text(client, source);
     auto wasm_mod = open_with_stl(mod);

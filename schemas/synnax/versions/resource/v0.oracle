@@ -122,6 +122,9 @@ Type enum {
     can_bus          = "can_bus" {
         @doc value "identifies a CAN bus."
     }
+    calculation      = "calculation" {
+        @doc value "identifies a calculation."
+    }
 
     @doc value           "is the type of the resource."
     @removed range_alias "v63_drop_range_alias_statuses" "v63_drop_range_alias_policy_objects" "v63_strip_range_alias_tabs" "v63_drop_range_alias_view_owners"
