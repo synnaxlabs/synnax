@@ -1020,6 +1020,34 @@ describe("queries", () => {
       );
     });
 
+    it("should save a description and an expression edited together", async () => {
+      const source = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const existing = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: existing.key } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const edited = `return ${source.name} * 3`;
+      act(() => {
+        result.current.form.set(path.description, "Three times the source");
+        result.current.form.set(path.expression, edited);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const stored = await createTestClient().channels.retrieve(existing.key);
+      expect(stored.description).toEqual("Three times the source");
+      expect(stored.expression).toEqual(edited);
+    });
+
     it("should refuse a description past the cap at its field", async () => {
       const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
         wrapper,

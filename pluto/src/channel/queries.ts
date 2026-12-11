@@ -271,7 +271,8 @@ const updateForm = async ({
     channelEdits.unshift(channel.rename({ name: values.name }));
   const edits = calculationEdits(stored, base, values);
   if (edits.length === 0) {
-    if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
+    if (channelEdits.length > 0)
+      await client.channels.dispatch(values.key, channelEdits);
     return;
   }
   const key = calculationOf(values);
