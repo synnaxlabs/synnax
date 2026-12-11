@@ -825,7 +825,10 @@ var _ = Describe("Calculation", Ordered, func() {
 					},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2),
-						telem.NewSeriesSecondsTSV(3, 4),
+						telem.NewSeriesV(
+							500*telem.MillisecondTS,
+							1500*telem.MillisecondTS,
+						),
 						telem.NewSeriesV[float32](1, 2),
 						telem.NewSeriesV[float32](2, 4),
 					},
@@ -888,13 +891,8 @@ var _ = Describe("Calculation", Ordered, func() {
 					baseCh2 = bases[1]
 					calcCh  = calcs[0]
 				)
-				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{idxCh1.Key(), baseCh1.Key()},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(3, 4),
-						telem.NewSeriesV[float32](2, 4),
-					},
-				))).To(BeTrue())
+				// A live join waits for no input, so the input other than the primary
+				// writes first.
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{idxCh2.Key(), baseCh2.Key()},
 					[]telem.Series{
@@ -902,11 +900,19 @@ var _ = Describe("Calculation", Ordered, func() {
 						telem.NewSeriesV[float32](2, 4),
 					},
 				))).To(BeTrue())
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{idxCh1.Key(), baseCh1.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(3, 4),
+						telem.NewSeriesV[float32](2, 4),
+					},
+				))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
+				// At 3s and 4s, the second input holds its sample at 2s.
 				Expect(
 					res.Frame.Get(calcCh.Key()).Series[0],
-				).To(MatchSeriesDataV[float32](4, 16))
+				).To(MatchSeriesDataV[float32](8, 16))
 			})
 		})
 
