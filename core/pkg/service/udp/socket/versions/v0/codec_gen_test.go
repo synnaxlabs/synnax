@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -70,6 +71,7 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Writes: map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
+				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 			}),
 			Entry("zero values", v0.Socket{
 				Key:    uuid.Nil(),
@@ -79,6 +81,7 @@ var _ = Describe("Codec", func() {
 				Remote: nil,
 				Reads:  map[string]v0.ReadChannels{},
 				Writes: map[string]v0.WriteChannel{},
+				Group:  nil,
 			}),
 			Entry("empty collections", v0.Socket{
 				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -88,6 +91,7 @@ var _ = Describe("Codec", func() {
 				Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
 				Reads:  map[string]v0.ReadChannels{},
 				Writes: map[string]v0.WriteChannel{},
+				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -146,6 +150,7 @@ func BenchmarkEncodeDecodeSocket(b *testing.B) {
 			},
 		},
 		Writes: map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
+		Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -244,6 +249,7 @@ func FuzzDecodeSocket(f *testing.F) {
 				},
 			},
 			Writes: map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
+			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -260,6 +266,7 @@ func FuzzDecodeSocket(f *testing.F) {
 			Remote: nil,
 			Reads:  map[string]v0.ReadChannels{},
 			Writes: map[string]v0.WriteChannel{},
+			Group:  nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -276,6 +283,7 @@ func FuzzDecodeSocket(f *testing.F) {
 			Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
 			Reads:  map[string]v0.ReadChannels{},
 			Writes: map[string]v0.WriteChannel{},
+			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
