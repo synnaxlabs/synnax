@@ -1305,6 +1305,18 @@ def _multi_series() -> telem.MultiSeries:
     )
 
 
+class _UFuncOperand:
+    """An array-like operand that answers every ufunc with itself."""
+
+    def __array__(
+        self, dtype: np.dtype | None = None, copy: bool | None = None
+    ) -> np.ndarray:
+        return np.array([3, 2, 1])
+
+    def __array_ufunc__(self, *args: Any, **kwargs: Any) -> Any:
+        return self
+
+
 @pytest.mark.telem
 @pytest.mark.series
 @pytest.mark.parametrize("create", [_series, _multi_series])
@@ -1362,6 +1374,13 @@ class TestArrayOperators:
         other = [3, 2, 1]
         assert np.array_equal(op(a, other), op(arr, np.array(other)))
         assert np.array_equal(op(other, a), op(np.array(other), arr))
+
+    def test_matmul_ufunc_operand(self, create: Callable[[], ArrayOperators]) -> None:
+        """Should give a NumPy value from @ with an operand that has __array_ufunc__"""
+        a: Any = create()
+        other = _UFuncOperand()
+        assert a @ other == 10
+        assert other @ a == 10
 
     @pytest.mark.parametrize(
         "op", [operator.neg, operator.pos, operator.abs, operator.invert]
