@@ -49,11 +49,18 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 				"during a chunk read of the domain",
 				func(ctx SpecContext) {
 					fs := makeFS()
-					db := mustOpenDBOnFS(ctx, fs, cesium.WithGCConfig(cesium.GCConfig{
-						MaxGoroutine: 10,
-						TryInterval:  10 * telem.Millisecond.Duration(),
-						Threshold:    math.SmallestNonzeroFloat32,
-					}))
+					// The cap puts each domain in its own file, so that a collection
+					// can remove the file of the deleted domain.
+					db := mustOpenDBOnFS(
+						ctx,
+						fs,
+						cesium.WithGCConfig(cesium.GCConfig{
+							MaxGoroutine: 10,
+							TryInterval:  10 * telem.Millisecond.Duration(),
+							Threshold:    math.SmallestNonzeroFloat32,
+						}),
+						cesium.WithFileSizeCap(40*telem.Byte),
+					)
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
 					createWithIndex(ctx, db, idx, a, telem.Int64T)
