@@ -43,8 +43,8 @@ type BareGuard struct {
 	kept set.Set[channel.Key]
 	// held holds each kept channel in a folder, by descending key.
 	held []heldChannel
-	// paths finds the channel at the path of a kept channel, as the stored compile
-	// does, or is nil when the resolver of g does.
+	// paths answers only whether the stored compile reads the path of a kept channel.
+	// It is nil when the resolver of g answers as the stored compile does.
 	paths arc.SymbolResolver
 	root  *symbol.Symbol
 }
@@ -61,13 +61,13 @@ type heldChannel struct {
 
 // NewBareGuard returns a BareGuard over r for the kept channels of channels with keys,
 // as snap holds them. It records their paths in lookups. A key that no channel holds is
-// left out. paths finds the channel at the path of a kept channel as the stored compile
-// does, for a root whose resolver r finds only some channels, or is nil when r does.
-// allowed returns whether the reader of the diagnostics of the guard may retrieve a
-// record, or is nil when any reader may retrieve each. A diagnostic names the path of a
-// kept channel only when the root of the guard shows channel names
-// (symbol.WithChannelNamesHidden) and allowed accepts the channel and its folders. Call
-// Bind before the compile.
+// left out. paths answers only whether the stored compile reads the path of a kept
+// channel, for a root whose resolver r does not see every folder. It is nil when r
+// answers as the stored compile does. allowed returns whether the reader of the
+// diagnostics of the guard may retrieve a record, or is nil when any reader may
+// retrieve each. A diagnostic names the path of a kept channel only when the root of
+// the guard shows channel names (symbol.WithChannelNamesHidden) and allowed accepts the
+// channel and its folders. Call Bind before the compile.
 func NewBareGuard(
 	ctx context.Context,
 	channels *channel.Service,

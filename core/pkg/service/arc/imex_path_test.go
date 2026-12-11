@@ -533,6 +533,41 @@ var _ = Describe("ImEx paths", func() {
 				)))
 			})
 
+		It(
+			"Should read a bare name as the top-level channel, and leave a path through "+
+				"a folder unknown, to a viewer who may not see the folder of a kept channel "+
+				"whose path Arc can read",
+			func(ctx SpecContext) {
+				name, folder := channeltestutil.UniqueChannelName(), "plant_"+rand.Text()
+				kept := createIn(ctx, folder, name)
+				top := channel.Channel{
+					Name:        name,
+					DataType:    telem.Float64T,
+					Virtual:     true,
+					Leaseholder: node.KeyFree,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &top)
+				})).To(Succeed())
+				path := folder + "." + name
+				text := "func f() f32 { return " + path + " }\n" +
+					"func g() f64 { return " + name + " }"
+				b := importText(ctx, versions.PathVersion, "arc", "paths", text)
+				Expect(b.Reads).To(ConsistOf(kept.Key(), top.Key()))
+				doc := documentURI("automation", arc.ResourceID(b.Key))
+				server, client := edit(ctx, refuseFolders, noRename, doc, text)
+				Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
+					WithTransform(DiagnosticMessage, Equal(path+" does not exist")),
+					HaveField("Range", at(22, 22+len(path))),
+				)))
+				hover := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: doc},
+					Position:     protocol.Position{Line: 1, Character: 22},
+				}))
+				Expect(HoverContents(hover)).To(ContainSubstring("chan f64"))
+			},
+		)
+
 		// refuseNone refuses no record.
 		refuseNone := func(arc.Key) func(resource.ID) bool {
 			return func(resource.ID) bool { return false }
