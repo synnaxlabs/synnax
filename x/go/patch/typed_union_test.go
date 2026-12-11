@@ -429,6 +429,10 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 				},
 			},
 		),
+		Entry("an insert of a struct", patch.Insert{
+			Path:  []string{"entries"},
+			Value: entry{Key: "c", Name: "C", Span: span{Start: 5, End: 6}},
+		}),
 		Entry("an insert of a struct into a JSON value", patch.Insert{
 			Path: []string{"payload", "list"},
 			Value: struct {
