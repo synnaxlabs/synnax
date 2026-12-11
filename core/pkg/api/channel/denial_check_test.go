@@ -34,7 +34,11 @@ var _ = Describe("Check: a channel create that reads a hidden channel", func() {
 	It("Should hide a channel that the calculation reads through another one",
 		func(ctx SpecContext) {
 			secret := createChannel(ctx, telem.Float32T)
-			creator := calctestutil.Creator{DB: db, Channel: channelSvc}
+			creator := calctestutil.Creator{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: layer.Calculation,
+			}
 			inner := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,

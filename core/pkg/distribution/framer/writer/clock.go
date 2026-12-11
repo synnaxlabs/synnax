@@ -572,7 +572,8 @@ func (c *clockWriter) syncEntry() error {
 // EndDomain returns false when decide refuses the end, or when the clock keeps its
 // domain: for skip, or when the session does not hold the clock. A session that holds
 // the clock before its first write returns true, since the handoff at that write ends
-// the domain.
+// the domain. A session that does not write the clock ends nothing, and returns false
+// while it lacks control of one of its channels on the clock.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -584,7 +585,7 @@ func (c *clockWriter) EndDomain(
 	}
 	writes, refused := decide(c.clock)
 	if !writes {
-		return true, nil
+		return !slices.ContainsFunc(c.member.keys, skip), nil
 	}
 	if refused {
 		_, _, err := c.commitLocked(ctx, skip)

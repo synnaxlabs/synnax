@@ -1860,10 +1860,10 @@ func (p *Plugin) overrideSchema(
 	// The override replaces the schema of every type in the chain, so the field applies
 	// all of their rules. The override names the element type of an array field, so the
 	// rules apply to the element. A fixed-size array then takes its tuple here, and its
-	// default applies to the tuple. wrapArray wraps a list later.
+	// default applies to the tuple. wrapArray wraps a list later, with its default.
 	fixed := isArrayTypeRef(field.Type) && field.Type.ArraySize != nil
 	elemDefault := field.Default
-	if fixed {
+	if isArrayTypeRef(field.Type) {
 		elemDefault = nil
 	}
 	rules := validation.FieldRules(field, table)
@@ -3020,7 +3020,7 @@ func (p *Plugin) applyValidation(
 	if !isNumber && tsTypeOverride != "number" &&
 		!resolution.IsPrimitive(effectiveType) &&
 		resolution.IsNumberPrimitive(resolution.PrimitiveBase(typeRef, table)) {
-		zodType = applyBoundChecks(zodType, rules)
+		zodType = applyBoundChecks(zodType, rules, fieldName)
 	}
 	isPrefault := false
 	if defaultVal != nil {
@@ -3064,9 +3064,12 @@ func validationType(
 	case !resolution.IsPrimitive(effectiveType):
 		// A named numeric or string type (e.g. a distinct Key over uint32) carries its
 		// constraints on the underlying primitive, so classify by that base. A
-		// hand-written schema may not be a zod number, so it keeps its own name.
-		resolved, ok := typeRef.Resolve(table)
-		handWritten := ok && omit.IsSkipped(resolved, "ts")
+		// hand-written schema may not be a zod number, so a type that reaches one keeps
+		// its own name.
+		handWritten := slices.ContainsFunc(
+			validation.TypeChain(typeRef, table),
+			func(t resolution.Type) bool { return omit.IsSkipped(t, "ts") },
+		)
 		base := resolution.PrimitiveBase(typeRef, table)
 		if base != "" && !handWritten {
 			effectiveType = base
@@ -3323,8 +3326,21 @@ func numberBoundCall(
 	return fmt.Sprintf("%s.%s(%s)", zodType, method, literal.Float(n.Float))
 }
 
-// applyBoundChecks appends the numeric bounds of rules as zod checks.
-func applyBoundChecks(zodType string, rules *validation.Rules) string {
+// applyBoundChecks appends the numeric rules of rules as zod checks.
+func applyBoundChecks(
+	zodType string,
+	rules *validation.Rules,
+	fieldName string,
+) string {
+	// A TimeSpan schema outputs a TimeSpan, which is never the number 0, so the check
+	// compares its value.
+	if rules.Required {
+		zodType = fmt.Sprintf(
+			"%s.refine((v) => Number(v.valueOf()) !== 0, %q)",
+			zodType,
+			casing.Label(fieldName)+" is required",
+		)
+	}
 	var checks []string
 	if rules.Min != nil {
 		checks = append(checks, "z.gte("+boundLiteral(*rules.Min)+")")
