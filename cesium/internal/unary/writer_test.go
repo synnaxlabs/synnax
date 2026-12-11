@@ -1405,19 +1405,25 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewSeries([]int64{0}),
 							align,
 							unary.Stamps{
-								Last: 10 * telem.SecondTS,
-								Ref:  10 * telem.SecondTS,
+								Last:  10 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								Count: 1,
 							},
 							nil,
 						))
 						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
 							Start: 11 * telem.SecondTS,
 						}))
+						// A zero last means that the writer gave no stamp.
+						given := unary.Stamps{Ref: 10 * telem.SecondTS, At: 1}
+						if !last.IsZero() {
+							given.Last, given.Count = last, 2
+						}
 						MustSucceed2(w2.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{1, 2}),
 							align.AddSamples(1),
-							unary.Stamps{Last: last, Ref: 10 * telem.SecondTS, At: 1},
+							given,
 							nil,
 						))
 						left, skipped := MustSucceed2(w1.CommitHeldUnless(
@@ -1525,6 +1531,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Last:  12 * telem.SecondTS,
 							Ref:   10 * telem.SecondTS,
 							At:    2,
+							Count: 1,
 						},
 						false,
 					),
@@ -1535,6 +1542,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Last:  12 * telem.SecondTS,
 							Ref:   11 * telem.SecondTS,
 							At:    1,
+							Count: 1,
 						},
 						false,
 					),
@@ -1545,6 +1553,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Last:  11 * telem.SecondTS,
 							Ref:   10 * telem.SecondTS,
 							At:    1,
+							Count: 1,
 						},
 						true,
 					),
@@ -1582,6 +1591,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Last:  12 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
 								At:    2,
+								Count: 1,
 							},
 							nil,
 						))
@@ -1633,6 +1643,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Last:  12 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
 								At:    2,
+								Count: 1,
 							},
 							nil,
 						))
@@ -1691,6 +1702,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Last:  12 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
 								At:    2,
+								Count: 1,
 							},
 							nil,
 						))
@@ -1753,6 +1765,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								First: 10 * telem.SecondTS,
 								Last:  12 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
+								Count: 3,
 							},
 							nil,
 						))
@@ -1774,6 +1787,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Last:  14 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
 								At:    3,
+								Count: 2,
 							},
 							nil,
 						))
@@ -2094,6 +2108,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Last:  12 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
 								At:    2,
+								Count: 1,
 							},
 							nil,
 						))
@@ -2106,6 +2121,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Last:  13 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
 								At:    3,
+								Count: 1,
 							},
 							nil,
 						))
@@ -2198,8 +2214,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewSeries([]int64{0, 1, 2}),
 							align,
 							unary.Stamps{
-								Last: 12 * telem.SecondTS,
-								Ref:  10 * telem.SecondTS,
+								Last:  12 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								Count: 3,
 							},
 							nil,
 						))
@@ -2274,8 +2291,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewSeries([]int64{0}),
 							a,
 							unary.Stamps{
-								Last: 20 * telem.SecondTS,
-								Ref:  20 * telem.SecondTS,
+								Last:  20 * telem.SecondTS,
+								Ref:   20 * telem.SecondTS,
+								Count: 1,
 							},
 							nil,
 						))
@@ -2330,8 +2348,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewSeries([]int64{0, 1}),
 							a,
 							unary.Stamps{
-								Last: 11 * telem.SecondTS,
-								Ref:  10 * telem.SecondTS,
+								Last:  11 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								Count: 2,
 							},
 							nil,
 						))
@@ -2677,8 +2696,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewSeries([]int64{0}),
 							a,
 							unary.Stamps{
-								Last: 10 * telem.SecondTS,
-								Ref:  10 * telem.SecondTS,
+								Last:  10 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								Count: 1,
 							},
 							nil,
 						))
@@ -2690,9 +2710,10 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewSeries([]int64{1}),
 							a.AddSamples(1),
 							unary.Stamps{
-								Last: 11 * telem.SecondTS,
-								Ref:  10 * telem.SecondTS,
-								At:   1,
+								Last:  11 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								At:    1,
+								Count: 1,
 							},
 							nil,
 						))
@@ -2789,8 +2810,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewSeries([]int64{0}),
 							a,
 							unary.Stamps{
-								Last: 10 * telem.SecondTS,
-								Ref:  10 * telem.SecondTS,
+								Last:  10 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								Count: 1,
 							},
 							nil,
 						))
@@ -3090,6 +3112,243 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ReadUnary(ctx, dataDB, telem.TimeRangeMax),
 						).Count()).To(Equal(0))
 					},
+				)
+				// restartOverUnstamped writes 101 with w1 at 5 s, where the index
+				// stamps no sample, and the stamp at with an open index writer. It
+				// returns w1, the index writer, and a second data writer.
+				restartOverUnstamped := func(
+					ctx SpecContext,
+					at telem.TimeStamp,
+				) (*unary.Writer, *unary.Writer, *unary.Writer) {
+					GinkgoHelper()
+					iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+						ctx,
+						unary.WriterConfig{Start: at},
+					)))
+					// A zero Start starts the domain at the open time.
+					iw.SetDomainStart(at)
+					MustSucceed2(iw.WriteUnless(
+						ctx,
+						telem.NewSeries([]telem.TimeStamp{at}),
+						nil,
+					))
+					w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+						ctx,
+						unary.WriterConfig{Start: 5 * telem.SecondTS},
+					)))
+					w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+						ctx,
+						unary.WriterConfig{Start: at},
+					)))
+					w2.SetDomainStart(at)
+					MustSucceed2(w1.WriteAtUnless(
+						ctx,
+						telem.NewSeries([]int64{101}),
+						telem.NewAlignment(5, 0),
+						unary.Stamps{},
+						nil,
+					))
+					return w1, iw, w2
+				}
+				// atStamp returns the stamps of a write of one sample at the stamp at,
+				// which an index writer that starts there wrote first.
+				atStamp := func(at telem.TimeStamp) unary.Stamps {
+					return unary.Stamps{First: at, Last: at, Ref: at, Count: 1}
+				}
+				DescribeTable(
+					"Restart with stamps over the samples of a domain that the index does not "+
+						"stamp, which ends that domain and stores the series at its stamps",
+					func(ctx SpecContext, at telem.TimeStamp) {
+						w1, iw, w2 := restartOverUnstamped(ctx, at)
+						b := telem.NewAlignment(4, 0)
+						got, skipped := MustSucceed2(w2.RestartAtUnless(
+							ctx,
+							0,
+							telem.NewSeries([]int64{7}),
+							b,
+							atStamp(at),
+							nil,
+						))
+						Expect(got).To(Equal(b))
+						Expect(skipped).To(BeFalse())
+						Expect(w2.Dropped()).To(BeFalse())
+						Expect(MustSucceed(iw.Commit(ctx))).To(Equal(at + 1))
+						Expect(MustSucceed(w2.Commit(ctx))).To(Equal(at + 1))
+						Expect(stored(ctx)).To(Equal([]int64{7}))
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
+						Expect(reports).To(BeEmpty())
+					},
+					Entry("at the zero stamp", telem.TimeStamp(0)),
+					Entry("at a stamp before the domain", 1*telem.SecondTS),
+					Entry("at a stamp after the domain", 6*telem.SecondTS),
+				)
+				Specify(
+					"Restart with stamps that hold the start of a domain that the index does not "+
+						"stamp, which changes nothing",
+					func(ctx SpecContext) {
+						w1, _, w2 := restartOverUnstamped(ctx, 5*telem.SecondTS)
+						Expect(w2.RestartAtUnless(
+							ctx,
+							0,
+							telem.NewSeries([]int64{7}),
+							telem.NewAlignment(4, 0),
+							atStamp(5*telem.SecondTS),
+							nil,
+						)).Error().To(MatchError(index.ErrDiscontinuous))
+						Expect(w2.Dropped()).To(BeFalse())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(stored(ctx)).To(BeEmpty())
+						Expect(reports).To(BeEmpty())
+					},
+				)
+				Specify(
+					"Restart with stamps over the samples of a domain that a commit held, which "+
+						"reports them once",
+					func(ctx SpecContext) {
+						w1, iw, w2 := restartOverUnstamped(ctx, 1*telem.SecondTS)
+						MustSucceed(w1.Commit(ctx))
+						MustSucceed2(w2.RestartAtUnless(
+							ctx,
+							0,
+							telem.NewSeries([]int64{7}),
+							telem.NewAlignment(4, 0),
+							atStamp(1*telem.SecondTS),
+							nil,
+						))
+						Expect(
+							MustSucceed(iw.Commit(ctx)),
+						).To(Equal(1*telem.SecondTS + 1))
+						Expect(
+							MustSucceed(w2.Commit(ctx)),
+						).To(Equal(1*telem.SecondTS + 1))
+						Expect(w1.Close()).To(Succeed())
+						Expect(w2.Close()).To(Succeed())
+						Expect(stored(ctx)).To(Equal([]int64{7}))
+						Expect(reports).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 0 to 0")),
+							MatchError(ContainSubstring(
+								"starts at "+(5*telem.SecondTS).String(),
+							)),
+						)))
+					},
+				)
+				DescribeTable(
+					"Commit after SetStampedTo of samples past the last stamp of the index, which "+
+						"counts them as stamped only when the record holds each of them",
+					func(ctx SpecContext, ref telem.TimeStamp, n int64, counted bool) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						w := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(
+							w.WriteUnless(ctx, telem.NewSeries([]int64{1, 2, 3}), nil),
+						)
+						w.SetStampedTo(ref, n)
+						MustSucceed2(
+							w.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
+						)
+						Expect(MustSucceed(w.Undecided())).To(Equal(!counted))
+					},
+					Entry(
+						"with a record of each sample",
+						10*telem.SecondTS,
+						int64(3),
+						true,
+					),
+					Entry(
+						"with a record of fewer samples",
+						10*telem.SecondTS,
+						int64(2),
+						false,
+					),
+					Entry(
+						"with a record from another stamp",
+						20*telem.SecondTS,
+						int64(3),
+						false,
+					),
+				)
+				Specify(
+					"Commit after a commit that took the record of SetStampedTo, which looks up the "+
+						"index",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						w := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(
+							w.WriteUnless(ctx, telem.NewSeries([]int64{1, 2}), nil),
+						)
+						w.SetStampedTo(10*telem.SecondTS, 3)
+						MustSucceed2(
+							w.CommitHeldUnless(ctx, 11*telem.SecondTS+1, nil, nil),
+						)
+						Expect(MustSucceed(w.Undecided())).To(BeFalse())
+						MustSucceed2(
+							w.WriteUnless(ctx, telem.NewSeries([]int64{3}), nil),
+						)
+						MustSucceed2(
+							w.CommitHeldUnless(ctx, 12*telem.SecondTS+1, nil, nil),
+						)
+						Expect(MustSucceed(w.Undecided())).To(BeTrue())
+					},
+				)
+				DescribeTable(
+					"Commit of a writer through a prefix of a domain that another writer shares, "+
+						"which ends past the stamp of its own last sample",
+					func(ctx SpecContext, presetEnd telem.TimeStamp) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+						)).To(Succeed())
+						cfg := unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+							End:   presetEnd,
+						}
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(ctx, cfg)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(ctx, cfg)))
+						MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeries([]int64{0}), nil),
+						)
+						MustSucceed2(
+							w2.WriteUnless(ctx, telem.NewSeries([]int64{1}), nil),
+						)
+						Expect(
+							MustSucceed(w1.Commit(ctx)),
+						).To(Equal(10*telem.SecondTS + 1))
+						MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeries([]int64{2}), nil),
+						)
+						MustSucceed2(
+							w2.WriteUnless(ctx, telem.NewSeries([]int64{3}), nil),
+						)
+						Expect(
+							MustSucceed(w1.Commit(ctx)),
+						).To(Equal(12*telem.SecondTS + 1))
+						Expect(
+							MustSucceed(w2.Commit(ctx)),
+						).To(Equal(13*telem.SecondTS + 1))
+						Expect(stored(ctx)).To(Equal([]int64{0, 1, 2, 3}))
+					},
+					Entry("with no preset end", telem.TimeStamp(0)),
+					Entry("with a preset end", 100*telem.SecondTS),
 				)
 				DescribeTable(
 					"Write at an alignment into an empty domain after a skipped write",
@@ -3605,12 +3864,20 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								series telem.Series,
 								last telem.TimeStamp,
 							) {
+								// A zero last means that the restart gives no stamp.
+								var stamps unary.Stamps
+								if !last.IsZero() {
+									stamps = unary.Stamps{
+										Last:  last,
+										Count: series.Len(),
+									}
+								}
 								got, skipped := MustSucceed2(w2.RestartAtUnless(
 									ctx,
 									start,
 									series,
 									b,
-									unary.Stamps{Last: last},
+									stamps,
 									nil,
 								))
 								Expect(skipped).To(BeFalse())
@@ -4252,6 +4519,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 										First: 12 * telem.SecondTS,
 										Last:  12 * telem.SecondTS,
 										Ref:   12 * telem.SecondTS,
+										Count: 1,
 									},
 									nil,
 								))
@@ -4452,25 +4720,25 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						return d
 					}
 					It(
-						"Should report the samples of the domain that no commit asked "+
-							"to store at the next write of the writer, in a later "+
-							"domain",
+						"Should not report the samples of the domain that no commit "+
+							"asked to store at the next write of the writer, in a "+
+							"later domain",
 						func(ctx SpecContext) {
 							d := endUnasked(ctx)
 							write(ctx, open(ctx, 20*telem.SecondTS), 200)
 							write(ctx, d, 130)
-							Expect(reports).To(ConsistOf(held))
+							Expect(reports).To(BeEmpty())
 							Expect(d.Close()).To(Succeed())
-							Expect(reports).To(ConsistOf(held))
+							Expect(reports).To(BeEmpty())
 						},
 					)
 					It(
-						"Should report the samples of the domain that no commit asked "+
-							"to store at Close when the writer writes no more",
+						"Should not report the samples of the domain that no commit "+
+							"asked to store at Close when the writer writes no more",
 						func(ctx SpecContext) {
 							d := endUnasked(ctx)
 							Expect(d.Close()).To(Succeed())
-							Expect(reports).To(ConsistOf(held))
+							Expect(reports).To(BeEmpty())
 						},
 					)
 				})

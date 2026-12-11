@@ -226,11 +226,11 @@ func (w *idxWriter) write(
 // writeAfterGap writes series, stamped with a, after another holder of the claim of
 // uWriter wrote its domain to another position, or when the domain holds no samples
 // after an earlier write of the group wrote or skipped the channel. It restarts the
-// domain and writes series there. When the index does not stamp the samples of the
-// domain or the first sample of series yet, it writes series at the next position of
-// the domain instead, and the writer reports once that those samples read at the wrong
-// stamps, unless it drops series. It returns the alignment of the first sample written,
-// and true when skip holds a channel.
+// domain and writes series there. When series comes with no stamps, and the index does
+// not stamp the samples of the domain or the first sample of series yet, it writes
+// series at the next position of the domain instead, and the writer reports once that
+// those samples read at the wrong stamps, unless it drops series. It returns the
+// alignment of the first sample written, and true when skip holds a channel.
 func (w *idxWriter) writeAfterGap(
 	ctx context.Context,
 	uWriter *unaryWriterState,
@@ -249,8 +249,9 @@ func (w *idxWriter) writeAfterGap(
 		stamps,
 		skip,
 	)
-	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
-		errors.Is(unstamped, domain.ErrRangeNotFound) {
+	if unstamped := err; stamps.Count == 0 &&
+		(errors.Is(unstamped, index.ErrDiscontinuous) ||
+			errors.Is(unstamped, domain.ErrRangeNotFound)) {
 		return uWriter.AppendAtUnless(ctx, series, a, stamps, skip, errors.Wrapf(
 			unstamped,
 			"wrote samples of the writer that starts at %s at the next position of a "+
@@ -270,12 +271,16 @@ func (w *idxWriter) writeAfterGap(
 // its index commits the index first, through the stamps before this write, under the
 // index claim's lock, and holds that lock through the data restart, so no holder writes
 // the index between them. Readers see each commit at once, as the data commit finds its
-// end through the committed index. It returns an error that wraps
+// end through the committed index. When the index does not stamp the samples of the
+// domain yet, the group ends the domain at the samples that the index stamps, unless
+// the stamps of series hold the start of the domain or a kept stamp. It then returns an
+// error that wraps index.ErrDiscontinuous, and changes no domain of a data channel. A
+// group that does not write its index returns an error that wraps
 // index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no domain of a data
 // channel, when the index does not stamp the samples of the domain or the first stamp
-// of the new domain yet. A group that does not write its index starts the new domain at
-// the stamp of position, the position of the first sample of series. It returns the
-// alignment of the first sample written, and true when skip holds a channel.
+// of the new domain yet. It starts the new domain at the stamp of position, the
+// position of the first sample of series. It returns the alignment of the first sample
+// written, and true when skip holds a channel.
 func (w *idxWriter) restartAt(
 	ctx context.Context,
 	uWriter *unaryWriterState,
@@ -426,6 +431,7 @@ func (w *idxWriter) writeIndex(
 			Last:  w.idx.highWaterMark,
 			Ref:   ref,
 			At:    n - series.Len(),
+			Count: series.Len(),
 		}
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
 		w.landed()
@@ -510,8 +516,9 @@ func (w *idxWriter) Commit(
 	}
 	// because the range is exclusive, we need to add 1 nanosecond to the end
 	end.Lower++
-	// No reader sees a channel of the commit before every channel has committed, so no
-	// read finds an index sample without its data.
+	// Readers see the commit once every channel has committed, so no read finds an
+	// index sample without its data, unless a data channel is undecided: the group then
+	// publishes before it commits that channel again, as commitUndecided does.
 	defer w.group.Publish()
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of
@@ -875,9 +882,11 @@ func (w *idxWriter) unstampedUnstored(err error) bool {
 // returns the high watermark. For a group that does not write its index, it returns the
 // latest stamp of the last sample that each data channel stored, at the position where
 // the channel stored it, or of the last sample before it that the index stamps when the
-// continuous index ends before it. An unstored group uses the last sample that a write
-// put in the group. It returns true for partial when the index ends before the sample,
-// as the commit holds the samples past that stamp for a later commit.
+// continuous index ends before it. It records on each data channel what the index
+// stamps of the samples that the channel stored, for the commit of the channel. An
+// unstored group uses the last sample that a write put in the group. It returns true
+// for partial when the index ends before the sample, as the commit holds the samples
+// past that stamp for a later commit.
 func (w *idxWriter) resolveCommitEnd(
 	ctx context.Context,
 ) (_ index.TimeStampApproximation, partial bool, err error) {
@@ -885,70 +894,74 @@ func (w *idxWriter) resolveCommitEnd(
 		return index.Exactly(w.idx.highWaterMark), false, nil
 	}
 	var (
-		end, ref telem.TimeStamp
-		n        int64
+		end, ref, stamp telem.TimeStamp
+		n, stamped      int64
 	)
 	for _, chW := range w.internal {
 		chRef, chN := chW.WrittenTo()
-		if chN == 0 || chRef == ref && chN <= n {
+		if chN == 0 {
 			continue
 		}
-		stamp, chPartial, err := w.lastStamp(ctx, chRef, chN)
-		if err != nil {
-			return index.TimeStampApproximation{}, false, err
+		if chRef != ref || chN > n {
+			if stamp, stamped, err = w.lastStamp(ctx, chRef, chN); err != nil {
+				return index.TimeStampApproximation{}, false, err
+			}
+			end, ref, n = max(end, stamp), chRef, chN
+			partial = partial || stamped < n
 		}
-		end, ref, n, partial = max(end, stamp), chRef, chN, partial || chPartial
+		chW.SetStampedTo(chRef, min(chN, stamped))
 	}
 	// An unstored channel stores no position, so an unstored group ends at the stamp of
 	// the last sample that it wrote.
 	if w.unstored && w.landedCount > 0 {
-		if end, partial, err = w.lastStamp(ctx, w.start, w.landedCount); err != nil {
+		if end, stamped, err = w.lastStamp(ctx, w.start, w.landedCount); err != nil {
 			return index.TimeStampApproximation{}, false, err
 		}
+		partial = stamped < w.landedCount
 	}
 	return index.Exactly(end), partial, nil
 }
 
-// lastStamp returns the stamp of the last of the n samples from the stamp ref. When the
-// continuous index ends before that sample, it returns the stamp of the last of them
-// that the index holds, and true.
+// lastStamp returns the stamp of the last of the n samples from the stamp ref, and n.
+// When the continuous index ends before that sample, it returns the stamp of the last
+// of them that the index holds, and the count of those.
 func (w *idxWriter) lastStamp(
 	ctx context.Context,
 	ref telem.TimeStamp,
 	n int64,
-) (telem.TimeStamp, bool, error) {
-	partial := false
+) (telem.TimeStamp, int64, error) {
+	stamped := n
 	approx, err := w.idx.Stamp(ctx, ref, n-1, index.MustBeContinuous)
 	if errors.Is(err, index.ErrDiscontinuous) {
-		approx, err = w.lastStamped(ctx, ref, n, err)
-		partial = err == nil
+		approx, stamped, err = w.lastStamped(ctx, ref, n, err)
 	}
 	if err != nil {
-		return 0, false, err
+		return 0, 0, err
 	}
 	if !approx.Exact() {
-		return 0, false, index.NewDiscontinuousStampError(ref)
+		return 0, 0, index.NewDiscontinuousStampError(ref)
 	}
-	return approx.Lower, partial, nil
+	return approx.Lower, stamped, nil
 }
 
 // lastStamped returns the stamp of the last of the n samples from the stamp ref that
-// the continuous index holds, when it holds some of them and not all. Otherwise, it
-// returns err.
+// the continuous index holds, and the count of those, when it holds some of them and
+// not all. Otherwise, it returns err.
 func (w *idxWriter) lastStamped(
 	ctx context.Context,
 	ref telem.TimeStamp,
 	n int64,
 	err error,
-) (index.TimeStampApproximation, error) {
+) (index.TimeStampApproximation, int64, error) {
 	_, run, cErr := w.idx.Coverage(ctx, ref.Range(telem.TimeStampMax))
 	if cErr != nil {
-		return index.TimeStampApproximation{}, cErr
+		return index.TimeStampApproximation{}, 0, cErr
 	}
 	if run == 0 || run >= n {
-		return index.TimeStampApproximation{}, err
+		return index.TimeStampApproximation{}, 0, err
 	}
-	return w.idx.Stamp(ctx, ref, run-1, index.MustBeContinuous)
+	approx, err := w.idx.Stamp(ctx, ref, run-1, index.MustBeContinuous)
+	return approx, run, err
 }
 
 // stamp returns the stamp of the sample at position i from the start of a group that
