@@ -267,12 +267,14 @@ var _ = Describe("Idempotency", func() {
 				tx := DeferClose(db.OpenTx())
 				var target gorp.Target
 				if named {
-					Expect(entries.NewCreate().Entry(&entry{ID: 7}).Exec(ctx, tx)).
+					Expect(entries.NewCreate().Entry(new(&entry{ID: 7})).Exec(ctx, tx)).
 						To(Succeed())
 					target = entries.Idempotency().Target(7)
 				} else {
 					k := uuid.New()
-					Expect(uuids.NewCreate().Entry(&uuidEntry{ID: k}).Exec(ctx, tx)).
+					Expect(
+						uuids.NewCreate().Entry(new(&uuidEntry{ID: k})).Exec(ctx, tx),
+					).
 						To(Succeed())
 					target = uuids.Idempotency().Target(k)
 				}
