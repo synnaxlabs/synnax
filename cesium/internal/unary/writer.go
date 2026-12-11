@@ -1583,13 +1583,8 @@ func (w *Writer) commitWithEnd(
 	skipped, left := false, false
 	err := w.claim.Use(func(dw *sharedWriter) (err error) {
 		if w.ended(dw) {
-			if _, skipped, err = w.commitHanded(
-				ctx,
-				dw,
-				g,
-				skip,
-			); err != nil ||
-				skipped {
+			_, skipped, err = w.commitHanded(ctx, dw, g, skip)
+			if err != nil || skipped {
 				return err
 			}
 			left, end = true, max(end, w.lastSession().end)
