@@ -241,9 +241,9 @@ struct ForwarderConfig {
 /// place in the queue. Without a spool, or while the spool refuses frames, a task also
 /// waits on the Core while the queue is full and the Core writer is open. Once the
 /// spool refuses frames while the Core is unreachable, writes to a full queue drop
-/// until a Core writer opens. Any other
-/// Core error stops it, drops and counts what it holds, and its next write returns that
-/// error. All methods are safe to call from one task thread.
+/// until a Core writer opens. Any other Core error stops it, drops and counts what it
+/// holds, and its next write returns that error. All methods are safe to call from one
+/// task thread.
 class Forwarder {
     using Op = std::variant<
         x::telem::Frame,
