@@ -491,8 +491,8 @@ func (n Name) Before() string {
 	start := n.start.GetStart()
 	before := n.start.GetInputStream().GetText(start-n.start.GetColumn(), start-1)
 	// The lexer starts a line only after a line feed.
-	if cr := strings.LastIndexByte(before, '\r'); cr >= 0 {
-		return before[cr+1:]
+	if _, after, found := strings.CutLast(before, "\r"); found {
+		return after
 	}
 	return before
 }
