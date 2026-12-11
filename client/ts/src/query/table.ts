@@ -143,7 +143,7 @@ export interface IngestOptions {
    * Skips entries written or deleted after this stamp, and every entry if the table was
    * reset after it: the fetch predates them. With a seq, a write that carried a seq
    * does not skip an entry: the read skips it only when the entry holds a seq at or
-   * above the read's.
+   * above the read's, and no write with no seq came after the entry took that seq.
    */
   since?: Stamp;
   /**
@@ -345,9 +345,9 @@ export class Table<
   private readonly unsequencedStamps = new Map<Key, Stamp>();
   // Holds the stamp of the last write that carried a seq, for a fetch that read no seq.
   private readonly sequencedStamps = new Map<Key, Stamp>();
-  // The seq at or below which each change stream frame is in the entry (see seqOf),
-  // and the stamp at which the entry took it. A write with no seq after that stamp
-  // replaced the record that the seq describes.
+  // The seq at or below which each change stream frame is in the entry (see seqOf), and
+  // the stamp at which the entry took it. A write with no seq after that stamp replaced
+  // the record that the seq describes.
   private readonly seqs = new Map<Key, { seq: number; at: Stamp }>();
   // The write sequence when the change stream last opened. A fetch from before it can
   // hold the seq of a Core that has since restarted and numbered its commits again.

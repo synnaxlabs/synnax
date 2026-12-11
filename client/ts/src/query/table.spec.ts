@@ -2318,6 +2318,20 @@ describe("a fetch against a write during it", () => {
         reported: "never",
       },
       {
+        name: "a set comes before the fetch, and the read is at seq 0",
+        before: ["set"],
+        read: 0,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes during the fetch, and the read is below the held seq",
+        during: ["set"],
+        read: 4,
+        shown: "set",
+        reported: "always",
+      },
+      {
         name: "a set comes during the fetch, and the read is at the held seq",
         during: ["set"],
         read: 5,
@@ -2334,6 +2348,13 @@ describe("a fetch against a write during it", () => {
       {
         name: "a set comes during the fetch, and the read has no seq",
         during: ["set"],
+        shown: "set",
+        reported: "always",
+      },
+      {
+        name: "a set comes during the fetch, and the read is at seq 0",
+        during: ["set"],
+        read: 0,
         shown: "set",
         reported: "always",
       },
