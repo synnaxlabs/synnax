@@ -560,6 +560,24 @@ var _ = Describe("Analyze", func() {
 				Expect(res.Deps).To(ConsistOf(first.Key()))
 			},
 		)
+
+		It("Should return the keys of the channels that an expression with an "+
+			"undefined name reads", func(ctx SpecContext) {
+			a := compiler.NewAnalyzer(StaticResolver{{
+				Name: "sensor",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F64()),
+				ID:   10,
+			}}, nil)
+			res, err := analyze(ctx, a, formula{
+				Name:       "calc",
+				Expression: "return sensor + missing",
+			})
+			Expect(err).To(MatchError(ContainSubstring("undefined symbol: missing")))
+			Expect(res.Deps).To(ConsistOf(channel.Key(10)))
+			Expect(res.Unresolved).To(ConsistOf("missing"))
+			Expect(res.ChanDataType).To(BeZero())
+		})
 	})
 
 	Describe("Channel Caching", func() {
