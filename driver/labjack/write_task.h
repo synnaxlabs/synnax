@@ -150,8 +150,7 @@ class WriteSink final : public common::Sink {
     const WriteTaskConfig cfg;
     /// @brief acquires the device on each start.
     const std::shared_ptr<device::Manager> devs;
-    /// @brief the API of the device we're writing to. Populated on start and
-    /// released on stop.
+    /// @brief the device that the task writes to. Set on start and released on stop.
     std::shared_ptr<device::Device> dev;
     /// @brief the buffer of ports to use for the next write.
     std::vector<const char *> ports_buf;

@@ -752,7 +752,7 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
             end = start + len(s)
             pre_alloc[start:end] = s.__array__(dtype=target_dtype)
             start = end
-        # copy is implicitly handled since we're creating a new array
+        # The result is a new array, so it is always a copy.
         return pre_alloc
 
     @deprecate_positional("copy")

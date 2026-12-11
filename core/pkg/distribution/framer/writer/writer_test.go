@@ -806,6 +806,65 @@ var _ = Describe("Writer", func() {
 			Entry("async", false),
 		)
 		It(
+			"Should report a refused write that landed in the index of one clock once, "+
+				"and authorize the later commits of another clock",
+			func(ctx SpecContext) {
+				host := testutil.NewNode(ctx)
+				create := func(ch channel.Channel) channel.Key {
+					GinkgoHelper()
+					return MustSucceed(host.CreateChannels(ctx, []channel.Channel{ch}))[0].
+						Key()
+				}
+				clock := func(name string) (index, data channel.Key) {
+					GinkgoHelper()
+					index = create(channel.Channel{
+						Name:     name + "_time",
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					})
+					data = create(channel.Channel{
+						Name:       name,
+						DataType:   telem.Int64T,
+						LocalIndex: index.LocalKey(),
+					})
+					return index, data
+				}
+				idx1, data1 := clock("controlled")
+				idx2, data2 := clock("refused")
+				open := func(
+					key string,
+					authority control.Authority,
+					keys channel.Keys,
+				) *writer.Writer {
+					GinkgoHelper()
+					return MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
+						ControlSubject:   control.Subject{Key: key, Name: key},
+						Keys:             keys,
+						Start:            10 * telem.SecondTS,
+						Authorities:      []control.Authority{authority},
+						EnableAutoCommit: new(false),
+						Sync:             new(true),
+					}))
+				}
+				w := open("clocks", 100, channel.Keys{idx1, data1, idx2, data2})
+				open("values", 200, channel.Keys{data2})
+				frameAt := func(index, data channel.Key, at telem.TimeStamp) frame.Frame {
+					return frame.NewMulti(channel.Keys{index, data}, []telem.Series{
+						telem.NewSeriesSecondsTSV(at),
+						telem.NewSeriesV(int64(at)),
+					})
+				}
+				Expect(w.Write(frameAt(idx2, data2, 10))).To(BeFalse())
+				Expect(w.Write(frameAt(idx1, data1, 10))).To(BeTrue())
+				_, authorized := MustSucceed2(w.Commit())
+				Expect(authorized).To(BeFalse(), "reports the refused write")
+				for at := telem.TimeStamp(11); at < 13; at++ {
+					Expect(w.Write(frameAt(idx1, data1, at))).To(BeTrue())
+					Expect(MustCommit(w)).To(Equal(at*telem.SecondTS + 1))
+				}
+			},
+		)
+		It(
 			"Should hand off control to a waiting writer when a writer's context is canceled",
 			func(ctx SpecContext) {
 				host := testutil.NewNode(ctx)
@@ -1313,8 +1372,8 @@ var _ = Describe("Writer", func() {
 						telem.NewSeriesV[int64](100, 110),
 					))).To(BeTrue())
 					end, authorized := MustSucceed2(clock.Commit())
-					Expect(authorized).To(BeFalse())
-					Expect(end).To(BeZero())
+					Expect(authorized).To(BeFalse(), "reports the refused write")
+					Expect(end).To(Equal(11*telem.SecondTS + 1))
 					expectLengths(ctx, 2, 0)
 					Expect(MustCommit(values)).To(Equal(11*telem.SecondTS + 1))
 					Expect(values.Close()).To(Succeed())
@@ -1331,6 +1390,90 @@ var _ = Describe("Writer", func() {
 						Start: 10 * telem.SecondTS,
 						End:   11*telem.SecondTS + 1,
 					}))
+				},
+			)
+		})
+		Describe("Lost control of every channel of a writer of data alone", func() {
+			var (
+				host testutil.Node
+				data channel.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				host = testutil.NewNode(ctx)
+				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:     "lost_data_time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}}))[0]
+				data = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:       "lost_data",
+					DataType:   telem.Int64T,
+					LocalIndex: idx.LocalKey,
+				}}))[0].Key()
+				iw := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: control.Subject{Key: "index", Name: "index"},
+					Keys:           channel.Keys{idx.Key()},
+					Start:          10 * telem.SecondTS,
+				}))
+				Expect(iw.Write(frame.NewUnary(
+					idx.Key(),
+					telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
+				))).To(BeTrue())
+				Expect(MustCommit(iw)).To(Equal(14*telem.SecondTS + 1))
+				Expect(iw.Close()).To(Succeed())
+			})
+			open := func(
+				ctx SpecContext,
+				key string,
+				authority control.Authority,
+			) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject:   control.Subject{Key: key, Name: key},
+					Keys:             channel.Keys{data},
+					Start:            10 * telem.SecondTS,
+					Authorities:      []control.Authority{authority},
+					EnableAutoCommit: new(false),
+					Sync:             new(true),
+				}))
+			}
+			stored := func(ctx SpecContext) []byte {
+				GinkgoHelper()
+				iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+					Keys:   channel.Keys{data},
+					Bounds: telem.TimeRangeMax,
+				}))
+				var out []byte
+				for ok := iter.SeekFirst(); ok && iter.Next(telem.TimeSpanMax); {
+					out = append(out, iter.Value().Get(data).Data()...)
+				}
+				Expect(iter.Close()).To(Succeed())
+				return out
+			}
+			It(
+				"Should store nothing on the commit after a refused write and store "+
+					"the data written before it on the next commit",
+				func(ctx SpecContext) {
+					w1 := open(ctx, "first", 100)
+					Expect(w1.Write(frame.NewUnary(
+						data,
+						telem.NewSeriesV[int64](1, 2, 3, 4),
+					))).To(BeTrue())
+					w2 := open(ctx, "second", 200)
+					Expect(w1.Write(frame.NewUnary(
+						data,
+						telem.NewSeriesV[int64](5),
+					))).To(BeFalse())
+					Expect(w2.Close()).To(Succeed())
+					_, authorized := MustSucceed2(w1.Commit())
+					Expect(authorized).To(BeFalse(), "reports the refused write")
+					Expect(stored(ctx)).To(BeEmpty())
+					end, authorized := MustSucceed2(w1.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(end).To(Equal(13*telem.SecondTS + 1))
+					Expect(w1.Close()).To(Succeed())
+					Expect(stored(ctx)).
+						To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 				},
 			)
 		})

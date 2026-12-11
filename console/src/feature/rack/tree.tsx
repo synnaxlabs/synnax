@@ -267,12 +267,17 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("serial_port"),
     ),
-    ...(FLAGS.typedUDPSockets
+    Tree.createSource(
+      client.udp.sockets,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("udp_socket"),
+    ),
+    ...(FLAGS.typedCANBuses
       ? [
           Tree.createSource(
-            client.udp.sockets,
+            client.can.buses,
             { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("udp_socket"),
+            Tree.toResource("can_bus"),
           ),
         ]
       : []),
