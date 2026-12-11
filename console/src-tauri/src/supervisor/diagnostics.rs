@@ -269,7 +269,11 @@ mod tests {
             )
         };
         assert_ne!(set, 0, "{}", io::Error::last_os_error());
-        let err = std::fs::metadata(path).unwrap_err();
+        let err = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+            .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
         handle
     }
