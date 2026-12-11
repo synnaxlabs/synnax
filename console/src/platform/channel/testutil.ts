@@ -52,8 +52,8 @@ export const createTestCalculatedChannel = async (
   });
 
 /**
- * Returns the decoded URI of the document of the expression editor, which Monaco
- * writes on the DOM node of the editor. Throws when no editor holds a document.
+ * Returns the decoded URI of the document of the expression editor, which Monaco writes
+ * on the DOM node of the editor. Throws when no editor holds a document.
  */
 export const getExpressionEditorURI = (): string => {
   const uri = document

@@ -712,8 +712,7 @@ func (s *Server) analyzeProgram(
 }
 
 // checkAnalysis returns the diagnostics of check. analysis is the analysis of content,
-// a
-// block when block is true, and tokens holds the tokens of content.
+// a block when block is true, and tokens holds the tokens of content.
 func checkAnalysis(
 	ctx context.Context,
 	check Check,

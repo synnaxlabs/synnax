@@ -540,7 +540,7 @@ var _ = Describe("ImEx paths", func() {
 
 		DescribeTable("Should check no guard", func(
 			ctx SpecContext,
-			doc func(arc.Key) uri.URI,
+			doc func(arc.Key, channel.Key) uri.URI,
 			refused func(arc.Key) func(resource.ID) bool,
 		) {
 			name := channeltestutil.UniqueChannelName()
@@ -553,7 +553,7 @@ var _ = Describe("ImEx paths", func() {
 				ctx,
 				allowExcept(refused(b.Key)),
 				noRename,
-				doc(b.Key),
+				doc(b.Key, kept.Key()),
 				text,
 			)
 			Expect(client.Diagnostics()).To(ConsistOf(
@@ -562,12 +562,12 @@ var _ = Describe("ImEx paths", func() {
 		},
 			Entry(
 				"at a random URI",
-				func(arc.Key) uri.URI { return "file:///editor.arc" },
+				func(arc.Key, channel.Key) uri.URI { return "file:///editor.arc" },
 				refuseNone,
 			),
 			Entry(
 				"of an Arc that the viewer cannot read",
-				func(k arc.Key) uri.URI {
+				func(k arc.Key, _ channel.Key) uri.URI {
 					return documentURI("automation", arc.ResourceID(k))
 				},
 				func(k arc.Key) func(resource.ID) bool {
@@ -576,7 +576,7 @@ var _ = Describe("ImEx paths", func() {
 			),
 			Entry(
 				"of a resource that is not an Arc or a channel",
-				func(k arc.Key) uri.URI {
+				func(k arc.Key, _ channel.Key) uri.URI {
 					return documentURI(
 						"automation",
 						resource.ID{Type: resource.TypeGroup, Key: k.String()},
@@ -585,8 +585,15 @@ var _ = Describe("ImEx paths", func() {
 				refuseNone,
 			),
 			Entry(
+				"of a channel that no calculation writes",
+				func(_ arc.Key, kept channel.Key) uri.URI {
+					return documentURI("automation", channel.ResourceID(kept))
+				},
+				refuseNone,
+			),
+			Entry(
 				"whose resource does not parse",
-				func(arc.Key) uri.URI { return "arc://automation/nope/1" },
+				func(arc.Key, channel.Key) uri.URI { return "arc://automation/nope/1" },
 				refuseNone,
 			),
 		)

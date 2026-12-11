@@ -91,8 +91,8 @@ var _ = Describe("BareGuard", Ordered, func() {
 		return root, guard
 	}
 	// compileLocated compiles raw against a root that guards the kept channels with
-	// keys for the reader allowed, and returns the error of the compile or of the
-	// guard check with locate. hidden hides channel names from the root's diagnostics.
+	// keys for the reader allowed, and returns the error of the compile or of the guard
+	// check with locate. hidden hides channel names from the root's diagnostics.
 	compileLocated := func(
 		ctx context.Context,
 		allowed func(resource.ID) bool,

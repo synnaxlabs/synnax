@@ -193,12 +193,15 @@ var _ = Describe("NewDocumentRoot", func() {
 		),
 	)
 
-	It("Should publish no check diagnostics when NewDocumentRoot gives no check", func(
-		ctx SpecContext,
-	) {
-		_, client := open(ctx, programURI, "func f() f32 { return sensor }", nil)
-		Expect(client.Diagnostics()).To(BeEmpty())
-	})
+	DescribeTable(
+		"Should publish no check diagnostics when NewDocumentRoot gives no check",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			_, client := open(ctx, docURI, content, nil)
+			Expect(client.Diagnostics()).To(BeEmpty())
+		},
+		Entry("a program", programURI, "func f() f32 { return sensor }"),
+		Entry("a function block", blockURI, "return sensor"),
+	)
 
 	It("Should publish one error diagnostic for a check error that holds no "+
 		"diagnostics", func(ctx SpecContext) {
@@ -217,25 +220,28 @@ var _ = Describe("NewDocumentRoot", func() {
 			To(Equal("check failed to read"))
 	})
 
-	It("Should publish one error diagnostic for an error of NewDocumentRoot", func(
-		ctx SpecContext,
-	) {
-		server, _, client := SetupTestServerWithClient(lsp.Config{
-			NewRoot: newRoot,
-			NewDocumentRoot: func(
-				context.Context,
-				uri.URI,
-			) (*symbol.Symbol, lsp.Check, error) {
-				return nil, nil, errors.New("record read failed")
-			},
-		})
-		OpenArcDocument(server, ctx, programURI, "func f() f32 { return sensor }")
-		Expect(client.Diagnostics()).To(HaveLen(1))
-		Expect(client.Diagnostics()[0].Severity).
-			To(Equal(protocol.DiagnosticSeverityError))
-		Expect(DiagnosticMessage(client.Diagnostics()[0])).
-			To(Equal("record read failed"))
-	})
+	DescribeTable(
+		"Should publish one error diagnostic for an error of NewDocumentRoot",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			server, _, client := SetupTestServerWithClient(lsp.Config{
+				NewRoot: newRoot,
+				NewDocumentRoot: func(
+					context.Context,
+					uri.URI,
+				) (*symbol.Symbol, lsp.Check, error) {
+					return nil, nil, errors.New("record read failed")
+				},
+			})
+			OpenArcDocument(server, ctx, docURI, content)
+			Expect(client.Diagnostics()).To(HaveLen(1))
+			Expect(client.Diagnostics()[0].Severity).
+				To(Equal(protocol.DiagnosticSeverityError))
+			Expect(DiagnosticMessage(client.Diagnostics()[0])).
+				To(Equal("record read failed"))
+		},
+		Entry("a program", programURI, "func f() f32 { return sensor }"),
+		Entry("a function block", blockURI, "return sensor"),
+	)
 
 	DescribeTable(
 		"Should check the root after the analysis records the channels of the document",
@@ -284,21 +290,26 @@ var _ = Describe("NewDocumentRoot", func() {
 		))
 	})
 
-	It("Should not check an analysis that has an error", func(ctx SpecContext) {
-		var calls atomic.Int32
-		_, client := open(
-			ctx,
-			programURI,
-			"func f() f32 { return sensor + nope }",
-			func(context.Context, func(string) []protocol.Range) error {
-				calls.Add(1)
-				return nil
-			},
-		)
-		Expect(client.Diagnostics()).To(ContainElement(WithTransform(
-			DiagnosticMessage,
-			ContainSubstring("undefined symbol: nope"),
-		)))
-		Expect(calls.Load()).To(BeZero())
-	})
+	DescribeTable(
+		"Should not check an analysis that has an error",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			var calls atomic.Int32
+			_, client := open(
+				ctx,
+				docURI,
+				content,
+				func(context.Context, func(string) []protocol.Range) error {
+					calls.Add(1)
+					return nil
+				},
+			)
+			Expect(client.Diagnostics()).To(ContainElement(WithTransform(
+				DiagnosticMessage,
+				ContainSubstring("undefined symbol: nope"),
+			)))
+			Expect(calls.Load()).To(BeZero())
+		},
+		Entry("a program", programURI, "func f() f32 { return sensor + nope }"),
+		Entry("a function block", blockURI, "return sensor + nope"),
+	)
 })

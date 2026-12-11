@@ -164,9 +164,9 @@ func (g *BareGuard) Resolve(ctx context.Context, name string) (*symbol.Symbol, e
 // where the root cannot read its path, and each that the text no longer reads while it
 // reads the channel of its bare name, which is not kept. Each names the path of its
 // channel only as NewBareGuard describes. locate returns the range of each read of a
-// bare name in the text. Check places a diagnostic on each range of its name, and
-// gives it no position when locate is nil or gives no range. Check returns nil when
-// there is no diagnostic.
+// bare name in the text. Check places a diagnostic on each range of its name, and gives
+// it no position when locate is nil or gives no range. Check returns nil when there is
+// no diagnostic.
 func (g *BareGuard) Check(
 	ctx context.Context,
 	locate func(name string) []protocol.Range,
