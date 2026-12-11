@@ -3610,6 +3610,30 @@ var _ = Describe("Compiler", func() {
 				r := (a > b) or false
 				return r[1]
 			}`, false),
+			Entry("scalar true and series (identity)", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := true and a > b
+				return r[0]
+			}`, true),
+			Entry("scalar false or series (identity)", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := false or a > b
+				return r[0]
+			}`, true),
+			Entry("scalar or series between scalars", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := false or a > b or false
+				return f64(len(r)) + f64(r[1])
+			}`, 2.0),
+			Entry("scalars and series", `{
+				a series f64 := [5.0, 1.0]
+				b series f64 := [3.0, 3.0]
+				r := true and true and a > b
+				return f64(len(r)) + f64(r[0])
+			}`, 3.0),
 			Entry("negate series", `{
 				x series f64 := [1.0, 2.0, 3.0]
 				r := -x
