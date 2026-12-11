@@ -452,12 +452,14 @@ func (w Writer) parentScope(
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus:
+		fallthrough
+	default:
+		return "", validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"must be a group, project, or rack, got %q",
+			parent.Type,
+		), "parent")
 	}
-	return "", validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"must be a group, project, or rack, got %q",
-		parent.Type,
-	), "parent")
 }
 
 func checkScope(g Group, parentScope resource.Type) error {

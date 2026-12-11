@@ -145,8 +145,6 @@ func populateStringEntries(b *testing.B, db *gorp.DB, n int) []string {
 	return keys
 }
 
-// --- Create Benchmarks ---
-
 var crudSizes = []int{1, 10, 100, 1000}
 
 func BenchmarkCreate(b *testing.B) {
@@ -229,8 +227,6 @@ func benchmarkCreateLargeValue(b *testing.B) {
 		})
 	}
 }
-
-// --- Retrieve Benchmarks ---
 
 func BenchmarkRetrieveByKeys(b *testing.B) {
 	b.Run("int32_key_no_table", func(b *testing.B) {
@@ -369,8 +365,6 @@ func BenchmarkRetrieveExists(b *testing.B) {
 	})
 }
 
-// --- Update Benchmarks ---
-
 func BenchmarkUpdateByKeys(b *testing.B) {
 	for _, size := range []int{1, 10, 100} {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
@@ -394,8 +388,6 @@ func BenchmarkUpdateByKeys(b *testing.B) {
 		})
 	}
 }
-
-// --- Delete Benchmarks ---
 
 func BenchmarkDeleteByKeys(b *testing.B) {
 	for _, size := range []int{1, 10, 100} {
@@ -432,8 +424,6 @@ func BenchmarkDeleteByKeys(b *testing.B) {
 		})
 	}
 }
-
-// --- Transaction Overhead Benchmarks ---
 
 func BenchmarkWithTx(b *testing.B) {
 	b.Run("with_tx", func(b *testing.B) {

@@ -1,0 +1,9 @@
+[
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/state",
+    "receiver": "State",
+    "name": "Err",
+    "caller": "sy-6571-18e2-compactor"
+  }
+]

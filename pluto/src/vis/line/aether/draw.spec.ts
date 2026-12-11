@@ -567,3 +567,53 @@ describe("bridgeVertices", () => {
     expect(x).toBeCloseTo(0.5, 5);
   });
 });
+
+describe("bridgeVertices of tails", () => {
+  const timed = (start: number, end: number, ...data: number[]): Series =>
+    new Series({
+      data: new Float32Array(data),
+      timeRange: new TimeRange(TimeStamp.seconds(start), TimeStamp.seconds(end)),
+    });
+  const op = (
+    start: number,
+    end: number,
+    x: number[],
+    y: number[],
+    tail = false,
+  ): line.DrawOperation => ({
+    x: timed(start, end, ...x),
+    y: timed(start, end, ...y),
+    xOffset: 0,
+    yOffset: 0,
+    count: x.length,
+    span: new TimeRange(TimeStamp.seconds(start), TimeStamp.seconds(end)),
+    clock: 0,
+    tail,
+  });
+  const vertices = (ops: line.DrawOperation[]): number[] =>
+    Array.from(line.bridgeVertices(ops, scale.XY.IDENTITY));
+
+  it("should place each segment of a tail", () => {
+    expect(vertices([op(0, 10, [0, 1, 2], [5, 6, 4], true)])).toEqual([
+      0, 5, 1, 6, 1, 6, 2, 4,
+    ]);
+  });
+
+  it("should place no segment of an op that is not a tail", () => {
+    expect(vertices([op(0, 10, [0, 1, 2], [5, 6, 4])])).toEqual([]);
+  });
+
+  it("should place the joining segments, then the segments of each tail", () => {
+    const complete = op(0, 10, [0, 1, 2, 3], [1, 2, 3, 4]);
+    const tail = op(0, 10, [3, 4], [4, 8], true);
+    const next = op(10, 20, [5, 6, 7, 8], [9, 9, 9, 9]);
+    expect(vertices([complete, tail, next])).toEqual([4, 8, 5, 9, 3, 4, 4, 8]);
+  });
+
+  it("should leave out a segment of a tail with a non-finite end", () => {
+    expect(vertices([op(0, 10, [0, 1, 2], [5, NaN, 4], true)])).toEqual([]);
+    expect(vertices([op(0, 10, [0, 1, 2], [5, 6, Infinity], true)])).toEqual([
+      0, 5, 1, 6,
+    ]);
+  });
+});
