@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { task } from "@synnaxlabs/client";
+import { type rack, type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -15,8 +15,11 @@ import { describe, expect, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Serial } from "@/feature/serial";
+import { createPort } from "@/feature/serial/testutil";
 import { TCP } from "@/feature/tcp";
+import { createServer } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
+import { createSocket } from "@/feature/udp/testutil";
 import type { Command } from "@/platform/command";
 import type { Task } from "@/platform/task";
 import { Session } from "@/session";
@@ -34,6 +37,7 @@ interface Make {
     INTEGRATION: Task.Integration;
     COMMANDS: Command.Command[];
   };
+  createDevice: (client: Synnax, rack: rack.Key) => Promise<{ key: string }>;
 }
 
 const MAKES: Make[] = [
@@ -41,22 +45,25 @@ const MAKES: Make[] = [
     name: "Serial",
     sentenceName: "serial",
     task: Serial.Task,
+    createDevice: createPort,
   },
   {
     name: "TCP",
     sentenceName: "TCP",
     task: TCP.Task,
+    createDevice: createServer,
   },
   {
     name: "UDP",
     sentenceName: "UDP",
     task: UDP.Task,
+    createDevice: createSocket,
   },
 ];
 
 const VERBS = ["read", "write"] as const;
 
-describe.each(MAKES)("$name tasks", ({ sentenceName, task: t }) => {
+describe.each(MAKES)("$name tasks", ({ sentenceName, task: t, createDevice }) => {
   const TYPES = { read: t.READ_TYPE, write: t.WRITE_TYPE };
 
   it("should find the bound channels and fields of the enabled entries", () => {
@@ -102,4 +109,25 @@ describe.each(MAKES)("$name tasks", ({ sentenceName, task: t }) => {
       expect(created.type).toBe(TYPES[verb]);
     },
   );
+
+  it("should create a draft from the command while a device of the make exists", async () => {
+    const command = `Create ${sentenceName} read task`;
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const dev = await createDevice(client, r.key);
+    const proj = await client.projects.create({ name: uniqueName("proj") });
+    const { store, openCommandPalette, selectCommand } = await renderPalette({
+      commands: t.COMMANDS,
+      client,
+    });
+    store.dispatch(Session.Project.select(proj.key));
+    await openCommandPalette(command);
+    await selectCommand(command);
+    const tab = await resolveFocusedTab(store, client);
+    if (tab.variant !== "resource") throw new Error("expected a resource tab");
+    const created = await client.tasks.retrieve({ key: tab.resource.key });
+    expect(created.type).toBe(t.READ_TYPE);
+    // Other specs on the shared Core can hold devices of the make too, so the draft
+    // binds this device only when it is the one device of the make.
+    expect(["", dev.key]).toContain((created.config as { device: string }).device);
+  });
 });
