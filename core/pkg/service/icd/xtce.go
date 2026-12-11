@@ -184,6 +184,9 @@ type xtceParam struct {
 	name    string
 	typeRef string
 	scope   *xtceScope
+	// typ is the type that typeRef names, looked up at the first layout of the
+	// parameter, as a lookup walks the SpaceSystem tree.
+	typ *xtceType
 }
 
 type xtceSeq struct {
@@ -659,12 +662,16 @@ func (l *xtceLayout) addParameter(p *xtceParam, pos int) error {
 	if l.names.Contains(p.name) {
 		return dataErrorf("%s holds more than one parameter named %s", l.path, p.name)
 	}
-	t, ok := lookup(p.scope, p.typeRef, typesOf)
-	if !ok {
-		return dataErrorf(
-			"%s: parameter %s: type %q does not exist", l.path, p.name, p.typeRef,
-		)
+	if p.typ == nil {
+		t, ok := lookup(p.scope, p.typeRef, typesOf)
+		if !ok {
+			return dataErrorf(
+				"%s: parameter %s: type %q does not exist", l.path, p.name, p.typeRef,
+			)
+		}
+		p.typ = t
 	}
+	t := p.typ
 	base, little, err := l.baseField(p, t)
 	if err != nil {
 		return err
