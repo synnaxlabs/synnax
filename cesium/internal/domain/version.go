@@ -25,8 +25,6 @@ type Version struct {
 	db *DB
 	// idx is the copy of the index before the delete. Nothing changes it.
 	idx *index
-	// deletes is the count of deletes of the DB before the delete.
-	deletes uint64
 }
 
 var _ Source = (*Version)(nil)
@@ -120,7 +118,7 @@ func (db *DB) unprotectedCountDelete() {
 		idx.mu.pointers = slices.Clone(db.idx.mu.pointers)
 		idx.mu.staged = slices.Clone(db.idx.mu.staged)
 		idx.mu.rewrites = maps.Clone(db.idx.mu.rewrites)
-		db.idx.snapshots[n-1].version = &Version{db: db, idx: idx, deletes: deletes}
+		db.idx.snapshots[n-1].version = &Version{db: db, idx: idx}
 	}
 	db.idx.deletes.Add(1)
 }
