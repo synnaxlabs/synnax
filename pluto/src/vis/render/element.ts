@@ -9,7 +9,7 @@
 
 import type { box, xy } from "@synnaxlabs/x";
 
-import type { CanvasVariant } from "@/vis/render/context";
+import type { Canvas2DVariant, CanvasVariant, Context } from "@/vis/render/context";
 
 /** One step of a view's draw, on one canvas. A view draws its passes in order. */
 export interface Pass {
@@ -55,7 +55,10 @@ export interface Element<C extends LayoutContext, L, H = never> {
   layout: (ctx: C) => L;
   /** @returns what the element drew at point, or null. */
   hit?: (layout: L, point: xy.XY) => H | null;
-  /** Draws the layout in the pass of ctx. */
+  /**
+   * Draws the layout in the pass of ctx. It can leave the transform, clip, and styles
+   * of a 2D canvas set: the view puts them back after each element.
+   */
   draw: (layout: L, ctx: DrawContext<H>) => void;
   /** Sets state for main, starts queries, and asks for later frames. */
   afterDraw?: (layout: L, hit: H | null) => void;
@@ -129,24 +132,31 @@ export const findHit = (
 };
 
 /**
- * Draws entries pass by pass, in order inside each pass, on canvases only. An element
- * that throws does not stop the others.
+ * Draws entries pass by pass, in order inside each pass, on canvases only. After each
+ * element, it puts back the transform, clip, and styles of the 2D canvas of the pass,
+ * so an element can leave them set. An element that throws does not stop the others.
  * @returns the errors that the draws threw, in draw order.
  */
 export const drawPasses = (
   passes: readonly Pass[],
   entries: readonly Entry[],
   canvases: readonly CanvasVariant[],
+  renderCtx: Pick<Context, Canvas2DVariant>,
 ): unknown[] => {
   const errors: unknown[] = [];
   passes.forEach((pass) => {
     if (!canvases.includes(pass.canvas)) return;
+    const canvas = pass.canvas === "gl" ? null : renderCtx[pass.canvas];
     entries.forEach((en) => {
       if (!en.passes.includes(pass)) return;
+      const saves = canvas?.saves ?? 0;
+      canvas?.save();
       try {
         en.draw(pass);
       } catch (e) {
         errors.push(e);
+      } finally {
+        while (canvas != null && canvas.saves > saves) canvas.restore();
       }
     });
   });
@@ -156,13 +166,14 @@ export const drawPasses = (
 /**
  * Lays out each element with ctx, draws the layouts pass by pass on the canvases of
  * ctx, and then runs the side effects of each element. An element that throws does not
- * stop the others.
+ * stop the others. See {@link drawPasses} for what each draw may leave set.
  * @returns the errors that the elements threw, in order.
  */
 export const drawElements = <C extends LayoutContext, L, H>(
   passes: readonly Pass[],
   elements: readonly Element<C, L, H>[],
   ctx: C,
+  renderCtx: Pick<Context, Canvas2DVariant>,
 ): unknown[] => {
   const errors: unknown[] = [];
   const entries: Entry[] = [];
@@ -173,7 +184,7 @@ export const drawElements = <C extends LayoutContext, L, H>(
       errors.push(e);
     }
   });
-  errors.push(...drawPasses(passes, entries, ctx.canvases));
+  errors.push(...drawPasses(passes, entries, ctx.canvases, renderCtx));
   entries.forEach((en) => {
     try {
       en.afterDraw();

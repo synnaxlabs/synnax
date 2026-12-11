@@ -122,24 +122,18 @@ export class StringValue
     if (layout == null) return;
     const { text, position, overflow } = layout;
     const canvas = this.internal.renderCtx.upper2d;
-    canvas.save();
     canvas.setTransform(layout.transform);
-    try {
-      canvas.font = this.internal.fontString;
-      canvas.textAlign = "left";
-      canvas.textBaseline = "middle";
-      canvas.fillStyle = color.hex(layout.color);
-      if (overflow == null) {
-        canvas.fillText(text, position.x, position.y);
-        return;
-      }
-      // Color glyphs such as emoji ignore the fade, so the box clips them.
-      const removeScissor = canvas.scissor(overflow.box);
-      canvas.fillText(text, position.x, position.y, { fade: overflow.fade });
-      removeScissor();
-    } finally {
-      canvas.restore();
+    canvas.font = this.internal.fontString;
+    canvas.textAlign = "left";
+    canvas.textBaseline = "middle";
+    canvas.fillStyle = color.hex(layout.color);
+    if (overflow == null) {
+      canvas.fillText(text, position.x, position.y);
+      return;
     }
+    // Color glyphs such as emoji ignore the fade, so the box clips them.
+    canvas.scissor(overflow.box);
+    canvas.fillText(text, position.x, position.y, { fade: overflow.fade });
   }
 }
 
