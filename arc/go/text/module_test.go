@@ -215,16 +215,17 @@ hidden := fill(out8)
 
 		DescribeTable(
 			"Should report the variable alone on a line at that line",
-			func(ctx SpecContext, name string) {
+			func(ctx SpecContext, name, message string) {
 				diag := analyze(ctx, "import m\n\nstage holder {\n    "+name+"\n}")
 				Expect(diag.String()).To(ContainSubstring(
-					"4:4 error [E5018]: missing inline: '" + name +
-						"' needs a trigger or inline",
+					"4:4 error [E5005]: invalid transition target: " + message,
 				))
 				Expect(diag.Errors()).To(HaveLen(1), diag.String())
 			},
-			Entry("the variable", "m.a"),
-			Entry("a stage of the variable", "m.a.close"),
+			Entry("the variable", "m.a",
+				"top-level variable 'm.a' is not a member of stage 'holder'"),
+			Entry("a stage of the variable", "m.a.close",
+				"'m.a.close' already has its place, in 'm.a'"),
 		)
 
 		It("Should report a member inside a stage of the variable", func(

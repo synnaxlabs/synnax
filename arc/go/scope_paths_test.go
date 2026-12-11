@@ -516,6 +516,65 @@ a == 1 => main`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
 		),
+		Entry("a name alone on a line as a step", `stage watch {
+    go == 1 => next
+}
+sequence main {
+    watch
+    stage last {
+        go == 2 => next
+    }
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
+		),
+		Entry("a variable at its place as a step", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+sequence holder {
+    x := main
+    stage idle {
+        b == 1 => next
+    }
+    x
+}
+a == 1 => holder`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"holder", "idle"}},
+				{{"holder", "main", "first"}},
+				{{"holder", "main", "second"}},
+			},
+		),
+		Entry("what a parameter names at its place as a step", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+sequence holder(last sequence) {
+    stage idle {
+        b == 1 => next
+    }
+    last
+}
+x := main
+a == 1 => holder(x)`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"holder", "idle"}},
+				{{"holder", "main", "first"}},
+				{{"holder", "main", "second"}},
+			},
+		),
 	)
 
 	DescribeTable(

@@ -2115,19 +2115,16 @@ var _ = Describe("Stages and sequences that name each other", func() {
 			"sequence"),
 	)
 
-	DescribeTable("Should reject the name of a body with no arrow and no inline",
-		func(bCtx SpecContext, source, message string) {
-			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
-			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.InlineRequired.Code))
-			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+	DescribeTable("Should accept the name of a body alone on a line",
+		func(bCtx SpecContext, source string) {
+			analyzeAndExpectWithResolver(bCtx, source, chResolver)
 		},
 		Entry("a stage in a stage", `
 			stage abort {}
 			stage main {
 				abort
 			}
-		`, "missing inline: 'abort' needs a trigger or inline"),
+		`),
 		Entry("a sequence in a sequence", `
 			sequence purge {
 				stage open {}
@@ -2135,13 +2132,13 @@ var _ = Describe("Stages and sequences that name each other", func() {
 			sequence main {
 				purge
 			}
-		`, "missing inline: 'purge' needs a trigger or inline"),
+		`),
 		Entry("a call in a stage", `
 			stage watch(valve chan f32) {}
 			stage main {
 				watch(ch)
 			}
-		`, "missing inline: 'watch' needs a trigger or inline"),
+		`),
 	)
 
 	It(
@@ -2156,7 +2153,7 @@ var _ = Describe("Stages and sequences that name each other", func() {
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TransitionTarget.Code))
 			Expect((*ctx.Diagnostics)[0].Message).
-				To(Equal("invalid transition target: 'press' needs a trigger"))
+				To(Equal("invalid transition target: 'press' already has its place at line 3"))
 		},
 	)
 })

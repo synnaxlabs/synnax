@@ -77,6 +77,16 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
 		Entry("arguments by position", `start => main(50.0, valve_a)`),
+		Entry("a call alone on a line of a stage", `
+			stage holder {
+				main(50.0, valve_a)
+			}
+		`),
+		Entry("a call alone on a line of a sequence", `
+			sequence outer {
+				main(50.0, valve_a)
+			}
+		`),
 		Entry("arguments by name", `start => main(valve=valve_a, limit=50.0)`),
 		Entry("a negative literal", `start => main(-1.0, valve_a)`),
 		Entry("two calls with different arguments", `
@@ -418,11 +428,6 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			`start => main`,
 			"invalid transition target: main has parameters",
 		),
-		Entry("a call with no trigger and no inline", `
-			stage holder {
-				main(50.0, valve_a)
-			}
-		`, "missing inline: 'main' needs a trigger or inline"),
 		Entry("a call of a sibling stage with no trigger", `
 			sequence outer {
 				stage idle {
@@ -1074,36 +1079,25 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 	})
 
 	Describe("AnalyzeBodyName", func() {
-		It("Should report the name of an external stage, with the fix", func(
-			bCtx SpecContext,
-		) {
-			ctx, _ := analyze(bCtx, "stage holder {\nhold\n}")
-			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-			d := (*ctx.Diagnostics)[0]
-			Expect(d.Code).To(Equal(codes.InlineRequired.Code))
-			Expect(
-				d.Message,
-			).To(Equal("missing inline: 'hold' needs a trigger or inline"))
-			Expect(d.Fixes).To(HaveLen(1))
-			Expect(d.Fixes[0].Title).To(Equal("Add inline"))
-			Expect(d.Fixes[0].Edits).To(HaveLen(1))
-			Expect(d.Fixes[0].Edits[0].NewText).To(Equal("inline "))
-		})
-
-		It("Should add the call in the fix for a body with parameters", func(
-			bCtx SpecContext,
-		) {
-			ctx, _ := analyze(bCtx, "stage holder {\nmain\n}")
-			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-			d := (*ctx.Diagnostics)[0]
-			Expect(
-				d.Message,
-			).To(Equal("missing inline: 'main' needs a trigger or inline"))
-			Expect(d.Fixes).To(HaveLen(1))
-			Expect(d.Fixes[0].Title).To(Equal("Add inline"))
-			Expect(d.Fixes[0].Edits).To(HaveLen(1))
-			Expect(d.Fixes[0].Edits[0].NewText).To(Equal("inline main()"))
-		})
+		DescribeTable("Should accept a name alone on a line",
+			func(bCtx SpecContext, source string) {
+				ctx, _ := analyze(bCtx, source)
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			},
+			Entry("an external stage", "stage holder {\nhold\n}"),
+			Entry("a variable that the stage declares",
+				"stage holder {\na := main(1.0)\n    a\n}"),
+			Entry("a variable that the sequence declares",
+				"sequence outer {\na := main(1.0)\nstage first {\n}\na\n}"),
+			Entry("a second name of a variable",
+				"stage holder {\na := main(1.0)\nb := a\nb\n}"),
+			Entry("a sequence parameter in a stage",
+				"stage holder(run sequence) {\n    run\n}"),
+			Entry("a sequence parameter as a step of a sequence",
+				"sequence outer(last sequence) {\n  stage first {\n  }\n  last\n}"),
+			Entry("a stage parameter in a stage",
+				"stage holder(target stage) {\n  target\n}"),
+		)
 
 		It("Should report the name of a step of the sequence", func(bCtx SpecContext) {
 			ctx, _ := analyze(bCtx, `
@@ -1117,85 +1111,68 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
 			Expect(
 				d.Message,
-			).To(Equal("invalid transition target: 'press' needs a trigger"))
+			).To(Equal("invalid transition target: 'press' already has its place at line 10"))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal("did you mean 'cond => press'?"))
 			Expect(d.Fixes).To(BeEmpty())
 		})
 
-		DescribeTable(
-			"Should report a variable of a copy of a body at its line, with no fix",
+		DescribeTable("Should report a name that cannot have its place at the line",
 			func(bCtx SpecContext, source, message string, line, character int) {
 				ctx, _ := analyze(bCtx, source)
 				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 				d := (*ctx.Diagnostics)[0]
-				Expect(d.Code).To(Equal(codes.InlineRequired.Code))
-				Expect(d.Message).To(Equal("missing inline: " + message))
+				Expect(d.Code).To(Equal(codes.TransitionTarget.Code))
+				Expect(d.Message).To(Equal("invalid transition target: " + message))
 				Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
 				Expect(d.Range.Start.Character).To(BeEquivalentTo(character))
 				Expect(d.Fixes).To(BeEmpty())
 			},
 			Entry(
-				"a variable that the stage declares",
-				"stage holder {\na := main(1.0)\n    a\n}",
-				"'a' needs a trigger or inline", 9, 4,
+				"a stage with parameters and no call",
+				"stage holder {\nmain\n}",
+				"main has parameters", 8, 0,
 			),
 			Entry(
-				"a step of the body of the variable",
+				"a step of the body of a variable",
 				"stage holder {\na := main(1.0)\n    a.press\n}",
-				"'a.press' needs a trigger or inline", 9, 4,
+				"'a.press' already has its place, in 'a'", 9, 4,
+			),
+			Entry(
+				"a stage inside a stage of a variable",
+				"stage monitor {\nstage watch {\n}\n}\nstage holder {\nm := monitor\n"+
+					"  m.watch\n}",
+				"'m.watch' already has its place, in 'm'", 13, 2,
 			),
 			Entry(
 				"a top-level variable as a step of a sequence",
 				"a := main(1.0)\nsequence outer {\n  a\n}",
-				"'a' needs a trigger or inline", 9, 2,
+				"top-level variable 'a' is not a member of sequence 'outer'", 9, 2,
 			),
 			Entry(
-				"a step of a top-level variable as a step of a sequence",
-				"a := main(1.0)\nsequence outer {\n  a.press\n}",
-				"'a.press' needs a trigger or inline", 9, 2,
-			),
-			Entry(
-				"a variable of a stage",
+				"a top-level variable in a stage",
 				"h := hold\nstage holder {\n  h\n}",
-				"'h' needs a trigger or inline", 9, 2,
+				"top-level variable 'h' is not a member of stage 'holder'", 9, 2,
 			),
 			Entry(
-				"a variable that names the copy of a second variable",
+				"a second name of a top-level variable",
 				"a := main(1.0)\nb := a\nstage holder {\n  b\n}",
-				"'b' needs a trigger or inline", 10, 2,
+				"top-level variable 'b' is not a member of stage 'holder'", 10, 2,
 			),
-		)
-
-		DescribeTable(
-			"Should report a stage or sequence parameter at its line, with no fix",
-			func(bCtx SpecContext, source, message string, line, character int) {
-				ctx, _ := analyze(bCtx, source)
-				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-				d := (*ctx.Diagnostics)[0]
-				Expect(d.Code).To(Equal(codes.InlineRequired.Code))
-				Expect(d.Message).To(Equal("missing inline: " + message))
-				Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
-				Expect(d.Range.Start.Character).To(BeEquivalentTo(character))
-				Expect(d.Fixes).To(BeEmpty())
-			},
 			Entry(
-				"a sequence parameter in a stage",
-				"stage holder(run sequence) {\n    run\n}",
-				"'run' needs a trigger or inline", 8, 4,
+				"a variable of a sequence in a stage of the sequence",
+				"sequence outer {\na := main(1.0)\nstage first {\n  a\n}\n}",
+				"'a' can have its place only in the sequence that declares it", 10, 2,
 			),
 			Entry(
 				"a step of a sequence parameter",
 				"stage holder(run sequence) {\n    run.press\n}",
-				"'run.press' needs a trigger or inline", 8, 4,
+				"'run.press' already has its place, in 'run'", 8, 4,
 			),
 			Entry(
-				"a sequence parameter as a step of a sequence",
-				"sequence outer(last sequence) {\n  stage first {\n  }\n  last\n}",
-				"'last' needs a trigger or inline", 10, 2,
-			),
-			Entry(
-				"a stage parameter in a stage",
-				"stage holder(target stage) {\n  target\n}",
-				"'target' needs a trigger or inline", 8, 2,
+				"a parameter of a sequence in a stage of the sequence",
+				"sequence outer(last sequence) {\n  stage first {\n    last\n  }\n}",
+				"'last' can have its place only in the sequence that declares it", 9, 4,
 			),
 		)
 
@@ -1208,26 +1185,6 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Expect(d.Code).To(Equal(codes.ChannelUndefined.Code))
 			Expect(d.Message).To(ContainSubstring("a.nope does not exist"))
 			Expect(d.Range.Start.Line).To(BeEquivalentTo(9))
-		})
-
-		It("Should report a member inside a stage of the variable", func(
-			bCtx SpecContext,
-		) {
-			ctx, _ := analyze(bCtx, `
-				stage monitor {
-					stage watch {
-					}
-				}
-				m := monitor
-				stage holder {
-					m.watch
-				}`)
-			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
-			d := (*ctx.Diagnostics)[0]
-			Expect(d.Code).To(Equal(codes.PartialStart.Code))
-			Expect(d.Message).To(Equal(
-				"partial start of a stage: 'm.watch' is inside the stage 'monitor'",
-			))
 		})
 
 		It("Should leave an expression that names no stage or sequence", func(

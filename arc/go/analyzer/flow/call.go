@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
-	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -144,36 +143,32 @@ func UsedBody[T antlr.ParserRuleContext](
 	return body
 }
 
-// AnalyzeBodyName reports an item that is the name of a stage or sequence.
+// AnalyzeBodyName checks an item that is the name of a stage or sequence, if it is one.
 func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	n := parser.ExpressionName(ctx.AST)
 	if n.Head == "" {
 		return false
 	}
 	name := parser.GetExpressionText(ctx.AST)
-	// SY-7475 makes a bare name legal. Until then it needs a trigger or inline.
-	variable, _, err := ctx.Scope.CopyVariable(ctx, n)
+	variable, path, err := ctx.Scope.CopyVariable(ctx, n)
 	if err == nil && variable != nil {
 		sym, err := ctx.Scope.ResolveName(ctx, n)
 		if err != nil || sym.Kind == symbol.KindChannel {
 			return false
 		}
-		d, partial := partialStart(ctx, ctx.AST, n)
-		if !partial {
-			d = codes.InlineRequired.Atf(
-				ctx.AST,
-				"'%s' needs a trigger or inline",
-				name,
-			)
+		if path != "" {
+			ctx.Diagnostics.Add(PlacedMember(ctx.AST, name))
+		} else if checkGoTo(ctx, ctx.AST, n, sym) {
+			checkPlace(ctx, variable, name)
 		}
-		ctx.Diagnostics.Add(d)
 		return true
 	}
-	// A parameter alone on a line needs a trigger or inline. SY-7475 will allow it.
-	if ctx.Scope.BodyInput(n.Head) != nil {
-		ctx.Diagnostics.Add(codes.InlineRequired.Atf(
-			ctx.AST, "'%s' needs a trigger or inline", name,
-		))
+	if param := ctx.Scope.BodyInput(n.Head); param != nil {
+		if n.Tail != "" {
+			ctx.Diagnostics.Add(PlacedMember(ctx.AST, name))
+		} else {
+			checkPlace(ctx, param, name)
+		}
 		return true
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
@@ -182,19 +177,78 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
 		return false
 	}
-	if !body.IsTemplate() {
-		ctx.Diagnostics.Add(
-			codes.TransitionTarget.Atf(ctx.AST, "'%s' needs a trigger", name),
-		)
-		return true
+	switch {
+	case !body.IsTemplate():
+		ctx.Diagnostics.Add(placedAt(ctx.AST, name, body.AST))
+	case body.IsParameterized():
+		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
 	}
-	diag := MissingInline(ctx.AST, "'%s' needs a trigger or inline", name)
-	if body.IsParameterized() {
-		// A body with parameters needs a call, so the fix writes it too.
-		diag.Fixes[0].Edits[0] = formatter.Replace(ctx.AST, "inline "+name+"()")
-	}
-	ctx.Diagnostics.Add(diag)
 	return true
+}
+
+// PlacedMember returns the diagnostic for name, a member of a variable, as a place.
+func PlacedMember(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic {
+	return codes.TransitionTarget.Atf(
+		node, "'%s' already has its place, in '%s'",
+		name, name[:strings.LastIndex(name, ".")],
+	).WithNote("did you mean 'cond => " + name + "'?")
+}
+
+// placedAt returns the diagnostic for name alone on a line, with its place at first.
+func placedAt(
+	node antlr.ParserRuleContext,
+	name string,
+	first antlr.ParserRuleContext,
+) diagnostics.Diagnostic {
+	return codes.TransitionTarget.Atf(
+		node, "'%s' already has its place at line %d", name, first.GetStart().GetLine(),
+	).WithNote("did you mean 'cond => " + name + "'?")
+}
+
+// PlacedName returns the name that item holds alone on its line, or the zero Name.
+func PlacedName(item parser.IBodyItemContext) parser.Name {
+	single := item.SingleInvocation()
+	if single == nil || single.Expression() == nil {
+		return parser.Name{}
+	}
+	return parser.ExpressionName(single.Expression())
+}
+
+// checkPlace reports a name alone on a line that cannot be the place of sym.
+func checkPlace(
+	ctx context.Context[parser.IExpressionContext],
+	sym *symbol.Symbol,
+	name string,
+) {
+	if sym.Parent != ctx.Scope {
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+			ctx.AST, "'%s' can have its place only in the %s that declares it",
+			name, BodyNoun(sym.Parent),
+		))
+		return
+	}
+	var body parser.IBodyContext
+	for n := ctx.AST.GetParent(); n != nil && body == nil; n = n.GetParent() {
+		body, _ = n.(parser.IBodyContext)
+	}
+	for _, item := range parser.BodyItems(body) {
+		if item.GetStart().GetTokenIndex() >= ctx.AST.GetStart().GetTokenIndex() {
+			return
+		}
+		n := PlacedName(item)
+		variable, path, err := ctx.Scope.CopyVariable(
+			ctx,
+			n,
+			symbol.WithoutUsageTracking,
+		)
+		if err != nil || path != "" {
+			continue
+		}
+		if variable == sym || (variable == nil && ctx.Scope.BodyInput(n.Head) == sym) {
+			ctx.Diagnostics.Add(placedAt(ctx.AST, sym.Name, item))
+			return
+		}
+	}
 }
 
 // MissingInline returns the diagnostic for node, with the fix that adds inline.

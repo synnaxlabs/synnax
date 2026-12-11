@@ -179,6 +179,8 @@ type varEntry struct {
 	scope *ir.Scope
 	// frame is the frame of the sequence that holds scope as a step, nil for no step.
 	frame *seqFrame
+	// key is the key of scope, set before the copy is lowered at its place.
+	key string
 }
 
 // argument is what a call binds to a parameter.
@@ -573,8 +575,8 @@ func (s *shellBuilder) applyTransitionIntent(
 		s.registerActivation(intent.activateKey, on, kind)
 	case intent.variable != nil:
 		a := ir.Activation{On: on, Kind: kind, Path: intent.path}
-		if e := s.varNodes[intent.variable]; e.scope != nil {
-			s.activations[e.scope.Key] = append(s.activations[e.scope.Key], a)
+		if e := s.varNodes[intent.variable]; e.key != "" {
+			s.activations[e.key] = append(s.activations[e.key], a)
 			return
 		}
 		s.pending = append(
@@ -588,7 +590,7 @@ func (s *shellBuilder) applyTransitionIntent(
 func (s *shellBuilder) startVariable(variable *symbol.Symbol) transitionIntent {
 	// A sequence changes its step to the copy, and a stage starts the copy beside it.
 	if e := s.varNodes[variable]; e.frame != nil {
-		return transitionIntent{memberKey: e.scope.Key, targetFrame: e.frame}
+		return transitionIntent{memberKey: e.key, targetFrame: e.frame}
 	}
 	return transitionIntent{variable: variable}
 }
@@ -620,11 +622,8 @@ func (s *shellBuilder) startBound(ref *bodyRef) (transitionIntent, bool) {
 // startPending registers each start of a copy of a body lowered after the line.
 func (s *shellBuilder) startPending() {
 	for _, p := range s.pending {
-		if e := s.varNodes[p.variable]; e.scope != nil {
-			s.activations[e.scope.Key] = append(
-				s.activations[e.scope.Key],
-				p.activation,
-			)
+		if e := s.varNodes[p.variable]; e.key != "" {
+			s.activations[e.key] = append(s.activations[e.key], p.activation)
 		}
 	}
 	s.pending = nil
@@ -1937,6 +1936,10 @@ func lowerBodyCopy(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (varEntry, bool) {
+	if e := shell.varNodes[sym]; e.key != "" {
+		// The copy is lowered at its place.
+		return e, true
+	}
 	var frame *seqFrame
 	if declaredAsStep(ctx.AST) {
 		frame = shell.top()
@@ -1946,6 +1949,106 @@ func lowerBodyCopy(
 	) {
 		return bindDeclared(ctx, sym, kg, shell)
 	})
+}
+
+// copyKey returns a new key for the copy of a body that sym names.
+func copyKey(sym *symbol.Symbol, kg *keyGenerator) string {
+	// A declared name has no "$", so the key cannot match one.
+	return kg.generate("$"+sym.Name, "")
+}
+
+// reservePlace gives the copy whose place is item its key and frame. It returns the
+// key.
+func reservePlace[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	item parser.IBodyItemContext,
+	frame *seqFrame,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (string, bool) {
+	n := flow.PlacedName(item)
+	if n.Head == "" || n.Tail != "" {
+		return "", true
+	}
+	variable, _, err := ctx.Scope.CopyVariable(ctx, n)
+	if err != nil {
+		return "", true
+	}
+	if variable == nil {
+		param := ctx.Scope.BodyInput(n.Head)
+		if param == nil {
+			return "", true
+		}
+		ref, ok := boundBody(ctx, param, "", shell)
+		if !ok {
+			return "", false
+		}
+		switch variable = ref.variable; {
+		case variable == nil && ref.step == "":
+			// A declaration with no call has no body to run.
+			return "", true
+		case variable == nil:
+			ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+				ref.site, "'%s' is a step, which already has its place", ref.name,
+			))
+			return "", false
+		case ref.path != "":
+			ctx.Diagnostics.Add(flow.PlacedMember(ref.site, ref.name))
+			return "", false
+		}
+	}
+	// This stage or sequence runs its own copy of what a parameter names.
+	e := varEntry{key: copyKey(variable, kg), frame: frame}
+	shell.varNodes[variable] = e
+	return e.key, true
+}
+
+// lowerPlace lowers the copy of a body whose place is item. It returns nil for no copy.
+func lowerPlace[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	item parser.IBodyItemContext,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (scope *ir.Scope, named, ok bool) {
+	single := item.SingleInvocation()
+	if single == nil {
+		return nil, false, true
+	}
+	use := antlr.ParserRuleContext(single.Expression())
+	if fn := single.Function(); fn != nil {
+		use = fn
+	}
+	if body := flow.UsedBody(ctx, use); body != nil {
+		copied, ok := lowerUse(ctx.Child(use), body, kg, shell)
+		return &copied, true, ok
+	}
+	n := flow.PlacedName(item)
+	if n.Head == "" || n.Tail != "" {
+		return nil, false, true
+	}
+	variable, _, err := ctx.Scope.CopyVariable(ctx, n)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, use))
+		return nil, true, false
+	}
+	site := use
+	bind := func() (map[*symbol.Symbol]argument, bool) {
+		return bindDeclared(ctx, variable, kg, shell)
+	}
+	if variable == nil {
+		param := ctx.Scope.BodyInput(n.Head)
+		if param == nil {
+			return nil, false, true
+		}
+		ref, ok := boundBody(ctx, param, "", shell)
+		if !ok || ref.variable == nil {
+			return nil, true, ok
+		}
+		variable, site, bind = ref.variable, ref.site, ref.bind
+	}
+	frame := shell.varNodes[variable].frame
+	e, ok := lowerCopy(ctx.Child(use), variable, site, frame, kg, shell, bind)
+	return e.scope, true, ok
 }
 
 // lowerCopy lowers the copy of a body that sym names at site, with what bind returns.
@@ -1987,15 +2090,17 @@ func lowerCopy[T antlr.ParserRuleContext](
 	if !ok {
 		return varEntry{}, false
 	}
-	// A declared name has no "$", so the key cannot match one.
-	key := kg.generate("$"+sym.Name, "")
+	key := shell.varNodes[sym].key
+	if key == "" {
+		key = copyKey(sym, kg)
+	}
 	shell.names[key], shell.lines[key] = sym, site.GetStart().GetLine()
 	scope, ok := instantiate(ctx, body, args, key, frame != nil, kg, shell)
 	if !ok {
 		return varEntry{}, false
 	}
 	scope.Liveness = ir.LivenessGated
-	e := varEntry{scope: &scope, frame: frame}
+	e := varEntry{scope: &scope, frame: frame, key: key}
 	shell.varNodes[sym] = e
 	return e, true
 }
@@ -4143,6 +4248,16 @@ func lowerSequence(
 	defer shell.popSeq()
 	defer shell.ownExits(nil)()
 
+	// A line above a place can go to it, so each place gets its key first.
+	for i, s := range steps {
+		key, ok := reservePlace(ctx, s.item, frame, kg, shell)
+		if !ok {
+			return ir.Scope{}, nil, nil, false
+		}
+		if key != "" {
+			steps[i].key, frame.memberKeys[i] = key, key
+		}
+	}
 	// The copy of a body of a variable is a step with no place, so no step is next.
 	frame.activeIdx = len(steps)
 	var copies ir.Members
@@ -4207,6 +4322,13 @@ func lowerStep(
 		scope, ok := lowerInline(ctx, use, kg, shell)
 		scope.Key = si.key
 		return ir.Members{{Scope: &scope}}, nil, nil, ok
+	}
+	if scope, named, ok := lowerPlace(ctx, si.item, kg, shell); named {
+		if scope == nil {
+			scope = new(flowScope(si.key, nil))
+		}
+		scope.Key = si.key
+		return ir.Members{{Scope: scope}}, nil, nil, ok
 	}
 	return lowerLeafStep(ctx, si, nextKey, kg, shell)
 }
@@ -4303,6 +4425,11 @@ func lowerStage(
 	defer shell.ownExits(exits)()
 	ctx = ctx.WithScope(stageScope)
 	for _, item := range parser.BodyItems(ctx.AST.Body()) {
+		if _, ok := reservePlace(ctx, item, nil, kg, shell); !ok {
+			return ir.Scope{}, nil, nil, false
+		}
+	}
+	for _, item := range parser.BodyItems(ctx.AST.Body()) {
 		itemMembers, itemNodes, itemEdges, ok := lowerStageItem(ctx, item, kg, shell)
 		if !ok {
 			return ir.Scope{}, nil, nil, false
@@ -4367,6 +4494,14 @@ func lowerStageItem(
 		// A body with no trigger runs while the stage that holds it runs.
 		scope.Liveness = ir.LivenessAlways
 		return ir.Members{{Scope: &scope}}, nil, nil, ok
+	}
+	if scope, named, ok := lowerPlace(ctx, item, kg, shell); named {
+		if scope == nil || !ok {
+			return nil, nil, nil, ok
+		}
+		// A body with no trigger runs while the stage that holds it runs.
+		scope.Liveness = ir.LivenessAlways
+		return ir.Members{{Scope: scope}}, nil, nil, true
 	}
 	if single := item.SingleInvocation(); single != nil {
 		nodes, ok := analyzeSingleInvocation(ctx.Child(single), kg, shell)

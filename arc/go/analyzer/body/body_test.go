@@ -937,22 +937,26 @@ var _ = Describe("Sequence Analyzer", func() {
 					sequence { 1 -> abort_btn }
 				}
 			`, `an anonymous sequence needs inline`),
-			Entry("the name of an external stage", `
+		)
+
+		DescribeTable("Should accept an external stage alone on a line",
+			analyzeAndExpectSuccess,
+			Entry("the name", `
 				stage safe {
 					0.0 -> valve_cmd
 				}
 				stage hold {
 					safe
 				}
-			`, `'safe' needs a trigger or inline`),
-			Entry("a call of an external stage", `
+			`),
+			Entry("a call", `
 				stage vent(target f64) {
 					target -> valve_cmd
 				}
 				stage hold {
 					vent(1.0)
 				}
-			`, `'vent' needs a trigger or inline`),
+			`),
 		)
 	})
 

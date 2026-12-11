@@ -11125,18 +11125,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			"an anonymous stage needs inline",
 			"start == 1 -> select() -> {\n    true: inline stage {\n1.0 -> valve\n}\n}",
 		),
-		Entry(
-			"the name of a stage with no arrow",
-			"stage plain {\n1.0 -> valve\n}\nstage outer {\n    plain\n}\nstart => outer",
-			"'plain' needs a trigger or inline",
-			"stage plain {\n1.0 -> valve\n}\nstage outer {\n    inline plain\n}\n"+
-				"start => outer",
-		),
-		Entry("a call with no arrow",
-			declaration+"sequence outer {\n    main(50.0, valve)\n}\nstart => outer",
-			"'main' needs a trigger or inline",
-			declaration+"sequence outer {\n    inline main(50.0, valve)\n}\n"+
-				"start => outer"),
 	)
 
 	DescribeTable("Should not ask for inline",
@@ -11153,6 +11141,12 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			"stage outer {\nsequence fill {\n1.0 -> valve\n}\n}\nstart => outer"),
 		Entry("on a name after an arrow",
 			"stage plain {\n1.0 -> valve\n}\nstart => plain"),
+		Entry(
+			"on the name of a stage alone on a line",
+			"stage plain {\n1.0 -> valve\n}\nstage outer {\n    plain\n}\nstart => outer",
+		),
+		Entry("on a call alone on a line",
+			declaration+"sequence outer {\n    main(50.0, valve)\n}\nstart => outer"),
 		Entry("on an export with no name", "export sequence {\n1.0 -> valve\n}"),
 		Entry("on a stage with parameters and no name",
 			"start => stage(limit f64) {\n1.0 -> valve\n}"),
@@ -12716,6 +12710,61 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			`)
 			Expect(copiesOf(inter, "$y_")).To(HaveLen(2))
 		})
+
+		DescribeTable(
+			"Should report a place that a stage or sequence cannot have",
+			func(ctx SpecContext, source, message string, line int) {
+				// The three declarations take the first eleven lines of each program.
+				source = "sequence fill {\n    stage open {\n        1.0 -> valve\n" +
+					"    }\n}\nsequence run(last sequence) {\n    last\n}\n" +
+					"stage hold(body stage) {\n    body\n}\n" + source
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+				errs := diagnostics.Errors()
+				Expect(errs).To(HaveLen(1), diagnostics.String())
+				Expect(
+					errs[0].Code,
+				).To(Equal(codes.TransitionTarget.Code), diagnostics.String())
+				Expect(
+					errs[0].Message,
+				).To(Equal("invalid transition target: " + message))
+				Expect(errs[0].Range.Start.Line + 1).To(BeEquivalentTo(line))
+			},
+			Entry("a second place of a variable", `sequence outer {
+				a := fill
+				a
+				stage wait {
+					start => next
+				}
+				a
+			}
+			start => outer`, "'a' already has its place at line 14", 18),
+			Entry("a place of a second name of a variable", `sequence outer {
+				a := fill
+				b := a
+				a
+				b
+			}
+			start => outer`, "'a' already has its place at line 15", 16),
+			Entry("a second place of a parameter", `sequence outer(last sequence) {
+				last
+				last
+			}`, "'last' already has its place at line 13", 14),
+			Entry("a step that a call gives a place", `sequence outer {
+				stage first {
+					start => next
+				}
+				r := hold(first)
+				r
+			}
+			start => outer`, "'first' is a step, which already has its place", 16),
+			Entry("a member of a variable that a call gives a place", `sequence outer {
+				a := fill
+				r := hold(a.open)
+				r
+			}
+			start => outer`, "'a.open' already has its place, in 'a'", 14),
+		)
 
 		DescribeTable(
 			"Should report what only a call shows, at the argument",
