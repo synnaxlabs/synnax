@@ -336,10 +336,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(values.Sync(ctx)).To(MatchError(
 			ContainSubstring("took back the stamps"),
 		))
-		Expect(changes).To(HaveLen(2))
 		Expect(stored(ctx)).To(BeEmpty())
 		Expect(values.Close()).To(MatchError(ContainSubstring("took back the stamps")))
 		Expect(clock.Close()).To(MatchError(errSyncFault))
+		Expect(changes).To(HaveLen(2))
 	})
 })
 
