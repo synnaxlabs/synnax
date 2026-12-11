@@ -94,10 +94,8 @@ export const subprotocols = (authorization?: string): string[] => {
 // subprotocol.
 const GLOBAL_CONNECTOR: Connector = {
   fetch: async (target, init) => await fetch(target, init),
-  // An Electron renderer or jsdom page sets process.versions.node but has a DOM
-  // WebSocket.
   dial: async (url, headers) =>
-    runtime.RUNTIME === "node" && typeof document === "undefined"
+    runtime.usesNodeNetwork()
       ? openWithOptions(url, { headers })
       : new WebSocket(url, subprotocols(headers.Authorization)),
 };
@@ -227,10 +225,7 @@ const denoConnector = (deno: object, ca: string): Connector => {
 // Node's global fetch reads neither the proxy variables nor the system certificates.
 // Bun and Deno read the proxy variables themselves.
 const isNode = (): boolean =>
-  runtime.RUNTIME === "node" &&
-  typeof document === "undefined" &&
-  !("Bun" in globalThis) &&
-  !("Deno" in globalThis);
+  runtime.usesNodeNetwork() && !("Bun" in globalThis) && !("Deno" in globalThis);
 
 /**
  * Returns the connector a client uses when it is given none. Outside Node, the
@@ -250,16 +245,15 @@ export const defaultConnector = (): Connector =>
  * certificates, and its dial throws, because a Deno WebSocket cannot trust a CA
  * certificate of its own.
  * @param caCert - The PEM text of the CA certificate.
- * @throws {Error} in a browser, which trusts only the operating system or browser
- * certificate store.
+ * @throws {Error} in a browser or another page, such as an Electron renderer, which
+ * trusts only the operating system or browser certificate store.
  * @throws {Error} in Node, if a proxy variable is not an http or https URL.
  */
 export const trustCA = (caCert: string): Connector => {
   const deno: unknown = Reflect.get(globalThis, "Deno");
   if (typeof deno === "object" && deno !== null) return denoConnector(deno, caCert);
   if ("Bun" in globalThis) return bunConnector(caCert);
-  if (typeof process !== "undefined" && process.versions?.node != null)
-    return nodeConnector(caCert);
+  if (runtime.usesNodeNetwork()) return nodeConnector(caCert);
   throw new Error(
     "A browser cannot trust a CA certificate for one client. Add the CA " +
       "certificate to the operating system or browser certificate store.",

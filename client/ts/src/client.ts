@@ -14,6 +14,7 @@ import {
   disposable,
   observe,
   record,
+  runtime,
   sleep,
   TimeSpan,
   TimeStamp,
@@ -36,7 +37,7 @@ import { control } from "@/control";
 import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
-import { createErrorsMiddleware, isConnectionError } from "@/errors";
+import { createErrorsMiddleware, isConnectionError, ValidationError } from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
 import { group } from "@/group";
@@ -206,7 +207,8 @@ interface ClientParams extends Omit<
  * SYNNAX_CLIENT_API_KEY, SYNNAX_CLIENT_INSECURE, and SYNNAX_CLIENT_CA_CERT environment
  * variables fill the fields left out, and so do their deprecated names without
  * SYNNAX_CLIENT_ (with SYNNAX_SECURE for SYNNAX_CLIENT_INSECURE) when the new name is
- * unset. With no host from either, Synnax Desktop on this computer fills them.
+ * unset. With no host from either, Synnax Desktop on this computer fills them. A page,
+ * such as a browser or an Electron renderer, reads neither.
  */
 export interface ConstructorParams extends Omit<SynnaxParams, "host" | "port"> {
   host?: string;
@@ -430,17 +432,19 @@ export default class Synnax extends framer.Client {
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
-   * read, or if Synnax Desktop is too old.
-   * @throws {Error} if props.caCert is set with props.insecure true, in a browser, or
-   * in Deno.
+   * read, if Synnax Desktop is too old, or if props.caCert is set in Deno or in a page,
+   * such as a browser or an Electron renderer.
+   * @throws {Error} if props.caCert is set with props.insecure true.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */
   constructor(params: ConstructorParams = {}) {
+    // A page, such as an Electron renderer with nodeIntegration, reads no variables.
+    const node = runtime.usesNodeNetwork();
     const system = env.nodeSystem();
     const { loadAPIKey, ...resolved } = env.resolveParams(
       params,
-      globalThis.process?.env,
+      node ? globalThis.process?.env : undefined,
       system,
     );
     const parsedParams = zod.parse(constructorParamsZ, resolved);
@@ -454,9 +458,15 @@ export default class Synnax extends framer.Client {
     } = parsedParams;
     const address = new url.URL({ host, port: Number(port) });
     const { caCert } = parsedParams;
+    if (caCert != null && !node)
+      throw new ValidationError(
+        "A page, such as a browser or an Electron renderer, cannot use caCert. Add " +
+          "the CA certificate to the operating system certificate store, or connect " +
+          "from the Electron main process.",
+      );
     // Deno's WebSocket cannot use the CA, so the client's change stream never opens.
     if (caCert != null && system?.caCertUnsupported === true)
-      throw new Error(
+      throw new ValidationError(
         "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
       );
     const connector = caCert == null ? defaultConnector() : trustCA(caCert);

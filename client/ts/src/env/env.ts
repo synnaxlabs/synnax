@@ -9,7 +9,7 @@
 
 import type { ChildProcess } from "node:child_process";
 
-import { errors, TimeSpan } from "@synnaxlabs/x";
+import { errors, runtime, TimeSpan } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { ValidationError } from "@/errors";
@@ -400,14 +400,15 @@ const loadDesktop = (system: System | undefined, env: Env): Desktop => {
 
 /**
  * Returns the access to the operating system in Node.js, Deno, and Bun, or undefined
- * in a browser. Loads no module until a method runs.
+ * in a page, such as a browser or an Electron renderer with nodeIntegration. Loads no
+ * module until a method runs.
  * @param helperTimeout - How long the key helper of Synnax Desktop may run.
  */
 export const nodeSystem = (
   helperTimeout: TimeSpan = HELPER_TIMEOUT,
 ): System | undefined => {
   const proc = globalThis.process;
-  if (proc?.getBuiltinModule == null) return undefined;
+  if (proc?.getBuiltinModule == null || !runtime.usesNodeNetwork()) return undefined;
   const expand = (path: string): string => {
     const paths = proc.getBuiltinModule("node:path");
     const home =
