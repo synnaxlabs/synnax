@@ -80,14 +80,44 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	return it, nil
 }
 
-// logClock is the view, the index, and the source of the index of a clock, which the
-// keys of a read on it share. first is the source of the first data key of the read.
-// The engine pools a logClock, which must not be copied.
+// logClock is the view, the index, and the source of the index of a home clock, which
+// the keys of a read on it share. first is the source of the first data key of the
+// read. The engine pools a logClock, which must not be copied.
 type logClock struct {
 	view  logView
 	src   logSource
 	first logSource
 	idx   index.Domain
+}
+
+var _ unary.Indexes = (*logClock)(nil)
+
+// Of implements unary.Indexes. It panics when clock is not a clock of the view of c,
+// since every range of a key of the view comes from a load that added the clocks of the
+// key.
+func (c *logClock) Of(clock uint32) *index.Domain {
+	if c.view.keys[0] == clock {
+		return &c.idx
+	}
+	for _, x := range c.view.extra {
+		if c.view.keys[x.src.nth] == clock {
+			return &x.idx
+		}
+	}
+	panic(errors.Newf("cesium: clock %d is not a clock of the view of clock %d",
+		clock, c.view.keys[0]))
+}
+
+// clocks returns the number of clocks of the view of c.
+func (c *logClock) clocks() int { return 1 + len(c.view.extra) }
+
+// index returns the index of clock k of the view of c: the home clock at 0, and then
+// each clock of extra.
+func (c *logClock) index(k int) *index.Domain {
+	if k == 0 {
+		return &c.idx
+	}
+	return &c.view.extra[k-1].idx
 }
 
 // live panics in a build with invariants when c went back to the engine.
@@ -142,10 +172,11 @@ func (c *logClock) release() {
 	e.clocks.Put(c)
 }
 
-// openLogIterator opens the iterator of key on the pointer log layout, which takes the
-// stamps of a data channel from its clock. The keys on one clock share its view and its
-// index in the clocks of iter, so they read one state in each step and share the
-// lookups of cfg.Cache. The caller holds db.mu.
+// openLogIterator opens the iterator of key on the pointer log layout, where each range
+// of a key takes its stamps from the clock that its segment names. The keys whose
+// channel names one clock share its view and its indexes in the clocks of iter, so they
+// read one state in each step and share the lookups of cfg.Cache. The caller holds
+// db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
@@ -164,8 +195,8 @@ func (db *DB) openLogIterator(
 			panic("cesium: the engine pools a pointer log clock that its release did " +
 				"not clear")
 		}
-		c.view.init(db.engine, clock)
-		c.src.view = &c.view
+		c.view.init(db.engine, db.Instrumentation, clock)
+		c.src = logSource{view: &c.view, clock: true}
 		c.idx = index.Domain{
 			Instrumentation: db.Instrumentation,
 			DB:              &c.src,
@@ -179,6 +210,7 @@ func (db *DB) openLogIterator(
 	} else {
 		data = &logSource{view: &c.view, nth: nth}
 	}
+	cfg.Index = c
 	return ch.reads.OpenIterator(data, &c.idx, cfg)
 }
 

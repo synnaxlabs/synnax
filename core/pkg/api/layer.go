@@ -15,6 +15,7 @@ package api
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/samber/lo"
@@ -81,6 +82,7 @@ import (
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 )
 
 // LayerConfig is the configuration for opening the API layer.
@@ -561,7 +563,7 @@ func (l *Layer) BindTo(t Transport) {
 		instrumentation = lo.Must(
 			alamos.Middleware(alamos.Config{Instrumentation: l.config.Instrumentation}),
 		)
-		rec      = recovery.Middleware(l.config.Instrumentation)
+		rec      = recovery.Middleware(l.config.Instrumentation, fault.Guard{})
 		gate     = license.Middleware(l.config.Service.License)
 		restrict = restrictMiddleware(
 			l.config.Distribution.DB,
@@ -1301,6 +1303,19 @@ func (l *Layer) BindTo(t Transport) {
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
 	t.ImExExport.BindHandler(bind.Read(l.binder, l.ImEx.Export))
+	l.binder.RejectKeys(t.all()...)
+}
+
+// all returns every server of t.
+func (t Transport) all() []freighter.Transport {
+	v := reflect.ValueOf(t)
+	servers := make([]freighter.Transport, 0, v.NumField())
+	for _, field := range v.Fields() {
+		if s, ok := reflect.TypeAssert[freighter.Transport](field); ok && s != nil {
+			servers = append(servers, s)
+		}
+	}
+	return servers
 }
 
 // NewLayer instantiates the server API layer using the provided Configs. This should

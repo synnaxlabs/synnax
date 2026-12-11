@@ -89,6 +89,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Server]()).To(Equal("tcp_server"))
+			Expect(types.Name[*v0.Server]()).To(Equal("tcp_server"))
 		})
 	})
 	Describe("WriteChannel", func() {

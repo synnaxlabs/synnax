@@ -41,6 +41,6 @@ export const COMMANDS: Command.Command[] = [
   Sift.Environment.CONNECT_COMMAND,
   ...Serial.Port.COMMANDS,
   ...TCP.Server.COMMANDS,
-  ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),
-  ...CAN.Device.COMMANDS,
+  ...UDP.Socket.COMMANDS,
+  ...(FLAGS.typedCANBuses ? CAN.Bus.COMMANDS : CAN.Device.COMMANDS),
 ];

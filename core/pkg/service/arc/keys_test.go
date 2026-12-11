@@ -444,7 +444,7 @@ sequence main {
 			}),
 		})).To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(`unknown object member name "reads"`)),
+			MatchError(ContainSubstring(`[reads]: the path names no editable field`)),
 		))
 	})
 
