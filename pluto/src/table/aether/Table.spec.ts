@@ -13,7 +13,6 @@ import type { z } from "zod";
 
 import { table } from "@/table/aether";
 import { type MountChild, renderAether } from "@/testutil/internal";
-import type { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -21,14 +20,6 @@ const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 300 });
 
 const cell = (x: number, y: number, width = 60, height = 30): box.Box =>
   box.construct({ x, y }, { width, height });
-
-// The request a cleanup receives. The table ignores it.
-const CLEANUP_REQUEST: render.Request = {
-  key: "table",
-  priority: "high",
-  canvases: [],
-  render: () => {},
-};
 
 // clip makes each drawn cell scissor its own box, which is how drawn() sees it.
 const cellChild = (b: box.Box): MountChild => ({
@@ -202,18 +193,18 @@ describe("aether Table", () => {
       expect(drawn()).toEqual([]);
     });
 
-    it("erases the region while hidden", () => {
-      const { recorder, h } = mount({ a: cell(0, 0) }, { visible: false });
-      recorder.clear();
-      h.component.render()?.(CLEANUP_REQUEST);
-      expect(recorder.eraseCalls.at(-1)?.region).toEqual(REGION);
-    });
-
-    it("erases the region after a visible draw", () => {
+    it("leaves the canvas on becoming hidden", () => {
       const { recorder, h } = mount({ a: cell(0, 0) });
       recorder.clear();
-      h.component.render()?.(CLEANUP_REQUEST);
-      expect(recorder.eraseCalls.at(-1)?.region).toEqual(REGION);
+      h.setState((p) => ({ ...p, visible: false }));
+      expect(recorder.removeCalls).toEqual([`${table.Table.TYPE}-${h.component.key}`]);
+    });
+
+    it("leaves the canvas on delete", () => {
+      const { recorder, h } = mount({ a: cell(0, 0) });
+      recorder.clear();
+      h.unmount();
+      expect(recorder.removeCalls).toEqual([`${table.Table.TYPE}-${h.component.key}`]);
     });
   });
 
@@ -225,12 +216,21 @@ describe("aether Table", () => {
       expect(recorder.loopCalls).toHaveLength(1);
     });
 
-    it("requests one last render on becoming hidden, then stops", () => {
+    it("asks the loop to clear its region on the 2D canvases only", () => {
+      const { recorder, h } = mount({ a: cell(0, 0) }, { clearOverScan: 5 });
+      recorder.clear();
+      h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
+      expect(recorder.loopCalls[0].args[0]).toMatchObject({
+        region: REGION,
+        overscan: { x: 5, y: 5 },
+        canvases: ["upper2d", "lower2d"],
+      });
+    });
+
+    it("requests no render while hidden", () => {
       const { recorder, h } = mount({ a: cell(0, 0) });
       recorder.clear();
       h.setState((p) => ({ ...p, visible: false }));
-      expect(recorder.loopCalls).toHaveLength(1);
-      recorder.clear();
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
       expect(recorder.loopCalls).toHaveLength(0);
     });
@@ -239,13 +239,22 @@ describe("aether Table", () => {
   describe("cell failures", () => {
     it("reports a failing cell instead of throwing", () => {
       const { h, draw } = mount({ a: cell(0, 0) });
-      vi.spyOn(h.child<table.Cell>("a"), "render").mockImplementation(() => {
+      vi.spyOn(h.child<value.Value>("a"), "draw").mockImplementation(() => {
         throw new Error("cell blew up");
       });
       expect(() => draw()).not.toThrow();
       expect(h.providers.status?.state.statuses.at(-1)?.message).toEqual(
         "Failed to render table",
       );
+    });
+
+    it("draws the cells after a failing cell", () => {
+      const { h, draw, drawn } = mount({ a: cell(0, 0), b: cell(0, 30) });
+      vi.spyOn(h.child<value.Value>("a"), "draw").mockImplementation(() => {
+        throw new Error("cell blew up");
+      });
+      draw();
+      expect(drawn()).toEqual([cell(0, 30)]);
     });
   });
 });

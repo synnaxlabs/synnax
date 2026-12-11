@@ -10,6 +10,7 @@
 import { compare, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { group } from "@/group";
 import { mqtt } from "@/mqtt";
 import { vectors } from "@/testutil/vectors";
 
@@ -29,15 +30,19 @@ describe("whereZ", () => {
     ({ where, expected }) => {
       const parsed = mqtt.broker.whereZ.parse(where);
       const matched = records
-        .filter(([, record]) => mqtt.broker.matches(record, parsed))
+        .filter(([, record]) => mqtt.broker.matches(group.MEMBER_LINES, record, parsed))
         .map(([alias]) => alias);
       expect(matched.sort()).toEqual([...expected].sort());
     },
   );
 
   it("should mark a where with a regex as server-computed", () => {
-    expect(mqtt.broker.serverComputed({ name: { regex: "^B" } })).toBe(true);
-    expect(mqtt.broker.serverComputed({ name: { eq: "B" } })).toBe(false);
+    expect(
+      mqtt.broker.serverComputed(group.MEMBER_LINES, { name: { regex: "^B" } }),
+    ).toBe(true);
+    expect(mqtt.broker.serverComputed(group.MEMBER_LINES, { name: { eq: "B" } })).toBe(
+      false,
+    );
   });
 
   it("should reject a where on a field the filter does not have", () => {

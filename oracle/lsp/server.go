@@ -257,7 +257,6 @@ func (s *Server) Formatting(
 		return nil, err
 	}
 
-	// If no changes, return empty
 	if formatted == doc.Content {
 		return nil, nil
 	}
