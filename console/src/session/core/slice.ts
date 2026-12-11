@@ -18,7 +18,7 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
   insecure: z.boolean(),
   /**
    * Whether the Console reaches the Core through its CNSA 2.0 proxy, which offers only
-   * ML-KEM-1024 and AES-256-GCM. Records saved before 0.63 have none.
+   * ML-KEM-1024 and AES-256-GCM. Records from older releases have none.
    */
   cnsa2: z.boolean().default(false),
   // A record holds no credentials until its first login, so the stored shape
