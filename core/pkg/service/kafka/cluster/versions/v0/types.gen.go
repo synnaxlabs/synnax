@@ -20,6 +20,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -465,6 +466,8 @@ type Cluster struct {
 	Reads []Read `json:"reads" msgpack:"reads"`
 	// Status is the current connection status of the cluster.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the cluster sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

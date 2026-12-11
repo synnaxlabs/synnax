@@ -183,6 +183,29 @@ func (s *Service) Retrieve(
 	return s.retrieve(ctx, snap, ids)
 }
 
+// Names returns the name of each of ids as snap sees it, in the order of ids, with an
+// empty name for an ID that names no resource. An ID of a type with no Provider is a
+// validation error.
+func (s *Service) Names(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	ids []ID,
+) ([]string, error) {
+	found, err := s.Retrieve(ctx, snap, ids...)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[ID]string, len(found))
+	for _, r := range found {
+		byID[r.ID] = r.Name
+	}
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = byID[id]
+	}
+	return names, nil
+}
+
 func (s *Service) validateType(v *validate.Validator, field string, t Type) {
 	_, ok := s.cfg.Providers[t]
 	v.Ternaryf(field, !ok, "unknown resource type %q", t)

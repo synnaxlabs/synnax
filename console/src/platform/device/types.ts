@@ -21,7 +21,7 @@ export interface ScanActionProps {
 
 /** Configure-modal params; the key is required since it edits an existing device. */
 export interface ConfigureParams {
-  deviceKey: device.Key;
+  deviceKey: string;
 }
 
 /** Props of the form that names a device the Driver found and sets it up. */
@@ -30,12 +30,12 @@ export interface ConfigureProps extends ConfigureParams {
   /** Returns to the view that opened the form. Adds a "Back" action. */
   onBack?: () => void;
   /** Creates a read task for the device. Adds a "Save and create read task" action. */
-  onCreateReadTask?: (deviceKey: device.Key) => void;
+  onCreateReadTask?: (deviceKey: string) => void;
   /**
    * Creates a write task for the device. Adds a "Save and create write task" action to
    * a device with outputs.
    */
-  onCreateWriteTask?: (deviceKey: device.Key) => void;
+  onCreateWriteTask?: (deviceKey: string) => void;
 }
 
 /**
@@ -50,7 +50,7 @@ export interface ConnectParams extends Partial<ConfigureParams> {
 /** Props of a connect form. The form closes with the key of the device it saved. */
 export interface ConnectProps extends Session.Modals.ContentProps<
   ConnectParams,
-  device.Key
+  string
 > {
   /** Returns to the picker that opened the form. Absent when the form opens alone. */
   onBack?: () => void;
@@ -64,7 +64,7 @@ export interface RackMenuItemsProps {
 /** Props of an integration's device context menu items. */
 export interface ContextMenuItemsProps extends Tree.ContextMenuProps {
   /** Opens the configure or connect form of a device. */
-  onConfigure: (deviceKey: device.Key) => void;
+  onConfigure: (deviceKey: string) => void;
 }
 
 const IDENTIFIER_MESSAGE = "Identifier must be between 2-12 characters";
