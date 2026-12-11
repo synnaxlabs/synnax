@@ -17,8 +17,8 @@ HOLDER = "Blocked writes holder"
 BLOCKED_CMD = "blocked_writes_cmd"
 ABOVE_CMD = "blocked_writes_above_cmd"
 
-# ──── below the holder ────
-# The program writes once, so the warning must clear with no further write.
+# The program runs below the holder. It writes once, so the warning must clear with no
+# further write.
 BLOCKED_SOURCE = f"""
 authority 100
 
@@ -31,7 +31,7 @@ sequence main {{
 }}
 """
 
-# ──── above the holder ────
+# The program runs above the holder.
 ABOVE_SOURCE = f"""
 authority 200
 
