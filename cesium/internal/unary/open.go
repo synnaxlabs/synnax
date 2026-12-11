@@ -123,7 +123,11 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 		wrapError:        wrapError,
 		closed:           &atomic.Bool{},
 		leadingAlignment: telem.NewAlignmentCounter(telem.LeadingDomain),
-		resolver:         newOffsetResolver(cfg.Channel.DataType, cfg.Instrumentation),
+		resolver: newOffsetResolver(
+			cfg.Channel.DataType,
+			cfg.Instrumentation,
+			domainDB,
+		),
 	}
 	if cfg.Channel.IsIndex {
 		db.idx = &index.Domain{

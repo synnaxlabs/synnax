@@ -69,7 +69,22 @@ type Iterator struct {
 	placed bool
 	// closed is true once the iterator is closed.
 	closed bool
+	// moved is the last move of the iterator, and movedAt the stamp it started from,
+	// which reload repeats.
+	moved   move
+	movedAt telem.TimeStamp
 }
+
+// move is a move of an Iterator that reload repeats.
+type move uint8
+
+const (
+	movedNone move = iota
+	movedNext
+	movedPrev
+	movedLE
+	movedGE
+)
 
 var _ io.Closer = (*Iterator)(nil)
 
@@ -86,7 +101,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) *Iterator {
 // valid until a seeking call is made.
 func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	i.Bounds = bounds
-	i.valid, i.placed = false, false
+	i.valid, i.placed, i.moved = false, false, movedNone
 }
 
 // SeekFirst seeks to the first domain in the iterator's bounds. If no such domain
@@ -105,6 +120,7 @@ func (i *Iterator) SeekLE(ctx context.Context, stamp telem.TimeStamp) bool {
 	if i.closed {
 		return false
 	}
+	i.moved, i.movedAt = movedLE, stamp
 	return i.load(i.idx.searchLE(ctx, stamp))
 }
 
@@ -115,6 +131,7 @@ func (i *Iterator) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
 	if i.closed {
 		return false
 	}
+	i.moved, i.movedAt = movedGE, stamp
 	return i.load(i.idx.searchGE(ctx, stamp))
 }
 
@@ -127,7 +144,13 @@ func (i *Iterator) Next() bool {
 	if !i.placed {
 		return false
 	}
-	from := i.readRange.End
+	i.moved, i.movedAt = movedNext, i.readRange.End
+	return i.next(i.movedAt)
+}
+
+// next loads the first domain that ends after from, of which a read takes the part
+// after from.
+func (i *Iterator) next(from telem.TimeStamp) bool {
 	position, ptr, rewrites, ok := i.idx.next(from)
 	read := telem.TimeRange{Start: max(ptr.Start, from), End: ptr.End}
 	return i.loadRange(position, ptr, rewrites, ok, read)
@@ -140,10 +163,36 @@ func (i *Iterator) Prev() bool {
 	if !i.placed {
 		return false
 	}
-	to := i.readRange.Start
+	i.moved, i.movedAt = movedPrev, i.readRange.Start
+	return i.prev(i.movedAt)
+}
+
+// prev loads the last domain that starts before to, of which a read takes the part
+// before to.
+func (i *Iterator) prev(to telem.TimeStamp) bool {
 	position, ptr, rewrites, ok := i.idx.prev(to)
 	read := telem.TimeRange{Start: ptr.Start, End: min(ptr.End, to)}
 	return i.loadRange(position, ptr, rewrites, ok, read)
+}
+
+// reload repeats the last move of the iterator, from where that move started, against
+// the index as it is now. It returns what the move returns, and false after SetBounds
+// or before the first move.
+func (i *Iterator) reload(ctx context.Context) bool {
+	if i.closed {
+		return false
+	}
+	switch i.moved {
+	case movedNext:
+		return i.next(i.movedAt)
+	case movedPrev:
+		return i.prev(i.movedAt)
+	case movedLE:
+		return i.load(i.idx.searchLE(ctx, i.movedAt))
+	case movedGE:
+		return i.load(i.idx.searchGE(ctx, i.movedAt))
+	}
+	return false
 }
 
 // Valid returns true if the iterator is currently pointing to a valid domain and has

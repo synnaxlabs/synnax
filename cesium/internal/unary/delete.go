@@ -78,10 +78,12 @@ func (db *DB) resolveByteOffset(
 		domain.IterRange(domainStart.SpanRange(telem.TimeSpanMax)),
 	)
 	defer func() { err = errors.Combine(err, iter.Close()) }()
+	deletes := db.domain.Deletes()
 	if !iter.SeekGE(ctx, domainStart) {
 		return 0, errors.Newf("cannot find domain starting at %s", domainStart)
 	}
-	return db.resolver.byteOffset(ctx, &iter, sampleOffset)
+	at := deleteCount{n: deletes, known: db.domain.Deletes() == deletes}
+	return db.resolver.byteOffset(ctx, &iter, at, sampleOffset)
 }
 
 // openNonWriteOp holds tr for an operation that does not write. It returns

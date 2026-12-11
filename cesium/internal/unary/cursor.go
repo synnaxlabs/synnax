@@ -17,61 +17,95 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// maxReloads is the count of times that a move loads its domain again when deletes race
+// it.
+const maxReloads = 3
+
 // cursor moves over the domains of the channel. Each move that loads a domain takes a
 // snapshot of the index around the domain, so a read of the domain finds the stamps of
 // the version of the index that the domain goes with after a later delete.
 type cursor struct {
 	domain.Cursor
-	idx *index.Domain
+	// data is the DB of the domains, or nil when the source of the cursor is not a
+	// *domain.DB.
+	data *domain.DB
+	idx  *index.Domain
 	// snap is the index around the loaded domain, at the move that loaded it.
 	snap index.Snapshot
-	// torn is true when a delete changed the index between the move that loaded the
-	// domain and its snapshot, so a read cannot tell which version the domain goes
+	// loaded is the count of deletes of data at which the move loaded the domain.
+	loaded deleteCount
+	// torn is true when deletes changed both the index and the domains during each load
+	// of the move, so a read cannot tell which version of the index the domain goes
 	// with.
 	torn bool
 }
 
 // SeekFirst moves to the first domain in the bounds.
 func (c *cursor) SeekFirst(ctx context.Context) bool {
-	deletes := c.idx.Deletes()
-	return c.load(deletes, c.Cursor.SeekFirst(ctx))
+	clock, data := c.counts()
+	return c.load(ctx, clock, data, c.Cursor.SeekFirst(ctx))
 }
 
 // SeekLast moves to the last domain in the bounds.
 func (c *cursor) SeekLast(ctx context.Context) bool {
-	deletes := c.idx.Deletes()
-	return c.load(deletes, c.Cursor.SeekLast(ctx))
+	clock, data := c.counts()
+	return c.load(ctx, clock, data, c.Cursor.SeekLast(ctx))
 }
 
 // SeekLE moves to the domain that holds stamp, or else to the last domain before it.
 func (c *cursor) SeekLE(ctx context.Context, stamp telem.TimeStamp) bool {
-	deletes := c.idx.Deletes()
-	return c.load(deletes, c.Cursor.SeekLE(ctx, stamp))
+	clock, data := c.counts()
+	return c.load(ctx, clock, data, c.Cursor.SeekLE(ctx, stamp))
 }
 
 // SeekGE moves to the domain that holds stamp, or else to the first domain after it.
 func (c *cursor) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
-	deletes := c.idx.Deletes()
-	return c.load(deletes, c.Cursor.SeekGE(ctx, stamp))
+	clock, data := c.counts()
+	return c.load(ctx, clock, data, c.Cursor.SeekGE(ctx, stamp))
 }
 
 // Next moves to the next domain.
-func (c *cursor) Next() bool {
-	deletes := c.idx.Deletes()
-	return c.load(deletes, c.Cursor.Next())
+func (c *cursor) Next(ctx context.Context) bool {
+	clock, data := c.counts()
+	return c.load(ctx, clock, data, c.Cursor.Next())
 }
 
 // Prev moves to the previous domain.
-func (c *cursor) Prev() bool {
-	deletes := c.idx.Deletes()
-	return c.load(deletes, c.Cursor.Prev())
+func (c *cursor) Prev(ctx context.Context) bool {
+	clock, data := c.counts()
+	return c.load(ctx, clock, data, c.Cursor.Prev())
 }
 
-// load takes the snapshot of the domain that a move loaded when ok is true. deletes is
-// the count of deletes of the index before the move.
-func (c *cursor) load(deletes uint64, ok bool) bool {
-	if ok && c.idx.Snapshot(&c.snap, c.TimeRange()) {
-		c.torn = c.snap.Deletes() != deletes
+// counts returns the counts of deletes of the index and of the domains.
+func (c *cursor) counts() (clock, data uint64) {
+	return c.idx.Deletes(), c.dataDeletes()
+}
+
+// dataDeletes returns the count of deletes of the domains, or zero when the cursor has
+// no DB.
+func (c *cursor) dataDeletes() uint64 {
+	if c.data == nil {
+		return 0
 	}
-	return ok
+	return c.data.Deletes()
+}
+
+// load takes the snapshot of the index around the domain that a move loaded when ok is
+// true. clock and data are the counts of deletes of the index and of the domains before
+// the move. When deletes changed both during the move, the domain may not go with the
+// snapshot, so load repeats the move against the DB as it is now, at most maxReloads
+// times.
+func (c *cursor) load(ctx context.Context, clock, data uint64, ok bool) bool {
+	for reloads := 0; ok; reloads++ {
+		pinned := c.idx.Snapshot(&c.snap, c.TimeRange())
+		after := c.dataDeletes()
+		c.loaded = deleteCount{n: data, known: after == data}
+		c.torn = pinned && c.snap.Deletes() != clock && !c.loaded.known
+		if !c.torn || reloads == maxReloads {
+			return true
+		}
+		clock, data = c.idx.Deletes(), after
+		ok = c.Reload(ctx)
+	}
+	return false
 }

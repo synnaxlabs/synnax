@@ -3038,6 +3038,79 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								},
 							)
 							It(
+								"Should read the rest of a loaded string domain once, "+
+									"after a rewrite with the same stamps and shorter "+
+									"strings",
+								func(ctx SpecContext) {
+									strings := MustOpen(unary.Open(ctx, unary.Config{
+										FS: MustSucceed(fs.Sub("strings")),
+										Channel: channel.Channel{
+											Key:      GenerateChannelKey(),
+											DataType: telem.StringT,
+											Index:    index,
+										},
+										Instrumentation: PanicLogger(),
+									}))
+									strings.SetIndex(indexDB.Index())
+									// write writes one string to each stamp from 10 s
+									// to 19 s, the version and the stamp joined by pad.
+									write := func(version, pad string) {
+										GinkgoHelper()
+										v := make([]string, 10)
+										for k := range v {
+											v[k] = fmt.Sprintf(
+												"%s%s@%d",
+												version,
+												pad,
+												10+k,
+											)
+										}
+										Expect(unary.Write(
+											ctx,
+											strings,
+											10*telem.SecondTS,
+											telem.NewSeriesV(v...),
+										)).To(Succeed())
+									}
+									write("v0", "------------")
+									cfg := unary.IterRange(telem.TimeRangeMax)
+									cfg.AutoChunkSize = 4
+									i := MustSucceed(strings.OpenIterator(cfg))
+									Expect(i.SeekFirst(ctx)).To(BeTrue())
+									Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									tr := (10 * telem.SecondTS).Range(
+										20 * telem.SecondTS,
+									)
+									Expect(deleteRange(ctx, strings, tr)).To(Succeed())
+									Expect(deleteRange(ctx, indexDB, tr)).To(Succeed())
+									Expect(unary.Write(
+										ctx,
+										indexDB,
+										10*telem.SecondTS,
+										telem.NewSeriesSecondsTSV(
+											10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+										),
+									)).To(Succeed())
+									write("v1", "")
+									var v []string
+									for i.Next(ctx, unary.AutoSpan) {
+										for s := range i.Value().Series() {
+											v = append(v, s.Unmarshal[string]()...)
+										}
+									}
+									Expect(i.Error()).ToNot(HaveOccurred())
+									Expect(v).To(Equal([]string{
+										"v0------------@14",
+										"v0------------@15",
+										"v0------------@16",
+										"v0------------@17",
+										"v0------------@18",
+										"v0------------@19",
+									}))
+									Expect(i.Close()).To(Succeed())
+								},
+							)
+							It(
 								"Should fail a read of the loaded domain once garbage "+
 									"collection removed the old stamps",
 								func(ctx SpecContext) {

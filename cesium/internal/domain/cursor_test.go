@@ -114,6 +114,119 @@ var _ = Describe("Cursor", func() {
 					},
 				),
 			)
+
+			Describe("Reload", func() {
+				var c domain.Cursor
+				BeforeEach(func() {
+					c = db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+					DeferCleanup(func() { Expect(c.Close()).To(Succeed()) })
+				})
+				deleteDomain := func(ctx SpecContext, tr telem.TimeRange, size telem.Size) {
+					GinkgoHelper()
+					MustSucceed(db.Delete(
+						ctx,
+						tr,
+						fixedOffsetAndTimeStamp(0, tr.Start),
+						fixedOffsetAndTimeStamp(size, tr.End),
+					))
+				}
+
+				DescribeTable(
+					"Should repeat the last move from where it started, and load the "+
+						"domain that the DB holds there now",
+					func(
+						ctx SpecContext,
+						move func(SpecContext, *domain.Cursor) bool,
+						loaded telem.TimeRange,
+						size telem.Size,
+						rewritten telem.TimeRange,
+					) {
+						Expect(move(ctx, &c)).To(BeTrue())
+						Expect(c.TimeRange()).To(Equal(loaded))
+						deleteDomain(ctx, loaded, size)
+						writeDomain(ctx, db, rewritten, []byte{4})
+						Expect(c.Reload(ctx)).To(BeTrue())
+						Expect(c.TimeRange()).To(Equal(rewritten))
+						Expect(c.ReadRange()).To(Equal(rewritten))
+						Expect(c.Size()).To(Equal(telem.Size(1)))
+					},
+					Entry(
+						"SeekFirst",
+						func(ctx SpecContext, c *domain.Cursor) bool {
+							return c.SeekFirst(ctx)
+						},
+						first,
+						telem.Size(2),
+						(22*telem.SecondTS).Range(28*telem.SecondTS),
+					),
+					Entry(
+						"SeekLE",
+						func(ctx SpecContext, c *domain.Cursor) bool {
+							return c.SeekLE(ctx, 25*telem.SecondTS)
+						},
+						first,
+						telem.Size(2),
+						(22*telem.SecondTS).Range(28*telem.SecondTS),
+					),
+					Entry(
+						"SeekGE",
+						func(ctx SpecContext, c *domain.Cursor) bool {
+							return c.SeekGE(ctx, 15*telem.SecondTS)
+						},
+						first,
+						telem.Size(2),
+						(22*telem.SecondTS).Range(28*telem.SecondTS),
+					),
+					Entry(
+						"Next",
+						func(ctx SpecContext, c *domain.Cursor) bool {
+							return c.SeekFirst(ctx) && c.Next()
+						},
+						second,
+						telem.Size(1),
+						(42*telem.SecondTS).Range(48*telem.SecondTS),
+					),
+					Entry(
+						"Prev",
+						func(ctx SpecContext, c *domain.Cursor) bool {
+							return c.SeekGE(ctx, second.Start) && c.Prev()
+						},
+						first,
+						telem.Size(2),
+						(22*telem.SecondTS).Range(28*telem.SecondTS),
+					),
+				)
+
+				It("Should return false when the DB no longer holds a domain that the "+
+					"last move can load", func(ctx SpecContext) {
+					Expect(c.SeekGE(ctx, second.Start)).To(BeTrue())
+					Expect(c.Prev()).To(BeTrue())
+					deleteDomain(ctx, first, 2)
+					Expect(c.Reload(ctx)).To(BeFalse())
+				})
+
+				It("Should return false before the first move", func(ctx SpecContext) {
+					Expect(c.Reload(ctx)).To(BeFalse())
+				})
+
+				It("Should return false after SetBounds", func(ctx SpecContext) {
+					Expect(c.SeekFirst(ctx)).To(BeTrue())
+					c.SetBounds(telem.TimeRangeMax)
+					Expect(c.Reload(ctx)).To(BeFalse())
+				})
+
+				It("Should panic on a cursor of other ranges", func(ctx SpecContext) {
+					other := domain.NewCursor(
+						db.OpenIterator(domain.IterRange(telem.TimeRangeMax)),
+						telem.TimeRangeMax,
+					)
+					DeferCleanup(func() { Expect(other.Close()).To(Succeed()) })
+					Expect(other.SeekFirst(ctx)).To(BeTrue())
+					Expect(func() { other.Reload(ctx) }).To(
+						PanicWith("domain: Reload of a cursor of other ranges"),
+					)
+				})
+			})
 		})
 	}
 })

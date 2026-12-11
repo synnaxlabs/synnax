@@ -143,6 +143,7 @@ func newIterator(
 		resolver:        resolver,
 		internal: cursor{
 			Cursor: src.OpenCursor(cfg.domainIteratorConfig()),
+			data:   resolver.data,
 			idx:    idx,
 		},
 		IteratorConfig: cfg,
@@ -284,7 +285,7 @@ func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	i.accumulate(ctx)
 	for i.err == nil &&
 		i.internal.ReadRange().End.Before(i.view.End) &&
-		i.internal.Next() &&
+		i.internal.Next(ctx) &&
 		i.internal.ReadRange().Start.Before(i.view.End) {
 		i.accumulate(ctx)
 	}
@@ -318,7 +319,7 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 	for {
 		domainTR, readTR := i.internal.TimeRange(), i.internal.ReadRange()
 		if readTR.IsZero() || !readTR.OverlapsWith(i.view) {
-			if !i.internal.Next() {
+			if !i.internal.Next(ctx) {
 				break
 			}
 			continue
@@ -361,7 +362,7 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 		nRemaining -= used
 		// A full chunk reads on into the next domain only to complete a cut group.
 		more = closed || nRemaining <= 0
-		if closed || (more && i.tail == nil) || !i.internal.Next() {
+		if closed || (more && i.tail == nil) || !i.internal.Next(ctx) {
 			break
 		}
 	}
@@ -392,7 +393,7 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 	for {
 		domainTR, readTR := i.internal.TimeRange(), i.internal.ReadRange()
 		if readTR.IsZero() || !readTR.OverlapsWith(i.view) {
-			if !i.internal.Prev() {
+			if !i.internal.Prev(ctx) {
 				break
 			}
 			continue
@@ -433,7 +434,7 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 		}
 		nRemaining -= used
 		more = closed || nRemaining <= 0
-		if closed || (more && i.head == nil) || !i.internal.Prev() {
+		if closed || (more && i.head == nil) || !i.internal.Prev(ctx) {
 			break
 		}
 	}
@@ -710,7 +711,7 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	i.accumulate(ctx)
 	for i.err == nil &&
 		i.internal.ReadRange().Start.After(i.view.Start) &&
-		i.internal.Prev() &&
+		i.internal.Prev(ctx) &&
 		i.internal.ReadRange().End.After(i.view.Start) {
 		i.accumulate(ctx)
 	}
@@ -893,11 +894,21 @@ func (i *Iterator) readSegment(
 	start int64,
 	tr telem.TimeRange,
 ) (segmentRead, error) {
-	offset, err := i.resolver.byteOffset(ctx, &i.internal.Cursor, start)
+	offset, err := i.resolver.byteOffset(
+		ctx,
+		&i.internal.Cursor,
+		i.internal.loaded,
+		start,
+	)
 	if err != nil {
 		return segmentRead{}, err
 	}
-	endOffset, err := i.resolver.byteOffset(ctx, &i.internal.Cursor, start+seg.Len)
+	endOffset, err := i.resolver.byteOffset(
+		ctx,
+		&i.internal.Cursor,
+		i.internal.loaded,
+		start+seg.Len,
+	)
 	if err != nil {
 		return segmentRead{}, err
 	}
@@ -1422,7 +1433,11 @@ func (i *Iterator) approximateStart(
 func (i *Iterator) approximateEnd(
 	ctx context.Context,
 ) (endApprox index.DistanceApproximation, err error) {
-	total, err := i.resolver.domainSampleCount(ctx, &i.internal.Cursor)
+	total, err := i.resolver.domainSampleCount(
+		ctx,
+		&i.internal.Cursor,
+		i.internal.loaded,
+	)
 	if err != nil {
 		return index.DistanceApproximation{}, err
 	}

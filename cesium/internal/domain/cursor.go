@@ -161,6 +161,17 @@ func (c *Cursor) Prev() bool {
 	return c.ranges.Prev()
 }
 
+// Reload repeats the last move of the cursor, from where that move started, against the
+// DB as it is now. A move that a delete raced then loads the domain that the DB holds
+// now. Reload returns what the move returns, and false after SetBounds or before the
+// first move. It panics on a cursor of other ranges.
+func (c *Cursor) Reload(ctx context.Context) bool {
+	if c.ranges != nil {
+		panic("domain: Reload of a cursor of other ranges")
+	}
+	return c.it.reload(ctx)
+}
+
 // Valid returns true when the cursor is at a range in its bounds.
 func (c *Cursor) Valid() bool {
 	if c.ranges == nil {
