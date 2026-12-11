@@ -193,16 +193,24 @@ func (c Cursor) names(path []string, discriminator string) bool {
 // path goes into checks guards, so a guard on a union that the action replaces fails.
 // Every write calls it first.
 func (c Cursor) unguarded() error {
-	for i, g := range c.guards {
-		if c.checked&(1<<i) == 0 {
-			return errors.Wrapf(
-				validate.ErrValidation,
-				"%s: the guard names no union that the path goes into",
-				format(g.Path),
-			)
-		}
+	if i := c.unchecked(); i >= 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"%s: the guard names no union that the path goes into",
+			format(c.guards[i].Path),
+		)
 	}
 	return nil
+}
+
+// unchecked returns the index of the first guard that no union checked, or -1.
+func (c Cursor) unchecked() int {
+	for i := range c.guards {
+		if c.checked&(1<<i) == 0 {
+			return i
+		}
+	}
+	return -1
 }
 
 // entryKey returns the key of the entry that an insert adds, from the JSON form of its
@@ -226,7 +234,7 @@ func (c Cursor) entryKey() (string, error) {
 // guards hold. When a guard is not checked yet, the action does nothing, as the JSON
 // form does for a guard through the missing entry.
 func (c Cursor) missing() error {
-	if c.kind != kindInsert || c.unguarded() != nil {
+	if c.kind != kindInsert || c.unchecked() >= 0 {
 		return nil
 	}
 	_, err := c.entryKey()
