@@ -73,6 +73,7 @@ export interface DeviceModule<
   /** Reads and writes the channels that deploys keep on the device. */
   channels: ChannelStore<D>;
   use: Device.WrapTaskFormParams<D>["use"];
+  resourceID: Device.WrapTaskFormParams<D>["resourceID"];
   useConnectModal: Device.WrapTaskFormParams<D>["useConfigure"];
   useNoneSelected: () => Device.NoneSelectedParams;
   Select: FC;

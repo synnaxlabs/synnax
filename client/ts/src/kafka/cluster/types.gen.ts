@@ -47,7 +47,7 @@ export const readZ = z.object({
    * record of the topic whose key no other read of the topic names, keyless records
    * included.
    */
-  recordKey: z.string().min(1).optional(),
+  recordKey: z.string().min(1, "Record key is required").optional(),
   /** message is the ICD message that the values of the records hold. */
   message: icd.messageKeyZ
     .min(1, "Message is required")
@@ -218,7 +218,7 @@ export const clusterZ = z.object({
    * brokers are the bootstrap brokers of the cluster. A cluster has at least one, and a
    * broker with no port takes 9092.
    */
-  brokers: net.addressZ.array().min(1, "brokers is required"),
+  brokers: net.addressZ.array().min(1, "Brokers is required"),
   /** transport is the transport that the Core connects to the brokers over. */
   transport: transportZ.prefault({ type: "plaintext" }),
   /** auth is the authentication that the brokers require. */
