@@ -14,9 +14,11 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #ifndef _WIN32
@@ -32,6 +34,9 @@
 
 namespace driver::spool {
 namespace {
+/// @brief the record bytes that a held segment keeps in memory between two writes to
+/// its file.
+constexpr std::size_t HELD_BUFFER_BYTES = std::size_t{1024} * 1024;
 const std::string SEGMENT_EXT = ".seg";
 const std::string OFFSET_EXT = ".offset";
 const std::string BAD_EXT = ".bad";
@@ -188,10 +193,50 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
     return {std::move(header), x::errors::NIL};
 }
 
+// Frames are encoded and decoded by hand in the wire format of pb::Frame, because
+// the protobuf messages cost an allocation and a copy per series.
+constexpr std::uint8_t VARINT = 0;
+constexpr std::uint8_t FIXED64 = 1;
+constexpr std::uint8_t LEN = 2;
+constexpr std::uint8_t FIXED32 = 5;
+
+std::size_t varint_size(std::uint64_t v) {
+    std::size_t n = 1;
+    while (v >= 0x80) {
+        v >>= 7;
+        n++;
+    }
+    return n;
+}
+
+void put_varint(std::string &out, std::uint64_t v) {
+    while (v >= 0x80) {
+        out.push_back(static_cast<char>((v & 0x7F) | 0x80));
+        v >>= 7;
+    }
+    out.push_back(static_cast<char>(v));
+}
+
+void put_tag(std::string &out, const std::uint32_t field, const std::uint8_t type) {
+    put_varint(out, field << 3 | type);
+}
+
+std::size_t series_size(const x::telem::Series &series) {
+    std::size_t size = 0;
+    if (const auto bytes = series.byte_size(); bytes > 0)
+        size += 1 + varint_size(bytes) + bytes;
+    if (const auto a = series.alignment.uint64(); a != 0) size += 1 + varint_size(a);
+    for (const auto t: {series.time_range.start, series.time_range.end})
+        if (t.nanoseconds() != 0)
+            size += 1 + varint_size(static_cast<std::uint64_t>(t.nanoseconds()));
+    return size;
+}
+
 std::pair<std::string, x::errors::Error>
 encode_frame(const x::telem::Frame &frame, const Types &types) {
-    pb::Frame pb;
     const auto n = frame.channels == nullptr ? 0 : frame.channels->size();
+    std::size_t keys_size = 0;
+    std::size_t size = 0;
     for (std::size_t i = 0; i < n; i++) {
         const auto key = frame.channels->at(i);
         const auto &series = frame.series->at(i);
@@ -213,18 +258,44 @@ encode_frame(const x::telem::Frame &frame, const Types &types) {
                         series.data_type().name() + ", not " + it->second.name()
                 )
             };
-        pb.add_channels(key);
-        auto *s = pb.add_series();
-        s->set_data(reinterpret_cast<const char *>(series.data()), series.byte_size());
-        s->set_alignment(series.alignment.uint64());
-        s->set_start(series.time_range.start.nanoseconds());
-        s->set_end(series.time_range.end.nanoseconds());
+        keys_size += varint_size(key);
+        const auto s_size = series_size(series);
+        size += 1 + varint_size(s_size) + s_size;
     }
-    return {pb.SerializeAsString(), x::errors::NIL};
+    std::string out;
+    if (n == 0) return {out, x::errors::NIL};
+    out.reserve(1 + varint_size(keys_size) + keys_size + size);
+    put_tag(out, 1, LEN);
+    put_varint(out, keys_size);
+    for (std::size_t i = 0; i < n; i++)
+        put_varint(out, frame.channels->at(i));
+    for (std::size_t i = 0; i < n; i++) {
+        const auto &series = frame.series->at(i);
+        put_tag(out, 2, LEN);
+        put_varint(out, series_size(series));
+        if (const auto bytes = series.byte_size(); bytes > 0) {
+            put_tag(out, 1, LEN);
+            put_varint(out, bytes);
+            out.append(reinterpret_cast<const char *>(series.data()), bytes);
+        }
+        if (const auto a = series.alignment.uint64(); a != 0) {
+            put_tag(out, 2, VARINT);
+            put_varint(out, a);
+        }
+        std::uint32_t field = 3;
+        for (const auto t: {series.time_range.start, series.time_range.end}) {
+            if (t.nanoseconds() != 0) {
+                put_tag(out, field, VARINT);
+                put_varint(out, static_cast<std::uint64_t>(t.nanoseconds()));
+            }
+            field++;
+        }
+    }
+    return {std::move(out), x::errors::NIL};
 }
 
 /// @returns true when data holds whole samples of the data type.
-bool whole_samples(const std::string &data, const x::telem::DataType &dt) {
+bool whole_samples(const std::string_view data, const x::telem::DataType &dt) {
     if (!dt.is_variable()) return data.size() % dt.density() == 0;
     const auto *ptr = reinterpret_cast<const std::byte *>(data.data());
     for (std::size_t left = data.size(); left > 0;) {
@@ -238,19 +309,133 @@ bool whole_samples(const std::string &data, const x::telem::DataType &dt) {
     return true;
 }
 
+/// @brief reads the protobuf wire format of one message.
+class WireReader {
+    const char *ptr;
+    const char *end;
+
+public:
+    explicit WireReader(const std::string_view data):
+        ptr(data.data()), end(data.data() + data.size()) {}
+
+    [[nodiscard]] bool done() const { return this->ptr == this->end; }
+
+    bool varint(std::uint64_t &v) {
+        v = 0;
+        for (int shift = 0; shift < 64; shift += 7) {
+            if (this->ptr == this->end) return false;
+            const auto b = static_cast<std::uint8_t>(*this->ptr++);
+            v |= static_cast<std::uint64_t>(b & 0x7F) << shift;
+            if ((b & 0x80) == 0) return true;
+        }
+        return false;
+    }
+
+    bool bytes(std::string_view &v) {
+        std::uint64_t len = 0;
+        if (!this->varint(len)) return false;
+        if (std::cmp_greater(len, this->end - this->ptr)) return false;
+        v = std::string_view(this->ptr, len);
+        this->ptr += len;
+        return true;
+    }
+
+    /// @brief skips a field of the wire type.
+    bool skip(const std::uint8_t type) {
+        std::uint64_t ignored = 0;
+        std::string_view ignored_bytes;
+        std::size_t width = 0;
+        switch (type) {
+            case VARINT:
+                return this->varint(ignored);
+            case LEN:
+                return this->bytes(ignored_bytes);
+            case FIXED64:
+                width = 8;
+                break;
+            case FIXED32:
+                width = 4;
+                break;
+            default:
+                return false;
+        }
+        if (std::cmp_greater(width, this->end - this->ptr)) return false;
+        this->ptr += width;
+        return true;
+    }
+};
+
+struct WireSeries {
+    std::string_view data;
+    std::uint64_t alignment = 0;
+    std::int64_t start = 0;
+    std::int64_t end = 0;
+};
+
+bool decode_series(const std::string_view payload, WireSeries &series) {
+    WireReader r(payload);
+    while (!r.done()) {
+        std::uint64_t tag = 0;
+        if (!r.varint(tag)) return false;
+        const auto field = tag >> 3;
+        const auto type = static_cast<std::uint8_t>(tag & 7);
+        std::uint64_t v = 0;
+        if (field == 1 && type == LEN) {
+            if (!r.bytes(series.data)) return false;
+        } else if (field >= 2 && field <= 4 && type == VARINT) {
+            if (!r.varint(v)) return false;
+            if (field == 2) series.alignment = v;
+            if (field == 3) series.start = static_cast<std::int64_t>(v);
+            if (field == 4) series.end = static_cast<std::int64_t>(v);
+        } else if (!r.skip(type))
+            return false;
+    }
+    return true;
+}
+
 std::pair<x::telem::Frame, x::errors::Error>
 decode_frame(const std::string &payload, const Types &types) {
-    pb::Frame pb;
-    if (!pb.ParseFromString(payload))
-        return {x::telem::Frame(), x::errors::Error(CORRUPT, "frame is not valid")};
-    if (pb.channels_size() != pb.series_size())
+    const auto invalid = [] {
+        return std::pair{
+            x::telem::Frame(),
+            x::errors::Error(CORRUPT, "frame is not valid")
+        };
+    };
+    std::vector<std::uint32_t> keys;
+    std::vector<WireSeries> wire;
+    WireReader r(payload);
+    while (!r.done()) {
+        std::uint64_t tag = 0;
+        if (!r.varint(tag)) return invalid();
+        const auto field = tag >> 3;
+        const auto type = static_cast<std::uint8_t>(tag & 7);
+        std::uint64_t v = 0;
+        std::string_view bytes;
+        if (field == 1 && type == VARINT) {
+            if (!r.varint(v)) return invalid();
+            keys.push_back(static_cast<std::uint32_t>(v));
+        } else if (field == 1 && type == LEN) {
+            if (!r.bytes(bytes)) return invalid();
+            WireReader packed(bytes);
+            while (!packed.done()) {
+                if (!packed.varint(v)) return invalid();
+                keys.push_back(static_cast<std::uint32_t>(v));
+            }
+        } else if (field == 2 && type == LEN) {
+            if (!r.bytes(bytes)) return invalid();
+            if (!decode_series(bytes, wire.emplace_back())) return invalid();
+        } else if (!r.skip(type))
+            return invalid();
+    }
+    if (keys.size() != wire.size())
         return {
             x::telem::Frame(),
             x::errors::Error(CORRUPT, "frame has a series count mismatch")
         };
-    x::telem::Frame frame(static_cast<std::size_t>(pb.channels_size()));
-    for (int i = 0; i < pb.channels_size(); i++) {
-        const auto key = pb.channels(i);
+    x::telem::Frame frame(keys.size());
+    for (std::size_t i = 0; i < keys.size(); i++) {
+        const auto key = keys[i];
+        const auto &s = wire[i];
         const auto it = types.find(key);
         if (it == types.end())
             return {
@@ -260,25 +445,34 @@ decode_frame(const std::string &payload, const Types &types) {
                     "frame channel " + std::to_string(key) + " is not in the header"
                 )
             };
-        auto *s = pb.mutable_series(i);
-        if (!whole_samples(s->data(), it->second))
+        const auto &dt = it->second;
+        if (!whole_samples(s.data, dt))
             return {
                 x::telem::Frame(),
                 x::errors::Error(
                     CORRUPT,
                     "series of channel " + std::to_string(key) +
-                        " is not whole samples of " + it->second.name()
+                        " is not whole samples of " + dt.name()
                 )
             };
-        // Series has no public constructor from raw bytes.
-        x::telem::pb::Series wire;
-        wire.set_data_type(it->second.name());
-        wire.set_data(std::move(*s->mutable_data()));
-        wire.set_alignment(s->alignment());
-        wire.mutable_time_range()->set_start(s->start());
-        wire.mutable_time_range()->set_end(s->end());
-        auto [series, err] = x::telem::Series::from_proto(wire);
-        if (err) return {x::telem::Frame(), err};
+        if (dt.is_variable()) {
+            // Series has no public constructor from raw variable-length samples.
+            x::telem::pb::Series pb;
+            pb.set_data_type(dt.name());
+            pb.set_data(s.data);
+            pb.set_alignment(s.alignment);
+            pb.mutable_time_range()->set_start(s.start);
+            pb.mutable_time_range()->set_end(s.end);
+            auto [series, err] = x::telem::Series::from_proto(pb);
+            if (err) return {x::telem::Frame(), err};
+            frame.emplace(key, std::move(series));
+            continue;
+        }
+        const auto count = s.data.size() / dt.density();
+        x::telem::Series series(dt, count);
+        series.write(reinterpret_cast<const std::uint8_t *>(s.data.data()), count);
+        series.alignment = x::telem::Alignment(s.alignment);
+        series.time_range = {x::telem::Timestamp(s.start), x::telem::Timestamp(s.end)};
         frame.emplace(key, std::move(series));
     }
     return {std::move(frame), x::errors::NIL};
@@ -401,13 +595,15 @@ Writer::Writer(
     Spool &spool,
     Header header,
     std::string header_payload,
-    const std::uint64_t key
+    const std::uint64_t key,
+    const bool held
 ):
     spool(spool),
     header(std::move(header)),
     types(types_of(this->header)),
     header_payload(std::move(header_payload)),
-    key(key) {}
+    key(key),
+    held(held) {}
 
 Writer::~Writer() {
     this->close();
@@ -425,12 +621,36 @@ x::errors::Error Writer::end_segment() {
     // the close record and lose frames before it. The journal refuses the close record
     // after it fails, and then readers keep the crash rules.
     auto err = this->file->sync();
+    if (err) {
+        // Only a failed write of the buffer loses frames. After a failed disk sync,
+        // the frames are in the file, and readers keep the crash rules.
+        this->drop_unflushed();
+        if (this->size == 0) {
+            this->file.reset();
+            if (const auto rm_err = x::fs::remove(this->spool.segment_path(this->key)))
+                err = x::errors::Error(
+                    err,
+                    err.data() + ", then failed to remove the segment: " + rm_err.data()
+                );
+            return err;
+        }
+    }
     if (!err) err = this->file->write(close_record(this->file->pos()));
     if (const auto c_err = this->file->close(); !err) err = c_err;
     this->file.reset();
-    this->spool.close(this->key, this->size + CLOSE_RECORD_SIZE);
+    this->spool.close(this->key, this->size + CLOSE_RECORD_SIZE, this->held);
+    this->ended.push_back(this->key);
     this->size = 0;
+    this->unflushed = 0;
     return err;
+}
+
+const std::vector<std::uint64_t> &Writer::segments() const {
+    return this->ended;
+}
+
+std::uint64_t Writer::lost() const {
+    return this->lost_frames;
 }
 
 x::errors::Error Writer::write(const x::telem::Frame &frame) {
@@ -489,10 +709,16 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
         auto [file, o_err] = journal::Writer::open({
             .path = this->spool.segment_path(this->key),
             .magic = SEGMENT_MAGIC,
-            .sync_interval = this->spool.cfg.sync_interval,
-            .sync_bytes = this->spool.cfg.sync_bytes,
+            // A held segment syncs only when it ends, so its writes never wait on
+            // the disk.
+            .sync_interval = this->held ? x::telem::HOUR
+                                        : this->spool.cfg.sync_interval,
+            .sync_bytes = this->held ? this->spool.cfg.segment_bytes
+                                     : this->spool.cfg.sync_bytes,
             .max_payload = this->spool.cfg.max_payload,
+            .buffer_bytes = this->held ? HELD_BUFFER_BYTES : 0,
             .on_create = this->spool.cfg.on_create,
+            .disk = this->spool.cfg.disk,
             .on_sync = this->spool.cfg.on_sync,
         });
         if (o_err) return this->fail(o_err, bytes, marker);
@@ -507,20 +733,47 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
         ))
         return this->fail(w_err, bytes, marker);
     this->size += bytes;
+    this->unflushed = this->file->buffered() == 0 ? 0 : this->unflushed + 1;
     this->kept = true;
     return x::errors::NIL;
 }
 
 x::errors::Error Writer::sync_if_due() {
     if (this->failed || this->file == nullptr) return this->failed;
-    this->failed = this->file->sync_if_due();
-    return this->failed;
+    return this->synced(this->file->sync_if_due());
 }
 
 x::errors::Error Writer::sync() {
     if (this->failed || this->file == nullptr) return this->failed;
-    this->failed = this->file->sync();
-    return this->failed;
+    return this->synced(this->file->sync());
+}
+
+x::errors::Error Writer::synced(const x::errors::Error &err) {
+    if (!err) {
+        if (this->file->buffered() == 0) this->unflushed = 0;
+        return x::errors::NIL;
+    }
+    this->failed = err;
+    this->drop_unflushed();
+    if (this->size > 0) return this->failed;
+    return this->remove_segment();
+}
+
+void Writer::drop_unflushed() {
+    const auto pos = this->file->pos();
+    if (pos >= this->size) return;
+    this->spool.refused_count += this->unflushed;
+    this->lost_frames += this->unflushed;
+    this->unflushed = 0;
+    const auto first_frame = journal::HEADER_SIZE + journal::RECORD_PREFIX_SIZE +
+                             this->header_payload.size();
+    if (pos > first_frame) {
+        this->spool.release(this->size - pos);
+        this->size = pos;
+        return;
+    }
+    this->spool.release(this->size + CLOSE_RECORD_SIZE);
+    this->size = 0;
 }
 
 x::telem::TimeSpan Writer::sync_interval() const {
@@ -533,6 +786,7 @@ x::errors::Error Writer::fail(
     const std::uint64_t marker
 ) {
     this->failed = err;
+    if (this->file != nullptr) this->drop_unflushed();
     // The journal appends a record before it syncs, so after a failed sync the frame is
     // in the segment.
     const auto end = this->size + reserved;
@@ -544,12 +798,17 @@ x::errors::Error Writer::fail(
     this->spool.release(reserved + marker);
     ++this->spool.refused_count;
     if (this->size > 0) return this->failed;
+    return this->remove_segment();
+}
+
+x::errors::Error Writer::remove_segment() {
     // A segment without frames is useless to readers.
     this->file.reset();
     if (const auto rm_err = x::fs::remove(this->spool.segment_path(this->key)))
         this->failed = x::errors::Error(
             rm_err,
-            err.message() + ", then failed to remove the segment: " + rm_err.data()
+            this->failed.message() +
+                ", then failed to remove the segment: " + rm_err.data()
         );
     return this->failed;
 }
@@ -593,6 +852,18 @@ x::errors::Error Reader::commit() {
 
 std::uint64_t Reader::offset() const {
     return this->pos;
+}
+
+void Reader::mark_sent() {
+    std::lock_guard lock(this->spool.mu);
+    auto &mark = this->spool.sent[this->key];
+    mark = std::max(mark, this->pos);
+}
+
+bool Reader::sent(const std::uint64_t end) const {
+    std::lock_guard lock(this->spool.mu);
+    const auto it = this->spool.sent.find(this->key);
+    return it != this->spool.sent.end() && end <= it->second;
 }
 
 x::errors::Error Reader::commit(const std::uint64_t offset) {
@@ -692,6 +963,7 @@ x::errors::Error Spool::recover(const std::filesystem::path &path) {
         .sync_bytes = this->cfg.sync_bytes,
         .max_payload = this->cfg.max_payload,
         .on_create = this->cfg.on_create,
+        .disk = this->cfg.disk,
         .on_sync = this->cfg.on_sync,
     });
     if (err) return err;
@@ -719,7 +991,8 @@ Spool::offset_file(const std::uint64_t key) {
     auto [file, err] = journal::OffsetFile::open(
         this->offset_path(key),
         OFFSET_MAGIC,
-        this->cfg.on_create
+        this->cfg.on_create,
+        this->cfg.disk
     );
     if (err) return {nullptr, err};
     return {
@@ -751,9 +1024,15 @@ void Spool::release(const std::uint64_t bytes) {
     this->used -= bytes;
 }
 
-void Spool::close(const std::uint64_t key, const std::uint64_t size) {
+void Spool::close(const std::uint64_t key, const std::uint64_t size, const bool held) {
     std::lock_guard lock(this->mu);
     this->closed[key] = size;
+    if (held) this->held.insert(key);
+}
+
+void Spool::share(const std::uint64_t key) {
+    std::lock_guard lock(this->mu);
+    this->held.erase(key);
 }
 
 x::errors::Error Spool::remove_files(const std::uint64_t key) {
@@ -774,7 +1053,7 @@ x::errors::Error Spool::set_aside_files(
     if (ec) return fs_error("failed to stat read offset", ec);
     if (found)
         if (const auto o_err = rename_aside(offset).second) return o_err;
-    if (const auto s_err = x::fs::sync_dir(this->cfg.dir)) return s_err;
+    if (const auto s_err = this->cfg.disk.sync_dir(this->cfg.dir)) return s_err;
     std::lock_guard lock(this->mu);
     this->bad.push_back({.path = std::move(bad_path), .cause = cause});
     return x::errors::NIL;
@@ -805,7 +1084,8 @@ x::errors::Error Spool::remove_orphan_offsets() const {
     return x::errors::NIL;
 }
 
-std::pair<std::unique_ptr<Writer>, x::errors::Error> Spool::open_writer(Header header) {
+std::pair<std::unique_ptr<Writer>, x::errors::Error>
+Spool::open_writer(Header header, const bool held) {
     auto [payload, err] = encode_header(header);
     if (err) return {nullptr, err};
     if (payload.size() > this->cfg.max_payload)
@@ -819,9 +1099,13 @@ std::pair<std::unique_ptr<Writer>, x::errors::Error> Spool::open_writer(Header h
             )
         };
     return {
-        std::unique_ptr<Writer>(
-            new Writer(*this, std::move(header), std::move(payload), this->take_key())
-        ),
+        std::unique_ptr<Writer>(new Writer(
+            *this,
+            std::move(header),
+            std::move(payload),
+            this->take_key(),
+            held
+        )),
         x::errors::NIL,
     };
 }
@@ -836,7 +1120,7 @@ std::vector<std::uint64_t> Spool::segments() const {
     std::vector<std::uint64_t> keys;
     keys.reserve(this->closed.size());
     for (const auto &[key, _]: this->closed)
-        keys.push_back(key);
+        if (!this->held.contains(key)) keys.push_back(key);
     return keys;
 }
 
@@ -920,7 +1204,9 @@ void Spool::forget(const std::uint64_t key) {
     if (it == this->closed.end()) return;
     this->used -= it->second;
     this->closed.erase(it);
+    this->held.erase(key);
     this->cut_segments.erase(key);
+    this->sent.erase(key);
 }
 
 x::errors::Error

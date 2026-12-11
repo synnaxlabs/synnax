@@ -97,6 +97,8 @@ struct Config {
     std::uint32_t max_payload = journal::MAX_PAYLOAD;
     /// @brief called with each file that the spool creates, before the spool uses it.
     x::fs::OnCreate on_create = x::fs::no_create_hook;
+    /// @brief writes the files of the spool and its directory to the disk.
+    x::fs::Disk disk;
     /// @brief gets the result of each sync of a segment and returns the result the
     /// spool uses. Writers call it from their own threads, so it must be safe for
     /// concurrent use.
@@ -146,8 +148,16 @@ class Writer {
     std::unordered_map<std::uint32_t, x::telem::DataType> types;
     std::string header_payload;
     std::uint64_t key;
+    const bool held;
+    std::vector<std::uint64_t> ended;
     std::unique_ptr<journal::Writer> file;
     std::uint64_t size = 0;
+    /// @brief the frames in the memory buffer of file, which a failed write of the
+    /// buffer loses.
+    std::uint64_t unflushed = 0;
+    /// @brief the frames that write accepted and a later failed write of the buffer
+    /// lost.
+    std::uint64_t lost_frames = 0;
     bool refused = false;
     bool closed = false;
     /// @brief true when the last write put its frame in the segment.
@@ -156,10 +166,21 @@ class Writer {
     /// @brief the error of the last segment end, which close returns.
     x::errors::Error end_err;
 
-    Writer(Spool &spool, Header header, std::string header_payload, std::uint64_t key);
+    Writer(
+        Spool &spool,
+        Header header,
+        std::string header_payload,
+        std::uint64_t key,
+        bool held
+    );
     x::errors::Error end_segment();
     x::errors::Error
     fail(const x::errors::Error &err, std::uint64_t reserved, std::uint64_t marker);
+    x::errors::Error synced(const x::errors::Error &err);
+    /// @brief counts the frames of a failed buffer write as refused, and releases
+    /// their bytes.
+    void drop_unflushed();
+    x::errors::Error remove_segment();
 
 public:
     Writer(const Writer &) = delete;
@@ -200,6 +221,13 @@ public:
     /// @returns the error of the last sync. Then the frames since the sync before it
     /// can be lost.
     x::errors::Error close();
+
+    /// @returns the keys of the segments this writer closed, oldest first.
+    [[nodiscard]] const std::vector<std::uint64_t> &segments() const;
+
+    /// @returns the frames that write accepted, but that a later failed write of the
+    /// memory buffer of a held segment lost. Spool::refused counts them too.
+    [[nodiscard]] std::uint64_t lost() const;
 };
 
 /// @brief reads the frames of one segment from its committed read offset. Not safe for
@@ -242,6 +270,15 @@ public:
 
     /// @returns the read offset after the last frame read.
     [[nodiscard]] std::uint64_t offset() const;
+
+    /// @brief records that a writer sent the frames up to offset() to the Core with no
+    /// confirmed commit, so the Core may hold them. The mark lasts until the spool
+    /// removes the segment or closes.
+    void mark_sent();
+
+    /// @returns true when the frame that ends at end is at or before the mark of
+    /// mark_sent, so a refusal of it as x::errors::OVERLAP means the Core holds it.
+    [[nodiscard]] bool sent(std::uint64_t end) const;
 };
 
 /// @brief stores frames that a Driver cannot deliver to the Core in segments on disk,
@@ -267,10 +304,14 @@ class Spool {
     std::uint64_t next_key = 0;
     /// @brief the byte size of each closed segment, by key.
     std::map<std::uint64_t, std::uint64_t> closed;
+    /// @brief the closed segments that segments() leaves out until share.
+    std::set<std::uint64_t> held;
     std::atomic<std::uint64_t> refused_count = 0;
     std::atomic<std::uint64_t> cut_count = 0;
     /// @brief the keys of the segments whose cut bytes are in cut_count.
     std::set<std::uint64_t> cut_segments;
+    /// @brief the offset of Reader::mark_sent of each segment.
+    std::map<std::uint64_t, std::uint64_t> sent;
     std::vector<BadSegment> bad;
 
     Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
@@ -281,7 +322,7 @@ class Spool {
     std::pair<journal::OffsetFile *, x::errors::Error> offset_file(std::uint64_t key);
     x::errors::Error reserve(std::uint64_t bytes);
     void release(std::uint64_t bytes);
-    void close(std::uint64_t key, std::uint64_t size);
+    void close(std::uint64_t key, std::uint64_t size, bool held);
     std::uint64_t take_key();
     void count_cut(std::uint64_t key, std::uint64_t bytes);
     [[nodiscard]] bool is_closed(std::uint64_t key) const;
@@ -309,12 +350,21 @@ public:
 
     /// @brief starts a new segment for the header. The writer creates the file at its
     /// first frame.
+    /// @param held keeps the segments of the writer out of segments() until share, so
+    /// only the owner of the writer reads them. A held segment syncs only when it
+    /// ends, so a crash can lose all of it.
     /// @returns BASE_ERROR when the header is not valid. TOO_LARGE when the encoded
     /// header is larger than Config::max_payload.
-    std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(Header header);
+    std::pair<std::unique_ptr<Writer>, x::errors::Error>
+    open_writer(Header header, bool held = false);
 
-    /// @returns the keys of the closed segments, oldest first.
+    /// @returns the keys of the closed segments that are not held, oldest first. A
+    /// spool that opens again holds none.
     [[nodiscard]] std::vector<std::uint64_t> segments() const;
+
+    /// @brief lists a held segment in segments().
+    /// @param key a key from Writer::segments().
+    void share(std::uint64_t key);
 
     /// @brief opens a reader on a closed segment. The readers of a segment share its
     /// read offset, and the last commit of any of them wins.

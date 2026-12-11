@@ -183,6 +183,8 @@ inline const Error UNKNOWN = {TYPE_UNKNOWN, ""};
 inline const Error NIL = {TYPE_NIL, ""};
 inline const Error SY("sy");
 inline const Error VALIDATION = SY.sub("validation");
+/// @brief a write that overlaps data the Core already stores.
+inline const Error OVERLAP = VALIDATION.sub("overlap");
 inline const Error QUERY = SY.sub("query");
 inline const Error MULTIPLE_RESULTS = QUERY.sub("multiple_results");
 inline const Error NOT_FOUND = QUERY.sub("not_found");
