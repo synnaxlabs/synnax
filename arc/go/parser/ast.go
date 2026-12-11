@@ -485,12 +485,14 @@ type Name struct {
 // Before returns the source on the line of n before n, or "" when n is not a qualified
 // name of a parse tree.
 func (n Name) Before() string {
-	if n.start == nil || n.start.GetStart() <= 0 {
+	if n.start == nil || n.start.GetColumn() <= 0 {
 		return ""
 	}
-	before := n.start.GetInputStream().GetText(0, n.start.GetStart()-1)
-	if nl := strings.LastIndexAny(before, "\r\n"); nl >= 0 {
-		return before[nl+1:]
+	start := n.start.GetStart()
+	before := n.start.GetInputStream().GetText(start-n.start.GetColumn(), start-1)
+	// The lexer starts a line only after a line feed.
+	if cr := strings.LastIndexByte(before, '\r'); cr >= 0 {
+		return before[cr+1:]
 	}
 	return before
 }

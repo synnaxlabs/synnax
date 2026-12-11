@@ -249,11 +249,12 @@ func (s *Service) newRoot(
 ) *symbol.Symbol {
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	modules := arctext.NewLoader(arctext.LoaderConfig{
-		Source:   source,
-		Paths:    paths,
-		Channels: channels,
-		Ambient:  standardSymbols,
-		Config:   cfg,
+		Source:             source,
+		Paths:              paths,
+		Channels:           channels,
+		Ambient:            standardSymbols,
+		Config:             cfg,
+		ChannelNamesHidden: hidden,
 	})
 	return symbol.NewRoot(
 		channels,

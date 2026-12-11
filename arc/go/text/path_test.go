@@ -11,6 +11,7 @@ package text_test
 
 import (
 	"context"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -201,6 +202,13 @@ stand.trig -> f()
 				"as the folder is stored",
 				"W q.pt_01",
 				"W q.pt_01",
+				"W q",
+				"W q.pt_01",
+			),
+			Entry(
+				"at the end of a long line",
+				"W q.pt_01",
+				strings.Repeat("1.0 + ", 50)+"W q.pt_01",
 				"W q",
 				"W q.pt_01",
 			),

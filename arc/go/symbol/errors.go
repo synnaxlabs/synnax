@@ -180,7 +180,10 @@ func (e *UndefinedSymbolError) writtenRename(
 		return "", false
 	}
 	before, want := e.before(), norm.NFC.String(path)
-	for i := len(before) - 1; i >= 0; i-- {
+	// NFC keeps at least a third of the bytes of a text, so no longer suffix spells
+	// path.
+	stop := max(len(before)-4*len(want), 0)
+	for i := len(before) - 1; i >= stop; i-- {
 		if !utf8.RuneStart(before[i]) {
 			continue
 		}
