@@ -88,6 +88,7 @@ const TRUE = ["1", "true", "yes"];
 const FALSE = ["0", "false", "no"];
 
 const NO_HOST_MSG = "give a host, or set SYNNAX_CLIENT_HOST";
+const NO_HOST_PAGE_MSG = "give a host";
 const OLD_DESKTOP_MSG =
   "Synnax Desktop saved its API key in an older format. Update Synnax Desktop and " +
   "open it.";
@@ -508,6 +509,8 @@ export const nodeSystem = (
  * not read. Reads only the variables of missing fields. Variable values are trimmed,
  * and an empty value is unset. In Deno, a variable the script has no permission to read
  * is unset.
+ * @param env - The environment variables. Undefined in a runtime that has none, such as
+ * a page.
  * @param system - Finds Synnax Desktop and reads the SYNNAX_CLIENT_CA_CERT file.
  * Undefined in a runtime that cannot.
  * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
@@ -521,13 +524,16 @@ export const nodeSystem = (
  */
 export const resolveParams = <P extends Given>(
   params: P,
-  env: Env = {},
+  vars?: Env,
   system?: System,
 ): Omit<Omit<P, "secure">, keyof Resolved> & Resolved => {
+  const env = vars ?? {};
   const given =
     params.host != null && params.host !== ""
       ? params.host
       : (readRenamed(env, HOST)?.value ?? "");
+  if (given === "" && vars == null && system == null)
+    throw new ValidationError(NO_HOST_PAGE_MSG);
   const desktop = given === "" ? loadDesktop(system, env) : undefined;
   const { apiKey, username, password, token, oidc } = params;
   const credentials = apiKey ?? username ?? password ?? token ?? oidc;

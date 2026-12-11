@@ -256,6 +256,10 @@ describe("resolveParams", () => {
     expect(env.resolveParams(params, throwing(new Error("read")))).toEqual(params);
   });
 
+  it("should not name a variable when no variables or system are given", () => {
+    expect(() => env.resolveParams({})).toThrow(/^give a host$/);
+  });
+
   it.each<[env.Given, env.Env, string]>([
     [{}, {}, "give a host, or set SYNNAX_CLIENT_HOST"],
     [

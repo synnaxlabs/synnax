@@ -431,11 +431,9 @@ describe("constructor with caCert", () => {
       await client.close();
     });
 
-    it("should not read SYNNAX_CLIENT_HOST", () => {
+    it("should not read SYNNAX_CLIENT_HOST, or tell the user to set it", () => {
       vi.stubEnv("SYNNAX_CLIENT_HOST", "rig");
-      expect(() => new Synnax({ port: 9090 })).toThrow(
-        new ValidationError("give a host, or set SYNNAX_CLIENT_HOST"),
-      );
+      expect(() => new Synnax({ port: 9090 })).toThrow(/^give a host$/);
     });
   });
 
