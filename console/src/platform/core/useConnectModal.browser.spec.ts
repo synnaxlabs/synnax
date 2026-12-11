@@ -151,6 +151,20 @@ describe("useConnectModal", () => {
       expect(await securityValues("None")).toEqual(["None", "TLS"]);
     });
 
+    it("should let the user pick CNSA 2.0 again for an edited CNSA 2.0 Core", async () => {
+      const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha]),
+      );
+      await pickSecurity("TLS (CNSA 2.0)", "TLS");
+      expect(await securityValues("TLS")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
+      fireEvent.click(await screen.findByRole("option", { name: "TLS (CNSA 2.0)" }));
+      await findDialogTriggerByText("TLS (CNSA 2.0)");
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => expect(savedCore(store, "Alpha")?.cnsa2).toBe(true));
+    });
+
     it("should keep CNSA 2.0 for an edited CNSA 2.0 Core in a browser", async () => {
       const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
       const { store } = await openConnect(

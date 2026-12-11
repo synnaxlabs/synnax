@@ -66,14 +66,18 @@ const CNSA2_TOOLTIP = (
   </Text.Text>
 );
 
+interface SecurityFieldProps {
+  /** Whether the stored record of the edited Core uses CNSA 2.0. */
+  storedCNSA2: boolean;
+}
+
 /**
  * Only the proxy of the desktop Console offers the CNSA 2.0 algorithms, so the value
- * shows only while the proxy runs. A Core that already uses them keeps the value, so a
- * save does not drop it.
+ * shows only while the proxy runs. A Core stored with them keeps the value, so a save
+ * does not drop it and the user can pick it again.
  */
-const SecurityField = (): ReactElement => {
-  const security = Form.useFieldValue(path.security);
-  const cnsa2 = Session.Runtime.TLS_PROXY != null || security === "cnsa2";
+const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
+  const cnsa2 = Session.Runtime.TLS_PROXY != null || storedCNSA2;
   return (
     <Form.Field<Security> path={path.security} label="Security">
       {(p) => (
@@ -160,7 +164,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
           <Flex.Box x align="stretch">
             <Form.TextField path={path.host} grow />
             <Form.NumericField path={path.port} />
-            <SecurityField />
+            <SecurityField storedCNSA2={isEdit && existing?.cnsa2 === true} />
           </Flex.Box>
         </Modal.Body>
       </Form.Form>
