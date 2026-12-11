@@ -36,6 +36,9 @@ on:
       core_image:
         description: The Core image the tests ran against, pinned by digest
         value: ${{ jobs.core-image.outputs.image }}
+      freighter_image:
+        description: The Freighter integration server image the tests ran against
+        value: ${{ jobs.freighter-image.outputs.image }}
     secrets:
       APPLE_CERTIFICATE:
         required: false
