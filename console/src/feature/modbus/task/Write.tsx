@@ -243,10 +243,21 @@ const Form: FC = () => {
     async (signal) => {
       setNames(NO_NAMES);
       if (client == null || dev == null) return;
-      const plan = await planWrites(client, dev, channels, signal);
-      if (!signal.aborted) setNames(plan.creates);
+      try {
+        const plan = await planWrites(client, dev, channels, signal);
+        if (!signal.aborted) setNames(plan.creates);
+      } catch (e) {
+        if (signal.aborted) return;
+        throw errors.fromUnknown(e);
+      }
     },
-    [client, dev?.key, JSON.stringify(dev?.writes), JSON.stringify(channels)],
+    [
+      client,
+      dev?.key,
+      dev?.name,
+      JSON.stringify(dev?.writes),
+      JSON.stringify(channels),
+    ],
   );
   return (
     <PlannedNames value={names}>

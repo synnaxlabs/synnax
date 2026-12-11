@@ -210,8 +210,9 @@ const Form: FC = () => {
     const bound = readChannel(dev, c);
     return held(c, bound) ? null : { channel: bound };
   };
-  const [plan] = Task.useChannelPlans([{ reads: dev?.reads, channels }], (planner) =>
-    dev == null ? [] : [planReads(planner, dev, channels)],
+  const [plan] = Task.useChannelPlans(
+    [{ key: dev?.key, name: dev?.name, reads: dev?.reads, channels }],
+    (planner) => (dev == null ? [] : [planReads(planner, dev, channels)]),
   );
   return (
     <PlannedNames value={plan?.creates ?? NO_NAMES}>
