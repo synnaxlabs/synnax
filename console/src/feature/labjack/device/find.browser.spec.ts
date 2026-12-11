@@ -15,7 +15,11 @@ import { describe, expect, it } from "vitest";
 import { LabJack } from "@/feature/labjack";
 import { Device } from "@/platform/device";
 import { createRunningRack } from "@/platform/device/testutil";
-import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  findButton,
+  findItemButton,
+  renderModalOpener,
+} from "@/platform/modals/testutil";
 
 const client = createTestClient();
 
@@ -41,9 +45,8 @@ describe("LabJack.Device.HARDWARE find view", () => {
       [{ hardware: LabJack.Device.HARDWARE }],
       { client },
     );
-    await screen.findByText(dev.name);
     expect(await screen.findByText(configured.name)).toBeTruthy();
-    fireEvent.click(findButton("Configure"));
+    fireEvent.click(await findItemButton(dev.name, "Configure"));
     fireEvent.change(await screen.findByRole("textbox", { name: /^Identifier/ }), {
       target: { value: "t7_2" },
     });

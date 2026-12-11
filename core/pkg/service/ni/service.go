@@ -98,7 +98,7 @@ type Service struct {
 }
 
 // danglingDevices clears each config reference to a device that did not move into the
-// typed device table, such as a quarantined device.
+// typed device table, such as a dropped device.
 const danglingDevices = "v63_ni_config_dangling_devices"
 
 // OpenService opens the NI service with the provided configuration. If error is nil,
