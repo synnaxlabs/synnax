@@ -94,10 +94,10 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # The pull request gate leaves out the Gorp benchmarks, so this run compares them on
-  # main against the commit of the previous scheduled run, whatever its result. A
-  # regression fails one run, and the relay reports it. The next run compares against
-  # the regressed commit, so an accepted slowdown needs no action. With no new commit
-  # since the previous run, the bench does not run.
+  # main against the commit of the last scheduled run whose bench finished its compare,
+  # whatever it found. A regression fails one run, and the relay reports it. The next
+  # run compares against the regressed commit, so an accepted slowdown needs no action.
+  # With no new commit since that run, the bench does not run.
   go-bench-base:
     name: Find the Go benchmark base
     runs-on: ubuntu-latest
@@ -108,20 +108,29 @@ jobs:
       sha: ${{ steps.base.outputs.sha }}
     timeout-minutes: 10
     steps:
-      - name: Find the commit of the previous scheduled run
+      - name: Find the commit of the last scheduled run that compared
         id: base
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha=$(gh run list -R "$GITHUB_REPOSITORY" -w nightly.yaml -b main \
-            -e schedule -L 20 --json databaseId,headSha \
-            --jq "[.[] | select(.databaseId < $GITHUB_RUN_ID)][0].headSha // empty")
+          sha=""
+          repo=$GITHUB_REPOSITORY
+          runs=$(gh run list -R "$repo" -w nightly.yaml -b main -e schedule -L 20 \
+            --json databaseId,headSha \
+            --jq ".[] | select(.databaseId < $GITHUB_RUN_ID) |
+              \"\\(.databaseId) \\(.headSha)\"")
+          bench='.jobs[] | select(.name == "Go benchmarks / Bench"
+            and .conclusion == "success") | .id'
+          while read -r id head; do
+            [ -n "$id" ] || continue
+            found=$(gh api --paginate --jq "$bench" \
+              "repos/$repo/actions/runs/$id/jobs?per_page=100")
+            if [ -n "$found" ]; then sha=$head; break; fi
+          done <<< "$runs"
           if [ -z "$sha" ]; then
-            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" \
-              --jq '.parents[0].sha')
+            sha=$(gh api "repos/$repo/commits/$GITHUB_SHA" --jq '.parents[0].sha')
           else
-            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$GITHUB_SHA" \
-              --jq .status)
+            status=$(gh api "repos/$repo/compare/$sha...$GITHUB_SHA" --jq .status)
             if [ "$status" != ahead ]; then sha=""; fi
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
