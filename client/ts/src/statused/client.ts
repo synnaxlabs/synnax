@@ -316,6 +316,19 @@ export class Client<
   }
 
   /**
+   * Builds the batch entry that dispatches the actions to the resource. The entry
+   * applies the actions to the cached resource until the Core echoes them.
+   */
+  protected dispatchRequest<B extends A>(key: Key, actions: B[]) {
+    return this.dispatcher.request(
+      `${this.spec.path}/dispatch`,
+      key,
+      actions,
+      this.spec.actions.dispatchResZ,
+    );
+  }
+
+  /**
    * Deletes the resources with their statuses, and the records that the Core deletes
    * with them. The doc of each client names those records.
    */
