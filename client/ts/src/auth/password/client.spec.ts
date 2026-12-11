@@ -111,6 +111,40 @@ describe("password", () => {
       await change;
       await client.sessions.retrieve();
       expect(client.subject?.key).toEqual(second.subject.key);
+      const observer = createTestAuthClient({
+        credentials: { username: first.username, password: "new" },
+      });
+      const sessions = await observer.sessions.retrieve();
+      expect(sessions.map((s) => s.key)).toEqual([observer.session?.key]);
+    });
+
+    it("should resolve a late password change when its cleanup fails", async () => {
+      const first = await createUser();
+      const second = await createUser();
+      const { host, port } = testClientParams();
+      const transport = new Transport({
+        url: new url.URL({ host, port: Number(port) }),
+        insecure: true,
+      });
+      const client = new auth.Client(transport.unary, {
+        credentials: { username: first.username, password: "old" },
+      });
+      transport.use(client.middleware());
+      let failDelete = false;
+      transport.use(async (ctx, next) => {
+        if (failDelete && ctx.target.endsWith("/auth/session/delete"))
+          throw new Error("unreachable");
+        return await next(ctx);
+      });
+      await client.sessions.retrieve();
+      failDelete = true;
+      const change = client.passwords.set({ password: "new", currentPassword: "old" });
+      client.setCredentials({ username: second.username, password: "old" });
+      await expect(change).resolves.toBeUndefined();
+      failDelete = false;
+      await createTestAuthClient({
+        credentials: { username: first.username, password: "new" },
+      }).sessions.retrieve();
     });
 
     it("should keep working after a resumed client sets its own password", async () => {

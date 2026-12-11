@@ -138,7 +138,13 @@ export class Client {
       setResZ,
     );
     if (generation !== this.config.generation()) {
-      if (res.session != null) await this.config.endSession(res.token, res.session);
+      if (res.session == null) return;
+      // the Core already changed the password, so a failed cleanup must not fail set
+      try {
+        await this.config.endSession(res.token, res.session);
+      } catch (err) {
+        console.warn("failed to end the session of a late password change", err);
+      }
       return;
     }
     this.config.onChange(params.subject, { password: params.password });
