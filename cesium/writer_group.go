@@ -473,9 +473,9 @@ func (w *idxWriter) Commit(
 	}
 	// because the range is exclusive, we need to add 1 nanosecond to the end
 	end.Lower++
-	// No reader sees the commit before each channel that skip does not hold has
-	// committed. A held channel commits after the group publishes, so a read can find
-	// the index stamps before the samples of a held channel, never the reverse.
+	// No reader sees the commit before each channel that is not held has committed. A
+	// held channel commits after the group publishes, so a read can find the index
+	// stamps before the samples of a held channel, never the reverse.
 	defer w.group.Publish()
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of
