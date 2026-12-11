@@ -135,22 +135,31 @@ describe("calculation", () => {
       expect(cached.dataType).toEqual(DataType.FLOAT64);
     });
 
+    // readOf matches the request of a read of the channel with key alone.
+    const readOf = (key: channel.Key) =>
+      expect.objectContaining({ where: { key: { in: [key] } } });
+
     it("should read no channel when the client does not cache the output", async () => {
       const fresh = createTestClient();
       const { ch, key } = await createCalculated();
       const send = spyOnSend(fresh);
       await fresh.calculations.setExpression(key, "return 2");
-      expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
-        expect.objectContaining({ where: { key: { in: [ch.key] } } }),
-      );
+      expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(readOf(ch.key));
       expect((await storedOf(ch)).expression).toEqual("return 2");
     });
 
     it("should throw the error of the read of the output after the Core sets the expression", async () => {
       const reader = createTestClient();
+      await reader.connect();
+      await waitForCacheCurrent(reader);
       const { ch, key } = await createCalculated();
       await reader.channels.retrieve(ch.key);
-      failRequests(reader, "/channel/retrieve", new Error("read failed"));
+      failRequests(
+        reader,
+        (target, req) =>
+          target === "/channel/retrieve" && readOf(ch.key).asymmetricMatch(req),
+        new Error("read failed"),
+      );
       await expect(reader.calculations.setExpression(key, "return 2")).rejects.toThrow(
         "read failed",
       );
