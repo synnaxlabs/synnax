@@ -45,7 +45,7 @@ type ServiceConfig struct {
 	// Authenticators checks proofs, one per accepted method.
 	//
 	// [REQUIRED]
-	Authenticators map[Method]Authenticator
+	Authenticators Authenticators
 	// IdleTimeout ends a session that no request has used for this long.
 	//
 	// [OPTIONAL] - Defaults to [DefaultIdleTimeout].
@@ -74,7 +74,11 @@ const DefaultIdleTimeout = 7 * 24 * time.Hour
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Authenticators = override.Nil(c.Authenticators, other.Authenticators)
+	c.Authenticators = override.If(
+		c.Authenticators,
+		other.Authenticators,
+		len(other.Authenticators.Methods()) > 0,
+	)
 	c.IdleTimeout = override.Numeric(c.IdleTimeout, other.IdleTimeout)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	c.HoldCheckInterval = override.Numeric(c.HoldCheckInterval, other.HoldCheckInterval)
@@ -85,7 +89,11 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New("auth")
 	v.NotNil("db", c.DB)
-	v.Ternary("authenticators", len(c.Authenticators) == 0, "must not be empty")
+	v.Ternary(
+		"authenticators",
+		len(c.Authenticators.Methods()) == 0,
+		"must not be empty",
+	)
 	v.Positive("idle_timeout", c.IdleTimeout)
 	v.NotNil("clock", c.Clock)
 	v.Positive("hold_check_interval", c.HoldCheckInterval)
@@ -306,8 +314,8 @@ func (s *Service) version(
 	snap gorp.Snapshot,
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
-	for _, a := range s.cfg.Authenticators {
-		v, err := a.Version(ctx, snap, credential)
+	for _, m := range s.cfg.Authenticators.Methods() {
+		v, err := s.cfg.Authenticators.get(m).Version(ctx, snap, credential)
 		if !errors.Is(err, query.ErrNotFound) {
 			return v, err
 		}
@@ -381,12 +389,12 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 // Methods returns the methods the Service accepts, sorted.
 func (s *Service) Methods() []Method {
-	return slices.Sorted(maps.Keys(s.cfg.Authenticators))
+	return s.cfg.Authenticators.Methods()
 }
 
 // Accepts returns a validation error when the Service does not accept method.
 func (s *Service) Accepts(method Method) error {
-	if _, ok := s.cfg.Authenticators[method]; !ok {
+	if s.cfg.Authenticators.get(method) == nil {
 		return errors.Wrapf(validate.ErrValidation, "method %s is not accepted", method)
 	}
 	return nil
@@ -406,7 +414,7 @@ func (s *Service) LogIn(
 	if err = s.Accepts(method); err != nil {
 		return Session{}, "", err
 	}
-	identity, err := s.cfg.Authenticators[method].Authenticate(ctx, proof)
+	identity, err := s.cfg.Authenticators.get(method).Authenticate(ctx, proof)
 	if err != nil {
 		return Session{}, "", err
 	}

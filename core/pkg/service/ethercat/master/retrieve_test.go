@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -59,23 +60,14 @@ var _ = Describe("Retrieve", func() {
 		return lo.Map(res, func(m master.Master, _ int) string { return m.Name })
 	}
 
-	DescribeTable(
-		"Should walk the masters by name, ignoring case",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			q := svc.NewRetrieve().OrderBy(master.OrderByName(dir))
-			Expect(names(ctx, q)).To(Equal(expected))
+	svctestutil.DescribeNameOrder(
+		"masters",
+		master.OrderByName,
+		func(dir gorp.Direction) master.Order {
+			return master.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"amber", "Breaker", "Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"Valve", "Breaker", "amber"}),
-	)
-
-	DescribeTable(
-		"Should start strictly past the name and key",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			o := master.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-			Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
+		func(ctx SpecContext, o master.Order) []string {
+			return names(ctx, svc.NewRetrieve().OrderBy(o))
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 	)
 })

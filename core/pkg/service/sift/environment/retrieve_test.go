@@ -18,6 +18,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/net"
 )
 
@@ -79,23 +80,14 @@ var _ = Describe("Retrieve", func() {
 		})
 	}
 
-	DescribeTable(
-		"Should walk the environments by name, ignoring case",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			q := svc.NewRetrieve().OrderBy(environment.OrderByName(dir))
-			Expect(names(ctx, q)).To(Equal(expected))
+	svctestutil.DescribeNameOrder(
+		"environments",
+		environment.OrderByName,
+		func(dir gorp.Direction) environment.Order {
+			return environment.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"amber", "Breaker", "Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"Valve", "Breaker", "amber"}),
-	)
-
-	DescribeTable(
-		"Should start strictly past the name and key",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			o := environment.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-			Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
+		func(ctx SpecContext, o environment.Order) []string {
+			return names(ctx, svc.NewRetrieve().OrderBy(o))
 		},
-		Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 	)
 })

@@ -124,7 +124,7 @@ export const calculationZ = z.object({
    */
   output: channel.keyZ,
   /** expression is the Arc expression that computes each output sample. */
-  expression: z.string().min(1),
+  expression: z.string().min(1, "Expression is required"),
   /** operations are the operations applied to the computed samples, in order. */
   operations: operationZ.array().default(() => []),
   /** primary is the channel that the expression reads whose samples time the output. */
