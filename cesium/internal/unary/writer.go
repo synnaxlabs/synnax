@@ -1406,11 +1406,14 @@ func (w *Writer) Persist() error {
 }
 
 // Commit commits the written series to the database, and returns the end of the commit.
-// When the writer's last write dropped, it commits only the samples of its domain at
-// the drop and the samples that closed holders handed to the domain. When another
-// holder ended the domain of the writer's last write, it commits none of its own
-// samples, stores the samples that closed holders handed to the later domain as
-// CommitHandedUnless does, and returns the end of the domain of the last write.
+// It commits the shared domain through the writer's last sample, with the samples of
+// other holders before it, and leaves the later samples of open holders to their own
+// commits. A writer that never wrote commits every sample of the domain. When the
+// writer's last write dropped, it commits only the samples of its domain at the drop
+// and the samples that closed holders handed to the domain. When another holder ended
+// the domain of the writer's last write, it commits none of its own samples, stores the
+// samples that closed holders handed to the later domain as CommitHandedUnless does,
+// and returns the end of the domain of the last write.
 func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	if w.closed {
 		return 0, w.wrapError(ErrWriterClosed)
@@ -1456,21 +1459,20 @@ func (w *Writer) ended(dw *sharedWriter) bool {
 }
 
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
-// skip returns true for the channel. The commit ends past the stamp of the last sample
-// of the domain when that is after end. A zero end commits every written sample of the
-// domain through the last one. It leaves the commit when another holder ended the
-// domain of the writer's last write, as no commit can store the samples of that domain
-// then, and stores the samples that closed holders handed to the later domain as
-// CommitHandedUnless does. It also leaves it when a commit of another holder after the
-// write stored the series of the write through a non-zero end, in the domain that the
-// writer shares with the other holders of its claim, and the domain reaches end or
-// starts at or after it, unless a commit asked to store samples of that domain that no
-// commit stored. When the last write dropped, the samples of its domain at the drop
-// stand in for the series. When g is not nil, readers see the commit only once g
-// publishes. It calls a non-nil skip first with no lock and skips at once on true.
-// Otherwise it calls skip again under the claim's lock, so the decision holds for the
-// commit. It returns true for left when it leaves the commit, and true for skipped when
-// it skips the commit for skip.
+// skip returns true for the channel. It commits the samples that Commit commits, and
+// ends past the stamp of the last of them when that is after end. It leaves the commit
+// when another holder ended the domain of the writer's last write, as no commit can
+// store the samples of that domain then, and stores the samples that closed holders
+// handed to the later domain as CommitHandedUnless does. It also leaves it when a
+// commit of another holder after the write stored the series of the write through a
+// non-zero end, in the domain that the writer shares with the other holders of its
+// claim, and the domain reaches end or starts at or after it, unless a commit asked to
+// store samples of that domain that no commit stored. When the last write dropped, the
+// samples of its domain at the drop stand in for the series. When g is not nil, readers
+// see the commit only once g publishes. It calls a non-nil skip first with no lock and
+// skips at once on true. Otherwise it calls skip again under the claim's lock, so the
+// decision holds for the commit. It returns true for left when it leaves the commit,
+// and true for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -1488,13 +1490,14 @@ func (w *Writer) CommitHeldUnless(
 }
 
 // CommitIndexHeldUnless commits the written series as CommitHeldUnless does, then calls
-// then. A zero end commits the samples of every holder of the claim, for a then that
-// ends or restarts the domain. It does both under the claim's lock, so no holder of the
-// claim writes between them. It checks whether to leave the commit before it calls
-// skip, so another holder's stored stamps let the data of a group commit while skip
-// holds its index. It calls then after a commit or a leave, never after a skip, and
-// returns the error of then as it is. then can lock the claims of other channels, so
-// code that holds one of those claims must not wait for this one.
+// then. A zero end commits the samples of every holder of the claim, so that a then
+// that ends or restarts the domain of a data channel finds their stamps. It does both
+// under the claim's lock, so no holder of the claim writes between them. It checks
+// whether to leave the commit before it calls skip, so another holder's stored stamps
+// let the data of a group commit while skip holds its index. It calls then after a
+// commit or a leave, never after a skip, and returns the error of then as it is. then
+// can lock the claims of other channels, so code that holds one of those claims must
+// not wait for this one.
 func (w *Writer) CommitIndexHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -1688,13 +1691,13 @@ func (s *session) pairingStop(n int64) int64 {
 	return n
 }
 
-// commitTo commits the samples of dw that target gives, with ending true when the
-// session ends or restarts after the commit, and returns the end of the commit. In a
-// data domain that more than one writer wrote, or when the series ends before the last
-// sample, it commits only the first samples of the series that the index stamps once
-// the commit publishes, through the end that prefixEnd gives end. The samples past them
-// stay written for a later commit. Otherwise it commits every sample, through the end
-// that commitEnd gives end. The caller holds the claim's lock.
+// commitTo commits the samples of dw that target gives, with ending true for a commit
+// of an index before an end or a restart of a data domain, and returns the end of the
+// commit. In a data domain that more than one writer wrote, or when the series ends
+// before the last sample, it commits only the first samples of the series that the
+// index stamps once the commit publishes, through the end that prefixEnd gives end. The
+// samples past them stay written for a later commit. Otherwise it commits every sample,
+// through the end that commitEnd gives end. The caller holds the claim's lock.
 func (w *Writer) commitTo(
 	ctx context.Context,
 	dw *sharedWriter,
