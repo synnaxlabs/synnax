@@ -112,10 +112,10 @@ describe("Check: the calculated channel line", () => {
     it.each<[string, Where, string[]]>([
       ["calculated", { calculated: true }, ["output"]],
       ["not calculated", { calculated: false }, ["src", "plain", "index", "stored"]],
-      ["virtual", { virtual: true }, ["src", "plain", "output"]],
-      ["not virtual", { virtual: false }, ["index", "stored"]],
-      ["virtual and calculated", { virtual: true, calculated: true }, ["output"]],
-      ["not virtual and calculated", { virtual: false, calculated: true }, []],
+      ["virtual", { virtual: true }, ["src", "plain"]],
+      ["not virtual", { virtual: false }, ["index", "stored", "output"]],
+      ["virtual and calculated", { virtual: true, calculated: true }, []],
+      ["not virtual and calculated", { virtual: false, calculated: true }, ["output"]],
       ["stored", { virtual: false, calculated: false }, ["index", "stored"]],
       [
         "the CSV picker line",
@@ -156,18 +156,10 @@ describe("Check: the calculated channel line", () => {
       expect(result.current.data).not.toContain(output.key);
     });
 
-    it("should keep a new calculation's output out of a list of channels that are not virtual", async () => {
-      const folder = await newFolder();
-      const result = await renderList(folder, { virtual: false });
-      const output = await folder.calculated();
-      await settle(result, folder.stored);
-      expect(result.current.data).not.toContain(output.key);
-    });
-
     it.each<[string, Where]>([
       ["calculated", { calculated: true }],
       ["the CSV picker line", { or: [{ virtual: false }, { calculated: true }] }],
-      ["virtual", { virtual: true }],
+      ["not virtual", { virtual: false }],
     ])(
       "should add a new calculation's output to a list of %s channels",
       async (_, where) => {
