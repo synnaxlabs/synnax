@@ -186,6 +186,27 @@ describe("Notifications.useForward", () => {
     expect(screen.queryByText(scannerMessage)).toBeNull();
   });
 
+  it("should never notify a status of a legacy device", async () => {
+    await renderForward();
+    const dev = await client.devices.create({
+      key: uniqueName("device"),
+      name: uniqueName("device"),
+      rack: (await client.racks.create({ name: uniqueName("rack") })).key,
+      location: "dev1",
+      make: "make",
+      model: "model",
+      properties: {},
+    });
+    const message = await writeStatus(
+      client,
+      { type: "device", key: dev.key },
+      "error",
+    );
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.queryByText("Device status unknown")).toBeNull();
+  });
+
   // The Core writes "Calculation running" when a calculation recovers.
   it("should notify a calculation status only when it is a problem", async () => {
     const owner = await createCalculation(client);
