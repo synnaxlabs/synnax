@@ -84,9 +84,9 @@ type idxWriter struct {
 	// and no later write landed in the group. The next Commit then commits nothing.
 	writeSkipped bool
 	// held holds the data channels that a write skipped while it landed in another
-	// channel of the group, with no later write landing in them. Commit leaves their
-	// samples, and skips one that skip holds only while it has uncommitted samples.
-	// endDomain commits them through the stamp of their own last sample.
+	// channel of the group, with no later write landing in them. A commit commits their
+	// samples through the stamp of their own last sample, and skips one that skip holds
+	// only while it has uncommitted samples.
 	held set.Set[ChannelKey]
 	// warn receives each error that a write survives.
 	warn func(error)
@@ -451,9 +451,9 @@ func (w *idxWriter) landed(key ChannelKey) {
 // the channels whose samples a skip held back. The first commit after a write that
 // skipped a channel and landed in none commits nothing and returns the end of the last
 // commit. So does a commit that leaves every channel of the samples that a skipped
-// channel held back. After a write that skipped a data channel and landed in another,
-// each commit leaves the samples of the skipped channel until a later write lands in
-// it.
+// channel held back. After a write that skipped a data channel and landed in another, a
+// commit stores the samples of the skipped channel through the stamp of its own last
+// sample.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -525,12 +525,11 @@ func (w *idxWriter) Commit(
 	return end.Lower, false, nil
 }
 
-// commitData commits every data channel of the group with end, except the held channels
-// and the channels for which skip returns true. With onlyPending, it commits only the
-// pending channels. It leaves a channel as Commit does. It returns the channels that it
-// skipped and the held channels with uncommitted samples that skip holds and that no
-// commit of another holder stored, and true for committed when it committed one. It
-// does not stop at an error, and returns the first error.
+// commitData commits every data channel of the group with end, except the channels for
+// which skip returns true. A held channel commits through the stamp of its own last
+// sample. With onlyPending, it commits only the pending channels. It leaves a channel
+// as Commit does. It returns the channels that it skipped, and true for committed when
+// it committed one. It does not stop at an error, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -546,8 +545,7 @@ func (w *idxWriter) commitData(
 			cErr             error
 		)
 		if len(w.held) > 0 && w.held.Contains(key) {
-			left = true
-			keySkipped, cErr = leaveHeld(ctx, chW, skip)
+			left, keySkipped, cErr = commitHeld(ctx, chW, &w.group, skip)
 		} else {
 			left, keySkipped, cErr = chW.CommitHeldUnless(ctx, end, &w.group, skip)
 			if cErr == nil && !keySkipped {
@@ -568,23 +566,24 @@ func (w *idxWriter) commitData(
 	return skipped, committed, err
 }
 
-// leaveHeld leaves the uncommitted samples of the held channel of chW. It skips the
-// channel when skip holds it, unless a commit of another holder stored the samples.
-func leaveHeld(
+// commitHeld commits the uncommitted samples of the held channel of chW through the
+// stamp of its own last sample, as CommitHeldUnless commits them with g and skip. It
+// returns true for left when the channel has no uncommitted samples, or when a commit
+// of another holder stored them.
+func commitHeld(
 	ctx context.Context,
 	chW *unaryWriterState,
+	g *domain.Group,
 	skip func(ChannelKey) bool,
-) (skipped bool, err error) {
-	if !chW.uncommitted || skip == nil {
-		return false, nil
+) (left, skipped bool, err error) {
+	if !chW.uncommitted {
+		return true, false, nil
 	}
-	// The skip given to CommitHeldUnless always holds, so it commits nothing. It runs
-	// only when no commit stored the samples.
-	_, _, err = chW.CommitHeldUnless(ctx, chW.end, nil, func(key ChannelKey) bool {
-		skipped = skip(key)
-		return true
-	})
-	return skipped, err
+	if left, skipped, err = chW.CommitHeldUnless(ctx, chW.end, g, skip); err == nil &&
+		!skipped {
+		chW.uncommitted = false
+	}
+	return left, skipped, err
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
@@ -602,15 +601,10 @@ func (w *idxWriter) endDomain(
 		return skipped, err
 	}
 	for key := range w.held {
-		chW := w.internal[key]
-		if !chW.uncommitted {
-			continue
-		}
-		_, skipped, err := chW.CommitHeldUnless(ctx, chW.end, nil, skip)
-		if err != nil || skipped {
+		if _, skipped, err := commitHeld(ctx, w.internal[key], nil, skip); err != nil ||
+			skipped {
 			return skipped, err
 		}
-		chW.uncommitted = false
 	}
 	clear(w.held)
 	// The data ends run under the index claim's lock after the index commits, so each

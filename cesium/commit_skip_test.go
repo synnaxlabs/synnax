@@ -378,7 +378,8 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 
 	It(
 		"Should store at the next commit each channel that a later write did not "+
-			"skip while a skip holds samples back",
+			"skip while a skip holds samples back, and the channel that it skipped "+
+			"through the stamp of its own last sample",
 		func(ctx SpecContext) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			index := GenerateChannelKey()
@@ -417,15 +418,16 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			Expect(s.TimeRange()).
 				To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 			s = MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other)
-			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 			Expect(s.TimeRange()).
-				To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
+				To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
 		},
 	)
 
 	It(
-		"Should leave uncommitted the held samples of a channel that a later write "+
-			"skips, and store the other channels at the next commit",
+		"Should store the held samples of a channel that a later write skips through "+
+			"the stamp of their own last sample, and the other channels through the "+
+			"end of the next commit",
 		func(ctx SpecContext) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			index := GenerateChannelKey()
@@ -458,9 +460,11 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 			_, skipped = MustSucceed2(w.Write(ctx, frame(3), set.New(held).Contains))
 			Expect(skipped).To(BeTrue())
 			Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
-			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, held)).Get(held).Len()).
-				To(BeZero())
-			s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other)
+			s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, held)).Get(held)
+			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+			Expect(s.TimeRange()).
+				To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
+			s = MustSucceed(db.Read(ctx, telem.TimeRangeMax, other)).Get(other)
 			Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 			Expect(s.TimeRange()).
 				To(Equal((10 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
@@ -893,6 +897,54 @@ var _ = Describe("Writer Write with a skip", func() {
 	)
 })
 
+var _ = Describe(
+	"Writer Commit with control after a write that skipped a data channel",
+	func() {
+		for fsName, openFS := range FileSystems {
+			Context("FS: "+fsName, func() {
+				It(
+					"Should commit the data channel through the stamp of its own last "+
+						"sample, and the clock through the end of the commit",
+					func(ctx SpecContext) {
+						db := mustOpenDBOnFS(ctx, openFS())
+						index, data := GenerateChannelKey(), GenerateChannelKey()
+						createWithIndex(ctx, db, index, data, telem.Int64T)
+						keys := []cesium.ChannelKey{index, data}
+						w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: keys,
+							Clock:    index,
+							Start:    10 * telem.SecondTS,
+						}))
+						frame := func(s telem.TimeStamp) cesium.Frame {
+							return telem.MultiFrame(keys, []telem.Series{
+								telem.NewSeriesSecondsTSV(s),
+								telem.NewSeriesV(int64(s)),
+							})
+						}
+						mustWrite(ctx, w, frame(10))
+						_, skipped := MustSucceed2(
+							w.Write(ctx, frame(11), set.New(data).Contains),
+						)
+						Expect(skipped).To(BeTrue())
+						end, refused := MustSucceed2(w.Commit(ctx, nil))
+						Expect(refused).To(BeFalse())
+						Expect(end).To(Equal(11*telem.SecondTS + 1))
+						fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index, data))
+						Expect(fr.Get(index).Series).To(HaveLen(1))
+						Expect(fr.Get(index).Series[0].TimeRange.End).
+							To(Equal(11*telem.SecondTS + 1))
+						Expect(fr.Get(data).Series).To(HaveLen(1))
+						Expect(fr.Get(data).Series[0].Unmarshal[int64]()).
+							To(Equal([]int64{10}))
+						Expect(fr.Get(data).Series[0].TimeRange.End).
+							To(Equal(10*telem.SecondTS + 1))
+					},
+				)
+			})
+		}
+	},
+)
+
 var _ = Describe("Writer Commit after a write that skips a data channel", func() {
 	var (
 		db                 *cesium.DB
@@ -1052,8 +1104,8 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		),
 	)
 	It(
-		"Should commit the earlier samples of a skipped data channel after a later "+
-			"write lands in it",
+		"Should commit the earlier samples of a skipped data channel at the next commit "+
+			"with control, then the samples of a later write that lands in it",
 		func(ctx SpecContext) {
 			clock := openClock(ctx, data)
 			mustWrite(ctx, clock, clockFrame(10, data))
@@ -1061,10 +1113,31 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(skipped).To(BeTrue())
 			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
 			Expect(stamps(ctx)).To(HaveLen(2))
-			Expect(stored(ctx, data)).To(BeEmpty())
+			Expect(stored(ctx, data)).To(Equal([]int64{10}))
 			mustWrite(ctx, clock, clockFrame(12, data))
 			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
 			Expect(stored(ctx, data)).To(Equal([]int64{10, 12}))
+		},
+	)
+	It(
+		"Should keep a skipped data channel held at a commit without control, and "+
+			"commit its earlier samples at the next commit with control",
+		func(ctx SpecContext) {
+			clock := openClock(ctx, data)
+			mustWrite(ctx, clock, clockFrame(10, data))
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			Expect(skipped).To(BeTrue())
+			end, refused := MustSucceed2(clock.Commit(ctx, skipData))
+			Expect(refused).To(BeTrue())
+			Expect(end).To(BeZero())
+			Expect(stamps(ctx)).To(HaveLen(2))
+			Expect(stored(ctx, data)).To(BeEmpty())
+			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(fr.Get(data).Series).To(HaveLen(1))
+			Expect(fr.Get(data).Series[0].Unmarshal[int64]()).To(Equal([]int64{10}))
+			Expect(fr.Get(data).Series[0].TimeRange.End).
+				To(Equal(10*telem.SecondTS + 1))
 		},
 	)
 	It(
