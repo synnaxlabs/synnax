@@ -129,6 +129,17 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		It("Should fail a replay of a record that no longer exists", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			Expect(apiSvc.Replay().Retrieve(
+				ctx,
+				tx,
+				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
