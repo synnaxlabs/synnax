@@ -632,14 +632,26 @@ describe("log/aether/Log", () => {
       expect(recorder.loopCalls).toHaveLength(before);
     });
 
-    it("should request render when telem data arrives while visible", () => {
+    it("should request a low render when telem data arrives while visible", () => {
       const { source, recorder } = setup([makeEntry(0)], REGION_500, {
         visible: true,
       });
-      const before = recorder.loopCalls.length;
+      recorder.clear();
       source.push(makeEntry(1));
       source.notify();
-      expect(recorder.loopCalls.length).toBeGreaterThan(before);
+      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
+        expect.objectContaining({ priority: "low", reason: "data" }),
+      ]);
+    });
+
+    it("should request a high render when its state changes", () => {
+      const { h, recorder } = setup([makeEntry(0)]);
+      recorder.clear();
+      h.setState((s) => ({ ...s, wheelPos: 10 }));
+      expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+        priority: "high",
+        reason: "layout",
+      });
     });
 
     // A paused log whose entries all fit clamps its wheel position on every update.

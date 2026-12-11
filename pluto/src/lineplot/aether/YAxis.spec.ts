@@ -25,6 +25,7 @@ import { lineplot } from "@/lineplot/aether";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
+import { theming } from "@/theming/aether";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { render } from "@/vis/render";
@@ -63,6 +64,9 @@ interface Mount {
   axis: lineplot.YAxis;
   setVisible: (line: string, visible: boolean) => void;
   setXAxis: (state: Record<string, unknown>) => void;
+  /** Sets a new theme with the same fonts, as the provider does once they load. */
+  loadFonts: () => void;
+  text: canvasTest.Recorder["text"];
   calls: canvasTest.RecordingGL["calls"];
   lower2d: canvasTest.Recorder["lower2d"];
   upper2d: canvasTest.Recorder["upper2d"];
@@ -81,7 +85,7 @@ const frame = (m: Mount, canvases: render.CanvasVariant[]): lineplot.XAxisLayout
   const x = m.xAxis;
   const region = box.construct(0, 0, 800, 600);
   const layout = x.layout({
-    grid: {},
+    tracks: {},
     plot: region,
     viewport: box.DECIMAL,
     container: region,
@@ -156,6 +160,21 @@ describe("YAxis", () => {
       axis: stack.driver.find<lineplot.YAxis>(path),
       setVisible,
       setXAxis,
+      loadFonts: () => {
+        const provider = stack.providers.theming!;
+        provider._updateState({
+          path: [provider.key],
+          type: theming.Provider.TYPE,
+          state: {
+            ...provider.state,
+            theme: { ...provider.state.theme, key: "loaded" },
+          },
+          create: () => {
+            throw new Error("should not create");
+          },
+        });
+      },
+      text: recorder.text,
       calls,
       lower2d: recorder.lower2d,
       upper2d: recorder.upper2d,
@@ -165,7 +184,7 @@ describe("YAxis", () => {
   describe("layout", () => {
     const REGION = box.construct(0, 0, 800, 600);
     const ctx = (canvases: render.CanvasVariant[]): lineplot.YAxisLayoutContext => ({
-      grid: {},
+      tracks: {},
       plot: REGION,
       viewport: box.DECIMAL,
       container: REGION,
@@ -190,12 +209,27 @@ describe("YAxis", () => {
       expect(m.axis.layout(ctx(["upper2d"])).children).toHaveLength(0);
     });
 
-    it("should store the size of its ticks only after it draws", () => {
-      const m = mount();
-      m.axis.layout(ctx(["lower2d"]));
-      expect(m.axis.state.size).toBe(0);
-      canvasTest.frame(m.axis, ctx(["lower2d"]));
-      expect(m.axis.state.size).toBeGreaterThan(0);
+    it("should size its track from the ticks it lays out and its label", () => {
+      const m = mount({ axis: { label: "Pressure" } });
+      const sizes = m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(sizes).toEqual({
+        key: `${lineplot.YAxis.TYPE}-y1`,
+        loc: "left",
+        ticks: expect.any(Number),
+        label: canvasTest.TEXT_HEIGHT + 9,
+      });
+      expect(sizes?.ticks).toBeGreaterThan(0);
+      expect(m.axis.sizes(m.axis.layout(ctx(["gl"])).axis)).toBeNull();
+    });
+
+    it("should measure its label again once the fonts load", () => {
+      const m = mount({ axis: { label: "Pressure" } });
+      const lower = () => m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(lower()?.label).toEqual(canvasTest.TEXT_HEIGHT + 9);
+      vi.spyOn(m.text, "dimensions").mockReturnValue({ width: 60, height: 20 });
+      expect(lower()?.label).toEqual(canvasTest.TEXT_HEIGHT + 9);
+      m.loadFonts();
+      expect(lower()?.label).toEqual(29);
     });
 
     it("should lay out each y axis on its x axis, and only the lines that draw", () => {
@@ -767,7 +801,7 @@ describe("XAxis", () => {
       const plot = box.construct(0, 0, 800, 600);
       canvasTest.frame(x, {
         ...props(),
-        grid: {},
+        tracks: {},
         plot,
         container: plot,
         region: plot,

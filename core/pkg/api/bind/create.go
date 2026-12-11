@@ -58,10 +58,11 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 // key runs create once, and records what it made in replay.Index, in the same
 // transaction. A later request from the same subject with the same key and request
 // replays the create: it returns what replay.Retrieve reads, and needs create and
-// retrieve on each record that the response returns, and create on each owner that
-// replay.Owners returns other than the caller. The response must implement Returns. A
-// request with the same key and another request returns idempotency.ErrMismatch, and
-// one whose key is still running returns idempotency.ErrInProgress.
+// retrieve on each record that the response returns, except an owned record that the
+// subject owns, and create on each owner that replay.Owners returns other than the
+// caller. The response must implement Returns. A request with the same key and another
+// request returns idempotency.ErrMismatch, and one whose key is still running returns
+// idempotency.ErrInProgress.
 func Create[RQ freighter.Payload, RS interface {
 	freighter.Payload
 	Returns
@@ -202,7 +203,8 @@ func (c keyedCreate[RQ, RS, K]) run(
 
 // checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
 // retrieve a source of the request, create or retrieve a record that res returns, or
-// create on an owner other than itself, by committed policies.
+// create on an owner other than itself, by committed policies. A record of an owned
+// table that the subject owns needs nothing, as on the first create.
 func (s *Service) checkReplay(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -210,15 +212,34 @@ func (s *Service) checkReplay(
 	res Returns,
 	owners []resource.ID,
 ) error {
-	if err := s.check(
-		ctx,
-		tx,
-		append(slices.Clip(sources), unchanged(tx, res)...),
-	); err != nil {
+	subject := auth.GetSubject(ctx)
+	notOwned := func(ids []resource.ID) ([]resource.ID, error) {
+		kept := make([]resource.ID, 0, len(ids))
+		for _, id := range ids {
+			own, err := s.owns(ctx, tx, subject, gorp.Target{
+				Table: string(id.Type),
+				Key:   id.Key,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if !own {
+				kept = append(kept, id)
+			}
+		}
+		return kept, nil
+	}
+	retrieved, err := notOwned(unchanged(tx, res))
+	if err != nil {
 		return err
 	}
-	subject := auth.GetSubject(ctx)
-	objects := slices.Clone(res.Returned())
+	if err = s.check(ctx, tx, append(slices.Clip(sources), retrieved...)); err != nil {
+		return err
+	}
+	objects, err := notOwned(res.Returned())
+	if err != nil {
+		return err
+	}
 	for _, o := range owners {
 		if o != subject {
 			objects = append(objects, o)

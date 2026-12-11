@@ -349,6 +349,25 @@ var _ = Describe("NewLSP", func() {
 				To(ContainSubstring("undefined symbol: lsp_hidden_ch"))
 		})
 
+		It("Should name a similar channel that the subject can read in a hint", func(
+			ctx SpecContext,
+		) {
+			Eventually(func(g Gomega) {
+				_, client := open(
+					ctx,
+					hide(hidden.ResourceID()),
+					"func test() {\n\ta := lsp_visible_c\n}",
+				)
+				g.Expect(client.Diagnostics()).To(ConsistOf(HaveField(
+					"RelatedInformation",
+					ContainElement(HaveField(
+						"Message",
+						ContainSubstring("did you mean: lsp_visible_ch"),
+					)),
+				)))
+			}).Should(Succeed())
+		})
+
 		It("Should leave a hidden channel out of completion", func(ctx SpecContext) {
 			server, _ := open(
 				ctx,
@@ -503,6 +522,17 @@ var _ = Describe("Channel names", func() {
 				To(Succeed())
 		})
 	})
+	create := func(ctx SpecContext, a *arc.Arc) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, a)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
+			})).To(Succeed())
+		})
+	}
 	compileRead := func(ctx SpecContext, arcName, name string) error {
 		GinkgoHelper()
 		a := newAutomation(arc.Base{
@@ -511,14 +541,7 @@ var _ = Describe("Channel names", func() {
 				Text: text.Text{Raw: "func f() {\n\tx := " + name + "\n}"},
 			}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
-			})).To(Succeed())
-		})
+		create(ctx, &a)
 		_, err := svc.CompileProgram(ctx, a.Base().Key)
 		return err
 	}
@@ -532,8 +555,34 @@ var _ = Describe("Channel names", func() {
 		})).
 			To(Succeed())
 		Expect(compileRead(ctx, "names_new", "new_root_ch_3")).To(Succeed())
-		Expect(compileRead(ctx, "names_old", "new_root_ch")).
-			To(MatchError(ContainSubstring("undefined symbol: new_root_ch\n")))
+		Expect(compileRead(ctx, "names_old", "new_root_ch")).To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: new_root_ch\n"),
+			ContainSubstring(`no channel has the name "new_root_ch". open it in the `+
+				`editor to see similar names`),
+			Not(ContainSubstring("new_root_ch_3")),
+		)))
+	})
+
+	It("Should name no channel in the stored hint of a member that an imported "+
+		"module does not hold", func(ctx SpecContext) {
+		m := newModule(arc.Base{
+			Name: "names_pumps",
+			Source: arc.Source{
+				Variant: arc.TextSource{Text: text.Text{Raw: "func f() {}"}},
+			},
+		})
+		create(ctx, &m)
+		a := newAutomation(arc.Base{
+			Name: "names_member",
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "import names_pumps\n\nfunc g() {\n\tx := names_pumps.new_root_c\n}",
+			}}},
+		})
+		create(ctx, &a)
+		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: new_root_c\n"),
+			Not(ContainSubstring("new_root_ch")),
+		)))
 	})
 })
 
