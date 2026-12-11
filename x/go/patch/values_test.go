@@ -63,6 +63,9 @@ var _ = Describe("Values", func() {
 		Entry("an insert at an entry", patch.Insert{
 			Path: []string{"tags", "a"}, Value: "c",
 		}),
+		Entry("an insert of a number through a missing entry", patch.Insert{
+			Path: []string{"tags", "z", "x"}, Value: 1.0,
+		}),
 		Entry("a remove of a value", remove("a")),
 		Entry("a remove of a missing value", remove("z")),
 		Entry("a remove of the list", patch.Remove{Key: "tags"}),
