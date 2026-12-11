@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package channel_test
+package compiler_test
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
@@ -66,13 +67,15 @@ func wrapCheckRange(sl, sc, el, ec uint32) protocol.Range {
 
 var _ = Describe("Check: the expression of a calculated channel", func() {
 	analyze := func(ctx context.Context, expression string) (
-		channel.CalculationAnalysisResult,
+		compiler.AnalysisResult,
 		error,
 	) {
 		GinkgoHelper()
-		return channel.NewCalculationAnalyzer(wrapCheckResolver{}).Analyze(
+		return compiler.NewAnalyzer(wrapCheckResolver{}).AnalyzeExpression(
 			ctx,
-			channel.Channel{Name: "calc", Expression: expression},
+			channel.Channel{Name: "calc"},
+			expression,
+			false,
 		)
 	}
 
