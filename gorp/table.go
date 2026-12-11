@@ -11,6 +11,7 @@ package gorp
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -307,6 +308,8 @@ func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d.table = t
 	return d
 }
+
+func (t *Table[K, E]) entryType() reflect.Type { return reflect.TypeFor[E]() }
 
 // overlaps reports whether a is a prefix of b or b is a prefix of a.
 func overlaps(a, b string) bool {

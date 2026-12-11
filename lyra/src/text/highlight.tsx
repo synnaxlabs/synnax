@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { search } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -20,41 +21,30 @@ interface Run {
 const RUNS_CLASS = CSS.BE("text", "runs");
 const MARK_CLASS = CSS.BE("text", "mark");
 
-// Splits words the same way as the Core search tokenizer.
-const SEPARATORS = /[\s_.-]+/;
-const WORD = /[^\s_.-]+/g;
-
-const tokenize = (term: string): string[] =>
-  term
-    .toLowerCase()
-    .split(SEPARATORS)
-    .filter((token) => token.length > 0);
+/**
+ * @returns the index of the first word of the text that a word of the term matches, by
+ * the rule that marks matched words, or -1 when no word matches.
+ */
+export const firstMatch = (text: string, term: string): number =>
+  search.words(text, term).find(({ matched }) => matched > 0)?.index ?? -1;
 
 // Returns null when no word matches, so the text renders as it would with no term.
 const split = (text: string, term: string): Run[] | null => {
-  const tokens = tokenize(term);
   const runs: Run[] = [];
   let plainStart = 0;
   let lastWordEnd = 0;
-  for (const { 0: word, index } of text.matchAll(WORD)) {
-    const length = tokens.reduce(
-      (longest, token) =>
-        word.slice(0, token.length).toLowerCase() === token
-          ? Math.max(longest, token.length)
-          : longest,
-      0,
-    );
+  for (const { index, length, matched } of search.words(text, term)) {
     const previous = runs.at(-1);
     const joined = previous?.match === true && plainStart === lastWordEnd;
-    lastWordEnd = index + word.length;
-    if (length === 0) continue;
-    if (joined) previous.text += text.slice(plainStart, index + length);
+    lastWordEnd = index + length;
+    if (matched === 0) continue;
+    if (joined) previous.text += text.slice(plainStart, index + matched);
     else {
       if (index > plainStart)
         runs.push({ text: text.slice(plainStart, index), match: false });
-      runs.push({ text: text.slice(index, index + length), match: true });
+      runs.push({ text: text.slice(index, index + matched), match: true });
     }
-    plainStart = index + length;
+    plainStart = index + matched;
   }
   if (runs.length === 0) return null;
   if (plainStart < text.length)
@@ -63,9 +53,11 @@ const split = (text: string, term: string): Run[] | null => {
 };
 
 /**
- * Renders text with the start of each word that a token of the term begins tinted. A
- * separator between two wholly tinted words is tinted too, so press_pt_0 tints as one
- * run in press_pt_02. Returns the text unchanged when nothing matches.
+ * Renders text with the part of each word that the term matches tinted, by the rules of
+ * the search index: the start of a word for a prefix, and the whole word for an exact
+ * match or a match within one edit. A separator between two wholly tinted words is
+ * tinted too, so press_pt_0 tints as one run in press_pt_02. Returns the text unchanged
+ * when nothing matches.
  */
 export const renderHighlight = (text: string, term: string): ReactElement | string => {
   const runs = split(text, term);
