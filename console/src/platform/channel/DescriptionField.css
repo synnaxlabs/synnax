@@ -1,0 +1,25 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A description is prose: it wraps, and a long word breaks. Its text never sets the
+   width of the form. The field grows with its text and scrolls past the cap. A short
+   window lowers the cap, so the dialog fits and an error under the field stays in
+   view. */
+.console-channel__description textarea {
+    contain: inline-size;
+    width: 100%;
+    height: auto;
+    min-height: 12rem;
+    max-height: min(40rem, 40vh);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    field-sizing: content;
+}

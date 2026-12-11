@@ -78,6 +78,7 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
       name={item.name}
       icon={ICON}
       folder={ch == null ? null : <PChannel.Folder channel={ch} />}
+      description={ch?.description}
     >
       {kind != null && (
         <Text.Text level="small" color={9}>
@@ -111,6 +112,12 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         {ch != null && (
           <Search.Fields
             fields={[
+              {
+                value:
+                  ch.description === "" ? null : (
+                    <Search.Description>{ch.description}</Search.Description>
+                  ),
+              },
               { value: index == null ? null : `Indexed by ${index.name}` },
               {
                 value: channel.isCalculationReadable(ch.payload) ? (

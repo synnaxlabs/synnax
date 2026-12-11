@@ -12,6 +12,7 @@ package unary_test
 import (
 	"context"
 	"math"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -73,6 +74,44 @@ func (r *locatedReader) ReadAt(p []byte, off int64) (int, error) {
 	r.src.lowest = min(r.src.lowest, off)
 	return r.RangeReader.ReadAt(p, off)
 }
+
+// clockedSource opens the ranges of db, which name clock 1 when they start before 15 s
+// and clock 3 otherwise.
+type clockedSource struct{ db *domain.DB }
+
+var _ domain.Source = clockedSource{}
+
+func (s clockedSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
+	return domain.NewCursor(clockedRanges{Iterator: s.db.OpenIterator(cfg)}, cfg.Bounds)
+}
+
+type clockedRanges struct{ *domain.Iterator }
+
+func (r clockedRanges) Clock() uint32 {
+	if r.TimeRange().Start < 15*telem.SecondTS {
+		return 1
+	}
+	return 3
+}
+
+// movedSeries is a series that the nth move of an iterator read.
+type movedSeries struct {
+	n         int
+	data      []byte
+	clock     uint32
+	alignment telem.Alignment
+	multiple  uint32
+}
+
+// averageOf returns the data of a float64 series that holds avg.
+func averageOf(avg float64) []byte { return telem.NewSeriesV(avg).Data }
+
+// clockIndexes gives the index of each clock of a read.
+type clockIndexes map[uint32]*index.Domain
+
+var _ unary.Indexes = clockIndexes{}
+
+func (c clockIndexes) Of(clock uint32) *index.Domain { return c[clock] }
 
 var _ = Describe("Reads", func() {
 	var (
@@ -144,6 +183,146 @@ var _ = Describe("Reads", func() {
 				MatchError(ContainSubstring("auto_chunk_size")),
 			))
 		})
+	})
+
+	Describe("Ranges that name two clocks", func() {
+		var (
+			data    = channel.Channel{Key: 2, DataType: telem.Float64T, Index: 1}
+			dataDB  *domain.DB
+			indexes clockIndexes
+			openDB  = func(ctx SpecContext, tr telem.TimeRange, data []byte) *domain.DB {
+				GinkgoHelper()
+				db := MustOpen(domain.Open(domain.Config{
+					FS:              fs.NewMem(),
+					Instrumentation: PanicLogger(),
+				}))
+				Expect(WriteDomain(ctx, db, tr, data)).To(Succeed())
+				return db
+			}
+			open = func(reduction telem.Reduction) *unary.Iterator {
+				GinkgoHelper()
+				return MustSucceed(unary.NewReads(PanicLogger(), data).OpenIterator(
+					clockedSource{db: dataDB},
+					indexes[1],
+					unary.IteratorConfig{
+						Bounds:        (10 * telem.SecondTS).Range(30 * telem.SecondTS),
+						AutoChunkSize: 1,
+						Reduction:     reduction,
+						Index:         indexes,
+					},
+				))
+			}
+		)
+		BeforeEach(func(ctx SpecContext) {
+			indexes = clockIndexes{
+				1: {
+					DB: openDB(
+						ctx,
+						(10 * telem.SecondTS).Range(17*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17).Data,
+					),
+					Channel: channel.Channel{
+						Key:      1,
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+						Index:    1,
+					},
+				},
+				3: {
+					DB: openDB(
+						ctx,
+						(20 * telem.SecondTS).Range(29*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(
+							20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+						).Data,
+					),
+					Channel: channel.Channel{
+						Key:      3,
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+						Index:    3,
+					},
+				},
+			}
+			dataDB = openDB(
+				ctx,
+				(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
+				telem.NewSeriesV[float64](1, 2, 3).Data,
+			)
+			Expect(WriteDomain(
+				ctx,
+				dataDB,
+				(21 * telem.SecondTS).Range(23*telem.SecondTS+1),
+				telem.NewSeriesV[float64](4, 5, 6).Data,
+			)).To(Succeed())
+		})
+
+		It("Should take the stamps of each range from the index of its clock", func(
+			ctx SpecContext,
+		) {
+			i := open(telem.Reduction{})
+			Expect(i.SeekFirst(ctx)).To(BeTrue())
+			Expect(i.Next(ctx, 20*telem.Second)).To(BeTrue())
+			series := slices.Collect(i.Value().Series())
+			Expect(i.Close()).To(Succeed())
+			Expect(series).To(HaveLen(2))
+			Expect(series[0]).To(MatchSeriesDataV[float64](1, 2, 3))
+			Expect(series[0].Clock).To(Equal(uint32(1)))
+			Expect(series[0].TimeRange).
+				To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
+			Expect(series[1]).To(MatchSeriesDataV[float64](4, 5, 6))
+			Expect(series[1].Clock).To(Equal(uint32(3)))
+			Expect(series[1].TimeRange).
+				To(Equal((21 * telem.SecondTS).Range(23*telem.SecondTS + 1)))
+		})
+
+		DescribeTable(
+			"Should not merge a cut group of one clock with a cut group of "+
+				"another that starts at the same alignment",
+			func(ctx SpecContext, prev bool, span telem.TimeSpan, want []movedSeries) {
+				i := open(telem.Reduction{Variant: telem.LimitReduction{
+					PointLimit:  2,
+					Aggregation: telem.AggregationAverage,
+				}})
+				seek, move := i.SeekFirst, i.Next
+				if prev {
+					seek, move = i.SeekLast, i.Prev
+				}
+				Expect(seek(ctx)).To(BeTrue())
+				var got []movedSeries
+				for n := 0; move(ctx, span); n++ {
+					for s := range i.Value().Series() {
+						got = append(got, movedSeries{
+							n, s.Data, s.Clock, s.Alignment, s.AlignmentMultiple,
+						})
+					}
+				}
+				Expect(i.Close()).To(Succeed())
+				Expect(got).To(Equal(want))
+			},
+			Entry("forward, in one span", false, 20*telem.Second, []movedSeries{
+				{0, averageOf(2), 1, 0, 4}, {0, averageOf(5), 3, 0, 5},
+			}),
+			Entry("backward, in one span", true, 20*telem.Second, []movedSeries{
+				{0, averageOf(2), 1, 0, 4}, {0, averageOf(5), 3, 0, 5},
+			}),
+			Entry(
+				"forward, in chunks of one point",
+				false,
+				unary.AutoSpan,
+				[]movedSeries{
+					{0, averageOf(2), 1, 0, 4}, {1, averageOf(5), 3, 0, 5},
+				},
+			),
+			Entry(
+				"backward, in chunks of one point",
+				true,
+				unary.AutoSpan,
+				[]movedSeries{
+					{0, averageOf(5), 3, 0, 5}, {1, averageOf(2), 1, 0, 4},
+				},
+			),
+		)
 	})
 
 	Describe("Offset tables of located ranges", func() {

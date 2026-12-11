@@ -51,7 +51,7 @@ const storedWrite = (
 const retrieveWrites = async (key: string) =>
   (await client.http.servers.retrieve({ key })).writes;
 
-preloadForms(HTTP.Task.FORMS);
+await preloadForms(HTTP.Task.FORMS);
 
 type WriteConfig = z.infer<HTTP.Task.WriteSchemas["config"]>;
 
