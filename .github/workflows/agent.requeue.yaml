@@ -10,11 +10,11 @@
 # Runs an agent or Sedosaur job again when its seat stopped at the usage limit of its
 # login, or when Claude rejected the token of its login: the job found the limit or the
 # rejection, or the drain of such a seat stopped its runner. It also runs a job again
-# when the runner service of its seat restarted under it. The fleet controller then
-# starts a seat for it, on a shared login with usage left for Claude. When no Claude
-# login or Codex seat has usage left, or the run was already tried three times, this
-# workflow fails instead, and posts to Slack when the relay cancelled the run. Release
-# runs are left to a person.
+# when the runner service of its seat restarted under it, and when its runner went away
+# before it took the job. The fleet controller then starts a seat for it, on a shared
+# login with usage left for Claude. When no Claude login or Codex seat has usage left,
+# or the run was already tried three times, this workflow fails instead, and posts to
+# Slack when the relay cancelled the run. Release runs are left to a person.
 
 name: Agent - Requeue
 run-name: Requeue run ${{ inputs.run }}
@@ -78,12 +78,15 @@ jobs:
           role-to-assume: ${{ vars.AGENT_RUNNER_ROLE_ARN }}
           aws-region: us-east-1
 
-      # agent.yaml runs a drain step only when the agent stopped at a usage limit or a
-      # rejected token. A runner that the drain stopped just after it took a job leaves
-      # no such step, only a lost runner on a seat that shut down. An idle seat never
-      # shuts down under a job, so such a job of a failed run runs again too, as does a
-      # job whose runner service restarted under it. Only one job of a run can run
-      # again at a time, so the first one goes.
+      - name: Check out the scripts
+        if: steps.run.outputs.requeue == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # Only one job of a run can run again at a time, so the first one goes.
       - name: Run a job that a usage limit stopped again where usage is left
         id: requeue
         if: steps.run.outputs.requeue == 'true'
@@ -98,36 +101,9 @@ jobs:
             echo "reason=$*" >> "$GITHUB_OUTPUT"
             exit 1
           }
-          # drained is what made the seat leave the pool: limit, token, or false.
-          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=latest"
-          gh api --paginate "$jobs" --jq '.jobs[] | select(.conclusion == "failure")
-            | select(.name
-                | test("(^|/ )(Run \\([a-z]+\\)|Review|Judge the rebuttals)$"))
-            | [.id, (.runner_name // "" | if . == "" then "-" else . end),
-                (first(.steps[] | select(.conclusion == "success") | .name
-                  | select(startswith("Leave the pool until"))
-                  | if endswith("resets") then "limit" else "token" end) // false),
-                .name] | @tsv' > "$RUNNER_TEMP/jobs"
-          found=""
-          while IFS=$'\t' read -r id runner drained name; do
-            if [ "$drained" = false ]; then
-              [ "$CONCLUSION" = failure ] && [[ $runner == host-*-*-r* ]] || continue
-              annotations="repos/$GITHUB_REPOSITORY/check-runs/$id/annotations"
-              messages=$(gh api "$annotations" --jq '.[].message')
-              if ! grep -qE 'shutdown signal|lost communication' <<< "$messages"; then
-                # A runner service that restarts under its job annotates only "The
-                # operation was canceled." Its log tells why.
-                log="repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs"
-                gh api --allow-escape-sequences "$log" > "$RUNNER_TEMP/log" ||
-                  echo "::warning::Could not read the log of job $id."
-                shutdown='^[^ ]+ ##\[error\]The runner has received a shutdown signal'
-                grep -qE "$shutdown" "$RUNNER_TEMP/log" || continue
-              fi
-            fi
-            found=$id
-            break
-          done < "$RUNNER_TEMP/jobs"
-          if [ -z "$found" ]; then exit 0; fi
+          job=$(.github/scripts/requeue_job.sh "$RUN" "$CONCLUSION")
+          if [ -z "$job" ]; then exit 0; fi
+          IFS=$'\t' read -r found drained name <<< "$job"
           echo "drained=$drained" >> "$GITHUB_OUTPUT"
           # Sedosaur runs only on Claude seats.
           agent=$(grep -oP 'Run \(\K[a-z]+(?=\)$)' <<< "$name" || echo claude)
@@ -179,9 +155,11 @@ jobs:
           # A rerun cannot reopen the check run that the review ended, so the review of
           # a pull request starts again in a new run, with the flags of its title. A
           # replay has no check run, and a restore has no Review job. Each new run
-          # starts at attempt 1, so the cap counts the reviews of the pull request in
-          # the last day with a failed job instead, with or without repeat. The relay
-          # cancels a run that a usage limit stopped, so cancelled runs count too.
+          # starts at attempt 1, so the cap counts the failed reviews of the pull
+          # request in the last day instead, with or without repeat. A run whose
+          # runner went away before it took the job fails with no failed job. The
+          # relay cancels a run that a usage limit stopped, so a cancelled run with a
+          # failed job counts too.
           read -r pr flags <<< "$TITLE"
           if [ "$name" = Review ] && [[ " $flags " != *" replay "* ]]; then
             repeat=false
@@ -195,7 +173,8 @@ jobs:
                   | select(.display_title | IN(\"$pr\", \"$pr repeat\")) | .id")
               for id in $runs; do
                 jobs="repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest"
-                if gh api "$jobs" --jq '.jobs[].conclusion' | grep -qx failure; then
+                if [ "$status" = failure ] ||
+                  gh api "$jobs" --jq '.jobs[].conclusion' | grep -qx failure; then
                   failed=$((failed + 1))
                 fi
               done
