@@ -111,7 +111,7 @@ jobs:
           found=""
           while IFS=$'\t' read -r id runner drained name; do
             if [ "$drained" = false ]; then
-              [ "$CONCLUSION" = failure ] && [[ $runner == agent-*-* ]] || continue
+              [ "$CONCLUSION" = failure ] && [[ $runner == host-*-*-r* ]] || continue
               annotations="repos/$GITHUB_REPOSITORY/check-runs/$id/annotations"
               messages=$(gh api "$annotations" --jq '.[].message')
               if ! grep -qE 'shutdown signal|lost communication' <<< "$messages"; then

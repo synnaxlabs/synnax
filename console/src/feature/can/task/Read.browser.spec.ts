@@ -22,7 +22,7 @@ import {
   selectFromDropdown,
 } from "@/platform/task/testutil";
 
-preloadForms(CAN.Task.FORMS);
+await preloadForms(CAN.Task.FORMS);
 
 const client = createTestClient();
 

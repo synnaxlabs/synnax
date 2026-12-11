@@ -216,7 +216,7 @@ protected:
 
     /// @brief runs one scan and returns the status that it saved for server.
     [[nodiscard]] srv::Status scan(Scanner &scanner, const srv::Server &server) const {
-        ASSERT_NIL_P(scanner.scan({}));
+        EXPECT_NIL(scanner.scan({}));
         return stored_status(server);
     }
 };
@@ -575,12 +575,6 @@ TEST_F(TestScanTask, testGetEndpointsUnreachable) {
     ASSERT_EQ(ctx->statuses.size(), 1);
     EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(ctx->statuses[0].message, "Failed to get endpoints");
-}
-
-/// @brief it should keep no legacy devices, since it checks the servers on the rack.
-TEST_F(TestScanTask, testConfigKeepsNoDevices) {
-    const Scanner scanner(ctx, task, conn_pool, store, reader);
-    EXPECT_FALSE(scanner.config().make.has_value());
 }
 
 /// @brief Tests that exec() returns false for unknown commands.
@@ -1185,7 +1179,7 @@ TEST_F(TestScanTask, testRenewalIgnoresUnreachableServer) {
 TEST_F(TestScanTask, testScanSavesDriverCertificate) {
     ctx->set_rack_name(rack.name);
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    ASSERT_NIL_P(scanner.scan({}));
+    ASSERT_NIL(scanner.scan({}));
     const auto current = ASSERT_NIL_P(store->current());
     const auto records = ASSERT_NIL_P(
         client->certificates.retrieve(synnax::certificate::Where{.racks = rack.key})
@@ -1205,7 +1199,7 @@ TEST_F(TestScanTask, testRenewalFailureIsPartialScan) {
     std::ofstream(corrupt) << "not a certificate";
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto server = create_server({.endpoint = this->server->endpoint()});
-    const auto err = scanner.scan({}).second;
+    const auto err = scanner.scan({});
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -1230,7 +1224,7 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     );
     denied->set_rack_name(rack.name);
     Scanner scanner(denied, task, conn_pool, store, reader);
-    const auto err = scanner.scan({}).second;
+    const auto err = scanner.scan({});
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
         err.data(),
