@@ -39,6 +39,13 @@ const HARDWARE_RULE: Notifications.Rule = {
   warningsDelayed: true,
 };
 
+// The Core still writes statuses for legacy devices, which the Console no longer shows.
+// A state of a thing never in use never notifies.
+const LEGACY_DEVICE_RULE: Notifications.Rule = {
+  kind: () => "state",
+  inUse: async () => await Promise.resolve(false),
+};
+
 const RULES: Notifications.Rules = {
   ethercat_master: HARDWARE_RULE,
   ethercat_slave: EtherCAT.Slave.NOTIFICATION_RULE,
@@ -55,6 +62,7 @@ const RULES: Notifications.Rules = {
   udp_socket: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
   calculation: Channel.CALCULATION_NOTIFICATION_RULE,
+  device: LEGACY_DEVICE_RULE,
   ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(
