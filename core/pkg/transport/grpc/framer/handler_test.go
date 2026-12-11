@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	grpcframer "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -226,24 +225,26 @@ var _ = Describe("gRPC Framer Transport", func() {
 			)))
 		})
 
-		It("Should fail to receive an open command for a missing channel", func(
+		It("Should receive an open command for a missing channel", func(
 			ctx SpecContext,
 		) {
-			_, errs := serve(transport.FrameWriter, 1)
+			missing := distchannel.NewKey(1, 999999)
+			requests, _ := serve(transport.FrameWriter, 1)
 			exchange(
 				MustSucceed(client.Exec(ctx)),
 				0,
 				&grpcframer.WriterRequest{
 					Command: int32(framer.WriterCommandOpen),
-					Config: &grpcframer.WriterConfig{
-						Keys: []uint32{uint32(distchannel.NewKey(1, 999999))},
-					},
+					Config:  &grpcframer.WriterConfig{Keys: []uint32{uint32(missing)}},
 				},
 			)
-			Eventually(errs).Should(Receive(MatchError(query.ErrNotFound)))
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Command).To(Equal(framer.WriterCommandOpen))
+			Expect(open.Config.Keys).To(Equal(channel.Keys{missing}))
 		})
 
-		It("Should not resolve the keys of a set authority command", func(
+		It("Should not resolve the keys of an open or set authority command", func(
 			ctx SpecContext,
 		) {
 			keys := createVirtualChannel(ctx, telem.Int32T)
@@ -280,7 +281,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			for range 4 {
 				Eventually(requests).Should(Receive())
 			}
-			Expect(resolver.calls.Load()).To(Equal(int32(1)))
+			Expect(resolver.calls.Load()).To(BeZero())
 		})
 
 		It("Should receive a set authority command for a missing channel", func(

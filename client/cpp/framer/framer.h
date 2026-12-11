@@ -140,9 +140,14 @@ class Codec {
         std::vector<channel::Key> keys;
         /// @brief the position of each requested key in keys.
         std::unordered_map<channel::Key, std::size_t> index;
+        /// @brief true when the state has no encoder types, so it cannot encode.
+        bool decode_only = false;
         Agreement enc, dec;
 
         State() = default;
+        /// @brief builds the state of the given keys, in any order, with no encoder
+        /// types. The decoder reads its types from the first frame of the state.
+        explicit State(const std::vector<channel::Key> &keys);
         /// @brief builds the state of the given keys and their data types, in any
         /// order. The data types are the encoder's agreed types; the decoder reads its
         /// own from the first frame of the state.
@@ -209,6 +214,12 @@ public:
         const std::vector<channel::Key> &keys,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
     );
+
+    /// @brief updates the codec to decode frames of the given channels without
+    /// retrieving them, since a decoder reads their data types from the frames. An
+    /// empty list leaves the codec unchanged. encode() throws while the new state is
+    /// the codec's newest.
+    void update_decode_only(const std::vector<channel::Key> &keys);
 
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
@@ -277,7 +288,8 @@ public:
 
     /// @brief sets the channels to stream from the Synnax cluster, replacing any
     /// channels set during construction or a previous call to set_channels().
-    /// @returns an error. If error.ok() is false, then the streamer has failed and
+    /// @returns x::errors::NOT_FOUND if a channel does not exist, and the streamer
+    /// keeps its previous channels. For any other error, the streamer has failed and
     /// must be closed.
     /// @param channels - the channels to stream.
     /// @note set_channels is not safe to call concurrently with itself or with close(),
