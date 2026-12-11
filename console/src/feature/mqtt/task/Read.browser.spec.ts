@@ -74,7 +74,7 @@ const UNREACHABLE = {
     "reach the broker.",
 } as const satisfies ScannerReply;
 
-preloadForms(MQTT.Task.FORMS);
+await preloadForms(MQTT.Task.FORMS);
 
 const TOPIC = "plant/oven";
 

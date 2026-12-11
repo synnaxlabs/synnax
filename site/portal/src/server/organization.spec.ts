@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { uuid } from "@synnaxlabs/x";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { memory } from "@/server/directory";
 import {
   adoptTeam,
@@ -54,11 +54,7 @@ const organizationOf = (
 });
 
 describe("organization", () => {
-  let store: Memory;
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-  beforeEach(async () => await store.clear());
+  const store = useMemory();
 
   describe("ensurePersonal", () => {
     it("should create the user's personal organization on first sight", async () => {
