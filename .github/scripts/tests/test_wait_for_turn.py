@@ -13,7 +13,9 @@ import json
 import sys
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from email.message import Message
+from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 
@@ -39,6 +41,9 @@ class FakeAPI:
         self.job_table: dict[str, dict[str, dict[str, Any]]] = {}
         self.failures: list[Exception] = []
         self.queue_calls = 0
+
+    def report(self) -> None:
+        pass
 
     def __call__(self, url: str, body: dict[str, Any] | None) -> Any:
         if self.failures:
@@ -346,6 +351,54 @@ class TestHttp:
 
         resp = Http(token="token", urlopen=urlopen)("https://api.github.com", None)
         assert resp == {"jobs": []}
+
+
+class TestHttpCount:
+    """Tests for the count of REST requests and its report."""
+
+    @staticmethod
+    def urlopen(left: str) -> Callable[..., io.BytesIO]:
+        class Response(io.BytesIO):
+            headers = Message()
+
+        Response.headers["X-RateLimit-Remaining"] = left
+        Response.headers["X-RateLimit-Used"] = str(15000 - int(left))
+
+        def urlopen(*_: object, **__: object) -> io.BytesIO:
+            return Response(b"{}")
+
+        return urlopen
+
+    def test_should_count_rest_requests_but_not_graphql(self) -> None:
+        http = Http(token="token", urlopen=self.urlopen("14000"))
+        http("https://api.github.com/repos/a/b/actions/runs", None)
+        http("https://api.github.com/graphql", {"query": ""})
+        http("https://api.github.com/repos/a/b/actions/runs", None)
+        assert http.rest_calls == 2
+        assert http.limits == "remaining=14000 used=1000"
+
+    def test_should_count_a_failed_request(self) -> None:
+        def urlopen(*_: object, **__: object) -> None:
+            raise HTTPError("url", 404, "error", Message(), None)
+
+        http = Http(token="token", urlopen=urlopen)
+        with pytest.raises(HTTPError):
+            http("https://api.github.com/repos/a/b", None)
+        assert http.rest_calls == 1
+
+    def test_should_add_the_count_to_the_job_total(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+        (tmp_path / "gh_rest_calls").write_text("3\n")
+        http = Http(token="token", urlopen=self.urlopen("900"))
+        http("https://api.github.com/repos/a/b", None)
+        http.report()
+        assert capsys.readouterr().err == "gh-rest: job=4 remaining=900 used=14100\n"
+        assert (tmp_path / "gh_rest_calls").read_text() == "3\n1\n"
 
 
 class TestMain:

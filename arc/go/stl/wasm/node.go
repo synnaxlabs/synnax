@@ -19,6 +19,7 @@ import (
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/tetratelabs/wazero/api"
 	"go.uber.org/zap"
@@ -63,6 +64,7 @@ type nodeImpl struct {
 	// batch is nil when the node's signature does not admit vectorization.
 	batch        *batchCall
 	inputsJoined bool
+	faultGuard   fault.Guard
 }
 
 // trapCause returns the error that wazero wrapped in its stack trace, or err if none.
@@ -80,6 +82,7 @@ func (n *nodeImpl) call(ctx context.Context) ([]result, error) {
 	}
 	copy(n.stack, n.params)
 	if err := n.fn.CallWithStack(ctx, n.stack); err != nil {
+		n.faultGuard.Check(err)
 		return nil, trapCause(err)
 	}
 	if n.memBase == 0 {
@@ -119,6 +122,7 @@ func (n *nodeImpl) dataFresh() bool {
 func (n *nodeImpl) Next(ctx node.Context) {
 	defer func() {
 		if r := recover(); r != nil {
+			n.faultGuard.Check(r)
 			ctx.ReportError(errors.Newf("WASM trap in node %s: %v", n.ir.Key, r))
 		}
 	}()
