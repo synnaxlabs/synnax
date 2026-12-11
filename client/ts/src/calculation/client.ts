@@ -137,7 +137,7 @@ export class Client extends statused.Client<
    * calculation reads, directly or through another calculation.
    * @throws {Error} if the read of a cached output channel fails. The Core created the
    * calculations and refuses a create of the same inputs again, so retrieve them by
-   * output instead.
+   * output instead. The name of an input finds the output that the create made for it.
    */
   override async create(
     input: CreateInput,
@@ -196,9 +196,10 @@ export class Client extends statused.Client<
   }
 
   /**
-   * Deletes calculations. The output of each one stays as a channel that no calculation
-   * writes. When the client caches an output, the cached channel holds no calculation
-   * before the delete resolves. A key with no calculation is not an error.
+   * Deletes calculations with their statuses. The output of each one stays as a channel
+   * that no calculation writes. When the client caches an output, the cached channel
+   * holds no calculation before the delete resolves. A key with no calculation is not
+   * an error.
    * @throws {Error} if the read of a cached output channel fails. The Core deleted the
    * calculations, so a delete of the same keys again is safe.
    */
