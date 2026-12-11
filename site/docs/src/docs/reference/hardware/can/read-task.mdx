@@ -34,9 +34,11 @@ A task holds entries. An entry reads the messages of one ICD.
 - **Timestamps** -> the task stamps each message with the time that the kernel received
   its frame.
 - **No poll** -> a CAN device sends its frames on its own, so an entry has no query.
-- **Bad values** -> a field that fails to decode drops the values of its index channel
-  for that message. The other fields still write, and the task shows the warning "Failed
-  to decode message".
+- **Bad values** -> when a field of a frame fails to decode, the task writes no sample
+  for that frame to the index channel of the field, or to any channel on that index. A
+  virtual channel loses only its own sample. The task shows the warning "Failed to
+  decode message".
+- **Many tasks** -> more than one read task can read one bus.
 
 <Divider.Divider x />
 
@@ -198,6 +200,19 @@ An entry has a query. A CAN task cannot poll.
 <Problem.Fix>
 
 Remove `poll` from the entry.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Dropped frames"}>
+<Problem.Cause>
+
+Frames arrived faster than the task read them, and the kernel dropped some.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read fewer CAN IDs in one task, or lower the load on the computer that runs the Driver.
 
 </Problem.Fix>
 </Problem.Item>

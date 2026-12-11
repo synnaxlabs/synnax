@@ -110,7 +110,9 @@ with the interface, and the task fails with a message that holds the `ip link` c
 that fixes the interface. The Driver checks only CAN FD on a virtual `vcan` interface,
 which has no bitrate.
 
-All tasks on one bus share one interface.
+Each task on a bus opens its own socket on the interface, so many read and write tasks
+can run on one bus at the same time. The socket of a read task takes only the frames of
+its CAN IDs.
 
 <Divider.Divider x />
 
