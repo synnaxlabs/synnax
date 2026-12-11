@@ -45,8 +45,8 @@ APIKey struct {
     }
     previous_hash bytes           {
         @doc value """
-            is the SHA-256 hash of the secret before the last rotation, or empty. It
-            logs in until the current secret does.
+            is the SHA-256 hash of the secret that a rotation replaced, or empty. It
+            logs in until a newer secret logs in.
         """
     }
 

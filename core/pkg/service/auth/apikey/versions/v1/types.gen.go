@@ -35,8 +35,8 @@ type APIKey struct {
 	Created telem.TimeStamp `json:"created" msgpack:"created"`
 	// Expires is when the key stops logging in. TimeStamp max means never.
 	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
-	// PreviousHash is the SHA-256 hash of the secret before the last rotation, or
-	// empty. It logs in until the current secret does.
+	// PreviousHash is the SHA-256 hash of the secret that a rotation replaced, or
+	// empty. It logs in until a newer secret logs in.
 	PreviousHash []byte `json:"previous_hash" msgpack:"previous_hash"`
 }
 
