@@ -4942,13 +4942,14 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     core->lose();
     ASSERT_NIL(low.write(at(0, base)));
-    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND)));
+    // Once low spools a frame, it knows that the Core is gone, so its next write keeps
+    // the frame for the outage before high takes the channel.
     ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND)));
     ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
     *high_holds = true;
     for (int i = 2; i <= 4; i++)
         ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * i)));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
     // high comes back first and waits for the earlier frames of low, then the Core
     // goes away again.
     core->up();
@@ -5070,6 +5071,45 @@ TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {
     ASSERT_NIL(high.close());
     ASSERT_NIL(low.close());
     ASSERT_EQ(core->taken(), (std::vector<float>{0, 1}));
+}
+
+/// @brief it should show a live frame that the Core refused on the task status, and
+/// say that the frames after it can be lost.
+TEST_F(ForwarderSpoolTest, ShowsALiveFrameThatTheCoreRefused) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto high_warnings = std::make_shared<Warnings>();
+    Forwarder low(
+        core,
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    Forwarder high(
+        core,
+        {.channels = {1},
+         .authorities = {0},
+         .subject = {.key = "high", .name = "high"}},
+        {.warn = record(high_warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_NIL(high.opened());
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND * 10)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
+    ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * 5)));
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(high_warnings->snapshot(), [](auto &w) {
+        return w.first == "The Core refused frames" &&
+               w.second.find("can be lost") != std::string::npos;
+    }));
+    ASSERT_NIL(high.close());
+    ASSERT_NIL(low.close());
 }
 
 /// @brief it should spool a frame that a task wrote during an outage, when another
