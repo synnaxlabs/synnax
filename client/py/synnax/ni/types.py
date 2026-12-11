@@ -8,9 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from uuid import uuid4
 
-from synnax import device, rack as rack_, task
+from synnax import task
 from synnax.exceptions import ValidationError
 from synnax.ni.types_gen import (
     AIChannel,
@@ -98,6 +97,8 @@ class AnalogWriteTask(
     :param name: A human-readable name for the task.
     :param state_rate: The rate at which to write task channel states to the Synnax
         cluster.
+    :param execution_rate: The rate of the hardware clock that applies commands to the
+        outputs. 0 writes each command at once, with no clock.
     :param data_saving_disabled: Whether to only stream state data for real-time
         consumption instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -114,6 +115,7 @@ class AnalogWriteTask(
         device: object = None,
         name: str = "",
         state_rate: CrudeRate = 10,
+        execution_rate: CrudeRate = 0,
         data_saving_disabled: bool = False,
         auto_start: bool = False,
         channels: Sequence[AOChannel] | None = None,
@@ -126,6 +128,7 @@ class AnalogWriteTask(
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = AnalogWriteConfig(
             state_rate=Rate(state_rate),
+            execution_rate=Rate(execution_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
             channels=list(channels) if channels is not None else [],
@@ -243,6 +246,8 @@ class DigitalWriteTask(
     :param name: A human-readable name for the task.
     :param state_rate: The rate at which to write task channel states to the Synnax
         cluster.
+    :param execution_rate: The rate of the hardware clock that applies commands to the
+        outputs. 0 writes each command at once, with no clock.
     :param data_saving_disabled: Whether to only stream state data for real-time
         consumption instead of saving it permanently within Synnax.
     :param auto_start: Whether to start the task automatically when it is created.
@@ -259,6 +264,7 @@ class DigitalWriteTask(
         device: object = None,
         name: str = "",
         state_rate: CrudeRate = 10,
+        execution_rate: CrudeRate = 0,
         data_saving_disabled: bool = False,
         auto_start: bool = False,
         channels: Sequence[DOChannel] | None = None,
@@ -271,45 +277,9 @@ class DigitalWriteTask(
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = DigitalWriteConfig(
             state_rate=Rate(state_rate),
+            execution_rate=Rate(execution_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-
-
-class Device(device.Device):
-    """A National Instruments device.
-
-    :param identifier: Channel name prefix for all channels on this device.
-    :param name: Human-readable name for the device.
-    :param model: Device model (e.g. "NI 9205", "NI 9263").
-    :param location: Physical location or description.
-    :param rack: Rack key this device belongs to.
-    :param key: Unique key for the device. Auto-generated if empty.
-    :param configured: Whether the device has been configured.
-    """
-
-    def __init__(
-        self,
-        *,
-        identifier: str,
-        name: str = "",
-        model: str = "",
-        location: str = "",
-        rack: rack_.Key = 0,
-        key: device.Key = "",
-        configured: bool = False,
-    ):
-        if not key:
-            key = str(uuid4())
-        super().__init__(
-            key=key,
-            location=location,
-            rack=rack,
-            name=name,
-            make=MAKE,
-            model=model,
-            configured=configured,
-            properties={"identifier": identifier},
-        )

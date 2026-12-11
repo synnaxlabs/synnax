@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 )
 
 // Flag names used for starting a Synnax Core.
@@ -32,6 +33,7 @@ const (
 	FlagSlowConsumerTimeout = "slow-consumer-timeout"
 	FlagStreamPartSize      = "stream-part-size"
 	FlagSessionIdleTimeout  = "session-idle-timeout"
+	FlagIdempotencyTTL      = "idempotency-ttl"
 	FlagKeyMaxLifetime      = "api-key-max-lifetime"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
@@ -114,6 +116,13 @@ func AddFlags(cmd *cobra.Command) {
 		FlagSessionIdleTimeout,
 		auth.DefaultIdleTimeout,
 		"End a session after this long without a request from its client",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
+		FlagIdempotencyTTL,
+		idempotency.DefaultTTL,
+		"Keep the record of a create with an idempotency key for this long, so a "+
+			"retry in that time does not create again",
 	)
 	duration.AddFlag(
 		cmd.Flags(),

@@ -10,6 +10,7 @@
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 
 import { Arc } from "@/feature/arc";
+import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
 import { Device } from "@/feature/device";
@@ -34,8 +35,8 @@ import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
 const useNoLinks = () => ({});
-const useTypedUDPLinks = () => ({ udp_socket: UDP.Socket.useLink() });
-const useUDPLinks = FLAGS.typedUDPSockets ? useTypedUDPLinks : useNoLinks;
+const useTypedCANLinks = () => ({ can_bus: CAN.Bus.useLink() });
+const useCANLinks = FLAGS.typedCANBuses ? useTypedCANLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -64,7 +65,8 @@ const useLinks = (): void => {
       table: Table.useLink(),
       task: Task.useLink(),
       tcp_server: TCP.Server.useLink(),
-      ...useUDPLinks(),
+      udp_socket: UDP.Socket.useLink(),
+      ...useCANLinks(),
     },
     DEPS,
   );

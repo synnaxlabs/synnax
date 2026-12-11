@@ -63,7 +63,7 @@ export const NETWORK: Network[] = [
   { ...Sift.Environment.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
   { ...Serial.Port.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
   { ...TCP.Server.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
-  { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
+  { ...UDP.Socket.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
   { ...CAN.Device.NETWORK, ContextMenuItems: CAN.ContextMenuItems },
 ];
 
@@ -98,14 +98,12 @@ export const FIND_HARDWARE: Findable[] = [
 ];
 
 const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
-  ...(FLAGS.typedUDPSockets
-    ? { [UDP.Device.INTEGRATION_KEY]: UDP.Socket.Connect }
-    : {}),
+  ...(FLAGS.typedCANBuses ? { [CAN.Device.INTEGRATION_KEY]: CAN.Bus.Connect } : {}),
 };
 
 /**
- * The integrations that the connect picker connects by address. With `typedUDPSockets`
- * on, a new UDP socket goes to its typed socket table.
+ * The integrations that the connect picker connects by address. With `typedCANBuses`
+ * on, a new CAN bus goes to its typed bus table.
  */
 export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
   const Connect = TYPED_CONNECTS[n.key];

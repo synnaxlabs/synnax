@@ -17,11 +17,13 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -137,6 +139,26 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(
 			reveal(ctx, as[server.BearerAuth](s.Auth.Variant).Token),
 		).To(Equal("tok"))
+	})
+
+	It("Should keep the group of a device", func(ctx SpecContext) {
+		dev := create(ctx, "http", "api.example.com", map[string]any{"version": 1})
+		g := group.Group{
+			Key:    uuid.New(),
+			Name:   "APIs",
+			Scope:  resource.TypeDevice,
+			Parent: new(racks.EmbeddedKey.ResourceID()),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := gorp.NewCreate[group.Key, group.Group]().
+				Entry(&g).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+		})).To(Succeed())
+		run(ctx)
+		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
 	})
 
 	It("Should use plain text when secure is false", func(ctx SpecContext) {
@@ -341,15 +363,12 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	DescribeTable("Should quarantine a device that cannot move",
+	DescribeTable("Should drop a device that cannot move",
 		func(ctx SpecContext, location string, props map[string]any) {
 			secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
 			dev := create(ctx, "http", location, props)
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
-			b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(devices.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
 				Exists(ctx, db)).To(BeFalse())

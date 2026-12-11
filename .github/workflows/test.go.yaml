@@ -72,14 +72,17 @@ on:
       warm:
         description:
           Whether to build the packages that the suites import instead of testing, in
-          one job for each OS, and save that build for warmed runs to restore
+          one job for each OS, and save that build for warmed runs to restore. A warm
+          run deletes the older cache of each kind before it saves, which needs actions
+          write.
         required: false
         type: boolean
         default: false
       warmed:
         description:
           Whether warm.go.yaml saves a build cache of this module on Ubuntu, which a
-          Ginkgo run on Ubuntu then restores
+          Ginkgo run on Ubuntu then restores. Its lint and fix caches then save only in
+          the warm run.
         required: false
         type: boolean
         default: false
@@ -100,11 +103,24 @@ on:
     secrets:
       CODECOV_TOKEN:
         required: false
+  # The compile CPU measure of the warm build runs it by hand.
   workflow_dispatch:
     inputs: *inputs
 
-permissions:
-  contents: read
+# A warm run deletes the older cache of each kind before it saves, so each job that saves
+# asks for actions write. A called workflow gets no more than its caller grants, so each
+# caller grants it too.
+
+# A warm dispatch that saves, on main and without actiongraph, queues with warm.go.yaml,
+# or its delete and save race a warm run of main. A group holds one pending run, so a
+# run that saves nothing stays out of it. A called run takes the caller's workflow name,
+# so only a dispatch of this workflow joins that queue.
+concurrency:
+  group:
+    ${{ github.workflow == 'Test - Go' && github.ref == 'refs/heads/main' && inputs.warm
+    && !inputs.actiongraph && 'warm-go' || format('test-go-{0}-{1}', github.run_id,
+    inputs.coverage_flag) }}
+  cancel-in-progress: false
 
 # The proxy drops streams at times, so a failed fetch falls back to the source.
 env:
@@ -124,6 +140,9 @@ jobs:
       Lint (${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
     if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
+    permissions:
+      actions: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -300,12 +319,14 @@ jobs:
       # The config reports only lines changed since the merge base, which the
       # complexity linters need until their old findings are split (SY-6110). Every
       # other linter reports the whole module, so a run still catches a finding on a
-      # line no change touched.
+      # line no change touched. Lint compiles the export data of each package, and four
+      # compiles of the Core at once fill the 16 GB of the runner, which then stops.
       - name: Lint
         shell: bash
         working-directory: ${{ inputs.directory }}
         env:
           CGO_ENABLED: "0"
+          GOFLAGS: -p=2
           GOOS: ${{ matrix.goos }}
           COMPLEXITY: funlen,gocognit,maintidx,nestif
           SHARD: ${{ matrix.shard }}
@@ -336,9 +357,12 @@ jobs:
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
-      # serve this lint.
+      # serve this lint. Only Linux saves: the store has no room for the caches of the
+      # other GOOS, which only full runs use.
       - name: Trim the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if: &save-lint >-
+          ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
+          !inputs.actiongraph && (inputs.warm || !inputs.warmed) }}
         env:
           START: ${{ steps.start.outputs.seconds }}
         run: |
@@ -350,9 +374,10 @@ jobs:
       # A failed lint leaves a cache that pull requests would restore, so only a
       # passing lint on main saves.
       - name: Save the Go caches
-        if: success() && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: *save-lint
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: ${{ inputs.warm }}
           path: *lint-cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
@@ -363,6 +388,9 @@ jobs:
   fix:
     name: Go fix (${{ matrix.goos }})
     if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
+    permissions:
+      actions: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -447,7 +475,9 @@ jobs:
       # with an mtime from before the build did not serve this run, and go fix uses no
       # golangci-lint entry.
       - name: Trim the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if: &save-fix >-
+          ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
+          !inputs.actiongraph && (inputs.warm || !inputs.warmed) }}
         env:
           START: ${{ steps.start.outputs.seconds }}
         run: |
@@ -458,9 +488,10 @@ jobs:
           du -sh ~/.cache/go-build
 
       - name: Save the Go caches
-        if: success() && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: *save-fix
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: ${{ inputs.warm }}
           path: *lint-cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
@@ -468,6 +499,9 @@ jobs:
     name:
       Test (${{ matrix.os }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
+    permissions:
+      actions: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -756,12 +790,14 @@ jobs:
       # serve this run. A size budget below the size of one build deletes entries that
       # the run used. A failed run used only a part of the cache, so only a run that
       # passes trims and saves. A Ginkgo run that restored the warm cache saves
-      # nothing, because the warm run keeps that cache at the head of main.
+      # nothing, because the warm run keeps that cache at the head of main. The store
+      # has no room for the Windows cache of a warmed module.
       - name: Trim the Go build cache
-        if: >-
+        if: &save-test >-
           ${{ success() && github.ref == 'refs/heads/main' && !inputs.actiongraph &&
           (inputs.warm || matrix.shard == 1 &&
-          !startsWith(steps.cache.outputs.cache-matched-key, 'go-warm-')) }}
+          !startsWith(steps.cache.outputs.cache-matched-key, 'go-warm-') &&
+          !(inputs.warmed && runner.os == 'Windows')) }}
         shell: bash
         env:
           BUILD: ${{ steps.key.outputs.build }}
@@ -776,12 +812,10 @@ jobs:
       # only the first saves. Its cache holds no test build of the other shards: it
       # holds most of the packages they import.
       - name: Save the Go caches
-        if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && !inputs.actiongraph &&
-          (inputs.warm || matrix.shard == 1 &&
-          !startsWith(steps.cache.outputs.cache-matched-key, 'go-warm-')) }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: *save-test
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: ${{ inputs.warm }}
           path: |
             ${{ steps.key.outputs.build }}
             ${{ steps.key.outputs.modules }}
@@ -804,6 +838,7 @@ jobs:
     name: Specs
     needs: test
     if: *filtered
+    permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

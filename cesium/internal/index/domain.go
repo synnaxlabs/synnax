@@ -327,6 +327,32 @@ func (i *Domain) Coverage(
 	return end, count, nil
 }
 
+// NextStart returns the start of the first domain after ref that does not continue the
+// domains that hold ref, or telem.TimeStampMax when there is none.
+func (i *Domain) NextStart(
+	ctx context.Context,
+	ref telem.TimeStamp,
+) (start telem.TimeStamp, err error) {
+	iter := i.DB.OpenCursor(domain.IterRange(ref.SpanRange(telem.TimeSpanMax)))
+	defer func() {
+		if err = errors.Combine(err, iter.Close()); err != nil {
+			start = 0
+		}
+	}()
+	if !iter.SeekFirst(ctx) {
+		return telem.TimeStampMax, nil
+	}
+	if !iter.TimeRange().ContainsStamp(ref) {
+		return iter.TimeRange().Start, nil
+	}
+	for end := iter.TimeRange().End; iter.Next(); end = iter.TimeRange().End {
+		if start = iter.TimeRange().Start; start != end {
+			return start, nil
+		}
+	}
+	return telem.TimeStampMax, nil
+}
+
 // position returns the position in the current domain of iter of the first sample at or
 // after ts.
 func (i *Domain) position(

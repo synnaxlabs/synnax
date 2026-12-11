@@ -175,6 +175,7 @@ export class Client<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      onMissed: (callback) => cache.onMissed(callback),
       applied: async () => await cache.applied(),
       send,
       reduce: spec.actions.reduceAll,
@@ -297,6 +298,19 @@ export class Client<
    */
   async dispatch(key: Key, actions: A | A[]): Promise<void> {
     await this.dispatcher.send(key, array.toArray(actions));
+  }
+
+  /**
+   * Builds the batch entry that dispatches the actions to the resource. The entry
+   * applies the actions to the cached resource until the Core echoes them.
+   */
+  protected dispatchRequest<B extends A>(key: Key, actions: B[]) {
+    return this.dispatcher.request(
+      `${this.spec.path}/dispatch`,
+      key,
+      actions,
+      this.spec.actions.dispatchResZ,
+    );
   }
 
   /**

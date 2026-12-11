@@ -80,7 +80,8 @@ if [ "$(gh api "$GATE" --jq '.check_runs[0].conclusion')" = failure ]; then
 fi
 
 # The span from the head commit to a later merge queue removal for failed checks that
-# no new enqueue followed.
+# no new enqueue followed. A removal by a bot counts too: pull_unmergeable.py removes a
+# failed entry before the queue does.
 # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
 SPAN=$(gh api graphql -F p="$PR" -f o="${REPO%/*}" -f r="${REPO#*/}" -f query='
 query($o: String!, $r: String!, $p: Int!) {
@@ -91,14 +92,21 @@ query($o: String!, $r: String!, $p: Int!) {
         last: 1
         itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]
       ) {
-        nodes { ... on RemovedFromMergeQueueEvent { createdAt reason } }
+        nodes {
+          ... on RemovedFromMergeQueueEvent {
+            createdAt
+            reason
+            actor { __typename }
+          }
+        }
       }
     }
   }
 }' --jq '.data.repository.pullRequest
     | .commits.nodes[0].commit.committedDate as $head
     | .timelineItems.nodes[0] as $removal
-    | select($removal.reason == "failed_checks" and $removal.createdAt > $head)
+    | select(($removal.reason == "failed_checks" or ($removal.reason == "manual"
+        and $removal.actor.__typename == "Bot")) and $removal.createdAt > $head)
     | "\($head)..\($removal.createdAt)"')
 # The removal cancels the runs of its merge group, so a failed run can end cancelled.
 if [ -n "$SPAN" ]; then

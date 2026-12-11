@@ -13,6 +13,8 @@ package service
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/sha256"
 	"fmt"
@@ -22,7 +24,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
@@ -57,6 +58,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -156,6 +158,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 7 days.
 	SessionIdleTimeout time.Duration
+	// IdempotencyTTL is how long the Core keeps the record of a create that carried an
+	// idempotency key.
+	//
+	// [OPTIONAL] - Defaults to idempotency.DefaultTTL.
+	IdempotencyTTL time.Duration
 	// APIKeyMaxLifetime is the longest lifetime of an API key that a client creates.
 	//
 	// [OPTIONAL] - Defaults to zero, which means no limit.
@@ -220,6 +227,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.SessionIdleTimeout,
 		other.SessionIdleTimeout,
 	)
+	c.IdempotencyTTL = override.Numeric(c.IdempotencyTTL, other.IdempotencyTTL)
 	c.APIKeyMaxLifetime = override.Numeric(c.APIKeyMaxLifetime, other.APIKeyMaxLifetime)
 	c.AuthMethods = override.Slice(c.AuthMethods, other.AuthMethods)
 	c.OIDCProviders = override.Slice(c.OIDCProviders, other.OIDCProviders)
@@ -261,6 +269,12 @@ type Layer struct {
 	// IdempotencySecret is the key that the API hashes each keyed create with. It is
 	// derived from LayerConfig.SecretsKey, so it stays the same across restarts.
 	IdempotencySecret []byte
+	// IdempotencySeal seals what a keyed create stores to replay its response, such as
+	// the secret of a new API key. Its key is derived from LayerConfig.SecretsKey apart
+	// from IdempotencySecret, so a sealed value stays readable across restarts.
+	IdempotencySeal cipher.AEAD
+	// Idempotency deletes the records of keyed creates once they expire.
+	Idempotency *idempotency.Sweeper
 	// Group is for grouping related resources.
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
@@ -412,6 +426,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
+	g.Go(func() error { return l.Idempotency.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
@@ -472,6 +487,30 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		"synnax idempotency",
 		sha256.Size,
 	); err != nil {
+		return nil, err
+	}
+	sealKey, err := hkdf.Key(
+		sha256.New,
+		cfg.SecretsKey[:],
+		nil,
+		"synnax idempotency seal",
+		32,
+	)
+	if err != nil {
+		return nil, err
+	}
+	sealBlock, err := aes.NewCipher(sealKey)
+	if err != nil {
+		return nil, err
+	}
+	if l.IdempotencySeal, err = cipher.NewGCMWithRandomNonce(sealBlock); err != nil {
+		return nil, err
+	}
+	if l.Idempotency, err = idempotency.NewSweeper(idempotency.SweeperConfig{
+		Instrumentation: cfg.Child("idempotency"),
+		DB:              cfg.Distribution.DB,
+		TTL:             cfg.IdempotencyTTL,
+	}); err != nil {
 		return nil, err
 	}
 	cleanup, ok := service.NewOpener(ctx, &l.closer)
@@ -913,17 +952,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.OIDC) {
 		return nil, err
 	}
-	authenticators := map[auth.Method]auth.Authenticator{
-		auth.MethodPassword: l.Password,
-		auth.MethodAPIKey:   l.APIKey,
+	pick := func(m auth.Method, a auth.Authenticator) auth.Authenticator {
+		if len(cfg.AuthMethods) > 0 && !slices.Contains(cfg.AuthMethods, m) {
+			return nil
+		}
+		return a
+	}
+	authenticators := auth.Authenticators{
+		Password: pick(auth.MethodPassword, l.Password),
+		APIKey:   pick(auth.MethodAPIKey, l.APIKey),
 	}
 	if len(cfg.OIDCProviders) > 0 {
-		authenticators[auth.MethodOIDC] = l.OIDC
+		authenticators.OIDC = pick(auth.MethodOIDC, l.OIDC)
 	}
-	if len(cfg.AuthMethods) > 0 {
-		authenticators = lo.PickByKeys(authenticators, cfg.AuthMethods)
-	}
-	if len(authenticators) == 0 {
+	if len(authenticators.Methods()) == 0 {
 		return nil, errors.Wrap(
 			validate.ErrValidation,
 			"no login method is accepted: oidc needs at least one provider",
@@ -1068,7 +1110,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Properties: map[string]func(msgpack.EncodedJSON) error{
 			can.Make: device.CheckProperties[can.Properties](),
-			udp.Make: device.CheckProperties(udp.Properties.CheckLocal),
 		},
 	}); !ok(err, l.Device) {
 		return nil, err
@@ -1413,6 +1454,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newArcTextMigration(storedArcConfig),
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
+			l.Device.DropMigration(l.RBAC.Policy, can.Make),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1544,6 +1586,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
 		RecordOf: l.TaskHolders.RecordOf,
+		Names:    l.Resource.Names,
 		Drops:    set.New(resource.TypeTask),
 		Deleters: map[resource.Type]impact.Deleter{
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
@@ -1609,10 +1652,11 @@ var rackedDevices = []resource.Type{
 	resource.TypeCANBus,
 }
 
-// movedDevices are the resource types that legacy devices move into. A device moves
-// when its service opens, or in a Composition migration that runs before the policy
-// migration. The policy migration runs once per store, so the list must be complete
-// before a stable release ships it.
+// movedDevices are the resource types that a policy on every legacy device also
+// covers: the types that legacy devices move into, and UDP sockets, which replace UDP
+// devices. A device moves when its service opens, or in a Composition migration that
+// runs before the policy migration. The policy migration runs once per store, so the
+// list must be complete before a stable release ships it.
 var movedDevices = []resource.Type{
 	resource.TypeNIChassis,
 	resource.TypeNIDevice,
@@ -1627,6 +1671,7 @@ var movedDevices = []resource.Type{
 	resource.TypeSiftEnvironment,
 	resource.TypeSerialPort,
 	resource.TypeTCPServer,
+	resource.TypeUDPSocket,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own

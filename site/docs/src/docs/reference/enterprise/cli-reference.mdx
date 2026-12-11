@@ -81,7 +81,7 @@ Sets the TLS key exchange groups that the Core accepts. `any` accepts the Go def
 `hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the ML-KEM-1024 groups,
 SecP384r1MLKEM1024 and MLKEM1024, and only the TLS_AES_256_GCM_SHA384 cipher suite.
 Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
-`--insecure`, and `cnsa2` needs `--no-driver`. See
+`--insecure`. See
 [Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
 </Field.Item>
@@ -240,6 +240,15 @@ In the environment variable, separate the methods with spaces:
 <Field.Item name="--session-idle-timeout" type="duration" default='"168h"' env="SYNNAX_SESSION_IDLE_TIMEOUT">
 
 Ends a login session after this long with no request from its client.
+
+</Field.Item>
+
+<Field.Item name="--idempotency-ttl" type="duration" default='"336h"' env="SYNNAX_IDEMPOTENCY_TTL">
+
+How long the Core keeps the record of a create that carried an idempotency key. A retry
+of that create with the same key in this time returns what the first call made, and
+creates nothing. The Driver uses this when it enrolls, so keep it at least as long as a
+Driver can stay offline. A value of 0 uses the default.
 
 </Field.Item>
 
@@ -417,6 +426,7 @@ Example files:
   "license-file": "/usr/local/synnax/synnax.lic",
   "debug": false,
   "session-idle-timeout": "168h",
+  "idempotency-ttl": "336h",
   "slow-consumer-timeout": "2.5s",
   "no-driver": false,
   "disable-integrations": [],
@@ -452,6 +462,7 @@ password: seldon
 license-file: /usr/local/synnax/synnax.lic
 debug: false
 session-idle-timeout: 168h
+idempotency-ttl: 336h
 slow-consumer-timeout: 2.5s
 no-driver: false
 disable-integrations: []
@@ -486,6 +497,7 @@ password = "seldon"
 license-file = "/usr/local/synnax/synnax.lic"
 debug = false
 session-idle-timeout = "168h"
+idempotency-ttl = "336h"
 slow-consumer-timeout = "2.5s"
 no-driver = false
 disable-integrations = []
@@ -558,8 +570,10 @@ Fields of a listener:
 
 <Field.Item name="loopback" id="listener-loopback">
   Binds the listener to the loopback interface only, so no other machine can reach it.
-  The address host must be `localhost` or `127.0.0.1`. By default, a listener binds its
-  port on every network interface.
+  The address host must be `localhost` or `127.0.0.1`. The host `localhost` binds both
+  `127.0.0.1` and the IPv6 loopback address `::1`, if the computer has IPv6. The host
+  `127.0.0.1` binds IPv4 only. By default, a listener binds its port on every network
+  interface.
 </Field.Item>
 
 </Field.List>
@@ -665,8 +679,9 @@ The `update` command updates the Core to a new version. Run it as an administrat
 <UpdateCommand os="linux" target="release" />
 
 The command downloads the Core for the computer from the Synnax releases and checks its
-signature. It does not install a file that fails the check. To update without internet
-access, download the binary on another computer and pass it with `--file`:
+minisign and ML-DSA signatures. It does not install a file unless both are valid. To
+update without internet access, download the binary on another computer and pass it with
+`--file`:
 
 <Releases.Code
   lang="bash"

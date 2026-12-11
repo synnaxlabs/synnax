@@ -332,6 +332,55 @@ var _ = Describe("Service", func() {
 			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
 	})
+
+	Describe("Group", func() {
+		It("Should keep a port only in a group under its rack", func(ctx SpecContext) {
+			r := create(ctx)
+			under := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(r.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			top := group.Group{Key: uuid.New(), Name: "Top", Scope: resource.TypeDevice}
+			Expect(gorp.NewCreate[group.Key, group.Group]().
+				Entries(&[]group.Group{under, top}).
+				Exec(ctx, tx)).To(Succeed())
+			move := func(g group.Key) error {
+				act := port.NewSetAction(port.SetPayload{
+					Path:  []string{"group"},
+					Value: g,
+				})
+				return svc.NewWriter(tx).Apply(ctx, r.Key, act)
+			}
+			Expect(move(under.Key)).To(Succeed())
+			var got port.Port
+			Expect(svc.NewRetrieve().
+				Where(port.MatchKeys(r.Key)).
+				Entry(&got).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(got.Group).To(Equal(&under.Key))
+			other := rack.Rack{Name: "Other"}
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			toOther := port.NewSetAction(port.SetPayload{
+				Path:  []string{"rack"},
+				Value: other.Key,
+			})
+			Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
+			got = port.Port{}
+			Expect(svc.NewRetrieve().
+				Where(port.MatchKeys(r.Key)).
+				Entry(&got).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(got.Group).To(BeNil())
+			Expect(
+				move(top.Key),
+			).To(MatchError(ContainSubstring("does not sit under rack")))
+			r.Key, r.Group = uuid.Nil(), &top.Key
+			Expect(svc.NewWriter(tx).Create(ctx, &r)).
+				To(MatchError(ContainSubstring("does not sit under rack")))
+		})
+	})
 })
 
 var _ = Describe("Channels", func() {
@@ -483,6 +532,45 @@ var _ = Describe("Channels", func() {
 			))
 		})).To(Succeed())
 		Expect(retrieve(ctx, p.Key).Writes).To(Equal(writes))
+	})
+
+	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		read := port.ReadChannels{
+			Index:    ch[0],
+			Channels: map[string]channel.Key{"/alt": ch[2]},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+				port.SetPayload{Path: []string{"reads", "entry#other"}, Value: read},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Reads).To(Equal(map[string]port.ReadChannels{
+			"entry#message": p.Reads["entry#message"],
+			"entry#other":   read,
+		}))
+	})
+
+	It("Should remove one entry of the writes and keep the others", func(
+		ctx SpecContext,
+	) {
+		p := createWithChannels(ctx)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+				port.SetPayload{
+					Path:  []string{"writes", "target#valve"},
+					Value: port.WriteChannel{Channel: ch[2]},
+				},
+			)); err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewRemoveAction(
+				port.RemovePayload{Path: []string{"writes"}, Key: "target#cmd"},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Writes).To(Equal(map[string]port.WriteChannel{
+			"target#valve": {Channel: ch[2]},
+		}))
 	})
 
 	DescribeTable(
