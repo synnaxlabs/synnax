@@ -1002,6 +1002,52 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 			),
 			"/S/A and /S/B both match KIND on the same value",
 		),
+		Entry(
+			"messages that match the same bits of a signed and an unsigned parameter",
+			xtceDoc(`<ParameterTypeSet>
+  <IntegerParameterType name="U8"><IntegerDataEncoding/></IntegerParameterType>
+  <IntegerParameterType name="I8">
+    <IntegerDataEncoding encoding="twosComplement"/>
+  </IntegerParameterType>
+</ParameterTypeSet>
+<ParameterSet>
+  <Parameter name="APID" parameterTypeRef="U8"/>
+  <Parameter name="KIND" parameterTypeRef="U8"/>
+  <Parameter name="SKIND" parameterTypeRef="I8"/>
+</ParameterSet>
+<ContainerSet>
+  <SequenceContainer name="H" abstract="true">
+    <EntryList><ParameterRefEntry parameterRef="APID"/></EntryList>
+  </SequenceContainer>
+  <SequenceContainer name="G1" abstract="true">
+    <EntryList><ParameterRefEntry parameterRef="KIND"/></EntryList>
+    <BaseContainer containerRef="H">
+      <RestrictionCriteria><Comparison parameterRef="APID" value="5"/></RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+  <SequenceContainer name="G2" abstract="true">
+    <EntryList><ParameterRefEntry parameterRef="SKIND"/></EntryList>
+    <BaseContainer containerRef="H">
+      <RestrictionCriteria><Comparison parameterRef="APID" value="6"/></RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+  <SequenceContainer name="A"><EntryList/>
+    <BaseContainer containerRef="G1">
+      <RestrictionCriteria>
+        <Comparison parameterRef="KIND" value="255"/>
+      </RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+  <SequenceContainer name="C"><EntryList/>
+    <BaseContainer containerRef="G2">
+      <RestrictionCriteria>
+        <Comparison parameterRef="SKIND" value="-1"/>
+      </RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+</ContainerSet>`),
+			"/S/A and /S/C both match SKIND on the same value",
+		),
 	)
 
 	It("Should keep the nearest restrictions when they tell every message apart",

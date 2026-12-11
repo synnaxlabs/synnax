@@ -460,7 +460,9 @@ func xtceMessages(order []*xtceSeq) ([]Message, error) {
 // xtceMatch is the restriction that a message keeps as its identifier.
 type xtceMatch struct {
 	param *xtceParam
-	// bits are the bits of the message that the identifier reads.
+	id    FieldIdentifier
+	// bits and raw are the bits of the message that the identifier reads and the
+	// value it matches there, as the claims of Check compare them.
 	bits BitRange
 	raw  uint64
 	// dropped is true when a container further up the base chain also has a
@@ -543,18 +545,26 @@ func xtceMessage(c *xtceSeq, name string, budget *int) (Message, xtceMatch, erro
 	if err := l.addContainer(c, 0); err != nil {
 		return Message{}, xtceMatch{}, err
 	}
-	id, match, err := l.identifier(c)
+	match, err := l.identifier(c)
 	if err != nil {
 		return Message{}, xtceMatch{}, err
 	}
+	p := BinaryPayload{Length: new(uint16((l.end + 7) / 8)), Fields: l.fields}
+	if match.param != nil {
+		p.Identifier = &Identifier{Variant: match.id}
+		if match.bits, match.raw, err = IdentifierBits(match.id, p); err != nil {
+			return Message{}, xtceMatch{}, dataErrorf(
+				"%s: the restriction on parameter %s: %s",
+				l.path,
+				match.param.name,
+				err.Error(),
+			)
+		}
+	}
 	return Message{
-		Key:  uuid.New(),
-		Name: name,
-		Payload: Payload{Variant: BinaryPayload{
-			Identifier: id,
-			Length:     new(uint16((l.end + 7) / 8)),
-			Fields:     l.fields,
-		}},
+		Key:     uuid.New(),
+		Name:    name,
+		Payload: Payload{Variant: p},
 	}, match, nil
 }
 
@@ -973,21 +983,24 @@ func xtceBounds(r *xtceRange, scale, offset float64) (lo, hi *float64, err error
 }
 
 // identifier returns the identifier of the message of c: the one equality comparison
-// of the restriction nearest to c in its chain of base containers. It returns nil when
-// no container in the chain has a restriction.
-func (l *xtceLayout) identifier(c *xtceSeq) (*Identifier, xtceMatch, error) {
+// of the restriction nearest to c in its chain of base containers. It returns a match
+// with no parameter when no container in the chain has a restriction.
+func (l *xtceLayout) identifier(c *xtceSeq) (xtceMatch, error) {
 	for s := c; s.base != nil; s = s.base {
 		r := s.def.Base.Restriction
 		if r == nil {
 			continue
 		}
-		id, match, err := l.match(s, r)
+		match, err := l.match(s, r)
+		if err != nil {
+			return xtceMatch{}, err
+		}
 		for a := s.base; a != nil && !match.dropped; a = a.base {
 			match.dropped = a.def.Base != nil && a.def.Base.Restriction != nil
 		}
-		return id, match, err
+		return match, nil
 	}
-	return nil, xtceMatch{}, nil
+	return xtceMatch{}, nil
 }
 
 // comparison returns the one comparison of the restriction r of s.
@@ -1031,26 +1044,26 @@ func (l *xtceLayout) comparison(s *xtceSeq, r *xtceCriteria) (xtceComparison, er
 func (l *xtceLayout) match(
 	s *xtceSeq,
 	r *xtceCriteria,
-) (*Identifier, xtceMatch, error) {
+) (xtceMatch, error) {
 	cmp, err := l.comparison(s, r)
 	if err != nil {
-		return nil, xtceMatch{}, err
+		return xtceMatch{}, err
 	}
 	if op := strings.TrimSpace(cmp.Operator); op != "" && op != "==" {
-		return nil, xtceMatch{}, l.unsupported("the comparison operator %s", op)
+		return xtceMatch{}, l.unsupported("the comparison operator %s", op)
 	}
 	if i := strings.TrimSpace(cmp.Instance); i != "" && i != "0" {
-		return nil, xtceMatch{}, l.unsupported("a comparison of instance %s", i)
+		return xtceMatch{}, l.unsupported("a comparison of instance %s", i)
 	}
 	p, ok := lookup(s.scope, cmp.ParameterRef, parametersOf)
 	if !ok {
-		return nil, xtceMatch{}, dataErrorf(
+		return xtceMatch{}, dataErrorf(
 			"%s: parameter %q does not exist", s.path, cmp.ParameterRef,
 		)
 	}
 	placed, ok := l.byParam[p]
 	if !ok {
-		return nil, xtceMatch{}, dataErrorf(
+		return xtceMatch{}, dataErrorf(
 			"%s: the restriction compares parameter %s, which the message does not "+
 				"hold",
 			l.path,
@@ -1059,21 +1072,14 @@ func (l *xtceLayout) match(
 	}
 	value, err := xtceRawValue(placed, cmp)
 	if err != nil {
-		return nil, xtceMatch{}, dataErrorf(
+		return xtceMatch{}, dataErrorf(
 			"%s: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
 		)
 	}
-	bits, err := NewBitRange(placed.field.Base())
-	if err != nil {
-		return nil, xtceMatch{}, dataErrorf(
-			"%s: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
-		)
-	}
-	raw, _ := RawBits(placed.field, value)
-	return &Identifier{Variant: FieldIdentifier{
-		Field: placed.field.Base().Key,
-		Value: value,
-	}}, xtceMatch{param: p, bits: bits, raw: raw}, nil
+	return xtceMatch{
+		param: p,
+		id:    FieldIdentifier{Field: placed.field.Base().Key, Value: value},
+	}, nil
 }
 
 // xtceRawValue returns the raw value that the comparison cmp tests the field of p for.
