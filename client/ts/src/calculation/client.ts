@@ -127,8 +127,8 @@ export class Client extends statused.Client<
   /**
    * Creates calculations. Each input names its output, or holds the name, and the
    * group if any, of a virtual output for the create to make. When the client caches
-   * an output, the cached channel holds its calculation and data type before the create
-   * resolves.
+   * an output, the cached channel holds the data type that the Core stored before the
+   * create resolves.
    * @throws {ValidationError} if a calculation is not valid, if an input names both or
    * neither of an output and a name, or if an output stores its samples or has another
    * writer.
