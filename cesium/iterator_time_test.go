@@ -72,13 +72,19 @@ func createTimed(
 	}
 }
 
-// readWhole reads cfg over every sample of db in one Next.
-func readWhole(db *cesium.DB, cfg cesium.IteratorConfig) cesium.Frame {
+// readSpan reads cfg in one Next from the first sample, or in one Prev from the last
+// when backward is set.
+func readSpan(db *cesium.DB, cfg cesium.IteratorConfig, backward bool) cesium.Frame {
 	GinkgoHelper()
 	cfg.Bounds = telem.TimeRangeMax
 	iter := MustSucceed(db.OpenIterator(cfg))
-	Expect(iter.SeekFirst()).To(BeTrue())
-	Expect(iter.Next(wholeSpan)).To(BeTrue())
+	if backward {
+		Expect(iter.SeekLast()).To(BeTrue())
+		Expect(iter.Prev(wholeSpan)).To(BeTrue())
+	} else {
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(wholeSpan)).To(BeTrue())
+	}
 	fr := iter.Value()
 	Expect(iter.Close()).To(Succeed())
 	return fr
@@ -103,10 +109,10 @@ func expectStamps(timed cesium.Frame, key cesium.ChannelKey, clock cesium.Frame)
 	}
 }
 
-// limitTo returns a limit reduction to two points per channel by aggregation.
-func limitTo(aggregation telem.Aggregation) telem.Reduction {
+// limitTo returns a reduction of each channel to limit points by aggregation.
+func limitTo(limit uint32, aggregation telem.Aggregation) telem.Reduction {
 	return telem.Reduction{Variant: telem.LimitReduction{
-		PointLimit:  2,
+		PointLimit:  limit,
 		Aggregation: aggregation,
 	}}
 }
@@ -126,16 +132,16 @@ var _ = Describe("Timed read", func() {
 			DescribeTable("Should give the stamps of each series of a timed channel "+
 				"as a read of its clock gives them", func(reduction telem.Reduction) {
 				expectStamps(
-					readWhole(db, cesium.IteratorConfig{
+					readSpan(db, cesium.IteratorConfig{
 						Channels:  []cesium.ChannelKey{timedData},
 						Timed:     []cesium.ChannelKey{timedData},
 						Reduction: reduction,
-					}),
+					}, false),
 					timedData,
-					readWhole(db, cesium.IteratorConfig{
+					readSpan(db, cesium.IteratorConfig{
 						Channels:  []cesium.ChannelKey{timedIdx},
 						Reduction: reduction,
-					}),
+					}, false),
 				)
 			},
 				Entry("with no reduction", telem.Reduction{}),
@@ -143,29 +149,29 @@ var _ = Describe("Timed read", func() {
 					Variant: telem.StrideReduction{Factor: 3},
 				}),
 				Entry("reduced to the minimum and maximum of each group",
-					limitTo(telem.AggregationMinMax)),
+					limitTo(2, telem.AggregationMinMax)),
 				Entry("reduced to the average of each group",
-					limitTo(telem.AggregationAverage)),
-				Entry("decimated", limitTo(telem.AggregationDecimate)),
+					limitTo(2, telem.AggregationAverage)),
+				Entry("decimated", limitTo(2, telem.AggregationDecimate)),
 			)
 
 			It("Should give the stamps of two timed channels on one clock once",
 				func() {
-					timed := readWhole(db, cesium.IteratorConfig{
+					timed := readSpan(db, cesium.IteratorConfig{
 						Channels: []cesium.ChannelKey{timedData, timedOther},
 						Timed:    []cesium.ChannelKey{timedData, timedOther},
-					})
-					clock := readWhole(db, cesium.IteratorConfig{
+					}, false)
+					clock := readSpan(db, cesium.IteratorConfig{
 						Channels: []cesium.ChannelKey{timedIdx},
-					})
+					}, false)
 					expectStamps(timed, timedData, clock)
 					expectStamps(timed, timedOther, clock)
 				})
 
 			It("Should give no stamps when no channel is timed", func() {
-				fr := readWhole(db, cesium.IteratorConfig{
+				fr := readSpan(db, cesium.IteratorConfig{
 					Channels: []cesium.ChannelKey{timedData},
-				})
+				}, false)
 				Expect(fr.Get(timedData).Series).ToNot(BeEmpty())
 				Expect(fr.Get(timedIdx).Series).To(BeEmpty())
 			})
@@ -177,13 +183,13 @@ var _ = Describe("Timed read", func() {
 					[]cesium.ChannelKey{timedIdx, timedData, timedOther},
 					(10 * telem.SecondTS).Range(13*telem.SecondTS),
 				)).To(Succeed())
-				timed := readWhole(db, cesium.IteratorConfig{
+				timed := readSpan(db, cesium.IteratorConfig{
 					Channels: []cesium.ChannelKey{timedData},
 					Timed:    []cesium.ChannelKey{timedData},
-				})
-				expectStamps(timed, timedData, readWhole(db, cesium.IteratorConfig{
+				}, false)
+				expectStamps(timed, timedData, readSpan(db, cesium.IteratorConfig{
 					Channels: []cesium.ChannelKey{timedIdx},
-				}))
+				}, false))
 				first := timed.Get(timedIdx).Series[0]
 				Expect(first.Unmarshal[telem.TimeStamp]()[0]).
 					To(Equal(13 * telem.SecondTS))
@@ -212,9 +218,9 @@ var _ = Describe("Timed read", func() {
 				}
 				Expect(iter.Close()).To(Succeed())
 				want := make([]telem.TimeStamp, 0, 20)
-				for _, s := range readWhole(db, cesium.IteratorConfig{
+				for _, s := range readSpan(db, cesium.IteratorConfig{
 					Channels: []cesium.ChannelKey{timedIdx},
-				}).Get(timedIdx).Series {
+				}, false).Get(timedIdx).Series {
 					want = append(want, s.Unmarshal[telem.TimeStamp]()...)
 				}
 				Expect(want).To(HaveLen(20))
@@ -381,14 +387,6 @@ var _ = Describe("Timed read", func() {
 	})
 })
 
-// limitThree returns a limit reduction to three points per channel by aggregation.
-func limitThree(aggregation telem.Aggregation) telem.Reduction {
-	return telem.Reduction{Variant: telem.LimitReduction{
-		PointLimit:  3,
-		Aggregation: aggregation,
-	}}
-}
-
 // cutTimed deletes from each channel of cuts the time range in seconds that it maps to.
 func cutTimed(
 	ctx SpecContext,
@@ -403,24 +401,6 @@ func cutTimed(
 			(tr[0] * telem.SecondTS).Range(tr[1]*telem.SecondTS),
 		)).To(Succeed())
 	}
-}
-
-// readSpan reads cfg in one Next from the first sample, or in one Prev from the last
-// when backward is set.
-func readSpan(db *cesium.DB, cfg cesium.IteratorConfig, backward bool) cesium.Frame {
-	GinkgoHelper()
-	cfg.Bounds = telem.TimeRangeMax
-	iter := MustSucceed(db.OpenIterator(cfg))
-	if backward {
-		Expect(iter.SeekLast()).To(BeTrue())
-		Expect(iter.Prev(wholeSpan)).To(BeTrue())
-	} else {
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(wholeSpan)).To(BeTrue())
-	}
-	fr := iter.Value()
-	Expect(iter.Close()).To(Succeed())
-	return fr
 }
 
 // expectClockStamps expects each stamp in fr to equal the stamp that clock, a reduced
@@ -480,7 +460,7 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 					read := func(cfg cesium.IteratorConfig) cesium.Frame {
 						GinkgoHelper()
 						cfg.Bounds = bounds
-						cfg.Reduction = limitThree(telem.AggregationAverage)
+						cfg.Reduction = limitTo(3, telem.AggregationAverage)
 						iter := MustSucceed(db.OpenIterator(cfg))
 						switch {
 						case backward:
@@ -585,11 +565,11 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 				"index in a read that holds the index", func(ctx SpecContext) {
 				cutTimed(ctx, db, cut{timedOther: {10, 13}})
 				keys := []cesium.ChannelKey{timedOther, timedData}
-				reduction := limitThree(telem.AggregationAverage)
-				fr := readWhole(db, cesium.IteratorConfig{
+				reduction := limitTo(3, telem.AggregationAverage)
+				fr := readSpan(db, cesium.IteratorConfig{
 					Channels:  []cesium.ChannelKey{timedOther, timedData, timedIdx},
 					Reduction: reduction,
-				})
+				}, false)
 				index := fr.Get(timedIdx).Series
 				Expect(index).To(HaveLen(1))
 				for _, key := range keys {
@@ -597,11 +577,11 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 					Expect(s).To(HaveLen(1))
 					Expect(s[0].AlignmentBounds()).To(Equal(index[0].AlignmentBounds()))
 				}
-				timed := readWhole(db, cesium.IteratorConfig{
+				timed := readSpan(db, cesium.IteratorConfig{
 					Channels:  keys,
 					Timed:     keys,
 					Reduction: reduction,
-				})
+				}, false)
 				Expect(timed.Get(timedIdx).Series).To(HaveLen(1))
 				Expect(timed.Get(timedIdx).Series[0].Unmarshal[telem.TimeStamp]()).
 					To(Equal(index[0].Unmarshal[telem.TimeStamp]()))
@@ -620,7 +600,7 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 					fr := readSpan(db, cesium.IteratorConfig{
 						Channels:  []cesium.ChannelKey{timedData},
 						Timed:     []cesium.ChannelKey{timedData},
-						Reduction: limitThree(aggregation),
+						Reduction: limitTo(3, aggregation),
 					}, backward)
 					data, held := fr.Get(timedData).Series, fr.Get(timedIdx).Series
 					Expect(data).To(HaveLen(count))
@@ -629,10 +609,10 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 						Expect(held[j].AlignmentBounds()).
 							To(Equal(data[j].AlignmentBounds()))
 					}
-					expectClockStamps(fr, readWhole(db, cesium.IteratorConfig{
+					expectClockStamps(fr, readSpan(db, cesium.IteratorConfig{
 						Channels:  []cesium.ChannelKey{timedIdx},
-						Reduction: limitThree(aggregation),
-					}), timedData)
+						Reduction: limitTo(3, aggregation),
+					}, false), timedData)
 				},
 				Entry("in a forward read", telem.AggregationAverage, false, 2),
 				Entry("in a backward read", telem.AggregationAverage, true, 2),
@@ -652,9 +632,66 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 					2,
 				),
 			)
+
+			DescribeTable(
+				"Should stamp a group that a delete of the clock cuts as a reduced "+
+					"read of the clock does",
+				func(ctx SpecContext, backward bool) {
+					Expect(db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+						(15 * telem.SecondTS).Range(17*telem.SecondTS),
+					)).To(Succeed())
+					reduction := limitTo(3, telem.AggregationAverage)
+					expectClockStamps(readSpan(db, cesium.IteratorConfig{
+						Channels:  []cesium.ChannelKey{timedData},
+						Timed:     []cesium.ChannelKey{timedData},
+						Reduction: reduction,
+					}, backward), readSpan(db, cesium.IteratorConfig{
+						Channels:  []cesium.ChannelKey{timedIdx},
+						Reduction: reduction,
+					}, false), timedData)
+				},
+				Entry("in a forward read", false),
+				Entry("in a backward read", true),
+			)
 		})
 	}
 })
+
+// openSealed opens a DB on the pointer log with a file size cap of size, and writes 12
+// samples to timedIdx and its two data channels, one second apart from 10s, in four
+// commits of three samples.
+func openSealed(ctx SpecContext, size telem.Size) *cesium.DB {
+	GinkgoHelper()
+	db := mustOpenDBOnFS(
+		ctx,
+		xfs.NewMem(),
+		cesium.WithPointerLog(),
+		cesium.WithFileSizeCap(size),
+	)
+	createTimed(ctx, db, 0)
+	all := []cesium.ChannelKey{timedIdx, timedData, timedOther}
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: all,
+		Clock:    timedIdx,
+		Start:    10 * telem.SecondTS,
+	}))
+	for i := range int64(4) {
+		stamps := make([]telem.TimeStamp, 3)
+		for j := range stamps {
+			stamps[j] = telem.TimeStamp(10+3*i+int64(j)) * telem.SecondTS
+		}
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(all, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries([]int64{3 * i, 3*i + 1, 3*i + 2}),
+			telem.NewSeries([]float64{float64(i), float64(i), float64(i)}),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+	Expect(w.Close()).To(Succeed())
+	return db
+}
 
 var _ = Describe("Timed read of a group that a seal of the pointer log cuts", func() {
 	type cut = map[cesium.ChannelKey][2]telem.TimeStamp
@@ -662,51 +699,28 @@ var _ = Describe("Timed read of a group that a seal of the pointer log cuts", fu
 		"Should stamp each point as a reduced read of the clock does",
 		func(
 			ctx SpecContext,
+			size telem.Size,
 			keys []cesium.ChannelKey,
 			cuts cut,
 			aggregation telem.Aggregation,
 			backward bool,
 		) {
-			db := mustOpenDBOnFS(
-				ctx,
-				xfs.NewMem(),
-				cesium.WithPointerLog(),
-				cesium.WithFileSizeCap(40*telem.Byte),
-			)
-			createTimed(ctx, db, 0)
-			all := []cesium.ChannelKey{timedIdx, timedData, timedOther}
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: all,
-				Clock:    timedIdx,
-				Start:    10 * telem.SecondTS,
-			}))
-			for i := range int64(4) {
-				stamps := make([]telem.TimeStamp, 3)
-				for j := range stamps {
-					stamps[j] = telem.TimeStamp(10+3*i+int64(j)) * telem.SecondTS
-				}
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(all, []telem.Series{
-					telem.NewSeries(stamps),
-					telem.NewSeries([]int64{3 * i, 3*i + 1, 3*i + 2}),
-					telem.NewSeries([]float64{float64(i), float64(i), float64(i)}),
-				}), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-			}
-			Expect(w.Close()).To(Succeed())
+			db := openSealed(ctx, size)
 			cutTimed(ctx, db, cuts)
 			clock := readSpan(db, cesium.IteratorConfig{
 				Channels:  []cesium.ChannelKey{timedIdx},
-				Reduction: limitThree(aggregation),
+				Reduction: limitTo(3, aggregation),
 			}, false)
 			Expect(len(clock.Get(timedIdx).Series)).To(BeNumerically(">", 1))
 			expectClockStamps(readSpan(db, cesium.IteratorConfig{
 				Channels:  keys,
 				Timed:     keys,
-				Reduction: limitThree(aggregation),
+				Reduction: limitTo(3, aggregation),
 			}, backward), clock, keys...)
 		},
 		Entry(
 			"for one channel across the seal",
+			40*telem.Byte,
 			[]cesium.ChannelKey{timedData},
 			cut{},
 			telem.AggregationAverage,
@@ -714,6 +728,7 @@ var _ = Describe("Timed read of a group that a seal of the pointer log cuts", fu
 		),
 		Entry(
 			"for one channel across the seal, read backward",
+			40*telem.Byte,
 			[]cesium.ChannelKey{timedData},
 			cut{},
 			telem.AggregationAverage,
@@ -721,6 +736,7 @@ var _ = Describe("Timed read of a group that a seal of the pointer log cuts", fu
 		),
 		Entry(
 			"for one channel across the seal, with min and max",
+			40*telem.Byte,
 			[]cesium.ChannelKey{timedData},
 			cut{},
 			telem.AggregationMinMax,
@@ -728,6 +744,7 @@ var _ = Describe("Timed read of a group that a seal of the pointer log cuts", fu
 		),
 		Entry(
 			"for one channel across the seal, with decimation",
+			40*telem.Byte,
 			[]cesium.ChannelKey{timedData},
 			cut{},
 			telem.AggregationDecimate,
@@ -735,6 +752,7 @@ var _ = Describe("Timed read of a group that a seal of the pointer log cuts", fu
 		),
 		Entry(
 			"when the first channel holds the group only after the seal",
+			40*telem.Byte,
 			[]cesium.ChannelKey{timedOther, timedData},
 			cut{timedOther: {10, 16}},
 			telem.AggregationAverage,
@@ -742,6 +760,7 @@ var _ = Describe("Timed read of a group that a seal of the pointer log cuts", fu
 		),
 		Entry(
 			"when the second channel holds the group only after the seal",
+			40*telem.Byte,
 			[]cesium.ChannelKey{timedData, timedOther},
 			cut{timedOther: {10, 16}},
 			telem.AggregationAverage,
@@ -750,10 +769,54 @@ var _ = Describe("Timed read of a group that a seal of the pointer log cuts", fu
 		Entry(
 			"when the first channel holds the group only before the seal, read "+
 				"backward",
+			40*telem.Byte,
 			[]cesium.ChannelKey{timedOther, timedData},
 			cut{timedOther: {16, 22}},
 			telem.AggregationAverage,
 			true,
 		),
+		Entry(
+			"when a channel holds a group only from a range that two seals bound",
+			20*telem.Byte,
+			[]cesium.ChannelKey{timedOther},
+			cut{timedOther: {10, 13}},
+			telem.AggregationMinMax,
+			false,
+		),
+		Entry(
+			"when a channel holds a group only up to a range that two seals bound, "+
+				"read backward",
+			20*telem.Byte,
+			[]cesium.ChannelKey{timedOther},
+			cut{timedOther: {16, 22}},
+			telem.AggregationMinMax,
+			true,
+		),
 	)
+
+	It("Should cut the stamps of a group across a seal at the last seek", func(
+		ctx SpecContext,
+	) {
+		db := openSealed(ctx, 40*telem.Byte)
+		cutTimed(ctx, db, cut{timedOther: {10, 16}})
+		read := func(cfg cesium.IteratorConfig) cesium.Frame {
+			GinkgoHelper()
+			cfg.Bounds = telem.TimeRangeMax
+			cfg.Reduction = limitTo(3, telem.AggregationAverage)
+			iter := MustSucceed(db.OpenIterator(cfg))
+			Expect(iter.SeekGE(15 * telem.SecondTS)).To(BeTrue())
+			Expect(iter.Next(wholeSpan)).To(BeTrue())
+			fr := iter.Value()
+			Expect(iter.Close()).To(Succeed())
+			return fr
+		}
+		expectClockStamps(
+			read(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{timedOther},
+				Timed:    []cesium.ChannelKey{timedOther},
+			}),
+			read(cesium.IteratorConfig{Channels: []cesium.ChannelKey{timedIdx}}),
+			timedOther,
+		)
+	})
 })

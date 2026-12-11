@@ -780,14 +780,14 @@ func (i *Iterator) read(
 			if err != nil {
 				return 0, err
 			}
-			joined := i.joins(res)
+			joined := i.Timed && i.joins(res)
 			used += i.consumed(i.append(i.Channel.Key, res), res.srcLen)
 			if i.Timed {
 				if res, err = i.readTime(ctx, seg, tr); err != nil {
 					return 0, err
 				}
 				if joined {
-					res.series = i.dropGroup(res.series, false)
+					res = i.dropGroup(res, false)
 				}
 				i.time.append(res.series.Clock, res)
 			}
@@ -801,14 +801,14 @@ func (i *Iterator) read(
 		if err != nil {
 			return 0, err
 		}
-		joined := i.joinsFront(res)
+		joined := i.Timed && i.joinsFront(res)
 		used += i.consumed(i.prepend(i.Channel.Key, res), res.srcLen)
 		if i.Timed {
 			if res, err = i.readTime(ctx, seg, tr); err != nil {
 				return 0, err
 			}
 			if joined {
-				res.series = i.dropGroup(res.series, true)
+				res = i.dropGroup(res, true)
 			}
 			i.time.prepend(res.series.Clock, res)
 		}
@@ -916,11 +916,10 @@ func (i *Iterator) readSegment(
 
 // readTime reads the stamps of seg from the clock of the current range by their offset
 // in its domain, reduced as readSegment reduces the samples of seg. A reduced read
-// takes each group that seg holds in part whole, as far as the domains of the clock
-// that continue its alignment and the window of tr hold it, so every channel of the
-// clock reads the same stamps for a group. A commit can extend the domain after seg
-// loads. It fails with an error of the clock when the domain of seg is gone from the
-// clock or a delete cut it.
+// takes each group that seg holds in part whole, as far as the domains of the clock and
+// the window of tr hold it, so every channel of the clock reads the same stamps for a
+// group. A commit can extend the domain after seg loads. It fails with an error of the
+// clock when the domain of seg is gone from the clock or a delete cut it.
 func (i *Iterator) readTime(
 	ctx context.Context,
 	seg index.Segment,
@@ -977,31 +976,40 @@ func (i *Iterator) readTime(
 	); err != nil {
 		return segmentRead{}, err
 	}
-	if start == 0 && res.head != nil {
-		if res, err = i.joinBefore(
-			ctx,
-			idx,
-			res,
-			cursor.Alignment(),
-			cursor.TimeRange().Start,
-			window,
-		); err != nil {
-			return segmentRead{}, err
-		}
-	}
-	if end == size && res.tail != nil {
-		if res, err = i.joinAfter(
-			ctx,
-			idx,
-			res,
-			cursor.Alignment().AddSamples(uint32(size)),
-			cursor.TimeRange().End,
-			window,
-		); err != nil {
-			return segmentRead{}, err
-		}
+	if res, err = i.joinEdges(
+		ctx,
+		idx,
+		res,
+		cursor.TimeRange(),
+		start == 0,
+		end == size,
+		window,
+	); err != nil {
+		return segmentRead{}, err
 	}
 	i.Stamps.put(key, res)
+	return res, nil
+}
+
+// joinEdges completes the first group of res from the domains of the clock before
+// bounds when res starts at bounds, and the last group from the domains after bounds
+// when res ends at bounds.
+func (i *Iterator) joinEdges(
+	ctx context.Context,
+	idx *index.Domain,
+	res segmentRead,
+	bounds telem.TimeRange,
+	first, last bool,
+	window telem.TimeRange,
+) (_ segmentRead, err error) {
+	if first && res.head != nil {
+		if res, err = i.joinBefore(ctx, idx, res, bounds.Start, window); err != nil {
+			return res, err
+		}
+	}
+	if last && res.tail != nil {
+		return i.joinAfter(ctx, idx, res, bounds.End, window)
+	}
 	return res, nil
 }
 
@@ -1041,27 +1049,27 @@ func (i *Iterator) wholeGroups(
 	return start, end, err
 }
 
-// joinBefore merges into the first group of res, the stamps of a clock domain that
-// starts at next inside that group, the stamps of the group in the domains before from
-// that continue the alignment, as far as window holds them.
+// joinBefore adds to the first group of res the stamps of that group in the domains of
+// the clock before from, as far as window holds them.
 func (i *Iterator) joinBefore(
 	ctx context.Context,
 	idx *index.Domain,
 	res segmentRead,
-	next telem.Alignment,
 	from telem.TimeStamp,
 	window telem.TimeRange,
 ) (_ segmentRead, err error) {
 	cursor := idx.DB.OpenCursor(domain.IterRange(window.Start.Range(from)))
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
-	need := int64(next.SampleIndex() % i.groupSize)
+	start := res.head.Start()
 	var part segmentRead
 	for ok := cursor.SeekLast(ctx); ok && res.head != nil; ok = cursor.Prev() {
+		at := cursor.Alignment()
 		count := telem.TimestampT.Density().SampleCount(cursor.Size())
-		if cursor.Alignment().AddSamples(uint32(count)) != next {
+		if at.DomainIndex() != start.DomainIndex() ||
+			at.AddSamples(uint32(count)) <= start {
 			break
 		}
-		lo := max(count-need, 0)
+		lo := max(int64(start.SampleIndex())-int64(at.SampleIndex()), 0)
 		part, err = i.readPart(ctx, &cursor, res.series, lo, count, window)
 		if err != nil || part.series.Len() == 0 {
 			return res, err
@@ -1072,36 +1080,36 @@ func (i *Iterator) joinBefore(
 			*part.tail,
 			*res.head,
 		)
+		if res.tail != nil && res.tail.Start() == merged.Start() {
+			res.tail = &merged
+		}
 		res.head = nil
 		if part.head != nil {
 			res.head = &merged
 		}
-		need -= count
-		next = cursor.Alignment()
 	}
 	return res, nil
 }
 
-// joinAfter mirrors joinBefore for the last group of res, the stamps of a clock domain
-// that ends at from, with next as the alignment after its last stamp.
+// joinAfter mirrors joinBefore for the last group of res and the domains after from.
 func (i *Iterator) joinAfter(
 	ctx context.Context,
 	idx *index.Domain,
 	res segmentRead,
-	next telem.Alignment,
 	from telem.TimeStamp,
 	window telem.TimeRange,
 ) (_ segmentRead, err error) {
 	cursor := idx.DB.OpenCursor(domain.IterRange(from.Range(window.End)))
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
-	need := int64(i.groupSize - next.SampleIndex()%i.groupSize)
+	end := res.tail.Start().AddSamples(i.groupSize)
 	var part segmentRead
 	for ok := cursor.SeekFirst(ctx); ok && res.tail != nil; ok = cursor.Next() {
-		if cursor.Alignment() != next {
+		at := cursor.Alignment()
+		if at.DomainIndex() != end.DomainIndex() || at >= end {
 			break
 		}
 		count := telem.TimestampT.Density().SampleCount(cursor.Size())
-		hi := min(need, count)
+		hi := min(int64(end.SampleIndex())-int64(at.SampleIndex()), count)
 		part, err = i.readPart(ctx, &cursor, res.series, 0, hi, window)
 		if err != nil || part.series.Len() == 0 {
 			return res, err
@@ -1112,12 +1120,13 @@ func (i *Iterator) joinAfter(
 			*res.tail,
 			*part.head,
 		)
+		if res.head != nil && res.head.Start() == merged.Start() {
+			res.head = &merged
+		}
 		res.tail = nil
 		if part.tail != nil {
 			res.tail = &merged
 		}
-		need -= count
-		next = next.AddSamples(uint32(count))
 	}
 	return res, nil
 }
@@ -1278,18 +1287,19 @@ func (i *Iterator) index() *index.Domain {
 	return i.idx
 }
 
-// dropGroup returns stamps, a reduced series of whole groups, without its first group,
-// or without its last when last is set. The frame already holds the stamps of a group
-// that two reads each hold part of.
-func (i *Iterator) dropGroup(stamps telem.Series, last bool) telem.Series {
-	n := int(stamps.DataType.Density().Size(i.aggregation.PointsPerGroup()))
+// dropGroup returns res without the first group of its series, or without the last when
+// last is set, because the frame already holds the stamps of that group.
+func (i *Iterator) dropGroup(res segmentRead, last bool) segmentRead {
+	n := int(res.series.DataType.Density().Size(i.aggregation.PointsPerGroup()))
 	if last {
-		stamps.Data = stamps.Data[:len(stamps.Data)-n]
-		return stamps
+		res.series.Data = res.series.Data[:len(res.series.Data)-n]
+		res.tail = nil
+		return res
 	}
-	stamps.Data = stamps.Data[n:]
-	stamps.Alignment = stamps.Alignment.AddSamples(i.groupSize)
-	return stamps
+	res.series.Data = res.series.Data[n:]
+	res.series.Alignment = res.series.Alignment.AddSamples(i.groupSize)
+	res.head = nil
+	return res
 }
 
 // consumed returns how much of AutoChunkSize a read used: points when the read is
