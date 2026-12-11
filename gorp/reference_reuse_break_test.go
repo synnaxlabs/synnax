@@ -62,7 +62,6 @@ var _ = Describe("Reused links", func() {
 				Exec(ctx, pre)).To(Succeed())
 			codec := &decodeHookCodec{Codec: msgpack.Codec}
 			db := DeferClose(gorp.Wrap(kvs, gorp.WithCodec(codec)))
-			DeferCleanup(kvs.unblock)
 			StartRun(db.Run)
 			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
 				DB:   db,
@@ -80,6 +79,7 @@ var _ = Describe("Reused links", func() {
 					References: refs.all(),
 				}),
 			)
+			DeferCleanup(kvs.unblock)
 			tx := DeferClose(db.OpenTx())
 			// A raw write that moves d to rack 2, which the change list does not see.
 			keys := key.NewCodec[string](key.Prefix[*refDevice]())

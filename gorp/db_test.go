@@ -228,7 +228,6 @@ var _ = Describe("DB", func() {
 			BeforeEach(func(ctx SpecContext) {
 				kvs = newBlockingDB()
 				runDB = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
-				DeferCleanup(kvs.unblock)
 				Expect(gorp.WrapWriter[int32, *indexedEntry](runDB).
 					Set(ctx, &indexedEntry{ID: 1, Name: "a"})).To(Succeed())
 			})
@@ -240,6 +239,7 @@ var _ = Describe("DB", func() {
 					stop := GoRun(runCtx, runDB.Run)
 					DeferCleanup(stop)
 					MustOpen(openTable(ctx))
+					DeferCleanup(kvs.unblock)
 					cancel()
 					kvs.unblock()
 					Expect(stop()).To(Succeed())
@@ -253,6 +253,7 @@ var _ = Describe("DB", func() {
 			) {
 				StartRun(runDB.Run)
 				table := MustSucceed(openTable(ctx))
+				DeferCleanup(kvs.unblock)
 				closed := make(chan error, 1)
 				go func() { closed <- table.Close() }()
 				Consistently(closed).ShouldNot(Receive())
