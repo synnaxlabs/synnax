@@ -95,6 +95,13 @@ class TestSeries:
         assert s[2] == 3
         assert s.data_type == telem.DataType.INT64
 
+    @pytest.mark.parametrize("data", [[1, 2**40], 2**40, [telem.Timestamp(2**40)]])
+    def test_python_ints_to_int64(self, data: telem.CrudeSeries) -> None:
+        """Should hold Python ints as 64-bit samples on every platform"""
+        arr = telem.Series(data).to_numpy()
+        assert arr.dtype == np.int64
+        assert arr[-1] == 2**40
+
     def test_construction_from_series(self) -> None:
         """Should correctly construct the telem.Series from another telem.Series"""
         d = telem.Series([1, 2, 3], data_type=telem.DataType.INT8, alignment=12)
