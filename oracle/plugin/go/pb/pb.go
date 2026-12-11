@@ -292,11 +292,9 @@ func (p *Plugin) isStructWrappingTypedef(
 	if !ok {
 		return false
 	}
-	// Direct struct
 	if _, isStruct := resolved.Form.(resolution.StructForm); isStruct {
 		return true
 	}
-	// Alias to struct
 	if aliasForm, isAlias := resolved.Form.(resolution.AliasForm); isAlias {
 		return p.isStructWrappingTypedef(aliasForm.Target, table)
 	}
@@ -376,7 +374,6 @@ func (p *Plugin) addStructTranslators(structs []resolution.Type, data *templateD
 			continue
 		}
 		if form.IsGeneric() {
-			// Generate generic translator with type parameters
 			genericTranslator := p.processGenericStructForTranslation(s, form, data)
 			if genericTranslator != nil {
 				data.GenericTranslators = append(
