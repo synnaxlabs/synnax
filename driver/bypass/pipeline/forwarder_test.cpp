@@ -801,6 +801,20 @@ TEST(ForwarderTest, ReportsFramesDroppedOnAPermanentError) {
 }
 
 /// @brief opens Core writers that take each frame after a delay.
+/// @brief a steady clock that moves only when a spec moves it.
+class TestClock {
+    std::atomic<int64_t> ns{0};
+
+public:
+    [[nodiscard]] std::chrono::steady_clock::time_point now() const {
+        return std::chrono::steady_clock::time_point(
+            std::chrono::nanoseconds(this->ns)
+        );
+    }
+
+    void advance(const std::chrono::nanoseconds span) { this->ns += span.count(); }
+};
+
 class SlowFactory final : public ::driver::pipeline::WriterFactory {
     class Writer final : public ::driver::pipeline::Writer {
         SlowFactory &factory;
@@ -809,7 +823,10 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
         explicit Writer(SlowFactory &factory): factory(factory) {}
 
         x::errors::Error write(const x::telem::Frame &) override {
-            std::this_thread::sleep_for(this->factory.delay.load());
+            if (this->factory.clock != nullptr)
+                this->factory.clock->advance(this->factory.delay.load());
+            else
+                std::this_thread::sleep_for(this->factory.delay.load());
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -820,6 +837,8 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
 public:
     /// @brief how long the Core takes each frame.
     std::atomic<std::chrono::nanoseconds> delay;
+    /// @brief when set, each frame moves this clock by delay instead of sleeping.
+    std::shared_ptr<TestClock> clock;
     std::atomic<size_t> written = 0;
 
     /// @brief false while opens fail as if the Core is unreachable.
@@ -1054,12 +1073,16 @@ TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
 /// and stays slow, so writes keep waiting for it.
 TEST(ForwarderTest, PacesWritesToACoreThatStaysSlowerThanTheStallBound) {
     const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(0));
+    // The Core moves the clock, so a slow scheduler does not look like a stall.
+    const auto clock = std::make_shared<TestClock>();
+    server->clock = clock;
     // The budget bounds the frames that queue while the Core looks stalled.
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(40 * FRAME_SIZE),
-         .drain_timeout = SHORT_DRAIN}
+         .drain_timeout = SHORT_DRAIN,
+         .clock = [clock] { return clock->now(); }}
     );
     ASSERT_NIL(forwarder.opened());
     size_t frames = 0;

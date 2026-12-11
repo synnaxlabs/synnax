@@ -120,6 +120,10 @@ struct ForwarderConfig {
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
+    /// @brief the clock that times each op the Core takes, the stall bound, and the
+    /// waits of paced writes.
+    std::function<std::chrono::steady_clock::time_point()>
+        clock = std::chrono::steady_clock::now;
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
@@ -172,6 +176,7 @@ class Forwarder {
     const x::telem::TimeSpan subject_wait;
     const std::chrono::nanoseconds stall_floor;
     const std::chrono::nanoseconds paced_lag;
+    const std::function<std::chrono::steady_clock::time_point()> clock;
 
     // Only the forwarder thread touches these.
     size_t failures = 0;
@@ -363,7 +368,7 @@ class Forwarder {
         // once the queue empties.
         const auto paced = (queued > 0 ||
                             this->pacing.load(std::memory_order_relaxed)) &&
-                           std::chrono::steady_clock::now().time_since_epoch().count() -
+                           this->clock().time_since_epoch().count() -
                                    this->paced_at.load(std::memory_order_relaxed) <
                                this->paced_lag.count();
         if (!paced && (queued == 0 || bytes * 4 < this->budget->size()))
@@ -457,7 +462,7 @@ class Forwarder {
         this->reachable = value;
         if (value) {
             this->progressed.store(
-                std::chrono::steady_clock::now().time_since_epoch().count(),
+                this->clock().time_since_epoch().count(),
                 std::memory_order_relaxed
             );
             return;
@@ -554,10 +559,10 @@ class Forwarder {
     /// @brief sends batch to writer, and gives back the bytes of each op it sends.
     x::errors::Error send(::driver::pipeline::Writer &writer) {
         while (!this->batch.empty() && !this->expired()) {
-            const auto start = std::chrono::steady_clock::now();
+            const auto start = this->clock();
             const auto err = this->apply(writer, this->batch.front().op);
             if (err) return err;
-            const auto end = std::chrono::steady_clock::now();
+            const auto end = this->clock();
             this->progressed.store(
                 end.time_since_epoch().count(),
                 std::memory_order_relaxed
@@ -614,7 +619,7 @@ class Forwarder {
 
     /// @brief returns true when the Core has taken no op for stall().
     [[nodiscard]] bool stalled() const {
-        return std::chrono::steady_clock::now().time_since_epoch().count() -
+        return this->clock().time_since_epoch().count() -
                    this->progressed.load(std::memory_order_relaxed) >=
                this->stall().count();
     }
@@ -631,8 +636,9 @@ class Forwarder {
     /// all, it stops waiting and unpaces the queue, so no later write waits on it.
     void wait_for_pace() {
         if (!this->late() || this->stalled()) return;
-        const auto began = std::chrono::steady_clock::now();
-        while (this->late() && std::chrono::steady_clock::now() - began < SPIN)
+        const auto began = this->clock();
+        const auto spun = std::chrono::steady_clock::now();
+        while (this->late() && std::chrono::steady_clock::now() - spun < SPIN)
             std::this_thread::yield();
         if (!this->late()) return;
         std::unique_lock lock(this->mu);
@@ -640,7 +646,7 @@ class Forwarder {
         x::defer::defer done([this] { this->pacing = false; });
         while (this->late() && this->reachable && !this->interrupted &&
                !this->closing && !this->err) {
-            const auto now = std::chrono::steady_clock::now();
+            const auto now = this->clock();
             const auto stall = this->stall();
             if (now - began >= stall) {
                 this->unpaced_ops = this->queue_ops.load();
@@ -656,7 +662,7 @@ class Forwarder {
                 now.time_since_epoch().count(),
                 std::memory_order_relaxed
             );
-            this->paced.wait_until(lock, std::min(last, began) + stall);
+            this->paced.wait_for(lock, std::min(last, began) + stall - now);
         }
     }
 
@@ -815,6 +821,7 @@ public:
         subject_wait(cfg.subject_wait),
         stall_floor(cfg.stall_floor.chrono()),
         paced_lag(cfg.paced_lag.chrono()),
+        clock(cfg.clock),
         open_canceler(std::move(open_canceler)) {
         this->thread = std::thread([this] { this->run(); });
     }
