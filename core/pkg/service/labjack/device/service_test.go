@@ -905,4 +905,60 @@ var _ = Describe("Service", func() {
 			Expect(res.Keys).To(ContainElement(d.ResourceID()))
 		})
 	})
+
+	Describe("Group", func() {
+		It(
+			"Should keep a device only in a group under its rack",
+			func(ctx SpecContext) {
+				r := create(ctx)
+				under := group.Group{
+					Key:    uuid.New(),
+					Name:   "Pumps",
+					Parent: new(r.Rack.ResourceID()),
+					Scope:  resource.TypeDevice,
+				}
+				top := group.Group{
+					Key:   uuid.New(),
+					Name:  "Top",
+					Scope: resource.TypeDevice,
+				}
+				Expect(gorp.NewCreate[group.Key, group.Group]().
+					Entries(&[]group.Group{under, top}).
+					Exec(ctx, tx)).To(Succeed())
+				move := func(g group.Key) error {
+					act := device.NewSetAction(device.SetPayload{
+						Path:  []string{"group"},
+						Value: g,
+					})
+					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
+				}
+				Expect(move(under.Key)).To(Succeed())
+				var got device.Device
+				Expect(svc.NewRetrieve().
+					Where(device.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(Equal(&under.Key))
+				other := rack.Rack{Name: "Other"}
+				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+				toOther := device.NewSetAction(device.SetPayload{
+					Path:  []string{"rack"},
+					Value: other.Key,
+				})
+				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
+				got = device.Device{}
+				Expect(svc.NewRetrieve().
+					Where(device.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(BeNil())
+				Expect(
+					move(top.Key),
+				).To(MatchError(ContainSubstring("does not sit under rack")))
+				r.Key, r.Group = uuid.Nil(), &top.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &r)).
+					To(MatchError(ContainSubstring("does not sit under rack")))
+			},
+		)
+	})
 })

@@ -11,14 +11,20 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, rack as rack_, status as status_
+from synnax import (
+    channel as channel_,
+    group as group_,
+    rack as rack_,
+    status as status_,
+)
 from synnax.resource import ID
 from x import filter, net
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -89,6 +95,8 @@ class Where(BaseModel):
         key: Selects by key.
         name: Selects by name.
         rack: Selects by rack.
+        groups: Matches the servers in any of the given groups.
+        grouped: Matches the servers in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -99,6 +107,13 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -112,6 +127,8 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
     },
     total=False,
 )
@@ -169,6 +186,7 @@ class Server(BaseModel):
             field, keyed by the key of the write target and the key of the field joined
             as <target>#<field>. The next deploy reuses them.
         status: Is the current connection status of the server.
+        group: Is the group the server sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -178,6 +196,7 @@ class Server(BaseModel):
     reads: dict[str, ReadChannels] = Field(default_factory=dict)
     writes: dict[str, WriteChannel] = Field(default_factory=dict)
     status: Status | None = None
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

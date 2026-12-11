@@ -43,7 +43,9 @@ import (
 )
 
 // testReconnectInterval is the reconnect interval of the factories of specs, so a spec
-// that drops the clients of the broker waits less for them to connect again.
+// that drops the clients of the broker waits less for them to connect again. Each
+// attempt waits twice as long as the one before it, so the attempts come 0.2, 0.6, and
+// 1.4 s after a drop. With the default of 1 s, only one attempt comes in the first 2 s.
 const testReconnectInterval = 200 * time.Millisecond
 
 func newFactory(queueSize int) driver.Factory {
@@ -194,7 +196,6 @@ func createBroker(
 	return b
 }
 
-// withClientID sets the client ID of a broker.
 func withClientID(id string) func(*mqttbroker.Broker) {
 	return func(b *mqttbroker.Broker) { b.ClientID = new(id) }
 }

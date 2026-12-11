@@ -15,13 +15,19 @@
 #
 # Usage:
 #   seat.sh register <seat>  Registers the seat's runners in the agent-runners group,
-#                            as many as its `runners` tag, and starts each as a service.
-#                            It adds runners, never removes them, and is safe to run
-#                            again.
+#                            as many as its `runners` tag, and installs each as a
+#                            service. A runner registered under another name is
+#                            registered again as <seat>-r<k>, unless it runs a job: then
+#                            it fails, and a later run renames it. It adds runners, never
+#                            removes them, and is safe to run again. A Claude seat with
+#                            no login is stopped at the end, also when the script fails,
+#                            since only the fleet controller gives a seat a login. It
+#                            starts the seat on its next job.
 #   seat.sh login <seat>     Signs the seat's agent CLI in, interactively.
 #   seat.sh token <login>    Stores a token from `claude setup-token`, read from stdin,
-#                            as the login. It clears the login's usage limit and broken
-#                            mark, and records when the token expires.
+#                            as the login, named login-<account>. It clears the login's
+#                            usage limit and broken mark, and records when the token
+#                            expires.
 
 set -euo pipefail
 
@@ -29,11 +35,24 @@ action=$1
 seat=$2
 export AWS_REGION=${AWS_REGION:-us-east-1}
 
+# The account that holds the seats and the logins. A command in another account would
+# store a login or start a seat where no runner reads it.
+account=004704223095
+current=$(aws sts get-caller-identity --query Account --output text) || {
+    echo "Not signed in to AWS: run aws sso login with the profile of $account" >&2
+    exit 1
+}
+if [ "$current" != "$account" ]; then
+    echo "Signed in to account $current, but the runners use account $account." \
+        "Run aws sso login with the right profile, or set AWS_PROFILE." >&2
+    exit 1
+fi
+
 # Each Claude subscription is one login: a secret that holds its one-year token. The
 # fleet controller reads the tags of the secret, never its value.
 if [ "$action" = token ]; then
-    if [[ ! $seat =~ ^[a-z0-9-]+$ ]]; then
-        echo "Login names use a-z, 0-9, and dashes" >&2
+    if [[ ! $seat =~ ^login-[a-z0-9-]+$ ]]; then
+        echo "Login names are login-<account>, with a-z, 0-9, and dashes" >&2
         exit 1
     fi
     name=synnax-agents/logins/$seat
@@ -77,14 +96,25 @@ if [ "$action" = token ]; then
 fi
 
 tag() { echo "Tags[?Key==\`$1\`]|[0].Value"; }
-fields="InstanceId,$(tag agent),$(tag pool),$(tag runners)"
-read -r id agent pool runners <<< "$(aws ec2 describe-instances --output text \
+fields="InstanceId,$(tag agent),$(tag pool),$(tag runners),$(tag login)"
+read -r id agent pool runners login <<< "$(aws ec2 describe-instances --output text \
     --filters Name=tag:project,Values=synnax-agents Name=tag:seat,Values="$seat" \
     Name=instance-state-name,Values=pending,running,stopping,stopped \
     --query "Reservations[].Instances[].[$fields]")"
 if [ -z "$id" ]; then
     echo "No instance for seat $seat in $AWS_REGION" >&2
     exit 1
+fi
+# A Claude seat runs on the shared login in its `login` tag. The controller owns the
+# holders of each login, and releases a login that it did not give, so register gives
+# none. A Claude seat with no login fails each job it takes, so its runners stay
+# stopped, and the seat stops on every exit. Until then, runners that a boot started
+# can take a job, which fails to read the login, and Agent - Requeue runs it again.
+svc=start
+if [ "$action" = register ] && [ "$agent" = claude ] && [ "$login" = None ]; then
+    svc=stop
+    trap 'aws ec2 stop-instances --instance-ids "$id" > /dev/null
+        echo "Stopped seat $seat. The fleet controller starts it on a login." >&2' EXIT
 fi
 aws ec2 start-instances --instance-ids "$id" > /dev/null
 aws ec2 wait instance-running --instance-ids "$id"
@@ -124,6 +154,8 @@ case $action in
         # The token registers runners for an hour, then expires.
         token=$(gh api -X POST orgs/synnaxlabs/actions/runners/registration-token \
             --jq .token)
+        remove=$(gh api -X POST orgs/synnaxlabs/actions/runners/remove-token \
+            --jq .token)
         if [[ ! $runners =~ ^[1-9][0-9]*$ ]]; then
             echo "Seat $seat has no runners tag: run terraform apply" >&2
             exit 1
@@ -136,21 +168,39 @@ case $action in
         # All runners run as the runner user, so they share its agent login. SSM runs
         # the script with sh, which has no pipefail.
         run "set -eu
+busy=
 for i in \$(seq $runners); do
     dir=/home/runner/runners/\$i
-    if [ ! -e \$dir/.runner ]; then
+    name=$seat-r\$i
+    # A runner registered under another name is removed, then registered again.
+    if [ -e \$dir/.runner ] && ! grep -qF \"\\\"\$name\\\"\" \$dir/.runner; then
+        # The old runner can take a queued job once the seat boots. A busy runner keeps
+        # its name until a later run, so its job is not canceled.
+        if pgrep -f \"^\$dir/bin/Runner.Worker\" > /dev/null; then
+            echo \"Runner \$i runs a job: run seat.sh register again later\" >&2
+            busy=1
+            continue
+        fi
+        cd \$dir
+        if [ -e .service ]; then ./svc.sh stop; ./svc.sh uninstall; fi
+        sudo -u runner ./config.sh remove --token $remove
+    fi
+    if [ ! -e \$dir/config.sh ]; then
         mkdir -p \$dir
         cp -R /opt/actions-runner/. \$dir
         chown -R runner:runner \$dir
+    fi
+    if [ ! -e \$dir/.runner ]; then
         cd \$dir
         sudo -u runner ./config.sh --unattended --replace \\
             --url https://github.com/synnaxlabs --runnergroup agent-runners \\
-            --token $token --name agent-$seat-\$i --labels $labels
+            --token $token --name \$name --labels $labels
     fi
     cd \$dir
     if [ ! -e .service ]; then ./svc.sh install runner; fi
-    ./svc.sh start
-done"
+    ./svc.sh $svc
+done
+[ -z \"\$busy\" ]"
         ;;
     login)
         case $agent in

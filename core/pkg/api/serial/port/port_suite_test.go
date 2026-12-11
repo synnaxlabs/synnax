@@ -54,8 +54,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(layer.Open(ctx, node))
-	StartRun(svc.Run)
+	svc = layer.Start(ctx, node)
 	apiSvc = MustSucceed(apiport.NewService(apiport.ServiceConfig{
 		Port:   svc.Serial.Ports,
 		Status: svc.Status,

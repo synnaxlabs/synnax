@@ -160,7 +160,7 @@ const lockedIn = async (key: string, node: string): Promise<boolean> => {
   return nodes.find((n) => n.key === node)?.locked ?? false;
 };
 
-preloadTab();
+await preloadTab();
 
 describe("Layers.Panel", () => {
   describe("selection", () => {
