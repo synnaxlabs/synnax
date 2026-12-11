@@ -3809,6 +3809,35 @@ var _ = Describe("Routing entry strictness", func() {
 		),
 	)
 
+	DescribeTable(
+		"Should accept a channel path that starts with the name of a variable",
+		func(bCtx SpecContext, line string) {
+			channel := func(name string) symbol.Symbol {
+				return symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.Bool()),
+				}
+			}
+			ast := MustSucceed(parser.Parse(
+				"sequence main {\n    stage a {}\n}\nstage hold {}\n" +
+					"m := main\nh := hold\n" + line,
+			))
+			ctx := context.NewRoot(bCtx, ast, NewRoot(
+				routingResolver, channel("m.cmd"), channel("m.a.cmd"), channel("h.cmd"),
+			))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics.Errors()).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("a write under a variable of a sequence", "flag -> m.cmd"),
+		Entry("a write under a variable of a stage", "flag -> h.cmd"),
+		Entry("a read under a variable of a stage", "h.cmd -> vlv_cmd"),
+		Entry("a trigger under a variable of a stage", "h.cmd => main"),
+		Entry("a write below the name of a stage of the sequence", "flag -> m.a.cmd"),
+		Entry("a read below the name of a stage of the sequence", "m.a.cmd -> vlv_cmd"),
+		Entry("a write in a stage", "stage holder {\n    flag -> m.cmd\n}"),
+	)
+
 	It("Should reject '->' in front of next, with a fix", func(bCtx SpecContext) {
 		source := "sequence main {\n    stage a {\n        flag -> next\n    }\n" +
 			"    stage b {}\n}\nflag => main"

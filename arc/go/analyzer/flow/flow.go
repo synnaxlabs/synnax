@@ -165,7 +165,9 @@ func isBody[T antlr.ParserRuleContext](
 	}
 	if variable, _, err := ctx.Scope.CopyVariable(ctx, name); err == nil &&
 		variable != nil {
-		return true
+		// The rest of the name can be the path of a channel, which is no member.
+		sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+		return err == nil && sym.Kind != symbol.KindChannel
 	}
 	sym, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
 	return err == nil &&

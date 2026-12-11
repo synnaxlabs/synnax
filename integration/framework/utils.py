@@ -176,14 +176,37 @@ def read_latest_value(client: sy.Synnax, channel_name: str) -> float | None:
         raise RuntimeError(f'Could not get value for channel "{channel_name}"') from e
 
 
-def create_time_index(client: sy.Synnax, name: str) -> sy.Channel:
-    """Create (or retrieve) a timestamp index channel."""
-    return client.channels.create(
-        name=name,
-        data_type=sy.DataType.TIMESTAMP,
-        is_index=True,
-        retrieve_if_name_exists=True,
+def _create(
+    client: sy.Synnax,
+    channels: list[sy.Channel],
+    group: sy.group.Key | None,
+) -> list[sy.Channel]:
+    """Create (or retrieve) channels, in the folder group when it is given."""
+    created: list[sy.Channel] = client.channels.create(
+        channels, retrieve_if_name_exists=True
     )
+    if group is None:
+        return created
+    # A name is unique in the Core, so a stored channel can sit in a different folder.
+    elsewhere = [ch for ch in created if ch.group != group]
+    if elsewhere:
+        client.channels.set_group([ch.key for ch in elsewhere], group)
+        for ch in elsewhere:
+            ch.group = group
+    return created
+
+
+def create_time_index(
+    client: sy.Synnax,
+    name: str,
+    *,
+    group: sy.group.Key | None = None,
+) -> sy.Channel:
+    """Create (or retrieve) a timestamp index channel, in the folder group if given."""
+    index = sy.Channel(
+        name=name, data_type=sy.DataType.TIMESTAMP, is_index=True, group=group
+    )
+    return _create(client, [index], group)[0]
 
 
 def create_virtual_channel(
@@ -191,29 +214,25 @@ def create_virtual_channel(
     name: str,
     *,
     data_type: sy.DataType = sy.DataType.FLOAT32,
+    group: sy.group.Key | None = None,
 ) -> sy.Channel:
-    """Create (or retrieve) a virtual channel."""
-    return client.channels.create(
-        name=name,
-        data_type=data_type,
-        virtual=True,
-        retrieve_if_name_exists=True,
-    )
+    """Create (or retrieve) a virtual channel, in the folder group if given."""
+    channel = sy.Channel(name=name, data_type=data_type, virtual=True, group=group)
+    return _create(client, [channel], group)[0]
 
 
 def create_virtual_channels(
     client: sy.Synnax,
     specs: list[tuple[str, sy.DataType]],
+    *,
+    group: sy.group.Key | None = None,
 ) -> list[sy.Channel]:
-    """Create (or retrieve) many virtual channels in a single round-trip."""
+    """Create (or retrieve) many virtual channels, in the folder group if given."""
     channels = [
-        sy.Channel(name=name, data_type=data_type, virtual=True)
+        sy.Channel(name=name, data_type=data_type, virtual=True, group=group)
         for name, data_type in specs
     ]
-    created: list[sy.Channel] = client.channels.create(
-        channels, retrieve_if_name_exists=True
-    )
-    return created
+    return _create(client, channels, group)
 
 
 def create_indexed_channel(
@@ -222,14 +241,11 @@ def create_indexed_channel(
     *,
     data_type: sy.DataType,
     index_key: int,
+    group: sy.group.Key | None = None,
 ) -> sy.Channel:
-    """Create (or retrieve) a data channel indexed to a time channel."""
-    return client.channels.create(
-        name=name,
-        data_type=data_type,
-        index=index_key,
-        retrieve_if_name_exists=True,
-    )
+    """Create (or retrieve) a channel on an index, in the folder group if given."""
+    channel = sy.Channel(name=name, data_type=data_type, index=index_key, group=group)
+    return _create(client, [channel], group)[0]
 
 
 def create_indexed_channels(
@@ -238,15 +254,14 @@ def create_indexed_channels(
     *,
     index_key: int,
     data_type: sy.DataType = sy.DataType.FLOAT32,
+    group: sy.group.Key | None = None,
 ) -> list[sy.Channel]:
-    """Create (or retrieve) many channels on one index in a single round-trip."""
+    """Create (or retrieve) many channels on one index, in the folder group if given."""
     channels = [
-        sy.Channel(name=name, data_type=data_type, index=index_key) for name in names
+        sy.Channel(name=name, data_type=data_type, index=index_key, group=group)
+        for name in names
     ]
-    created: list[sy.Channel] = client.channels.create(
-        channels, retrieve_if_name_exists=True
-    )
-    return created
+    return _create(client, channels, group)
 
 
 def create_indexed_pair(
@@ -254,13 +269,16 @@ def create_indexed_pair(
     name: str,
     *,
     data_type: sy.DataType = sy.DataType.FLOAT64,
+    group: sy.group.Key | None = None,
 ) -> sy.Channel:
     """Create a time index channel and a data channel indexed to it.
 
     The index channel is named ``{name}_time``. Returns the data channel.
     """
-    idx = create_time_index(client, f"{name}_time")
-    return create_indexed_channel(client, name, data_type=data_type, index_key=idx.key)
+    idx = create_time_index(client, f"{name}_time", group=group)
+    return create_indexed_channel(
+        client, name, data_type=data_type, index_key=idx.key, group=group
+    )
 
 
 def assert_link_format(

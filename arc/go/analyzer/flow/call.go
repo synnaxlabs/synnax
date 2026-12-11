@@ -150,7 +150,8 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	// SY-7475 makes a bare name legal. Until then it needs a trigger or inline.
 	variable, _, err := ctx.Scope.CopyVariable(ctx, n)
 	if err == nil && variable != nil {
-		if _, err := ctx.Scope.ResolveName(ctx, n); err != nil {
+		sym, err := ctx.Scope.ResolveName(ctx, n)
+		if err != nil || sym.Kind == symbol.KindChannel {
 			return false
 		}
 		d, partial := partialStart(ctx, ctx.AST, n)

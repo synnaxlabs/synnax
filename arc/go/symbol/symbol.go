@@ -983,7 +983,7 @@ func (s *Symbol) bodyMember(path string) *Symbol {
 
 // StageHolder returns the first stage that path goes into under s and the path to it.
 func (s *Symbol) StageHolder(path string) (*Symbol, string) {
-	if path == "" {
+	if path == "" || s.bodyMember(path) == nil {
 		return nil, ""
 	}
 	var to []string
@@ -991,9 +991,7 @@ func (s *Symbol) StageHolder(path string) (*Symbol, string) {
 		if s.Kind == KindStage {
 			return s, strings.Join(to, ".")
 		}
-		if s = s.namedBody(segment); s == nil {
-			return nil, ""
-		}
+		s = s.namedBody(segment)
 		to = append(to, segment)
 	}
 	return nil, ""

@@ -65,6 +65,12 @@ var _ = Describe("Loader", func() {
 				Type: types.Chan(types.String()),
 				ID:   103,
 			},
+			{
+				Name: "m.a.cmd8",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.U8()),
+				ID:   104,
+			},
 		}
 	)
 	BeforeEach(func() {
@@ -147,6 +153,8 @@ hidden := fill(out8)
 			),
 			Entry("a flow that names it by the alias of the module",
 				"import m as mm\n\ntrig == 1 => mm.a.close"),
+			Entry("a write to a channel path that starts with its name",
+				"import m\n\ntrig == 1 => m.a\ntrig -> m.a.cmd8"),
 			Entry("a variable that names it", "import m\n\nu := m.a\ntrig == 1 => u"),
 			Entry("a stage of a variable that names it",
 				"import m\n\nu := m.a\ntrig == 1 => u.close"),

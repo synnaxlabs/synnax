@@ -12,8 +12,14 @@ from itertools import product
 from string import Template
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels, hold
+from framework.utils import (
+    create_indexed_pair,
+    create_virtual_channel,
+    create_virtual_channels,
+    hold,
+)
 from tests.arc.arc import ArcCase
+from x import random_name
 
 # The exported sequence calls one that the module keeps private.
 LIBRARY_SOURCE = """
@@ -692,6 +698,23 @@ sequence pong {
     }
 }
 pb_start => ping_var
+
+// ──── a folder of channels with the name of a variable ────
+sequence fold_seq(at chan f32) {
+    stage run {
+        1 -> at
+    }
+}
+stage fold_stage(at chan f32) {
+    2 -> at
+}
+$seq_folder := fold_seq(pb_fold_seq_at)
+$stage_folder := fold_stage(pb_fold_stage_at)
+pb_start => $seq_folder
+pb_start => $stage_folder
+pb_fold_src -> $seq_folder.pb_fold_seq_relay
+$seq_folder.pb_fold_seq_relay -> $stage_folder.pb_fold_stage_relay
+$stage_folder.pb_fold_stage_relay -> pb_fold_out
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -753,6 +776,7 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_away_next": BOOL,
     "pb_ping_go": BOOL,
     "pb_pong_go": BOOL,
+    "pb_fold_src": F32,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -856,6 +880,9 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_back_at": F32,
     "pb_away_at": F32,
     "pb_ping_at": F32,
+    "pb_fold_seq_at": F32,
+    "pb_fold_stage_at": F32,
+    "pb_fold_out": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -957,6 +984,9 @@ class ParameterizedBodies(ArcCase):
         the second sequence starts a stage of the first through the variable.
     33. Two variables name two sequences, and a line in each sequence starts the
         other variable. Each line starts the copy of the other sequence.
+    34. A variable of a sequence and a variable of a stage each have the name of a
+        folder of channels. A line writes a channel of each folder by its path, and
+        a line reads it. Each variable still starts its copy.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -964,11 +994,27 @@ class ParameterizedBodies(ArcCase):
     start_cmd_channel = "pb_start"
     subscribe_channels = [*OUTPUTS, *STAMPED, *COUNTED]
     start: sy.TimeStamp
+    folders: dict[str, sy.group.Group]
+    relays: list[sy.Channel]
 
     def setup(self) -> None:
         create_virtual_channels(self.client, list((INPUTS | OUTPUTS).items()))
         for name in [*STAMPED, *COUNTED]:
             create_indexed_pair(self.client, name, data_type=BOOL)
+        self.folders, self.relays = {}, []
+        for body in ("seq", "stage"):
+            folder = self.client.groups.create(
+                f"pb_fold_{body}_{random_name()}", scope="channel"
+            )
+            self.folders[body] = folder
+            self.relays.append(
+                create_virtual_channel(
+                    self.client,
+                    f"pb_fold_{body}_relay",
+                    data_type=F32,
+                    group=folder.key,
+                )
+            )
         self.start = sy.TimeStamp.now()
         super().setup()
         self.set_manual_timeout(60)
@@ -977,11 +1023,28 @@ class ParameterizedBodies(ArcCase):
         self._retrieve_rack()
         library = self.load_module(LIBRARY_SOURCE, name_prefix="pb_library")
         self.arc_name = self.load_arc(
-            AUTOMATION_SOURCE.substitute(library=library, exits=_exits_source()),
+            AUTOMATION_SOURCE.substitute(
+                library=library,
+                exits=_exits_source(),
+                seq_folder=self.folders["seq"].name,
+                stage_folder=self.folders["stage"].name,
+            ),
             name_prefix=self.arc_name_prefix,
             trigger=self.start_cmd_channel,
         )
         self.verify_sequence_execution()
+
+    def teardown(self) -> None:
+        """Delete the Arcs, then the folders and the channels in them."""
+        try:
+            super().teardown()
+        finally:
+            with self._try_to("delete the channels in the folders"):
+                self.client.channels.delete([relay.key for relay in self.relays])
+            with self._try_to("delete the folders"):
+                self.client.groups.delete(
+                    [folder.key for folder in self.folders.values()]
+                )
 
     def verify_sequence_execution(self) -> None:
         # The modules compile, and the instances wait, while the other checks run.
@@ -1023,6 +1086,7 @@ class ParameterizedBodies(ArcCase):
         self._verify_start_in_an_earlier_stage()
         self._verify_start_from_an_exit()
         self._verify_two_variables_that_start_each_other()
+        self._verify_folder_with_the_name_of_a_variable()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -1458,3 +1522,11 @@ class ParameterizedBodies(ArcCase):
         self.log("Writing pb_pong_go=1 for pong_var to start ping_var")
         self.writer.write("pb_pong_go", 1)
         self.wait_for_eq("pb_ping_at", 1)
+
+    def _verify_folder_with_the_name_of_a_variable(self) -> None:
+        self.log("Each variable must start its copy")
+        self.wait_for_eq("pb_fold_seq_at", 1)
+        self.wait_for_eq("pb_fold_stage_at", 2)
+        self.log("Writing pb_fold_src=7 to go through the channel of each folder")
+        self.writer.write("pb_fold_src", 7.0)
+        self.wait_for_eq("pb_fold_out", 7)

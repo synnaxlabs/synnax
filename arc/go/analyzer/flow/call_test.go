@@ -784,6 +784,11 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Kind: symbol.KindChannel,
 			Type: types.Chan(types.Bool()),
 			ID:   1,
+		}, symbol.Symbol{
+			Name: "a.trig",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Bool()),
+			ID:   2,
 		}))
 		analyzer.AnalyzeProgram(ctx)
 		return ctx, ast
@@ -964,6 +969,14 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			bCtx SpecContext,
 		) {
 			ctx, ast := analyze(bCtx, "stage holder {\nstart\n}")
+			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeFalse())
+		})
+
+		It("Should leave a channel path that starts with the name of a variable", func(
+			bCtx SpecContext,
+		) {
+			ctx, ast := analyze(bCtx, "stage holder {\na.trig\n}\na := main(1.0)")
+			Expect(ctx.Diagnostics.Errors()).To(BeEmpty(), ctx.Diagnostics.String())
 			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeFalse())
 		})
 	})
