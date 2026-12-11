@@ -109,7 +109,7 @@ fi
 # holders of each login, and releases a login that it did not give, so register gives
 # none. A Claude seat with no login fails each job it takes, so its runners stay
 # stopped, and the seat stops on every exit. Until then, runners that a boot started
-# can take a job.
+# can take a job, which fails to read the login, and Agent - Requeue runs it again.
 svc=start
 if [ "$action" = register ] && [ "$agent" = claude ] && [ "$login" = None ]; then
     svc=stop

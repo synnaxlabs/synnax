@@ -154,3 +154,17 @@ class TestRequeueJob:
         }
         harness.jobs(job(4, "Agent / Run (codex)", "failure", "x", [drain]))
         assert harness.run("cancelled") == "4\tlimit\tAgent / Run (codex)\n"
+
+    def test_should_pick_a_job_that_found_no_login_on_its_seat(
+        self, harness: Harness
+    ) -> None:
+        read = {"name": "Read the Claude login", "conclusion": "failure"}
+        harness.jobs(job(5, "Review", "failure", "host-review-1-r1", [read]))
+        assert harness.run() == "5\tfalse\tReview\n"
+
+    def test_should_skip_a_job_that_found_no_login_on_a_runner_that_is_not_a_seat(
+        self, harness: Harness
+    ) -> None:
+        read = {"name": "Read the Claude login", "conclusion": "failure"}
+        harness.jobs(job(5, "Review", "failure", "control-1", [read]))
+        assert harness.run() == ""
