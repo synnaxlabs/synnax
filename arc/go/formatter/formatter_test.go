@@ -504,6 +504,46 @@ var _ = Describe("Formatter", func() {
 			"/* multi\nline */ x := 1",
 			"/* multi\nline */\nx := 1\n",
 		),
+		Entry(
+			"keep a comment after the brace of a function on its line",
+			"func f() { // note\n    x := 1\n}",
+			"func f() { // note\n    x := 1\n}\n",
+		),
+		Entry(
+			"keep a comment after the brace of an if on its line",
+			"func f() {\n    if x > 1 { // note\n        y = 1\n    }\n}",
+			"func f() {\n    if x > 1 { // note\n        y = 1\n    }\n}\n",
+		),
+		Entry(
+			"keep a comment after the brace of a sequence on its line",
+			"sequence main { // note\n    stage a {\n        1 -> x\n    }\n}",
+			"sequence main { // note\n    stage a {\n        1 -> x\n    }\n}\n",
+		),
+		Entry(
+			"keep a comment after the brace of a body of only comments",
+			"stage a { // note\n}",
+			"stage a { // note\n}\n",
+		),
+		Entry(
+			"keep a comment in an empty block apart from its closing brace",
+			"func f() { // note\n}",
+			"func f() { // note\n}\n",
+		),
+		Entry(
+			"keep a comment after the paren of an input list on its line",
+			"func f( // note\n    a i32,\n) {\n    x := a\n}",
+			"func f( // note\n    a i32,\n) {\n    x := a\n}\n",
+		),
+		Entry(
+			"keep a comment after the paren of an authority block on its line",
+			"authority ( // note\n    valve 100\n)",
+			"authority ( // note\n    valve 100\n)\n",
+		),
+		Entry(
+			"keep a comment after the paren of an import block on its line",
+			"import ( // note\n    math\n    time\n)",
+			"import ( // note\n    math\n    time\n)\n",
+		),
 	)
 
 	DescribeTable(
