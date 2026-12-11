@@ -77,7 +77,10 @@ const inputZ = z.object({
 
 type Input = z.infer<typeof inputZ>;
 
-export interface ClientConfig extends statused.Config {}
+export interface ClientConfig extends statused.Config {
+  /** The client whose cached channels take the changes to their calculations. */
+  channels: channel.Client;
+}
 
 /**
  * Client creates, retrieves, changes, and deletes the calculations that write
@@ -93,6 +96,8 @@ export class Client extends statused.Client<
   CreateInput,
   "calculations"
 > {
+  private readonly channels: channel.Client;
+
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "calculation",
@@ -116,17 +121,23 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
+    this.channels = cfg.channels;
   }
 
   /**
    * Creates calculations. Each input names its output, or holds the name, and the
-   * group if any, of a virtual output for the create to make.
+   * group if any, of a virtual output for the create to make. When the client caches
+   * an output, the cached channel holds its calculation and data type before the create
+   * resolves.
    * @throws {ValidationError} if a calculation is not valid, if an input names both or
    * neither of an output and a name, or if an output stores its samples or has another
    * writer.
    * @throws {NotFoundError} if an output does not exist.
    * @throws {AccessDeniedError} if the caller cannot read the data of a channel that a
    * calculation reads, directly or through another calculation.
+   * @throws {Error} if the read of a cached output channel fails. The Core created the
+   * calculations and refuses a create of the same inputs again, so retrieve them by
+   * output instead.
    */
   override async create(
     input: CreateInput,
@@ -158,12 +169,68 @@ export class Client extends statused.Client<
       inputZ,
       opts,
     );
+    await this.readOutputs(created.map(({ output }) => output));
     return isSingle ? created[0] : created;
   }
 
   /**
+   * Applies actions to a calculation, in order, in one transaction. A refused action
+   * changes nothing. When the client caches the output channel of the calculation, the
+   * cached channel holds the expression, operations, and data type that the Core stored
+   * before the dispatch resolves.
+   * @param key - The key of the calculation.
+   * @param actions - The actions to apply, such as a {@link setExpression}.
+   * @throws {Error} if the cached calculation cannot hold an action, before any send.
+   * @throws {ExpressionChangedError} if a {@link setExpression} has a base and an
+   * expression that both differ from the stored expression.
+   * @throws {NotFoundError} if no calculation has the key.
+   * @throws {ValidationError} if an action or the result is not valid.
+   * @throws {AccessDeniedError} if the caller cannot retrieve the calculation or a
+   * channel it reads after the actions.
+   * @throws {Error} if the read of the cached output channel fails. The Core applied
+   * the actions, so a send of the same actions again is safe.
+   */
+  override async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await super.dispatch(key, actions);
+    await this.readOutputs(this.outputsOf([key]));
+  }
+
+  /**
+   * Deletes calculations. The output of each one stays as a channel that no calculation
+   * writes. When the client caches an output, the cached channel holds no calculation
+   * before the delete resolves. A key with no calculation is not an error.
+   * @throws {Error} if the read of a cached output channel fails. The Core deleted the
+   * calculations, so a delete of the same keys again is safe.
+   */
+  override async delete(keys: Key | Key[], opts?: query.WriteOptions): Promise<void> {
+    const outputs = this.outputsOf(array.toArray(keys));
+    await super.delete(keys, opts);
+    await this.readOutputs(outputs);
+  }
+
+  /** @returns the keys of the cached channels that the calculations write. */
+  private outputsOf(keys: Key[]): channel.Key[] {
+    const calcs = new Set(keys);
+    return this.channels.store
+      .get(
+        ({ payload }) => payload.calculation != null && calcs.has(payload.calculation),
+      )
+      .map(({ key }) => key);
+  }
+
+  /** Reads again each channel among outputs that the client caches. */
+  private async readOutputs(outputs: channel.Key[]): Promise<void> {
+    const { store } = this.channels;
+    await store.retrieve(
+      outputs.filter((key) => store.has(key)),
+      { refresh: true },
+    );
+  }
+
+  /**
    * Sets the expression of a calculation. The Core infers the data type of its output
-   * from the new expression.
+   * from the new expression. When the client caches the output channel, the cached
+   * channel holds the new expression and data type before the set resolves.
    * @param key - The key of the calculation.
    * @param expression - The new expression.
    * @param base - The stored expression that the edit started from. When it is set and
@@ -175,6 +242,8 @@ export class Client extends statused.Client<
    * @throws {ValidationError} if the expression is empty or does not compile.
    * @throws {AccessDeniedError} if the caller cannot retrieve the calculation, or a
    * channel the new expression reads.
+   * @throws {Error} if the read of the cached output channel fails. The Core set the
+   * expression, so a set of the same expression again is safe.
    */
   async setExpression(key: Key, expression: string, base?: string): Promise<void> {
     await this.dispatch(key, setExpression({ expression, base }));
