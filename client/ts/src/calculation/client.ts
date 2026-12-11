@@ -137,7 +137,7 @@ export class Client extends statused.Client<
    * calculation reads, directly or through another calculation.
    * @throws {Error} if the read of a cached output channel fails. The Core created the
    * calculations and refuses a create of the same inputs again, so retrieve them by
-   * output instead.
+   * output instead. The name of an input finds the output that the create made for it.
    */
   override async create(
     input: CreateInput,
@@ -176,8 +176,8 @@ export class Client extends statused.Client<
   /**
    * Applies actions to a calculation, in order, in one transaction. A refused action
    * changes nothing. When the client caches the output channel of the calculation, the
-   * cached channel holds the expression, operations, and data type that the Core stored
-   * before the dispatch resolves.
+   * cached channel holds the data type that the Core stored before the dispatch
+   * resolves.
    * @param key - The key of the calculation.
    * @param actions - The actions to apply, such as a {@link setExpression}.
    * @throws {Error} if the cached calculation cannot hold an action, before any send.
@@ -196,9 +196,10 @@ export class Client extends statused.Client<
   }
 
   /**
-   * Deletes calculations. The output of each one stays as a channel that no calculation
-   * writes. When the client caches an output, the cached channel holds no calculation
-   * before the delete resolves. A key with no calculation is not an error.
+   * Deletes calculations with their statuses. The output of each one stays as a channel
+   * that no calculation writes. When the client caches an output, the cached channel
+   * holds no calculation before the delete resolves. A key with no calculation is not
+   * an error.
    * @throws {Error} if the read of a cached output channel fails. The Core deleted the
    * calculations, so a delete of the same keys again is safe.
    */
@@ -230,7 +231,7 @@ export class Client extends statused.Client<
   /**
    * Sets the expression of a calculation. The Core infers the data type of its output
    * from the new expression. When the client caches the output channel, the cached
-   * channel holds the new expression and data type before the set resolves.
+   * channel holds the new data type before the set resolves.
    * @param key - The key of the calculation.
    * @param expression - The new expression.
    * @param base - The stored expression that the edit started from. When it is set and

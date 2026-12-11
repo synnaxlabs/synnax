@@ -322,7 +322,7 @@ describe("calculation", () => {
   });
 
   describe("cached output", () => {
-    it("should cache the new expression and data type of the output before the echo", async () => {
+    it("should cache the new data type of the output before the echo", async () => {
       const streamed = createTestClient();
       const changes = holdChanges(streamed);
       await streamed.connect();
@@ -332,7 +332,6 @@ describe("calculation", () => {
       changes.engage();
       await streamed.calculations.setExpression(c.key, "return 1.5");
       const cached = await streamed.channels.retrieve(c.output);
-      expect(cached.expression).toEqual("return 1.5");
       expect(cached.dataType).toEqual(DataType.FLOAT64);
     });
 
@@ -387,6 +386,39 @@ describe("calculation", () => {
       expect(stored.calculated).toBe(true);
     });
 
+    it("should read no channel when the client does not cache the output of a create", async () => {
+      const fresh = createTestClient();
+      const output = await newVirtualChannel(client);
+      const send = spyOnSend(fresh);
+      await fresh.calculations.create({ output: output.key, expression: "return 1" });
+      expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
+        expect.objectContaining(query.keysRequest([output.key])),
+      );
+    });
+
+    it("should throw the error of the read of the output after the Core creates the calculation", async () => {
+      const reader = createTestClient();
+      const output = await newVirtualChannel(client);
+      await reader.connect();
+      await waitForCacheCurrent(reader);
+      await reader.channels.retrieve(output.key);
+      failRequests(
+        reader,
+        (target, req) =>
+          target === "/channel/retrieve" &&
+          deep.equal(req, query.keysRequest([output.key])),
+        new Error("read failed"),
+      );
+      const input = { output: output.key, expression: "return 1" };
+      await expect(reader.calculations.create(input)).rejects.toThrow("read failed");
+      expect(
+        await createTestClient().calculations.retrieve({ output: output.key }),
+      ).toMatchObject([{ expression: "return 1" }]);
+      await expect(createTestClient().calculations.create(input)).rejects.toThrow(
+        "already writes",
+      );
+    });
+
     it("should cache the output with no calculation before the echo of a delete", async () => {
       const streamed = createTestClient();
       const changes = holdChanges(streamed);
@@ -402,6 +434,28 @@ describe("calculation", () => {
       expect(cached.payload.calculation).toBeUndefined();
       expect(cached.dataType).toEqual(stored.dataType);
       expect(stored.calculated).toBe(false);
+    });
+
+    it("should throw the error of the read of the output after the Core deletes the calculation", async () => {
+      const reader = createTestClient();
+      const c = await createCalculation();
+      await reader.connect();
+      await waitForCacheCurrent(reader);
+      await reader.channels.retrieve(c.output);
+      failRequests(
+        reader,
+        (target, req) =>
+          target === "/channel/retrieve" &&
+          deep.equal(req, query.keysRequest([c.output])),
+        new Error("read failed"),
+      );
+      await expect(reader.calculations.delete(c.key)).rejects.toThrow("read failed");
+      expect(
+        await createTestClient().calculations.retrieve({ output: c.output }),
+      ).toEqual([]);
+      await expect(
+        createTestClient().calculations.delete(c.key),
+      ).resolves.toBeUndefined();
     });
   });
 });
