@@ -245,7 +245,7 @@ func (l *ClockLease) left() int {
 	return n
 }
 
-// draw removes the n oldest keys left and returns them. Hold mu, and leave at least n.
+// draw removes the n oldest keys left and returns them. Hold mu, with at least n left.
 func (l *ClockLease) draw(n int) Keys {
 	keys := make(Keys, 0, n)
 	for len(keys) < n {
