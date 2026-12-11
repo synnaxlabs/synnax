@@ -166,14 +166,9 @@ func (e *Entries[K, E]) ensureCap(n int) {
 		e.values.reset(n)
 		return
 	}
-	if !e.isMultiple || e.entries == nil {
-		return
+	if e.isMultiple && e.entries != nil {
+		resetIn(e.entries, n)
 	}
-	if cap(*e.entries) < n {
-		*e.entries = make([]E, 0, n)
-		return
-	}
-	*e.entries = (*e.entries)[:0]
 }
 
 // isPointer reports whether E is a pointer type.

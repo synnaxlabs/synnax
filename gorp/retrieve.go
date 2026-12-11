@@ -336,7 +336,7 @@ func (r Retrieve[K, E]) countScan(
 	}()
 	var (
 		gorpCtx = newContext(ctx, snap)
-		s       = newSink[K, E](nil, false)
+		s       = newSink(Entries[K, E]{}, false)
 	)
 	for iter.First(); iter.Valid(); iter.Next() {
 		rawKey := iter.Key()
@@ -451,7 +451,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 	r.entries.ensureCap(capacity)
 	// Nothing can reject the one candidate of a read of one key with no eval filter, so
 	// it decodes straight into the bound entry.
-	s := newSink(&r.entries, len(keys) == 1 && r.filter.eval == nil)
+	s := newSink(r.entries, len(keys) == 1 && r.filter.eval == nil)
 	for i, k := range keys {
 		if stops && validCount == r.limit {
 			break
@@ -475,6 +475,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 			}
 		}
 	}
+	r.entries.changes += s.kept
 	return notFound, nil
 }
 
@@ -523,7 +524,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		validCount int
 		match      bool
 		gorpCtx    = newContext(ctx, snap)
-		s          = newSink(&r.entries, false)
+		s          = newSink(r.entries, false)
 	)
 	reader := wrapReader[K, E](snap, r.keyPrefix)
 	iter, err := reader.OpenIterator(
@@ -564,6 +565,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 			}
 		}
 	}
+	r.entries.changes += s.kept
 	if r.entries.isMultiple || !r.entries.Bound() {
 		return err
 	}
@@ -587,7 +589,6 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	var (
 		reader  = wrapReader[K, E](snap, r.keyPrefix)
 		matched = make([]E, 0, min(r.limit, minWalkBatch))
-		kept    Entries[K, E]
 		counted = set.New[K]()
 		moved   = make(map[K]E)
 		gorpCtx = newContext(ctx, snap)
@@ -596,8 +597,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	if r.limit > 0 {
 		batch = max(r.limit, minWalkBatch)
 	}
-	kept.bindMultiple(&matched)
-	s := newSink(&kept, false)
+	s := newSink(Entries[K, E]{entries: &matched, isMultiple: true}, false)
 	// A walk with no limit keeps every match and sorts them into place at the end.
 	snapshot := batch == 0
 	for k, holds := range r.orderBy.walk(r.filter.keys, batch) {

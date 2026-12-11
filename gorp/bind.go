@@ -116,14 +116,20 @@ func resetIn[T any](s *[]T, n int) {
 const blockSize = 32
 
 // sink decodes the candidates of one read into the values that the read returns, so
-// that a kept candidate needs no copy and a rejected one reuses its value.
+// that a kept candidate needs no copy and a rejected one reuses its value. It holds
+// copies of the pointers of a binding, never a pointer to the binding, so the query
+// that owns the binding stays off the heap.
 type sink[K Key, E Entry[K]] struct {
-	// entries is the binding that kept candidates go to. Nil keeps nothing.
-	entries *Entries[K, E]
+	// entry is the bound entry, or nil.
+	entry *E
+	// entries is the bound slice, or nil.
+	entries *[]E
+	// values is the slice that BindValues bound, or nil.
+	values valueBind[E]
 	// cur points to the last candidate.
 	cur *E
-	// scratch holds a candidate that entries does not hold. For a pointer E it holds
-	// the pointer to the candidate.
+	// scratch holds a candidate that the binding does not hold. For a pointer E it
+	// holds the pointer to the candidate.
 	scratch *E
 	// slot is the value that a pointer candidate decodes into, kept for the next
 	// candidate when the read rejects it.
@@ -135,19 +141,29 @@ type sink[K Key, E Entry[K]] struct {
 	// left caps the number of candidates that the read can still keep, or 0 when the
 	// read does not know it.
 	left int
+	// kept is the number of candidates kept.
+	kept int
 	// pointer is true when E is a pointer.
 	pointer bool
 	// direct is true when the candidate decodes straight into the bound entry.
 	direct bool
 }
 
-// newSink returns a sink that keeps candidates in entries. A direct sink decodes a
-// value candidate into the bound entry, so its read must keep any candidate it decodes.
-func newSink[K Key, E Entry[K]](entries *Entries[K, E], direct bool) sink[K, E] {
-	pointer := isPointer[E]()
-	direct = direct && !pointer && entries != nil && entries.Bound() &&
-		!entries.isMultiple
-	return sink[K, E]{entries: entries, pointer: pointer, direct: direct}
+// newSink returns a sink that keeps candidates in the binding of entries. A direct sink
+// decodes a value candidate into the bound entry, so its read must keep any candidate
+// it decodes. The read adds kept to the changes of entries when it ends.
+func newSink[K Key, E Entry[K]](entries Entries[K, E], direct bool) sink[K, E] {
+	s := sink[K, E]{pointer: isPointer[E]()}
+	switch {
+	case entries.values != nil:
+		s.values = entries.values
+	case entries.isMultiple:
+		s.entries = entries.entries
+	default:
+		s.entry = entries.entry
+		s.direct = direct && !s.pointer && s.entry != nil
+	}
+	return s
 }
 
 // decode decodes data into a zeroed value and returns a pointer to it.
@@ -167,13 +183,11 @@ func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (*E, error) {
 
 // valueTarget returns the value that a candidate of a value E decodes into.
 func (s *sink[K, E]) valueTarget() *E {
+	if s.direct {
+		return s.entry
+	}
 	if s.entries != nil {
-		if s.direct {
-			return s.entries.entry
-		}
-		if s.entries.isMultiple && s.entries.entries != nil {
-			return nextIn(s.entries.entries)
-		}
+		return nextIn(s.entries)
 	}
 	if s.scratch == nil {
 		s.scratch = new(E)
@@ -186,8 +200,8 @@ func (s *sink[K, E]) decodePointer(d encoding.Decoder, data []byte) (*E, error) 
 	if s.scratch == nil {
 		s.scratch = new(E)
 	}
-	if s.entries != nil && s.entries.values != nil {
-		*s.scratch = s.entries.values.next()
+	if s.values != nil {
+		*s.scratch = s.values.next()
 	} else {
 		*s.scratch = s.pointee()
 	}
@@ -219,7 +233,7 @@ func (s *sink[K, E]) pointee() E {
 func (s *sink[K, E]) nextSlot() reflect.Value {
 	if !s.block.IsValid() || s.used == s.block.Len() {
 		n := 1
-		if s.entries != nil && s.entries.isMultiple {
+		if s.entries != nil {
 			n = blockSize
 			if s.left > 0 {
 				n = min(n, s.left)
@@ -232,33 +246,28 @@ func (s *sink[K, E]) nextSlot() reflect.Value {
 	return s.block.Index(s.used - 1)
 }
 
-// keep keeps the last candidate in entries.
+// keep keeps the last candidate in the binding.
 func (s *sink[K, E]) keep() {
-	e := s.entries
-	if e == nil {
-		return
-	}
-	e.changes++
-	if !e.Bound() {
-		return
-	}
+	s.kept++
 	switch {
-	case e.values != nil:
-		e.values.keep()
-	case !e.isMultiple:
+	case s.values != nil:
+		s.values.keep()
+	case s.entry != nil:
 		if !s.direct {
-			*e.entry = *s.cur
+			*s.entry = *s.cur
 		}
+	case s.entries == nil:
+		return
 	case s.pointer:
-		*e.entries = append(*e.entries, *s.cur)
+		*s.entries = append(*s.entries, *s.cur)
 	default:
-		keepIn(e.entries)
+		keepIn(s.entries)
 		return
 	}
 	s.slot = reflect.Value{}
 }
 
-// detach returns the last candidate, which the read holds outside entries.
+// detach returns the last candidate, which the read holds outside the binding.
 func (s *sink[K, E]) detach() E {
 	s.slot = reflect.Value{}
 	return *s.cur
