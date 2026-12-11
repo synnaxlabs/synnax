@@ -194,4 +194,19 @@ var _ = Describe("Mem", func() {
 			prev = mod
 		}
 	})
+
+	It("Should read a file info name while another goroutine renames it", func() {
+		fs := fs.NewMem()
+		f := MustSucceed(fs.Open("a", os.O_CREATE|os.O_WRONLY))
+		Expect(f.Close()).To(Succeed())
+		info := MustSucceed(fs.Stat("a"))
+		done := make(chan struct{})
+		go func() {
+			defer GinkgoRecover()
+			defer close(done)
+			Expect(fs.Rename("a", "b")).To(Succeed())
+		}()
+		Expect(info.Name()).To(Equal("a"))
+		Eventually(done).Should(BeClosed())
+	})
 })
