@@ -188,12 +188,13 @@ func (c *Cursor) TimeRange() telem.TimeRange {
 	return c.ranges.TimeRange()
 }
 
-// ReadRange returns the part of the current range that a read takes. On the old layout
-// it is Iterator.ReadRange. On the pointer log layout it is all of the range, as the
-// steps of a cursor stay in one load.
+// ReadRange returns the part of the current range that a read takes, so that a read
+// gets each instant once. On the old layout it is all of the domain after a seek, and
+// the part that the cursor did not pass after Next or Prev. On the pointer log layout
+// it is all of the range, as the steps of a cursor stay in one load.
 func (c *Cursor) ReadRange() telem.TimeRange {
 	if c.ranges == nil {
-		return c.it.ReadRange()
+		return c.it.readRange
 	}
 	return c.ranges.TimeRange()
 }

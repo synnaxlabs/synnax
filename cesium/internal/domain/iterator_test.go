@@ -179,7 +179,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						tail     = (25 * telem.SecondTS).Range(30 * telem.SecondTS)
 						crossing = (25 * telem.SecondTS).Range(35 * telem.SecondTS)
 					)
-					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
 					Expect(i.ReadRange()).To(Equal(first))
 					MustSucceed(db.Delete(
@@ -207,7 +207,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							Start:            start,
 							EnableAutoCommit: new(false),
 						}))
-						i = db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+						i = db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 					)
 					MustSucceed(w.Write([]byte{5}))
 					Expect(w.Commit(ctx, start+telem.SecondTS, nil)).To(Succeed())
@@ -230,7 +230,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					"that holds its domain", func(ctx SpecContext) {
 					wider := (15 * telem.SecondTS).Range(30 * telem.SecondTS)
 					writeDomain(ctx, db, early, []byte{3})
-					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
 					MustSucceed(db.Delete(
 						ctx,
@@ -254,7 +254,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						before   = (5 * telem.SecondTS).Range(10 * telem.SecondTS)
 					)
 					writeDomain(ctx, db, before, []byte{3})
-					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
 					MustSucceed(db.Delete(
 						ctx,
@@ -315,12 +315,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 				})
 
 				Describe("A write in its domain after a delete of all of it", func() {
-					var forward, backward *domain.Iterator
+					var forward, backward *domain.Cursor
 					BeforeEach(func(ctx SpecContext) {
-						open := func() *domain.Iterator {
-							i := DeferClose(
-								db.OpenIterator(domain.IterRange(telem.TimeRangeMax)),
-							)
+						open := func() *domain.Cursor {
+							c := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+							i := DeferClose(&c)
 							Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
 							return i
 						}

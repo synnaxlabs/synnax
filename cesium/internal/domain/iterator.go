@@ -135,11 +135,11 @@ func (i *Iterator) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
 	return i.load(i.idx.searchGE(ctx, stamp))
 }
 
-// Next advances the iterator to the first domain that ends after the end of ReadRange.
-// ReadRange then starts at that end, or at the start of the domain when it is after
-// that end. If no such domain exists, Next returns false and keeps the iterator on its
-// domain, so a later Next or Prev goes on from ReadRange. After a seek that found no
-// domain, Next returns false.
+// Next advances the iterator to the first domain that ends after the end of the part of
+// its domain that a read takes. A read then takes the new domain from that end, or from
+// its start when the start is after that end. If no such domain exists, Next returns
+// false and keeps the iterator on its domain, so a later Next or Prev goes on from the
+// same part. After a seek that found no domain, Next returns false.
 func (i *Iterator) Next() bool {
 	if !i.placed {
 		return false
@@ -156,9 +156,10 @@ func (i *Iterator) next(from telem.TimeStamp) bool {
 	return i.loadRange(position, ptr, rewrites, ok, read)
 }
 
-// Prev advances the iterator to the last domain that starts before the start of
-// ReadRange. ReadRange then ends at that start, or at the end of the domain when it is
-// before that start. Prev mirrors Next when no such domain exists.
+// Prev advances the iterator to the last domain that starts before the start of the
+// part of its domain that a read takes. A read then takes the new domain up to that
+// start, or up to its end when the end is before that start. Prev mirrors Next when no
+// such domain exists.
 func (i *Iterator) Prev() bool {
 	if !i.placed {
 		return false
@@ -203,11 +204,6 @@ func (i *Iterator) Valid() bool { return i.valid }
 
 // TimeRange returns the time interval occupied by current domain.
 func (i *Iterator) TimeRange() telem.TimeRange { return i.currPtr.TimeRange }
-
-// ReadRange returns the part of TimeRange that a read of the current domain takes, so
-// that a read gets each instant once. It is all of TimeRange after a seek, and the part
-// that the iterator did not pass after Next or Prev.
-func (i *Iterator) ReadRange() telem.TimeRange { return i.readRange }
 
 // OpenReader returns a new Reader that can be used to read telemetry from the current
 // domain. The returned Reader is not safe for concurrent use, but it is safe to have
