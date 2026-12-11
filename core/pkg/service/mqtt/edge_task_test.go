@@ -624,12 +624,10 @@ var _ = Describe("Edge task", func() {
 
 		It("Should fail to start when the broker refuses its commands",
 			func(ctx SpecContext) {
-				port := broker.port
-				broker.stop()
 				broker = startBrokerWith(brokerOptions{
-					port:    port,
 					refused: []string{"spBv1.0/plant/NCMD/line1"},
 				})
+				movePort(ctx, dev, broker.port)
 				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
 					dev,
 					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
