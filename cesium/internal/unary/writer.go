@@ -832,6 +832,13 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
 
+// ownStored reports whether the writer stores its samples, its last write was in the
+// domain of dw, and a commit stored each sample of that write.
+func (w *Writer) ownStored(dw *sharedWriter) bool {
+	return !*w.cfg.Unstored && w.wrote == dw.session &&
+		dw.session.committed >= w.wroteTo
+}
+
 // endStored reports whether the domain of the writer's last write ended, and a commit
 // of that domain stored the series of the write.
 func (w *Writer) endStored() bool {
@@ -850,9 +857,11 @@ func (w *Writer) endStored() bool {
 // channel whose index stamps no sample of the domain also leaves when the end of the
 // domain of the write committed it. It checks whether to leave the commit before it
 // calls skip, and calls skip under the claim's lock, so the decision holds for the
-// commit. When g is not nil, readers see the commit only once g publishes. It returns
-// true for left when it leaves the commit, and true for skipped when it skips the
-// commit for skip.
+// commit. When skip holds a data channel at a zero end, a writer whose own samples of
+// the domain a commit stored leaves the commit in place of a skip, as the later samples
+// of other holders wait for their own commits. When g is not nil, readers see the
+// commit only once g publishes. It returns true for left when it leaves the commit, and
+// true for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -890,10 +899,14 @@ func (w *Writer) CommitIndexHeldUnless(
 		}
 		// A data channel with no stamped sample in dw still leaves when the end of the
 		// domain of its last write stored that write.
-		if left = w.stored(dw, end) || prefix && w.endStored(); !left {
-			if skipped = skip != nil && skip(w.Channel.Key); skipped {
+		left = w.stored(dw, end) || prefix && w.endStored()
+		if !left && skip != nil && skip(w.Channel.Key) {
+			if left = prefix && w.ownStored(dw); !left {
+				skipped = true
 				return nil
 			}
+		}
+		if !left {
 			switch {
 			case !prefix:
 				_, err = w.commitTo(ctx, dw, end, g)
