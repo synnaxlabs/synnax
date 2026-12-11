@@ -288,7 +288,7 @@ func refusal(
 	if !aCtx.Diagnostics.Ok() {
 		return aCtx.Diagnostics, nil
 	}
-	err := guard.Check(ctx, []types.Channels{channelsOf(aCtx, t)})
+	err := guard.Check(ctx, []types.Channels{channelsOf(aCtx, t)}, nil)
 	if err == nil {
 		return nil, nil
 	}

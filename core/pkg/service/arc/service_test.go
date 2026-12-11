@@ -148,17 +148,35 @@ var _ = Describe("CompileProgram", func() {
 })
 
 var _ = Describe("OpenService", func() {
-	It("Should refuse a config with no group service", func(ctx SpecContext) {
-		Expect(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:         db,
-			Table:      arcTable,
-			Channel:    channelSvc,
-			Task:       taskSvc,
-			MatchTasks: arcTaskSvc.MatchArcs,
-			Status:     statusSvc,
-			ImEx:       imex.NewService(),
-		})).Error().To(MatchError(ContainSubstring("group: must be non-nil")))
-	})
+	DescribeTable(
+		"Should refuse a config with no service",
+		func(ctx SpecContext, unset func(*arc.ServiceConfig), msg string) {
+			cfg := arc.ServiceConfig{
+				DB:          db,
+				Table:       arcTable,
+				Channel:     channelSvc,
+				Group:       groupSvc,
+				Task:        taskSvc,
+				MatchTasks:  arcTaskSvc.MatchArcs,
+				Status:      statusSvc,
+				Calculation: calculationSvc,
+				ImEx:        imex.NewService(),
+			}
+			unset(&cfg)
+			Expect(arc.OpenService(ctx, cfg)).Error().
+				To(MatchError(ContainSubstring(msg)))
+		},
+		Entry(
+			"group",
+			func(c *arc.ServiceConfig) { c.Group = nil },
+			"group: must be non-nil",
+		),
+		Entry(
+			"calculation",
+			func(c *arc.ServiceConfig) { c.Calculation = nil },
+			"calculation: must be non-nil",
+		),
+	)
 
 	DescribeTable(
 		"Should refuse a local channel limit out of bounds",
@@ -171,6 +189,7 @@ var _ = Describe("OpenService", func() {
 				Task:              taskSvc,
 				MatchTasks:        arcTaskSvc.MatchArcs,
 				Status:            statusSvc,
+				Calculation:       calculationSvc,
 				ImEx:              imex.NewService(),
 				LocalChannelLimit: limit,
 			})).Error().To(MatchError(ContainSubstring("local_channel_limit: " + msg)))
@@ -591,6 +610,7 @@ var _ = Describe("LocalChannelLimit", func() {
 			Task:              taskSvc,
 			MatchTasks:        arcTaskSvc.MatchArcs,
 			Status:            statusSvc,
+			Calculation:       calculationSvc,
 			ImEx:              imex.NewService(),
 			TaskSyncDebounce:  5 * telem.Millisecond,
 			LocalChannelLimit: 1,
@@ -676,6 +696,7 @@ var _ = Describe("Build", func() {
 			Task:             taskSvc,
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
+			Calculation:      calculationSvc,
 			ImEx:             imex.NewService(),
 			TaskSyncDebounce: 5 * telem.Millisecond,
 			Compile:          compile,

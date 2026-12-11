@@ -25,8 +25,11 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("BareGuard", Ordered, func() {
@@ -87,14 +90,15 @@ var _ = Describe("BareGuard", Ordered, func() {
 		guard.Bind(root)
 		return root, guard
 	}
-	// compileAs compiles raw against a root that guards the kept channels with keys for
-	// the reader allowed, and returns the error of the compile or of the check of the
-	// guard. hidden hides channel names from the diagnostics of the root.
-	compileAs := func(
+	// compileLocated compiles raw against a root that guards the kept channels with
+	// keys for the reader allowed, and returns the error of the compile or of the
+	// guard check with locate. hidden hides channel names from the root's diagnostics.
+	compileLocated := func(
 		ctx context.Context,
 		allowed func(resource.ID) bool,
 		hidden bool,
 		raw string,
+		locate func(string) []protocol.Range,
 		keys ...channel.Key,
 	) error {
 		GinkgoHelper()
@@ -107,7 +111,18 @@ var _ = Describe("BareGuard", Ordered, func() {
 		for _, f := range program.Functions {
 			held = append(held, f.Channels)
 		}
-		return guard.Check(ctx, held)
+		return guard.Check(ctx, held, locate)
+	}
+	// compileAs is compileLocated with no locate.
+	compileAs := func(
+		ctx context.Context,
+		allowed func(resource.ID) bool,
+		hidden bool,
+		raw string,
+		keys ...channel.Key,
+	) error {
+		GinkgoHelper()
+		return compileLocated(ctx, allowed, hidden, raw, nil, keys...)
 	}
 	// compile compiles raw as compileAs does for any reader, with channel names shown.
 	compile := func(ctx context.Context, raw string, keys ...channel.Key) error {
@@ -416,6 +431,77 @@ var _ = Describe("BareGuard", Ordered, func() {
 					kept,
 				)).To(Succeed())
 			})
+
+		DescribeTable(
+			"Should place a diagnostic on each range that locate gives the bare name",
+			func(ctx SpecContext, place string, top bool, message string) {
+				name := UniqueChannelName()
+				if top {
+					create(ctx, name, nil)
+				}
+				kept := create(ctx, name, folder(ctx, place))
+				ranges := []protocol.Range{
+					{
+						Start: protocol.Position{Line: 0, Character: 22},
+						End:   protocol.Position{Line: 0, Character: 30},
+					},
+					{
+						Start: protocol.Position{Line: 0, Character: 33},
+						End:   protocol.Position{Line: 0, Character: 41},
+					},
+				}
+				var located []string
+				err := compileLocated(
+					ctx,
+					nil,
+					false,
+					"func f() f64 { return "+name+" + "+name+" }",
+					func(n string) []protocol.Range {
+						located = append(located, n)
+						return ranges
+					},
+					kept,
+				)
+				diag := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				Expect(*diag).To(HaveLen(2))
+				for i, d := range *diag {
+					Expect(d.Range).To(Equal(ranges[i]))
+					Expect(d.Message).To(ContainSubstring(`"` + name + `" ` + message))
+				}
+				Expect(located).To(Equal([]string{name}))
+			},
+			Entry(
+				"a read of a channel whose path Arc cannot read",
+				"Stand A",
+				false,
+				"reads",
+			),
+			Entry("a read that moved", "plant", true, "now reads"),
+		)
+
+		DescribeTable(
+			"Should give a diagnostic no position",
+			func(ctx SpecContext, locate func(string) []protocol.Range) {
+				name := UniqueChannelName()
+				kept := create(ctx, name, folder(ctx, "Stand A"))
+				err := compileLocated(
+					ctx,
+					nil,
+					false,
+					"func f() f64 { return "+name+" }",
+					locate,
+					kept,
+				)
+				diag := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				Expect(*diag).To(HaveLen(1))
+				Expect((*diag)[0].Range).To(BeZero())
+			},
+			Entry("with no locate", nil),
+			Entry(
+				"where locate gives no range",
+				func(string) []protocol.Range { return nil },
+			),
+		)
 	})
 
 	Describe("NewBareGuard", func() {

@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"go.lsp.dev/protocol"
 )
 
 // BareGuard is the channel resolver of a compile of text whose holder keeps the
@@ -159,10 +160,29 @@ func (g *BareGuard) Resolve(ctx context.Context, name string) (*symbol.Symbol, e
 // compiled text. They name each kept channel in a folder that channels read or write by
 // a bare name where the root cannot read its path, and each that channels no longer
 // read or write while they read the channel of its bare name, which is not kept. Each
-// names the path of its channel only as NewBareGuard describes. It returns nil when
-// there is none.
-func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error {
+// names the path of its channel only as NewBareGuard describes. locate returns the
+// range of each read of a bare name in the text. Check places a diagnostic on each
+// range of its name, and gives it no position when locate is nil or gives no range.
+// Check returns nil when there is no diagnostic.
+func (g *BareGuard) Check(
+	ctx context.Context,
+	channels []types.Channels,
+	locate func(name string) []protocol.Range,
+) error {
 	var diag diagnostics.Diagnostics
+	add := func(err error, name string) {
+		d := diagnostics.Error(err, nil)
+		var ranges []protocol.Range
+		if locate != nil {
+			ranges = locate(name)
+		}
+		if len(ranges) == 0 {
+			diag.Add(d)
+		}
+		for _, r := range ranges {
+			diag.Add(d.WithRange(r.Start, r.End))
+		}
+	}
 	hidden := g.root.ChannelNamesHidden()
 	for _, h := range g.held {
 		shown := !hidden && h.visible
@@ -175,7 +195,7 @@ func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error 
 				return err
 			}
 			if moved {
-				diag.Add(diagnostics.Error(&movedReadError{held: h, shown: shown}, nil))
+				add(&movedReadError{held: h, shown: shown}, h.name)
 			}
 			continue
 		}
@@ -197,7 +217,7 @@ func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error 
 		} else if e.topLevel, err = g.topLevel(ctx, h.name); err != nil {
 			return err
 		}
-		diag.Add(diagnostics.Error(e, nil))
+		add(e, h.name)
 	}
 	if diag.Empty() {
 		return nil
