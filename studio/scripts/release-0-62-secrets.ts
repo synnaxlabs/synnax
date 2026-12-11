@@ -83,7 +83,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.waitFor(item.getByText("Used by 2", { exact: true }));
     await session.click(item.getByText("Used by 2", { exact: true }), { zoom: false });
     await session.waitFor(page.getByText("Pressurant alerts", { exact: true }).last());
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settle(1200);
     await session.still("window");
   } finally {

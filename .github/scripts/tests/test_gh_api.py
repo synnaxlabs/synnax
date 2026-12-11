@@ -109,6 +109,9 @@ class TestGhAPI:
             'Post "https://x": unexpected EOF',
             "stream error: stream ID 1; CANCEL; received from peer",
             "error connecting to api.github.com",
+            "gh: Something went wrong while executing your query. This may be the "
+            "result of a timeout, or it could be a GitHub bug.",
+            "gh: We couldn't respond to your request in time. Sorry about that.",
         ],
     )
     def test_retries_a_server_or_network_error(self, gh: FakeGH, error: str) -> None:
@@ -135,3 +138,96 @@ class TestGhAPI:
         assert result.returncode == 1
         assert result.stderr == f"{error}\n"
         assert len(gh.calls()) == 1
+
+
+class TestCount:
+    """Tests for the count of REST requests in GitHub Actions."""
+
+    @staticmethod
+    def fake(tmp_path: Path, script: str) -> dict[str, str]:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "gh"
+        fake.write_text(f"#!/bin/sh\n{script}\n")
+        fake.chmod(0o755)
+        return {
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GITHUB_ACTIONS": "true",
+            "RUNNER_TEMP": str(tmp_path),
+            "GH_API_RETRY_DELAY": "0",
+        }
+
+    @staticmethod
+    def page(left: int, body: str) -> str:
+        return (
+            "printf 'HTTP/2.0 200 OK\\nX-Ratelimit-Remaining: "
+            f"{left}\\r\\nX-Ratelimit-Used: {15000 - left}\\r\\n\\r\\n"
+            f"{body}\\n'"
+        )
+
+    def test_strips_only_the_leading_headers(self, tmp_path: Path) -> None:
+        """Should keep a body line that looks like a status line, and add the request
+        to the job total."""
+        body = "a\\nHTTP/1.1 502 Bad Gateway\\nb\\n\\nc"
+        env = self.fake(tmp_path, self.page(900, body))
+        (tmp_path / "gh_rest_calls").write_text("5\n")
+        result = subprocess.run(
+            [str(SCRIPT), "repos/a/b/pulls/7", "--jq", ".body"],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+        assert result.stdout == "a\nHTTP/1.1 502 Bad Gateway\nb\n\nc\n"
+        assert result.stderr == "gh-rest: job=6 remaining=900 used=14100\n"
+
+    def test_skips_a_graphql_call(self, tmp_path: Path) -> None:
+        """Should not count a GraphQL call, which has its own budget."""
+        result = subprocess.run(
+            [str(SCRIPT), "graphql", "-f", "query={}"],
+            env=self.fake(tmp_path, 'echo "$@"'),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+        assert result.stdout == "api graphql -f query={}\n"
+        assert result.stderr == ""
+
+    def test_counts_a_retried_request(self, tmp_path: Path) -> None:
+        """Should count each attempt that reached GitHub."""
+        marker = tmp_path / "failed"
+        script = (
+            f"if [ ! -e {marker} ]; then touch {marker}; "
+            "printf 'HTTP/2.0 502 Bad Gateway\\n\\r\\n'; "
+            "echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n"
+            f"{self.page(800, 'ok')}"
+        )
+        result = subprocess.run(
+            [str(SCRIPT), "repos/a/b/pulls/7"],
+            env=self.fake(tmp_path, script),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+        assert result.stdout == "ok\n"
+        assert "gh-rest: job=2 remaining=800 used=14200\n" in result.stderr
+
+    @pytest.mark.parametrize(
+        "args",
+        [["--paginate", "--slurp"], ["--paginate"], ["--paginate", "--jq", "."]],
+        ids=["slurp", "raw", "jq"],
+    )
+    def test_counts_a_call_without_headers_as_one(
+        self, tmp_path: Path, args: list[str]
+    ) -> None:
+        """Should leave out --include where gh prints headers among the body lines."""
+        result = subprocess.run(
+            [str(SCRIPT), "repos/a/b/pulls", *args],
+            env=self.fake(tmp_path, 'echo "$@"'),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+        assert result.stdout == f"api repos/a/b/pulls {' '.join(args)}\n"
+        assert result.stderr == "gh-rest: job=1 remaining= used=\n"
