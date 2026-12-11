@@ -173,8 +173,8 @@ jobs:
                   | select(.display_title | IN(\"$pr\", \"$pr repeat\")) | .id")
               for id in $runs; do
                 jobs="repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=latest"
-                if [ "$status" = failure ] ||
-                  gh api "$jobs" --jq '.jobs[].conclusion' | grep -qx failure; then
+                if [ "$status" = failure ] || grep -qx failure \
+                  <<< "$(gh api "$jobs" --jq '.jobs[].conclusion')"; then
                   failed=$((failed + 1))
                 fi
               done

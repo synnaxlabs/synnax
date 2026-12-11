@@ -16,7 +16,10 @@ import pytest
 from scripts_common import FakeGH
 
 SCRIPT = Path(__file__).resolve().parents[1] / "requeue_job.sh"
-LOST = "The job was not acquired by Runner of type self-hosted even after multiple attempts"
+LOST = (
+    "The job was not acquired by Runner of type self-hosted even after multiple "
+    "attempts"
+)
 
 
 def job(
