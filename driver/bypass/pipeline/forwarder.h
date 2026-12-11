@@ -1002,10 +1002,10 @@ class Forwarder {
         auto *last = this->outage.empty()
                        ? nullptr
                        : std::get_if<std::shared_ptr<Spill>>(&this->outage.back());
-        if (last == nullptr)
-            last = &std::get<std::shared_ptr<Spill>>(
-                this->outage.emplace_back(std::make_shared<Spill>())
-            );
+        if (last == nullptr) {
+            this->outage.emplace_back(std::make_shared<Spill>());
+            last = std::get_if<std::shared_ptr<Spill>>(&this->outage.back());
+        }
         (*last)->keys.insert((*last)->keys.end(), keys.begin(), keys.end());
     }
 
@@ -1022,18 +1022,13 @@ class Forwarder {
         );
     }
 
-    /// @returns the authority of each channel after every change that the Core has
-    /// not taken: those of the outage, then those of the queue.
+    /// @returns the authority of each channel after the changes of the outage. The
+    /// changes in the queue stay out, so the frames before them go to the Core at the
+    /// authority that they were written with.
     std::vector<x::control::Authority> newest_authorities() {
         auto config = this->config;
         for (const auto &op: this->outage)
             if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op))
-                auth->apply(config);
-        std::lock_guard lock(this->mu);
-        for (const auto &entry: this->queue)
-            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(
-                    &entry.op
-                ))
                 auth->apply(config);
         return per_channel(config);
     }
@@ -1689,32 +1684,106 @@ class Forwarder {
         }
     }
 
-    /// @brief handles an overlap that the Core reported for the frames that reader sent
-    /// since the last commit. It holds some of them, such as after a lost commit
-    /// response or a Driver restart. The next writer commits each of them alone, and
-    /// opens at the open time, since the Core holds the time of the next frame too.
-    /// @param marked true when the frames are one frame that an earlier writer sent.
-    /// @returns SPILL_STORED, or SPILL_UNREAD when the read offset fails to store.
-    x::errors::Error overlapped(
+    /// @brief a frame that a replay sent since its last commit.
+    struct Sent {
+        /// @brief the first timestamp of the frame, if it has one.
+        std::optional<x::telem::Timestamp> start;
+        /// @brief the read offset after the frame.
+        std::uint64_t end = 0;
+    };
+
+    /// @returns true when the Core refuses a writer that starts at start as an overlap,
+    /// so it holds a frame at start. Any other open error stops the search.
+    std::pair<bool, x::errors::Error> held_at(const x::telem::Timestamp start) {
+        auto config = this->config;
+        config.start = start;
+        // The check must not take a channel from another writer.
+        config.authorities = {0};
+        config.err_on_unauthorized = false;
+        auto [writer, err] = this->server->open_writer(
+            config,
+            std::make_shared<freighter::Canceler>()
+        );
+        if (err) {
+            if (err.matches(x::errors::OVERLAP)) return {true, x::errors::NIL};
+            return {false, err};
+        }
+        if (const auto c_err = writer->close())
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " failed to close a writer that checked the Core: "
+                         << c_err;
+        return {false, x::errors::NIL};
+    }
+
+    /// @brief handles an overlap that the Core reported for sent, the frames that
+    /// reader sent since the last commit. The Core holds a prefix of them and of the
+    /// marked frames after them, such as after a lost writer or a Driver restart. A
+    /// binary search over writer opens finds the first frame that it does not hold,
+    /// and the read offset moves before it, so the next writer starts there. Without
+    /// timestamps, past the drain deadline, or when the search finds no held frame, the
+    /// next writer opens at the open time and commits each marked frame alone.
+    /// @param marked true when sent is one frame that an earlier writer sent.
+    /// @returns SPILL_STORED, SPILL_UNREAD when the read offset fails to store, or the
+    /// error of an open in the search.
+    x::errors::Error skip_held(
         spool::Reader &reader,
+        std::vector<Sent> &sent,
         const bool marked,
         const std::uint64_t key,
         const x::errors::Error &err
     ) {
-        this->start_held = true;
-        const auto message = "segment " + std::to_string(key) + ": " + err.message();
-        if (!marked) {
-            reader.mark_sent();
-            return x::errors::Error(SPILL_STORED, message);
-        }
-        if (const auto o_err = reader.commit())
-            // A backoff keeps a failing disk from a reopen loop.
+        const auto stored = [&](const size_t held) {
+            if (held > 0)
+                if (const auto o_err = reader.commit(sent[held - 1].end))
+                    // A backoff keeps a failing disk from a reopen loop.
+                    return x::errors::Error(
+                        SPILL_UNREAD,
+                        "segment " + std::to_string(key) +
+                            ": failed to store the read offset: " + o_err.message()
+                    );
             return x::errors::Error(
-                SPILL_UNREAD,
-                "segment " + std::to_string(key) +
-                    ": failed to store the read offset: " + o_err.message()
+                SPILL_STORED,
+                "segment " + std::to_string(key) + ": " + err.message()
             );
-        return x::errors::Error(SPILL_STORED, message);
+        };
+        const auto fallback = [&] {
+            if (!marked) reader.mark_sent();
+            this->start_held = true;
+            return stored(marked ? 1 : 0);
+        };
+        // The marked frames after a marked one go into the search too.
+        if (marked)
+            while (true) {
+                auto [fr, read_err] = reader.read();
+                if (read_err || !fr || !reader.sent(reader.offset())) break;
+                sent.push_back(
+                    {spool::first_timestamp(reader.header, *fr), reader.offset()}
+                );
+            }
+        // The Core holds a marked frame that it refused.
+        size_t lo = marked ? 1 : 0;
+        size_t hi = sent.size();
+        while (lo < hi) {
+            // A stop must not wait on the opens of the search.
+            if (this->expired()) return fallback();
+            const auto mid = lo + (hi - lo) / 2;
+            const auto start = sent[mid].start;
+            if (!start) return fallback();
+            const auto [held, open_err] = this->held_at(*start);
+            if (open_err) return open_err;
+            if (held)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo == 0) return fallback();
+        const auto s_err = stored(lo);
+        if (s_err.matches(SPILL_UNREAD)) return s_err;
+        // The Core holds none of the frames after the read offset, so the next writer
+        // starts at the first of them and sends them together.
+        reader.clear_sent();
+        this->start_held = false;
+        return s_err;
     }
 
     /// @brief sends the frames of run to writer in order. Once commit_interval passes
@@ -1750,6 +1819,7 @@ class Forwarder {
             }
             size_t unconfirmed = 0;
             size_t frames = 0;
+            std::vector<Sent> sent;
             auto committed_at = std::chrono::steady_clock::now();
             // Commits the frames before offset at, so the marks of the segment can
             // move past them. Returns the error that ends the replay, if any.
@@ -1823,13 +1893,21 @@ class Forwarder {
                 if (fr) {
                     if (const auto w_err = writer.write(*fr)) {
                         // With auto-commit, the Core reports an overlap at a write.
-                        if (w_err.matches(x::errors::OVERLAP))
-                            return this->overlapped(*reader, marked, key, w_err);
+                        if (w_err.matches(x::errors::OVERLAP)) {
+                            sent.push_back(
+                                {spool::first_timestamp(reader->header, *fr),
+                                 reader->offset()}
+                            );
+                            return this->skip_held(*reader, sent, marked, key, w_err);
+                        }
                         reader->mark_sent();
                         reader.reset();
                         if (refused(w_err)) return this->refuse(run, key, w_err);
                         return w_err;
                     }
+                    sent.push_back(
+                        {spool::first_timestamp(reader->header, *fr), reader->offset()}
+                    );
                     unconfirmed += frame_bytes(*fr);
                     frames++;
                     if (!marked && frames < this->commit_frames &&
@@ -1839,7 +1917,7 @@ class Forwarder {
                 }
                 if (const auto c_err = writer.commit()) {
                     if (c_err.matches(x::errors::OVERLAP))
-                        return this->overlapped(*reader, marked, key, c_err);
+                        return this->skip_held(*reader, sent, marked, key, c_err);
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
                         reader->mark_sent();
                         reader.reset();
@@ -1852,6 +1930,7 @@ class Forwarder {
                 }
                 unconfirmed = 0;
                 frames = 0;
+                sent.clear();
                 committed_at = std::chrono::steady_clock::now();
                 if (fr) {
                     if (const auto o_err = reader->commit()) {

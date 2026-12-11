@@ -82,9 +82,13 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         bool overlap = false;
         /// @brief the error of a failed commit. As with the client, close returns it.
         x::errors::Error close_err;
+        /// @brief the size of values at the last commit. A failed commit drops the
+        /// values after it, as the Core keeps no write after a failed commit.
+        size_t committed_size;
 
     public:
-        explicit Writer(GatedFactory &factory): factory(factory) {}
+        explicit Writer(GatedFactory &factory):
+            factory(factory), committed_size(factory.values.size()) {}
 
         x::errors::Error write(const x::telem::Frame &fr) override {
             std::unique_lock lock(this->factory.mu);
@@ -133,8 +137,14 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             if (this->factory.unreachable) return freighter::UNREACHABLE;
             if (this->overlap) {
                 this->close_err = x::errors::Error(x::errors::OVERLAP, "");
+                auto &values = this->factory.values;
+                if (values.size() > this->committed_size) {
+                    this->factory.written -= values.size() - this->committed_size;
+                    values.resize(this->committed_size);
+                }
                 return this->close_err;
             }
+            this->committed_size = this->factory.values.size();
             this->factory.committed = this->factory.values.size();
             const bool refused = this->factory.refused_since_commit;
             this->factory.refused_since_commit = false;
@@ -634,22 +644,27 @@ TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
     ASSERT_NIL(forwarder.write(fr));
     ASSERT_EQ(fr.size(), 0);
     ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
-    for (int i = 1; i < 4; i++) {
-        fr.emplace(1, x::telem::Series(static_cast<float>(i)));
-        fr.emplace(2, x::telem::Series(static_cast<float>(10 * i)));
-        ASSERT_NIL(forwarder.write(fr));
-        ASSERT_EQ(fr.size(), 0);
-        ASSERT_EVENTUALLY_EQ(server->writes->size(), static_cast<size_t>(i + 1));
-    }
-    ASSERT_NE(fr.channels, nullptr);
+    // The forwarder thread gives back a sent frame after the Core takes it, so a
+    // write can come before that and get an empty frame.
+    int written = 1;
+    const auto write = [&] {
+        fr.emplace(1, x::telem::Series(static_cast<float>(written)));
+        fr.emplace(2, x::telem::Series(static_cast<float>(10 * written)));
+        written++;
+        EXPECT_NIL(forwarder.write(fr));
+        EXPECT_EQ(fr.size(), 0);
+        return fr.channels != nullptr;
+    };
+    ASSERT_EVENTUALLY_TRUE(write());
     ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->size(), static_cast<size_t>(written));
     ASSERT_EQ(server->writes->at(0).size(), 1);
     EXPECT_EQ(server->writes->at(0).at<float>(1, 0), 0.0f);
-    for (size_t i = 1; i < 4; i++) {
-        const auto &written = server->writes->at(i);
-        ASSERT_EQ(written.size(), 2);
-        EXPECT_EQ(written.at<float>(1, 0), static_cast<float>(i));
-        EXPECT_EQ(written.at<float>(2, 0), static_cast<float>(10 * i));
+    for (size_t i = 1; i < server->writes->size(); i++) {
+        const auto &sent = server->writes->at(i);
+        ASSERT_EQ(sent.size(), 2);
+        EXPECT_EQ(sent.at<float>(1, 0), static_cast<float>(i));
+        EXPECT_EQ(sent.at<float>(2, 0), static_cast<float>(10 * i));
     }
 }
 
@@ -3772,8 +3787,7 @@ TEST_F(ForwarderSpoolTest, ClaimsTheSegmentsOfItsTaskOnceTheFirstOpenGetsChannel
 }
 
 /// @brief it should go on when the Core already holds the first frames of a segment
-/// that its task left before a restart, with one writer open for each held frame, and
-/// count them as delivered.
+/// that its task left before a restart, and count them as delivered.
 TEST_F(ForwarderSpoolTest, GoesOnPastFramesTheCoreHoldsAfterARestart) {
     const spool::Header header{
         .cluster = x::uuid::create(),
@@ -3802,7 +3816,6 @@ TEST_F(ForwarderSpoolTest, GoesOnPastFramesTheCoreHoldsAfterARestart) {
     ASSERT_EVENTUALLY_EQ(server->written_values().size(), 5);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2, 3, 4}));
-    ASSERT_EQ(server->overlapped_opens.load(), 1);
     ASSERT_TRUE(this->spool->segments().empty());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
@@ -3838,6 +3851,52 @@ TEST_F(ForwarderSpoolTest, GoesOnPastHeldFramesWhoseOverlapComesAtAWrite) {
     ASSERT_EVENTUALLY_EQ(server->written_values().size(), 5);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2, 3, 4}));
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should find the first frame that the Core does not hold, such as after a
+/// lost writer or a restart, with a few writer opens and not one for each held frame.
+TEST_F(ForwarderSpoolTest, FindsTheFirstUnheldFrameWithFewOpens) {
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    constexpr int frames = 64;
+    constexpr int held = 30;
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < frames; i++)
+            ASSERT_NIL(writer->write(stamped(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    std::vector<float> held_values;
+    held_values.reserve(held);
+    for (int i = 0; i < held; i++)
+        held_values.push_back(static_cast<float>(i));
+    server->hold(held_values, stamp(held - 1));
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.spool = this->spool, .segment_header = [header] {
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(stamped(frames)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), frames + 1);
+    ASSERT_NIL(forwarder.close());
+    std::vector<float> want;
+    want.reserve(frames + 1);
+    for (int i = 0; i <= frames; i++)
+        want.push_back(static_cast<float>(i));
+    ASSERT_EQ(server->written_values(), want);
+    // A binary search over the 64 sent frames takes about 6 opens.
+    ASSERT_LE(server->starts().size() + server->overlapped_opens.load(), 12);
     ASSERT_TRUE(this->spool->segments().empty());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
@@ -5428,5 +5487,32 @@ TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityItLoweredToDuringAnOutage) {
     for (const auto &auth: server->authority_changes->snapshot())
         sent.insert(sent.end(), auth.authorities.begin(), auth.authorities.end());
     ASSERT_EQ(sent, (std::vector<x::control::Authority>{50, 150}));
+}
+
+/// @brief it should open at the authority that its queued frames were written with,
+/// and not at a lower authority that is still in the queue, so the Core takes those
+/// frames before the change.
+TEST(ForwarderTest, OpensAtTheAuthorityOfItsQueuedFrames) {
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{freighter::UNREACHABLE}
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .authorities = {200}},
+        {.breaker = {.base_interval = x::telem::HOUR}}
+    );
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.set_authority({.authorities = {50}}));
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 2);
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{200}));
+    ASSERT_EVENTUALLY_EQ(server->authority_changes->size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->size(), 1);
+    ASSERT_EQ(
+        server->authority_changes->at(0).authorities,
+        (std::vector<x::control::Authority>{50})
+    );
 }
 }
