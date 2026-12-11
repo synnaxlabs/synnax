@@ -555,37 +555,36 @@ func (w *idxWriter) commitData(
 			err = cErr
 		}
 	}
-	held := false
+	var held []ChannelKey
 	for key, chW := range w.internal {
 		if key == w.idx.ch.Key || (onlyPending && !w.pending.Contains(key)) {
 			continue
 		}
 		if len(w.held) > 0 && w.held.Contains(key) {
-			held = held || chW.uncommitted
+			if chW.uncommitted {
+				held = append(held, key)
+			}
 			continue
 		}
 		commit(key, chW, end, &w.group)
 	}
-	if !held {
+	if len(held) == 0 {
 		return skipped, committed, err
 	}
 	// A zero end resolves through the stamps of this commit, which a lookup sees only
 	// once the group publishes them.
 	w.group.Publish()
-	for key, chW := range w.internal {
-		if w.held.Contains(key) && chW.uncommitted &&
-			(!onlyPending || w.pending.Contains(key)) {
-			commit(key, chW, 0, nil)
-		}
+	for _, key := range held {
+		commit(key, w.internal[key], 0, nil)
 	}
 	return skipped, committed, err
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
-// of its index. A held channel commits through the stamp of its own last sample. Each
-// end commits the samples of every holder that the index stamps. It ends nothing when a
-// commit skips a channel, and stops at a channel that skip holds. It returns true when
-// the index keeps its domain for skip.
+// of its index. A held channel commits through the stamp of the last sample that the
+// commit stores. Each end commits the samples of every holder that the index stamps. It
+// ends nothing when a commit skips a channel, and stops at a channel that skip holds.
+// It returns true when the index keeps its domain for skip.
 func (w *idxWriter) endDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

@@ -711,10 +711,10 @@ func (w *Writer) stampedCount(
 	return min(n, run), nil
 }
 
-// heldEnd returns the end and the count of a commit of the first samples of the session
-// of dw that the index stamps. It returns a zero end when the index stamps none of
-// them. The caller holds the claim's lock.
-func (w *Writer) heldEnd(
+// stampedPrefix returns the end and the count of a commit of the first samples of the
+// session of dw that the index stamps. It returns a zero end when the index stamps none
+// of them. The caller holds the claim's lock.
+func (w *Writer) stampedPrefix(
 	ctx context.Context,
 	dw *sharedWriter,
 ) (telem.TimeStamp, int64, error) {
@@ -870,9 +870,9 @@ func (w *Writer) CommitIndexHeldUnless(
 	var thenErr error
 	err = w.claim.Use(func(dw *sharedWriter) (err error) {
 		var k int64
-		held := end.IsZero() && !w.Channel.IsIndex
-		if held {
-			if end, k, err = w.heldEnd(ctx, dw); err != nil {
+		prefix := end.IsZero() && !w.Channel.IsIndex
+		if prefix {
+			if end, k, err = w.stampedPrefix(ctx, dw); err != nil {
 				return err
 			}
 		}
@@ -881,7 +881,7 @@ func (w *Writer) CommitIndexHeldUnless(
 				return nil
 			}
 			switch {
-			case !held:
+			case !prefix:
 				_, err = w.commitTo(ctx, dw, end, g)
 			case k > dw.session.committed:
 				err = w.commitAt(ctx, dw, end, k, g)

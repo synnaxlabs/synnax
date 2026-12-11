@@ -1440,6 +1440,31 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		},
 	)
 	It(
+		"Should commit only the stamped samples of a skipped data channel that holds "+
+			"samples of another writer past the stamps of the index",
+		func(ctx SpecContext) {
+			clock := openClock(ctx, data)
+			mustWrite(ctx, clock, clockFrame(10, data))
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(11, data), skipData))
+			Expect(skipped).To(BeTrue())
+			values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{data},
+				Clock:    index,
+				Start:    11 * telem.SecondTS,
+			}))
+			mustWrite(ctx, values, valuesFrame(110, 120, 130))
+			Expect(values.Close()).To(Succeed())
+			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
+			series := MustSucceed(
+				db.Read(ctx, telem.TimeRangeMax, data),
+			).Get(data).
+				Series
+			Expect(series).To(HaveLen(1))
+			Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{10, 110}))
+			Expect(series[0].TimeRange.End).To(Equal(11*telem.SecondTS + 1))
+		},
+	)
+	It(
 		"Should end a skipped data channel at the stamp of its last sample when the "+
 			"writer ends its domain, so another writer stores the next sample",
 		func(ctx SpecContext) {
