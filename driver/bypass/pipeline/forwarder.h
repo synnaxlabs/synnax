@@ -1520,7 +1520,8 @@ class Forwarder {
                             this->commit_interval)
                         continue;
                 }
-                if (const auto c_err = writer.commit()) {
+                const auto c_err = writer.commit();
+                if (c_err) {
                     if (c_err.matches(x::errors::OVERLAP))
                         return this->skip_held(*reader, sent, marked, key, c_err);
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
@@ -1543,6 +1544,11 @@ class Forwarder {
                             << key << ": " << o_err;
                         // A later reader then sends confirmed frames again.
                         reader->mark_sent();
+                    } else if (marked && !c_err) {
+                        // The Core holds a prefix of the marked frames, so it holds
+                        // none after one that it took.
+                        reader->clear_sent();
+                        this->start_held = false;
                     }
                     continue;
                 }
