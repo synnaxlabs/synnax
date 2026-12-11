@@ -36,6 +36,9 @@ on:
       core_image:
         description: The Core image the tests ran against, pinned by digest
         value: ${{ jobs.core-image.outputs.image }}
+      freighter_image:
+        description: The Freighter integration server image the tests ran against
+        value: ${{ jobs.freighter-image.outputs.image }}
     secrets:
       APPLE_CERTIFICATE:
         required: false
@@ -106,7 +109,7 @@ jobs:
   # a green run passed. spec_only is true when the change touches only unit tests.
   changes:
     name: Changes
-    # The API lists the changed files of a pull request and its green run records.
+    # The API reads the pull request of a merge group and the green run records.
     permissions:
       actions: read
       contents: read
@@ -199,13 +202,16 @@ jobs:
         id: base
         run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
-      # A pull request lists its changes through the API and ignores base.
+      # Without a token, a pull request also lists its changes with a git diff against
+      # base, at no cost to the API limit. Any other event diffs against main.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: paths
         with:
           base:
-            ${{ github.event_name == 'merge_group' && steps.base.outputs.sha || '' }}
+            ${{ (github.event_name == 'pull_request' || github.event_name ==
+            'merge_group') && steps.base.outputs.sha || '' }}
           filters: .github/filters.yaml
+          token: ""
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
@@ -490,6 +496,7 @@ jobs:
       directory: client/py
       free_threaded: true
       macos: *full
+      macos_intel: *full
       type_check_dir: ./synnax ./examples ./tests
       ubuntu_arm: *full
       windows: *full
@@ -538,8 +545,6 @@ jobs:
       runtimes: true
       ubuntu_arm: *full
       webkit: *full
-      # A page keeps each file it runs (microsoft/playwright#44290); 60 stay under 4 GB.
-      webkit_files_per_page: 60
       windows: *full
       windows_arm: *full
     secrets:
@@ -563,8 +568,6 @@ jobs:
       package: console
       shards: 5
       webkit: *full
-      # A page keeps each file it runs (microsoft/playwright#44290); 4 stay under 2 GB.
-      webkit_files_per_page: 4
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1528,6 +1531,8 @@ jobs:
       inputs.full || needs.changes.outputs.py_packages == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'py-packages')
     uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      full: *full
 
   scripts:
     name: Scripts
@@ -1860,8 +1865,9 @@ jobs:
               echo "::error::A job failed, so the run is cancelled."
               # Merge - Rerun reruns the failed jobs after the run completes.
               if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
-                gh workflow run merge.rerun.yaml -R "$GITHUB_REPOSITORY" \
-                  --ref "$DEFAULT_BRANCH" -f run="$GITHUB_RUN_ID" ||
+                rerun="repos/$GITHUB_REPOSITORY/actions/workflows/merge.rerun.yaml"
+                gh api -X POST "$rerun/dispatches" \
+                  -f ref="$DEFAULT_BRANCH" -f "inputs[run]=$GITHUB_RUN_ID" ||
                   echo "::warning::Could not start Merge - Rerun."
               fi
               gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
@@ -2017,7 +2023,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
-          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
           echo "Gate: $verdict"
           [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \

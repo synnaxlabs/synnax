@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
@@ -257,6 +258,11 @@ func (m *move) run(ctx context.Context) error {
 		return err
 	}
 	next.Reads, next.Writes, next.EdgeCommands = b.reads, b.writes, b.edge
+	if next.Group, err = device.KeepGroup(
+		ctx, m.tx, m.ins, m.d, resource.TypeMqttBroker, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if next.Transport, err = m.transport(ctx, p); err == nil {
 		if next.Auth, err = m.auth(ctx, p); err == nil {
 			err = m.svc.Brokers.NewWriter(m.tx).Create(ctx, &next)
@@ -264,13 +270,6 @@ func (m *move) run(ctx context.Context) error {
 	}
 	if err != nil {
 		return m.discard(ctx, err)
-	}
-	if m.d.Group != nil {
-		m.ins.L.Warn(
-			"an MQTT device left its group because typed devices have no groups",
-			zap.String("key", m.d.Key),
-			zap.String("name", m.d.Name),
-		)
 	}
 	return device.CarryStatus[broker.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
