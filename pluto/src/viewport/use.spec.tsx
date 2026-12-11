@@ -469,17 +469,16 @@ describe("viewport/use", () => {
     const bounded = () => {
       const starts: number[] = [];
       let resolve = (): void => {};
-      const h = setup({
-        selectBound: async (x) => {
-          starts.push(x);
-          await new Promise<void>((r) => (resolve = r));
-          return BOUND;
-        },
-      });
+      const selectBound = async (x: number): Promise<bounds.Bounds> => {
+        starts.push(x);
+        await new Promise<void>((r) => (resolve = r));
+        return BOUND;
+      };
+      const h = setup({ selectBound });
       const settle = async () => {
         await act(async () => resolve());
       };
-      return { h, starts, settle };
+      return { h, starts, settle, selectBound };
     };
 
     it("should report the x where a select drag starts", () => {
@@ -601,6 +600,15 @@ describe("viewport/use", () => {
       const { h, settle } = bounded();
       drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
       act(() => h.ref.current?.sync(box.DECIMAL));
+      await settle();
+      expect(h.onChange).not.toHaveBeenCalled();
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a new initial view ended before its bound", async () => {
+      const { h, settle, selectBound } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      h.rerender({ selectBound, initial: box.DECIMAL });
       await settle();
       expect(h.onChange).not.toHaveBeenCalled();
       expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
