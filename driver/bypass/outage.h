@@ -28,8 +28,9 @@ namespace driver::bypass {
 struct OutageConfig {
     /// @brief the bytes that frames waiting for the Core may hold, for all tasks of the
     /// Driver together. When it is full, new frames go to the spool. Without a spool,
-    /// or while the spool refuses them, a write waits while the Core is reachable, and
-    /// drops its frame while the Core is not. A write also waits, for a few ms at most,
+    /// a write waits while the Core is reachable, and drops its frame while the Core is
+    /// not. While the spool refuses frames, a write also waits while the Core is
+    /// reachable. A write also waits, for a few ms at most,
     /// while the Core still sends the frames queued since it was last reached. A write
     /// to a reachable Core does not count the frames that wait out an outage, so those
     /// can hold this size again.
