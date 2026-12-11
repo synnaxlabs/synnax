@@ -147,6 +147,7 @@ func (p *Plugin) generateFile(
 			resolution.Field{Name: "key", Type: ref},
 			typ,
 		).ZodType
+		fp.CollectTypeImports(&ref)
 	} else {
 		data.KeyZ = "keyZ"
 		mgr.AddImport(sameDir+"/types.gen", "keyZ")

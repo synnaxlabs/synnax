@@ -223,9 +223,8 @@ func parseBuffers(buffers []int) (int, int) {
 // ServerStream implements the freighter.ServerStream interface using go channels as the
 // transport. Use NewStreams to construct one.
 type ServerStream[RQ, RS freighter.Payload] struct {
-	// ctx is the context the ServerStream was started with. Yes, Yes! I know this is a
-	// bad practice, but in this case we're essentially using it as a data container,
-	// and we have a very good grasp on how it's used.
+	// ctx is the context the ServerStream was started with. A struct rarely holds a
+	// context, but this one only holds it as data.
 	ctx          context.Context
 	errs         *errors.Codec
 	requests     <-chan message[RQ]
@@ -297,9 +296,8 @@ func (ss *ServerStream[RQ, RS]) close(err error, abandoned <-chan struct{}) {
 // ClientStream implements the freighter.ClientStream interface using go channels as the
 // transport. Use NewStreams to construct one.
 type ClientStream[RQ, RS freighter.Payload] struct {
-	// ctx is the context the ClientStream was started with. Yes, Yes! I know this is a
-	// bad practice, but in this case we're essentially using it as a data container,
-	// and we have a very good grasp on how it's used.
+	// ctx is the context the ClientStream was started with. A struct rarely holds a
+	// context, but this one only holds it as data.
 	ctx          context.Context
 	errs         *errors.Codec
 	requests     chan<- message[RQ]
@@ -330,8 +328,7 @@ func (cs *ClientStream[RQ, RS]) Send(req RQ) error {
 	case <-cs.clientClosed:
 		return freighter.ErrStreamClosed
 	case <-cs.serverClosed:
-		// If the server was serverClosed, we set the sendErr to EOF and let
-		// the client discover the server error by calling Receive.
+		// Receive returns the error of the server, so Send returns only EOF.
 		cs.sendErr = io.EOF
 		return cs.sendErr
 	case cs.requests <- message[RQ]{payload: req}:
@@ -352,9 +349,8 @@ func (cs *ClientStream[RQ, RS]) Receive() (RS, error) {
 	case <-cs.ctx.Done():
 		return types.Zero[RS](), cs.ctx.Err()
 	case msg := <-cs.responses:
-		// If our message contains an error, that means the server serverClosed the
-		// stream (i.e. serverClosed chan is serverClosed), so we don't need explicitly
-		// listen for its closure.
+		// A message with an error is the close of the server, so Receive needs no case
+		// for serverClosed.
 		if msg.err.Type != errors.TypeEmpty {
 			cs.receiveErr = cs.errs.Decode(msg.err)
 			cs.receiveFailed.Store(true)

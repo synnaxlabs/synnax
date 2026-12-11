@@ -41,7 +41,11 @@ import { control } from "@/control";
 import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
-import { createErrorsMiddleware, isConnectionError } from "@/errors";
+import {
+  createErrorsMiddleware,
+  isConnectionError,
+  UnsupportedRuntimeError,
+} from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
 import { group } from "@/group";
@@ -230,6 +234,28 @@ export interface ConstructorParams extends Omit<SynnaxParams, "host" | "port"> {
   port?: number | string;
 }
 
+const SUPPORT_DOCS =
+  "https://docs.synnaxlabs.com/reference/client#typescript-client-support";
+
+// Cloudflare's nodejs_compat sets process.versions.node, so the check comes before the
+// client picks a connector.
+const edgeRuntime = (): string | undefined => {
+  if ("EdgeRuntime" in globalThis) return "The Vercel Edge runtime";
+  if (typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers")
+    return "Cloudflare Workers";
+  return undefined;
+};
+
+const checkRuntime = (): void => {
+  const edge = edgeRuntime();
+  if (edge == null) return;
+  throw new UnsupportedRuntimeError(
+    `${edge} cannot run the Synnax client. The client keeps a connection open after ` +
+      "a request ends, and this runtime stops that work. Run the client in Node.js, " +
+      `Bun, Deno, or a browser. See ${SUPPORT_DOCS}`,
+  );
+};
+
 /**
  * The authority a client logs in with: its credentials when both are given, its API
  * key, or its OpenID Connect code, else the token or cookie. A client with none fails
@@ -263,6 +289,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     arc.directory.DELETE_CHANNEL_NAME,
   ),
   builtin: null,
+  calculation: null,
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
   certificate: changes(
     certificate.ACTION_CHANNEL_NAME,
@@ -447,6 +474,7 @@ export default class Synnax extends framer.Client {
    * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
    * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
    * Desktop do not set insecure or the CA.
+   * @throws {UnsupportedRuntimeError} In Cloudflare Workers or the Vercel Edge runtime.
    * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
    * SYNNAX_CLIENT_PORT, SYNNAX_CLIENT_INSECURE, or a deprecated name it reads is not
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
@@ -461,6 +489,7 @@ export default class Synnax extends framer.Client {
    * an http or https URL.
    */
   constructor(params: ConstructorParams = {}) {
+    checkRuntime();
     const system = env.nodeSystem();
     const { loadAPIKey, ...resolved } = env.resolveParams(
       params,
@@ -603,15 +632,29 @@ export default class Synnax extends framer.Client {
         channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
         device: (keys, to) => this.devices.setGroupRequest(keys, to),
+        ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
+        http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
+        kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
+        labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
         lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
+        mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
+        ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
+        ni_device: (keys, to) => this.ni.devices.setGroupRequest(keys, to),
+        opcua_server: (keys, to) => this.opcua.servers.setGroupRequest(keys, to),
         panel: (keys, to) => this.panels.setGroupRequest(keys, to),
         project: (keys, to) => this.projects.setGroupRequest(keys, to),
         rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
         schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
         schematic_symbol: (keys, to) =>
           this.schematics.symbols.setGroupRequest(keys, to),
+        serial_port: (keys, to) => this.serial.ports.setGroupRequest(keys, to),
+        sift_environment: (keys, to) =>
+          this.sift.environments.setGroupRequest(keys, to),
         table: (keys, to) => this.tables.setGroupRequest(keys, to),
+        tcp_server: (keys, to) => this.tcp.servers.setGroupRequest(keys, to),
+        udp_socket: (keys, to) => this.udp.sockets.setGroupRequest(keys, to),
       },
     });
     this.channels = new channel.Client({

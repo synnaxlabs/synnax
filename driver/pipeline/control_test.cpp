@@ -445,6 +445,71 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
     ASSERT_NIL(sink->stop_err);
 }
 
+/// @brief it should stop with a critical sink error when the close of the streamer
+/// fails with a transient error.
+TEST(ControlPipeline, StopsOnCriticalSinkErrorWhenCloseFails) {
+    const auto factory = std::make_shared<testutil::StreamerFactory>(std::vector{
+        testutil::StreamerConfig{two_frames(), nullptr, freighter::UNREACHABLE},
+        testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
+    });
+    const auto sink = std::make_shared<testutil::Sink>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>(
+            std::vector{x::errors::Error(errors::CRITICAL_HARDWARE_ERROR)}
+        )
+    );
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{.channels = {1}},
+        sink,
+        ONE_FAST_RETRY
+    );
+    ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_FALSE(control.running());
+    control.stop();
+    ASSERT_MATCHES(sink->stop_err, errors::CRITICAL_HARDWARE_ERROR);
+    ASSERT_EQ(factory->streamer_opens.load(), 1);
+}
+
+/// @brief it should open the streamer again when its close fails with a transient
+/// error after a temporary sink error that the breaker retried.
+TEST(ControlPipeline, ReopensAfterRetriedSinkErrorWhenCloseFails) {
+    const auto reads = two_frames();
+    auto fr_3 = x::telem::Frame(1);
+    fr_3.emplace(1, x::telem::Series(3.0));
+    reads->push_back(std::move(fr_3));
+    const auto factory = std::make_shared<testutil::StreamerFactory>(std::vector{
+        testutil::StreamerConfig{
+            reads,
+            std::make_shared<std::vector<x::errors::Error>>(std::vector{
+                x::errors::NIL,
+                x::errors::NIL,
+                freighter::UNREACHABLE,
+            }),
+            freighter::UNREACHABLE
+        },
+        testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
+    });
+    const auto sink = std::make_shared<testutil::Sink>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>(
+            std::vector{x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR)}
+        )
+    );
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{.channels = {1}},
+        sink,
+        ONE_FAST_RETRY
+    );
+    ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 2);
+    control.stop();
+    ASSERT_NIL(sink->stop_err);
+}
+
 /// @brief it should wait for an unlicensed Core past the retry limit of the breaker,
 /// and stop on the first error that is not transient.
 TEST(ControlPipeline, WaitsForLicensePastLimit) {

@@ -1155,6 +1155,75 @@ var _ = Describe("C++ JSON Plugin", func() {
 				ExpectContent(resp, "json.gen.h").
 					ToContain(`.lower = parser.required_field<double>("lower"),`)
 			})
+			It(
+				"Should skip an absent or null optional list of unions or of lists",
+				func() {
+					source := `
+					@cpp output "client/cpp/task"
+
+					Plain struct { port uint16 }
+					Tls struct { host string }
+					Row = Plain[]
+
+					Transport union on type {
+						plain Plain
+						tls   Tls
+					}
+
+					Cluster struct {
+						transports Transport[]?
+						grid       Row[]?
+					}
+				`
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
+					ExpectContent(resp, "json.gen.h").
+						ToContain(
+							`.transports = [&]() -> std::optional<std::vector<Transport>> {
+        if (!parser.has("transports") || parser.field<x::json::json>("transports").is_null())
+            return std::nullopt;`,
+							`if (this->transports.has_value()) {
+        auto arr = x::json::json::array();
+        for (const auto& item : *this->transports)`,
+							`if (this->grid.has_value()) {
+        auto arr = x::json::json::array();
+        for (const auto& inner : *this->grid)`,
+						)
+				},
+			)
+			It(
+				"Should leave out a type argument bound to a defaulted type parameter",
+				func() {
+					source := `
+					@cpp output "client/cpp/task"
+
+					Range struct<T extends numeric = float64> {
+						lower T
+					}
+
+					Box struct<V, T extends numeric = float64> {
+						value V
+						lower T
+					}
+
+					Child struct<U extends numeric = float64> extends Range<U> {
+						name string
+					}
+
+					Holder struct<U extends numeric = float64> {
+						ranges map<string, Range<U>>
+						boxes  map<string, Box<int32, U>>
+					}
+				`
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
+					ExpectContent(resp, "json.gen.h").
+						ToContain(
+							"static_cast<Range&>(result) = Range::parse(parser);",
+							"if (const auto parent = Range::to_json(); parent.is_object())",
+							`parser.field<std::unordered_map<std::string, Range>>("ranges")`,
+							`parser.field<std::unordered_map<std::string, Box<std::int32_t>>>("boxes")`,
+						)
+				},
+			)
 			It("Should refuse an empty required list", func() {
 				source := `
 					@cpp output "client/cpp/task"

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -864,6 +865,53 @@ var _ = Describe("Write", func() {
 			},
 		),
 	)
+	Describe("A compound record", func() {
+		var (
+			out  channel.Channel
+			calc calculation.Calculation
+		)
+		BeforeEach(func(ctx SpecContext) {
+			out = channel.Channel{
+				Name:     "out_" + uuid.New().String()[:8],
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Channel.NewWriter(tx).Create(ctx, &out); err != nil {
+					return err
+				}
+				calc = calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return 2",
+				}
+				return svc.Calculation.NewWriter(tx).Create(ctx, &calc)
+			})).To(Succeed())
+		})
+		deleteCalc := func(ctx context.Context, tx gorp.Tx) error {
+			return svc.Calculation.NewWriter(tx).Delete(ctx, calc.Key)
+		}
+
+		It("Should name no record in a denial on a record that it links and the "+
+			"subject cannot retrieve", func(ctx SpecContext) {
+			u := newUser(ctx)
+			grant(ctx, u, access.ActionDelete, calculation.ResourceID(calc.Key))
+			Expect(write(ctx, u, deleteCalc)).To(MatchError(fmt.Sprintf(
+				"%s cannot update a record that it cannot retrieve: %s",
+				u.ResourceID(),
+				access.ErrDenied,
+			)))
+		})
+
+		It("Should name a record that it links when the subject can retrieve it", func(
+			ctx SpecContext,
+		) {
+			u := newUser(ctx)
+			grant(ctx, u, access.ActionDelete, calculation.ResourceID(calc.Key))
+			grant(ctx, u, access.ActionRetrieve, channel.ResourceID(out.Key()))
+			Expect(write(ctx, u, deleteCalc)).
+				To(denied(u, access.ActionUpdate, channel.ResourceID(out.Key())))
+		})
+	})
 
 	It("Should roll back every write when access is denied", func(ctx SpecContext) {
 		u := newUser(ctx)
