@@ -399,18 +399,53 @@ describe("constructor with caCert", () => {
     ).toThrow("The CA certificate must be PEM text");
   });
 
-  it("should throw for a CA certificate in a browser", () => {
+  it("should throw a ValidationError for a CA certificate in a browser", () => {
     vi.stubGlobal("process", undefined);
     expect(
       () => new Synnax({ host: "localhost", port: 9090, insecure: false, caCert: PEM }),
-    ).toThrow("browser");
+    ).toThrow(ValidationError);
+  });
+
+  // An Electron renderer with nodeIntegration has both a DOM and Node.js APIs.
+  describe("in a page with Node.js APIs", () => {
+    beforeEach(() => vi.stubGlobal("document", {}));
+
+    it("should throw a ValidationError for a CA certificate", () => {
+      expect(
+        () =>
+          new Synnax({ host: "localhost", port: 9090, insecure: false, caCert: PEM }),
+      ).toThrow(
+        new ValidationError(
+          "A page, such as a browser or an Electron renderer, cannot use caCert. Add " +
+            "the CA certificate to the operating system certificate store, or " +
+            "connect from the Electron main process.",
+        ),
+      );
+    });
+
+    it("should not read SYNNAX_CLIENT_CA_CERT", async () => {
+      vi.stubEnv("SYNNAX_CLIENT_CA_CERT", join(tmpdir(), "synnax-missing-ca.pem"));
+      const client = new Synnax({ host: "localhost", port: 9090 });
+      expect(client.params.insecure).toBe(false);
+      expect(client.params.caCert).toBeUndefined();
+      await client.close();
+    });
+
+    it("should not read SYNNAX_CLIENT_HOST, or tell the user to set it", () => {
+      vi.stubEnv("SYNNAX_CLIENT_HOST", "rig");
+      expect(() => new Synnax({ port: 9090 })).toThrow(/^give a host$/);
+    });
   });
 
   it("should tell a Deno user to leave out caCert", () => {
     vi.stubGlobal("Deno", {});
     expect(
       () => new Synnax({ host: "localhost", port: 9090, insecure: false, caCert: PEM }),
-    ).toThrow("Deno cannot use caCert. Leave it out and start Deno with --cert");
+    ).toThrow(
+      new ValidationError(
+        "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
+      ),
+    );
   });
 
   it("should use TLS with no CA for SYNNAX_CLIENT_CA_CERT in Deno", async () => {

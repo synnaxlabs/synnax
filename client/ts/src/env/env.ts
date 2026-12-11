@@ -9,7 +9,7 @@
 
 import type { ChildProcess } from "node:child_process";
 
-import { errors, TimeSpan } from "@synnaxlabs/x";
+import { errors, runtime, TimeSpan } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { ValidationError } from "@/errors";
@@ -88,6 +88,7 @@ const TRUE = ["1", "true", "yes"];
 const FALSE = ["0", "false", "no"];
 
 const NO_HOST_MSG = "give a host, or set SYNNAX_CLIENT_HOST";
+const NO_HOST_PAGE_MSG = "give a host";
 const OLD_DESKTOP_MSG =
   "Synnax Desktop saved its API key in an older format. Update Synnax Desktop and " +
   "open it.";
@@ -416,14 +417,15 @@ const loadDesktop = (system: System | undefined, env: Env): Desktop => {
 
 /**
  * Returns the access to the operating system in Node.js, Deno, and Bun, or undefined
- * in a browser. Loads no module until a method runs.
+ * in a page, such as a browser or an Electron renderer with nodeIntegration. Loads no
+ * module until a method runs.
  * @param helperTimeout - How long the key helper of Synnax Desktop may run.
  */
 export const nodeSystem = (
   helperTimeout: TimeSpan = HELPER_TIMEOUT,
 ): System | undefined => {
   const proc = globalThis.process;
-  if (proc?.getBuiltinModule == null) return undefined;
+  if (proc?.getBuiltinModule == null || !runtime.usesNodeNetwork()) return undefined;
   const expand = (path: string): string => {
     const paths = proc.getBuiltinModule("node:path");
     const home =
@@ -507,6 +509,8 @@ export const nodeSystem = (
  * not read. Reads only the variables of missing fields. Variable values are trimmed,
  * and an empty value is unset. In Deno, a variable the script has no permission to read
  * is unset.
+ * @param vars - The environment variables. Undefined in a runtime that has none, such
+ * as a page.
  * @param system - Finds Synnax Desktop and reads the SYNNAX_CLIENT_CA_CERT file.
  * Undefined in a runtime that cannot.
  * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
@@ -520,13 +524,16 @@ export const nodeSystem = (
  */
 export const resolveParams = <P extends Given>(
   params: P,
-  env: Env = {},
+  vars?: Env,
   system?: System,
 ): Omit<Omit<P, "secure">, keyof Resolved> & Resolved => {
+  const env = vars ?? {};
   const given =
     params.host != null && params.host !== ""
       ? params.host
       : (readRenamed(env, HOST)?.value ?? "");
+  if (given === "" && vars == null && system == null)
+    throw new ValidationError(NO_HOST_PAGE_MSG);
   const desktop = given === "" ? loadDesktop(system, env) : undefined;
   const { apiKey, username, password, token, oidc } = params;
   const credentials = apiKey ?? username ?? password ?? token ?? oidc;

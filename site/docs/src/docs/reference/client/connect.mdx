@@ -574,7 +574,8 @@ export SYNNAX_CLIENT_CA_CERT="$HOME/ca.crt"
 export DENO_CERT="$SYNNAX_CLIENT_CA_CERT"
 ```
 
-A browser cannot use `caCert`.
+A browser or an Electron renderer cannot use `caCert`, and the client throws a
+`ValidationError` there.
 [Install the CA certificate](/reference/enterprise/certificates) on the computer
 instead.
 

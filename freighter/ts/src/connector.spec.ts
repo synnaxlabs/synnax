@@ -487,6 +487,24 @@ describe("connector setup", () => {
     const connector = defaultConnector();
     await expect(connector.ready?.()).rejects.toThrow("no context");
   });
+
+  describe("in a page with Node.js APIs", () => {
+    beforeEach(() => vi.stubGlobal("document", {}));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("should not set up a Node.js connection", async () => {
+      const tls = process.getBuiltinModule("node:tls");
+      const create = vi.spyOn(tls, "createSecureContext");
+      onTestFinished(() => create.mockRestore());
+      const connector = defaultConnector();
+      expect(connector.ready).toBeUndefined();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it("should not trust a CA certificate", () => {
+      expect(() => trustCA("ca")).toThrow("A browser cannot trust a CA certificate");
+    });
+  });
 });
 
 const echo: RequestListener = (req, res) => {
