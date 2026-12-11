@@ -337,30 +337,20 @@ export class Scale
     const { internal: i } = this;
     if (pass === FILL) {
       if (!this.state.showFill) return;
-      i.render.lower2d.save();
       i.render.lower2d.setTransform(transform);
-      try {
-        this.renderFill(i.render.lower2d, bar, ratio);
-      } finally {
-        i.render.lower2d.restore();
-      }
+      this.renderFill(i.render.lower2d, bar, ratio);
       return;
     }
     const { upper2d } = i.render;
-    upper2d.save();
     upper2d.setTransform(transform);
-    try {
-      if (this.showTrack)
-        upper2d.box({
-          region: bar,
-          stroke: i.axisColor,
-          radius: this.state.borderRadius,
-        });
-      if (this.state.showScale) this.renderTicks(upper2d, bar);
-      if (readout != null) this.renderValue(upper2d, bar, ratio, readout);
-    } finally {
-      upper2d.restore();
-    }
+    if (this.showTrack)
+      upper2d.box({
+        region: bar,
+        stroke: i.axisColor,
+        radius: this.state.borderRadius,
+      });
+    if (this.state.showScale) this.renderTicks(upper2d, bar);
+    if (readout != null) this.renderValue(upper2d, bar, ratio, readout);
   }
 
   private renderFill(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
