@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, log, type Synnax } from "@synnaxlabs/client";
+import { Log } from "@synnaxlabs/pluto";
 
 // Runs outside React, so it dispatches through the client. The retrieve warms the cache
 // that dispatch needs.
@@ -17,8 +18,10 @@ export const addChannelsToActiveLog = async (
   channels: channel.Key[],
 ): Promise<void> => {
   const existing = await client.logs.retrieve(key);
-  const present = new Set(existing.channels.map((e) => e.channel));
-  const additions = channels.filter((c) => !present.has(c));
+  const additions = Log.filterNewChannels(
+    existing.channels.map((e) => e.channel),
+    channels,
+  );
   if (additions.length === 0) return;
   const actions = additions.map((c) => log.addChannel({ channel: c }));
   await client.logs.dispatch(key, actions);

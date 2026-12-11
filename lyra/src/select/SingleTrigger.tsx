@@ -37,7 +37,10 @@ export interface SingleTriggerEntry<K extends record.Key> extends record.KeyedNa
 }
 
 /** Props for {@link SingleTrigger}. */
-export interface SingleTriggerProps extends Omit<Dialog.TriggerProps, "variant"> {
+export interface SingleTriggerProps extends Omit<
+  Dialog.TriggerProps,
+  "variant" | "onDrop"
+> {
   /**
    * The trigger's chassis. A shadow trigger reads as its value: no box at rest, a
    * border on hover, and a box while open. Its caret shows on hover, on focus, and
@@ -62,6 +65,13 @@ export interface SingleTriggerProps extends Omit<Dialog.TriggerProps, "variant">
   renderIcon?: (entry: unknown) => Icon.ReactElement | undefined;
   /** Renders the drag preview of the selected entry. Defaults to its icon and name. */
   renderHaulPreview?: (entry: unknown) => ReactNode;
+  /**
+   * Decides which drags the trigger takes. Defaults to a drag with an entry of
+   * `haulType` that is not selected.
+   */
+  canDrop?: Haul.CanDrop;
+  /** Takes a drop and returns the items it used. Defaults to selecting the first. */
+  onDrop?: Haul.OnDrop;
   /**
    * Renders content from the selected entry at the trailing edge, before the caret. An
    * icon-only trigger shows none.
@@ -97,6 +107,8 @@ export const SingleTrigger = <K extends record.Key>({
   variant: triggerVariant = "outlined",
   renderIcon,
   renderHaulPreview,
+  canDrop: canDropProp,
+  onDrop,
   renderEndContent,
   collapsible = false,
   clearable = false,
@@ -118,18 +130,21 @@ export const SingleTrigger = <K extends record.Key>({
   const { name, icon } = item ?? {};
   const resolvedIcon = renderIcon?.(item) ?? icon ?? baseIcon;
   const endContent = iconOnly ? undefined : renderEndContent?.(item);
-  const canDrop = (hauled: Haul.DraggingState) =>
-    staticCanDrop(hauled, haulType, allSelected, disabled, canDropItem);
+  const canDrop: Haul.CanDrop = (hauled) =>
+    canDropProp == null
+      ? staticCanDrop(hauled, haulType, allSelected, disabled, canDropItem)
+      : disabled !== true && canDropProp(hauled);
+  const selectDropped: Haul.OnDrop = ({ items }) => {
+    const dropped = Haul.filterByType(haulType, items).filter(
+      (h) => canDropItem?.(h) !== false,
+    );
+    if (dropped.length !== 0) setSelected([dropped[0].key as K]);
+    return dropped;
+  };
   const { startDrag, onDragEnd, ...dropProps } = Haul.useDragAndDrop({
     type: haulType,
     canDrop,
-    onDrop: ({ items }) => {
-      const dropped = Haul.filterByType(haulType, items).filter(
-        (h) => canDropItem?.(h) !== false,
-      );
-      if (dropped.length !== 0) setSelected([dropped[0].key as K]);
-      return dropped;
-    },
+    onDrop: onDrop ?? selectDropped,
   });
   // A drag copies the selection: a single select must keep its value. Only a key that
   // resolves to an entry drags, so an empty sentinel such as 0 never does.

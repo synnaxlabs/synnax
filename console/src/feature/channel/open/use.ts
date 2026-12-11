@@ -9,7 +9,7 @@
 
 import { type channel, log, panel, type resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax } from "@synnaxlabs/pluto";
+import { LinePlot as PLinePlot, Synnax } from "@synnaxlabs/pluto";
 
 import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
@@ -17,16 +17,19 @@ import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
 /**
- * Returns whether a channel opens in a log instead of a plot. A virtual channel with no
- * expression has no stored data to plot, and an index plots as a diagonal line, so a
- * log shows their samples. A calculated channel plots like a stored one.
+ * Returns whether a channel opens in a log instead of a plot. A log shows the samples
+ * of a virtual channel with no expression, an index, and a channel whose data type a
+ * plot cannot draw. A calculated channel plots like a stored one.
  */
 export const opensInLog = ({
   virtual,
   expression,
   isIndex,
-}: Pick<channel.Payload, "virtual" | "expression" | "isIndex">): boolean =>
-  isIndex || (virtual && expression === "");
+  dataType,
+}: Pick<channel.Payload, "virtual" | "expression" | "isIndex" | "dataType">): boolean =>
+  isIndex ||
+  (virtual && expression === "") ||
+  PLinePlot.UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(dataType));
 
 export interface OpenOptions {
   /** Opens a new plot or log even when one that fits has focus. */
@@ -34,8 +37,9 @@ export interface OpenOptions {
 }
 
 /**
- * Returns a handler that opens a channel in a visualization: the focused plot or log
- * that fits it, or a new one.
+ * Returns a handler that opens a channel in a visualization. Any channel goes to a
+ * focused log the user can edit. Otherwise, the channel goes to the focused plot that
+ * fits it, or a new plot or log.
  */
 export const use = (): ((
   resource: resource.Resource,
@@ -59,16 +63,22 @@ export const use = (): ((
       if (!newView && focusedTab != null && panelKey != null) {
         const doc = await client.panels.retrieve(panelKey);
         const tab = panel.findTab(doc.root, focusedTab);
-        if (tab?.variant === "resource")
-          if (inLog && tab.resource.type === "log") {
-            await Log.addChannelsToActiveLog(client, tab.resource.key, [channelKey]);
-            return;
-          } else if (!inLog && tab.resource.type === "lineplot") {
-            await LinePlot.addChannelsToActivePlot(client, tab.resource.key, [
-              channelKey,
-            ]);
+        if (tab?.variant === "resource") {
+          const { resource: id } = tab;
+          if (id.type === "log") {
+            const editable = await client.access.granted.retrieve(
+              await client.users.current.retrieve(),
+              { objects: id, action: "update" },
+            );
+            if (editable) {
+              await Log.addChannelsToActiveLog(client, id.key, [channelKey]);
+              return;
+            }
+          } else if (!inLog && id.type === "lineplot") {
+            await LinePlot.addChannelsToActivePlot(client, id.key, [channelKey]);
             return;
           }
+        }
       }
       const project = getSelectedProject();
       if (inLog) {
