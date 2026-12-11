@@ -91,11 +91,7 @@ var _ = Describe("Drop", func() {
 			GinkgoHelper()
 			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
-			channels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, pdChannel]{
-				DB:     db,
-				Name:   "channel",
-				Issued: func(uint32) bool { return true },
-			}))
+			channels = openPDChannels(ctx, db)
 			tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, dpTask]{
 				DB:   db,
 				Name: "task",

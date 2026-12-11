@@ -123,11 +123,11 @@ var _ = Describe("Cutover", func() {
 		return ms
 	}
 
-	quarantined := func(d device.Device) {
+	dropped := func(ctx SpecContext, d device.Device) {
 		GinkgoHelper()
-		b, closer := MustSucceed2(cdb.Get([]byte("sy_device_quarantine/" + d.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(d.Key))
+		Expect(devices.NewRetrieve().
+			Where(device.MatchKeys(d.Key)).
+			Exists(ctx, cdb)).To(BeFalse())
 	}
 
 	It("Should move the slaves of a network under one master in bus order", func(
@@ -381,27 +381,27 @@ var _ = Describe("Cutover", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	It("Should quarantine a slave whose properties do not decode", func(
+	It("Should drop a slave whose properties do not decode", func(
 		ctx SpecContext,
 	) {
 		d := create(ctx, "ethercat", map[string]any{"serial": "7"})
 		svc := open(ctx)
-		quarantined(d)
+		dropped(ctx, d)
 		Expect(svc.Slaves.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 		Expect(devices.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
 
-	It("Should quarantine each slave of an invalid master", func(ctx SpecContext) {
+	It("Should drop each slave of an invalid master", func(ctx SpecContext) {
 		a := create(ctx, "ethercat", map[string]any{"network": "not an interface"})
 		b := create(ctx, "ethercat", map[string]any{"network": ""})
 		svc := open(ctx)
-		quarantined(a)
-		quarantined(b)
+		dropped(ctx, a)
+		dropped(ctx, b)
 		Expect(masters(ctx, svc)).To(BeEmpty())
 		Expect(svc.Slaves.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
 
-	It("Should quarantine an invalid slave and leave it out of its master", func(
+	It("Should drop an invalid slave and leave it out of its master", func(
 		ctx SpecContext,
 	) {
 		good := create(ctx, "ethercat", map[string]any{"network": "eth0"})
@@ -416,7 +416,7 @@ var _ = Describe("Cutover", func() {
 			}}},
 		})
 		svc := open(ctx)
-		quarantined(bad)
+		dropped(ctx, bad)
 		ms := masters(ctx, svc)
 		Expect(ms).To(HaveLen(1))
 		Expect(ms[0].Slaves).To(Equal([]uuid.UUID{device.TypedKey(good.Key)}))

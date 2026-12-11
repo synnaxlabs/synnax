@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/errors"
 )
 
 // Options configures the actions plugin output.
@@ -58,6 +59,7 @@ func (p *Plugin) Requires() []string { return []string{"go/types"} }
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	resp := &plugin.Response{}
 	types := append(req.Resolutions.StructTypes(), req.Resolutions.UnionTypes()...)
+	owners := make(map[string]string)
 	for _, typ := range types {
 		actions := typ.Actions()
 		if len(actions) == 0 {
@@ -67,6 +69,16 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		if outputPath == "" {
 			continue
 		}
+		// Each type's actions declare the same names, such as Action and Reduce.
+		if other, ok := owners[outputPath]; ok {
+			return nil, errors.Newf(
+				"%s: only one type with actions is allowed per output, found %s and %s",
+				outputPath,
+				other,
+				typ.QualifiedName,
+			)
+		}
+		owners[outputPath] = typ.QualifiedName
 		content, err := p.generateFile(typ, actions, outputPath, req)
 		if err != nil {
 			return nil, err

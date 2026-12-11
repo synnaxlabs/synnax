@@ -32,6 +32,8 @@ import { Arc } from "@/arc";
 import { Flux } from "@/flux";
 import {
   createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
   renderHookSuspended,
   renderSuspendable,
 } from "@/testutil";
@@ -169,32 +171,16 @@ describe("Arc queries", () => {
   describe("useMultiple", () => {
     it("should retrieve the Arcs with the keys", async () => {
       const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
-      const { result } = await renderHookSuspended(
-        () => Arc.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(Arc.useMultiple, [a.key, b.key], wrapper);
     });
 
     it("should update when one of the Arcs is renamed", async () => {
       const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
-      const { result } = await renderHookSuspended(
-        () => Arc.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      const name = `renamed_${a.key}`;
-      await act(async () => {
-        await client.arcs.rename(a.key, name);
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name }),
-        ),
+      await expectMultipleRename(
+        Arc.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.arcs.rename(key, name),
+        wrapper,
       );
     });
   });
