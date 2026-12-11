@@ -474,19 +474,62 @@ const intoOf = (change: impact.Change): group.Key | undefined => {
   return undefined;
 };
 
+// The reads below skip the client cache for channels and groups, since the change
+// stream can deliver another viewer's change after the Core refused the apply for it.
+
+/** Returns the name of each record of ids that the Core finds, by the ID's string. */
+const retrieveNames = async (
+  client: Client,
+  ids: resource.ID[],
+): Promise<Map<string, string>> => {
+  const keysOf = (type: resource.Type): string[] =>
+    ids.filter((id) => id.type === type).map(({ key }) => key);
+  const channels = keysOf("channel").map(Number);
+  const groups = keysOf("group");
+  const others = ids.filter(({ type }) => type !== "channel" && type !== "group");
+  const [foundChannels, foundGroups, foundOthers] = await Promise.all([
+    channels.length === 0
+      ? []
+      : client.channels.store.retrieve(channels, { refresh: true }),
+    groups.length === 0 ? [] : client.groups.store.retrieve(groups, { refresh: true }),
+    others.length === 0 ? [] : client.resources.retrieve(others),
+  ]);
+  return new Map<string, string>([
+    ...foundChannels.map(({ key, name }): [string, string] => [
+      resource.idToString(channel.resourceID(key)),
+      name,
+    ]),
+    ...foundGroups.map(({ key, name }): [string, string] => [
+      resource.idToString(group.resourceID(key)),
+      name,
+    ]),
+    ...foundOthers.map(({ id, name }): [string, string] => [
+      resource.idToString(id),
+      name,
+    ]),
+  ]);
+};
+
 /**
- * Returns the names of the group with key and of each group above it, from the top, as
- * the client caches them after a read, or undefined when a group on the path is gone.
+ * Returns the names of the group with key and of each group above it, from the top, or
+ * undefined when a group on the path is gone. Each group on the path is read once from
+ * the Core, and a group that a read places on the path is read next.
  */
 const retrievePath = async (
   client: Client,
   key: group.Key,
 ): Promise<string | undefined> => {
-  await Promise.all([
-    client.groups.retrieve([key]),
-    client.groups.retrieve({ ancestorsOf: [key] }),
-  ]);
-  return client.groups.getCachedPath(key)?.join(".");
+  const read = new Set<group.Key>();
+  for (;;) {
+    const { groups, complete } = client.groups.getCachedChain(key);
+    const keys = groups.map((g) => g.key);
+    const last = groups.at(-1);
+    if (!complete) keys.push(last?.parent?.key ?? key);
+    const unread = keys.filter((k) => !read.has(k));
+    if (unread.length === 0) return client.groups.getCachedPath(key)?.join(".");
+    await client.groups.store.retrieve(unread, { refresh: true });
+    for (const k of unread) read.add(k);
+  }
 };
 
 /**
@@ -501,13 +544,12 @@ const retrieveHeading = async (
 ): Promise<Heading> => {
   const ids = subjectsOf(change);
   const into = intoOf(change);
-  const [found, to] = await Promise.all([
-    client.resources.retrieve(ids),
+  const [names, to] = await Promise.all([
+    retrieveNames(client, ids),
     into == null ? undefined : retrievePath(client, into),
   ]);
-  const byID = new Map(found.map((r) => [resource.idToString(r.id), r.name]));
   return {
-    names: ids.map((id, i) => byID.get(resource.idToString(id)) ?? opened.names[i]),
+    names: ids.map((id, i) => names.get(resource.idToString(id)) ?? opened.names[i]),
     to: to ?? opened.to,
   };
 };
