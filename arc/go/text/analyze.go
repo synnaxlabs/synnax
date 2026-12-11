@@ -38,7 +38,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // triggerParam is the input of a call that a wire only activates. The `$` keeps it
@@ -1352,7 +1351,7 @@ func bindVariable[T antlr.ParserRuleContext](
 		return argument{value: value}, true
 	}
 	parsed, err := literal.Convert(
-		telem.CastNumeric[float64](value), from.Unit, param.Type,
+		value, from.Unit, param.Type,
 	)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, expr))
@@ -3731,7 +3730,7 @@ func (p *inputParser) parseVariable(
 	_, nonFinite := sym.DefaultValue.(string)
 	if convertible && sym.DefaultValue != nil && !nonFinite {
 		parsed, err := literal.Convert(
-			telem.CastNumeric[float64](sym.DefaultValue), t.Unit, paramType,
+			sym.DefaultValue, t.Unit, paramType,
 		)
 		if err != nil {
 			p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
@@ -3777,7 +3776,7 @@ func (p *inputParser) convertArgument(
 		return value, true
 	}
 	parsed, err := literal.Convert(
-		telem.CastNumeric[float64](value), sym.Type.Unit, paramType,
+		value, sym.Type.Unit, paramType,
 	)
 	if err != nil {
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
@@ -3939,9 +3938,13 @@ func analyzeOutputRoutingTable(
 			}
 
 			if result.transition != nil {
-				shell.applyTransitionIntent(
-					prevOutputHandle, edgeKinds[i], *result.transition,
-				)
+				kind := edgeKinds[i]
+				// A bare stage, sequence, or next starts only on a true value.
+				if len(flowNodes) == 1 && (flowNode.Identifier() != nil ||
+					flowNode.Function() != nil || flowNode.NEXT() != nil) {
+					kind = ir.EdgeKindConditional
+				}
+				shell.applyTransitionIntent(prevOutputHandle, kind, *result.transition)
 				continue
 			}
 

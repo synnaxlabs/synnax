@@ -96,7 +96,6 @@ class Valve(Symbol):
         )
 
     def press(self) -> None:
-        """Press button."""
         self._disable_edit_mode()
         self.click()
 

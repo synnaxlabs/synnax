@@ -85,8 +85,8 @@ flow.
   stage or sequence, the flow stops the top-level one that holds it. With `inline`, the
   stage or sequence runs in place and stops when its holder stops. See
   [conditions and transitions](/reference/control/arc/execution-model#conditions-and-transitions).
-- `-> name` starts a stage or sequence on each new value, also a false one. `=> name`
-  starts it only on a true value.
+- `=> name` starts a stage or sequence only on a true value. `-> name` fails with
+  `invalid flow operator: '->' cannot start a stage or sequence, use '=>'`.
 - A stage or sequence with [parameters](#stage-and-sequence-parameters) starts with a
   call, such as `=> fill(tank_pt, press_vlv_cmd)`.
 - `next` outside a stage or sequence fails with
@@ -197,19 +197,19 @@ fires. Each entry is `output: flow`. Commas between entries are necessary: a new
 alone is a parse error. Use `->` in front of the table. A `=>` fails with
 `invalid flow operator: '=>' cannot feed a routing table, use '->'`.
 
-```arc channels="tank_pt, vent_vlv_cmd"
+```arc channels="tank_pt" bodies="vent, hold"
 tank_pt > 500.0 -> select() -> {
-    true: 1 -> vent_vlv_cmd,
-    false: 0 -> vent_vlv_cmd
+    true: vent,
+    false: hold
 }
 ```
 
 ### Case bodies
 
-Each entry is a full flow, such as `true: 1 -> vent_vlv_cmd`, or an inline stage or
-sequence. The output starts the entry, but its value does not pass into the entry. An
-entry with only a target fails with
-`invalid routing table: routing entry must be a full statement, e.g. 'true: true => next' to transition or 'true: false -> some_chan' to send false`.
+Each entry is a [sink](#sinks), a full flow, or an inline stage or sequence.
+`true: vent` starts `vent` only on a true value, and `true: vent_vlv_cmd` writes the
+value of the output. A full flow, such as `true: 1 -> vent_vlv_cmd`, starts on its
+output and sends its own value. A function at its head receives the value of the output.
 
 An anonymous stage or sequence has no name.
 
@@ -231,7 +231,7 @@ Any function with named outputs can drive a routing table. Set one output in the
 function body, then route each output by name. See
 [outputs](/reference/control/arc/reference/functions#outputs).
 
-```arc channels="tank_pt, alarm_cmd" bodies="band"
+```arc channels="tank_pt, alarm_cmd" bodies="band, fill"
 func band(limit f64) {v f64} (low u8, high u8) {
     if v > limit {
         high = 1
@@ -241,7 +241,7 @@ func band(limit f64) {v f64} (low u8, high u8) {
 }
 
 tank_pt -> band(limit=500.0) -> {
-    low: 0 -> alarm_cmd,
-    high: 1 -> alarm_cmd
+    low: fill, // starts the sequence
+    high: alarm_cmd // receives the value
 }
 ```

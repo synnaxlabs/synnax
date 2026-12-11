@@ -46,7 +46,6 @@ var _ = Describe("Unsafe", func() {
 				in := []int64{0x0004000300020001}
 				out := unsafe.CastSlice[int64, int16](in)
 				Expect(out).To(HaveLen(4)) // 1 * 4 = 4 int16s
-				// Verify byte-level preservation (little-endian)
 				Expect(out[0]).To(Equal(int16(0x0001)))
 				Expect(out[1]).To(Equal(int16(0x0002)))
 				Expect(out[2]).To(Equal(int16(0x0003)))
@@ -57,7 +56,6 @@ var _ = Describe("Unsafe", func() {
 				in := []uint32{0x04030201, 0x08070605}
 				out := unsafe.CastSlice[uint32, uint8](in)
 				Expect(out).To(HaveLen(8)) // 2 * 4 = 8 bytes
-				// Verify byte-level preservation (little-endian)
 				Expect(out[0]).To(Equal(uint8(0x01)))
 				Expect(out[1]).To(Equal(uint8(0x02)))
 				Expect(out[2]).To(Equal(uint8(0x03)))
@@ -89,7 +87,6 @@ var _ = Describe("Unsafe", func() {
 				in := []uint8{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08}
 				out := unsafe.CastSlice[uint8, uint32](in)
 				Expect(out).To(HaveLen(2)) // 8 bytes / 4 = 2 uint32s
-				// Verify byte-level preservation (little-endian)
 				Expect(out[0]).To(Equal(uint32(0x04030201)))
 				Expect(out[1]).To(Equal(uint32(0x08070605)))
 			})

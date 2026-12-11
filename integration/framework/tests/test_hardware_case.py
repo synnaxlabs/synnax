@@ -23,7 +23,6 @@ from framework.models import STATUS
 from framework.test_case import TestCase
 
 _RECORDS = [
-    "devices",
     "ethercat.masters",
     "ethercat.slaves",
     "http.servers",
@@ -99,13 +98,14 @@ class _Case(HardwareCase):
     def __init__(self, client: Any) -> None:
         self.client = client
         self._test_rack_keys = []
-        self._test_device_keys = []
         self._test_ni_device_keys = []
         self._test_opcua_server_keys = []
         self._test_modbus_server_keys = []
+        self._test_can_bus_keys = []
         self._test_http_server_keys = []
         self._test_serial_port_keys = []
         self._test_tcp_server_keys = []
+        self._test_udp_socket_keys = []
         self._test_task_keys = []
         self._test_icd_keys = []
 
@@ -150,12 +150,19 @@ class Integration:
         self.servers = servers
 
 
-class Client:
-    """A client that holds no tasks and records OPC UA and Modbus server deletes."""
+class CAN:
+    def __init__(self, buses: Servers) -> None:
+        self.buses = buses
 
-    def __init__(self, opcua: Servers, modbus: Servers) -> None:
+
+class Client:
+    """A client that holds no tasks and records OPC UA server, Modbus server, and CAN
+    bus deletes."""
+
+    def __init__(self, opcua: Servers, modbus: Servers, can: Servers) -> None:
         self.opcua = Integration(opcua)
         self.modbus = Integration(modbus)
+        self.can = CAN(can)
 
 
 class Case(HardwareCase):
@@ -169,13 +176,14 @@ class Case(HardwareCase):
         self.metrics = {}
         self.log_client = LogClient(name=self.name)
         self._test_rack_keys = []
-        self._test_device_keys = []
         self._test_ni_device_keys = []
         self._test_opcua_server_keys = []
         self._test_modbus_server_keys = []
+        self._test_can_bus_keys = []
         self._test_http_server_keys = []
         self._test_serial_port_keys = []
         self._test_tcp_server_keys = []
+        self._test_udp_socket_keys = []
         self._test_task_keys = []
         self._test_icd_keys = []
 
@@ -187,11 +195,35 @@ def create_case(
     monkeypatch: pytest.MonkeyPatch,
     opcua: Servers | None = None,
     modbus: Servers | None = None,
+    can: Servers | None = None,
 ) -> Case:
     case = Case()
-    client = Client(opcua or Servers(), modbus or Servers())
+    client = Client(opcua or Servers(), modbus or Servers(), can or Servers())
     monkeypatch.setattr(case, "client", client, raising=False)
     return case
+
+
+class TestTrackTestCANBuses:
+    """Deletes the tracked CAN buses in teardown."""
+
+    def test_should_delete_the_tracked_buses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        buses = Servers()
+        case = create_case(monkeypatch, can=buses)
+        keys: list[sy.can.bus.Key] = [uuid4(), uuid4()]
+        case.track_test_can_buses(keys)
+        case.teardown()
+        assert buses.deleted == [keys]
+        assert case._error_message is None
+
+    def test_should_skip_the_delete_with_no_tracked_buses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        buses = Servers()
+        case = create_case(monkeypatch, can=buses)
+        case.teardown()
+        assert buses.deleted == []
 
 
 class TestTrackTestOPCUAServers:
@@ -256,7 +288,7 @@ class TestTrackTestOPCUAServers:
         case = _Case.__new__(_Case)
         HardwareCase.__init__(case, name="case", results_dir=Path("."))
         servers = Servers()
-        client = Client(servers, Servers())
+        client = Client(servers, Servers(), Servers())
         monkeypatch.setattr(case, "client", client, raising=False)
         case.delete_test_servers()
         keys: list[sy.opcua.server.Key] = [uuid4()]
@@ -367,3 +399,13 @@ class TestTeardown:
         case.track_test_tcp_servers([tracked])
         case.teardown()
         assert client.keys("tcp.servers", rack=1) == [kept]
+
+    def test_should_delete_the_tracked_udp_sockets(self) -> None:
+        tracked, kept = uuid4(), uuid4()
+        client = _Client(racks=[1])
+        client.add("udp.sockets", tracked, rack=1)
+        client.add("udp.sockets", kept, rack=1)
+        case = _Case(client)
+        case.track_test_udp_sockets([tracked])
+        case.teardown()
+        assert client.keys("udp.sockets", rack=1) == [kept]

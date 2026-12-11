@@ -19,6 +19,7 @@ import { NI } from "@/feature/ni";
 import { createNIDevice, renderNITaskForm } from "@/feature/ni/task/testutil";
 import { Task } from "@/platform/task";
 import {
+  clickFailedDeploy,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
@@ -29,7 +30,7 @@ import { awaitTextEditing, commitTextEdit } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(NI.Task.FORMS);
+await preloadForms(NI.Task.FORMS);
 
 interface CreateChannelOverrides extends Partial<NI.Task.DOChannel> {}
 
@@ -126,6 +127,28 @@ describe("DigitalWrite", () => {
     const stateIndex = await client.channels.retrieve(updated.channels.stateIndex);
     expect(stateIndex.name).toBe(`${identifier}_do_state_time`);
     expect(stateIndex.isIndex).toBe(true);
+  });
+
+  it("should deploy after a failed deploy that created command indexes", async () => {
+    const dev = await createNIDevice(client);
+    const cmdChannelName = uniqueName("do_cmd");
+    const taken = await client.channels.create({
+      name: cmdChannelName,
+      dataType: "uint8",
+      virtual: true,
+    });
+    const rendered = await renderDigitalWrite(
+      createConfig([createChannel(0, 0, { cmdChannelName })], dev.key),
+    );
+    await clickFailedDeploy(rendered.container);
+    await client.channels.delete(taken.key);
+    const { config } = await deployAndAwaitTask(
+      client,
+      rendered.container,
+      rendered.draft.key,
+      NI.Task.DIGITAL_WRITE_SCHEMAS,
+    );
+    expect(config.channels[0].cmdChannel).not.toBe(0);
   });
 
   it("should create the command and state channels of each device on deploy", async () => {

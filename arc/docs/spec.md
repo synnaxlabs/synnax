@@ -616,9 +616,9 @@ InlineBody ::= 'inline' (StageDeclaration | SequenceDeclaration
                          | FunctionInvocation | Identifier)
 ```
 
-An output routing entry's case body must be a full flow statement (at least two nodes)
-or an inline stage or sequence. The routed output only decides that the entry runs; it
-feeds no value into it.
+An output routing entry's case body is a sink, a full flow statement, or an inline stage
+or sequence. The routed output feeds a sink or a func at the head of a flow, and starts
+a stage, sequence, or `next` only on a true value. Otherwise it only runs the entry.
 
 ### Simple pipelines
 
@@ -632,8 +632,8 @@ Branch on named outputs; the output that fires runs its entry:
 
 ```arc
 sensor -> demux() -> {
-    high: true => alarm,
-    low: true => all_clear
+    high: alarm,
+    low: all_clear
 }
 ```
 
@@ -651,13 +651,13 @@ pressure > 100 or emergency -> shutdown() // logical (emergency is a chan bool)
 
 ### Selecting on a boolean
 
-`select()` runs the `true` or `false` entry for each `bool` trigger. No value flows into
-the entry; each case body is a full flow statement.
+`select()` runs the `true` or `false` entry for each `bool` trigger. Each output is `u8`
+and emits `1`.
 
 ```arc
 pressure > 500.0 -> select() -> {
-    true: true => alarm,
-    false: true => all_clear
+    true: alarm,
+    false: all_clear
 }
 ```
 

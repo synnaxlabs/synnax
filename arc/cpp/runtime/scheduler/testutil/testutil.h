@@ -138,6 +138,11 @@ inline ir::Scope parallel_scope(std::string key, std::vector<ir::Members> strata
     return s;
 }
 
+/// @brief builds a gated parallel scope with the given key that runs only node_key.
+inline ir::Scope node_scope(std::string key, const std::string &node_key) {
+    return parallel_scope(std::move(key), {stratum_of({ir::node_member(node_key)})});
+}
+
 inline ir::Scope always_scope(std::string key, std::vector<ir::Members> strata) {
     ir::Scope s;
     s.key = std::move(key);
@@ -270,10 +275,37 @@ inline ir::IR triggered_program(std::initializer_list<ir::Node> nodes, ir::Scope
     return ir;
 }
 
+/// @brief builds a sequence of one step that runs only_node, a node without outputs,
+/// and exits once only_node is done.
+inline ir::IR terminal_step_program() {
+    return triggered_program(
+        {reader_node("only_node")},
+        sequential_scope(
+            "main",
+            {ir::scope_member(node_scope("only", "only_node"))},
+            {done_transition("only_node", exit_target())}
+        )
+    );
+}
+
+/// @brief builds a sequence that steps from first_node to second_node once first_node
+/// is done.
+inline ir::IR two_step_program() {
+    return triggered_program(
+        {ir_node("first_node"), ir_node("second_node")},
+        sequential_scope(
+            "main",
+            {ir::scope_member(node_scope("first", "first_node")),
+             ir::scope_member(node_scope("second", "second_node"))},
+            {done_transition("first_node", step_key_target("second"))}
+        )
+    );
+}
+
 /// @brief builds a top-level stage of stage_node that trigger's output activates with
 /// the given kind.
 inline ir::IR gated_stage(const ir::EdgeKind kind = ir::EdgeKind::Conditional) {
-    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
+    auto gated = node_scope("stage", "stage_node");
     gated.activations = {{.on = ir::Handle{"trigger", "output"}, .kind = kind}};
     return program_of(
         {ir_node("trigger", {"output"}), ir_node("stage_node")},

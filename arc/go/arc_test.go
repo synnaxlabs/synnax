@@ -229,8 +229,7 @@ var _ = Describe("Arc", func() {
 		return ir.Member{}, false
 	}
 
-	// isStageMember reports whether the member wraps a parallel scope
-	// (mirrors the old Step.IsStage).
+	// isStageMember reports whether the member wraps a parallel scope.
 	isStageMember := func(m ir.Member) bool {
 		return m.Scope != nil && m.Scope.Mode == ir.ScopeModeParallel
 	}
@@ -598,8 +597,7 @@ sequence main {
 			inline stage {
 			    inline main
 			}`)
-		// Under the new IR the wait node is the only IR node; stages and
-		// entries no longer materialize as nodes.
+		// The wait node is the only IR node. Stages and entries are not nodes.
 		Expect(mod.Nodes).To(HaveLen(1))
 		Expect(mod.Nodes[0].Type).To(Equal("wait"))
 	})

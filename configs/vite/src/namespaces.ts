@@ -93,23 +93,28 @@ const isEntry = (value: unknown): value is ExportEntry =>
   typeof value.default === "string";
 
 /**
- * The `exports` map that the package at `root` must carry: its `.` entry, its directory
- * entries (`./<name>` for `./dist/<name>/index.js`), and one `./<namespace>` entry for
- * each namespace that `src/index.ts` exports, which points at the namespace's own file.
- * Subpaths are sorted. Throws when a namespace has the name of a directory entry.
+ * The `exports` map that the package at `root` must carry: its `.` entry, one
+ * `./<name>` entry for each of `directories` that points at `./dist/<name>/index.js`,
+ * and one `./<namespace>` entry for each namespace that `src/index.ts` exports, which
+ * points at the namespace's own file. Subpaths are sorted. Throws when a directory has
+ * no `src/<name>/index.ts`, or when a namespace has the name of a directory.
  */
-export const namespaceExports = (root: string): Record<string, unknown> => {
+export const namespaceExports = (
+  root: string,
+  directories: string[],
+): Record<string, unknown> => {
   const src = path.join(root, "src");
   const current: Record<string, unknown> =
     JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).exports ?? {};
-  const entries = new Map<string, unknown>(
-    Object.entries(current).filter(
-      ([key, value]) =>
-        key !== "." &&
-        isEntry(value) &&
-        value.default === `./dist/${key.slice(2)}/index.js`,
-    ),
-  );
+  const entries = new Map<string, unknown>();
+  for (const name of directories) {
+    if (!existsSync(path.join(src, name, "index.ts")))
+      throw new Error(`directory ${name} has no src/${name}/index.ts`);
+    entries.set(`./${name}`, {
+      types: `./dist/${name}/index.d.ts`,
+      default: `./dist/${name}/index.js`,
+    });
+  }
   const found = namespacesOf(path.join(src, "index.ts"), resolveSource(src), new Map());
   for (const [name, file] of found) {
     const key = `./${name}`;

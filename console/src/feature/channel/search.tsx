@@ -54,7 +54,7 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
     onClick: () => open(item, { newView: true }),
   };
   if (ch == null || !canUpdate) return [enter, beside];
-  if (channel.isCalculated(ch.payload))
+  if (channel.isCalculationReadable(ch.payload))
     return [
       enter,
       beside,
@@ -78,6 +78,7 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
       name={item.name}
       icon={ICON}
       folder={ch == null ? null : <PChannel.Folder channel={ch} />}
+      description={ch?.description}
     >
       {kind != null && (
         <Text.Text level="small" color={9}>
@@ -111,9 +112,15 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         {ch != null && (
           <Search.Fields
             fields={[
+              {
+                value:
+                  ch.description === "" ? null : (
+                    <Search.Description>{ch.description}</Search.Description>
+                  ),
+              },
               { value: index == null ? null : `Indexed by ${index.name}` },
               {
-                value: channel.isCalculated(ch.payload) ? (
+                value: channel.isCalculationReadable(ch.payload) ? (
                   <Code.Preview code={ch.expression} language={Arc.NAME} />
                 ) : null,
               },

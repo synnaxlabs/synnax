@@ -35,7 +35,7 @@ export const pollZ = z.object({
    * query is the request that the device must receive before it answers. The task
    * frames it with the framing of the ICD.
    */
-  query: binary.bytesZ.check(zod.minBytes(1)),
+  query: binary.bytesZ.check(zod.minBytes(1, { label: "Query" })),
   /** rate is how often the task sends the query, in Hertz. */
   rate: z.number().gt(0).max(1000000000).default(1),
 });

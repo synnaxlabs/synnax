@@ -7,11 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
+import { DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
-import { createTestClient, waitForStreamLive } from "@/testutil";
+import { framer } from "@/framer";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  spyOnSend,
+  waitForStreamLive,
+} from "@/testutil";
 import { vectors } from "@/testutil/vectors";
 
 describe("Where", () => {
@@ -109,6 +115,67 @@ describe("Where", () => {
       expect(keys(virtual)).not.toContain(calculated.key);
     } finally {
       closers.forEach((close) => close());
+    }
+  });
+});
+
+describe("Where with a Core", () => {
+  const admin = createTestClient();
+
+  it("should keep a hidden calculation's output out of a live virtual list with no refetch", async () => {
+    const input = await admin.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    });
+    // A reader that may retrieve and stream every channel but no calculation.
+    const reader = await createTestClientWithPolicy(admin, {
+      name: id.create(),
+      objects: [channel.resourceID(0), framer.resourceID("")],
+      actions: ["retrieve"],
+    });
+    await waitForStreamLive(reader.connection);
+    const where = channel.whereZ.parse({
+      virtual: true,
+      name: { startsWith: `where_hidden_${input.key}` },
+    });
+    const list = reader.channels.watch({ where });
+    const close = list.onChange(() => {});
+    try {
+      await list.retrieve();
+      const send = spyOnSend(reader);
+      const [plain, output] = await admin.channels.create([
+        {
+          name: `where_hidden_${input.key}_plain`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+        },
+        {
+          name: `where_hidden_${input.key}_output`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          expression: `return ${input.name} * 2`,
+        },
+      ]);
+      const keys = () => list.getCached()?.records.map(({ key }) => key);
+      await expect.poll(keys).toContain(plain.key);
+      expect(keys()).not.toContain(output.key);
+      // Past the debounce of a refetch that the create could start.
+      await sleep.sleep(TimeSpan.milliseconds(500));
+      expect(keys()).not.toContain(output.key);
+      const listFetches = send.mock.calls.filter(
+        ([target, req]) =>
+          target === "/channel/retrieve" &&
+          (req as { where?: { virtual?: unknown } }).where?.virtual != null,
+      );
+      expect(listFetches).toHaveLength(0);
+      const fromCore = (await reader.channels.retrieve({ where })).map(
+        ({ key }) => key,
+      );
+      expect(fromCore).toContain(plain.key);
+      expect(fromCore).not.toContain(output.key);
+    } finally {
+      close();
     }
   });
 });
