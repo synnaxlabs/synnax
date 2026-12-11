@@ -250,9 +250,10 @@ func (n *nodeImpl) resizeOutputs(maxLength int64) [][]string {
 	return stringResults
 }
 
-// copyInputBounds copies alignment and time range from the inputs to the outputs.
-// Alignments are summed to guarantee uniqueness across different input sources, unless
-// the inputs are joined: then the outputs take the bounds of the input at stamps.
+// copyInputBounds copies alignment and time range from the inputs to the outputs. When
+// the inputs are joined, the outputs take the bounds of the input at stamps. Otherwise
+// the output alignment is the sum of the input alignments. It rises while every input
+// rises, and a change of domain in one input can step it down.
 func (n *nodeImpl) copyInputBounds(stamps int) {
 	if n.inputsJoined && stamps >= 0 {
 		input := n.Input(stamps)

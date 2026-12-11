@@ -41,7 +41,11 @@ import { control } from "@/control";
 import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
-import { createErrorsMiddleware, isConnectionError } from "@/errors";
+import {
+  createErrorsMiddleware,
+  isConnectionError,
+  UnsupportedRuntimeError,
+} from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
 import { group } from "@/group";
@@ -229,6 +233,28 @@ export interface ConstructorParams extends Omit<SynnaxParams, "host" | "port"> {
   host?: string;
   port?: number | string;
 }
+
+const SUPPORT_DOCS =
+  "https://docs.synnaxlabs.com/reference/client#typescript-client-support";
+
+// Cloudflare's nodejs_compat sets process.versions.node, so the check comes before the
+// client picks a connector.
+const edgeRuntime = (): string | undefined => {
+  if ("EdgeRuntime" in globalThis) return "The Vercel Edge runtime";
+  if (typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers")
+    return "Cloudflare Workers";
+  return undefined;
+};
+
+const checkRuntime = (): void => {
+  const edge = edgeRuntime();
+  if (edge == null) return;
+  throw new UnsupportedRuntimeError(
+    `${edge} cannot run the Synnax client. The client keeps a connection open after ` +
+      "a request ends, and this runtime stops that work. Run the client in Node.js, " +
+      `Bun, Deno, or a browser. See ${SUPPORT_DOCS}`,
+  );
+};
 
 /**
  * The authority a client logs in with: its credentials when both are given, its API
@@ -448,6 +474,7 @@ export default class Synnax extends framer.Client {
    * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
    * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
    * Desktop do not set insecure or the CA.
+   * @throws {UnsupportedRuntimeError} In Cloudflare Workers or the Vercel Edge runtime.
    * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
    * SYNNAX_CLIENT_PORT, SYNNAX_CLIENT_INSECURE, or a deprecated name it reads is not
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
@@ -462,6 +489,7 @@ export default class Synnax extends framer.Client {
    * an http or https URL.
    */
   constructor(params: ConstructorParams = {}) {
+    checkRuntime();
     const system = env.nodeSystem();
     const { loadAPIKey, ...resolved } = env.resolveParams(
       params,
