@@ -100,7 +100,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
@@ -1109,9 +1108,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			opcua.PasswordReference(l.Secret),
 			opcua.CertificateReference(l.Certificate),
 		},
-		Properties: map[string]func(msgpack.EncodedJSON) error{
-			can.Make: device.CheckProperties[can.Properties](),
-		},
 	}); !ok(err, l.Device) {
 		return nil, err
 	}
@@ -1227,7 +1223,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
-		Device:          l.Device,
+		Legacy:          l.Device,
 		Status:          l.Status,
 		Signals:         l.Signals,
 	}); !ok(err, l.CAN) {
@@ -1455,7 +1451,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newArcTextMigration(storedArcConfig),
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
-			l.Device.DropMigration(l.RBAC.Policy, can.Make),
+			l.Device.DropMigration(l.RBAC.Policy),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1665,6 +1661,7 @@ var movedDevices = []resource.Type{
 	resource.TypeEtherCATSlave,
 	resource.TypeOPCUAServer,
 	resource.TypeModbusServer,
+	resource.TypeCANBus,
 	resource.TypeLabjackDevice,
 	resource.TypeKafkaCluster,
 	resource.TypeHTTPServer,
