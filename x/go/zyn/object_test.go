@@ -83,6 +83,29 @@ var _ = Describe("Object", func() {
 			Expect(dest.Address).ToNot(BeNil())
 			Expect(dest.Address.City).To(Equal("Boston"))
 		})
+		Specify("invalid data leaves a nil pointer field nil", func() {
+			type Address struct{ City string }
+			type Person struct{ Address *Address }
+			schema := zyn.Object(map[string]zyn.Schema{
+				"Address": zyn.Object(map[string]zyn.Schema{"City": zyn.String()}),
+			})
+			var dest Person
+			Expect(schema.Parse(map[string]any{"Address": "foo"}, &dest)).
+				ToNot(Succeed())
+			Expect(dest.Address).To(BeNil())
+		})
+		Specify("nil data resets an optional pointer field", func() {
+			type Address struct{ City string }
+			type Person struct{ Address *Address }
+			schema := zyn.Object(map[string]zyn.Schema{
+				"Address": zyn.Object(
+					map[string]zyn.Schema{"City": zyn.String()},
+				).Optional(),
+			})
+			dest := Person{Address: &Address{City: "Boston"}}
+			Expect(schema.Parse(map[string]any{"Address": nil}, &dest)).To(Succeed())
+			Expect(dest.Address).To(BeNil())
+		})
 	})
 	Describe("Shape", func() {
 		It("Should expose fields via Shape().Fields()", func() {
