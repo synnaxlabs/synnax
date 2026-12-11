@@ -15,6 +15,7 @@ package api
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/samber/lo"
@@ -1302,6 +1303,19 @@ func (l *Layer) BindTo(t Transport) {
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
 	t.ImExExport.BindHandler(bind.Read(l.binder, l.ImEx.Export))
+	l.binder.RejectKeys(t.all()...)
+}
+
+// all returns every server of t.
+func (t Transport) all() []freighter.Transport {
+	v := reflect.ValueOf(t)
+	servers := make([]freighter.Transport, 0, v.NumField())
+	for _, field := range v.Fields() {
+		if s, ok := reflect.TypeAssert[freighter.Transport](field); ok && s != nil {
+			servers = append(servers, s)
+		}
+	}
+	return servers
 }
 
 // NewLayer instantiates the server API layer using the provided Configs. This should
