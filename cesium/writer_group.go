@@ -540,17 +540,16 @@ func (w *idxWriter) commitData(
 		if key == w.idx.ch.Key || (onlyPending && !w.pending.Contains(key)) {
 			continue
 		}
-		var (
-			left, keySkipped bool
-			cErr             error
-		)
+		chEnd := end
 		if len(w.held) > 0 && w.held.Contains(key) {
-			left, keySkipped, cErr = commitHeld(ctx, chW, &w.group, skip)
-		} else {
-			left, keySkipped, cErr = chW.CommitHeldUnless(ctx, end, &w.group, skip)
-			if cErr == nil && !keySkipped {
-				chW.uncommitted = false
+			if !chW.uncommitted {
+				continue
 			}
+			chEnd = chW.end
+		}
+		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, chEnd, &w.group, skip)
+		if cErr == nil && !keySkipped {
+			chW.uncommitted = false
 		}
 		if keySkipped {
 			if skipped == nil {
@@ -566,26 +565,6 @@ func (w *idxWriter) commitData(
 	return skipped, committed, err
 }
 
-// commitHeld commits the uncommitted samples of the held channel of chW through the
-// stamp of its own last sample, as CommitHeldUnless commits them with g and skip. It
-// returns true for left when the channel has no uncommitted samples, or when a commit
-// of another holder stored them.
-func commitHeld(
-	ctx context.Context,
-	chW *unaryWriterState,
-	g *domain.Group,
-	skip func(ChannelKey) bool,
-) (left, skipped bool, err error) {
-	if !chW.uncommitted {
-		return true, false, nil
-	}
-	if left, skipped, err = chW.CommitHeldUnless(ctx, chW.end, g, skip); err == nil &&
-		!skipped {
-		chW.uncommitted = false
-	}
-	return left, skipped, err
-}
-
 // endDomain commits the group with skip, then ends the domains of its data channels and
 // of its index. A held channel commits through the stamp of its own last sample. Each
 // end commits the samples of every holder that the index stamps. It ends nothing when a
@@ -599,12 +578,6 @@ func (w *idxWriter) endDomain(
 	w.writeSkipped = false
 	if _, skipped, err := w.Commit(ctx, skip); err != nil || skipped {
 		return skipped, err
-	}
-	for key := range w.held {
-		if _, skipped, err := commitHeld(ctx, w.internal[key], nil, skip); err != nil ||
-			skipped {
-			return skipped, err
-		}
 	}
 	clear(w.held)
 	// The data ends run under the index claim's lock after the index commits, so each

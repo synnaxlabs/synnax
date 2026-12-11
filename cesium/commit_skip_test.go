@@ -836,6 +836,28 @@ var _ = Describe("Writer Commit after a write that skips one channel", func() {
 					))
 				},
 			)
+			It(
+				"Should commit the channel that a write skipped through the stamp of "+
+					"its own last sample at the next commit with control",
+				func(ctx SpecContext) {
+					writeSkip(ctx, func(key cesium.ChannelKey) bool {
+						return key == keys[1]
+					}, 3)
+					end, refused := MustSucceed2(w.Commit(ctx, nil))
+					Expect(refused).To(BeFalse())
+					Expect(end).To(Equal(12*telem.SecondTS + 1))
+					s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[1])).
+						Get(keys[1])
+					Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+					Expect(s.TimeRange()).
+						To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
+					s = MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[0])).
+						Get(keys[0])
+					Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+					Expect(s.TimeRange()).
+						To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
+				},
+			)
 		})
 	}
 })
