@@ -1004,6 +1004,17 @@ var _ = Describe("Service", func() {
 				Expect(send(ctx, "other")).Error().
 					To(MatchError(idempotency.ErrMismatch))
 			})
+
+			It("Should fail a replay of an Arc that no longer exists", func(
+				ctx SpecContext,
+			) {
+				tx := DeferClose(db.OpenTx())
+				Expect(apiSvc.Replay().Retrieve(
+					ctx,
+					tx,
+					gorp.IdempotencyRecord[arc.Key]{Keys: []arc.Key{uuid.New()}},
+				)).Error().To(MatchError(query.ErrNotFound))
+			})
 		})
 
 		It(

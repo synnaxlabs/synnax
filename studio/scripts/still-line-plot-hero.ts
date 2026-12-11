@@ -45,8 +45,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.showVisualizationToolbar(session);
     const toolbar = page.locator(".console-nav__drawer.lyra--location-bottom").first();
     await session.waitFor(toolbar);
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     // The plot redraws at its new size on wall time, which virtual ticks outrun.
     await session.settleWall(1500);
     await session.settle(1200);

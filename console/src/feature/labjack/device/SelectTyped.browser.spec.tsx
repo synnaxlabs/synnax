@@ -35,7 +35,6 @@ const renderSelect = async (onConfigure: (key: string) => void) =>
   await renderWithDeviceForm(
     <>
       <Device.Select
-        make={LabJack.Device.MAKE}
         icon={LabJack.Device.HARDWARE.icon}
         onConfigure={onConfigure}
         source={LabJack.Device.TYPED_SOURCE}
@@ -100,7 +99,6 @@ describe("LabJack.Device.TYPED_SOURCE", async () => {
     await create("t7_3");
     await renderWithDeviceForm(
       <Device.NoneSelected
-        make={LabJack.Device.MAKE}
         emptyContent="No LabJack devices connected"
         connect={{ title: "LabJack", open: vi.fn() }}
         source={LabJack.Device.TYPED_NONE_SELECTED_SOURCE}

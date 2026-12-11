@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, ni } from "@synnaxlabs/client";
+import { ni } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id, uuid } from "@synnaxlabs/x";
@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { createTypedNIDevice } from "@/feature/ni/task/testutil";
+import { Device } from "@/platform/device";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -217,7 +218,7 @@ describe("NI device tree item", async () => {
       await renderTreeContextMenu(ContextMenu, {
         client,
         resources: [createResource(ni.device.resourceID(d.key), d.name)],
-        rootID: device.TYPE_RESOURCE_ID,
+        rootID: Device.SCOPE_RESOURCE_ID,
         parentID: { type: "rack", key: String(rack.key) },
       });
     };
