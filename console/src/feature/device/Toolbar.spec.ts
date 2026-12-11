@@ -9,8 +9,8 @@
 
 import { device, group, rack as rackClient } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
-import { screen, waitFor } from "@testing-library/react";
+import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
@@ -25,6 +25,7 @@ import {
 import {
   createTestClientWithGrants,
   findIconButton,
+  getIconButton,
   type Grants,
   queryIconButton,
   renderHookWithConsole,
@@ -45,6 +46,16 @@ const renderDeviceToolbar = async (): Promise<void> => {
   await screen.findByText("Devices");
 };
 
+/** Expects each name to show one level below the name before it. */
+const expectNested = async (names: string[]): Promise<void> => {
+  const levels: number[] = [];
+  for (const name of names) {
+    const row = await findTreeRow(itemName(name));
+    levels.push(Number(row.getAttribute("aria-level")));
+  }
+  expect(levels.slice(1)).toEqual(levels.slice(0, -1).map((l) => l + 1));
+};
+
 describe("device/Toolbar search", () => {
   it("should find a rack by name", async () => {
     const tok = uniqueToken();
@@ -52,6 +63,43 @@ describe("device/Toolbar search", () => {
     await renderDeviceToolbar();
     searchTree(tok);
     expect(await findTreeRow(itemName(rack.name))).toBeTruthy();
+  });
+
+  it("should show the group of a found rack", async () => {
+    const tok = uniqueToken();
+    const grp = await client.groups.create({
+      scope: "device",
+      name: uniqueName("grp"),
+    });
+    const rack = await client.racks.create({ name: `${tok}_stand`, group: grp.key });
+    await renderDeviceToolbar();
+    searchTree(tok);
+    expect((await findTreeRow(itemName(rack.name))).textContent).toContain(grp.name);
+  });
+
+  it("should show a group in a group under a rack in a group", async () => {
+    const tok = uniqueToken();
+    const outer = await client.groups.create({
+      scope: "device",
+      name: uniqueName("out"),
+    });
+    const rack = await client.racks.create({
+      name: uniqueName("rack"),
+      group: outer.key,
+    });
+    const inner = await client.groups.create({
+      name: uniqueName("in"),
+      parent: rackClient.resourceID(rack.key),
+    });
+    const found = await client.groups.create({
+      name: `${tok}_valves`,
+      parent: group.resourceID(inner.key),
+    });
+    await renderDeviceToolbar();
+    searchTree(tok);
+    await findTreeRow(itemName(found.name));
+    fireEvent.click(getIconButton(document.body, "tree-view"));
+    await expectNested([outer.name, rack.name, inner.name, found.name]);
   });
 });
 
