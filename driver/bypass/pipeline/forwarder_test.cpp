@@ -43,6 +43,8 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
     std::condition_variable cv;
     size_t credits = 0;
     bool unreachable = false;
+    /// @brief the error of each write, commit and open once the Core is lost.
+    x::errors::Error loss = freighter::UNREACHABLE;
     bool canceled_writer = false;
     bool refused_since_commit = false;
 
@@ -58,7 +60,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             this->factory.cv.wait(lock, [this] {
                 return this->factory.credits > 0 || this->factory.unreachable;
             });
-            if (this->factory.unreachable) return freighter::UNREACHABLE;
+            if (this->factory.unreachable) return this->factory.loss;
             this->factory.credits--;
             if (this->factory.refuse_writes) {
                 // As on the Core, the write returns no error, and the next commit
@@ -86,7 +88,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
 
         [[nodiscard]] x::errors::Error commit() override {
             std::lock_guard lock(this->factory.mu);
-            if (this->factory.unreachable) return freighter::UNREACHABLE;
+            if (this->factory.unreachable) return this->factory.loss;
             this->factory.committed = this->factory.values.size();
             const bool refused = this->factory.refused_since_commit;
             this->factory.refused_since_commit = false;
@@ -113,6 +115,8 @@ public:
     std::atomic<bool> refuse_writes = false;
     /// @brief the writes that left out their frame for lack of control.
     std::atomic<size_t> refused = 0;
+    /// @brief the opens that failed once the Core was lost.
+    std::atomic<size_t> failed_opens = 0;
 
     /// @returns the values of the written frames, in order.
     std::vector<float> written_values() {
@@ -138,11 +142,12 @@ public:
         return this->canceled_writer;
     }
 
-    /// @brief fails the write that waits and every later open as unreachable.
-    void lose() {
+    /// @brief fails the write that waits and every later open with err.
+    void lose(const x::errors::Error &err = freighter::UNREACHABLE) {
         {
             std::lock_guard lock(this->mu);
             this->unreachable = true;
+            this->loss = err;
         }
         this->cv.notify_all();
     }
@@ -153,7 +158,10 @@ public:
         const std::shared_ptr<freighter::Canceler> &
     ) override {
         std::lock_guard lock(this->mu);
-        if (this->unreachable) return {nullptr, freighter::UNREACHABLE};
+        if (this->unreachable) {
+            this->failed_opens++;
+            return {nullptr, this->loss};
+        }
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
@@ -2507,6 +2515,49 @@ TEST_F(ForwarderSpoolTest, KeepsASpillThatTheSpoolRefusesForAReachableCore) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(forwarder.dropped().total(), 0);
     ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
+}
+
+/// @brief it should spool the frames after a spill that the spool refused in a new
+/// spill while the Core refuses its subject.
+TEST_F(ForwarderSpoolTest, SpoolsTheFramesAfterARefusedSpillWhileItsSubjectIsTaken) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto refused = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = [refused, header = segment_header()] {
+             if (!refused->exchange(true))
+                 return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+             return header();
+         }}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    // The writes fill the queue and start a spill that the spool refuses. A write
+    // after the refusal waits for the Core.
+    std::atomic<int> written = 1;
+    std::thread writes([&] {
+        while (!refused->load()) {
+            ASSERT_NIL(forwarder.write(frame(static_cast<float>(written.load()))));
+            ++written;
+        }
+    });
+    ASSERT_EVENTUALLY_TRUE(refused->load());
+    server->lose(x::errors::SUBJECT_TAKEN);
+    writes.join();
+    ASSERT_EVENTUALLY_GE(server->failed_opens.load(), 1);
+    const int first = written.load();
+    for (int i = first; i < first + 10; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    static_cast<void>(forwarder.close());
+    const auto spooled = this->spooled();
+    for (int i = first; i < first + 10; i++)
+        ASSERT_EQ(std::ranges::count(spooled, static_cast<float>(i)), 1);
+    ASSERT_EQ(forwarder.dropped().unspooled, 0);
 }
 
 /// @brief it should spill again once it sends the frames that the spool refused, and
