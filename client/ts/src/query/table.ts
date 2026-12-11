@@ -126,8 +126,9 @@ export interface Holder<Key extends record.Key> {
   /**
    * Learns of keys whose fetched records a write during the fetch kept out of the
    * table, when the entry can lack a change that the Core committed: the write carried
-   * no seq, or the fetch was a reconcile. Each key maps to the stamp of the write, as
-   * {@link Table.track} hands out. A fetch that starts at or after it repairs the key.
+   * no seq, a write with no seq replaced the entry after its last read, or the fetch
+   * was a reconcile. Each key maps to the stamp of the write, as {@link Table.track}
+   * hands out. A fetch that starts at or after it repairs the key.
    */
   skipped?: (writes: ReadonlyMap<Key, Stamp>) => void;
 }
@@ -142,8 +143,8 @@ export interface IngestOptions {
   /**
    * Skips entries written or deleted after this stamp, and every entry if the table was
    * reset after it: the fetch predates them. With a seq, a write that carried a seq
-   * does not skip an entry: the read skips it only when the entry holds a seq at or
-   * above the read's, and no write with no seq came after the entry took that seq.
+   * does not skip an entry: the read skips it only when the entry holds a frame above
+   * the read's seq, or a read at or above it, from after its last write with no seq.
    */
   since?: Stamp;
   /**
@@ -345,10 +346,11 @@ export class Table<
   private readonly unsequencedStamps = new Map<Key, Stamp>();
   // Holds the stamp of the last write that carried a seq, for a fetch that read no seq.
   private readonly sequencedStamps = new Map<Key, Stamp>();
-  // The seq at or below which each change stream frame is in the entry (see seqOf), and
-  // the stamp at which the entry took it. A write with no seq after that stamp replaced
-  // the record that the seq describes.
-  private readonly seqs = new Map<Key, { seq: number; at: Stamp }>();
+  // For each entry: seq, at or below which each change stream frame is in the entry
+  // (see seqOf); floor, at or below which a read is older than the entry; and at, the
+  // stamp from which the entry holds a Core record. A write with no seq replaces the
+  // record, so it sets floor to -1, and each later frame raises it.
+  private readonly seqs = new Map<Key, { seq: number; floor: number; at: Stamp }>();
   // The write sequence when the change stream last opened. A fetch from before it can
   // hold the seq of a Core that has since restarted and numbered its commits again.
   private seqsClearedAt = 0;
@@ -717,11 +719,24 @@ export class Table<
   stampWrite(key: Key, seq?: number): void {
     if (!this.entries.has(key)) return;
     const stamp = ++this.writeSeq;
-    if (seq == null) this.unsequencedStamps.set(key, stamp);
-    else {
+    const held = this.seqs.get(key);
+    if (seq == null) {
+      this.unsequencedStamps.set(key, stamp);
+      if (held != null) this.seqs.set(key, { ...held, floor: -1 });
+    } else {
       this.sequencedStamps.set(key, stamp);
       // Other batches of the frame's commit can still come.
-      this.seqs.set(key, { seq: Math.max(this.seqOf(key), seq - 1), at: stamp });
+      const below = seq - 1;
+      this.seqs.set(
+        key,
+        held == null
+          ? { seq: below, floor: below, at: stamp }
+          : {
+              seq: Math.max(held.seq, below),
+              floor: Math.max(held.floor, below),
+              at: held.at,
+            },
+      );
     }
     if (this.writtenInBatch != null) this.writtenInBatch.add(key);
     else this.holders.forEach((holder) => holder.written?.([key]));
@@ -731,28 +746,28 @@ export class Table<
   // write of the key.
   private writtenSince(key: Key, since: Stamp, seq?: number): boolean {
     if (this.resetSeq > since) return true;
-    const unsequenced = this.unsequencedStamps.get(key);
-    if ((unsequenced ?? this.dropped.get(key) ?? 0) > since) return true;
-    const held = this.seqs.get(key);
+    const stamp = this.unsequencedStamps.get(key) ?? this.dropped.get(key) ?? 0;
+    if (stamp > since) return true;
     // A fetch from before the stream opened can hold the seq of an earlier Core boot.
-    if (
-      seq == null ||
-      since < this.seqsClearedAt ||
-      (held != null && (unsequenced ?? 0) > held.at)
-    )
+    if (seq == null || since < this.seqsClearedAt)
       return (this.sequencedStamps.get(key) ?? 0) > since;
-    return held != null && seq <= held.seq;
+    const held = this.seqs.get(key);
+    return held != null && seq <= held.floor;
   }
 
   // Returns the stamp of the write that kept out the read of the key by a fetch that
-  // started at since, when each holder learns of it. A reconcile also reports a write
-  // that carried a seq.
+  // started at since, when each holder learns of it. A reconcile, or a fetch of an
+  // entry that a write with no seq replaced after its last read, also reports a write
+  // that carried a seq: a frame over the replaced record leaves it short of the Core's.
   private skipStamp(key: Key, since: Stamp, reconcile: boolean): Stamp | undefined {
     if (!this.entries.has(key)) return undefined;
     const unsequenced = this.unsequencedStamps.get(key) ?? 0;
-    const stamp = reconcile
-      ? Math.max(unsequenced, this.sequencedStamps.get(key) ?? 0)
-      : unsequenced;
+    const held = this.seqs.get(key);
+    const replaced = held != null && unsequenced > held.at;
+    const stamp =
+      reconcile || replaced
+        ? Math.max(unsequenced, this.sequencedStamps.get(key) ?? 0)
+        : unsequenced;
     return stamp > since ? stamp : undefined;
   }
 
@@ -900,7 +915,7 @@ export class Table<
   // left its value as it was.
   private holdSeq(key: Key, seq?: number, since?: Stamp): void {
     if (seq == null || (since != null && since < this.seqsClearedAt)) return;
-    this.seqs.set(key, { seq, at: this.writeSeq });
+    this.seqs.set(key, { seq, floor: seq, at: this.writeSeq });
   }
 
   /**

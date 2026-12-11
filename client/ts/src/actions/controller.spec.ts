@@ -2485,6 +2485,22 @@ describe("actions.Controller", () => {
       await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
     });
 
+    it("fetches the doc again when a frame during a plain refresh comes over a stale write", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 1 } }, { seq: 1 });
+      // A copy from before commit 1, written with no seq.
+      docs.set("k", { values: { a: 0, b: 0 } });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 3, "foreign", [set("a", 3)]);
+      held.calls[0](readOf(2, { a: 0, b: 1 }));
+      await refreshed;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      held.calls[1](readOf(3, { a: 3, b: 1 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 3, b: 1 }));
+    });
+
     it("fetches the doc again when a write keeps out the read of its fetch", async () => {
       const held = createHeldFetch();
       const { docs } = setupStore({ fetch: held.fetch });

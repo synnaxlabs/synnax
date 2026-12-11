@@ -2439,7 +2439,7 @@ describe("a fetch against a write during it", () => {
         during: [7],
         read: 6,
         shown: "frame",
-        reported: "reconcile",
+        reported: "always",
       },
       {
         name: "a set comes before the fetch, a frame at seq 7 during it, and the read is at seq 7",
