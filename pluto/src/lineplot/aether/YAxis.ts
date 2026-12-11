@@ -130,10 +130,6 @@ export class YAxis
     this.drawAxis(layout.axis);
   }
 
-  afterDraw(layout: YAxisLayout): void {
-    this.storeSize(layout.axis);
-  }
-
   findByXValue(layout: YAxisLayout, target: number): line.FindResult[] {
     return this.lines.map((el) => ({
       ...el.findByXValue(lineProps(layout, el.key), target),

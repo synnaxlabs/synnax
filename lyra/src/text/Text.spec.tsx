@@ -87,6 +87,28 @@ describe("Text", () => {
           "https://google.com/",
         );
       });
+
+      it("should add a scheme when only the query holds a URL", () => {
+        const c = render(
+          <Text.Text href="example.com/login?next=https://example.com/a" autoFormatHref>
+            Hello
+          </Text.Text>,
+        );
+        expect((c.getByText("Hello") as HTMLAnchorElement).href).toBe(
+          "https://example.com/login?next=https://example.com/a",
+        );
+      });
+
+      it("should keep an href that starts with a scheme", () => {
+        const c = render(
+          <Text.Text href="http://example.com/" autoFormatHref>
+            Hello
+          </Text.Text>,
+        );
+        expect((c.getByText("Hello") as HTMLAnchorElement).href).toBe(
+          "http://example.com/",
+        );
+      });
     });
 
     describe("code", () => {

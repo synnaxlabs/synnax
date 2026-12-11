@@ -178,12 +178,49 @@ describe("ICD inferred formats", () => {
     ])("should give no labels when the %s shape has none", (_, labels) => {
       const fields = labels.map((l) => ({
         pointer: "/state",
-        kind: "string",
+        kind: "string" as const,
         enumLabels: l,
       }));
       expect(ICD.mergeFields(fields)).toEqual([
         { pointer: "/state", kind: "string", enumLabels: [] },
       ]);
+    });
+
+    it.each([
+      ["integer", "float", "float"],
+      ["float", "integer", "float"],
+      ["unsigned", "float", "float"],
+      ["integer", "unsigned", "float"],
+      ["unsigned", "unsigned", "unsigned"],
+      ["boolean", "integer", "integer"],
+      ["unsigned", "boolean", "unsigned"],
+      ["boolean", "float", "float"],
+      ["string", "float", "string"],
+      ["integer", "string", "string"],
+      ["boolean", "string", "string"],
+      ["timestamp", "string", "timestamp"],
+    ] as const)(
+      "should widen the %s and %s kinds of a pointer to %s",
+      (first, second, kind) => {
+        const fields = [first, second].map((k) => ({
+          pointer: "/v",
+          kind: k,
+          enumLabels: [],
+        }));
+        expect(ICD.mergeFields(fields)).toEqual([
+          { pointer: "/v", kind, enumLabels: [] },
+        ]);
+      },
+    );
+
+    it("should widen a boolean and two number kinds to float", () => {
+      expect(
+        ICD.mergeFields([
+          { pointer: "/v", kind: "boolean", enumLabels: [] },
+          { pointer: "/v", kind: "integer", enumLabels: [] },
+          { pointer: "/v", kind: "unsigned", enumLabels: [] },
+        ]),
+      ).toEqual([{ pointer: "/v", kind: "float", enumLabels: [] }]);
     });
   });
 

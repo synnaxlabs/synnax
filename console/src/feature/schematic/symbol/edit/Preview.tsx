@@ -390,6 +390,10 @@ export const Preview = ({
     );
     form.set(path.data.parts, parts);
     form.set(path.data.looks, []);
+    form.set(
+      path.data.interactions,
+      form.get(path.data.interactions).value.filter((i) => i.part == null),
+    );
   };
 
   const fileDropEnabled = spec.drawing.markup.length === 0;
