@@ -10,21 +10,12 @@
 import type { device } from "@synnaxlabs/client";
 import type { FC } from "react";
 
-import {
-  type ConfigureManyParams,
-  useConfigureMany,
-} from "@/platform/device/useConfigureMany";
 import { Task } from "@/platform/task";
 
 export interface TaskContextMenuItemConfig {
   itemKey: string;
   label: string;
   useCreate: Task.UseCreate;
-  /**
-   * Offers the item for several devices. It configures each one that is not configured
-   * yet, then creates one task with `deviceKeys`.
-   */
-  configureMany?: Omit<ConfigureManyParams, "keys">;
 }
 
 export interface TaskContextMenuItemProps {
@@ -35,29 +26,19 @@ export interface TaskContextMenuItemProps {
 
 export interface TaskContextMenuItem extends FC<TaskContextMenuItemProps> {
   itemKey: string;
-  multiDevice: boolean;
 }
 
-/** Builds the menu item that creates a task of the configured type for devices. */
+/** Builds the menu item that creates a task of the configured type for a device. */
 export const createTaskContextMenuItem = ({
   itemKey,
   label,
   useCreate,
-  configureMany,
 }: TaskContextMenuItemConfig): TaskContextMenuItem => {
   const Item: TaskContextMenuItem = ({ deviceKeys, beforeCreate }) => {
     const createTask = useCreate();
-    const configure = useConfigureMany();
     const handleClick = () => {
-      if (configureMany == null || deviceKeys.length === 1) {
-        beforeCreate();
-        createTask({ deviceKey: deviceKeys[0] });
-        return;
-      }
-      void (async () => {
-        if (await configure({ ...configureMany, keys: deviceKeys }))
-          createTask({ deviceKeys });
-      })();
+      beforeCreate();
+      createTask({ deviceKey: deviceKeys[0] });
     };
     return (
       <Task.CreateMenuItem itemKey={itemKey} onClick={handleClick}>
@@ -66,6 +47,5 @@ export const createTaskContextMenuItem = ({
     );
   };
   Item.itemKey = itemKey;
-  Item.multiDevice = configureMany != null;
   return Item;
 };
