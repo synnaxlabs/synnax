@@ -9,7 +9,7 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel, type modbus, type Synnax } from "@synnaxlabs/client";
+import { channel, type modbus } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -21,13 +21,14 @@ import { Server } from "@/feature/modbus/server";
 import { AddressField } from "@/feature/modbus/task/AddressField";
 import {
   bind,
-  channelExists,
+  heldBy,
   readChannel,
   readLocation,
 } from "@/feature/modbus/task/bindings";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
 import { getOpenReadChannel } from "@/feature/modbus/task/create";
 import { DataTypeCell } from "@/feature/modbus/task/DataTypeCell";
+import { PlannedNames, usePlannedName } from "@/feature/modbus/task/plannedNames";
 import { RegisterField } from "@/feature/modbus/task/Register";
 import {
   RegisterMap,
@@ -76,6 +77,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const ch = PForm.useFieldValue(entry);
   const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
+  const planned = usePlannedName(ch.key);
   return (
     <Task.Views.ListChannelItem
       {...rest}
@@ -83,9 +85,10 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
       path={entry}
       channel={ch.channel}
       defaultName={
-        dev == null
+        planned ??
+        (dev == null
           ? undefined
-          : readChannelName(channel.escapeInvalidName(dev.name), ch)
+          : readChannelName(channel.escapeInvalidName(dev.name), ch))
       }
     >
       <List.Cell>
@@ -136,68 +139,128 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<ReadChannel>) => (
   />
 );
 
-const Form: FC = () => {
-  const dev = Server.useFromConfig();
-  const resolve = (c: ReadChannel) =>
-    dev == null ? null : { channel: readChannel(dev, c) };
-  return (
-    <RegisterMapProvider>
-      <Task.Views.List
-        path={path.config.channels}
-        createChannel={getOpenReadChannel}
-        contextMenuItems={Task.readChannelContextMenuItem}
-        tareable
-        listItem={listItem}
-        resolve={resolve}
-        map={map}
-        columns={COLUMNS}
-        checkable
-      />
-    </RegisterMapProvider>
-  );
-};
+interface ReadPlan {
+  /** The index of the reads, or 0 when deploying creates one. */
+  index: channel.Key;
+  /** The channel that each enabled read keeps, by key. */
+  channels: Map<string, channel.Key>;
+  /** The name of the channel that deploying creates for each other read, by key. */
+  creates: Map<string, string>;
+}
 
 // A task keeps the index of the reads it bound before. A task with none takes the index
 // of the first read on the server, as the tasks of a legacy device shared its index.
-const retrieveIndex = async (
-  client: Synnax,
+const indexOf = (
   { reads }: modbus.server.Server,
   channels: ReadChannel[],
-): Promise<channel.Key | null> => {
+): channel.Key => {
   const own = new Set(channels.map((c) => c.channel).filter((k) => k !== 0));
-  const index = (reads.find((b) => own.has(b.channel)) ?? reads.at(0))?.index;
-  if (index == null || !(await channelExists(client, index))) return null;
-  return index;
+  return (reads.find((b) => own.has(b.channel)) ?? reads.at(0))?.index ?? 0;
 };
+
+// The Driver skips a disabled channel, so it keeps its channel and binds no read. Its
+// binding would replace the one of an enabled channel that reads the same value. A read
+// takes back its own channel when the binding of its value is held, when that channel
+// has the index and data type of the read, and no other channel holds it.
+const planReads = (
+  planner: Task.Planner,
+  server: modbus.server.Server,
+  channels: ReadChannel[],
+): ReadPlan => {
+  const safeName = channel.escapeInvalidName(server.name);
+  const enabled = channels.filter((c) => !c.disabled);
+  const held = heldBy(channels.filter((c) => c.disabled));
+  const nameOf = (c: ReadChannel) =>
+    primitive.isNonZero(c.name) ? c.name : readChannelName(safeName, c);
+  const stored = indexOf(server, channels);
+  const keys = new Map(enabled.map((c) => [c.key, readChannel(server, c, stored)]));
+  const bound = new Map(
+    enabled.map((c) => [c.key, planner.retrieve(keys.get(c.key) ?? 0)]),
+  );
+  const index = planner.retrieve(stored)?.key ?? 0;
+  const own = new Map(enabled.map((c) => [c.key, planner.retrieve(c.channel)]));
+  planner.readNames(enabled.filter((c) => !primitive.isNonZero(c.name)).map(nameOf));
+  const plan: ReadPlan = { index, channels: new Map(), creates: new Map() };
+  const keeps = (c: ReadChannel): channel.Channel | null => {
+    if (index === 0) return null;
+    if (!held(c, keys.get(c.key) ?? 0)) return bound.get(c.key) ?? null;
+    const mine = own.get(c.key) ?? null;
+    const dataType = readDataType(c) ?? DataType.UINT8.toString();
+    if (mine == null || held(c, mine.key)) return null;
+    return mine.index === index && mine.dataType.toString() === dataType ? mine : null;
+  };
+  for (const c of enabled) {
+    const ch = keeps(c);
+    if (ch != null) plan.channels.set(c.key, ch.key);
+    else
+      plan.creates.set(
+        c.key,
+        primitive.isNonZero(c.name) ? c.name : planner.claim(nameOf(c)),
+      );
+  }
+  return plan;
+};
+
+const Form: FC = () => {
+  const dev = Server.useFromConfig();
+  const channels = PForm.useFieldValue(path.config.channels);
+  const held = heldBy(channels);
+  const resolve = (c: ReadChannel) => {
+    if (dev == null || c.disabled) return null;
+    const bound = readChannel(dev, c);
+    return held(c, bound) ? null : { channel: bound };
+  };
+  const [plan] = Task.useChannelPlans(
+    [{ key: dev?.key, name: dev?.name, reads: dev?.reads, channels }],
+    (planner) => (dev == null ? [] : [planReads(planner, dev, channels)]),
+  );
+  return (
+    <PlannedNames value={plan?.creates ?? NO_NAMES}>
+      <RegisterMapProvider>
+        <Task.Views.List
+          path={path.config.channels}
+          createChannel={getOpenReadChannel}
+          contextMenuItems={Task.readChannelContextMenuItem}
+          tareable
+          listItem={listItem}
+          resolve={resolve}
+          map={map}
+          columns={COLUMNS}
+          checkable
+        />
+      </RegisterMapProvider>
+    </PlannedNames>
+  );
+};
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
   if (config.device == null) throw new Error("Select a server for the task");
   const server = await client.modbus.servers.retrieve({ key: config.device });
-  const safeName = channel.escapeInvalidName(server.name);
-  let index = await retrieveIndex(client, server, config.channels);
-  let createdIndex = false;
-  if (index == null) {
+  const enabled = config.channels.filter((c) => !c.disabled);
+  if (enabled.length === 0) return [config, server.rack];
+  const plan = await Task.planChannels(client, (planner) =>
+    planReads(planner, server, config.channels),
+  );
+  let { index } = plan;
+  const createdIndex = index === 0;
+  if (createdIndex) {
     const created = await client.channels.create({
-      name: `${safeName}_time`,
+      name: `${channel.escapeInvalidName(server.name)}_time`,
       dataType: "timestamp",
       isIndex: true,
     });
     index = created.key;
-    createdIndex = true;
   }
-  const bound = new Map<string, channel.Key>();
-  const toCreate: ReadChannel[] = [];
-  for (const c of config.channels) {
-    const existing = readChannel(server, c, index);
-    if (await channelExists(client, existing)) bound.set(c.key, existing);
-    else toCreate.push(c);
-  }
+  const bound = new Map(plan.channels);
+  const toCreate = enabled.filter((c) => plan.creates.has(c.key));
   if (toCreate.length > 0) {
     let channels: channel.Channel[];
     try {
       channels = await client.channels.create(
         toCreate.map((c) => ({
-          name: primitive.isNonZero(c.name) ? c.name : readChannelName(safeName, c),
+          name: plan.creates.get(c.key) ?? "",
           dataType: readDataType(c) ?? DataType.UINT8.toString(),
           index,
         })),
@@ -209,11 +272,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     }
     channels.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
   }
-  config.channels.forEach((c) => {
+  enabled.forEach((c) => {
     c.channel = bound.get(c.key) ?? 0;
   });
   await bind(client, server, {
-    reads: config.channels.map((c) => ({
+    reads: enabled.map((c) => ({
       location: readLocation(c),
       index,
       channel: c.channel,
