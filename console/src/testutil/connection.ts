@@ -14,7 +14,7 @@ import { type MockInstance, onTestFinished, vi } from "vitest";
 export const TLS_PROXY = "http://127.0.0.1:9/secret";
 
 /** Returns the URL of each call of a spy on fetch. */
-export const fetchURLsOf = (spy: MockInstance<typeof fetch>): string[] =>
+const fetchURLsOf = (spy: MockInstance<typeof fetch>): string[] =>
   spy.mock.calls.map(([input]) =>
     input instanceof Request ? input.url : input.toString(),
   );

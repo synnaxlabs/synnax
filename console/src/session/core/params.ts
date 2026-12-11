@@ -28,7 +28,7 @@ export interface ReachParams {
  * 2.0 Core is reached through the loopback proxy of the desktop Console, because no
  * webview offers ML-KEM-1024.
  */
-export const tlsProxyOf = (cnsa2?: boolean): string | undefined =>
+const tlsProxyOf = (cnsa2?: boolean): string | undefined =>
   cnsa2 === true ? Runtime.TLS_PROXY : undefined;
 
 /** Returns what a client needs to reach the Core. */
