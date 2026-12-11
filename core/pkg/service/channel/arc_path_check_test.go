@@ -124,6 +124,46 @@ var _ = Describe(
 			Entry("a folder with a dash while dashed names are off", "stand-c"),
 		)
 
+		It("Should give the general hint, with no folder rename, for a path that "+
+			"differs only in case from a path through a folder that Arc cannot read",
+			func(ctx SpecContext) {
+				ch, _ := inUnreadableFolder(ctx, "Stand Q")
+				Expect(analyze(ctx, "return stand q."+ch.Name+" * 2")).
+					To(MatchError(SatisfyAll(
+						ContainSubstring(
+							`no channel has the name "q.%s". open it in the editor `+
+								"to see similar names",
+							ch.Name,
+						),
+						Not(ContainSubstring("rename the folder")),
+						Not(ContainSubstring("Stand Q")),
+					)))
+			},
+		)
+
+		It("Should quote no folder that the expression does not spell when a path "+
+			"opens the expression", func(ctx SpecContext) {
+			ch, _ := inUnreadableFolder(ctx, "{stand_d")
+			Expect(analyze(ctx, "stand_d."+ch.Name+" * 2")).To(MatchError(SatisfyAll(
+				ContainSubstring("stand_d."+ch.Name),
+				Not(ContainSubstring("{stand_d")),
+			)))
+		})
+
+		It("Should name no channel for a misspelled name in a child scope",
+			func(ctx SpecContext) {
+				near, path := inUnreadableFolder(ctx, "stand_e")
+				Expect(analyze(
+					ctx,
+					"if 1 > 0 {\n\treturn "+near.Name+"x * 2\n}\nreturn 0.0",
+				)).To(MatchError(SatisfyAll(
+					ContainSubstring("undefined symbol: "+near.Name+"x"),
+					Not(ContainSubstring(path)),
+					Not(ContainSubstring("did you mean")),
+				)))
+			},
+		)
+
 		It("Should resolve a path and a bare name of two v0.62 holders in one folder "+
 			"to the highest key", func(ctx SpecContext) {
 			g := folder(ctx, "repeat_a")
