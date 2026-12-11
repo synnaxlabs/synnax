@@ -503,7 +503,7 @@ func emitLiteralValue[T antlr.ParserRuleContext](
 		}
 		ctx.Writer.WriteI32Const(v)
 	case types.KindI64:
-		v, ok := defaultVal.(int64)
+		v, ok := int64Value(defaultVal)
 		if !ok {
 			return errors.Newf("unexpected default value type %T for i64", defaultVal)
 		}

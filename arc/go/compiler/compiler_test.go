@@ -4502,6 +4502,25 @@ var _ = Describe("Compiler", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should use the default of a parameter in a unit of time",
+			func(ctx SpecContext, param string, expected int64) {
+				output := MustSucceed(compile(ctx, fmt.Sprintf(`
+			func wait() {%s} i64 ms {
+				return d
+			}
+
+			func main() i64 {
+				return i64(wait())
+			}
+			`, param)))
+				Expect(int64(callMain(ctx, r, output))).To(Equal(expected))
+			},
+			Entry("a duration in its own unit", "d i64 ms = 250ms", int64(250)),
+			Entry("a duration in another unit", "d i64 ms = 2s", int64(2000)),
+			Entry("a rate", "d i64 ms = 100Hz", int64(10)),
+		)
+
 		It(
 			"Should override default when optional argument provided",
 			func(ctx SpecContext) {
