@@ -934,58 +934,46 @@ describe("queries", () => {
     });
 
     it("should save an edited description of a calculated channel", async () => {
-      const source = await client.channels.create({
+      const source = await createSource();
+      const calc = await client.calculations.create({
         name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const existing = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
         expression: `return ${source.name}`,
       });
       const { result } = await renderHookSuspended(
-        () => Channel.useCalculatedForm({ query: { key: existing.key } }),
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
-      act(() => result.current.form.set(path.description, "  Twice the source \n"));
+      act(() => result.current.form.set(cpath.description, "  Twice the source \n"));
       await act(async () => {
         await result.current.saveAsync();
       });
       expect(result.current.variant).toEqual("success");
-      expect((await client.channels.retrieve(existing.key)).description).toEqual(
+      expect((await client.channels.retrieve(calc.output)).description).toEqual(
         "Twice the source",
       );
     });
 
     it("should save a description and an expression edited together", async () => {
-      const source = await client.channels.create({
+      const source = await createSource();
+      const calc = await client.calculations.create({
         name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const existing = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
         expression: `return ${source.name}`,
       });
       const { result } = await renderHookSuspended(
-        () => Channel.useCalculatedForm({ query: { key: existing.key } }),
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
       const edited = `return ${source.name} * 3`;
       act(() => {
-        result.current.form.set(path.description, "Three times the source");
-        result.current.form.set(path.expression, edited);
+        result.current.form.set(cpath.description, "Three times the source");
+        result.current.form.set(cpath.expression, edited);
       });
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
-      const stored = await createTestClient().channels.retrieve(existing.key);
+      const stored = await createTestClient().channels.retrieve(calc.output);
       expect(stored.description).toEqual("Three times the source");
-      expect(stored.expression).toEqual(edited);
+      expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 
     it("should refuse a description past the cap at its field", async () => {
@@ -993,12 +981,12 @@ describe("queries", () => {
         wrapper,
       });
       act(() => {
-        result.current.form.set(path.name, id.create());
-        result.current.form.set(path.expression, "return 1");
-        result.current.form.set(path.description, "a".repeat(1025));
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, "return 1");
+        result.current.form.set(cpath.description, "a".repeat(1025));
       });
       expect(result.current.form.validate()).toBe(false);
-      expect(result.current.form.get(path.description).status.message).toEqual(
+      expect(result.current.form.get(cpath.description).status.message).toEqual(
         "Description must be at most 1024 characters long",
       );
     });
