@@ -175,8 +175,12 @@ export class Client extends statused.Client<
    * @param key - The key of the calculation.
    * @param actions - The actions to apply, such as a {@link setExpression}.
    * @throws {Error} if the cached calculation cannot hold an action, before any send.
+   * @throws {ExpressionChangedError} if a {@link setExpression} has a base and an
+   * expression that both differ from the stored expression.
    * @throws {NotFoundError} if no calculation has the key.
    * @throws {ValidationError} if an action or the result is not valid.
+   * @throws {AccessDeniedError} if the caller cannot retrieve the calculation or a
+   * channel it reads after the actions.
    * @throws {Error} the error of the read of the cached output channel. The Core
    * applied the actions, so a send of the same actions again is safe.
    */
