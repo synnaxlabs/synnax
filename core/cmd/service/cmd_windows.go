@@ -132,34 +132,6 @@ func runUninstall(c *cobra.Command, _ []string) error {
 	return nil
 }
 
-func runStart(c *cobra.Command, _ []string) error {
-	c.SilenceUsage = true
-	if err := Start(); err != nil {
-		return err
-	}
-	c.Printf("%s started.\n", name)
-	return nil
-}
-
-func runStop(c *cobra.Command, _ []string) error {
-	c.SilenceUsage = true
-	if err := Stop(); err != nil {
-		return err
-	}
-	c.Printf("%s stopped.\n", name)
-	return nil
-}
-
-func runStatus(c *cobra.Command, _ []string) error {
-	c.SilenceUsage = true
-	info, err := status()
-	if err != nil {
-		return err
-	}
-	FormatStatus(c, info)
-	return nil
-}
-
 func FormatStatus(c *cobra.Command, info StatusInfo) {
 	c.Printf("Service: %s\n", name)
 	c.Printf("Version: %s\n", version.Get())

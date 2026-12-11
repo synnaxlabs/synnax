@@ -174,10 +174,18 @@ Core or Driver runs. The client also runs on free-threaded CPython 3.14t and lat
 which has no global interpreter lock, so its threads run in parallel. On an Intel Mac,
 3.14t needs macOS 14 or later.
 
+The client has best-effort support on 32-bit Raspberry Pi OS. PyPI has no 32-bit Arm
+wheels for NumPy and pandas, but Raspberry Pi OS sets pip to also get wheels from
+[piwheels](https://www.piwheels.org). Piwheels builds wheels only for the Python of each
+Raspberry Pi OS release. On the release based on Debian 13 (Trixie), pip installs the
+client and each of its dependencies from wheels for the system Python 3.13. Use pip in a
+virtual environment, not uv: uv does not read the pip setting that adds piwheels. We do
+not test the client on a 32-bit operating system.
+
 The Python client does not support:
 
-- **32-bit operating systems**, such as 32-bit Raspberry Pi OS -> pandas has no wheels
-  for them, and NumPy has none for 32-bit Linux, so pip tries to build them from source.
+- **32-bit x86 operating systems**, such as 32-bit Windows or Linux on i686 -> pandas
+  has no wheels for them, so pip tries to build it from source.
 - **Free-threaded CPython 3.13t** -> NumPy, pandas, and Pydantic have no wheels for it.
 - **PyPy** -> NumPy and pandas have no wheels for it.
 - **Pyodide** -> it cannot open the sockets that the client uses to connect to the Core.
@@ -195,8 +203,8 @@ The TypeScript client supports:
 - **Browsers** -> each version that is
   [Baseline Widely available](https://web.dev/baseline), and at least Chrome 122,
   Firefox 127, or Safari 17.4.
-- **Deno and Bun** -> the latest stable release. Deno needs the `--allow-net` flag, and
-  the flags in
+- **Deno and Bun** -> the latest stable release. Deno needs the `--allow-net` and
+  `--allow-env=NODE_ENV` flags, and the flags in
   [connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop) to
   find Synnax Desktop.
 

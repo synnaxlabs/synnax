@@ -181,7 +181,6 @@ export class Series<T extends TelemValue = TelemValue> {
   /** Cached index ranges of non-finite samples, scanned up to nonFiniteScanned. */
   private nonFinite?: bounds.Bounds[];
   private nonFiniteScanned: number = 0;
-  /** The write position of the buffer. */
   private writePos: number = FULL_BUFFER;
   /** Tracks the number of entities currently using this array. */
   private _refCount: number = 0;
@@ -200,10 +199,7 @@ export class Series<T extends TelemValue = TelemValue> {
   /** The write position cachedAlignmentBounds was built at. */
   private cachedAlignmentBoundsWritePos: number = FULL_BUFFER;
 
-  /**
-   * A zod schema that can be used to validate that a particular value
-   * can be constructed into a series.
-   */
+  /** Validates a value that the Series constructor accepts. */
   static readonly crudeZ = z.object({
     timeRange: TimeRange.z.optional(),
     dataType: DataType.z,

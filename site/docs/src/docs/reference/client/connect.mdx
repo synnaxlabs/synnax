@@ -384,10 +384,10 @@ python my_script.py
 ```
 
 When no source gives a host or credentials, when `SYNNAX_CLIENT_PORT`,
-`SYNNAX_CLIENT_INSECURE`, or `SYNNAX_SECURE` has a value that is not valid, or when a CA
-certificate comes with a choice to turn TLS off, the client raises `sy.ValidationError`.
-This applies to `SYNNAX_CLIENT_CA_CERT` with the variables, and to `ca_cert` with
-`insecure=True`.
+`SYNNAX_CLIENT_INSECURE`, or an old name that the client reads in their place has a
+value that is not valid, or when a CA certificate comes with a choice to turn TLS off,
+the client raises `sy.ValidationError`. This applies to `SYNNAX_CLIENT_CA_CERT` with the
+variables, and to `ca_cert` with `insecure=True`.
 
   </Fragment>
 
@@ -438,9 +438,10 @@ file that the client reads is missing, empty, or not PEM text, the constructor t
 `ValidationError`.
 
 The client reads the variables in Node.js, Deno, and Bun. A browser has no environment
-variables. In Deno, run the script with `--allow-env` to read the variables. Without it,
-the client treats them as unset, so give the options as arguments. In a terminal, Deno
-can ask for access first. Add `--deny-env` to stop the question.
+variables. In Deno, run the script with `--allow-env` to read the variables. With only
+`--allow-env=NODE_ENV`, which the client always needs, the client treats them as unset,
+so give the options as arguments. In a terminal, Deno can ask for access first. Add
+`--no-prompt` to stop the question.
 
   </Fragment>
 
@@ -851,16 +852,21 @@ A Node.js script does not exit until you close the client.
   The password to log in with.
 </Field.Item>
 
-<Field.Item name="insecure" id="python-insecure" type="bool" default="False">
-  Connect without TLS. Set it to `True` for a Core that runs with `--insecure`. A Core
-  that `sy login` or Synnax Desktop saved keeps its saved value. `secure` is a
+<Field.Item name="insecure" id="python-insecure" type="bool">
+  Connect without TLS. Set it to `True` for a Core that runs with `--insecure`. With
+  [`ca_cert`](#python-ca-cert), the default is `False`. Without it, the default is
+  `SYNNAX_CLIENT_INSECURE` (`False` with `SYNNAX_CLIENT_CA_CERT`), then the value that
+  `sy login` or Synnax Desktop saved when it gives the host, then `False`. `secure` is a
   deprecated alias with the inverse meaning, and it stops working in 0.64.
 </Field.Item>
 
 <Field.Item name="ca_cert" id="python-ca-cert" type="str">
   The path to the CA certificate that signs the certificate of the Core. With
-  `insecure=True`, the client raises `sy.ValidationError`. With no path, the client
-  trusts the certificate store of the operating system.
+  `insecure=True`, the client raises `sy.ValidationError`. With no `ca_cert` and no
+  `insecure`, the client takes the path from the next source that sets a TLS option,
+  such as `SYNNAX_CLIENT_CA_CERT` or `sy login`. See the [order of the
+  options](#connect-with-environment-variables). With no path, the client trusts the
+  certificate store of the operating system.
 </Field.Item>
 
 <Field.Item

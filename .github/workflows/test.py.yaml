@@ -54,6 +54,11 @@ on:
         required: false
         type: boolean
         default: false
+      macos_intel:
+        description: Whether to test on macOS on Intel
+        required: false
+        type: boolean
+        default: false
       test:
         description: Whether to run the tests
         required: false
@@ -122,6 +127,7 @@ jobs:
         os:
           [
             macos-latest,
+            macos-26-intel,
             ubuntu-latest,
             ubuntu-24.04-arm,
             windows-latest,
@@ -133,6 +139,7 @@ jobs:
           '["oldest", "3.14", "3.15", "3.14t"]' || '["oldest", "3.14", "3.15"]') }}
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
+          - os: ${{ !inputs.macos_intel && 'macos-26-intel' }}
           - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
           - os: ${{ !inputs.ubuntu_arm && 'ubuntu-24.04-arm' }}
           - os: ${{ !inputs.windows && 'windows-latest' }}

@@ -28,6 +28,7 @@ import (
 	cpptypes "github.com/synnaxlabs/oracle/plugin/cpp/types"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -63,6 +64,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	}
 	resp := &plugin.Response{Files: make([]plugin.File, 0)}
 	types := append(req.Resolutions.StructTypes(), req.Resolutions.UnionTypes()...)
+	owners := make(map[string]string)
 	for _, typ := range types {
 		actions := typ.Actions()
 		if len(actions) == 0 || omit.IsSkipped(typ, "cpp") {
@@ -72,6 +74,16 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		if outputPath == "" {
 			continue
 		}
+		// Each type's actions declare the same names, such as Action.
+		if other, ok := owners[outputPath]; ok {
+			return nil, errors.Newf(
+				"%s: only one type with actions is allowed per output, found %s and %s",
+				outputPath,
+				other,
+				typ.QualifiedName,
+			)
+		}
+		owners[outputPath] = typ.QualifiedName
 		content, err := p.generateFile(typ, actions, outputPath, jsonPaths, req)
 		if err != nil {
 			return nil, err
