@@ -10,8 +10,11 @@
 import {
   type Context,
   type Middleware,
+  NoTLS,
+  RequiresTLS,
   type UnaryClient,
   Unreachable,
+  UntrustedCertificate,
 } from "@synnaxlabs/freighter";
 import { type breaker, observe, sleep, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -1418,6 +1421,27 @@ describe("connection", () => {
     it("should not check without auth when the Core is unreachable", async () => {
       const tokenless = mockUnary(() => TimeStamp.now());
       const client = createClient(failingUnary(), { escalateAfter: 2, tokenless });
+      const status = await observe.until(
+        client,
+        () => client.status,
+        (s) => s.variant === "error",
+      );
+      expect(reasonOf(status)).toBe("unreachable");
+      expect(tokenless.send).not.toHaveBeenCalled();
+      await client.close();
+    });
+
+    it.each([
+      new NoTLS("no TLS"),
+      new RequiresTLS("uses TLS"),
+      new UntrustedCertificate("not trusted"),
+    ])("should not check without auth for a TLS mismatch: %s", async (err) => {
+      const unary: UnaryClient = {
+        send: vi.fn().mockRejectedValue(err),
+        use: vi.fn(),
+      };
+      const tokenless = mockUnary(() => TimeStamp.now());
+      const client = createClient(unary, { escalateAfter: 2, tokenless });
       const status = await observe.until(
         client,
         () => client.status,
