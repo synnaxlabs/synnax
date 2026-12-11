@@ -924,18 +924,42 @@ class Forwarder {
         if (!this->index_header) this->index_header = header;
         if (header.task.is_nil()) return false;
         const auto channels = std::set(header.channels.begin(), header.channels.end());
-        const auto keys = this->spool->claim(
+        auto keys = this->spool->claim(
             [&](const spool::Header &h) {
                 return h.cluster == header.cluster && h.task == header.task &&
                        std::set(h.channels.begin(), h.channels.end()) == channels;
             },
             this->owner
         );
+        // A spill opens its segment before the outage segment of the same run, so
+        // its key is smaller while its frames are newer.
+        std::vector<std::pair<x::telem::Timestamp, std::uint64_t>> firsts;
+        firsts.reserve(keys.size());
+        for (const auto key: keys)
+            firsts.emplace_back(this->first_time(key), key);
+        std::stable_sort(
+            firsts.begin(),
+            firsts.end(),
+            [](const auto &a, const auto &b) { return a.first < b.first; }
+        );
+        for (size_t i = 0; i < keys.size(); i++)
+            keys[i] = firsts[i].second;
         if (keys.empty()) return false;
         auto run = std::make_shared<Spill>();
         run->keys.assign(keys.begin(), keys.end());
         this->outage.emplace_front(std::move(run));
         return true;
+    }
+
+    /// @returns the first timestamp of the held segment key, or zero when it cannot
+    /// be read or has no frame, so peek() handles it first.
+    x::telem::Timestamp first_time(const std::uint64_t key) const {
+        auto [reader, err] = this->spool->open_reader(key);
+        if (err) return x::telem::Timestamp(0);
+        const auto [fr, r_err] = reader->read();
+        if (r_err || !fr) return x::telem::Timestamp(0);
+        return spool::first_timestamp(reader->header, *fr)
+            .value_or(x::telem::Timestamp(0));
     }
 
     /// @brief adds the held segments keys to the end of the outage.
@@ -2272,6 +2296,7 @@ public:
         return x::errors::NIL;
     }
 
+private:
     /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
     /// takes it.
     x::errors::Error write_frame(x::telem::Frame &fr, control::Routed routed = {}) {
@@ -2398,6 +2423,7 @@ public:
         return {run, x::errors::NIL};
     }
 
+public:
     /// @brief ends a write that waits for space, and keeps later writes from waiting.
     /// Safe to call from any thread.
     void interrupt() {
