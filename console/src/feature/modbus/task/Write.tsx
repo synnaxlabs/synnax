@@ -9,26 +9,27 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel, type Synnax } from "@synnaxlabs/client";
+import { channel, type modbus, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
+import { Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { DataType, deep, errors, id, primitive } from "@synnaxlabs/x";
-import type { FC } from "react";
+import { type FC, useState } from "react";
 
 import { Server } from "@/feature/modbus/server";
 import { AddressField } from "@/feature/modbus/task/AddressField";
 import {
   bind,
-  channelExists,
   commandChannel,
-  freeNames,
   heldBy,
   writeLocation,
 } from "@/feature/modbus/task/bindings";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
 import { getOpenWriteChannel } from "@/feature/modbus/task/create";
 import { DataTypeCell } from "@/feature/modbus/task/DataTypeCell";
+import { PlannedNames, usePlannedName } from "@/feature/modbus/task/plannedNames";
 import { RegisterField } from "@/feature/modbus/task/Register";
 import {
   RegisterMap,
@@ -85,6 +86,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const ch = PForm.useFieldValue(entry);
   const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
+  const planned = usePlannedName(ch.key);
   return (
     <Task.Views.ListChannelItem
       {...rest}
@@ -92,7 +94,8 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
       path={entry}
       channel={ch.channel}
       defaultName={
-        dev == null ? undefined : commandName(channel.escapeInvalidName(dev.name), ch)
+        planned ??
+        (dev == null ? undefined : commandName(channel.escapeInvalidName(dev.name), ch))
       }
     >
       <List.Cell>
@@ -136,7 +139,97 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<WriteChannel>) => (
   />
 );
 
+interface WritePlan {
+  /** The command channel that each enabled write keeps, by key. */
+  channels: Map<string, channel.Key>;
+  /** The name of the command channel that deploying creates for each other write. */
+  creates: Map<string, string>;
+}
+
+// The Driver skips a disabled channel, so it keeps its channel and binds no write. Its
+// binding would replace the one of an enabled channel that writes the same address. A
+// write without a binding reuses its own channel, else the channel of its generated
+// name, only when it has the data type of the command, no disabled channel of the task
+// holds it, and no Modbus server binds it to a write. A write that overlaps the entry
+// can drop its binding, and the Core returns any channel of the name. A typed name
+// never reuses a channel of the name, so a taken name fails the deploy.
+const planCommands = (
+  planner: Task.Planner,
+  server: modbus.server.Server,
+  channels: WriteChannel[],
+  bound: ReadonlySet<channel.Key>,
+  named: channel.Channel[],
+): WritePlan => {
+  const safeName = channel.escapeInvalidName(server.name);
+  const enabled = channels.filter((c) => !c.disabled);
+  const held = heldBy(channels.filter((c) => c.disabled));
+  const generated = (c: WriteChannel) => !primitive.isNonZero(c.name);
+  const keys = new Map(enabled.map((c) => [c.key, commandChannel(server, c)]));
+  const existing = new Map(
+    enabled.map((c) => [c.key, planner.retrieve(keys.get(c.key) ?? 0)]),
+  );
+  const own = new Map(enabled.map((c) => [c.key, planner.retrieve(c.channel)]));
+  planner.readNames(enabled.filter(generated).map((c) => commandName(safeName, c)));
+  const plan: WritePlan = { channels: new Map(), creates: new Map() };
+  const taken = new Set(bound);
+  const missing: WriteChannel[] = [];
+  for (const c of enabled) {
+    const ch = existing.get(c.key);
+    if (ch != null && !held(c, ch.key)) plan.channels.set(c.key, ch.key);
+    else missing.push(c);
+  }
+  for (const c of missing) {
+    const candidates = [
+      held(c, c.channel) ? null : own.get(c.key),
+      generated(c) ? named.find((f) => f.name === commandName(safeName, c)) : null,
+    ];
+    const reused = candidates.find(
+      (ch) =>
+        ch != null &&
+        !taken.has(ch.key) &&
+        !held(c, ch.key) &&
+        ch.dataType.toString() === commandDataType(c),
+    );
+    if (reused != null) {
+      plan.channels.set(c.key, reused.key);
+      taken.add(reused.key);
+    } else
+      plan.creates.set(
+        c.key,
+        generated(c) ? planner.claim(commandName(safeName, c)) : c.name,
+      );
+  }
+  return plan;
+};
+
+/** Plans the command channel of each enabled write, as deploying gives it. */
+const planWrites = async (
+  client: Synnax,
+  server: modbus.server.Server,
+  channels: WriteChannel[],
+  signal?: AbortSignal,
+): Promise<WritePlan> => {
+  const safeName = channel.escapeInvalidName(server.name);
+  const names = channels
+    .filter((c) => !c.disabled && !primitive.isNonZero(c.name))
+    .map((c) => commandName(safeName, c));
+  const [servers, named] = await Promise.all([
+    client.modbus.servers.retrieve({}),
+    names.length === 0 ? [] : client.channels.retrieve(names),
+  ]);
+  signal?.throwIfAborted();
+  const bound = new Set(servers.flatMap(({ writes }) => writes.map((w) => w.channel)));
+  return await Task.planChannels(
+    client,
+    (planner) => planCommands(planner, server, channels, bound, named),
+    signal,
+  );
+};
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
 const Form: FC = () => {
+  const client = PSynnax.use();
   const dev = Server.useFromConfig();
   const channels = PForm.useFieldValue(path.config.channels);
   const held = heldBy(channels);
@@ -145,110 +238,47 @@ const Form: FC = () => {
     const bound = commandChannel(dev, c);
     return held(c, bound) ? null : { channel: bound };
   };
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(NO_NAMES);
+  useAsyncEffect(
+    async (signal) => {
+      setNames(NO_NAMES);
+      if (client == null || dev == null) return;
+      const plan = await planWrites(client, dev, channels, signal);
+      if (!signal.aborted) setNames(plan.creates);
+    },
+    [client, dev?.key, JSON.stringify(dev?.writes), JSON.stringify(channels)],
+  );
   return (
-    <RegisterMapProvider>
-      <Task.Views.List
-        path={path.config.channels}
-        createChannel={getOpenWriteChannel}
-        contextMenuItems={Task.readChannelContextMenuItem}
-        listItem={listItem}
-        resolve={resolve}
-        map={map}
-        columns={COLUMNS}
-        checkable
-      />
-    </RegisterMapProvider>
+    <PlannedNames value={names}>
+      <RegisterMapProvider>
+        <Task.Views.List
+          path={path.config.channels}
+          createChannel={getOpenWriteChannel}
+          contextMenuItems={Task.readChannelContextMenuItem}
+          listItem={listItem}
+          resolve={resolve}
+          map={map}
+          columns={COLUMNS}
+          checkable
+        />
+      </RegisterMapProvider>
+    </PlannedNames>
   );
 };
 
-interface Command {
-  entry: WriteChannel;
-  name: string;
-}
-
-// Reuses the channel of an entry, else of its generated command name, only when it has
-// the data type of the command, no disabled channel of the task holds it, and no Modbus
-// server binds it to a write. A write that overlaps the entry can drop its binding, and
-// the Core returns any channel of the name. A typed name never reuses a channel of the
-// name, so a taken name fails the deploy.
-const retrieveUnbound = async (
-  client: Synnax,
-  commands: Command[],
-  held: (entry: WriteChannel, key: channel.Key) => boolean,
-): Promise<Map<string, channel.Key>> => {
-  const reused = new Map<string, channel.Key>();
-  const own = commands
-    .filter(({ entry }) => entry.channel !== 0 && !held(entry, entry.channel))
-    .map(({ entry }) => entry.channel);
-  const generated = commands.filter(({ entry }) => !primitive.isNonZero(entry.name));
-  const [byKey, byName] = await Promise.all([
-    own.length === 0 ? [] : client.channels.retrieve(own),
-    generated.length === 0
-      ? []
-      : client.channels.retrieve(generated.map(({ name }) => name)),
-  ]);
-  if (byKey.length === 0 && byName.length === 0) return reused;
-  const servers = await client.modbus.servers.retrieve({});
-  const bound = new Set(servers.flatMap(({ writes }) => writes.map((w) => w.channel)));
-  for (const { entry, name } of commands) {
-    const candidates = [
-      byKey.find((f) => f.key === entry.channel),
-      primitive.isNonZero(entry.name) ? undefined : byName.find((f) => f.name === name),
-    ];
-    const ch = candidates.find(
-      (c) =>
-        c != null &&
-        !bound.has(c.key) &&
-        !held(entry, c.key) &&
-        c.dataType.toString() === commandDataType(entry),
-    );
-    if (ch == null) continue;
-    reused.set(entry.key, ch.key);
-    bound.add(ch.key);
-  }
-  return reused;
-};
-
-// The Driver skips a disabled channel, so it keeps its channel and binds no write. Its
-// binding would replace the one of an enabled channel that writes the same address.
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
   if (config.device == null) throw new Error("Select a server for the task");
   const server = await client.modbus.servers.retrieve({ key: config.device });
-  const bound = new Map<string, channel.Key>();
-  const safeName = channel.escapeInvalidName(server.name);
-  const missing: Command[] = [];
-  const held = heldBy(config.channels.filter((c) => c.disabled));
-  for (const entry of config.channels) {
-    if (entry.disabled) continue;
-    const existing = commandChannel(server, entry);
-    if (!held(entry, existing) && (await channelExists(client, existing)))
-      bound.set(entry.key, existing);
-    else
-      missing.push({
-        entry,
-        name: primitive.isNonZero(entry.name)
-          ? entry.name
-          : commandName(safeName, entry),
-      });
-  }
-  const reused = await retrieveUnbound(client, missing, held);
-  reused.forEach((key, entryKey) => bound.set(entryKey, key));
-  const toCreate = missing.filter(({ entry }) => !reused.has(entry.key));
-  const generated = toCreate.filter(({ entry }) => !primitive.isNonZero(entry.name));
-  const names = await freeNames(
-    client,
-    generated.map(({ name }) => name),
-    ["", "_time"],
-  );
-  generated.forEach((command, i) => {
-    command.name = names[i];
-  });
+  const plan = await planWrites(client, server, config.channels);
+  const bound = new Map(plan.channels);
+  const toCreate = config.channels.filter((c) => plan.creates.has(c.key));
   if (toCreate.length > 0) {
+    const names = toCreate.map((c) => plan.creates.get(c.key) ?? "");
     const indexes = await client.channels.create(
-      toCreate.map(({ name }) => ({
+      names.map((name) => ({
         name: `${name}_time`,
         dataType: "timestamp",
         isIndex: true,
@@ -257,9 +287,9 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     let commands: channel.Channel[];
     try {
       commands = await client.channels.create(
-        toCreate.map(({ entry, name }, i) => ({
-          name,
-          dataType: commandDataType(entry),
+        toCreate.map((c, i) => ({
+          name: names[i],
+          dataType: commandDataType(c),
           index: indexes[i].key,
         })),
       );
@@ -268,7 +298,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       await client.channels.delete(indexes.map(({ key }) => key));
       throw errors.fromUnknown(e);
     }
-    commands.forEach((ch, i) => bound.set(toCreate[i].entry.key, ch.key));
+    commands.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
   }
   config.channels = config.channels.map((c) =>
     c.disabled ? c : { ...c, channel: bound.get(c.key) ?? 0 },

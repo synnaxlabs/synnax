@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, modbus, NotFoundError, type Synnax } from "@synnaxlabs/client";
-import { DataType, errors } from "@synnaxlabs/x";
+import { type channel, modbus, type Synnax } from "@synnaxlabs/client";
+import { DataType } from "@synnaxlabs/x";
 
 import type { Channel, ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
 
@@ -108,46 +108,6 @@ export const heldBy = (
   for (const c of holders)
     if (c.channel !== 0) held.set(c.channel, [...(held.get(c.channel) ?? []), c.key]);
   return (entry, key) => held.get(key)?.some((k) => k !== entry.key) ?? false;
-};
-
-/**
- * @returns each name, or the name with the first number from 2 up that makes it free.
- * A name is free when no channel holds it with any of the suffixes.
- */
-export const freeNames = async (
-  client: Synnax,
-  names: string[],
-  suffixes: string[] = [""],
-): Promise<string[]> => {
-  const out = [...names];
-  const counts = names.map(() => 1);
-  let pending = names.map((_, i) => i);
-  while (pending.length > 0) {
-    const candidates = pending.flatMap((i) => suffixes.map((s) => `${out[i]}${s}`));
-    const found = await client.channels.retrieve(candidates);
-    const taken = new Set(found.map(({ name }) => name));
-    pending = pending.filter((i) => suffixes.some((s) => taken.has(`${out[i]}${s}`)));
-    for (const i of pending) {
-      counts[i] += 1;
-      out[i] = `${names[i]}_${counts[i]}`;
-    }
-  }
-  return out;
-};
-
-/** @returns whether the channel exists on the Core. */
-export const channelExists = async (
-  client: Synnax,
-  key: channel.Key,
-): Promise<boolean> => {
-  if (key === 0) return false;
-  try {
-    await client.channels.retrieve(key);
-    return true;
-  } catch (e) {
-    if (NotFoundError.matches(e)) return false;
-    throw errors.fromUnknown(e);
-  }
 };
 
 // The addresses that a write sets, each with the bit it sets, or null for the whole

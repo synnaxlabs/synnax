@@ -15,7 +15,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
-import { createModbusServer } from "@/feature/modbus/testutil";
+import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -282,19 +282,13 @@ describe("Read", () => {
         key: draft.key,
         schemas: Modbus.Task.READ_SCHEMAS,
       });
-      await client.tasks.create(
-        {
-          ...saved.payload,
-          status: undefined,
-          config: {
-            ...saved.config,
-            channels: saved.config.channels.map((c) => ({
-              ...c,
-              disabled: c.key === first.key ? firstDisabled : !firstDisabled,
-            })),
-          },
-        },
-        Modbus.Task.READ_SCHEMAS,
+      await saveTaskChannels(
+        client,
+        draft.key,
+        saved.config.channels.map((c) => ({
+          ...c,
+          disabled: c.key === first.key ? firstDisabled : !firstDisabled,
+        })),
       );
       const { container, unmount } = await renderRead({ client, taskKey: draft.key });
       await waitFor(() => expect(getItems()).toHaveLength(2));
@@ -343,16 +337,10 @@ describe("Read", () => {
           key: draft.key,
           schemas: Modbus.Task.READ_SCHEMAS,
         });
-        await client.tasks.create(
-          {
-            ...saved.payload,
-            status: undefined,
-            config: {
-              ...saved.config,
-              channels: saved.config.channels.map((c) => ({ ...c, ...update(c) })),
-            },
-          },
-          Modbus.Task.READ_SCHEMAS,
+        await saveTaskChannels(
+          client,
+          draft.key,
+          saved.config.channels.map((c) => ({ ...c, ...update(c) })),
         );
       };
       const deploy = async () => {
@@ -371,8 +359,17 @@ describe("Read", () => {
         unmount();
         return deployed.config.channels.map((c) => c.channel);
       };
-      return { first, save, deploy };
+      return { first, draft, save, deploy };
     };
+
+    it("should show the numbered name before deploying", async () => {
+      const { first, draft, save, deploy } = await setup();
+      const [firstKey] = await deploy();
+      await save((c) => ({ disabled: c.key === first.key }));
+      const { name } = await client.channels.retrieve(firstKey);
+      await renderRead({ client, taskKey: draft.key });
+      await screen.findByText(`${name}_2`);
+    });
 
     it("should number the name of a read that takes the place of a disabled read", async () => {
       const { first, save, deploy } = await setup();

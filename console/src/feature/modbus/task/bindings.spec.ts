@@ -111,30 +111,6 @@ describe("Modbus task bindings", () => {
     });
   });
 
-  describe("freeNames", () => {
-    it("should keep a name that no channel holds", async () => {
-      const name = uniqueName("modbus_free");
-      expect(await Modbus.Task.freeNames(client, [name])).toEqual([name]);
-    });
-
-    it("should number a name until no channel holds it with any suffix", async () => {
-      const name = uniqueName("modbus_free");
-      const index = await client.channels.create({
-        name: `${name}_time`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      await client.channels.create({
-        name: `${name}_2`,
-        dataType: DataType.UINT16,
-        index: index.key,
-      });
-      expect(await Modbus.Task.freeNames(client, [name], ["", "_time"])).toEqual([
-        `${name}_3`,
-      ]);
-    });
-  });
-
   describe("bind", () => {
     it("should keep the read of another index at the same value", async () => {
       const server = await createModbusServer(client);

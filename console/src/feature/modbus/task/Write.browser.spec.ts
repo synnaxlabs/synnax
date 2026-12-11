@@ -15,7 +15,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
-import { createModbusServer } from "@/feature/modbus/testutil";
+import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
 import {
   awaitEditableForm,
   clickFailedDeploy,
@@ -256,19 +256,13 @@ describe("Write", () => {
         key: draft.key,
         schemas: Modbus.Task.WRITE_SCHEMAS,
       });
-      await client.tasks.create(
-        {
-          ...saved.payload,
-          status: undefined,
-          config: {
-            ...saved.config,
-            channels: saved.config.channels.map((c) => ({
-              ...c,
-              disabled: c.key === wide.key ? wideDisabled : !wideDisabled,
-            })),
-          },
-        },
-        Modbus.Task.WRITE_SCHEMAS,
+      await saveTaskChannels(
+        client,
+        draft.key,
+        saved.config.channels.map((c) => ({
+          ...c,
+          disabled: c.key === wide.key ? wideDisabled : !wideDisabled,
+        })),
       );
       const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
       await waitFor(() => expect(getItems()).toHaveLength(2));
@@ -317,16 +311,10 @@ describe("Write", () => {
           key: draft.key,
           schemas: Modbus.Task.WRITE_SCHEMAS,
         });
-        await client.tasks.create(
-          {
-            ...saved.payload,
-            status: undefined,
-            config: {
-              ...saved.config,
-              channels: saved.config.channels.map((c) => ({ ...c, ...update(c) })),
-            },
-          },
-          Modbus.Task.WRITE_SCHEMAS,
+        await saveTaskChannels(
+          client,
+          draft.key,
+          saved.config.channels.map((c) => ({ ...c, ...update(c) })),
         );
       };
       const deploy = async () => {
@@ -345,8 +333,17 @@ describe("Write", () => {
         unmount();
         return deployed.config.channels.map((c) => c.channel);
       };
-      return { first, save, deploy };
+      return { first, draft, save, deploy };
     };
+
+    it("should show the numbered name before deploying", async () => {
+      const { first, draft, save, deploy } = await setup();
+      const [firstKey] = await deploy();
+      await save((c) => ({ disabled: c.key === first.key }));
+      const { name } = await client.channels.retrieve(firstKey);
+      await renderWrite({ client, taskKey: draft.key });
+      await screen.findByText(`${name}_2`);
+    });
 
     it("should number the name of a write that takes the place of a disabled write", async () => {
       const { first, save, deploy } = await setup();
@@ -490,7 +487,7 @@ describe("Write", () => {
       expect(await deployCoil(await coilDraft(dev.key))).toBe(existing.key);
     });
 
-    it("should not reuse a channel that another server binds", async () => {
+    it("should number a generated name whose channel another server binds", async () => {
       const first = await createModbusServer(client);
       const bound = await deployCoil(await coilDraft(first.key));
       const second = await client.modbus.servers.create({
@@ -498,9 +495,12 @@ describe("Write", () => {
         name: first.name,
         connection: first.connection,
       });
-      await expectDeployFails(await coilDraft(second.key));
+      const created = await deployCoil(await coilDraft(second.key));
+      expect(created).not.toBe(bound);
+      const ch = await client.channels.retrieve(created);
+      expect(ch.name).toBe(`${first.name}_coil_output_0_cmd_2`);
       const stored = await client.modbus.servers.retrieve({ key: second.key });
-      expect(stored.writes.map(({ channel }) => channel)).not.toContain(bound);
+      expect(stored.writes.map(({ channel }) => channel)).toEqual([created]);
     });
 
     it("should not reuse a channel that has the typed name, and keep no index", async () => {
