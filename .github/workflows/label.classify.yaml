@@ -100,6 +100,7 @@ jobs:
         with:
           name: ${{ steps.find.outputs.name }}
           run-id: ${{ inputs.run_id }}
+          github-token: ${{ steps.token.outputs.token }}
           path: ${{ runner.temp }}/results
           # Below the 10 minute job timeout, so a long wait fails with its own error.
           max-wait-seconds: 300
