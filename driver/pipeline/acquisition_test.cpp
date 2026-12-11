@@ -524,6 +524,31 @@ TEST(AcquisitionPipeline, StopsOnCriticalReadErrorWhenCloseFails) {
     ASSERT_EQ(factory->writer_opens.load(), 1);
 }
 
+/// @brief it should open the writer again when its close fails with a transient
+/// error after a temporary read error that the breaker retried.
+TEST(AcquisitionPipeline, ReopensAfterRetriedReadErrorWhenCloseFails) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(
+        writes,
+        std::vector<x::errors::Error>{},
+        std::vector{freighter::UNREACHABLE},
+        std::vector{0}
+    );
+    const auto source = std::make_shared<ScriptedSource>(std::vector{TEMPORARY});
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
+    ASSERT_EVENTUALLY_GE(writes->size(), 1);
+    ASSERT_TRUE(pipeline.stop());
+    ASSERT_NIL(source->stopped_err);
+}
+
 /// @brief it should back off on a temporary read error and resume reading when the
 /// source recovers.
 TEST(AcquisitionPipeline, ResumesAfterTemporaryReadError) {

@@ -68,13 +68,13 @@ class Streamer {
 public:
     /// @brief blocks until the next frame of telemetry is available. An error ends
     /// the read loop, and the pipeline closes the streamer. The error of close() then
-    /// sets whether the pipeline tries again.
+    /// sets whether the pipeline tries again, unless an error of the sink stopped it.
     virtual std::pair<x::telem::Frame, x::errors::Error> read() = 0;
 
     /// @brief closes the streamer, returning any error that occurred during normal
     /// operation. After a transient or interrupted error (synnax::errors::classify),
-    /// the control pipeline backs off and retries with no retry limit. Any other error
-    /// is permanent, and the pipeline exits.
+    /// the control pipeline backs off and retries with no retry limit, unless an error
+    /// of the sink stopped it. Any other error is permanent, and the pipeline exits.
     virtual x::errors::Error close() = 0;
 
     /// @brief signals the streamer that the caller is done sending requests, and that
