@@ -113,7 +113,6 @@ protected:
         task.stop("stop_cmd", true);
     }
 
-    // Helper to create a basic task configuration
     [[nodiscard]] x::json::json create_base_config() const {
         return {
             {"data_saving_disabled", true},

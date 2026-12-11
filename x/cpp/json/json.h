@@ -226,7 +226,7 @@ class Parser {
         return {T(), IntegerRead::OUT_OF_RANGE};
     }
 
-    /// @brief Helper to convert JSON key to map key type
+    /// @brief converts a JSON key to the key type of the map.
     template<typename K>
     std::pair<K, bool>
     convert_key(const std::string &json_key, const std::string &path) {
@@ -263,7 +263,7 @@ class Parser {
         return {K{}, false};
     }
 
-    /// @brief Helper to join path segments for error reporting
+    /// @brief joins path segments for error reports.
     [[nodiscard]] static std::string
     join_path(const std::string &parent, const std::string &child) {
         return parent.empty() ? child : parent + "." + child;
