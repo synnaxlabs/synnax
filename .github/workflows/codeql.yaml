@@ -127,11 +127,14 @@ jobs:
             "runs": [{ "tool": { "driver": { "name": "CodeQL" } }, "results": [] }]
           }
           EOF
+      # The wait polls the REST API, which every job shares. The gate already waits for
+      # an analysis of each language, and an empty analysis has nothing to fail on.
       - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         if: env.PLACEHOLDER == 'true'
         with:
           sarif_file: ${{ runner.temp }}/placeholder.sarif
           category: /language:${{ matrix.language }}
+          wait-for-processing: false
 
   # The CodeQL check fails on new alerts in changed lines that the main ruleset blocks.
   # GitHub sends no event to the default branch for it, so this job also waits for it.
@@ -169,7 +172,7 @@ jobs:
           REF: ${{ github.event.repository.default_branch }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
           echo "Gate: $verdict"
           [ "${verdict%% *}" != skip ] || exit 0
           CHECKS="repos/$GH_REPO/commits/$SHA/check-runs?check_name=CodeQL"
