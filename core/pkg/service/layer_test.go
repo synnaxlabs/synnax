@@ -1629,6 +1629,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			}))
 		},
 		Entry("Arc", resource.TypeArc),
+		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
 		Entry("Color", resource.TypeColor),
 		Entry("Device", resource.TypeDevice),
