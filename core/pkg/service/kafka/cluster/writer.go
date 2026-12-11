@@ -16,7 +16,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -83,6 +85,9 @@ func (w Writer) Create(ctx context.Context, c *Cluster) error {
 	if err := w.prepare(ctx, *c); err != nil {
 		return err
 	}
+	if err := w.checkGroup(ctx, *c); err != nil {
+		return err
+	}
 	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -121,6 +126,7 @@ func (w Writer) update(
 	change func(Cluster) (Cluster, error),
 ) error {
 	var prev, next Cluster
+	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Cluster](key)).
 		ChangeErr(func(_ gorp.Context, c Cluster) (Cluster, error) {
@@ -128,6 +134,14 @@ func (w Writer) update(
 			updated, err := change(c)
 			if err != nil {
 				return Cluster{}, err
+			}
+			if group.KeptOnMove(
+				c.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				c.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			updated.Key = key
 			if err = w.prepare(ctx, updated); err != nil {
@@ -137,6 +151,12 @@ func (w Writer) update(
 			return updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if left {
+		w.leaveGroup(key)
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -151,4 +171,24 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Cluster](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, c Cluster) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		c.Group,
+		resource.TypeKafkaCluster,
+		new(c.Rack.ResourceID()),
+	)
 }

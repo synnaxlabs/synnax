@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, NotFoundError } from "@synnaxlabs/client";
+import { channel, DataType, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -17,6 +18,7 @@ import { Channel } from "@/feature/channel";
 import { waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
+import { createTestClientWithGrants } from "@/testutil";
 
 const client = createTestClient();
 
@@ -66,6 +68,65 @@ describe("Channel.ContextMenu", () => {
       await expect(client.channels.retrieve(ch.key)).rejects.toSatisfy((e) =>
         NotFoundError.matches(e),
       );
+    });
+  });
+
+  describe("description", () => {
+    it("should save the description that Edit description takes", async () => {
+      const ch = await createChannel();
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
+      fireEvent.click(await screen.findByText("Edit description"));
+      const input = await screen.findByRole("textbox", { name: "Description" });
+      fireEvent.change(input, { target: { value: "Time of the inlet samples" } });
+      fireEvent.click(findModalButton("Save"));
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).description).toBe(
+          "Time of the inlet samples",
+        ),
+      );
+    });
+
+    it("should leave Edit description out for a user who may not update the channel", async () => {
+      const ch = await createChannel();
+      const subject = await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+        delete: [channel.resourceID(ch.key)],
+      });
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
+        client: subject,
+      });
+      // Delete proves the grants answered, so the missing update grant is the gate.
+      expect(await screen.findByText("Delete")).toBeTruthy();
+      expect(screen.queryByText("Edit description")).toBeNull();
+    });
+
+    it("should leave Edit description out for a built-in channel", async () => {
+      const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
+      assertDefined(builtin);
+      await renderResourceMenu(
+        <Channel.ContextMenu
+          keys={[builtin.key]}
+          editMenuItems={<Menu.Item itemKey="control">Update granted</Menu.Item>}
+        />,
+        { client },
+      );
+      // The surface's item proves the update grant answered, so built-in is the gate.
+      expect(await screen.findByText("Update granted")).toBeTruthy();
+      expect(screen.queryByText("Edit description")).toBeNull();
+    });
+
+    it("should leave Edit description out for two channels", async () => {
+      const [a, b] = await Promise.all([createChannel(), createChannel()]);
+      await renderResourceMenu(
+        <Channel.ContextMenu
+          keys={[a.key, b.key]}
+          editMenuItems={<Menu.Item itemKey="control">Update granted</Menu.Item>}
+        />,
+        { client },
+      );
+      // The surface's item proves the update grant answered, so the count is the gate.
+      expect(await screen.findByText("Update granted")).toBeTruthy();
+      expect(screen.queryByText("Edit description")).toBeNull();
     });
   });
 

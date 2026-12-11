@@ -303,9 +303,9 @@ func identifierUpstreamType(
 	prevIDNode parser.IIdentifierContext,
 ) (types.Type, bool) {
 	idName := parser.IdentifierName(prevIDNode).String()
-	idSym, err := ctx.ResolveName(parser.IdentifierName(prevIDNode))
+	// The identifier's own node reports what resolving its name finds.
+	idSym, err := ctx.Scope.ResolveName(ctx, parser.IdentifierName(prevIDNode))
 	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, prevIDNode))
 		return types.Type{}, false
 	}
 	if isFloatConstant(idSym) {
@@ -343,7 +343,7 @@ func funcUpstreamType(
 	if isFedByRoutingTable(ctx) {
 		return types.Type{}, false
 	}
-	prevFuncType, prevFuncName := resolveFunc(ctx, prevFuncNode)
+	prevFuncType, prevFuncName := lookupFunc(ctx, prevFuncNode)
 	if prevFuncType == nil {
 		return types.Type{}, false
 	}
@@ -605,7 +605,7 @@ func flowSourceType(
 	}
 	if prevID := prevNode.Identifier(); prevID != nil {
 		srcName := parser.IdentifierName(prevID).String()
-		srcSym, err := ctx.ResolveName(parser.IdentifierName(prevID))
+		srcSym, err := ctx.Scope.ResolveName(ctx, parser.IdentifierName(prevID))
 		if err != nil {
 			return types.Type{}, ""
 		}
@@ -656,6 +656,30 @@ func resolveFunc[T antlr.ParserRuleContext](
 		ctx.Diagnostics.Add(
 			codes.NotCallable.Atf(ctx.AST, "%s is not a function", name),
 		)
+		return nil, name
+	}
+	return sym, name
+}
+
+// lookupFunc returns the func that fn calls and its name, or nil when fn calls no func.
+// fn's own analysis reports its callee, so lookupFunc reports only a stage or sequence
+// call, which is valid on its own but cannot feed the next node.
+func lookupFunc[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	fn parser.IFunctionContext,
+) (*symbol.Symbol, string) {
+	head, tail := parser.FunctionNameParts(fn)
+	name := parser.FunctionName(fn)
+	sym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
+	if err != nil {
+		return nil, name
+	}
+	if sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence {
+		ctx.Diagnostics.Add(
+			codes.NotCallable.Atf(ctx.AST, "%s is not a function", name),
+		)
+	}
+	if sym.Kind != symbol.KindFunction {
 		return nil, name
 	}
 	return sym, name
@@ -809,7 +833,7 @@ func analyzeOutputRoutingTable(
 		)
 		return
 	}
-	fnType, fnName := resolveFunc(ctx, prevFunc)
+	fnType, fnName := lookupFunc(ctx, prevFunc)
 	if fnType == nil {
 		return
 	}
@@ -1034,7 +1058,7 @@ func analyzeInputRoutingTable(
 		return
 	}
 
-	fnType, fnName := resolveFunc(ctx, nextFunc)
+	fnType, fnName := lookupFunc(ctx, nextFunc)
 	if fnType == nil {
 		return
 	}
@@ -1178,7 +1202,8 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		fnName := parser.FunctionName(fn)
-		sym, err := ctx.ResolveCallee(parser.FunctionNameParts(fn))
+		head, tail := parser.FunctionNameParts(fn)
+		sym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 		if err != nil || sym.Kind != symbol.KindFunction {
 			return types.Type{}
 		}
@@ -1187,7 +1212,7 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 			"the next node in the chain expects an input")
 	}
 	if idNode := ctx.AST.Identifier(); idNode != nil {
-		sym, err := ctx.ResolveName(parser.IdentifierName(idNode))
+		sym, err := ctx.Scope.ResolveName(ctx, parser.IdentifierName(idNode))
 		if err != nil {
 			return types.Type{}
 		}

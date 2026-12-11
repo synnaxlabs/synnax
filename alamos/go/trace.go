@@ -71,10 +71,8 @@ func (c TracingConfig) Override(other TracingConfig) TracingConfig {
 	return c
 }
 
-// Tracer provides tracing functionality, and is one of the core components of
-// Instrumentation. Tracer's should not be used on their own, and instead should
-// be used as part of Instrumentation. To creat a Tracer, use NewTracer and pass
-// it in a call to alamos.New using the WithTracer option.
+// Tracer provides tracing for Instrumentation. Do not use a Tracer alone. Make one with
+// NewTracer and give it to alamos.New with the WithTracer option.
 type Tracer struct {
 	config TracingConfig
 	otel   oteltrace.Tracer
@@ -94,20 +92,17 @@ func NewTracer(configs ...TracingConfig) (*Tracer, error) {
 	return &Tracer{config: cfg, otel: cfg.OtelProvider.Tracer("")}, nil
 }
 
-// Debug starts a span at the debug level with the given key. If the context is already
-// wrapped in a span, the span will be a child of the existing span.
+// Debug calls Trace at the debug level.
 func (t *Tracer) Debug(ctx context.Context, key string) (context.Context, Span) {
 	return t.Trace(ctx, key, EnvironmentDebug)
 }
 
-// Prod starts a span at the production level. If the context is already wrapped in a
-// span, the span will be a child of the existing span.
+// Prod calls Trace at the production level.
 func (t *Tracer) Prod(ctx context.Context, key string) (context.Context, Span) {
 	return t.Trace(ctx, key, EnvironmentProd)
 }
 
-// Bench starts a span at the benchmark level. If the context is already wrapped in a
-// span, the span will be a child of the existing span.
+// Bench calls Trace at the benchmark level.
 func (t *Tracer) Bench(ctx context.Context, key string) (context.Context, Span) {
 	return t.Trace(ctx, key, EnvironmentBench)
 }

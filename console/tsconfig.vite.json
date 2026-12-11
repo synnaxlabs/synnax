@@ -1,4 +1,5 @@
 {
   "extends": "@synnaxlabs/tsconfig/vite.json",
-  "include": ["vite.config.ts"]
+  "compilerOptions": { "allowImportingTsExtensions": true, "noEmit": true },
+  "include": ["vite.config.ts", "scripts/shard.ts"]
 }
