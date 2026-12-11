@@ -725,6 +725,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
+          PREBUILD: ${{ runner.os == 'Linux' }}
         run: |
           if [[ $WARMED == true ]]; then
             suites=$("$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.sh" "$SHARD" \
