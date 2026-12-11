@@ -535,7 +535,7 @@ var _ = Describe("Analyze", func() {
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F64()),
 				ID:   10,
-			}})
+			}}, nil)
 			res, err := analyze(ctx, a, formula{
 				Name:       "calc",
 				Expression: "return sensor + missing",

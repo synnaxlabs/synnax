@@ -268,7 +268,7 @@ var _ = Describe("Check", func() {
 		c calculation.Calculation,
 	) error {
 		GinkgoHelper()
-		a := compiler.NewAnalyzer(resolver.New(channelSvc, db))
+		a := compiler.NewAnalyzer(resolver.New(channelSvc, db), db)
 		result := MustSucceed(a.AnalyzeExpression(
 			ctx,
 			out,
