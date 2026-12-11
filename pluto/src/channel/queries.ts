@@ -25,21 +25,14 @@ import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Synnax } from "@/synnax";
 
-const storedDescriptionZ = channel.payloadZ.shape.description.unwrap();
-
 /**
  * The description of a channel without its outer whitespace, checked by the rule the
- * Core stores it under, with messages that name the field.
+ * Core stores it under.
  */
 export const descriptionZ = z
   .string()
   .trim()
-  .superRefine((value, ctx) => {
-    const result = storedDescriptionZ.safeParse(value);
-    if (result.success) return;
-    for (const { message } of result.error.issues)
-      ctx.addIssue({ code: "custom", message: `Description ${message}` });
-  });
+  .pipe(channel.payloadZ.shape.description.unwrap());
 
 export const formSchema = channel.payloadZ
   .required({ expression: true })
