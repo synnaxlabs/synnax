@@ -284,7 +284,7 @@ protected:
     }
 
     std::unique_ptr<common::ReadTask>
-    create_task(typename ni::ReadTaskSource<T>::MakeHardware make_hw) {
+    create_task(ni::ReadTaskSource<T>::MakeHardware make_hw) {
         return std::make_unique<common::ReadTask>(
             task,
             ctx,
