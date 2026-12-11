@@ -416,8 +416,10 @@ func (f *binaryEncodeField) raw(sample []byte) (uint64, error) {
 		return f.floatRaw(math.Float64frombits(binary.LittleEndian.Uint64(sample)))
 	case payload.KindString, payload.KindTimestamp, payload.KindJSON,
 		payload.KindUUID, payload.KindBytes:
+		fallthrough
+	default:
+		panic(errors.Newf("codec: %s channels never write binary fields", f.kind))
 	}
-	panic(errors.Newf("codec: %s channels never write binary fields", f.kind))
 }
 
 // integerRaw returns the raw bits of v, an integer sample of f. It returns an error
@@ -429,6 +431,8 @@ func integerRaw[T int64 | uint64](f *binaryEncodeField, v T) (uint64, error) {
 	case encodingFloat64:
 		return math.Float64bits(float64(v)), nil
 	case encodingUnsigned, encodingSigned:
+	default:
+		panic(errors.Newf("codec: unknown encoding %d", f.encoding))
 	}
 	n := f.bits.Width()
 	negative, magnitude := v < 0, uint64(v)
@@ -468,6 +472,8 @@ func (f *binaryEncodeField) floatRaw(v float64) (uint64, error) {
 		}
 		return uint64(math.Float32bits(float32(unscaled))), nil
 	case encodingUnsigned, encodingSigned:
+	default:
+		panic(errors.Newf("codec: unknown encoding %d", f.encoding))
 	}
 	n := f.bits.Width()
 	r := math.Round(unscaled)

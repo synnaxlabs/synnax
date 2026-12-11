@@ -19,6 +19,12 @@
 #include <variant>
 #include <vector>
 
+#if defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#elif defined(_M_ARM64)
+#include <intrin.h>
+#endif
+
 #include "absl/log/log.h"
 
 #include "client/cpp/color/types.gen.h"
@@ -29,6 +35,21 @@
 
 namespace driver::outbox {
 namespace {
+/// @brief the number of times a push tries the lock before it blocks on it.
+constexpr int LOCK_TRIES = 256;
+
+/// @brief tells the CPU that this thread spins, so the spin takes the lock's cache
+/// line less often and the holder releases the lock sooner.
+inline void cpu_relax() {
+#if defined(__x86_64__) || defined(_M_X64)
+    _mm_pause();
+#elif defined(__aarch64__) && !defined(_MSC_VER)
+    asm volatile("yield");
+#elif defined(_M_ARM64)
+    __yield();
+#endif
+}
+
 const std::string SEGMENT_EXT = ".calls";
 const std::string OFFSET_FILE = "offset";
 
@@ -216,6 +237,7 @@ std::pair<std::unique_ptr<Outbox>, x::errors::Error> Outbox::open(Config cfg) {
     outbox->remove_sent();
     outbox->sender = std::thread([ptr = outbox.get()] { ptr->run(); });
     outbox->syncer = std::thread([ptr = outbox.get()] { ptr->run_syncs(); });
+    outbox->write_thread = std::thread([ptr = outbox.get()] { ptr->run_writes(); });
     return {std::move(outbox), x::errors::NIL};
 }
 
@@ -367,6 +389,12 @@ Outbox::~Outbox() {
     this->sender.join();
     {
         std::lock_guard lock(this->mu);
+        this->write_stopped = true;
+    }
+    this->write_cv.notify_all();
+    this->write_thread.join();
+    {
+        std::lock_guard lock(this->mu);
         this->sync_stopped = true;
     }
     this->sync_cv.notify_all();
@@ -425,7 +453,7 @@ x::errors::Error Outbox::end_range(
 }
 
 x::errors::Error Outbox::push(pb::Call request, Call call) {
-    const auto payload = request.SerializeAsString();
+    auto payload = request.SerializeAsString();
     if (payload.size() > this->cfg.max_payload)
         return x::errors::Error(
             journal::TOO_LARGE,
@@ -435,12 +463,25 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
         );
     const auto size = journal::RECORD_PREFIX_SIZE + payload.size();
     call.request = std::make_shared<const pb::Call>(std::move(request));
+    // The write thread waits only while nothing is unwritten.
+    bool wake_writer = false;
     {
-        std::unique_lock lock(this->mu);
+        // The send and write threads hold the lock for less than a microsecond, so a
+        // few tries take it without the sleep and wake of a blocked lock.
+        std::unique_lock lock(this->mu, std::try_to_lock);
+        for (int tries = 0; !lock.owns_lock() && tries < LOCK_TRIES; tries++) {
+            cpu_relax();
+            (void) lock.try_lock();
+        }
+        if (!lock.owns_lock()) lock.lock();
         if (this->tail.writer == nullptr || this->tail_calls >= this->cfg.segment_calls)
             if (const auto err = this->next_tail()) return err;
         const bool bytes_full = this->bytes + size > this->cfg.max_bytes;
-        call.over_cap = bytes_full || this->calls.size() >= this->cfg.max_calls;
+        const bool unwritten_full = this->unwritten_bytes > 0 &&
+                                    this->unwritten_bytes + size >
+                                        this->cfg.max_unwritten_bytes;
+        call.over_cap = bytes_full || unwritten_full ||
+                        this->calls.size() >= this->cfg.max_calls;
         // A full outbox still takes the first end of a range, so the range does not
         // stay open.
         if (call.over_cap && !this->takes_when_full(*call.request)) {
@@ -449,6 +490,13 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
                 this->compact_wanted = true;
                 this->sync_cv.notify_one();
             }
+            if (unwritten_full && !bytes_full)
+                return x::errors::Error(
+                    BEHIND,
+                    "The Driver holds " + std::to_string(this->unwritten_bytes) +
+                        " bytes of changes that it has not written to the disk. "
+                        "Check the disk of the Driver."
+                );
             return x::errors::Error(
                 FULL,
                 bytes_full ? "The Driver holds " + std::to_string(this->cfg.max_bytes) +
@@ -459,18 +507,15 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
                                  "can hold. Check the connection to the Core."
             );
         }
-        if (const auto err = this->tail.writer->write(
-                {.type = CALL_TYPE, .payload = payload}
-            )) {
-            // The call is not in the segment, or only cut off.
-            this->closing.push_back(this->tail);
-            this->tail.writer = nullptr;
-            this->sync_cv.notify_one();
-            return err;
-        }
-        const auto end = this->tail.writer->pos();
-        this->bytes += end - this->segments[this->tail.key];
+        const auto end = this->segments[this->tail.key] + size;
+        this->bytes += size;
         this->segments[this->tail.key] = end;
+        this->unwritten_bytes += size;
+        wake_writer = this->unwritten.empty();
+        ++this->pushed_calls;
+        this->unwritten.push_back(
+            {.segment = this->tail, .payload = std::move(payload)}
+        );
         call.segment = this->tail.key;
         call.end = end;
         call.seq = this->next_seq++;
@@ -483,8 +528,58 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
             this->sync_cv.notify_one();
         }
     }
+    if (wake_writer) this->write_cv.notify_one();
     this->cv.notify_one();
     return x::errors::NIL;
+}
+
+void Outbox::run_writes() {
+    std::unique_lock lock(this->mu);
+    while (true) {
+        this->write_cv.wait(lock, [this] {
+            return this->write_stopped || !this->unwritten.empty();
+        });
+        if (this->unwritten.empty()) return;
+        std::vector<Unwritten> batch;
+        std::swap(batch, this->unwritten);
+        lock.unlock();
+        std::uint64_t written = 0;
+        std::shared_ptr<journal::Writer> failed;
+        for (const auto &call: batch) {
+            written += journal::RECORD_PREFIX_SIZE + call.payload.size();
+            // The writer refuses the later calls of the segment, which stay in memory.
+            if (call.segment.writer == failed) continue;
+            const auto err = call.segment.writer->write(
+                {.type = CALL_TYPE, .payload = call.payload}
+            );
+            if (err) {
+                LOG(ERROR) << "[outbox] failed to write a call to "
+                           << this->segment_path(call.segment.key) << ": " << err;
+                failed = call.segment.writer;
+                {
+                    std::lock_guard fail_lock(this->mu);
+                    this->short_segments.insert(call.segment.key);
+                    this->cfg.on_write_fault(err);
+                    if (this->tail.writer == failed) {
+                        this->closing.push_back(this->tail);
+                        this->tail.writer = nullptr;
+                    }
+                }
+                this->sync_cv.notify_one();
+            }
+            this->cfg.on_write(err);
+        }
+        lock.lock();
+        this->unwritten_bytes -= written;
+        this->written_calls += batch.size();
+        this->written_cv.notify_all();
+    }
+}
+
+void Outbox::wait_written() {
+    std::unique_lock lock(this->mu);
+    const auto target = this->pushed_calls;
+    this->written_cv.wait(lock, [&] { return this->written_calls >= target; });
 }
 
 void Outbox::post(std::function<void()> fn) {
@@ -521,6 +616,11 @@ void Outbox::fail_open(const std::uint64_t key, const x::errors::Error &err) {
     this->open_err = err;
 }
 
+void Outbox::erase_short(const std::uint64_t key) {
+    if (this->short_segments.erase(key) == 1 && this->short_segments.empty())
+        this->cfg.on_write_fault(x::errors::NIL);
+}
+
 void Outbox::run() {
     std::size_t failures = 0;
     auto failing_since = steady_now();
@@ -540,16 +640,15 @@ void Outbox::run() {
             has_call = !this->calls.empty();
             if (has_call) {
                 call = this->calls.front();
+                // A replaced set needs no send, so it commits in this hold of the
+                // lock, not in a second one that a push would wait on.
                 skip = this->is_replaced(call);
+                if (skip) this->commit(call.seq);
             }
         }
         for (const auto &fn: posted)
             fn();
-        if (!has_call) continue;
-        if (skip) {
-            this->commit(call.seq);
-            continue;
-        }
+        if (!has_call || skip) continue;
         const auto err = this->send(call);
         if (err && !rejected(err)) {
             if (++failures == 1) {
@@ -571,6 +670,7 @@ void Outbox::run() {
             ++this->dropped_count;
             LOG(WARNING) << "[outbox] dropped a call the Core rejected: " << err;
         }
+        std::lock_guard lock(this->mu);
         this->commit(call.seq);
     }
 }
@@ -677,7 +777,6 @@ x::errors::Error Outbox::send_end(const pb::EndRange &end) const {
 }
 
 void Outbox::commit(const std::uint64_t seq) {
-    std::lock_guard lock(this->mu);
     // A compaction can drop a replaced call while the send thread skips it, and it can
     // move a call to a new segment.
     if (this->calls.empty() || this->calls.front().seq != seq) return;
@@ -732,6 +831,8 @@ void Outbox::sync_once(
     std::shared_ptr<journal::Writer> tail_writer;
     std::optional<std::uint64_t> spare_key;
     bool compacting = false;
+    // A segment closes and syncs only after the calls pushed to it are written.
+    this->wait_written();
     {
         std::lock_guard lock(this->mu);
         std::swap(to_close, this->closing);
@@ -795,6 +896,7 @@ void Outbox::sync_once(
     }
     if (compacting) this->compact();
     std::optional<journal::Offset> offset;
+    std::shared_ptr<journal::Writer> sent_writer;
     {
         std::lock_guard lock(this->mu);
         const auto due = stopping || this->segment_sent ||
@@ -802,17 +904,23 @@ void Outbox::sync_once(
         this->segment_sent = false;
         if (due && this->sent.has_value()) {
             offset = this->sent;
-            // A saved offset never passes bytes that are not on the disk.
             if (const auto it = this->writers.find(offset->segment);
                 it != this->writers.end())
-                offset->pos = std::min(offset->pos, it->second->synced_pos());
+                sent_writer = it->second;
         }
     }
+    // A saved offset never passes bytes that are not on the disk. synced_pos waits for
+    // a write in progress, so it runs outside the lock to not block a push.
+    if (offset.has_value() && sent_writer != nullptr)
+        offset->pos = std::min(offset->pos, sent_writer->synced_pos());
     if (!offset.has_value() ||
         (this->saved.has_value() && this->saved->segment == offset->segment &&
          this->saved->pos == offset->pos))
         return;
     last_save = now;
+    // The send thread skips a set once a newer set is pushed, so the newer set is on
+    // the disk before the offset passes the older one.
+    this->wait_written();
     if (const auto err = this->save(*offset)) {
         LOG(ERROR) << "[outbox] failed to save the send position: " << err;
         return;
@@ -822,6 +930,7 @@ void Outbox::sync_once(
 }
 
 bool Outbox::close_segments(const std::vector<Segment> &segments) {
+    if (!segments.empty()) this->wait_written();
     for (const auto &segment: segments) {
         if (segment.writer == nullptr) continue;
         const auto err = segment.writer->close();
@@ -829,7 +938,8 @@ bool Outbox::close_segments(const std::vector<Segment> &segments) {
             LOG(ERROR) << "[outbox] failed to close " << this->segment_path(segment.key)
                        << ": " << err;
         std::lock_guard lock(this->mu);
-        if (!err) this->writers.erase(segment.key);
+        if (!err && !this->short_segments.contains(segment.key))
+            this->writers.erase(segment.key);
     }
     return !segments.empty();
 }
@@ -959,6 +1069,7 @@ void Outbox::compact() {
             old_keys.push_back(it->first);
             this->bytes -= it->second;
             this->writers.erase(it->first);
+            this->erase_short(it->first);
             it = this->segments.erase(it);
         }
         std::swap(old, this->closing);
@@ -1005,6 +1116,7 @@ void Outbox::remove_sent() {
         this->bytes -= this->segments[key];
         this->segments.erase(key);
         this->writers.erase(key);
+        this->erase_short(key);
     }
 }
 

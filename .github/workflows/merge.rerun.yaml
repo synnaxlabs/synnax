@@ -1,0 +1,48 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Reruns the failed jobs of a merge group CI run one time, so a flaky job does not send
+# its pull request out of the queue and build every group behind it again. Fail fast in
+# CI dispatches this on the first attempt. rerun_merge_group.py holds the rules.
+
+name: Merge - Rerun
+run-name: Rerun merge group run ${{ inputs.run }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The merge group CI run
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Rerun
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 40
+    steps:
+      # A dispatch runs from the default branch, so the queued commit cannot edit the
+      # rules.
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Rerun the failed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: python3 -I .github/scripts/rerun_merge_group.py "$RUN"
