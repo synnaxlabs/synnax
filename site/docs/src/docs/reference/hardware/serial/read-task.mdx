@@ -170,13 +170,13 @@ In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
 
 An entry has these settings:
 
-| Setting                            | Default | Notes                                                                    |
-| ---------------------------------- | ------- | ------------------------------------------------------------------------ |
-| ICD <small>`icd`</small>           |         | The ICD that holds the messages.                                         |
-| Messages <small>`messages`</small> |         | The messages that the entry reads, and the channel of each field.        |
-| Query <small>`poll.query`</small>  |         | The request that the task sends. Empty when the device sends on its own. |
-| Rate <small>`poll.rate`</small>    | 1 Hz    | How often the task sends the query.                                      |
-| Disabled <small>`disabled`</small> | Off     | The task does not read a disabled entry.                                 |
+| Setting                             | Default | Notes                                                                    |
+| ----------------------------------- | ------- | ------------------------------------------------------------------------ |
+| Message format <small>`icd`</small> |         | The ICD that holds the messages.                                         |
+| Messages <small>`messages`</small>  |         | The messages that the entry reads, and the channel of each field.        |
+| Query <small>`poll.query`</small>   |         | The request that the task sends. Empty when the device sends on its own. |
+| Rate <small>`poll.rate`</small>     | 1 Hz    | How often the task sends the query.                                      |
+| <small>`disabled`</small>           | Off     | The task does not read a disabled entry.                                 |
 
 <Divider.Divider x />
 

@@ -13,6 +13,8 @@ import (
 	"encoding/binary"
 	"math"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -127,14 +129,18 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					)
 					Expect(w.Write([]byte{10, 11, 12, 13, 14})).To(Equal(5))
 					Expect(w.Len()).To(Equal(int64(5)))
-					Expect(w.Commit(ctx, 14*telem.SecondTS+1, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, 14*telem.SecondTS+1, w.Len(), nil),
+					).To(Succeed())
 					Expect(w.Write([]byte{15, 16, 17, 18, 19})).To(Equal(5))
 					Expect(w.Len()).To(Equal(int64(10)))
-					Expect(w.Commit(ctx, 19*telem.SecondTS+1, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, 19*telem.SecondTS+1, w.Len(), nil),
+					).To(Succeed())
 					Expect(w.Write([]byte{100, 101, 102, 103, 104})).To(Equal(5))
 					Expect(w.Len()).To(Equal(int64(15)))
 					Expect(
-						w.Commit(ctx, 104*telem.SecondTS+1, nil),
+						w.CommitPrefix(ctx, 104*telem.SecondTS+1, w.Len(), nil),
 					).To(MatchError(ContainSubstring("cannot be greater than preset end timestamp")))
 					Expect(w.Close()).To(Succeed())
 				})
@@ -169,7 +175,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							},
 						))
 						Expect(w.Write([]byte{1, 2, 3, 4, 5, 6})).To(Equal(6))
-						Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						Expect(db.OpenWriter(ctx, domain.WriterConfig{
 							Start: 10 * telem.SecondTS,
@@ -194,7 +202,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							To(MatchError(domain.ErrNoStart))
 						Expect(w.SetStart(10 * telem.SecondTS)).To(Succeed())
 						MustSucceed(w.Write([]byte{1, 2, 3}))
-						Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 13*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						Expect(firstDomain(ctx)).To(Equal(
 							(10 * telem.SecondTS).Range(13 * telem.SecondTS),
@@ -209,7 +219,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						}))
 						Expect(w.SetStart(5 * telem.SecondTS)).To(Succeed())
 						MustSucceed(w.Write([]byte{1, 2, 3}))
-						Expect(w.Commit(ctx, 8*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 8*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						Expect(firstDomain(ctx)).To(Equal(
 							(5 * telem.SecondTS).Range(8 * telem.SecondTS),
@@ -276,7 +288,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Start: 10 * telem.SecondTS,
 					}))
 					MustSucceed(w.Write([]byte{1, 2, 3}))
-					Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, 13*telem.SecondTS, w.Len(), nil),
+					).To(Succeed())
 					return w
 				}
 				It(
@@ -287,7 +301,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w.Len()).To(BeZero())
 						Expect(w.SetStart(20 * telem.SecondTS)).To(Succeed())
 						MustSucceed(w.Write([]byte{4, 5}))
-						Expect(w.Commit(ctx, 22*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 22*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						Expect(domains(ctx)).To(Equal([]telem.TimeRange{
 							(10 * telem.SecondTS).Range(13 * telem.SecondTS),
@@ -332,12 +348,16 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w.Finish(ctx)).To(Succeed())
 						Expect(w.SetStart(20 * telem.SecondTS)).To(Succeed())
 						MustSucceed(w.Write([]byte{4, 5}))
-						Expect(w.Commit(ctx, 22*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 22*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						fill := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 							Start: 15 * telem.SecondTS,
 						}))
 						MustSucceed(fill.Write([]byte{6}))
-						Expect(fill.Commit(ctx, 16*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							fill.CommitPrefix(ctx, 16*telem.SecondTS, fill.Len(), nil),
+						).To(Succeed())
 						Expect(fill.Close()).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						Expect(domains(ctx)).To(HaveLen(3))
@@ -368,11 +388,15 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						AutoIndexPersistInterval: 1 * telem.Hour,
 					}))
 					MustSucceed(w.Write([]byte{1, 2, 3}))
-					Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, 13*telem.SecondTS, w.Len(), nil),
+					).To(Succeed())
 					Expect(w.Finish(ctx)).To(Succeed())
 					Expect(w.SetStart(20 * telem.SecondTS)).To(Succeed())
 					MustSucceed(w.Write([]byte{4, 5}))
-					Expect(w.Commit(ctx, 22*telem.SecondTS, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, 22*telem.SecondTS, w.Len(), nil),
+					).To(Succeed())
 					Expect(w.Close()).To(Succeed())
 					Expect(db.Close()).To(Succeed())
 					db = MustOpen(domain.Open(domain.Config{
@@ -391,14 +415,124 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3}))
 						Expect(w.CommitEnd()).To(BeZero())
-						Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 13*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.CommitEnd()).To(Equal(13 * telem.SecondTS))
 						MustSucceed(w.Write([]byte{4, 5}))
-						Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.CommitEnd()).To(Equal(15 * telem.SecondTS))
 						Expect(w.Finish(ctx)).To(Succeed())
 						Expect(w.CommitEnd()).To(BeZero())
 						Expect(w.Close()).To(Succeed())
+					},
+				)
+			})
+			Describe("CommitPrefix", func() {
+				var w *domain.Writer
+				BeforeEach(func(ctx SpecContext) {
+					w = DeferClose(MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+						Start: 10 * telem.SecondTS,
+					})))
+					MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
+				})
+				committed := func(ctx SpecContext) (telem.TimeRange, []byte) {
+					GinkgoHelper()
+					i := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+					defer func() { Expect(i.Close()).To(Succeed()) }()
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					tr := i.TimeRange()
+					r := MustSucceed(i.OpenReader(ctx))
+					defer func() { Expect(r.Close()).To(Succeed()) }()
+					buf := make([]byte, i.Size())
+					Expect(r.ReadAt(buf, 0)).To(Equal(len(buf)))
+					Expect(i.Next()).To(BeFalse())
+					return tr, buf
+				}
+				It("Should commit the first size bytes and leave the rest written",
+					func(ctx SpecContext) {
+						Expect(
+							w.CommitPrefix(ctx, 13*telem.SecondTS, 3, nil),
+						).To(Succeed())
+						tr, buf := committed(ctx)
+						Expect(
+							tr,
+						).To(Equal((10 * telem.SecondTS).Range(13 * telem.SecondTS)))
+						Expect(buf).To(Equal([]byte{1, 2, 3}))
+						Expect(w.Len()).To(Equal(int64(5)))
+					},
+				)
+				It(
+					"Should grow the same domain at a later commit",
+					func(ctx SpecContext) {
+						Expect(
+							w.CommitPrefix(ctx, 13*telem.SecondTS, 3, nil),
+						).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS, 5, nil),
+						).To(Succeed())
+						tr, buf := committed(ctx)
+						Expect(
+							tr,
+						).To(Equal((10 * telem.SecondTS).Range(15 * telem.SecondTS)))
+						Expect(buf).To(Equal([]byte{1, 2, 3, 4, 5}))
+					},
+				)
+				DescribeTable("Should refuse a size outside the bytes it can commit",
+					func(ctx SpecContext, before, size int64) {
+						if before > 0 {
+							Expect(
+								w.CommitPrefix(ctx, 13*telem.SecondTS, before, nil),
+							).To(Succeed())
+						}
+						end := w.CommitEnd()
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS, size, nil),
+						).To(MatchError(validate.ErrValidation))
+						Expect(w.CommitEnd()).To(Equal(end))
+					},
+					Entry("past the written bytes", int64(0), int64(6)),
+					Entry("before the bytes of an earlier commit", int64(3), int64(2)),
+				)
+				It("Should move to a new file only at a commit of every byte",
+					func(ctx SpecContext) {
+						fs2 := openFS()
+						db2 := MustOpen(domain.Open(domain.Config{
+							FS:              fs2,
+							FileSize:        10 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						w2 := DeferClose(MustSucceed(db2.OpenWriter(
+							ctx,
+							domain.WriterConfig{Start: 1 * telem.SecondTS},
+						)))
+						sizes := func() []int64 {
+							GinkgoHelper()
+							var sizes []int64
+							for _, info := range MustSucceed(fs2.List("")) {
+								stem, _ := strings.CutSuffix(info.Name(), ".domain")
+								if _, err := strconv.Atoi(stem); err == nil {
+									sizes = append(sizes, info.Size())
+								}
+							}
+							return sizes
+						}
+						MustSucceed(w2.Write(make([]byte, 14)))
+						Expect(
+							w2.CommitPrefix(ctx, 11*telem.SecondTS, 11, nil),
+						).To(Succeed())
+						MustSucceed(w2.Write([]byte{1}))
+						Expect(sizes()).To(Equal([]int64{15}))
+						Expect(
+							w2.CommitPrefix(ctx, 15*telem.SecondTS, 15, nil),
+						).To(Succeed())
+						MustSucceed(w2.Write([]byte{2}))
+						Expect(
+							w2.CommitPrefix(ctx, 16*telem.SecondTS, 16, nil),
+						).To(Succeed())
+						Expect(sizes()).To(ConsistOf(int64(15), int64(1)))
 					},
 				)
 			})
@@ -430,7 +564,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							})
 							Expect(l).To(HaveLen(1))
 							Expect(l[0].Size()).To(Equal(int64(telem.Byte * 5)))
-							Expect(w.Commit(ctx, 5*telem.SecondTS+1, nil)).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 5*telem.SecondTS+1, w.Len(), nil),
+							).To(Succeed())
 
 							By(
 								"Asserting that it should not switch file when the file is not oversize",
@@ -445,7 +581,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(l).To(HaveLen(1))
 							Expect(l[0].Size()).To(Equal(int64(telem.Byte * 11)))
 							Expect(
-								w.Commit(ctx, 11*telem.SecondTS+1, nil),
+								w.CommitPrefix(ctx, 11*telem.SecondTS+1, w.Len(), nil),
 							).To(Succeed())
 
 							By(
@@ -453,7 +589,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							Expect(w.Write([]byte{21, 22, 23})).To(Equal(3))
 							Expect(
-								w.Commit(ctx, 23*telem.SecondTS+1, nil),
+								w.CommitPrefix(ctx, 23*telem.SecondTS+1, w.Len(), nil),
 							).To(Succeed())
 							l = MustSucceed(fs2.List(""))
 							l = lo.Filter(l, func(item os.FileInfo, _ int) bool {
@@ -504,9 +640,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								domain.WriterConfig{Start: 1 * telem.SecondTS},
 							))
 							MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
-							Expect(w.Commit(ctx, 20*telem.SecondTS, nil)).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil),
+							).To(Succeed())
 							MustSucceed(w.Write([]byte{6, 7, 8, 9, 10, 11, 12, 13}))
-							Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).
+							Expect(
+								w.CommitPrefix(ctx, 15*telem.SecondTS, w.Len(), nil),
+							).
 								To(MatchError(validate.ErrValidation))
 							Expect(w.Close()).To(Succeed())
 							Expect(db2.Close()).To(Succeed())
@@ -539,14 +679,16 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							})
 							Expect(l).To(HaveLen(1))
 							Expect(l[0].Size()).To(Equal(int64(telem.Byte * 5)))
-							Expect(w.Commit(ctx, 5*telem.SecondTS+1, nil)).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 5*telem.SecondTS+1, w.Len(), nil),
+							).To(Succeed())
 
 							By(
 								"Asserting that it should switch files when the file is oversize",
 							)
 							Expect(w.Write([]byte{21, 22, 23})).To(Equal(3))
 							Expect(
-								w.Commit(ctx, 23*telem.SecondTS+1, nil),
+								w.CommitPrefix(ctx, 23*telem.SecondTS+1, w.Len(), nil),
 							).To(Succeed())
 							l = MustSucceed(fs2.List(""))
 							l = lo.Filter(l, func(item os.FileInfo, _ int) bool {
@@ -606,7 +748,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								),
 							)
 							Expect(w.Write([]byte{1, 2, 3, 4, 5})).To(Equal(5))
-							Expect(w.Commit(ctx, 5*telem.SecondTS+1, nil)).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 5*telem.SecondTS+1, w.Len(), nil),
+							).To(Succeed())
 							l := filterDataFiles(MustSucceed(fs2.List("")))
 							Expect(l).To(HaveLen(1))
 							Expect(l[0].Size()).To(Equal(int64(telem.Byte * 5)))
@@ -619,7 +763,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(l).To(HaveLen(1))
 							Expect(l[0].Size()).To(Equal(int64(telem.Byte * 11)))
 							Expect(
-								w.Commit(ctx, 11*telem.SecondTS+1, nil),
+								w.CommitPrefix(ctx, 11*telem.SecondTS+1, w.Len(), nil),
 							).To(Succeed())
 
 							By(
@@ -627,7 +771,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)
 							Expect(w.Write([]byte{21, 22, 23})).To(Equal(3))
 							Expect(
-								w.Commit(ctx, 23*telem.SecondTS+1, nil),
+								w.CommitPrefix(ctx, 23*telem.SecondTS+1, w.Len(), nil),
 							).To(Succeed())
 							l = filterDataFiles(MustSucceed(fs2.List("")))
 							Expect(l).To(HaveLen(2))
@@ -674,7 +818,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Start: 10 * telem.SecondTS,
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
-						Expect(w.Commit(ctx, 20*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 					})
 				})
@@ -684,14 +830,16 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Start: 10 * telem.SecondTS,
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
-						Expect(w.Commit(ctx, 20*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						w = MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 							Start: 4 * telem.SecondTS,
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
 						Expect(
-							w.Commit(ctx, 15*telem.SecondTS, nil),
+							w.CommitPrefix(ctx, 15*telem.SecondTS, w.Len(), nil),
 						).To(MatchError(domain.ErrWriteConflict))
 						Expect(w.Close()).To(Succeed())
 					})
@@ -702,15 +850,19 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Start: 10 * telem.SecondTS,
 							}))
 							MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
-							Expect(w.Commit(ctx, 20*telem.SecondTS, nil)).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil),
+							).To(Succeed())
 							Expect(w.Close()).To(Succeed())
 							w = MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 								Start: 4 * telem.SecondTS,
 							}))
 							MustSucceed(w.Write([]byte{1, 2, 3, 4}))
-							Expect(w.Commit(ctx, 8*telem.SecondTS, nil)).To(Succeed())
 							Expect(
-								w.Commit(ctx, 15*telem.SecondTS, nil),
+								w.CommitPrefix(ctx, 8*telem.SecondTS, w.Len(), nil),
+							).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 15*telem.SecondTS, w.Len(), nil),
 							).To(MatchError(domain.ErrWriteConflict))
 							Expect(w.Close()).To(Succeed())
 						},
@@ -724,7 +876,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
 						Expect(
-							w.Commit(ctx, 30*telem.SecondTS, nil),
+							w.CommitPrefix(ctx, 30*telem.SecondTS, w.Len(), nil),
 						).To(MatchError(ContainSubstring("commit timestamp %s cannot be greater than preset end timestamp %s", 30*telem.SecondTS, 20*telem.SecondTS)))
 						Expect(w.Close()).To(Succeed())
 					})
@@ -738,7 +890,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							}))
 							MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
 							Expect(
-								w.Commit(ctx, 10*telem.SecondTS, nil),
+								w.CommitPrefix(ctx, 10*telem.SecondTS, w.Len(), nil),
 							).To(MatchError(validate.ErrValidation))
 							Expect(w.Close()).To(Succeed())
 						},
@@ -749,7 +901,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 								Start: 10 * telem.SecondTS,
 							}))
-							Expect(w.Commit(ctx, 10*telem.SecondTS, nil)).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 10*telem.SecondTS, w.Len(), nil),
+							).To(Succeed())
 							Expect(w.Close()).To(Succeed())
 						},
 					)
@@ -761,7 +915,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
 						Expect(
-							w.Commit(ctx, 5*telem.SecondTS, nil),
+							w.CommitPrefix(ctx, 5*telem.SecondTS, w.Len(), nil),
 						).To(MatchError(validate.ErrValidation))
 						Expect(w.Close()).To(Succeed())
 					})
@@ -772,13 +926,17 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Start: 10 * telem.SecondTS,
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
-						Expect(w.Commit(ctx, 20*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 						w = MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 							Start: 20 * telem.SecondTS,
 						}))
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
-						Expect(w.Commit(ctx, 30*telem.SecondTS, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 30*telem.SecondTS, w.Len(), nil),
+						).To(Succeed())
 						Expect(w.Close()).To(Succeed())
 					})
 				})
@@ -790,9 +948,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Start: 10 * telem.SecondTS,
 							}))
 							MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
-							Expect(w.Commit(ctx, 20*telem.SecondTS, nil)).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil),
+							).To(Succeed())
 							MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
-							Expect(w.Commit(ctx, 30*telem.SecondTS, nil)).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 30*telem.SecondTS, w.Len(), nil),
+							).To(Succeed())
 							Expect(w.Close()).To(Succeed())
 						},
 					)
@@ -802,9 +964,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Start: 10 * telem.SecondTS,
 							}))
 							MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
-							Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
 							Expect(
-								w.Commit(ctx, 14*telem.SecondTS, nil),
+								w.CommitPrefix(ctx, 15*telem.SecondTS, w.Len(), nil),
+							).To(Succeed())
+							Expect(
+								w.CommitPrefix(ctx, 14*telem.SecondTS, w.Len(), nil),
 							).To(MatchError(validate.ErrValidation))
 							Expect(w.Close()).To(Succeed())
 						})
@@ -830,7 +994,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								go func(i int, w *domain.Writer) {
 									defer wg.Done()
 									MustSucceed(w.Write([]byte{1, 2, 3, 4, 5, 6}))
-									errors[i] = w.Commit(ctx, 15*telem.SecondTS, nil)
+									errors[i] = w.CommitPrefix(
+										ctx,
+										15*telem.SecondTS,
+										w.Len(),
+										nil,
+									)
 									Expect(w.Close()).To(Succeed())
 								}(i, w)
 							}
@@ -877,10 +1046,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						By("Writing some data and committing it right after")
 						rec.Reset()
 						MustSucceed(w.Write([]byte{6, 7, 8, 9, 10}))
-						Expect(w.Commit(ctx, 20*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 20*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						MustSucceed(w.Write([]byte{11, 12, 13, 14, 15}))
-						Expect(w.Commit(ctx, 25*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 25*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						By(
 							"Asserting the in-interval commits did not write the index file",
@@ -898,7 +1071,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						)
 						clock.Advance(49 * time.Millisecond)
 						MustSucceed(w.Write([]byte{16, 17}))
-						Expect(w.Commit(ctx, 27*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 27*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						Expect(
 							rec.Count(
 								MatchOp(OpWrite, OpWriteAt),
@@ -910,7 +1085,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						clock.Advance(time.Millisecond)
 						rec.Reset()
 						MustSucceed(w.Write([]byte{18, 19, 20}))
-						Expect(w.Commit(ctx, 30*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 30*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						By("Asserting the post-interval commit wrote the index file")
 						Expect(
@@ -948,7 +1125,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 
 						By("Writing some data and committing it")
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
-						Expect(w.Commit(ctx, 15*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						By("Asserting that the previous commit has been persisted")
 						f := MustSucceed(fs.Open("index.domain", os.O_RDONLY))
@@ -961,7 +1140,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							"Writing some data and committing it with auto persist right after",
 						)
 						MustSucceed(w.Write([]byte{6, 7, 8, 9, 10}))
-						Expect(w.Commit(ctx, 20*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 20*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						By("Asserting that the previous commit has been persisted")
 						f = MustSucceed(fs.Open("index.domain", os.O_RDONLY))
@@ -974,7 +1155,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							"Writing some data and committing it with auto persist right after",
 						)
 						MustSucceed(w.Write([]byte{11, 12, 13, 14, 15}))
-						Expect(w.Commit(ctx, 25*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 25*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						By(
 							"Asserting that the previous commits have not been persisted",
@@ -1005,11 +1188,15 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 
 						By("Writing some data and committing it")
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
-						Expect(w.Commit(ctx, 15*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						By("Writing some data and committing it")
 						MustSucceed(w.Write([]byte{6, 7, 8, 9, 10}))
-						Expect(w.Commit(ctx, 20*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 20*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						By("Closing the writer")
 						Expect(w.Close()).To(Succeed())
@@ -1037,11 +1224,15 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 
 						By("Writing some data and committing it")
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
-						Expect(w.Commit(ctx, 15*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 15*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						By("Writing some data and committing it")
 						MustSucceed(w.Write([]byte{6, 7, 8, 9, 10}))
-						Expect(w.Commit(ctx, 20*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 20*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 
 						By("Asserting that the commit has been persisted")
 						f := MustSucceed(fs.Open("index.domain", os.O_RDONLY))
@@ -1073,9 +1264,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						rec.Reset()
 
 						MustSucceed(w.Write([]byte{1, 2, 3, 4, 5}))
-						Expect(w.Commit(ctx, 110*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 110*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						MustSucceed(w.Write([]byte{6, 7, 8, 9, 10}))
-						Expect(w.Commit(ctx, 120*telem.SecondTS+1, nil)).To(Succeed())
+						Expect(
+							w.CommitPrefix(ctx, 120*telem.SecondTS+1, w.Len(), nil),
+						).To(Succeed())
 						// Within the persist interval, the index file should not be
 						// touched by commits. Snapshot the count before Close since
 						// Close itself flushes any unpersisted state.
@@ -1100,7 +1295,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						)
 						Expect(w.Close()).To(Succeed())
 						Expect(
-							w.Commit(ctx, telem.TimeStampMax, nil),
+							w.CommitPrefix(ctx, telem.TimeStampMax, w.Len(), nil),
 						).Error().
 							To(MatchError(domain.ErrWriterClosed))
 						Expect(
@@ -1149,7 +1344,7 @@ var _ = Describe("Writer limits", func() {
 				Start: 10 * telem.SecondTS,
 			})))
 			MustSucceed(w.Write([]byte{1, 2, 3, 4}))
-			Expect(w.Commit(ctx, 20*telem.SecondTS, nil)).
+			Expect(w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil)).
 				To(MatchError(domain.ErrOffsetOverflow))
 		})
 
@@ -1167,7 +1362,7 @@ var _ = Describe("Writer limits", func() {
 			}))
 			MustSucceed(w.Write([]byte{1, 2, 3, 4}))
 			Expect(
-				w.Commit(ctx, 20*telem.SecondTS, nil),
+				w.CommitPrefix(ctx, 20*telem.SecondTS, w.Len(), nil),
 			).To(MatchError(domain.ErrFileLimit))
 			Expect(w.Close()).To(Succeed())
 			Expect(w.Write([]byte{5})).Error().To(MatchError(domain.ErrWriterClosed))

@@ -324,22 +324,41 @@ func (c *core) liveIntent(keys []uint32) error {
 	return nil
 }
 
-// takeOver gives w, for each key it writes, the first open segment that no writer
-// holds, whose commits are all durable, and whose last stamp is before the start of w,
-// with the clock, data type, and version of w.
+// takeOver gives w, for each key it writes, an open segment that no writer holds, whose
+// commits are all durable, and whose last stamp is before the start of w, with the
+// clock, data type, and version of w. It takes the segment whose last pointer ends the
+// stretch that the clock keeps, so w can go on with that stretch, or else the first.
 func (s *State) takeOver(w *Writer) {
+	kept := s.core.stretches[w.cfg.Clock]
+	end := telem.NewAlignment(kept.Number, kept.Next)
 	for key, t := range w.types {
+		var taken *segEntry
 		for _, seg := range s.core.channels[key].segs {
-			if seg.holder == nil && !seg.vis.Sealed && seg.vis.Clock == w.cfg.Clock &&
-				seg.vis.DataType == t && seg.vis.Version == s.cfg.Version &&
-				seg.dur.created && seg.dur.length == seg.vis.Length &&
-				endsBefore(seg.vis, w.cfg.Start) {
-				seg.holder = w
-				w.held[key] = seg
+			if seg.holder != nil || seg.vis.Sealed || seg.vis.Clock != w.cfg.Clock ||
+				seg.vis.DataType != t || seg.vis.Version != s.cfg.Version ||
+				!seg.dur.created || seg.dur.length != seg.vis.Length ||
+				!endsBefore(seg.vis, w.cfg.Start) {
+				continue
+			}
+			if taken == nil {
+				taken = seg
+			}
+			if kept.Number != 0 && endsAt(seg.vis, end) {
+				taken = seg
 				break
 			}
 		}
+		if taken != nil {
+			taken.holder = w
+			w.held[key] = taken
+		}
 	}
+}
+
+// endsAt returns true when the last pointer of seg ends right before the alignment a.
+func endsAt(seg Segment, a telem.Alignment) bool {
+	p, ok := seg.Pointers.Last()
+	return ok && p.Alignment.AddSamples(p.Samples) == a
 }
 
 // endsBefore returns true when the last stamp of seg is before at, or seg has none.
@@ -1061,7 +1080,10 @@ func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }
 
-type closeRequest struct{ w *Writer }
+type closeRequest struct {
+	w    *Writer
+	kept Stretch
+}
 
 func (r *closeRequest) fail(err error) { r.w.done <- err }
 
@@ -1073,14 +1095,112 @@ func (r *closeRequest) run(s *State) {
 	for _, seg := range r.w.held {
 		seg.holder = nil
 	}
+	if o, ok := s.core.stretches[r.w.cfg.Clock]; r.kept.Number != 0 &&
+		(!ok || r.kept.Last > o.Last) {
+		s.core.stretches[r.w.cfg.Clock] = r.kept
+	}
 	clear(r.w.held)
 	clear(r.w.claims)
 	r.w.done <- nil
 }
 
+// Stretch is the stretch of a clock that a later writer session may go on with.
+type Stretch struct {
+	// Number is the alignment number of the stretch, and Next the index of its next
+	// sample.
+	Number, Next uint32
+	// Last is the last stamp of the clock, and Step the time from the stamp before it,
+	// or zero when the clock has one stamp.
+	Last telem.TimeStamp
+	Step telem.TimeSpan
+}
+
+// continues returns true when a session whose first stamp is first goes on with s:
+// first comes after the last stamp of s by at most 3 steps.
+func (s Stretch) continues(first telem.TimeStamp) bool {
+	return first > s.Last && telem.TimeSpan(first-s.Last) <= 3*s.Step
+}
+
+// extends returns true when w holds the open segment of its clock and the last pointer
+// of that segment ends at the end of s. The first commit of w then extends the pointer
+// over the gap after s, so the gap stays stored after the commit moves the claims of w.
+func (w *Writer) extends(s Stretch) bool {
+	seg, ok := w.held[w.cfg.Clock]
+	return ok && endsAt(seg.vis, telem.NewAlignment(s.Number, s.Next))
+}
+
+type continueRequest struct {
+	w         *Writer
+	first     telem.TimeStamp
+	stretch   Stretch
+	continues bool
+}
+
+func (r *continueRequest) fail(err error) { r.w.done <- err }
+
+func (r *continueRequest) run(s *State) {
+	r.stretch = s.core.stretches[r.w.cfg.Clock]
+	delete(s.core.stretches, r.w.cfg.Clock)
+	gap := r.stretch.Last + 1
+	r.continues = r.stretch.continues(r.first) && r.w.extends(r.stretch) &&
+		s.free(r.w, gap, r.first-1)
+	if r.continues {
+		for _, c := range r.w.claims {
+			c.start = min(c.start, gap)
+		}
+	}
+	r.w.done <- nil
+}
+
+// free returns true when no stored pointer of a key of w, and no claim of another
+// writer or of a delete on it, reaches [first, last].
+func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
+	if first > last {
+		return true
+	}
+	for key := range w.claims {
+		ch := s.core.channels[key]
+		if ch == nil {
+			continue
+		}
+		if _, ok := ch.overlaps(first, last, false); ok {
+			return false
+		}
+		for _, o := range ch.claims {
+			if o.w != w && o.reaches(first, last) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Continue returns the stretch that the clock of w kept, or a zero Stretch, and true
+// when a session whose first stamp is first goes on with it: first comes within 3 steps
+// after its last stamp, w holds the open segment of its clock whose last pointer ends
+// the stretch, and no stored pointer of a key of w, and no claim of another writer or
+// of a delete, lies between them. The claims of w then start right after that last
+// stamp. The clock keeps no stretch until the next CloseKeeping, so only the session
+// right after a clean one goes on.
+func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
+	r := &continueRequest{w: w, first: first}
+	if err := w.call(r); err != nil {
+		return Stretch{}, false, err
+	}
+	return r.stretch, r.continues, nil
+}
+
 // Close releases the claims of w and the open segments it holds, which a later writer
 // may take over. Call it once the last entry of w is durable.
 func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
+
+// CloseKeeping closes w as Close does, and keeps s as the stretch of its clock for a
+// later session to go on with, unless s has no number or the clock keeps a stretch
+// whose last stamp is not before that of s. Call it only when every alignment of s that
+// w gave out is committed.
+func (w *Writer) CloseKeeping(s Stretch) error {
+	return w.call(&closeRequest{w: w, kept: s})
+}
 
 type claimedRequest struct {
 	snap    *Snapshot
