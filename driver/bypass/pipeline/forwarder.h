@@ -2116,8 +2116,6 @@ class Forwarder {
         while (true) {
             this->report();
             auto config = this->config;
-            const auto newest = this->newest_authorities();
-            cap(config, newest);
             // The writer starts at the oldest outage frame, so its claim covers the
             // replay. After a segment that it gave to the drainer, it starts at the
             // next frame, so the drainer can write the segment in the gap.
@@ -2139,6 +2137,9 @@ class Forwarder {
                 this->stop_queue(this->spool != nullptr);
                 return;
             }
+            // The waits above can add authority changes to the outage.
+            const auto newest = this->newest_authorities();
+            cap(config, newest);
             auto canceler = std::exchange(this->open_canceler, nullptr);
             if (canceler == nullptr) canceler = std::make_shared<freighter::Canceler>();
             {
