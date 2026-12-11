@@ -9,9 +9,9 @@
 
 name: Download run artifact
 description:
-  Downloads an artifact of another workflow run. When the download fails, it waits for
-  the REST budget of the token to reset, then tries one more time. Needs .github/scripts
-  at the root of the workspace.
+  Downloads an artifact of a workflow run. When a download from another run fails, it
+  waits for the REST budget of the token to reset, then tries one more time. Needs
+  .github/scripts at the root of the workspace.
 
 inputs:
   name:
@@ -34,11 +34,30 @@ inputs:
 runs:
   using: composite
   steps:
+    # Without a token, a download reads this run's artifacts at no cost to the REST
+    # budget.
+    - name: Download the artifact of this run
+      id: own
+      if: inputs.run-id == github.run_id
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+
+    - name: Download the artifact of this run again
+      if: steps.own.outcome == 'failure'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+
     # A download from another run calls the REST API with the GITHUB_TOKEN, and every
     # job of the repository spends the same hourly budget of that token.
     # That is the default of github-token. An App token has a budget of its own.
     - name: Download the artifact
       id: first
+      if: inputs.run-id != github.run_id
       continue-on-error: true
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
