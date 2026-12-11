@@ -9,7 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { DataType, errors, id } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
 import type { framer } from "@/framer";
@@ -128,60 +128,113 @@ class FrameHold {
   }
 }
 
+const INITIAL = "return i32(1)";
+const NEXT = "return f64(1)";
+
+/** Counts the writes to the key, echoes that leave its record as it was included. */
+const countWrites = (
+  store: channel.Client["store"],
+  key: channel.Key,
+): { count: () => number; release: () => void } => {
+  let count = 0;
+  const release = store.hold({
+    held: () => [key],
+    written: (keys) => {
+      if (keys.includes(key)) count++;
+    },
+  });
+  return { count: () => count, release };
+};
+
 describe("Check: the re-read of a calculation dispatch", () => {
-  it("Should cache the new data type when a rename echo comes mid-read", async () => {
-    const retrieves = new ResponseHold(/\/channel\/retrieve(\?|$)/);
-    const frames = new FrameHold();
-    const client = createTestClient({ middleware: [retrieves.middleware] });
+  let client: ReturnType<typeof createTestClient>;
+  let frames: FrameHold;
+  let retrieves: ResponseHold;
+  let output: channel.Channel;
+  let calculation: string;
+
+  beforeEach(async () => {
+    retrieves = new ResponseHold(/\/channel\/retrieve(\?|$)/);
+    frames = new FrameHold();
+    client = createTestClient({ middleware: [retrieves.middleware] });
     const open = client.openStreamer.bind(client);
     client.openStreamer = async (config) => frames.wrap(await open(config));
+    output = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.INT32,
+      expression: INITIAL,
+    });
+    expect(output.dataType).toEqual(DataType.INT32);
+    const key = output.payload.calculation;
+    if (key == null) throw new Error("the output names no calculation");
+    calculation = key;
+    await client.channels.retrieve(output.key);
+    await waitForCacheCurrent(client);
+    expect(frames.opened).toBe(true);
+  });
+
+  afterEach(async () => {
+    frames.releaseAll();
+    retrieves.release();
+    await client.close();
+  });
+
+  it("Should cache the new data type when a rename echo comes mid-read", async () => {
+    const { store } = client.channels;
+    // The order of the Console form: the rename, then the calculation.
+    const name = id.create();
+    frames.hold();
+    await client.channels.dispatch(output.key, channel.rename({ name }));
+    retrieves.hold();
+    const set = client.calculations.setExpression(calculation, NEXT);
     try {
-      const output = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.INT32,
-        expression: "return i32(1)",
-      });
-      expect(output.dataType).toEqual(DataType.INT32);
-      const calculation = output.payload.calculation;
-      if (calculation == null) throw new Error("the output names no calculation");
-      await client.channels.retrieve(output.key);
-      await waitForCacheCurrent(client);
-      expect(frames.opened).toBe(true);
-      const { store } = client.channels;
-      // The order of the Console form: the rename, then the calculation.
-      const name = id.create();
-      frames.hold();
-      await client.channels.dispatch(output.key, channel.rename({ name }));
-      retrieves.hold();
-      const set = client.calculations.setExpression(calculation, "return f64(1)");
       await expect.poll(() => retrieves.held).toBe(1);
-      let stamps = 0;
-      const release = store.hold({
-        held: () => [output.key],
-        written: (keys) => {
-          if (keys.includes(output.key)) stamps++;
-        },
-      });
+      const writes = countWrites(store, output.key);
       await expect.poll(() => frames.releaseThrough(name)).toBe(true);
-      await expect.poll(() => stamps).toBeGreaterThan(0);
-      release();
+      await expect.poll(() => writes.count()).toBeGreaterThan(0);
+      writes.release();
       // The frame of the calculation, which holds the new data type, is still held.
       expect(store.get(output.key)?.dataType).toEqual(DataType.INT32);
+    } finally {
       retrieves.release();
       await set;
-      const cached = store.get(output.key)?.dataType;
-      const other = createTestClient();
-      try {
-        const stored = await other.channels.retrieve(output.key);
-        expect(stored.dataType).toEqual(DataType.FLOAT64);
-      } finally {
-        await other.close();
-      }
-      expect(cached).toEqual(DataType.FLOAT64);
-    } finally {
-      frames.releaseAll();
-      retrieves.release();
-      await client.close();
     }
+    const cached = store.get(output.key)?.dataType;
+    const other = createTestClient();
+    try {
+      const stored = await other.channels.retrieve(output.key);
+      expect(stored.dataType).toEqual(DataType.FLOAT64);
+    } finally {
+      await other.close();
+    }
+    expect(cached).toEqual(DataType.FLOAT64);
+  });
+
+  it("Should cache the new data type from the re-read alone", async () => {
+    frames.hold();
+    await client.calculations.setExpression(calculation, NEXT);
+    expect(client.channels.store.get(output.key)?.dataType).toEqual(DataType.FLOAT64);
+  });
+
+  it("Should cache the new data type when its own echo comes mid-read", async () => {
+    const { store } = client.channels;
+    frames.hold();
+    retrieves.hold();
+    const set = client.calculations.setExpression(calculation, NEXT);
+    try {
+      await expect.poll(() => retrieves.held).toBe(1);
+      const writes = countWrites(store, output.key);
+      frames.releaseAll();
+      // The echo drops the re-read, so only the echo can bring the new data type.
+      await expect.poll(() => writes.count()).toBeGreaterThan(0);
+      writes.release();
+      await expect
+        .poll(() => store.get(output.key)?.dataType)
+        .toEqual(DataType.FLOAT64);
+    } finally {
+      retrieves.release();
+      await set;
+    }
+    expect(store.get(output.key)?.dataType).toEqual(DataType.FLOAT64);
   });
 });
