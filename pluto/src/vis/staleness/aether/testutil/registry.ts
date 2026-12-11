@@ -26,7 +26,7 @@ export const createRegistry = <S extends { stale: boolean }>(
 
     override afterUpdate(): void {
       onUpdate?.(this.state);
-      if (!this.state.stale) this.setState((s) => ({ ...s, stale: true }));
+      if (!this.state.stale) this.setState((s: S) => ({ ...s, stale: true }));
     }
   }
   return { [type]: Stale };

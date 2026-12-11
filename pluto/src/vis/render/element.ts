@@ -9,13 +9,19 @@
 
 import type { box, xy } from "@synnaxlabs/x";
 
-import type { CanvasVariant } from "@/vis/render/context";
+import type { Canvas2DVariant, CanvasVariant, Context } from "@/vis/render/context";
 
 /** One step of a view's draw, on one canvas. A view draws its passes in order. */
 export interface Pass {
   readonly key: string;
   readonly canvas: CanvasVariant;
 }
+
+/** A pass on the lower 2D canvas, which draws under the GL canvas. */
+export const LOWER_2D: Pass = { key: "lower2d", canvas: "lower2d" };
+
+/** A pass on the upper 2D canvas, which draws over the GL canvas. */
+export const UPPER_2D: Pass = { key: "upper2d", canvas: "upper2d" };
 
 /**
  * What a view gives each element to lay out. A view extends it with its coordinates.
@@ -49,11 +55,27 @@ export interface Element<C extends LayoutContext, L, H = never> {
   layout: (ctx: C) => L;
   /** @returns what the element drew at point, or null. */
   hit?: (layout: L, point: xy.XY) => H | null;
-  /** Draws the layout in the pass of ctx. */
+  /**
+   * Draws the layout in the pass of ctx. It can leave the transform, clip, and styles
+   * of a 2D canvas set: the view puts them back after each element.
+   */
   draw: (layout: L, ctx: DrawContext<H>) => void;
   /** Sets state for main, starts queries, and asks for later frames. */
   afterDraw?: (layout: L, hit: H | null) => void;
 }
+
+/**
+ * @returns true when c has the shape of an element. The check cannot see the context
+ * that c lays out with, so the caller must give it a context of type C.
+ */
+export const isElement = <C extends LayoutContext, T extends object = object>(
+  c: T,
+): c is T & Element<C, unknown, unknown> =>
+  "passes" in c &&
+  "layout" in c &&
+  "draw" in c &&
+  typeof c.layout === "function" &&
+  typeof c.draw === "function";
 
 /** An element and the layout that it made for this frame. */
 export interface Entry {
@@ -110,26 +132,65 @@ export const findHit = (
 };
 
 /**
- * Draws entries pass by pass, in order inside each pass, on canvases only. An element
- * that throws does not stop the others.
+ * Draws entries pass by pass, in order inside each pass, on canvases only. After each
+ * element, it puts back the transform, clip, and styles of the 2D canvas of the pass,
+ * so an element can leave them set. An element that throws does not stop the others.
  * @returns the errors that the draws threw, in draw order.
  */
 export const drawPasses = (
   passes: readonly Pass[],
   entries: readonly Entry[],
   canvases: readonly CanvasVariant[],
+  renderCtx: Pick<Context, Canvas2DVariant>,
 ): unknown[] => {
   const errors: unknown[] = [];
   passes.forEach((pass) => {
     if (!canvases.includes(pass.canvas)) return;
+    const canvas = pass.canvas === "gl" ? null : renderCtx[pass.canvas];
     entries.forEach((en) => {
       if (!en.passes.includes(pass)) return;
+      const saves = canvas?.saves ?? 0;
+      canvas?.save();
       try {
         en.draw(pass);
       } catch (e) {
         errors.push(e);
+      } finally {
+        while (canvas != null && canvas.saves > saves) canvas.restore();
       }
     });
+  });
+  return errors;
+};
+
+/**
+ * Lays out each element with ctx, draws the layouts pass by pass on the canvases of
+ * ctx, and then runs the side effects of each element. An element that throws does not
+ * stop the others. See {@link drawPasses} for what each draw may leave set.
+ * @returns the errors that the elements threw, in order.
+ */
+export const drawElements = <C extends LayoutContext, L, H>(
+  passes: readonly Pass[],
+  elements: readonly Element<C, L, H>[],
+  ctx: C,
+  renderCtx: Pick<Context, Canvas2DVariant>,
+): unknown[] => {
+  const errors: unknown[] = [];
+  const entries: Entry[] = [];
+  elements.forEach((el) => {
+    try {
+      entries.push(entry(el, el.layout(ctx)));
+    } catch (e) {
+      errors.push(e);
+    }
+  });
+  errors.push(...drawPasses(passes, entries, ctx.canvases, renderCtx));
+  entries.forEach((en) => {
+    try {
+      en.afterDraw();
+    } catch (e) {
+      errors.push(e);
+    }
   });
   return errors;
 };

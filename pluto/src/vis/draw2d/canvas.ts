@@ -231,6 +231,11 @@ export class Canvas {
     this.zoom = this.zooms.pop() ?? 1;
   }
 
+  /** The number of saves that no restore has matched yet. */
+  get saves(): number {
+    return this.zooms.length;
+  }
+
   get font(): string {
     return this.cachedFont ?? this.ctx.font;
   }
