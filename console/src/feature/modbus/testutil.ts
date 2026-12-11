@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, modbus, rack, Synnax } from "@synnaxlabs/client";
+import {
+  type device,
+  type modbus,
+  type rack,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 import { Device } from "@/feature/modbus/device";
@@ -70,4 +76,23 @@ export const createModbusDevice = async (client: Synnax): Promise<device.Device>
     configured: true,
     properties: {},
   });
+};
+
+/**
+ * Saves each channel in the config of a task, by its key, as the Console form saves an
+ * edit. Resolves once the Core holds the edits.
+ */
+export const saveTaskChannels = async (
+  client: Synnax,
+  key: task.Key,
+  channels: { key: string }[],
+): Promise<void> => {
+  await client.tasks.retrieve({ key });
+  await client.tasks.dispatch(
+    key,
+    channels.map((value) =>
+      task.set({ path: ["config", "channels", value.key], value }),
+    ),
+  );
+  await client.tasks.settled(key);
 };
