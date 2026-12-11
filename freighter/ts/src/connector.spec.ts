@@ -47,6 +47,7 @@ import {
   type Connector,
   defaultConnector,
   HTTPClient,
+  RequiresTLS,
   trustCA,
   Unreachable,
   UntrustedCertificate,
@@ -717,6 +718,18 @@ describe("proxies", () => {
     vi.stubEnv("NO_PROXY", "127.0.0.1");
     await sendAndStream(true, ca);
     expect(tunnels).toEqual([]);
+  });
+
+  it("should not read an untrusted proxy certificate as a target with TLS", async () => {
+    vi.stubEnv("HTTP_PROXY", tlsProxyURL);
+    const err = await new HTTPClient({
+      endpoint: plainEndpoint,
+      codec: binary.JSON_CODEC,
+    })
+      .send("/", { message: "hi" }, messageZ, messageZ)
+      .catch((e: unknown) => e);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(RequiresTLS.matches(err)).toBe(false);
   });
 
   describe("with the CA of an HTTPS proxy in the system certificate store", () => {
