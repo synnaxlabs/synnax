@@ -527,6 +527,11 @@ jobs:
         -gcflags=all=-dwarf=false
         '-gcflags=github.com/synnaxlabs/synnax/...=-dwarf=false -l' -ldflags=-w
       SYNNAX_TEST_FULL_SWEEP: ${{ inputs.full_sweep }}
+      # A --cover build recompiles, for each suite, its package and each package of the
+      # suite that imports it, so the warm cache serves none of them. That takes about
+      # half of the Ubuntu Core build. The pull request already sent its coverage, so a
+      # merge group builds and runs the same suites without it.
+      COVERED: ${{ github.event_name != 'merge_group' }}
       # A filter leaves most suites with no specs, so a filtered run counts the specs
       # that ran, and the specs job fails it when no suite of an OS ran one.
       FILTERED:
@@ -709,8 +714,8 @@ jobs:
       # build weight, so suites that import the same changed packages share one build of
       # them. Other runs restore the cache that only shard 1 saves, so each shard takes
       # every nth suite in path order, and shard 1 builds most of the packages the
-      # others import. On Linux and Windows, one link per CPU of a --race --cover Core
-      # suite runs the runner out of memory. The suites build before Ginkgo runs them,
+      # others import. On Linux and Windows, one link per CPU of a --race Core suite
+      # runs the runner out of memory. The suites build before Ginkgo runs them,
       # so its timeout does not count a slow build. ginkgo run strips the symbols of
       # the binaries it builds, but ginkgo build keeps them unless told.
       - name: Build the Ginkgo suites
@@ -720,12 +725,10 @@ jobs:
         shell: bash
         env:
           FLAGS:
-            ${{ runner.os == 'macOS' && '--compilers=1' || '--compilers=2 --cover
-            --race' }}
+            ${{ runner.os == 'macOS' && '--compilers=1' || '--compilers=2 --race' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
-          PREBUILD: ${{ runner.os == 'Linux' }}
         run: |
           if [[ $WARMED == true ]]; then
             suites=$("$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.sh" "$SHARD" \
@@ -736,30 +739,11 @@ jobs:
           fi
           echo "suites=${suites//$'\n'/ }" >> "$GITHUB_OUTPUT"
           read -ra flags <<< "$FLAGS"
-          read -ra suites <<< "${suites//$'\n'/ }"
-          echo "suites: ${#suites[@]}; cpus: $(nproc)"; free -m
-          vmstat -n -S M 10 > "$RUNNER_TEMP/vmstat.txt" &
-          sampler=$!
-          SECONDS=0
-          if [[ ${PREBUILD:-} == true ]]; then
-            go list -export -race -deps -test -f '{{.ImportPath}}' "${suites[@]}" \
-              > /dev/null
-            echo "prebuild seconds: $SECONDS"
-            go tool ginkgo build --compilers=2 --race '--ldflags=-s -w' "${suites[@]}" \
-              > /dev/null
-            echo "no-cover build seconds: $SECONDS"
-            go tool ginkgo build --compilers=2 --race '--ldflags=-s -w' "${suites[@]}" \
-              > /dev/null
-            echo "no-cover relink seconds: $SECONDS"
+          if [[ $COVERED == true && $RUNNER_OS != macOS ]]; then
+            flags+=(--cover)
           fi
+          read -ra suites <<< "${suites//$'\n'/ }"
           go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
-          echo "build seconds: $SECONDS"
-          kill "$sampler"
-          awk 'NR > 2 { if ($3 > swap) swap = $3; if (min == "" || $4 < min) min = $4;
-            si += $7; so += $8; id += $15; wa += $16; n++ }
-            END { printf "peak swap %d MB, min free %d MB, swap in %d, swap out %d, " \
-              "idle %.0f%%, iowait %.0f%%\n", swap, min, si, so, id / n, wa / n }' \
-            "$RUNNER_TEMP/vmstat.txt"
         working-directory: ${{ inputs.directory }}
 
       # A suite that fails to build fails the job, and the suites that built still run.
@@ -769,13 +753,16 @@ jobs:
         shell: bash
         env:
           FLAGS:
-            ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover
-            --coverprofile=cover.out' }} ${{ inputs.ginkgo_flags }}
+            ${{ runner.os == 'macOS' && '--procs=2' || '-p' }} ${{ inputs.ginkgo_flags
+            }}
           COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
           REPORT: ginkgo.json
           SUITES: ${{ steps.build.outputs.suites }}
         run: |
           read -ra flags <<< "$FLAGS"
+          if [[ $COVERED == true && $RUNNER_OS != macOS ]]; then
+            flags+=(--cover --coverprofile=cover.out)
+          fi
           read -ra names <<< "$SUITES"
           suites=()
           for suite in "${names[@]}"; do
@@ -843,10 +830,9 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: Upload coverage
-        if: runner.os != 'macOS' && !inputs.warm
+        if: runner.os != 'macOS' && !inputs.warm && env.COVERED == 'true'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         timeout-minutes: 10
-        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
