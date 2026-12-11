@@ -25,6 +25,10 @@ const Target = ({ path, id }: { path: string[]; id: string }): ReactElement => (
 
 const at = (x: number, y: number) => ({ clientX: x, clientY: y });
 
+const rawUpdate = (el: HTMLElement, x: number, y: number): void => {
+  fireEvent(el, new MouseEvent("pointerrawupdate", { bubbles: true, ...at(x, y) }));
+};
+
 const nextFrame = (): void =>
   act(() => {
     vi.advanceTimersToNextFrame();
@@ -129,6 +133,21 @@ describe("Canvas.Pointer", () => {
     nextFrame();
     expect(pointer.value.target).toEqual(A);
     expect(sent).toHaveLength(1);
+  });
+
+  it("should send a raw update at once and skip the pointermove after it", async () => {
+    const { a, pointer, sent } = mount();
+    rawUpdate(a, 130, 90);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    fireEvent.pointerMove(a, at(120, 70));
+    nextFrame();
+    fireEvent.pointerMove(a, at(140, 90));
+    nextFrame();
+    await waitFor(() => expect(pointer.value.position).toEqual({ x: 40, y: 40 }));
+    expect(sent.map((s) => s.position)).toEqual([
+      { x: 30, y: 40 },
+      { x: 40, y: 40 },
+    ]);
   });
 
   it("should throw when no Canvas.Pointer is above it", () => {

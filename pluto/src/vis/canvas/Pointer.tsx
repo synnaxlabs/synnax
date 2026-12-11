@@ -126,16 +126,29 @@ export const usePointer = (
   }, [enabled, leave, target]);
   return (el) => {
     if (el == null) return;
+    // Chromium sends a pointermove only at the next frame, often after the worker's
+    // frame starts, and a pointerrawupdate as soon as the input arrives. A pointermove
+    // after a raw update repeats it. Other browsers, insecure origins, and dispatched
+    // events send only the pointermove.
+    let raw = false;
+    const handleRawUpdate = (e: Event): void => {
+      raw = true;
+      // lib.dom types pointerrawupdate as an Event, but browsers send a PointerEvent.
+      if (enabledRef.current) move(target, xy.construct(e as PointerEvent));
+    };
     const handleMove = (e: PointerEvent): void => {
-      if (enabledRef.current) move(target, xy.construct(e));
+      if (raw) raw = false;
+      else if (enabledRef.current) move(target, xy.construct(e));
     };
     const handleLeave = (): void => leave(target);
+    el.addEventListener("pointerrawupdate", handleRawUpdate);
     el.addEventListener("pointermove", handleMove);
     el.addEventListener("pointerleave", handleLeave);
     el.addEventListener("pointerdown", flush);
     el.addEventListener("pointerup", flush);
     el.addEventListener("wheel", flush, { passive: true });
     return () => {
+      el.removeEventListener("pointerrawupdate", handleRawUpdate);
       el.removeEventListener("pointermove", handleMove);
       el.removeEventListener("pointerleave", handleLeave);
       el.removeEventListener("pointerdown", flush);
