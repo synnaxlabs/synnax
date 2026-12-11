@@ -2126,6 +2126,7 @@ describe("a fetch against a write during it", () => {
       { read: 6, shown: "read" },
       { read: 5, shown: "read" },
       { read: 4, shown: "frame" },
+      { read: 0, shown: "frame" },
     ])(
       "should show the $shown when the fetch read seq $read and a frame at seq 5 came",
       async ({ read, shown }) => {
@@ -2168,7 +2169,7 @@ describe("a fetch against a write during it", () => {
       expect(skipped).toHaveBeenCalledExactlyOnceWith(["k1"]);
     });
 
-    it("should show each read at seq 0 from a Core that reports no seq", async () => {
+    it("should show each read at seq 0, before the first commit since a Core boot", async () => {
       const table = new query.Table<string, Doc>(TABLE_PARAMS);
       ingest(table, doc("a"), { seq: 0 });
       await table.track(async (since) => ingest(table, doc("read"), { since, seq: 0 }));
