@@ -275,7 +275,7 @@ class Parser {
         return parse_value<T>(path, *iter);
     }
 
-    /// @brief Helper method to parse JSON and handle errors
+    /// @brief runs parser, and records a parse error as an error at the root.
     void parse_with_err_handling(const std::function<json()> &parser) {
         try {
             config = parser();
