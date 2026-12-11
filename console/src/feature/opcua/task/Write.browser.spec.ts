@@ -41,7 +41,7 @@ import {
 
 const client = createTestClient();
 
-preloadForms(OPCUA.Task.FORMS);
+await preloadForms(OPCUA.Task.FORMS);
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.

@@ -79,7 +79,7 @@ const synnax::icd::CANIdentifier *identifier(const synnax::icd::Message &msg) {
 }
 
 x::errors::Error check_fd(
-    const bus::Device<synnax::can::Properties> &dev,
+    const bus::Device<synnax::can::bus::Bus> &dev,
     const synnax::icd::ICD &ic,
     const synnax::icd::Message &msg
 ) {
