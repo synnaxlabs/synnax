@@ -107,6 +107,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Cluster]()).To(Equal("kafka_cluster"))
+			Expect(types.Name[*v0.Cluster]()).To(Equal("kafka_cluster"))
 		})
 	})
 	Describe("Credentials", func() {

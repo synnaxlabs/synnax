@@ -66,10 +66,14 @@ std::mt19937 random_generator(const std::string &suite_name) {
 }
 
 std::string make_unique_channel_name(const std::string &base_name) {
-    static std::random_device rd;
-    static std::mt19937 gen(rd());
-    static std::uniform_int_distribution<> dis(1, 99999999);
-    return base_name + "_" + std::to_string(dis(gen));
+    // Many processes create thousands of channels on one Core, so a 64-bit suffix
+    // keeps the chance that two names match negligible.
+    static std::mt19937_64 gen = [] {
+        std::random_device rd;
+        std::seed_seq seed{rd(), rd(), rd(), rd()};
+        return std::mt19937_64(seed);
+    }();
+    return base_name + "_" + std::to_string(gen());
 }
 
 synnax::channel::Channel create_virtual_channel(

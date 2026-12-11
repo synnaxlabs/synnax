@@ -381,32 +381,10 @@ TEST(Devices, FailsOnlyOnDeviceThatCannotConnect) {
 /// @brief it should fail to configure a task with no device and no entry or target, and
 /// name each.
 TEST(TCPFactory, NamesMissingFields) {
-    x::breaker::Breaker cancel;
-    const auto factory = create_factory();
-    for (const auto &[type, description]:
-         std::vector<std::pair<std::string, std::string>>{
-             {READ_TASK_TYPE,
-              "device: this field is required\nentries: at least one entry must be "
-              "enabled"},
-             {WRITE_TASK_TYPE,
-              "device: this field is required\ntargets: at least one target must be "
-              "enabled"},
-         }) {
-        const auto ctx = std::make_shared<task::MockContext>(nullptr);
-        cancel.start();
-        const auto [tsk, handled] = factory->configure_task(
-            ctx,
-            synnax::task::Task{.name = "t", .type = type},
-            "start-cmd",
-            cancel
-        );
-        cancel.stop();
-        ASSERT_TRUE(handled);
-        ASSERT_EQ(tsk, nullptr);
-        const auto statuses = ctx->snapshot();
-        ASSERT_EQ(statuses.size(), 1);
-        ASSERT_EQ(statuses[0].message, "Failed to configure task");
-        ASSERT_EQ(statuses[0].description, description);
-    }
+    bus::testutil::expect_missing_fields(
+        *create_factory(),
+        READ_TASK_TYPE,
+        WRITE_TASK_TYPE
+    );
 }
 }
