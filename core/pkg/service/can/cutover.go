@@ -54,8 +54,8 @@ func newLegacyProperties() legacyProperties {
 // legacyMigration moves each CAN device of the legacy device table into the bus table
 // under the same key, so the task configs that name the device name the bus. Each
 // moved device keeps its status and the channels that deploys made. A device whose key
-// is not a UUID, whose properties do not decode, or whose bus is invalid is
-// quarantined. Every CAN device leaves the legacy table.
+// is not a UUID, whose properties do not decode, or whose bus is invalid is dropped.
+// Every CAN device leaves the legacy table.
 func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 	return migrate.New(
 		"v63_can_typed_buses",
@@ -97,7 +97,8 @@ func moveDevice(
 ) error {
 	key, err := uuid.Parse(d.Key)
 	if err != nil {
-		return device.Quarantine(ctx, tx, ins, d, "the device key is not a UUID")
+		device.Drop(ins, d, "the device key is not a UUID")
+		return nil
 	}
 	p := newLegacyProperties()
 	b, err := json.Marshal(d.Properties)
@@ -106,7 +107,8 @@ func moveDevice(
 	}
 	if err != nil {
 		reason := errors.Wrap(err, "properties do not decode").Error()
-		return device.Quarantine(ctx, tx, ins, d, reason)
+		device.Drop(ins, d, reason)
+		return nil
 	}
 	next := newBus(key, d, p)
 	dropped, err := buses.DropDangling(ctx, tx, &next)
@@ -124,7 +126,8 @@ func moveDevice(
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		return device.Quarantine(ctx, tx, ins, d, err.Error())
+		device.Drop(ins, d, err.Error())
+		return nil
 	}
 	if d.Group != nil {
 		ins.L.Warn(
