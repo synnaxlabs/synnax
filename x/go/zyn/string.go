@@ -149,7 +149,9 @@ func (s StringZ) Parse(data, dest any) error {
 			}
 			dataVal = dataVal.Elem()
 		}
-		if strData, ok = formatScalar(dataVal); !ok {
+		if id, isUUID := reflect.TypeAssert[uuid.UUID](dataVal); isUUID {
+			strData = id.String()
+		} else if strData, ok = formatScalar(dataVal); !ok {
 			return invalidStringTypeError(dataVal)
 		}
 	}
