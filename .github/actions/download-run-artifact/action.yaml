@@ -23,6 +23,9 @@ inputs:
   run-id:
     description: ID of the workflow run that holds the artifact
     required: true
+  github-token:
+    description: Token that reads the run and its REST budget
+    default: ${{ github.token }}
   max-wait-seconds:
     description:
       Longest wait for the REST budget to reset. Keep it below the job's timeout.
@@ -33,6 +36,7 @@ runs:
   steps:
     # A download from another run calls the REST API with the GITHUB_TOKEN, and every
     # job of the repository spends the same hourly budget of that token.
+    # That is the default of github-token. An App token has a budget of its own.
     - name: Download the artifact
       id: first
       continue-on-error: true
@@ -41,14 +45,14 @@ runs:
         name: ${{ inputs.name }}
         path: ${{ inputs.path }}
         run-id: ${{ inputs.run-id }}
-        github-token: ${{ github.token }}
+        github-token: ${{ inputs.github-token }}
 
     # A failure that was not a rate limit fails again on the second try.
     - name: Wait for the REST budget
       if: steps.first.outcome == 'failure'
       shell: bash
       env:
-        GH_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ inputs.github-token }}
         MAX_WAIT_SECONDS: ${{ inputs.max-wait-seconds }}
       run: .github/scripts/wait_rest_budget.sh "$MAX_WAIT_SECONDS"
 
@@ -59,4 +63,4 @@ runs:
         name: ${{ inputs.name }}
         path: ${{ inputs.path }}
         run-id: ${{ inputs.run-id }}
-        github-token: ${{ github.token }}
+        github-token: ${{ inputs.github-token }}
