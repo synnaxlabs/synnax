@@ -105,7 +105,7 @@ type Iterator struct {
 	// track holds the series that the iterator read.
 	track
 	// time holds the stamps of the series of track when the iterator is timed. It keeps
-	// its storage across reads, and timeKeys and timeSeries back it for one series.
+	// its storage across reads.
 	time track
 	// segments is scratch space for the index segments of a read.
 	segments []index.Segment
@@ -125,11 +125,12 @@ type Iterator struct {
 	// groupSize is the number of samples per aggregation group over bounds on the clock
 	// of the current range. groups holds the size of each clock that the iterator sized
 	// since bounds last changed, and groupArr backs it for one clock.
-	groupSize  uint32
-	groups     []clockGroup
-	groupArr   [1]clockGroup
-	timeKeys   [1]channel.Key
-	timeSeries [1]telem.Series
+	groupSize uint32
+	groups    []clockGroup
+	groupArr  [1]clockGroup
+	// timeKeyArr and timeSeriesArr back time for one series.
+	timeKeyArr    [1]channel.Key
+	timeSeriesArr [1]telem.Series
 }
 
 // track holds the series that a read gives under their keys, with summaries of the cut
@@ -189,7 +190,7 @@ func newIterator(
 		i.aggregation, i.pointLimit = r.Aggregation, r.PointLimit
 	}
 	i.groups = i.groupArr[:0]
-	i.time.keys, i.time.series = i.timeKeys[:0], i.timeSeries[:0]
+	i.time.keys, i.time.series = i.timeKeyArr[:0], i.timeSeriesArr[:0]
 	i.SetBounds(cfg.Bounds)
 	return i
 }
@@ -236,13 +237,15 @@ func (i *Iterator) EndAfter(ctx context.Context, n int64) (telem.TimeStamp, erro
 	return end, channel.Wrap(i.Channel.Key, err)
 }
 
+// Value returns the series of the last read. Later calls do not change the frame.
 func (i *Iterator) Value() channel.Frame { return i.frame() }
 
 // Time returns the stamps of the series of Value when the iterator is timed: for each
 // series, a series of the same alignment bounds and multiple under the key of its
 // clock, reduced as the series is. A reduced point takes the stamp of the samples of
 // the clock in its group within the bounds, cut at the last seek, even when the series
-// holds only part of the group. The next seek or read reuses the storage of the frame.
+// holds only part of the group. The frame stays valid until the next seek, MoveTo,
+// SetBounds, or read.
 func (i *Iterator) Time() channel.Frame { return i.time.frame() }
 
 func (i *Iterator) View() telem.TimeRange { return i.view }
@@ -791,14 +794,8 @@ func (i *Iterator) read(
 			}
 			joined := i.Timed && i.joins(res)
 			used += i.consumed(i.append(i.Channel.Key, res), res.srcLen)
-			if i.Timed {
-				if res, err = i.readTime(ctx, seg, tr); err != nil {
-					return 0, err
-				}
-				if joined {
-					res.series = i.dropGroup(res.series, false)
-				}
-				i.time.append(res.series.Clock, res)
+			if err = i.addTime(ctx, seg, tr, joined, false); err != nil {
+				return 0, err
 			}
 			start += seg.Len
 		}
@@ -812,17 +809,38 @@ func (i *Iterator) read(
 		}
 		joined := i.Timed && i.joinsFront(res)
 		used += i.consumed(i.prepend(i.Channel.Key, res), res.srcLen)
-		if i.Timed {
-			if res, err = i.readTime(ctx, seg, tr); err != nil {
-				return 0, err
-			}
-			if joined {
-				res.series = i.dropGroup(res.series, true)
-			}
-			i.time.prepend(res.series.Clock, res)
+		if err = i.addTime(ctx, seg, tr, joined, true); err != nil {
+			return 0, err
 		}
 	}
 	return used, nil
+}
+
+// addTime adds the stamps of seg within tr to the time track when the iterator is
+// timed, in front of it when front is set. When joined is set, the series of seg joined
+// a group of the track, so its stamps go in without that group.
+func (i *Iterator) addTime(
+	ctx context.Context,
+	seg index.Segment,
+	tr telem.TimeRange,
+	joined, front bool,
+) error {
+	if !i.Timed {
+		return nil
+	}
+	res, err := i.readTime(ctx, seg, tr)
+	if err != nil {
+		return err
+	}
+	if joined {
+		res.series = i.dropGroup(res.series, front)
+	}
+	if front {
+		i.time.prepend(res.series.Clock, res)
+	} else {
+		i.time.append(res.series.Clock, res)
+	}
+	return nil
 }
 
 // segmentRead is the result of reading one index segment.
