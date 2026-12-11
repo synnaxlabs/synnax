@@ -1405,27 +1405,21 @@ func reorderAuthorityEntries(tokens []antlr.Token) []antlr.Token {
 			tokens[i+1].GetTokenType() == parser.ArcLexerLPAREN {
 			result = append(result, tokens[i], tokens[i+1])
 			i += 2
-			var entries []authorityEntry
+			var (
+				entries []authorityEntry
+				entry   authorityEntry
+			)
 			for i < len(tokens) && tokens[i].GetTokenType() != parser.ArcLexerRPAREN {
-				switch tokens[i].GetTokenType() {
-				case parser.ArcLexerINTEGER_LITERAL:
-					entries = append(entries, authorityEntry{
-						tokens:    []antlr.Token{tokens[i]},
-						isDefault: true,
-					})
-					i++
-				case parser.ArcLexerIDENTIFIER:
-					entry := authorityEntry{tokens: []antlr.Token{tokens[i]}}
-					i++
-					if i < len(tokens) &&
-						tokens[i].GetTokenType() == parser.ArcLexerINTEGER_LITERAL {
-						entry.tokens = append(entry.tokens, tokens[i])
-						i++
-					}
+				entry.tokens = append(entry.tokens, tokens[i])
+				if tokens[i].GetTokenType() == parser.ArcLexerINTEGER_LITERAL {
+					entry.isDefault = len(entry.tokens) == 1
 					entries = append(entries, entry)
-				default:
-					i++
+					entry = authorityEntry{}
 				}
+				i++
+			}
+			if len(entry.tokens) > 0 {
+				entries = append(entries, entry)
 			}
 			for _, e := range entries {
 				if e.isDefault {
