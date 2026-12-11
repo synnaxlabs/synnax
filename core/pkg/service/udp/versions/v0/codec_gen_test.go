@@ -84,6 +84,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.ReadConfig]()).To(Equal("udp_read_config"))
+			Expect(types.Name[*v0.ReadConfig]()).To(Equal("udp_read_config"))
 		})
 	})
 	Describe("WriteConfig", func() {
@@ -137,6 +138,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.WriteConfig]()).To(Equal("udp_write_config"))
+			Expect(types.Name[*v0.WriteConfig]()).To(Equal("udp_write_config"))
 		})
 	})
 })

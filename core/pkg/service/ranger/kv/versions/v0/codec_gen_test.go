@@ -48,6 +48,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Pair]()).To(Equal("KVPair"))
+			Expect(types.Name[*v0.Pair]()).To(Equal("KVPair"))
 		})
 	})
 })
