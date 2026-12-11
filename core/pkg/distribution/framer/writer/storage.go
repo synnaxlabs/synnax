@@ -40,12 +40,7 @@ func (s *Service) newStorage(
 	channels []cesium.Channel,
 	leased leasedChannels,
 ) (StreamWriter, error) {
-	indexes := make(map[cesium.ChannelKey]cesium.ChannelKey, len(channels))
-	for _, ch := range channels {
-		if !ch.IsIndex && ch.Index != 0 {
-			indexes[ch.Key] = ch.Index
-		}
-	}
+	indexes := channel.StampedIndexes(channels)
 	var (
 		autoIndex *indexStamper
 		err       error

@@ -11,11 +11,13 @@ package gorp
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/gorp/internal/key"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -27,6 +29,9 @@ type IdempotencyRecord[K Key] struct {
 	Hash []byte
 	// CreatedAt is when the create ran.
 	CreatedAt telem.TimeStamp
+	// Data is what the caller stores to replay the create, such as a sealed secret
+	// that the entries do not keep. It is nil when the caller stores nothing.
+	Data []byte
 }
 
 // storedIdempotencyRecord is the stored form of an IdempotencyRecord. Keys hold the
@@ -35,6 +40,7 @@ type storedIdempotencyRecord struct {
 	Keys      []string `msgpack:"keys"`
 	Hash      []byte   `msgpack:"hash"`
 	CreatedAt int64    `msgpack:"created_at"`
+	Data      []byte   `msgpack:"data,omitempty"`
 }
 
 // IdempotencyIndex maps a scope and an idempotency key to the record of the create that
@@ -78,6 +84,7 @@ func (i IdempotencyIndex[K]) Get(
 		Keys:      keys,
 		Hash:      stored.Hash,
 		CreatedAt: telem.TimeStamp(stored.CreatedAt),
+		Data:      stored.Data,
 	}, nil
 }
 
@@ -97,15 +104,67 @@ func (i IdempotencyIndex[K]) Set(
 		Keys:      make([]string, len(rec.Keys)),
 		Hash:      rec.Hash,
 		CreatedAt: int64(rec.CreatedAt),
+		Data:      rec.Data,
 	}
 	for j, ek := range rec.Keys {
 		stored.Keys[j] = key.Format(ek)
 	}
+	return put(ctx, tx, key.Idempotency(i.typeName, scope, k), stored)
+}
+
+func put(ctx context.Context, tx Tx, k []byte, stored storedIdempotencyRecord) error {
 	b, err := msgpack.Marshal(stored)
 	if err != nil {
 		return err
 	}
-	return tx.Set(ctx, key.Idempotency(i.typeName, scope, k), b)
+	return tx.Set(ctx, k, b)
+}
+
+// clearData removes, in tx, the data of each record whose create made one of keys.
+func (i IdempotencyIndex[K]) clearData(ctx context.Context, tx Tx, keys []K) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	formatted := make(set.Set[string], len(keys))
+	for _, k := range keys {
+		formatted.Add(key.Format(k))
+	}
+	it, err := tx.OpenIterator(
+		kv.IterPrefix([]byte(key.IdempotencyPrefix + i.typeName + "\x00")),
+	)
+	if err != nil {
+		return err
+	}
+	type cleared struct {
+		key    []byte
+		record storedIdempotencyRecord
+	}
+	var toClear []cleared
+	for it.First(); it.Valid(); it.Next() {
+		var stored storedIdempotencyRecord
+		if err = msgpack.Unmarshal(it.Value(), &stored); err != nil {
+			return errors.Combine(err, it.Close())
+		}
+		if len(stored.Data) == 0 {
+			continue
+		}
+		if slices.ContainsFunc(stored.Keys, formatted.Contains) {
+			stored.Data = nil
+			toClear = append(toClear, cleared{
+				key:    append([]byte(nil), it.Key()...),
+				record: stored,
+			})
+		}
+	}
+	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+		return err
+	}
+	for _, c := range toClear {
+		if err = put(ctx, tx, c.key, c.record); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SweepIdempotency deletes, in tx, the idempotency records of every table created

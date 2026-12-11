@@ -1398,6 +1398,174 @@ var _ = Describe("Framer", func() {
 				})
 			}
 		})
+
+		Describe("The indexes of a writer that auto indexes", func() {
+			// createIndexed creates an index and a data channel of it.
+			createIndexed := func(ctx SpecContext) (channel.Channel, channel.Channel) {
+				GinkgoHelper()
+				index := createIndex(ctx)
+				data := channel.Channel{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Channel.NewWriter(tx).Create(ctx, &data)
+				})).To(Succeed())
+				return index, data
+			}
+			// open sends the config of a writer of data at 1s to the API, for a new
+			// user that may create the channels of creatable. It returns the user, the
+			// client stream, and the error that the writer returns.
+			open := func(
+				ctx SpecContext,
+				data channel.Channel,
+				autoIndex bool,
+				creatable ...channel.Channel,
+			) (
+				user.User,
+				freighter.ClientStream[
+					apiframer.WriterRequest,
+					apiframer.WriterResponse,
+				],
+				chan error,
+			) {
+				GinkgoHelper()
+				u := MustSucceed(rbactestutil.CreateUser(
+					ctx, db, rbacSvc, userSvc,
+					user.User{Name: "api-framer-" + uuid.New().String()},
+				))
+				MustSucceed(rbactestutil.Grant(
+					ctx, db, rbacSvc, userSvc, u.Key,
+					[]access.Action{access.ActionCreate},
+					svcframer.ResourceIDs(channel.KeysFromChannels(creatable))...,
+				))
+				client, server := newStreams(ctx)
+				done := make(chan error, 1)
+				go func() {
+					done <- apiSvc.Write(subjectCtx(ctx, u.ResourceID()), server)
+				}()
+				Expect(client.Send(apiframer.WriterRequest{
+					Config: apiframer.WriterConfig{
+						ControlSubject: control.Subject{Name: "auto index"},
+						Keys:           channel.Keys{data.Key()},
+						Start:          telem.SecondTS,
+						AutoIndex:      autoIndex,
+					},
+				})).To(Succeed())
+				return u, client, done
+			}
+			// writeAndCommit sends a write of data and a commit.
+			writeAndCommit := func(
+				client freighter.ClientStream[
+					apiframer.WriterRequest,
+					apiframer.WriterResponse,
+				],
+				data channel.Channel,
+			) {
+				GinkgoHelper()
+				Expect(client.Send(apiframer.WriterRequest{
+					Command: apiframer.WriterCommandWrite,
+					Frame: frame.NewUnary(
+						data.Key(),
+						telem.NewSeriesV[float32](1, 2, 3),
+					),
+				})).To(Succeed())
+				Expect(client.Send(apiframer.WriterRequest{
+					Command: apiframer.WriterCommandCommit,
+				})).To(Succeed())
+			}
+			// stamps returns the number of stored samples of index.
+			stamps := func(ctx SpecContext, index channel.Channel) int64 {
+				GinkgoHelper()
+				iter := MustSucceed(
+					framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
+						Keys:   channel.Keys{index.Key()},
+						Bounds: telem.TimeRangeMax,
+					}),
+				)
+				var n int64
+				if iter.SeekFirst() {
+					for iter.Next(telem.TimeSpanMax) {
+						n += iter.Value().Get(index.Key()).Len()
+					}
+				}
+				Expect(iter.Close()).To(Succeed())
+				return n
+			}
+
+			It("Should refuse to open for a subject that may create only the channel",
+				func(ctx SpecContext) {
+					index, data := createIndexed(ctx)
+					u, client, done := open(ctx, data, true, data)
+					writeAndCommit(client, data)
+					Expect(client.CloseSend()).To(Succeed())
+					Eventually(done).WithTimeout(5 * time.Second).Should(Receive(
+						MatchError(access.Denied(
+							u.ResourceID(),
+							access.ActionCreate,
+							svcframer.ResourceIDs(channel.Keys{index.Key()})[0],
+						)),
+					))
+					Expect(stamps(ctx, index)).To(BeZero())
+				},
+			)
+
+			It("Should stamp the index for a subject that may create both channels",
+				func(ctx SpecContext) {
+					index, data := createIndexed(ctx)
+					_, client, done := open(ctx, data, true, data, index)
+					Expect(
+						client.Receive(),
+					).To(HaveField("Command", svcframer.WriterCommandOpen))
+					writeAndCommit(client, data)
+					Expect(client.Receive()).To(And(
+						HaveField("Command", apiframer.WriterCommandCommit),
+						HaveField("Err", Equal(errors.Payload{Type: errors.TypeNil})),
+					))
+					Expect(client.CloseSend()).To(Succeed())
+					Eventually(done).WithTimeout(5 * time.Second).
+						Should(Receive(BeNil()))
+					Expect(stamps(ctx, index)).To(Equal(int64(3)))
+				},
+				SpecTimeout(15*time.Second),
+			)
+
+			DescribeTable("Should open for a subject that may create only the channel",
+				func(
+					ctx SpecContext,
+					autoIndex bool,
+					create func(SpecContext) channel.Channel,
+				) {
+					ch := create(ctx)
+					_, client, done := open(ctx, ch, autoIndex, ch)
+					Expect(
+						client.Receive(),
+					).To(HaveField("Command", svcframer.WriterCommandOpen))
+					Expect(client.CloseSend()).To(Succeed())
+					Eventually(done).WithTimeout(5 * time.Second).
+						Should(Receive(BeNil()))
+				},
+				Entry(
+					"a writer that does not auto index",
+					false,
+					func(ctx SpecContext) channel.Channel {
+						_, data := createIndexed(ctx)
+						return data
+					},
+					SpecTimeout(15*time.Second),
+				),
+				Entry(
+					"a writer that auto indexes a calculated channel, whose index it "+
+						"does not stamp",
+					true,
+					func(ctx SpecContext) channel.Channel {
+						return createCalculated(ctx, createVirtual(ctx))
+					},
+					SpecTimeout(15*time.Second),
+				),
+			)
+		})
 	})
 
 	Describe("Delete", func() {

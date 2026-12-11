@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -484,16 +485,16 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
-// clocks returns the index of each channel in channels that channels does not hold and
-// that subject may create. A writer of channels writes only these indexes.
-func (s *Service) clocks(
+// writableClocks returns the index of each channel in channels that channels does not
+// hold and that subject may create, by enforcer. A writer of channels writes only these
+// indexes.
+func writableClocks(
 	ctx context.Context,
-	snap gorp.Snapshot,
+	enforcer *rbac.Enforcer,
 	subject resource.ID,
 	channels []channel.Channel,
 ) (channel.Keys, error) {
-	allowed, err := s.access.NewEnforcer(snap).
-		Allowed(ctx, subject, access.ActionCreate)
+	allowed, err := enforcer.Allowed(ctx, subject, access.ActionCreate)
 	if err != nil {
 		return nil, err
 	}
@@ -509,6 +510,28 @@ func (s *Service) clocks(
 		}
 	}
 	return clocks, nil
+}
+
+// unopenedIndexes returns each index that a writer of channels that auto indexes
+// stamps and that channels does not hold, once each.
+func unopenedIndexes(channels []channel.Channel) channel.Keys {
+	dist := make([]distchannel.Channel, len(channels))
+	for i, ch := range channels {
+		dist[i] = ch.Distribution()
+	}
+	var (
+		keys    = channel.KeysFromChannels(channels)
+		stored  = distchannel.ToStorage(dist)
+		stamped = distchannel.StampedIndexes(stored)
+		indexes channel.Keys
+	)
+	for _, ch := range stored {
+		index, ok := stamped[ch.Key]
+		if k := channel.Key(index); ok && !keys.Contains(k) && !indexes.Contains(k) {
+			indexes = append(indexes, k)
+		}
+	}
+	return indexes
 }
 
 // untimedKeys returns untimed with the keys that untimed adds for the channels of keys.
@@ -910,7 +933,8 @@ type WriterConfig struct {
 	// each Write call is stamped with the Core's current time, or 1ns after Start or
 	// the last generated stamp of its index when either is later. The remaining
 	// samples are spaced 1ns apart, so the stamps of each index rise across Write
-	// calls.
+	// calls. The writer also stamps the index of each stored data channel in Keys that
+	// Keys does not hold, so the subject needs create access to that index.
 	AutoIndex bool `json:"auto_index"`
 }
 
@@ -1053,7 +1077,8 @@ func (s *Service) openWriter(
 
 	var clocks channel.Keys
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if err = s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+		enforcer := s.access.NewEnforcer(snap)
+		if err = enforcer.Enforce(ctx, access.Request{
 			Subject: subject,
 			Action:  access.ActionCreate,
 			Objects: framer.ResourceIDs(req.Config.Keys),
@@ -1067,7 +1092,18 @@ func (s *Service) openWriter(
 			Exec(ctx, snap); err != nil {
 			return err
 		}
-		clocks, err = s.clocks(ctx, snap, subject, channels)
+		if req.Config.AutoIndex {
+			if indexes := unopenedIndexes(channels); len(indexes) > 0 {
+				if err = enforcer.Enforce(ctx, access.Request{
+					Subject: subject,
+					Action:  access.ActionCreate,
+					Objects: framer.ResourceIDs(indexes),
+				}); err != nil {
+					return err
+				}
+			}
+		}
+		clocks, err = writableClocks(ctx, enforcer, subject, channels)
 		return err
 	}); err != nil {
 		return nil, err
