@@ -11,6 +11,7 @@ import { createContext, useContext } from "react";
 
 /** The name of the channel that deploying creates for each task channel, by key. */
 export const PlannedNames = createContext<ReadonlyMap<string, string>>(new Map());
+PlannedNames.displayName = "Modbus.PlannedNames";
 
 /**
  * @returns the name of the channel that deploying creates for the task channel with
