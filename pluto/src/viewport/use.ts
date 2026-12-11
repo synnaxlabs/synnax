@@ -313,6 +313,9 @@ export const use = ({
   >(null);
   // The bound of the select drag in progress, or null when none is.
   const dragBoundRef = useRef<DragBound | null>(null);
+  // Counts the cancels, so a drag that waits for its bound drops when one comes after
+  // its release.
+  const cancelsRef = useRef(0);
   const [previewMode, setPreviewMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
   // The cursor of the last pan change. Each change re-renders, so a pan sends one only
@@ -420,9 +423,12 @@ export const use = ({
       dragBoundRef.current = null;
       const args = { box: box_, button, cursor, mode, canvas };
       // A select drag that ends before its bound arrives commits once it does.
-      if (drag != null && drag.bound == null)
-        void drag.loaded.then((b) => endDrag(args, b));
-      else endDrag(args, drag?.bound ?? bounds.INFINITE);
+      if (drag != null && drag.bound == null) {
+        const cancels = cancelsRef.current;
+        void drag.loaded.then((b) => {
+          if (cancelsRef.current === cancels) endDrag(args, b);
+        });
+      } else endDrag(args, drag?.bound ?? bounds.INFINITE);
       return;
     }
     const bound =
@@ -449,6 +455,7 @@ export const use = ({
   const cancel = (): void => {
     setDragButton(null);
     dragBoundRef.current = null;
+    cancelsRef.current++;
     setMaskBox(box.ZERO);
     onChange?.({
       box: stateRef.current,

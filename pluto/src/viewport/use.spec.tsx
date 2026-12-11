@@ -559,6 +559,15 @@ describe("viewport/use", () => {
       expect(starts[1]).toBeCloseTo(0.1);
     });
 
+    it("should not commit a select drag that a cancel ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.result.current.cancel());
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
     it("should not keep the bound of a select drag that a zoom reset ended", () => {
       const { h, starts } = bounded();
       press(h.canvas, { x: 40, y: 20 }, LEFT_BUTTON, ALT);
