@@ -1778,7 +1778,11 @@ TEST_F(TaskManagerTest, TaskStoppedDuringAnOutageIsConfiguredAgain) {
     send_start(client, task);
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
     const auto state = built(*f)[0];
-    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    // The start answers with the status of the task, so the failure must come after
+    // it, or the start's answer replaces it.
+    WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+        return s.details.cmd == unique_key("start-cmd") && s.details.running;
+    });
     pipe->pause();
     std::shared_ptr<Context> ctx;
     {
@@ -5577,6 +5581,8 @@ public:
         this->cv.notify_all();
     }
 
+    void cancel() override { this->close_send(); }
+
     /// @returns true once the stream was closed.
     bool is_closed() {
         std::lock_guard lock(this->mu);
@@ -5615,6 +5621,7 @@ public:
                 return this->s->send(req);
             }
             void close_send() override { this->s->close_send(); }
+            void cancel() override { this->s->cancel(); }
         };
         return {std::make_unique<Handle>(this->scripted), x::errors::NIL};
     }

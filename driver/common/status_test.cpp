@@ -584,12 +584,30 @@ StatusHandler &start(StatusHandler &handler) {
 }
 }
 
+/// @brief it should clear the background warning on reset, so a task that stopped on
+/// its own starts its next run with no warning.
+TEST(TestBackgroundWarning, ResetClearsIt) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    const auto window = 10 * x::telem::MILLISECOND;
+    StatusHandler handler(ctx, task, window);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
+    handler.send_stopped(synnax::status::VARIANT_SUCCESS, "Task stopped", "");
+    handler.reset();
+    start(handler);
+    std::this_thread::sleep_for((3 * window).chrono());
+    const auto statuses = ctx->snapshot();
+    ASSERT_FALSE(statuses.empty());
+    EXPECT_EQ(statuses.back().message, "Started task");
+    EXPECT_EQ(statuses.back().variant, synnax::status::VARIANT_SUCCESS);
+}
+
 /// @brief it should show a background warning while the task runs.
 TEST(TestBackgroundWarning, ShowsWhileRunning) {
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto shown = ctx->snapshot()[1];
     EXPECT_EQ(shown.variant, synnax::status::VARIANT_WARNING);
@@ -597,6 +615,32 @@ TEST(TestBackgroundWarning, ShowsWhileRunning) {
     EXPECT_EQ(shown.description, BACKGROUND.description);
     EXPECT_TRUE(shown.details.running);
     EXPECT_EQ(shown.details.cmd, driver::task::NO_COMMAND);
+}
+
+/// @brief it should keep the background warning of each source, so one source that
+/// clears its warning does not clear the warning of another, and the stop status holds
+/// both.
+TEST(TestBackgroundWarning, KeepsTheWarningOfEachSource) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
+    handler.set_background_warning(
+        Background::CoreWait,
+        {.message = "Waiting for the Core", .description = "The Core is down."}
+    );
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().back().message, "Waiting for the Core");
+    handler.set_background_warning(Background::CoreWait, {});
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().back().message, BACKGROUND.message);
+    handler.set_background_warning(
+        Background::CoreWait,
+        {.message = "Waiting for the Core", .description = "The Core is down."}
+    );
+    handler.send_stop("stop_cmd");
+    const auto stopped = ctx->snapshot().back();
+    EXPECT_EQ(stopped.details.cmd, "stop_cmd");
+    EXPECT_TRUE(stopped.description.contains("The Core is down."));
+    EXPECT_TRUE(stopped.description.contains(BACKGROUND.description));
 }
 
 /// @brief it should change the background warning while a status write blocks.
@@ -607,10 +651,10 @@ TEST(TestBackgroundWarning, ChangesWhileAWriteBlocks) {
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
     start(handler);
     writes.blocking = true;
-    handler.set_background_warning(BACKGROUND);
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_TRUE(writes.writing.load());
     auto change = std::async(std::launch::async, [&] {
-        handler.set_background_warning({});
+        handler.set_background_warning(Background::Forwarder, {});
     });
     const auto status = change.wait_for(std::chrono::seconds(1));
     writes.unblock();
@@ -626,7 +670,7 @@ TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
     start(handler);
     writes.blocking = true;
-    handler.set_background_warning(BACKGROUND);
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_TRUE(writes.writing.load());
     auto warn = std::async(std::launch::async, [&] {
         handler.send_warning("Skipped invalid command", "");
@@ -645,8 +689,8 @@ TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
     );
 }
 
-/// @brief it should answer commands at once while another status write blocks, send
-/// each answer in order when the write ends, and then show the warning again.
+/// @brief it should answer commands at once while another status write blocks, and send
+/// each answer in order when the write ends. The start clears the warning.
 TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
     BlockingWrites writes;
     const auto ctx = writes.ctx;
@@ -654,7 +698,7 @@ TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
     start(handler);
     writes.blocking = true;
-    handler.set_background_warning(BACKGROUND);
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_TRUE(writes.writing.load());
     auto answer = std::async(std::launch::async, [&] {
         handler.send_stop("stop");
@@ -663,15 +707,15 @@ TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
     const auto status = answer.wait_for(std::chrono::seconds(1));
     writes.unblock();
     ASSERT_EQ(status, std::future_status::ready);
-    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 5);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 4);
     EXPECT_EQ(statuses[1].message, BACKGROUND.message);
     EXPECT_EQ(statuses[2].details.cmd, "stop");
     EXPECT_FALSE(statuses[2].details.running);
     EXPECT_EQ(statuses[3].details.cmd, "start");
     EXPECT_TRUE(statuses[3].details.running);
-    EXPECT_EQ(statuses[4].message, BACKGROUND.message);
-    EXPECT_EQ(statuses[4].details.cmd, driver::task::NO_COMMAND);
 }
 
 /// @brief it should drop the answers that wait for a blocked write when the handler
@@ -684,7 +728,7 @@ TEST(TestBackgroundWarning, CloseDropsWaitingAnswers) {
     StatusHandler handler(ctx, task, window);
     start(handler);
     writes.blocking = true;
-    handler.set_background_warning(BACKGROUND);
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_TRUE(writes.writing.load());
     handler.send_stop("stop");
     handler.close();
@@ -705,7 +749,7 @@ TEST(TestBackgroundWarning, DestroySendsWaitingAnswers) {
         StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
         start(handler);
         writes.blocking = true;
-        handler.set_background_warning(BACKGROUND);
+        handler.set_background_warning(Background::Forwarder, BACKGROUND);
         ASSERT_EVENTUALLY_TRUE(writes.writing.load());
         handler.send_stop("stop");
         writes.unblock();
@@ -722,7 +766,7 @@ TEST(TestBackgroundWarning, HiddenWhileStopped) {
     const auto window = 10 * x::telem::MILLISECOND;
     StatusHandler handler(ctx, task, window);
     handler.send_stop("cmd");
-    handler.set_background_warning(BACKGROUND);
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
     std::this_thread::sleep_for((3 * window).chrono());
     ASSERT_EQ(ctx->snapshot().size(), 1);
 }
@@ -733,7 +777,7 @@ TEST(TestBackgroundWarning, TaskWarningOverridesIt) {
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     handler.send_warning("Falling behind hardware", "Skew.");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().back().message, "Falling behind hardware");
     handler.clear_warning();
@@ -746,9 +790,9 @@ TEST(TestBackgroundWarning, Clears) {
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
-    handler.set_background_warning({});
+    handler.set_background_warning(Background::Forwarder, {});
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     const auto cleared = ctx->snapshot()[2];
     EXPECT_EQ(cleared.variant, synnax::status::VARIANT_SUCCESS);
@@ -763,12 +807,15 @@ TEST(TestBackgroundWarning, ErrorHidesIt) {
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
     StatusHandler handler(ctx, task, window);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     handler.send_error(x::errors::VALIDATION, "Failed to read data");
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
     EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_ERROR);
-    handler.set_background_warning({.message = "Dropped frames"});
+    handler.set_background_warning(
+        Background::Forwarder,
+        {.message = "Dropped frames"}
+    );
     handler.clear_warning();
     std::this_thread::sleep_for((3 * window).chrono());
     const auto statuses = ctx->snapshot();
@@ -783,9 +830,29 @@ TEST(TestBackgroundWarning, SendsNothingAfterClose) {
     const auto window = 10 * x::telem::MILLISECOND;
     StatusHandler handler(ctx, task, window);
     start(handler).close();
-    handler.set_background_warning(BACKGROUND);
+    handler.set_background_warning(Background::Forwarder, BACKGROUND);
     std::this_thread::sleep_for((3 * window).chrono());
     ASSERT_EQ(ctx->snapshot().size(), 1);
+}
+
+/// @brief it should add a background warning to the stop status and clear it, so the
+/// next run starts without it.
+TEST(TestBackgroundWarning, StopReportsAndClearsIt) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    const auto window = 10 * x::telem::MILLISECOND;
+    StatusHandler handler(ctx, task, window);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
+    handler.send_stop("stop");
+    const auto stopped = ctx->snapshot().back();
+    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(stopped.message, "Stopped task");
+    EXPECT_EQ(stopped.description, BACKGROUND.description);
+    handler.send_start("start");
+    std::this_thread::sleep_for((3 * window).chrono());
+    const auto started = ctx->snapshot().back();
+    EXPECT_EQ(started.message, "Started task");
+    EXPECT_EQ(started.variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should send a repeated identical background warning only once.
@@ -794,10 +861,10 @@ TEST(TestBackgroundWarning, SendsRepeatsOnce) {
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto window = 10 * x::telem::MILLISECOND;
     StatusHandler handler(ctx, task, window);
-    start(handler).set_background_warning(BACKGROUND);
+    start(handler).set_background_warning(Background::Forwarder, BACKGROUND);
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     for (int i = 0; i < 2; i++) {
-        handler.set_background_warning(BACKGROUND);
+        handler.set_background_warning(Background::Forwarder, BACKGROUND);
         handler.clear_warning();
     }
     std::this_thread::sleep_for((3 * window).chrono());

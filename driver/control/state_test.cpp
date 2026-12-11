@@ -556,4 +556,22 @@ TEST(StatesTest, HoldReleasesAtTheCapWithTheLastMirror) {
     states.route(sample(-3), OPERATOR, publish);
     ASSERT_EQ(published.back(), -3);
 }
+
+/// @brief it should apply an increase to each channel under one call, with one
+/// authority for all channels or one per channel, and call each listener once.
+TEST(StatesTest, ApplyIncreaseSetsEachChannel) {
+    States states;
+    int calls = 0;
+    states.watch([&calls] { calls++; });
+    states.apply_increase(OPERATOR, std::vector<synnax::channel::Key>{1, 2}, {150});
+    ASSERT_EQ(calls, 1);
+    ASSERT_TRUE(states.is_authorized(1, OPERATOR));
+    ASSERT_TRUE(states.is_authorized(2, OPERATOR));
+    states.apply_increase(ARC, std::vector<synnax::channel::Key>{1, 2}, {200, 100});
+    ASSERT_EQ(calls, 2);
+    ASSERT_TRUE(states.is_authorized(1, ARC));
+    ASSERT_TRUE(states.is_authorized(2, OPERATOR));
+    states.apply_increase(ARC, std::vector<synnax::channel::Key>{2}, {150});
+    ASSERT_EQ(calls, 2);
+}
 }

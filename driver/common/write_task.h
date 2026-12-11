@@ -506,6 +506,7 @@ class WriteTask final : public driver::task::Task {
     /// wait_mu.
     void show_wait_locked() {
         this->state.set_background_warning(
+            common::Background::CoreWait,
             this->cmd_wait_warning.empty() ? this->state_wait_warning
                                            : this->cmd_wait_warning
         );
@@ -785,7 +786,15 @@ public:
             ctx,
             breaker_cfg,
             std::move(sink),
-            bypass::pipeline::create_writer_factory(ctx),
+            bypass::pipeline::create_writer_factory(
+                ctx,
+                [this](const std::string &message, const std::string &description) {
+                    this->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
+            ),
             bypass::pipeline::create_streamer_factory(ctx, {task.name, task.name})
         ) {}
 

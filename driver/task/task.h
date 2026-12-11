@@ -32,6 +32,7 @@
 #include "x/cpp/log/log.h"
 
 #include "driver/bypass/bypass.h"
+#include "driver/bypass/outage.h"
 #include "driver/control/state.h"
 #include "driver/outbox/outbox.h"
 #include "driver/task/operation.h"
@@ -127,6 +128,14 @@ public:
     /// it from opening, whose data tells the user what to do.
     virtual std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error>
     outbox() = 0;
+
+    /// @brief returns the budget that all tasks share for frames that wait for the
+    /// Core, or nullptr if not available.
+    virtual std::shared_ptr<bypass::Budget> queue_budget() { return nullptr; }
+
+    /// @brief returns how tasks hold frames for the Core while it is slow or
+    /// unreachable.
+    virtual bypass::OutageConfig outage() { return {}; }
 
     /// @brief returns the rack key for this driver, used as the group identity for
     /// Core-side deduplication filtering.
@@ -293,6 +302,8 @@ public:
 class SynnaxContext final : public Context {
     std::shared_ptr<bypass::Bus> bypass_bus;
     std::shared_ptr<control::States> states;
+    std::shared_ptr<bypass::Budget> budget;
+    bypass::OutageConfig outage_cfg;
     synnax::rack::Key rack;
     std::shared_ptr<StatusCache> statuses;
     std::shared_ptr<DeviceStatusCache> device_statuses;
@@ -333,11 +344,14 @@ public:
         const std::shared_ptr<bypass::Bus> &bus = nullptr,
         const std::shared_ptr<control::States> &control_states = nullptr,
         const synnax::rack::Key rack_key = 0,
+        const bypass::OutageConfig &outage = {},
         const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY
     ):
         Context(client),
         bypass_bus(bus),
         states(control_states),
+        budget(std::make_shared<bypass::Budget>(outage.queue_size)),
+        outage_cfg(outage),
         rack(rack_key),
         statuses(std::move(statuses)),
         device_statuses(std::move(device_statuses)),
@@ -360,6 +374,10 @@ public:
     }
 
     std::shared_ptr<control::States> control_states() override { return this->states; }
+
+    std::shared_ptr<bypass::Budget> queue_budget() override { return this->budget; }
+
+    bypass::OutageConfig outage() override { return this->outage_cfg; }
 
     synnax::rack::Key rack_key() override { return this->rack; }
 
@@ -644,7 +662,8 @@ public:
         const std::shared_ptr<synnax::Synnax> &client,
         std::unique_ptr<Factory> factory,
         std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
-        const ManagerConfig &cfg = {}
+        const ManagerConfig &cfg = {},
+        const bypass::OutageConfig &outage = {}
     ):
         rack(std::move(rack)),
         control_states(std::make_shared<control::States>()),
@@ -658,6 +677,7 @@ public:
             std::make_shared<bypass::Bus>(),
             this->control_states,
             this->rack.key,
+            outage,
             cfg.core_warning_delay
         )),
         factory(std::move(factory)),
