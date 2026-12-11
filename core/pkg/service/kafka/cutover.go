@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
@@ -132,6 +133,11 @@ func (m *move) run(ctx context.Context) error {
 	if next.Reads, err = m.readsOf(ctx, key); err != nil {
 		return err
 	}
+	if next.Group, err = device.KeepGroup(
+		ctx, m.tx, m.ins, m.d, resource.TypeKafkaCluster, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if next.Transport, err = m.transport(ctx, p); err == nil {
 		if next.Auth, err = m.auth(ctx, p.Sasl); err == nil {
 			err = m.svc.Clusters.NewWriter(m.tx).Create(ctx, &next)
@@ -151,13 +157,6 @@ func (m *move) run(ctx context.Context) error {
 		}
 		m.dropDevice(err)
 		return nil
-	}
-	if m.d.Group != nil {
-		m.ins.L.Warn(
-			"a Kafka device left its group because typed devices have no groups",
-			zap.String("key", m.d.Key),
-			zap.String("name", m.d.Name),
-		)
 	}
 	return device.CarryStatus[cluster.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),

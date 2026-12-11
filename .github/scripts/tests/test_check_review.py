@@ -60,17 +60,18 @@ class Harness:
     def pull(self, author: str, *labels: str, fork: bool = False) -> None:
         """Sets the account that opened the pull request, its labels, and whether its
         head is in a fork."""
-        repo = "synnaxlabs/synnax"
-        payload = {
-            "head": {
-                "sha": "head",
-                "repo": {"full_name": f"{author}/synnax" if fork else repo},
+        bot = author.endswith("[bot]")
+        node = {
+            "headRefOid": "head",
+            "baseRefName": "main",
+            "isCrossRepository": fork,
+            "author": {
+                "__typename": "Bot" if bot else "User",
+                "login": author.removesuffix("[bot]"),
             },
-            "base": {"ref": "main", "repo": {"full_name": repo}},
-            "user": {"login": author},
-            "labels": [{"name": n} for n in labels or ("review/bot",)],
+            "labels": {"nodes": [{"name": n} for n in labels or ("review/bot",)]},
         }
-        self.gh.serve("api */pulls/42", payload)
+        self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": node}}})
 
     def commits(self, *commits: dict[str, object]) -> None:
         """Sets the commits on the pull request's branch."""
@@ -368,7 +369,7 @@ class TestTier:
         harness.pull("someone", "review/human")
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
 
-    @pytest.mark.parametrize("route", ["api */pulls/42", "api */check-runs*"])
+    @pytest.mark.parametrize("route", ["api graphql", "api */check-runs*"])
     def test_retries_an_empty_response(self, harness: Harness, route: str) -> None:
         """Should decide from the retry when GitHub answers a read with nothing."""
         harness.env["GH_API_RETRY_DELAY"] = "0"
@@ -396,10 +397,26 @@ class TestHead:
         harness.pull("dependabot[bot]")
         assert harness.report()[::2] == ("success", "head")
 
-    def test_reads_the_pull_request_once(self, harness: Harness) -> None:
+    def test_reads_the_pull_request_once_through_graphql(
+        self, harness: Harness
+    ) -> None:
         harness.report()
-        reads = [c for c in harness.gh.calls() if c[1].endswith("/pulls/42")]
-        assert len(reads) == 1
+        calls = [c[1] for c in harness.gh.calls()]
+        assert calls.count("graphql") == 1
+        assert not any(c.endswith("/pulls/42") for c in calls)
+
+    def test_reports_a_ghost_author(self, harness: Harness) -> None:
+        """Should keep the fields in place when the author's account is gone."""
+        node = {
+            "headRefOid": "head",
+            "baseRefName": "main",
+            "isCrossRepository": False,
+            "author": None,
+            "labels": {"nodes": [{"name": "review/bot"}]},
+        }
+        repository = {"pullRequest": node}
+        harness.gh.serve("api graphql", {"data": {"repository": repository}})
+        assert harness.report() == ("success", "Sedosaur scored the head 5/5", "head")
 
 
 class TestHold:

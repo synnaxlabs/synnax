@@ -73,6 +73,9 @@ class TestMatches:
             ("core/.golangci.yaml", "**/.golangci.yaml"),
             ("client/py/synnax/a/b.py", "client/py/**/*.py"),
             (".github/workflows/test.go.yaml", ".github/workflows/test.*.yaml"),
+            ("gorp/a/b.go", "gorp/**/!(*_test).go"),
+            ("gorp/a.go", "gorp/**/!(*_test).go"),
+            ("a_testing.go", "!(*_test).go"),
         ],
     )
     def test_should_match_as_paths_filter_does(self, path: str, pattern: str) -> None:
@@ -85,12 +88,18 @@ class TestMatches:
             ("integrations/a.py", "integration/**"),
             ("integration/a.pyc", "**/*.py"),
             ("core/a/b.go", "core/*.go"),
+            ("gorp/a/b_test.go", "gorp/**/!(*_test).go"),
+            ("gorp/a/b.py", "gorp/**/!(*_test).go"),
+            ("core/a/b.go", "gorp/**/!(*_test).go"),
         ],
     )
     def test_should_not_match_other_paths(self, path: str, pattern: str) -> None:
         assert not matches(path, pattern)
 
-    @pytest.mark.parametrize("pattern", ["!core/**", "a.{ts,tsx}", "a?.py", "[ab].py"])
+    @pytest.mark.parametrize(
+        "pattern",
+        ["!core/**", "a.{ts,tsx}", "a?.py", "[ab].py", "!(a)/b.py", "!(a|b).py"],
+    )
     def test_should_reject_other_glob_syntax(self, pattern: str) -> None:
         with pytest.raises(ValueError, match="no rule to match"):
             matches("a.py", pattern)
