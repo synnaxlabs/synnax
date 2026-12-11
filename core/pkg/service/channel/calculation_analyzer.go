@@ -91,8 +91,8 @@ func (r *resolver) Resolve(ctx context.Context, name string) (*symbol.Symbol, er
 // NewCalculationRoot returns the root that a calculation's expression resolves in: the
 // channels that resolver gives and the standard library with no module that a program
 // can import, since a calculation imports none. cfg is how the expression is lexed. Its
-// diagnostics name no channel that the expression does not, since no reader filters
-// resolver.
+// diagnostics name no channel that the expression does not, since a reader of them may
+// not see each channel that resolver gives.
 func NewCalculationRoot(resolver arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
 	return symbol.NewRoot(
 		resolver,

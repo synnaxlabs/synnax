@@ -102,7 +102,8 @@ func (e *UndefinedSymbolError) GetHint() string {
 	if dot := strings.IndexByte(head, '.'); dot > 0 {
 		head = head[:dot]
 	}
-	cfg := e.scope.Root().parserConfig
+	root := e.scope.Root()
+	cfg := root.parserConfig
 	if e.keyword {
 		hint, _ := parser.UnreadableHint(e.Name, cfg)
 		return hint
@@ -114,7 +115,7 @@ func (e *UndefinedSymbolError) GetHint() string {
 			head,
 		)
 	}
-	if e.scope.ChannelNamesHidden() {
+	if root.channelNamesHidden {
 		return e.hiddenHint(cfg)
 	}
 	keep := keepAll

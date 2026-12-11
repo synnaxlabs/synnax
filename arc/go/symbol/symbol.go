@@ -331,10 +331,6 @@ func WithChannelNamesHidden(hidden bool) RootOption {
 	return func(root *Symbol) { root.channelNamesHidden = hidden }
 }
 
-// ChannelNamesHidden reports whether the diagnostics of the root of s omit each
-// channel, path, and folder that its programs do not write (WithChannelNamesHidden).
-func (s *Symbol) ChannelNamesHidden() bool { return s.Root().channelNamesHidden }
-
 // DefaultLocalChannelLimit is the default and the largest limit on the program-local
 // channels of a program. Local channel keys stay below it, so they never match the key
 // of a real channel.

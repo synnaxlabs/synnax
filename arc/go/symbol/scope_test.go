@@ -74,16 +74,23 @@ var _ = Describe("Scope", func() {
 			},
 		)
 
-		It("Should report channel names hidden from each scope of a root that hides "+
-			"them", func(bCtx SpecContext) {
-			root := symbol.NewRoot(nil, nil, symbol.WithChannelNamesHidden(true))
+		It("Should hide channel names from the hints of each scope of a root that "+
+			"hides them", func(bCtx SpecContext) {
+			root := symbol.NewRoot(
+				StaticResolver{{Name: "pressure", Kind: symbol.KindChannel}},
+				nil,
+				symbol.WithChannelNamesHidden(true),
+			)
 			child := MustSucceed(root.Add(bCtx, symbol.Symbol{
 				Name: "f",
 				Kind: symbol.KindFunction,
 			}))
-			Expect(root.ChannelNamesHidden()).To(BeTrue())
-			Expect(child.ChannelNamesHidden()).To(BeTrue())
-			Expect(symbol.NewRoot(nil, nil).ChannelNamesHidden()).To(BeFalse())
+			Expect(MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+				resolveErr(bCtx, child, "pressur"),
+			)).GetHint()).To(Equal(
+				`no channel has the name "pressur". open it in the editor to see ` +
+					`similar names`,
+			))
 		})
 	})
 

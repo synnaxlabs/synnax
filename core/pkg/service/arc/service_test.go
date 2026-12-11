@@ -349,6 +349,25 @@ var _ = Describe("NewLSP", func() {
 				To(ContainSubstring("undefined symbol: lsp_hidden_ch"))
 		})
 
+		It("Should name a similar channel that the subject can read in a hint", func(
+			ctx SpecContext,
+		) {
+			Eventually(func(g Gomega) {
+				_, client := open(
+					ctx,
+					hide(hidden.ResourceID()),
+					"func test() {\n\ta := lsp_visible_c\n}",
+				)
+				g.Expect(client.Diagnostics()).To(ConsistOf(HaveField(
+					"RelatedInformation",
+					ContainElement(HaveField(
+						"Message",
+						ContainSubstring("did you mean: lsp_visible_ch"),
+					)),
+				)))
+			}).Should(Succeed())
+		})
+
 		It("Should leave a hidden channel out of completion", func(ctx SpecContext) {
 			server, _ := open(
 				ctx,
