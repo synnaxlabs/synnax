@@ -92,6 +92,9 @@ class Renewer {
     /// succeeds. Returns nothing when stopped first or when the Core refuses the key.
     std::optional<synnax::auth::apikey::APIKey>
     rotate(const synnax::auth::apikey::APIKey &key);
+    /// @brief saves the token of a rotated key, retrying until it succeeds. Returns
+    /// x::errors::CANCELLED when stopped first.
+    x::errors::Error save_rotated(const std::string &token);
     /// @brief waits the backoff interval after the given number of failures.
     void back_off(size_t failures);
 
