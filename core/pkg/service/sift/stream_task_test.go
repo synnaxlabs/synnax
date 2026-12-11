@@ -774,6 +774,25 @@ var _ = Describe("Stream task", func() {
 			},
 		)
 
+		It("Should clear the warning of a rejected run once its range is deleted",
+			func(ctx SpecContext) {
+				server.RejectRuns(grpcstatus.Error(codes.InvalidArgument, "bad name"))
+				start(ctx, streamConfig(l.Key))
+				rng := endedRange(ctx, l.Key)
+				Eventually(taskStatus).WithArguments(ctx, t).
+					Should(HaveField("Message", "Failed to set Sift run"))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rangerSvc.NewWriter(tx).Delete(ctx, rng.Key)
+				})).To(Succeed())
+				send(ctx, 3)
+				Eventually(values).Should(ContainElement(3.0))
+				Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Message", "Started task"),
+				))
+			},
+		)
+
 		It("Should not make a run of a range without a task label",
 			func(ctx SpecContext) {
 				start(ctx, streamConfig(l.Key))
