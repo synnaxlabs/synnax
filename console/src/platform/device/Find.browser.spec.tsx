@@ -13,7 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/platform/device";
@@ -247,5 +247,14 @@ describe("Device.useFindModal", () => {
     await createRunningRack(client, uniqueName("integration"));
     await renderModalOpener(Device.useFindModal, [{ hardware }], { client });
     await screen.findByText("Your Driver is running, but Test is off");
+  });
+});
+
+describe("Device.Find", () => {
+  it("should throw for hardware with no ListFound", () => {
+    const hardware = { ...createHardware(), ListFound: undefined };
+    expect(() =>
+      render(<Device.Find hardware={hardware} onConfigure={() => {}} />),
+    ).toThrow("Test hardware has no ListFound");
   });
 });
