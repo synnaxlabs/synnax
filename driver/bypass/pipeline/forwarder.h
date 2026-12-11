@@ -102,6 +102,9 @@ struct Spill {
     x::errors::Error close_err;
     /// @brief the held segments of the closed writer that are not yet sent.
     std::deque<std::uint64_t> keys;
+    /// @brief the frames after keys that the spool refused while the Core was
+    /// reachable. They go to the Core after keys.
+    std::deque<x::telem::Frame> unstored;
     /// @brief encodes and stores pending in the spool.
     std::thread thread;
 };
@@ -443,6 +446,9 @@ class Forwarder {
     std::atomic<bool> reachable = false;
     /// @brief true once interrupt() ends the writes that wait for space.
     std::atomic<bool> interrupted = false;
+    /// @brief true while a spill holds frames that the spool refused. A write to a full
+    /// budget then waits for the Core, as without a spool.
+    std::atomic<bool> spill_refused = false;
     /// @brief true while a write waits for the queue to drain.
     std::atomic<bool> pacing = false;
     /// @brief the steady clock time at which a write last waited for the queue to
@@ -1084,6 +1090,14 @@ class Forwarder {
                     out = &kept;
                 }
                 if (out->empty()) continue;
+                // The frames after a refused one stay in memory, in order.
+                if (!run.unstored.empty()) {
+                    if (this->reachable)
+                        run.unstored.push_back(out->shallow_copy());
+                    else
+                        refused++;
+                    continue;
+                }
                 x::errors::Error err;
                 if (run.writer == nullptr)
                     std::tie(run.writer, err) = this->open_segment(true, true);
@@ -1092,7 +1106,13 @@ class Forwarder {
                     run.err = x::errors::NIL;
                     continue;
                 }
-                refused++;
+                // A reachable Core can take the frame, so the spill keeps it for the
+                // Core, and later writes wait for the Core.
+                if (this->reachable) {
+                    run.unstored.push_back(out->shallow_copy());
+                    this->spill_refused = true;
+                } else
+                    refused++;
                 // The next frame starts a new segment, so the spill takes frames
                 // again once the spool does.
                 refused += this->close_spill_writer(run);
@@ -1169,6 +1189,12 @@ class Forwarder {
         for (const auto key: run.keys)
             this->spool->share(key);
         run.keys.clear();
+        size_t unspooled = 0;
+        for (const auto &fr: run.unstored)
+            if (this->store(fr)) unspooled++;
+        run.unstored.clear();
+        this->spill_refused = false;
+        if (unspooled > 0) this->count_unspooled(unspooled);
     }
 
     /// @brief sets aside the spill segment key when err shows that it fails its
@@ -1422,6 +1448,11 @@ class Forwarder {
             }
             run.keys.pop_front();
         }
+        while (!run.unstored.empty()) {
+            if (const auto w_err = writer.write(run.unstored.front())) return w_err;
+            run.unstored.pop_front();
+        }
+        this->spill_refused = false;
         return x::errors::NIL;
     }
 
@@ -1892,7 +1923,8 @@ private:
                 if (this->err) return this->err;
                 run = this->spill;
             }
-            if (run == nullptr) {
+            // While the spool refuses the spill, a reachable Core takes the frame.
+            if (run == nullptr || (this->spill_refused && this->reachable)) {
                 auto [started, err] = this->queue_frame(fr, bytes, filtered, held);
                 if (err || started == nullptr) return err;
                 run = std::move(started);
@@ -1921,7 +1953,8 @@ private:
         };
         bool reserved = fits();
         if (!reserved) this->waited = true;
-        if (!reserved && this->spool == nullptr && this->reachable) {
+        if (!reserved && (this->spool == nullptr || this->spill_refused) &&
+            this->reachable) {
             const auto need = bytes > this->budget->size() ? 0 : bytes;
             this->budget->wait(need, [&] {
                 reserved = fits();
