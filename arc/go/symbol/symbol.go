@@ -700,8 +700,8 @@ type resolveOpts struct {
 	// excludeGlobals stops Resolve from asking the global resolver, so a channel
 	// never hides a function of the same name.
 	excludeGlobals bool
-	// channels, when not nil, finds a channel in place of the resolver that NewRoot
-	// gave the root.
+	// channels, when not nil, finds the channel at a path in place of the resolver that
+	// NewRoot gave the root.
 	channels Resolver
 }
 

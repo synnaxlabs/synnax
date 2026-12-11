@@ -222,7 +222,8 @@ var _ = Describe("Paths", func() {
 
 	Describe("ReadsPathIn", func() {
 		DescribeTable(
-			"Should find the channel at the path with the given resolver",
+			"Should report whether a dotted name reads the channel that the given "+
+				"resolver holds at its path",
 			func(ctx SpecContext, path string, expected bool) {
 				stored := StaticResolver{
 					pathChannel("plant.x", 8),
@@ -232,6 +233,7 @@ var _ = Describe("Paths", func() {
 				Expect(root.ReadsPathIn(ctx, path, stored)).To(Equal(expected))
 				Expect(alias.Used).To(BeFalse())
 				Expect(channels.names).To(BeZero())
+				Expect(root.ResolvedChannels()).To(BeEmpty())
 			},
 			Entry("a path that only the given resolver holds", "plant.x", true),
 			Entry(
