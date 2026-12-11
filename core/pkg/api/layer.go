@@ -82,6 +82,7 @@ import (
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 )
 
 // LayerConfig is the configuration for opening the API layer.
@@ -562,7 +563,7 @@ func (l *Layer) BindTo(t Transport) {
 		instrumentation = lo.Must(
 			alamos.Middleware(alamos.Config{Instrumentation: l.config.Instrumentation}),
 		)
-		rec      = recovery.Middleware(l.config.Instrumentation)
+		rec      = recovery.Middleware(l.config.Instrumentation, fault.Guard{})
 		gate     = license.Middleware(l.config.Service.License)
 		restrict = restrictMiddleware(
 			l.config.Distribution.DB,
@@ -993,11 +994,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
-	t.ChannelDelete.BindHandler(bind.WritePrepared(
-		l.binder,
-		l.Channel.PrepareDelete,
-		l.Channel.Delete,
-	))
+	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
 	t.ImpactPlan.BindHandler(l.Impact.PlanHandler(l.binder))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	t.ChannelCountLimited.BindHandler(bind.Read(l.binder, l.Channel.CountLimited))

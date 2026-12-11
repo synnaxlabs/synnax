@@ -48,17 +48,12 @@ func BenchmarkDelete(b *testing.B) {
 		b.Fatalf("failed to open the API service: %v", err)
 	}
 	keys := createUsedChannels(b, node.DB, layer)
-	// The route's PrepareDelete brings the text index up to date before each delete,
-	// and the runs call Delete alone.
-	if err := layer.Tree.Refresh(ctx); err != nil {
-		b.Fatalf("failed to index the text: %v", err)
-	}
 	run := func(b *testing.B, req apichannel.DeleteRequest) {
 		b.Helper()
 		b.ReportAllocs()
 		for range b.N {
 			tx := node.DB.OpenTx()
-			_, err := svc.Delete(ctx, tx, req, struct{}{})
+			_, err := svc.Delete(ctx, tx, req)
 			if err = errors.Join(err, tx.Close()); err != nil {
 				b.Fatalf("failed to delete: %v", err)
 			}

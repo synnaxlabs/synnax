@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -104,6 +105,46 @@ var _ = Describe("Entries", func() {
 			impact.PlanOptions{},
 		)).Error().To(MatchError(entriesErr))
 	})
+
+	It("Should apply with no token and no picks without calling Entries", func(
+		ctx SpecContext,
+	) {
+		entriesErr = errors.New("entries failed")
+		records := []resource.ID{labelOf("1")}
+		var applied impact.Plan
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			applied, err = svc.Apply(ctx, tx, records, impact.ApplyOptions{})
+			return err
+		})).To(Succeed())
+		Expect(applied).To(Equal(impact.Plan{Records: records}))
+	})
+
+	It("Should list the records to stop with no token without calling Entries",
+		func(ctx SpecContext) {
+			entriesErr = errors.New("entries failed")
+			Expect(svc.Stopping(
+				ctx,
+				db,
+				[]resource.ID{labelOf("1")},
+				impact.ApplyOptions{},
+			)).To(BeEmpty())
+		},
+	)
+
+	DescribeTable("Should fail an apply that returns or checks its entries with the "+
+		"error of Entries",
+		func(ctx SpecContext, opts impact.ApplyOptions) {
+			entriesErr = errors.New("entries failed")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Apply(ctx, tx, []resource.ID{labelOf("1")}, opts)
+				return err
+			})).To(MatchError(entriesErr))
+		},
+		Entry("with a token", impact.ApplyOptions{Token: "stale"}),
+		Entry("with picks", impact.ApplyOptions{
+			Picks: map[resource.ID]impact.Effect{labelOf("2"): impact.EffectDelete},
+		}),
+	)
 
 	Describe("A noted record that the delete holds", func() {
 		var (
@@ -315,6 +356,53 @@ var _ = Describe("Entries", func() {
 			Entry("two names", []string{"a"}, []string{"b"}),
 			Entry("one text split two ways", []string{"ab", ""}, []string{"a", "b"}),
 			Entry("two values in two orders", []string{"a", "b"}, []string{"b", "a"}),
+		)
+
+		It("Should give records in any order and with repeats one token", func() {
+			Expect(
+				impact.Token(
+					"delete",
+					[]resource.ID{labelOf("2"), labelOf("1")},
+					impact.Plan{},
+				),
+			).
+				To(Equal(impact.Token(
+					"delete",
+					[]resource.ID{labelOf("1"), labelOf("2"), labelOf("1")},
+					impact.Plan{},
+				)))
+		})
+	})
+
+	Describe("SortedRecords", func() {
+		DescribeTable(
+			"Should sort records by type, then key, with no repeats",
+			func(records, sorted []resource.ID) {
+				given := slices.Clone(records)
+				Expect(impact.SortedRecords(records)).To(Equal(sorted))
+				Expect(records).To(Equal(given))
+			},
+			Entry("no records", []resource.ID{}, []resource.ID{}),
+			Entry(
+				"sorted records",
+				[]resource.ID{labelOf("1"), labelOf("2")},
+				[]resource.ID{labelOf("1"), labelOf("2")},
+			),
+			Entry(
+				"keys out of order",
+				[]resource.ID{labelOf("2"), labelOf("1")},
+				[]resource.ID{labelOf("1"), labelOf("2")},
+			),
+			Entry(
+				"types out of order",
+				[]resource.ID{rangeOf("1"), labelOf("2")},
+				[]resource.ID{labelOf("2"), rangeOf("1")},
+			),
+			Entry(
+				"a repeat",
+				[]resource.ID{labelOf("1"), labelOf("2"), labelOf("1")},
+				[]resource.ID{labelOf("1"), labelOf("2")},
+			),
 		)
 	})
 })

@@ -31,8 +31,7 @@ protected:
     void SetUp() override {
         server_cfg = testutil::ServerConfig::create_default();
         this->server = std::make_unique<testutil::Server>(server_cfg);
-        this->server->start();
-        ASSERT_TRUE(this->server->wait_until_ready());
+        ASSERT_TRUE(this->server->start_and_wait());
         // Servers made again from server_cfg keep the port.
         server_cfg.port = this->server->port();
 
@@ -47,8 +46,7 @@ protected:
     void restart_server() {
         this->server->stop();
         this->server = std::make_unique<testutil::Server>(server_cfg);
-        this->server->start();
-        ASSERT_TRUE(this->server->wait_until_ready());
+        ASSERT_TRUE(this->server->start_and_wait());
     }
 
     testutil::ServerConfig server_cfg;
@@ -96,10 +94,8 @@ TEST_F(ConnectionPoolTest, MultipleSimultaneousConnections) {
 
 /// @brief it should create separate connections for different endpoints.
 TEST_F(ConnectionPoolTest, DifferentEndpoints) {
-    testutil::ServerConfig server2_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server2(server2_cfg);
-    server2.start();
-    ASSERT_TRUE(server2.wait_until_ready());
+    testutil::Server server2(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server2.start_and_wait());
 
     Config cfg2 = conn_cfg;
     cfg2.endpoint = server2.endpoint();
@@ -241,8 +237,7 @@ TEST_F(ConnectionPoolTest, StaleConnectionAutoReconnect) {
     this->server.reset();
 
     this->server = std::make_unique<testutil::Server>(server_cfg);
-    this->server->start();
-    ASSERT_TRUE(this->server->wait_until_ready());
+    ASSERT_TRUE(this->server->start_and_wait());
 
     auto conn2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
 }
@@ -259,8 +254,7 @@ TEST_F(ConnectionPoolTest, NewConnectionAfterServerRestart) {
     this->server.reset();
 
     this->server = std::make_unique<testutil::Server>(server_cfg);
-    this->server->start();
-    ASSERT_TRUE(this->server->wait_until_ready());
+    ASSERT_TRUE(this->server->start_and_wait());
 
     auto conn2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
 }
@@ -339,8 +333,7 @@ TEST_F(ConnectionPoolTest, ServerRestartRecovery) {
     this->server.reset();
 
     this->server = std::make_unique<testutil::Server>(server_cfg);
-    this->server->start();
-    ASSERT_TRUE(this->server->wait_until_ready());
+    ASSERT_TRUE(this->server->start_and_wait());
 
     // Release the now-broken connection
     conn1 = Pool::Connection(nullptr, nullptr, "");
@@ -392,8 +385,7 @@ TEST_F(ConnectionPoolTest, ConcurrentRecoveryAfterFailure) {
     this->server.reset();
 
     this->server = std::make_unique<testutil::Server>(server_cfg);
-    this->server->start();
-    ASSERT_TRUE(this->server->wait_until_ready());
+    ASSERT_TRUE(this->server->start_and_wait());
 
     // Multiple threads should all succeed with new connections
     const int num_threads = 5;
@@ -442,10 +434,8 @@ TEST_F(ConnectionPoolTest, ConcurrentRecoveryAfterFailure) {
 ///   main:   thread B waits ~2s behind thread A's lock      → FAIL
 ///   update: thread B runs concurrently, completes quickly   → PASS
 TEST_F(ConnectionPoolTest, HealthyEndpointNotBlockedBySlowProbe) {
-    testutil::ServerConfig server2_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server2(server2_cfg);
-    server2.start();
-    ASSERT_TRUE(server2.wait_until_ready());
+    testutil::Server server2(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server2.start_and_wait());
 
     Config cfg2 = conn_cfg;
     cfg2.endpoint = server2.endpoint();
@@ -878,8 +868,7 @@ protected:
         server_cfg = testutil::ServerConfig::create_default();
         server_cfg.max_sessions = 2;
         this->server = std::make_unique<testutil::Server>(server_cfg);
-        this->server->start();
-        ASSERT_TRUE(this->server->wait_until_ready());
+        ASSERT_TRUE(this->server->start_and_wait());
         // Servers made again from server_cfg keep the port.
         server_cfg.port = this->server->port();
 
@@ -952,8 +941,7 @@ TEST_F(SessionLimitPoolTest, ReconnectKeepsSessionCount) {
 
     server_cfg.max_sessions = 2;
     this->server = std::make_unique<testutil::Server>(server_cfg);
-    this->server->start();
-    ASSERT_TRUE(this->server->wait_until_ready());
+    ASSERT_TRUE(this->server->start_and_wait());
 
     // Each acquire connects one lost entry again, which opens one Session on the new
     // server.
@@ -995,8 +983,7 @@ TEST_F(SessionLimitPoolTest, DroppedConnectionStaysLost) {
     auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
     this->server->stop();
     this->server = std::make_unique<testutil::Server>(server_cfg);
-    this->server->start();
-    ASSERT_TRUE(this->server->wait_until_ready());
+    ASSERT_TRUE(this->server->start_and_wait());
     for (int i = 0; i < 20; ++i)
         UA_Client_run_iterate(conn.get(), 50);
     const auto err = lost(conn.get());
@@ -1186,8 +1173,7 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerResetsOnSuccess) {
     // Restart server
     server_cfg.max_sessions = 2;
     this->server = std::make_unique<testutil::Server>(server_cfg);
-    this->server->start();
-    ASSERT_TRUE(this->server->wait_until_ready());
+    ASSERT_TRUE(this->server->start_and_wait());
 
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
 
@@ -1232,8 +1218,7 @@ TEST_F(SessionLimitPoolTest, ConcurrentChurnExhaustsSessions) {
 
     server_cfg.max_sessions = 2;
     this->server = std::make_unique<testutil::Server>(server_cfg);
-    this->server->start();
-    ASSERT_TRUE(this->server->wait_until_ready());
+    ASSERT_TRUE(this->server->start_and_wait());
 
     // 4 threads race to acquire — serialization should keep us within
     // the session limit

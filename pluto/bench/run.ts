@@ -404,12 +404,13 @@ const sum = (values: number[]): number => values.reduce((a, b) => a + b, 0);
 const countsOf = (report: render.StatsReport): Record<string, number> => {
   const all = [...Object.values(report.requests), report.outside];
   const frames = Math.max(report.frames.length, 1);
-  const per = (key: "draws" | "uploads" | "bytes"): number =>
+  const per = (key: "draws" | "uploads" | "bytes" | "created"): number =>
     sum(all.map((r) => r[key])) / frames;
   return {
     "draws per frame": per("draws"),
     "uploads per frame": per("uploads"),
     "bytes per frame": per("bytes"),
+    "buffers created per frame": per("created"),
   };
 };
 
