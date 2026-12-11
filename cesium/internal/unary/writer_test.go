@@ -1567,6 +1567,132 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(stored(ctx)).To(BeEmpty())
 					},
 				)
+				Specify(
+					"Close of the last holder after a held commit of another writer, "+
+						"which stores no sample past the stamps that the index committed",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a, _ := MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							nil,
+						))
+						w := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(w.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{0, 1, 2}),
+							a,
+							unary.Stamps{
+								First: 10 * telem.SecondTS,
+								Last:  12 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+							},
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						Expect(
+							MustSucceed(w.Commit(ctx)),
+						).To(Equal(12*telem.SecondTS + 1))
+						MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(13, 14),
+							nil,
+						))
+						MustSucceed2(w.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{3, 4}),
+							a.AddSamples(3),
+							unary.Stamps{
+								First: 13 * telem.SecondTS,
+								Last:  14 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								At:    3,
+							},
+							nil,
+						))
+						d := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(d.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{5}),
+							a.AddSamples(5),
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed2(
+							d.CommitHeldUnless(ctx, 15*telem.SecondTS+1, nil, nil),
+						)
+						Expect(d.Close()).To(Succeed())
+						Expect(w.Close()).To(Succeed())
+						Expect(stored(ctx)).To(Equal([]int64{0, 1, 2}))
+						Expect(reports).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 3 to 5")),
+							MatchError(ContainSubstring("before the domain closed")),
+						)))
+					},
+				)
+				Specify(
+					"Close of the last holder after a held commit of a closed writer, "+
+						"which reports only the samples that a commit asked to store",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a, _ := MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						w := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(
+							w.WriteUnless(ctx, telem.NewSeries([]int64{0, 1, 2}), nil),
+						)
+						Expect(
+							MustSucceed(w.Commit(ctx)),
+						).To(Equal(12*telem.SecondTS + 1))
+						d := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(d.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{3}),
+							a.AddSamples(3),
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed2(
+							d.CommitHeldUnless(ctx, 13*telem.SecondTS+1, nil, nil),
+						)
+						Expect(d.Close()).To(Succeed())
+						MustSucceed2(w.WriteUnless(
+							ctx,
+							telem.NewSeries([]int64{4, 5, 6, 7, 8, 9}),
+							nil,
+						))
+						Expect(w.Close()).To(Succeed())
+						Expect(stored(ctx)).To(Equal([]int64{0, 1, 2}))
+						Expect(reports).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 3 to 3")),
+							MatchError(ContainSubstring("before the domain closed")),
+						)))
+					},
+				)
 				DescribeTable(
 					"Close of a writer whose last write skip held, which reports only "+
 						"the samples that the writer wrote",

@@ -308,13 +308,13 @@ func (s *session) hand(n int64) bool {
 
 // reportClosed sends to the error handler of w an error that wraps
 // index.ErrDiscontinuous for the samples that closed writers left in the domain of w,
-// which no commit stored after a commit asked to store samples past them. when tells
-// what lost them. The caller holds the claim's lock, or is the last holder of the claim
-// after its release, so no commit changes the session of w.
+// which a commit asked to store and no commit stored. when tells what lost them. The
+// caller holds the claim's lock, or is the last holder of the claim after its release,
+// so no commit changes the session of w.
 func (w *sharedWriter) reportClosed(when string) {
 	s := w.session
-	committed := s.committed.Load()
-	if s.closedTo <= committed || s.asked.Load() <= committed {
+	committed, to := s.committed.Load(), s.handedTo()
+	if to <= committed {
 		return
 	}
 	w.handleError(errors.Wrapf(
@@ -323,7 +323,7 @@ func (w *sharedWriter) reportClosed(when string) {
 			"hold samples of a closed writer, %s, as the index did not stamp them as "+
 			"their own",
 		committed,
-		s.closedTo-1,
+		to-1,
 		w.sessionStart,
 		when,
 	))
@@ -1191,14 +1191,16 @@ func (w *Writer) commitHanded(
 	if err != nil {
 		return false, false, err
 	}
-	k, err := w.commitCount(ctx, dw, to, limit)
+	// No caller commits an index before this commit, so the writer's own stamps count
+	// only once a commit of its group stored them.
+	k, err := w.commitCount(ctx, dw, to, limit, false)
 	if err != nil || k <= committed {
 		return false, false, err
 	}
 	if skip != nil && skip(w.Channel.Key) {
 		return false, true, nil
 	}
-	end, err := w.prefixEnd(ctx, dw, 0, k)
+	end, err := w.prefixEnd(ctx, dw, 0, k, false)
 	if err != nil {
 		return false, false, err
 	}
@@ -1658,7 +1660,8 @@ func (w *Writer) commitTo(
 	if err != nil {
 		return 0, err
 	}
-	k, err := w.commitCount(ctx, dw, n, limit)
+	ownStamps := w.stampsIndex(dw)
+	k, err := w.commitCount(ctx, dw, n, limit, ownStamps)
 	if err != nil {
 		return 0, err
 	}
@@ -1668,7 +1671,7 @@ func (w *Writer) commitTo(
 	case dw.session.committed.Load():
 		end = max(end, dw.CommitEnd())
 	default:
-		end, err = w.prefixEnd(ctx, dw, end, k)
+		end, err = w.prefixEnd(ctx, dw, end, k, ownStamps)
 	}
 	if err != nil {
 		return 0, err
@@ -1687,22 +1690,23 @@ func (w *Writer) commitTo(
 
 // commitCount returns the count of the first samples of the session of dw, of n, that a
 // commit of the writer holds. In a data domain, those are the samples before the sample
-// count limit that the index stamps once the commit publishes. When the writer wrote
-// the stamps of its index series in the session, its group commits that index first,
-// with every stamp of the index domain, so the samples through the last write that
-// landed at the positions of its stamps count as stamped. A lookup cannot see that
-// commit before its Group publishes.
+// count limit that the index stamps once the commit publishes. ownStamps is true when
+// the writer wrote the stamps of its index series in the session and its group commits
+// that index first, with every stamp of the index domain, so the samples through the
+// last write that landed at the positions of its stamps count as stamped. A lookup
+// cannot see that commit before its Group publishes.
 func (w *Writer) commitCount(
 	ctx context.Context,
 	dw *sharedWriter,
 	n int64,
 	limit int64,
+	ownStamps bool,
 ) (int64, error) {
-	if w.Channel.IsIndex || !dw.shared && (*w.cfg.Unstored || w.stampsIndex(dw)) {
+	if w.Channel.IsIndex || !dw.shared && (*w.cfg.Unstored || ownStamps) {
 		return n, nil
 	}
 	k := dw.session.committed.Load()
-	if w.stampsIndex(dw) {
+	if ownStamps {
 		k = max(k, min(dw.stamped, limit))
 	}
 	if k < limit {
@@ -1718,15 +1722,16 @@ func (w *Writer) commitCount(
 // prefixEnd returns the end of a commit of the first k samples of the session of dw,
 // with end as the end of the domain, when k is fewer than the samples of the session.
 // The commit ends past the stamp of the last of the k samples, and not before the last
-// commit. The caller holds the claim's lock.
+// commit. ownStamps is as commitCount takes it. The caller holds the claim's lock.
 func (w *Writer) prefixEnd(
 	ctx context.Context,
 	dw *sharedWriter,
 	end telem.TimeStamp,
 	k int64,
+	ownStamps bool,
 ) (telem.TimeStamp, error) {
 	end = max(end, dw.CommitEnd())
-	if w.stampsIndex(dw) && k == dw.stamped {
+	if ownStamps && k == dw.stamped {
 		return max(end, dw.highWaterMark+1), nil
 	}
 	approx, err := w.idx.Stamp(ctx, dw.sessionStart, k-1, index.MustBeContinuous)
