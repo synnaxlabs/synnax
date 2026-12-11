@@ -654,6 +654,104 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				Expect(stored).To(Equal([][]int64{{200}, {210}, {220}}))
 				Expect(reports()).To(BeEmpty())
 			})
+
+			// pair returns a frame with the stamps in seconds on the index and values
+			// on the data channel.
+			pair := func(seconds []telem.TimeStamp, values ...int64) cesium.Frame {
+				return telem.MultiFrame(
+					[]cesium.ChannelKey{idx, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(seconds...),
+						telem.NewSeriesV(values...),
+					},
+				)
+			}
+
+			It("Should store the samples of an open writer of the data channel that "+
+				"lie before the last sample of the committing writer, and leave them "+
+				"at the commit of the open writer", func(ctx SpecContext) {
+				create(ctx)
+				a := open(ctx, 10, idx, data)
+				MustSucceed2(
+					a.Write(
+						ctx,
+						pair([]telem.TimeStamp{10, 11, 12}, 100, 110, 120),
+						nil,
+					),
+				)
+				Expect(commit(ctx, a)).To(Equal(result{end: 12*telem.SecondTS + 1}))
+				o := open(ctx, 13, data)
+				write(ctx, o, 130)
+				_, skipped := MustSucceed2(a.Write(
+					ctx,
+					pair([]telem.TimeStamp{13}, 131),
+					func(k cesium.ChannelKey) bool { return k == data },
+				))
+				Expect(skipped).To(BeTrue())
+				MustSucceed2(a.Write(ctx, pair([]telem.TimeStamp{14}, 140), nil))
+				Expect(commit(ctx, a)).To(Equal(result{end: 14*telem.SecondTS + 1}))
+				afterA := [][]int64{at(ctx, 13), at(ctx, 14)}
+				Expect(commit(ctx, o)).To(Equal(result{end: 13 * telem.SecondTS}))
+				afterO := [][]int64{at(ctx, 13), at(ctx, 14)}
+				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(afterA).To(Equal([][]int64{{130}, {140}}))
+				Expect(afterO).To(Equal(afterA))
+				Expect(reports()).To(BeEmpty())
+			})
+
+			DescribeTable(
+				"Should store the samples of a closed writer at the commit that "+
+					"stamps them, so a read right after that commit returns them",
+				func(ctx SpecContext, auto bool) {
+					create(ctx)
+					a := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels:         []cesium.ChannelKey{idx, data},
+						Clock:            idx,
+						Start:            10 * telem.SecondTS,
+						EnableAutoCommit: new(auto),
+					}))
+					writers = append(writers, a)
+					MustSucceed2(
+						a.Write(
+							ctx,
+							pair([]telem.TimeStamp{10, 11, 12}, 100, 110, 120),
+							nil,
+						),
+					)
+					if !auto {
+						Expect(commit(ctx, a)).
+							To(Equal(result{end: 12*telem.SecondTS + 1}))
+					}
+					d := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{data},
+						Clock:    idx,
+						Start:    13 * telem.SecondTS,
+					}))
+					write(ctx, d, 130)
+					MustSucceed2(d.Commit(ctx, nil))
+					Expect(d.Close()).To(Succeed())
+					// The data of the write lands after the sample of d, where the
+					// index stamps nothing, so only its stamp lands.
+					MustSucceed2(a.Write(ctx, pair([]telem.TimeStamp{13}, 131), nil))
+					if !auto {
+						Expect(commit(ctx, a)).
+							To(Equal(result{end: 13*telem.SecondTS + 1}))
+					}
+					stamps, at13 := samplesOf(ctx, idx, 13), at(ctx, 13)
+					Expect(closeAll()).To(HaveEach(Succeed()))
+					Expect(stamps).To(HaveLen(1))
+					Expect(at13).To(Equal([]int64{130}))
+					Expect(reports()).To(ConsistOf(SatisfyAll(
+						MatchError(index.ErrDiscontinuous),
+						MatchError(ContainSubstring(
+							"dropped the samples of the writer from sample 4 of the "+
+								"domain",
+						)),
+					)))
+				},
+				Entry("when the writer commits", false),
+				Entry("when the writer commits at each write", true),
+			)
 		})
 	}
 })
