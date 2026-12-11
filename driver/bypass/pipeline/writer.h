@@ -328,7 +328,7 @@ public:
                     return {
                         nullptr,
                         x::errors::Error(
-                            spool::BASE_ERROR,
+                            SPOOL_UNREADY,
                             "the Driver has not reached the Core to get the channels "
                             "of the task"
                         )
