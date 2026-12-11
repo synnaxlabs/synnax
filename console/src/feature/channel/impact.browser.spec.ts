@@ -10,6 +10,7 @@
 import {
   channel,
   DataType,
+  impact,
   lineplot,
   NotFoundError,
   task as taskClient,
@@ -600,6 +601,20 @@ describe("impact dialog", () => {
       assertDefined(item);
       expect(within(item).getByText("New")).toBeTruthy();
     });
+
+    it("keeps the opened name of a channel that another viewer deleted", async () => {
+      const ch = await createVirtualChannel(client);
+      await createPlot(client, ch.key);
+      await openDelete(client, [ch]);
+      await waitForDelete();
+      const change = impact.deleteChannels([ch.key]);
+      const { token } = await client.impact.plan(change);
+      await client.impact.apply(change, { token });
+      fireEvent.click(findLastButton("Delete"));
+      await screen.findByText(CHANGED);
+      await waitForDelete();
+      expect(screen.getByText(`Delete channel ${ch.name}`)).toBeTruthy();
+    });
   });
 
   describe("apply", () => {
@@ -695,6 +710,27 @@ describe("impact dialog", () => {
       );
       expect(screen.getByRole("dialog").textContent).not.toContain(task.key);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
+    });
+    it("names the channel as it is now when the Core denies the delete after a refusal", async () => {
+      const ch = await createVirtualChannel(client);
+      const userClient = await createTestClientWithPolicy(client, {
+        name: uniqueName("impact"),
+        objects: [channel.resourceID(ch.key), lineplot.TYPE_RESOURCE_ID],
+        actions: ["retrieve", "delete"],
+      });
+      await openDelete(userClient, [ch]);
+      await waitForDelete();
+      const renamed = uniqueName("ch");
+      const rename = impact.renameChannel(ch.key, renamed);
+      const { token } = await client.impact.plan(rename);
+      await client.impact.apply(rename, { token });
+      await createPlot(client, ch.key);
+      fireEvent.click(findLastButton("Delete"));
+      await screen.findByText(CHANGED);
+      await createReadTask(client, [ch.key]);
+      await waitForDelete();
+      fireEvent.click(findLastButton("Delete"));
+      await screen.findByText(`Cannot delete channel ${renamed}`);
     });
   });
 

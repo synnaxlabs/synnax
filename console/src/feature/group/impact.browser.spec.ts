@@ -19,7 +19,12 @@ import {
   type Synnax,
   type table,
 } from "@synnaxlabs/client";
-import { createTestClient, holdChanges } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  holdChanges,
+} from "@synnaxlabs/client/testutil";
+import { Unreachable } from "@synnaxlabs/freighter";
 import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -602,6 +607,22 @@ describe("folder impact dialog", () => {
       expect(await textOf(program)).toBe(programText(pathOf(top.name, name, ch.name)));
     });
 
+    it("should fail the plan with Try again when the read of the current names cannot reach the Core", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const ch = await createChannel(folder);
+      await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      const name = uniqueName("folder");
+      await renameRow(folder.name, name);
+      await findEnabled("Rename");
+      await renameElsewhere(folder, uniqueName("folder"));
+      failRequests(client, "/group/retrieve", new Unreachable());
+      fireEvent.click(findLastButton("Rename"));
+      await screen.findByText(CHANGED);
+      await screen.findByRole("button", { name: "Try again" });
+    });
+
     it("should name the folder as the Core holds it while the change stream lags", async () => {
       const viewer = createTestClient();
       const changes = holdChanges(viewer);
@@ -810,6 +831,33 @@ describe("folder impact dialog", () => {
       await waitFor(async () =>
         expect(await textOf(program)).toBe(programText(pathOf(top.name, other, name))),
       );
+    });
+
+    it("should keep the current path of the destination when a pick plans again after a refusal", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const name = uniqueName("ch");
+      const { holder } = await createDeleted(to, name);
+      await createChannel(from, name);
+      await renderChannelTree(top);
+      await openRow(from.name, name);
+      dragOnto(getTreeRow(name), getTreeRow(to.name));
+      await findEnabled("Move");
+      const other = uniqueName("folder");
+      await renameElsewhere(to, other);
+      fireEvent.click(findLastButton("Move"));
+      await screen.findByText(CHANGED);
+      const title = `Move channel ${name} to ${pathOf(top.name, other)}`;
+      await findDialog(title);
+      const reconnect = await screen.findByRole("checkbox", {
+        name: `${holder.name} Reconnect`,
+      });
+      await findEnabled("Move");
+      fireEvent.click(reconnect);
+      await waitFor(() => expect(reconnect).toHaveProperty("checked", false));
+      await findEnabled("Move");
+      expect(within(screen.getByRole("dialog")).getByText(title)).toBeTruthy();
     });
 
     it("should name a moved channel and its destination as the Core holds them while the change stream lags", async () => {
