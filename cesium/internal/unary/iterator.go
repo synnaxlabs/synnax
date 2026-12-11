@@ -916,10 +916,11 @@ func (i *Iterator) readSegment(
 
 // readTime reads the stamps of seg from the clock of the current range by their offset
 // in its domain, reduced as readSegment reduces the samples of seg. A reduced read
-// takes each group that seg holds in part whole, as far as the clock domain and the
-// window of tr hold it, so every channel of the clock reads the same stamps for a
-// group. A commit can extend the domain after seg loads. It fails with an error of the
-// clock when the domain of seg is gone from the clock or a delete cut it.
+// takes each group that seg holds in part whole, as far as the domains of the clock
+// that continue its alignment and the window of tr hold it, so every channel of the
+// clock reads the same stamps for a group. A commit can extend the domain after seg
+// loads. It fails with an error of the clock when the domain of seg is gone from the
+// clock or a delete cut it.
 func (i *Iterator) readTime(
 	ctx context.Context,
 	seg index.Segment,
@@ -961,8 +962,8 @@ func (i *Iterator) readTime(
 	}
 	defer func() { err = errors.Combine(err, r.Close()) }()
 	start, end := offset, offset+seg.Len
+	window := i.window(tr)
 	if i.groupSize > 1 {
-		window := i.window(tr)
 		if start, end, err = i.wholeGroups(r, seg, offset, size, window); err != nil {
 			return segmentRead{}, err
 		}
@@ -976,12 +977,36 @@ func (i *Iterator) readTime(
 	); err != nil {
 		return segmentRead{}, err
 	}
+	if start == 0 && res.head != nil {
+		if res, err = i.joinBefore(
+			ctx,
+			idx,
+			res,
+			cursor.Alignment(),
+			cursor.TimeRange().Start,
+			window,
+		); err != nil {
+			return segmentRead{}, err
+		}
+	}
+	if end == size && res.tail != nil {
+		if res, err = i.joinAfter(
+			ctx,
+			idx,
+			res,
+			cursor.Alignment().AddSamples(uint32(size)),
+			cursor.TimeRange().End,
+			window,
+		); err != nil {
+			return segmentRead{}, err
+		}
+	}
 	i.Stamps.put(key, res)
 	return res, nil
 }
 
-// window returns the time range of the clock's stamps that a reduced point of a read
-// of tr stands for: the bounds, cut at the last seek on the side of tr. A seek cuts a
+// window returns the time range of the clock's stamps that a reduced point of a read of
+// tr stands for: the bounds, cut at the last seek on the side of tr. A seek cuts a
 // group in every channel.
 func (i *Iterator) window(tr telem.TimeRange) telem.TimeRange {
 	w := i.bounds
@@ -1016,8 +1041,118 @@ func (i *Iterator) wholeGroups(
 	return start, end, err
 }
 
-// searchStamps returns the position of the first stamp of r in [lo, hi) at or after
-// ts, or hi when every stamp in [lo, hi) comes before ts.
+// joinBefore merges into the first group of res, the stamps of a clock domain that
+// starts at next inside that group, the stamps of the group in the domains before from
+// that continue the alignment, as far as window holds them.
+func (i *Iterator) joinBefore(
+	ctx context.Context,
+	idx *index.Domain,
+	res segmentRead,
+	next telem.Alignment,
+	from telem.TimeStamp,
+	window telem.TimeRange,
+) (_ segmentRead, err error) {
+	cursor := idx.DB.OpenCursor(domain.IterRange(window.Start.Range(from)))
+	defer func() { err = errors.Combine(err, cursor.Close()) }()
+	need := int64(next.SampleIndex() % i.groupSize)
+	var part segmentRead
+	for ok := cursor.SeekLast(ctx); ok && res.head != nil; ok = cursor.Prev() {
+		count := telem.TimestampT.Density().SampleCount(cursor.Size())
+		if cursor.Alignment().AddSamples(uint32(count)) != next {
+			break
+		}
+		lo := max(count-need, 0)
+		part, err = i.readPart(ctx, &cursor, res.series, lo, count, window)
+		if err != nil || part.series.Len() == 0 {
+			return res, err
+		}
+		var merged telem.Group
+		res.series, _, merged = res.series.AbsorbPrev(
+			part.series,
+			*part.tail,
+			*res.head,
+		)
+		res.head = nil
+		if part.head != nil {
+			res.head = &merged
+		}
+		need -= count
+		next = cursor.Alignment()
+	}
+	return res, nil
+}
+
+// joinAfter mirrors joinBefore for the last group of res, the stamps of a clock domain
+// that ends at from, with next as the alignment after its last stamp.
+func (i *Iterator) joinAfter(
+	ctx context.Context,
+	idx *index.Domain,
+	res segmentRead,
+	next telem.Alignment,
+	from telem.TimeStamp,
+	window telem.TimeRange,
+) (_ segmentRead, err error) {
+	cursor := idx.DB.OpenCursor(domain.IterRange(from.Range(window.End)))
+	defer func() { err = errors.Combine(err, cursor.Close()) }()
+	need := int64(i.groupSize - next.SampleIndex()%i.groupSize)
+	var part segmentRead
+	for ok := cursor.SeekFirst(ctx); ok && res.tail != nil; ok = cursor.Next() {
+		if cursor.Alignment() != next {
+			break
+		}
+		count := telem.TimestampT.Density().SampleCount(cursor.Size())
+		hi := min(need, count)
+		part, err = i.readPart(ctx, &cursor, res.series, 0, hi, window)
+		if err != nil || part.series.Len() == 0 {
+			return res, err
+		}
+		var merged telem.Group
+		res.series, _, merged = res.series.AbsorbNext(
+			part.series,
+			*res.tail,
+			*part.head,
+		)
+		res.tail = nil
+		if part.tail != nil {
+			res.tail = &merged
+		}
+		need -= count
+		next = next.AddSamples(uint32(count))
+	}
+	return res, nil
+}
+
+// readPart reads the stamps [lo, hi) of the clock domain at cursor that lie in window,
+// reduced, as a series of the clock and time range of like.
+func (i *Iterator) readPart(
+	ctx context.Context,
+	cursor *domain.Cursor,
+	like telem.Series,
+	lo, hi int64,
+	window telem.TimeRange,
+) (_ segmentRead, err error) {
+	r, err := cursor.OpenReader(ctx)
+	if err != nil {
+		return segmentRead{}, err
+	}
+	defer func() { err = errors.Combine(err, r.Close()) }()
+	if lo, err = searchStamps(r, lo, hi, window.Start); err != nil {
+		return segmentRead{}, err
+	}
+	if hi, err = searchStamps(r, lo, hi, window.End); err != nil {
+		return segmentRead{}, err
+	}
+	density := telem.TimestampT.Density()
+	return i.readSamples(r, telem.Series{
+		DataType:  telem.TimestampT,
+		TimeRange: like.TimeRange,
+		Alignment: cursor.Alignment().AddSamples(uint32(lo)),
+		Clock:     like.Clock,
+	}, density.Size(lo), density.Size(hi-lo))
+}
+
+// searchStamps returns the position of the first stamp of r in [lo, hi) at or after ts,
+// or hi when every stamp in [lo, hi) comes before ts.
 func searchStamps(r io.ReaderAt, lo, hi int64, ts telem.TimeStamp) (int64, error) {
 	if lo >= hi {
 		return lo, nil

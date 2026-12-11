@@ -17,8 +17,8 @@ import (
 // StampCache memoizes the stamps that timed iterators read, so the iterators of a read
 // on one clock read the stamps of each segment once. A cached read can be stale after a
 // write, so Reset the StampCache before each read. The iterators that share one must
-// share a reduction. A nil StampCache passes each read to the clock. A StampCache is
-// not safe for concurrent use.
+// share a reduction, bounds, and seeks. A nil StampCache passes each read to the clock.
+// A StampCache is not safe for concurrent use.
 type StampCache struct{ reads map[stampsKey]segmentRead }
 
 type stampsKey struct {

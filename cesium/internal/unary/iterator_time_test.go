@@ -166,7 +166,8 @@ var _ = Describe("Timed iteration", func() {
 			})
 
 			DescribeTable(
-				"Should give each reduced point the stamp of its own samples",
+				"Should give each reduced point the stamp of the clock's samples "+
+					"in its group",
 				func(
 					ctx SpecContext,
 					read func(
@@ -204,11 +205,16 @@ var _ = Describe("Timed iteration", func() {
 						held := time.SeriesAt(i)
 						Expect(held.AlignmentBounds()).To(Equal(s.AlignmentBounds()))
 						got := held.Unmarshal[telem.TimeStamp]()
-						want := s.Unmarshal[float64]()
-						Expect(got).To(HaveLen(len(want)))
-						for j, v := range want {
-							Expect(float64(got[j])).
-								To(BeNumerically("~", v*float64(telem.Second), 1))
+						Expect(got).To(HaveLen(int(s.Len())))
+						size := int(s.Multiple())
+						for j, stamp := range got {
+							first := int(s.Alignment.SampleIndex()) + j*size
+							var sum float64
+							for _, ts := range stamps[first : first+size] {
+								sum += float64(ts)
+							}
+							Expect(float64(stamp)).
+								To(BeNumerically("~", sum/float64(size), 1))
 						}
 					}
 				},
