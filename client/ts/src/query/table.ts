@@ -126,8 +126,7 @@ export interface Holder<Key extends record.Key> {
   /**
    * Learns of keys whose fetched records a write during the fetch kept out of the
    * table, when the entry can lack a change that the Core committed: the write carried
-   * no seq, or the entry has not held a read since a reconcile. A later fetch of the
-   * keys repairs them.
+   * no seq, or the fetch was a reconcile. A later fetch of the keys repairs them.
    */
   skipped?: (keys: readonly Key[]) => void;
 }
@@ -350,10 +349,6 @@ export class Table<
   // The write sequence when the change stream last opened. A fetch from before it can
   // hold the seq of a Core that has since restarted and numbered its commits again.
   private seqsClearedAt = 0;
-  // The keys whose reconcile read a write kept out, each with the stamp of that
-  // reconcile. The entry can lack a change that the stream missed, so each holder
-  // learns of every read of it that a write keeps out, until a later read lands.
-  private readonly unrepaired = new Map<Key, Stamp>();
   // The write stamps of the dropped keys. Each is forgotten once no fetch in flight
   // predates it.
   private readonly dropped = new Map<Key, Stamp>();
@@ -460,7 +455,6 @@ export class Table<
     this.unsequencedStamps.delete(key);
     this.sequencedStamps.delete(key);
     this.seqs.delete(key);
-    this.unrepaired.delete(key);
     this.meta.delete(key);
     for (const index of this.indexes) index.delete(key);
   }
@@ -744,7 +738,7 @@ export class Table<
   }
 
   // Returns whether each holder learns that a write kept out the read of the key by a
-  // fetch that started at since. A reconcile read marks the key unrepaired.
+  // fetch that started at since.
   private skipReported(
     key: Key,
     since: Stamp,
@@ -752,11 +746,8 @@ export class Table<
     reconcile: boolean,
   ): boolean {
     if (!this.entries.has(key)) return false;
-    if (!reconcile && !this.unrepaired.has(key))
-      return (this.unsequencedStamps.get(key) ?? 0) > since;
-    if (!this.writtenSince(key, since, seq)) return false;
-    if (reconcile) this.unrepaired.set(key, since);
-    return true;
+    if (reconcile) return this.writtenSince(key, since, seq);
+    return (this.unsequencedStamps.get(key) ?? 0) > since;
   }
 
   /**
@@ -847,7 +838,7 @@ export class Table<
         (mode !== "if-absent" || !this.entries.has(key))
       ) {
         // Before the write, so its subscribers read the seq of the read.
-        this.holdRead(key, seq, since);
+        this.holdSeq(key, seq, since);
         rollback =
           this.setOne(key, valueOrOptions as Value, "fetch", !changed) ??
           destructor.NOOP;
@@ -886,7 +877,7 @@ export class Table<
     const written =
       mode === "if-absent" ? arr.filter(({ key }) => !this.entries.has(key)) : arr;
     // Before the write, so its subscribers read the seq of the read.
-    written.forEach(({ key }) => this.holdRead(key, seq, since));
+    written.forEach(({ key }) => this.holdSeq(key, seq, since));
     const rollback =
       mode === "if-absent"
         ? this.setIfAbsent(arr, !changed)
@@ -899,12 +890,9 @@ export class Table<
     return rollback;
   }
 
-  // Records that the entry of the key holds the read of a fetch that started at since,
-  // at the Core seq, even when the read left its value as it was.
-  private holdRead(key: Key, seq?: number, since?: Stamp): void {
-    const unrepairedAt = this.unrepaired.get(key);
-    if (unrepairedAt != null && since != null && since >= unrepairedAt)
-      this.unrepaired.delete(key);
+  // Records that the entry of the key holds the Core read at seq, even when the read
+  // left its value as it was.
+  private holdSeq(key: Key, seq?: number, since?: Stamp): void {
     if (seq == null || (since != null && since < this.seqsClearedAt)) return;
     this.seqs.set(key, seq);
   }
@@ -1253,7 +1241,6 @@ export class Table<
     this.unsequencedStamps.clear();
     this.sequencedStamps.clear();
     this.seqs.clear();
-    this.unrepaired.clear();
     this.dropped.clear();
     this.meta.clear();
     for (const index of this.indexes) index.reset();

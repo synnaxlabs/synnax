@@ -2433,7 +2433,7 @@ describe("actions.Controller", () => {
       await vi.waitFor(() => expect(held.calls).toHaveLength(3));
       held.calls[2](readOf(4, { a: 2, b: 2 }));
       await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 2, b: 2 }));
-      // Once a read lands, a frame during a fetch no longer fetches the doc again.
+      // Outside a reconcile, a read that a frame keeps out fetches nothing more.
       const refreshed = docs.retrieve(["k"], { refresh: true });
       await vi.waitFor(() => expect(held.calls).toHaveLength(4));
       controller.applyRemote("k", 6, "foreign", [set("b", 3)]);
