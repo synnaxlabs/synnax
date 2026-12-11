@@ -135,7 +135,7 @@ func (a *CalculationAnalyzer) Analyze(
 	a.resolver.SymbolResolver = NewConsistentResolver(a.symbols)
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
-	t, err := parser.ParseBlock(parser.WrapBlock(ch.Expression), a.cfg)
+	t, err := parser.ParseBody(ch.Expression, a.cfg)
 	if err != nil {
 		return CalculationAnalysisResult{}, parser.UnwrapDiagnostics(err, ch.Expression)
 	}
