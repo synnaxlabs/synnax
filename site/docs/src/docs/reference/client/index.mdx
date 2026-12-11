@@ -199,6 +199,14 @@ The TypeScript client supports:
   the flags in
   [connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop) to
   find Synnax Desktop.
+- **Electron** -> Electron 39 or later, which bundles Node.js 22.20 or later. In the
+  main process, the client works as it does in Node.js: it trusts the operating system
+  certificate store, reads the proxy variables, and accepts `caCert`. In a renderer, the
+  client sends requests as a browser does, with the certificates and proxy that Chromium
+  uses. To trust a CA certificate of your own, connect from the main process. Do not set
+  `caCert` in a renderer. With `nodeIntegration`, a renderer also reads the
+  [environment variables](/reference/client/connect#connect-with-environment-variables),
+  so do not set `SYNNAX_CLIENT_CA_CERT` for it.
 
 The TypeScript client does not support:
 
