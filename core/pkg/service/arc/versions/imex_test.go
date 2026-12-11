@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -224,7 +223,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 
 	It("Should reject a version newer than Latest", func(ctx SpecContext) {
 		Expect(versions.DecodeImExEnvelope(
-			ctx, LoadEnvelope("testdata/import_bad_version.json"), parser.Config{},
+			ctx, LoadEnvelope("testdata/import_bad_version.json"),
 		)).Error().To(SatisfyAll(
 			MatchError(ContainSubstring("arc version 99")),
 			MatchError(ContainSubstring("newer than this Core supports")),
@@ -234,7 +233,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	DescribeTable("Should reject a body carrying no Arc structure",
 		func(ctx SpecContext, path string) {
 			Expect(versions.DecodeImExEnvelope(
-				ctx, LoadEnvelope(path), parser.Config{},
+				ctx, LoadEnvelope(path),
 			)).Error().To(MatchError(ContainSubstring(
 				`file is not an Arc: no "graph" field`,
 			)))

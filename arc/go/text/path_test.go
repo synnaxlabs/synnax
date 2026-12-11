@@ -198,6 +198,7 @@ stand.trig -> f()
 		`)
 			Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
 			Expect(reads(inter, 10)).To(BeTrue())
+			Expect(reads(inter, 30)).To(BeTrue())
 			Expect(writes(inter, 10)).To(BeTrue())
 			Expect(writes(inter, 20)).To(BeTrue())
 		},

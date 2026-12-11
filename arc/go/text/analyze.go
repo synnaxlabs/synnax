@@ -762,7 +762,7 @@ func analyzeFlowNode(
 ) (flowNodeResult, bool) {
 	if id := ctx.AST.Identifier(); id != nil {
 		if body := flow.UsedBody(ctx, id); body != nil {
-			return startBody(ctx.Child(id), kg, shell, func() (ir.Scope, bool) {
+			return startBody(ctx.Child(id), shell, func() (ir.Scope, bool) {
 				return lowerUse(ctx.Child(id), body, kg, shell)
 			})
 		}
@@ -776,7 +776,7 @@ func analyzeFlowNode(
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		if body := flow.UsedBody(ctx, fn); body != nil {
-			return startBody(ctx.Child(fn), kg, shell, func() (ir.Scope, bool) {
+			return startBody(ctx.Child(fn), shell, func() (ir.Scope, bool) {
 				return lowerUse(ctx.Child(fn), body, kg, shell)
 			})
 		}
@@ -797,7 +797,7 @@ func analyzeFlowNode(
 				"internal: synth scope not registered for anonymous body"))
 			return flowNodeResult{}, false
 		}
-		return startBody(ctx.Child(decl), kg, shell, func() (ir.Scope, bool) {
+		return startBody(ctx.Child(decl), shell, func() (ir.Scope, bool) {
 			return lowerUse(ctx.Child(decl), synth, kg, shell)
 		})
 	}
@@ -807,7 +807,6 @@ func analyzeFlowNode(
 // startBody lowers the body that a flow node starts in place, gated on the flow.
 func startBody[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
-	kg *keyGenerator,
 	shell *shellBuilder,
 	lower func() (ir.Scope, bool),
 ) (flowNodeResult, bool) {
