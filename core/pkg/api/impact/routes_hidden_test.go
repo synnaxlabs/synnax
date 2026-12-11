@@ -319,6 +319,8 @@ var _ = Describe(
 					"delete",
 					[]resource.ID{channel.ResourceID(ch.Key())},
 					guessed,
+					ch.Name,
+					tsk.Name,
 				)
 				answer := func(token string) string {
 					GinkgoHelper()
