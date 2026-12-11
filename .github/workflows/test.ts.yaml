@@ -116,7 +116,8 @@ on:
         default: 20
       runtimes:
         description:
-          Whether to smoke-test the packed package in Deno, Bun, and three browsers
+          Whether to smoke-test the packed package in Deno, Bun, and three browsers, and
+          with no Core on macOS and Windows
         required: false
         type: boolean
         default: false
@@ -182,6 +183,11 @@ jobs:
       }})
     env:
       NODE_OPTIONS: "--max_old_space_size=4096"
+      # macOS and Windows run only in full runs, so a pull request pays nothing for the
+      # smoke test that needs no Core.
+      OFFLINE_SMOKE:
+        ${{ inputs.runtimes && (matrix.os == 'macos-latest' || matrix.os ==
+        'windows-latest') && matrix.shard == 1 }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ vars.TURBO_TEAM }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -407,6 +413,34 @@ jobs:
         run:
           pnpm turbo examples --filter "$PACKAGE" --log-order=stream --log-prefix=none
 
+      # On Linux, WebKit draws through Mesa's llvmpipe, which compiles each new shader
+      # on the compositor thread. With no compiled shaders, a page draws no frame for up
+      # to seconds, and Playwright's checks for a stable element time out. Mesa keeps
+      # the shaders on disk, so a run restores those of the newest run on main.
+      - name: Key the shader cache
+        id: shaders
+        if: inputs.test && inputs.webkit && !matrix.node && runner.os == 'Linux'
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+          SHARD: ${{ matrix.shard }}
+        # Each shard runs other spec files, so it keeps its own shaders.
+        run: |
+          prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-$SHARD-
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the shader cache
+        id: shader-cache
+        if: steps.shaders.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cache/mesa_shader_cache
+            ~/.cache/mesa_shader_cache_db
+          key: ${{ steps.shaders.outputs.key }}
+          restore-keys: ${{ steps.shaders.outputs.prefix }}
+
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
       # more shards than files, so neither project takes more shards than it has spec
       # files. Playwright's WebKit never frees the heap of a finished spec file
@@ -524,14 +558,26 @@ jobs:
           fi
           exit "$status"
 
+      # Only main saves, as other branches cannot restore a cache of a branch.
+      - name: Save the shader cache
+        if:
+          steps.shaders.outcome == 'success' && !cancelled() && github.ref ==
+          'refs/heads/main' && steps.shader-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cache/mesa_shader_cache
+            ~/.cache/mesa_shader_cache_db
+          key: ${{ steps.shaders.outputs.key }}
+
       - name: Set up Deno
-        if: inputs.runtimes && matrix.lint
+        if: (inputs.runtimes && matrix.lint) || env.OFFLINE_SMOKE == 'true'
         uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: ${{ inputs.latest_runtimes && 'latest' || '2.9.8' }}
 
       - name: Set up Bun
-        if: inputs.runtimes && matrix.lint
+        if: (inputs.runtimes && matrix.lint) || env.OFFLINE_SMOKE == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ inputs.latest_runtimes && 'latest' || '1.4.4' }}
@@ -574,6 +620,15 @@ jobs:
           SYNNAX_TEST_CA_CERT_FILE: ${{ runner.temp }}/ca.crt
           SYNNAX_TEST_TLS_PORT: 9091
         run: pnpm --filter "@synnaxlabs/$PACKAGE" smoke
+
+      # Synnax Desktop discovery and the spawn of its key helper differ by OS.
+      - name: Smoke-test the packed package with no Core
+        if: env.OFFLINE_SMOKE == 'true'
+        shell: bash
+        timeout-minutes: 10
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        run: bash "$DIRECTORY/smoke/offline.sh"
 
       # Vitest saves a screenshot of each failed browser test in .vitest/attachments.
       - name: Collect the failure diagnostics
