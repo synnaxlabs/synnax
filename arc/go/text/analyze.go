@@ -1057,7 +1057,7 @@ func bindVariable(
 	if _, text := value.(string); !converts || value == nil || text {
 		return argument{value: value}, true
 	}
-	parsed, err := literal.ConvertValue(
+	parsed, err := literal.Convert(
 		value, from.Unit, param.Type,
 	)
 	if err != nil {
@@ -3321,7 +3321,7 @@ func (p *inputParser) parseVariable(
 	// A value that is not finite is text, the same in each unit.
 	_, nonFinite := sym.DefaultValue.(string)
 	if convertible && sym.DefaultValue != nil && !nonFinite {
-		parsed, err := literal.ConvertValue(
+		parsed, err := literal.Convert(
 			sym.DefaultValue, t.Unit, paramType,
 		)
 		if err != nil {
@@ -3367,7 +3367,7 @@ func (p *inputParser) convertArgument(
 		!types.UnitsConvertible(sym.Type.Unit, paramType.Unit) {
 		return value, true
 	}
-	parsed, err := literal.ConvertValue(
+	parsed, err := literal.Convert(
 		value, sym.Type.Unit, paramType,
 	)
 	if err != nil {

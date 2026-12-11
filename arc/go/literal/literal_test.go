@@ -1082,23 +1082,25 @@ var _ = Describe("Convert", func() {
 	)
 
 	It("Should reject a time above i64 as an i64", func() {
-		Expect(literal.Convert(math.MaxUint64, ns, in(types.I64(), ns))).Error().
+		Expect(
+			literal.Convert(float64(math.MaxUint64), ns, in(types.I64(), ns)),
+		).Error().
 			To(MatchError(ContainSubstring("out of range for i64")))
 	})
 
 	It("Should reject a unit of another dimension", func() {
-		Expect(literal.Convert(1, s, in(types.I64(), pa))).Error().
+		Expect(literal.Convert(1.0, s, in(types.I64(), pa))).Error().
 			To(MatchError(units.ErrIncompatibleDimensions))
 	})
 
 	It("Should reject a time span that goes to a rate", func() {
-		Expect(literal.Convert(1, s, in(types.I64(), hz))).Error().
+		Expect(literal.Convert(1.0, s, in(types.I64(), hz))).Error().
 			To(MatchError(units.ErrIncompatibleDimensions))
 	})
 
-	DescribeTable("ConvertValue should keep each digit of an integer above 2^53",
+	DescribeTable("Should keep each digit of an integer above 2^53",
 		func(value any, from *types.Unit, target types.Type, want any) {
-			parsed := MustSucceed(literal.ConvertValue(value, from, target))
+			parsed := MustSucceed(literal.Convert(value, from, target))
 			Expect(parsed.Value).To(Equal(want))
 		},
 		Entry("a time span",
@@ -1115,9 +1117,9 @@ var _ = Describe("Convert", func() {
 		),
 	)
 
-	DescribeTable("ConvertValue should convert as Convert does",
+	DescribeTable("Should convert an integer as it converts a float",
 		func(value any, from *types.Unit, target types.Type, want any, trunc bool) {
-			parsed := MustSucceed(literal.ConvertValue(value, from, target))
+			parsed := MustSucceed(literal.Convert(value, from, target))
 			Expect(parsed.Value).To(Equal(want))
 			Expect(parsed.Truncated).To(Equal(trunc))
 		},
@@ -1129,9 +1131,9 @@ var _ = Describe("Convert", func() {
 		Entry("a float", 2.5, s, in(types.I64(), ms), telem.TimeSpan(2500), false),
 	)
 
-	It("ConvertValue should reject a product above i64", func() {
+	It("Should reject a product above i64", func() {
 		Expect(
-			literal.ConvertValue(int64(math.MaxInt64/2), s, in(types.I64(), ns)),
+			literal.Convert(int64(math.MaxInt64/2), s, in(types.I64(), ns)),
 		).Error().To(MatchError(ContainSubstring("out of range for i64")))
 	})
 })

@@ -445,7 +445,7 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 		return nil
 	}
 	if types.WriteConverts(castType.Unit, t.Unit) {
-		parsed, err = literal.ConvertValue(
+		parsed, err = literal.Convert(
 			parsed.Value, castType.Unit, t,
 		)
 		if err != nil {

@@ -337,12 +337,13 @@ func parseNumericWithUnit(
 	if targetType.Unit == nil {
 		return convertToTargetKind(numericValue, targetType, unit)
 	}
-	return Convert(numericValue, unit, targetType)
+	return convertFloat(numericValue, unit, targetType)
 }
 
-// ConvertValue is Convert for a value of any numeric type. An integer value converts
-// with integer math when it can, so a value above 2^53 keeps each digit.
-func ConvertValue(
+// Convert returns value, a number in the unit from, as a value of targetType in its
+// unit. An integer truncates toward zero, but the period of a rate rounds. An integer
+// value converts with integer math when it can, so a value above 2^53 keeps each digit.
+func Convert(
 	value any,
 	from *types.Unit,
 	targetType types.Type,
@@ -352,7 +353,7 @@ func ConvertValue(
 			return parsed, err
 		}
 	}
-	return Convert(telem.CastNumeric[float64](value), from, targetType)
+	return convertFloat(telem.CastNumeric[float64](value), from, targetType)
 }
 
 // asInt64 returns value as an int64 when it is an integer that fits.
@@ -370,9 +371,8 @@ func asInt64(value any) (int64, bool) {
 	return 0, false
 }
 
-// Convert returns value, a number in the unit from, as a value of targetType in its
-// unit. An integer truncates toward zero, but the period of a rate rounds.
-func Convert(
+// convertFloat is Convert for a float64 value.
+func convertFloat(
 	value float64,
 	from *types.Unit,
 	targetType types.Type,
