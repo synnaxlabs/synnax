@@ -787,7 +787,7 @@ func (i *Iterator) read(
 					return 0, err
 				}
 				if joined {
-					res = i.dropGroup(res, false)
+					res.series = i.dropGroup(res.series, false)
 				}
 				i.time.append(res.series.Clock, res)
 			}
@@ -808,7 +808,7 @@ func (i *Iterator) read(
 				return 0, err
 			}
 			if joined {
-				res = i.dropGroup(res, true)
+				res.series = i.dropGroup(res.series, true)
 			}
 			i.time.prepend(res.series.Clock, res)
 		}
@@ -1110,9 +1110,6 @@ func (i *Iterator) joinAfter(
 			*res.tail,
 			*part.head,
 		)
-		if res.head != nil && res.head.Start() == merged.Start() {
-			res.head = &merged
-		}
 		res.tail = nil
 		if part.tail != nil {
 			res.tail = &merged
@@ -1277,19 +1274,18 @@ func (i *Iterator) index() *index.Domain {
 	return i.idx
 }
 
-// dropGroup returns res without the first group of its series, or without the last when
-// last is set, because the frame already holds the stamps of that group.
-func (i *Iterator) dropGroup(res segmentRead, last bool) segmentRead {
-	n := int(res.series.DataType.Density().Size(i.aggregation.PointsPerGroup()))
+// dropGroup returns stamps, a reduced series of whole groups, without its first group,
+// or without its last when last is set, because the frame already holds the stamps of
+// that group.
+func (i *Iterator) dropGroup(stamps telem.Series, last bool) telem.Series {
+	n := int(stamps.DataType.Density().Size(i.aggregation.PointsPerGroup()))
 	if last {
-		res.series.Data = res.series.Data[:len(res.series.Data)-n]
-		res.tail = nil
-		return res
+		stamps.Data = stamps.Data[:len(stamps.Data)-n]
+		return stamps
 	}
-	res.series.Data = res.series.Data[n:]
-	res.series.Alignment = res.series.Alignment.AddSamples(i.groupSize)
-	res.head = nil
-	return res
+	stamps.Data = stamps.Data[n:]
+	stamps.Alignment = stamps.Alignment.AddSamples(i.groupSize)
+	return stamps
 }
 
 // consumed returns how much of AutoChunkSize a read used: points when the read is
