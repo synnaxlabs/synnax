@@ -45,9 +45,10 @@ type IteratorConfig struct {
 	// Timed are the channels whose stamps each frame also holds: for each series of a
 	// timed channel, a series of its clock with the same alignment bounds and multiple,
 	// under the key of the clock. A frame holds stamps once when a series of stamps
-	// that it holds covers them, so the point of a group that a channel holds only in
-	// part can take the stamp of that group in another channel. Each timed channel must
-	// be a data channel of Channels whose index Channels does not hold.
+	// that it holds covers them. A reduced point takes the stamp of the samples of the
+	// clock in its group within the bounds, cut at the last seek, so the points of a
+	// group take the same stamp in every channel. Each timed channel must be a data
+	// channel of Channels whose index Channels does not hold.
 	Timed []channel.Key
 }
 
