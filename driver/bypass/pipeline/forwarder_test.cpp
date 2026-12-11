@@ -980,7 +980,6 @@ TEST(ForwarderTest, ReportsFramesDroppedOnAPermanentError) {
     );
 }
 
-/// @brief opens Core writers that take each frame after a delay.
 /// @brief a steady clock that moves only when a spec moves it.
 class TestClock {
     std::atomic<int64_t> ns{0};
@@ -995,6 +994,7 @@ public:
     void advance(const std::chrono::nanoseconds span) { this->ns += span.count(); }
 };
 
+/// @brief opens Core writers that take each frame after a delay.
 class SlowFactory final : public ::driver::pipeline::WriterFactory {
     class Writer final : public ::driver::pipeline::Writer {
         SlowFactory &factory;
@@ -1003,10 +1003,24 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
         explicit Writer(SlowFactory &factory): factory(factory) {}
 
         x::errors::Error write(const x::telem::Frame &) override {
-            if (this->factory.clock != nullptr)
-                this->factory.clock->advance(this->factory.delay.load());
+            const auto delay = this->factory.delay.load();
+            if (this->factory.clock == nullptr)
+                std::this_thread::sleep_for(delay);
+            else if (delay < std::chrono::milliseconds(1))
+                this->factory.clock->advance(delay);
             else
-                std::this_thread::sleep_for(this->factory.delay.load());
+                // The clock moves while the frame is in flight, as a real clock does,
+                // so a paced write sees the Core take time. Each step also sleeps, so
+                // frames queue when writes do not wait.
+                for (auto left = delay; left.count() > 0;
+                     left -= std::chrono::milliseconds(1)) {
+                    const auto step = std::min<std::chrono::nanoseconds>(
+                        left,
+                        std::chrono::milliseconds(1)
+                    );
+                    this->factory.clock->advance(step);
+                    std::this_thread::sleep_for(step);
+                }
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -1017,7 +1031,8 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
 public:
     /// @brief how long the Core takes each frame.
     std::atomic<std::chrono::nanoseconds> delay;
-    /// @brief when set, each frame moves this clock by delay instead of sleeping.
+    /// @brief when set, each frame moves this clock by delay, so the forwarder times
+    /// the Core by it and not by the scheduler.
     std::shared_ptr<TestClock> clock;
     std::atomic<size_t> written = 0;
 
@@ -1256,6 +1271,9 @@ TEST(ForwarderTest, PacesWritesToACoreThatStaysSlowerThanTheStallBound) {
     // The Core moves the clock, so a slow scheduler does not look like a stall.
     const auto clock = std::make_shared<TestClock>();
     server->clock = clock;
+    // A cost far under the stall floor keeps the bound at the floor, so the slower
+    // Core below takes longer than the bound until the forwarder learns its cost.
+    server->delay = std::chrono::microseconds(100);
     // The budget bounds the frames that queue while the Core looks stalled.
     Forwarder forwarder(
         server,
