@@ -183,6 +183,8 @@ func (i *Iterator) reload(ctx context.Context) bool {
 		return false
 	}
 	switch i.moved {
+	case movedNone:
+		return false
 	case movedNext:
 		return i.next(i.movedAt)
 	case movedPrev:

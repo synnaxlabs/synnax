@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -2776,12 +2777,12 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 
 						Context("Of a data channel and its clock", func() {
 							var (
-								held *holdReadFS
+								held *holdFS
 								// release ends the hold of held.
 								release func()
 							)
 							BeforeEach(func(ctx SpecContext) {
-								held = &holdReadFS{
+								held = &holdFS{
 									FS:      MustSucceed(fs.Sub("collected")),
 									name:    "1.domain",
 									reached: make(chan struct{}),
@@ -3098,7 +3099,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 											v = append(v, s.Unmarshal[string]()...)
 										}
 									}
-									Expect(i.Error()).ToNot(HaveOccurred())
+									Expect(i.Error()).To(Succeed())
 									Expect(v).To(Equal([]string{
 										"v0------------@14",
 										"v0------------@15",
@@ -3131,6 +3132,106 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								},
 							)
 						})
+
+						Context(
+							"Of a data channel whose delete holds its index",
+							func() {
+								It(
+									"Should read the samples that deletes of the data and of "+
+										"the clock left, with no error, when the clock delete "+
+										"ends while the data delete holds a move",
+									func(ctx SpecContext) {
+										clock := MustOpen(unary.Open(ctx, unary.Config{
+											FS: MustSucceed(fs.Sub("clock")),
+											Channel: channel.Channel{
+												Key:      index,
+												DataType: telem.TimestampT,
+												IsIndex:  true,
+												Index:    index,
+											},
+											Instrumentation: PanicLogger(),
+										}))
+										held := &holdFS{
+											FS:      MustSucceed(fs.Sub("held")),
+											name:    "index.domain",
+											writes:  true,
+											reached: make(chan struct{}),
+											release: make(chan struct{}),
+										}
+										d := MustOpen(unary.Open(ctx, unary.Config{
+											FS: held,
+											Channel: channel.Channel{
+												Key:      data,
+												DataType: telem.Int64T,
+												Index:    index,
+											},
+											Instrumentation: PanicLogger(),
+										}))
+										release := sync.OnceFunc(
+											func() { close(held.release) },
+										)
+										DeferCleanup(release)
+										d.SetIndex(clock.Index())
+										Expect(unary.Write(
+											ctx,
+											clock,
+											10*telem.SecondTS,
+											telem.NewSeriesSecondsTSV(
+												10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+											),
+										)).To(Succeed())
+										Expect(unary.Write(
+											ctx,
+											d,
+											10*telem.SecondTS,
+											telem.NewSeriesV[int64](
+												0,
+												1,
+												2,
+												3,
+												4,
+												5,
+												6,
+												7,
+												8,
+												9,
+											),
+										)).To(Succeed())
+										i := MustSucceed(
+											d.OpenIterator(
+												unary.IterRange(telem.TimeRangeMax),
+											),
+										)
+										deleted := (15 * telem.SecondTS).Range(
+											20 * telem.SecondTS,
+										)
+										held.armed.Store(true)
+										dataDeleted := make(chan error, 1)
+										go func() { dataDeleted <- deleteRange(ctx, d, deleted) }()
+										Eventually(held.reached).Should(BeClosed())
+										sought := make(chan bool, 1)
+										go func() { sought <- i.SeekFirst(ctx) }()
+										Consistently(sought, 50*time.Millisecond).
+											ShouldNot(Receive())
+										Expect(
+											deleteRange(ctx, clock, deleted),
+										).To(Succeed())
+										release()
+										Eventually(dataDeleted).Should(Receive(BeNil()))
+										Eventually(sought).Should(Receive(BeTrue()))
+										Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+										Expect(i.Value().Count()).To(Equal(1))
+										Expect(
+											i.Value().SeriesAt(0),
+										).To(MatchSeriesDataV[int64](0, 1, 2, 3, 4))
+										Expect(
+											i.Next(ctx, unary.AutoSpan),
+										).To(BeFalse())
+										Expect(i.Close()).To(Succeed())
+									},
+								)
+							},
+						)
 
 						It(
 							"Should read on Next the old stamps of an index, then the new "+
@@ -4011,33 +4112,44 @@ var _ = Describe("Iterator cache", func() {
 // index package.
 func newCache() *index.Cache { return index.NewCache() }
 
-// holdReadFS holds the first read of the file name after armed turns true: the read
-// closes reached, then waits until release closes.
-type holdReadFS struct {
+// holdFS holds the first read of the file name after armed turns true, or its first
+// write when writes is true: the read or write closes reached, then waits until release
+// closes.
+type holdFS struct {
 	fs.FS
 	reached chan struct{}
 	release chan struct{}
 	name    string
+	writes  bool
 	armed   atomic.Bool
 }
 
-func (h *holdReadFS) Open(name string, flag int) (fs.File, error) {
+func (h *holdFS) Open(name string, flag int) (fs.File, error) {
 	f, err := h.FS.Open(name, flag)
 	if err != nil || name != h.name {
 		return f, err
 	}
-	return &holdReadFile{File: f, fs: h}, nil
+	return &holdFile{File: f, fs: h}, nil
 }
 
-type holdReadFile struct {
+type holdFile struct {
 	fs.File
-	fs *holdReadFS
+	fs *holdFS
 }
 
-func (f *holdReadFile) ReadAt(p []byte, off int64) (int, error) {
-	if f.fs.armed.CompareAndSwap(true, false) {
+func (f *holdFile) hold(write bool) {
+	if f.fs.writes == write && f.fs.armed.CompareAndSwap(true, false) {
 		close(f.fs.reached)
 		<-f.fs.release
 	}
+}
+
+func (f *holdFile) ReadAt(p []byte, off int64) (int, error) {
+	f.hold(false)
 	return f.File.ReadAt(p, off)
+}
+
+func (f *holdFile) WriteAt(p []byte, off int64) (int, error) {
+	f.hold(true)
+	return f.File.WriteAt(p, off)
 }
