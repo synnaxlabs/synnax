@@ -4320,6 +4320,47 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffAfterTheDrainerWritesTheStoppedGiver) {
     ASSERT_EQ(low.dropped().total(), 0);
 }
 
+/// @brief it should open at an authority that the task lowered to while it waited for
+/// its turn, so the reconnect does not take back a channel that the task gave up.
+TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityItLoweredToDuringItsTurnWait) {
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    {
+        Forwarder high(
+            factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+            {.channels = {1}, .subject = {.key = "high", .name = "high"}},
+            {.drain_timeout = x::telem::TimeSpan(0),
+             .breaker = {.base_interval = x::telem::HOUR},
+             .spool = this->spool,
+             .segment_header = header_of({1})}
+        );
+        ASSERT_NIL(high.write(at(1, base)));
+        static_cast<void>(high.close());
+    }
+    const auto shared = this->spool->segments();
+    ASSERT_FALSE(shared.empty());
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder low(
+        server,
+        {.channels = {1},
+         .authorities = {200},
+         .subject = {.key = "low", .name = "low"}},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_NIL(low.write(at(2, x::telem::Timestamp::now())));
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, TURN_WARNING));
+    ASSERT_NIL(low.set_authority({.authorities = {50}}));
+    for (const auto key: shared)
+        ASSERT_NIL(this->spool->remove(key));
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 1);
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{50}));
+    ASSERT_NIL(low.close());
+}
+
 /// @brief it should give a replay that the Core refuses to the drainer, show the
 /// refusal on the task status, and go on with the frames after it.
 TEST_F(ForwarderSpoolTest, GivesARefusedReplayToTheDrainer) {
