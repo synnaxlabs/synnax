@@ -834,3 +834,67 @@ describe("viaTLSProxy", () => {
     expect((err as Unreachable).url?.host).toEqual("core.lan");
   });
 });
+
+describe("proxied", () => {
+  const PROXY = "http://proxy.lan:3128";
+
+  beforeEach(() => {
+    for (const name of ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"])
+      vi.stubEnv(name, undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const deno = (env: Record<string, string>) => ({
+    createHttpClient: () => ({}),
+    env: { get: (name: string) => env[name] },
+  });
+
+  it.each(["HTTP_PROXY", "https_proxy"])(
+    "should be true in Bun when %s names a proxy",
+    (name) => {
+      vi.stubGlobal("Bun", {});
+      vi.stubEnv(name, PROXY);
+      expect(defaultConnector().proxied).toBe(true);
+      expect(trustCA("ca").proxied).toBe(true);
+    },
+  );
+
+  it("should be false in Bun without a proxy", () => {
+    vi.stubGlobal("Bun", {});
+    expect(defaultConnector().proxied).toBe(false);
+    expect(trustCA("ca").proxied).toBe(false);
+  });
+
+  it("should be true in Deno when a proxy variable names a proxy", () => {
+    vi.stubGlobal("Deno", deno({ HTTPS_PROXY: PROXY }));
+    expect(defaultConnector().proxied).toBe(true);
+    expect(trustCA("ca").proxied).toBe(true);
+  });
+
+  it("should be false in Deno without a proxy", () => {
+    vi.stubGlobal("Deno", deno({}));
+    expect(defaultConnector().proxied).toBe(false);
+    expect(trustCA("ca").proxied).toBe(false);
+  });
+
+  it("should be true in Deno without the env permission", () => {
+    vi.stubGlobal("Deno", {
+      env: {
+        get: () => {
+          throw new Error("NotCapable");
+        },
+      },
+    });
+    expect(defaultConnector().proxied).toBe(true);
+  });
+
+  it("should be false in a browser, which does not read proxy variables", () => {
+    vi.stubGlobal("document", {});
+    vi.stubEnv("HTTP_PROXY", PROXY);
+    expect(defaultConnector().proxied).toBe(false);
+  });
+});
