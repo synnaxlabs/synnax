@@ -200,6 +200,35 @@ var _ = Describe("Actions", Ordered, func() {
 		Entry("virtual", "virtual", true),
 	)
 
+	DescribeTable("Should refuse a remove or move outside the editable fields", func(
+		ctx SpecContext,
+		act channel.Action,
+	) {
+		ch := create(ctx, index)
+		recorded := len(rec.Snapshot())
+		Expect(apply(ctx, ch.Key(), act)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("the path names no editable field")),
+		))
+		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
+		Expect(rec.Snapshot()).To(HaveLen(recorded))
+	},
+		Entry(
+			"a remove of data_type",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "data_type"}),
+		),
+		Entry(
+			"a remove of is_index",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "is_index"}),
+		),
+		Entry(
+			"a move in data_type",
+			channel.NewMoveAction(
+				channel.MovePayload{Path: []string{"data_type"}, Key: "a"},
+			),
+		),
+	)
+
 	It("Should reject a create", func(ctx SpecContext) {
 		ch := create(ctx, index)
 		Expect(apply(
