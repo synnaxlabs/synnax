@@ -1157,8 +1157,8 @@ export class Table<
     this.refetchKeys(keys, false);
   }
 
-  // With reconcile, the fetch is the repair of keys whose last fetch a reconcile
-  // spanned, so it reports skips as a reconcile does.
+  // With reconcile, the fetch is the repair of keys whose last fetch spanned a
+  // reconcile, so it reports skips as a reconcile does.
   private refetchKeys(keys: Key[], reconcile: boolean): void {
     const { fetchBatcher } = this;
     if (fetchBatcher == null || keys.length === 0) return;
