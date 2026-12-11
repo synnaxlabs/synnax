@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  type RenderResult,
+  screen,
+} from "@testing-library/react";
 import {
   type CSSProperties,
   type PropsWithChildren,
@@ -25,6 +31,7 @@ import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
+import { dropHighlight, renderThemed } from "@/styletest";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
 
@@ -634,7 +641,6 @@ describe("Select.Single", () => {
 
   describe("drag", () => {
     const HAUL_TYPE = "test-item";
-    const DROP_REGION_CLASS = "lyra-haul-drop-region";
     const MIXED: Haul.Item[] = [
       { type: "foreign", key: "1" },
       { type: HAUL_TYPE, key: "3" },
@@ -651,7 +657,7 @@ describe("Select.Single", () => {
       );
     };
 
-    const renderPair = (
+    const renderPair = async (
       singleProps: Partial<Select.SingleProps<string, TestEntry>> = {},
       multipleProps: Partial<Select.MultipleProps<string, TestEntry>> = {},
     ) => {
@@ -689,15 +695,15 @@ describe("Select.Single", () => {
           </Haul.Provider>
         );
       };
-      const c = render(<Pair />);
-      const source = c.getByRole("button", { name: /^Source/ });
-      const target = c.getByRole("button", { name: "Targets" });
-      const mixed = c.getByRole("button", { name: "Mixed drag" });
+      await renderThemed(<Pair />);
+      const source = screen.getByRole("button", { name: /^Source/ });
+      const target = screen.getByRole("button", { name: "Targets" });
+      const mixed = screen.getByRole("button", { name: "Mixed drag" });
       return { source, target, mixed, onSingleChange, onMultipleChange };
     };
 
-    it("should copy the selection into a select it is dropped on", () => {
-      const { source, target, onSingleChange, onMultipleChange } = renderPair();
+    it("should copy the selection into a select it is dropped on", async () => {
+      const { source, target, onSingleChange, onMultipleChange } = await renderPair();
       expect(source.draggable).toBe(true);
       fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
@@ -705,15 +711,15 @@ describe("Select.Single", () => {
       expect(onSingleChange).not.toHaveBeenCalled();
     });
 
-    it("should drop only the entries of its own type on a single select", () => {
-      const { source, mixed, onSingleChange } = renderPair();
+    it("should drop only the entries of its own type on a single select", async () => {
+      const { source, mixed, onSingleChange } = await renderPair();
       fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
       fireEvent.drop(source, { dataTransfer: new DataTransfer() });
       expect(onSingleChange).toHaveBeenCalledExactlyOnceWith("3", expect.anything());
     });
 
-    it("should drop only the entries of its own type on a multiple select", () => {
-      const { target, mixed, onMultipleChange } = renderPair();
+    it("should drop only the entries of its own type on a multiple select", async () => {
+      const { target, mixed, onMultipleChange } = await renderPair();
       fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
       expect(onMultipleChange).toHaveBeenCalledExactlyOnceWith(
@@ -722,43 +728,67 @@ describe("Select.Single", () => {
       );
     });
 
-    it("should refuse a drag whose entries a single select's canDropItem refuses", () => {
-      const { source, target, mixed, onSingleChange } = renderPair({
+    it("should refuse a drag whose entries a single select's canDropItem refuses", async () => {
+      const { source, target, mixed, onSingleChange } = await renderPair({
         triggerProps: { canDropItem: refuseThird },
       });
       fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
-      expect(target.classList).toContain(DROP_REGION_CLASS);
-      expect(source.classList).not.toContain(DROP_REGION_CLASS);
+      expect(dropHighlight(target)).toBe("light");
+      expect(dropHighlight(source)).toBe("none");
       fireEvent.drop(source, { dataTransfer: new DataTransfer() });
       expect(onSingleChange).not.toHaveBeenCalled();
     });
 
-    it("should refuse a drag whose entries a multiple select's canDropItem refuses", () => {
-      const { source, target, mixed, onMultipleChange } = renderPair(
+    it("should refuse a drag whose entries a multiple select's canDropItem refuses", async () => {
+      const { source, target, mixed, onMultipleChange } = await renderPair(
         {},
         { triggerProps: { canDropItem: refuseThird } },
       );
       fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
-      expect(source.classList).toContain(DROP_REGION_CLASS);
-      expect(target.classList).not.toContain(DROP_REGION_CLASS);
+      expect(dropHighlight(source)).toBe("light");
+      expect(dropHighlight(target)).toBe("none");
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
       expect(onMultipleChange).not.toHaveBeenCalled();
     });
 
-    it("should not be draggable while disabled", () => {
-      const { source } = renderPair({ disabled: true });
+    it("should highlight a tag group that can take the drag, strongly under it", async () => {
+      const { source, target } = await renderPair();
+      expect(dropHighlight(target)).toBe("none");
+      fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(target)).toBe("light");
+      fireEvent.dragEnter(target, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(target)).toBe("strong");
+    });
+
+    it("should highlight a select trigger that can take the drag, strongly under it", async () => {
+      const { source, mixed } = await renderPair();
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("light");
+      fireEvent.dragEnter(source, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("strong");
+    });
+
+    it("should not highlight a select trigger for a drag of its own selection", async () => {
+      const { source } = await renderPair();
+      fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
+      fireEvent.dragEnter(source, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("none");
+    });
+
+    it("should not be draggable while disabled", async () => {
+      const { source } = await renderPair({ disabled: true });
       expect(source.draggable).toBe(false);
     });
 
-    it("should picture the selection by its name", () => {
-      const { source } = renderPair();
+    it("should picture the selection by its name", async () => {
+      const { source } = await renderPair();
       fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
       const layer = document.querySelector(".lyra-haul__layer");
       expect(layer?.textContent).toBe("Second Item");
     });
 
-    it("should picture the selection with the preview that its trigger renders", () => {
-      const { source } = renderPair({
+    it("should picture the selection with the preview that its trigger renders", async () => {
+      const { source } = await renderPair({
         triggerProps: {
           renderHaulPreview: (entry) => `Custom ${(entry as TestEntry).name}`,
         },
@@ -768,8 +798,8 @@ describe("Select.Single", () => {
       expect(layer?.textContent).toBe("Custom Second Item");
     });
 
-    it("should not drag a selected key with no entry", () => {
-      const { source, target, onMultipleChange } = renderPair({ value: "0" });
+    it("should not drag a selected key with no entry", async () => {
+      const { source, target, onMultipleChange } = await renderPair({ value: "0" });
       expect(source.draggable).toBe(false);
       fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
