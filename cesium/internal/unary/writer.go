@@ -711,14 +711,15 @@ func (w *Writer) stampedCount(
 	return min(n, run), nil
 }
 
-// heldEnd returns the end and the count of a commit of the first of the n samples of
-// the session of dw that the index stamps. It returns a zero end when the index stamps
-// none of them. The caller holds the claim's lock.
+// heldEnd returns the end and the count of a commit of the first samples of the session
+// of dw that the index stamps. It returns a zero end when the index stamps none of
+// them.
+// The caller holds the claim's lock.
 func (w *Writer) heldEnd(
 	ctx context.Context,
 	dw *sharedWriter,
-	n int64,
 ) (telem.TimeStamp, int64, error) {
+	n := dw.tracker.count(dw.Writer)
 	k, err := w.stampedCount(ctx, dw, n)
 	if err != nil || k == 0 {
 		return 0, 0, err
@@ -872,11 +873,7 @@ func (w *Writer) CommitIndexHeldUnless(
 		var k int64
 		held := end.IsZero() && !w.Channel.IsIndex
 		if held {
-			if end, k, err = w.heldEnd(
-				ctx,
-				dw,
-				dw.tracker.count(dw.Writer),
-			); err != nil {
+			if end, k, err = w.heldEnd(ctx, dw); err != nil {
 				return err
 			}
 		}
