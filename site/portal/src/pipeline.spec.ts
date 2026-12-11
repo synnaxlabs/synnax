@@ -10,7 +10,7 @@
 import { uuid } from "@synnaxlabs/x";
 import type { APIRoute, MiddlewareHandler } from "astro";
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { POST as unlinkRoute } from "@/pages/api/activations/[key]/unlink";
 import { POST as linkRoute } from "@/pages/api/desktop/link";
@@ -19,7 +19,7 @@ import { POST as desktopUnlinkRoute } from "@/pages/api/desktop/unlink";
 import { POST as handoffRoute } from "@/pages/api/handoff";
 import { pipeline } from "@/pipeline";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { HASH_A } from "@/server/license/testutil";
 import {
   body,
@@ -45,16 +45,11 @@ const form = (fields: Record<string, string>): FormData => {
 };
 
 describe("pipeline", () => {
-  let store: Memory;
+  const store = useMemory();
   let harness: Harness;
   let handler: MiddlewareHandler;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     harness = createHarness(store);
     harness.directory.people.user_a = { email: "ada@example.com", name: "Ada" };
     handler = pipeline({
