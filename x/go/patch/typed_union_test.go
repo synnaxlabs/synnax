@@ -408,6 +408,10 @@ var _ = Describe("Patch of lists, unions, and JSON values", func() {
 			Path:  []string{"entries", "a"},
 			Value: map[string]any{"key": "c"},
 		}),
+		Entry("an insert without a key through a missing entry", patch.Insert{
+			Path:  []string{"entries", "z", "name"},
+			Value: map[string]any{"name": "C"},
+		}),
 		Entry("a move to the front", patch.Move{Path: []string{"entries"}, Key: "b"}),
 		Entry("a move after an entry", patch.Move{
 			Path: []string{"entries"}, Key: "a", After: after("b"),

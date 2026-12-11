@@ -51,8 +51,8 @@ func Apply[T any, P patcher[T], A Action](doc T, a A) (T, error) {
 
 // Begin returns the cursor at the start of the action's path, for the Patch method of a
 // typed document. It returns an error wrapping validate.ErrValidation for an empty
-// path, an insert or move at the document, a path that names __proto__, or a guard
-// without a path.
+// path, an insert or move at the document, an insert of an entry without a key, a path
+// that names __proto__, or a guard without a path.
 func Begin[A Action](a A) (Cursor, error) {
 	c := a.cursor()
 	if err := checkPath(c.path); err != nil {
@@ -63,6 +63,9 @@ func Begin[A Action](a A) (Cursor, error) {
 			return Cursor{}, errors.Wrap(validate.ErrValidation, "the path is empty")
 		}
 		return Cursor{}, c.notList()
+	}
+	if c.kind == kindInsert && keyOf(c.value) == "" {
+		return Cursor{}, noKey(c.path)
 	}
 	if len(c.guards) > maxGuards {
 		return Cursor{}, errors.Wrapf(

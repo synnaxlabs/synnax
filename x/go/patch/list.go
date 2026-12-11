@@ -133,13 +133,6 @@ func insertEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 		return err
 	}
 	key := keyOf(c.value)
-	if key == "" {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"%s: the entry must be a string or an object with a string key",
-			format(c.path),
-		)
-	}
 	list := *dst
 	if entryAt[T, P](list, key) >= 0 {
 		return nil
@@ -307,11 +300,7 @@ func moveValue[T any](dst *[]T, keys []string, c Cursor) error {
 func decodeValue[T any](c Cursor) (keyedValue[T], error) {
 	raw, ok := c.value.(string)
 	if !ok || raw == "" {
-		return keyedValue[T]{}, errors.Wrapf(
-			validate.ErrValidation,
-			"%s: the entry must be a string or an object with a string key",
-			format(c.path),
-		)
+		return keyedValue[T]{}, noKey(c.path)
 	}
 	var v T
 	if err := decode(&v, c); err != nil {
