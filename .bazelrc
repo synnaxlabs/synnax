@@ -132,6 +132,11 @@ build:linux --per_file_copt=vendor/.*@-w
 build:opt --compilation_mode=opt
 build:opt --strip=always
 
+# MSVC has no 128-bit integer for the mbedtls bignum code, and without optimization an
+# RSA-3072 key then takes about 20 s, which runs the OPC UA specs past their timeout.
+# mbedtls is optimized in every Windows build.
+build:windows --per_file_copt=external/mbedtls[^/]*/.*@/O2
+
 build:opt-unix --copt=-O3
 build:opt-unix --copt=-flto
 build:opt-unix --linkopt=-flto
