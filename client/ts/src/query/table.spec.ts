@@ -2169,11 +2169,22 @@ describe("a fetch against a write during it", () => {
       expect(skipped).toHaveBeenCalledExactlyOnceWith(["k1"]);
     });
 
-    it("should show each read at seq 0, before the first commit since a Core boot", async () => {
+    it("should show a read at seq 1 after a read at seq 0", async () => {
       const table = new query.Table<string, Doc>(TABLE_PARAMS);
-      ingest(table, doc("a"), { seq: 0 });
-      await table.track(async (since) => ingest(table, doc("read"), { since, seq: 0 }));
-      expect(table.get("k1")).toEqual(doc("read"));
+      await table.track(async (since) => ingest(table, doc("zero"), { since, seq: 0 }));
+      await table.track(async (since) => ingest(table, doc("one"), { since, seq: 1 }));
+      expect(table.get("k1")).toEqual(doc("one"));
+    });
+
+    it("should keep a read at seq 1 when a read at seq 0 lands after it", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      await table.track(async (older) => {
+        await table.track(async (newer) => {
+          ingest(table, doc("one"), { since: newer, seq: 1 });
+        });
+        ingest(table, doc("zero"), { since: older, seq: 0 });
+      });
+      expect(table.get("k1")).toEqual(doc("one"));
     });
   });
 

@@ -152,8 +152,7 @@ export interface IngestOptions {
   changed?: boolean;
   /**
    * The seq of the Core read that found the values. Each change stream frame with a seq
-   * at or below it is in the values. The table reads 0 as none. See
-   * {@link Table.seqOf}.
+   * at or below it is in the values. See {@link Table.seqOf}.
    */
   seq?: number;
 }
@@ -172,8 +171,8 @@ export const keyedZ = z.object({ key: record.keyZ });
 export interface Answer<Value> {
   records: Value[];
   /**
-   * Each change stream frame with a seq at or below it is in the records. The table
-   * reads 0 as none.
+   * Each change stream frame with a seq at or below it is in the records. Undefined
+   * when the Core reports none.
    */
   seq?: number;
 }
@@ -731,9 +730,8 @@ export class Table<
     if (this.resetSeq > since) return true;
     const stamp = this.unsequencedStamps.get(key) ?? this.dropped.get(key) ?? 0;
     if (stamp > since) return true;
-    // A fetch from before the stream opened can hold the seq of an earlier Core boot. A
-    // read at seq 0 predates the first commit since the Core booted. Stamps order it.
-    if (seq == null || seq === 0 || since < this.seqsClearedAt)
+    // A fetch from before the stream opened can hold the seq of an earlier Core boot.
+    if (seq == null || since < this.seqsClearedAt)
       return (this.sequencedStamps.get(key) ?? 0) > since;
     const held = this.seqs.get(key);
     return held != null && seq <= held;
