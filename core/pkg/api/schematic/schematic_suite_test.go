@@ -22,6 +22,7 @@ import (
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	apischematic "github.com/synnaxlabs/synnax/pkg/api/schematic"
 	apisymbol "github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -140,7 +141,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
 	}))
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

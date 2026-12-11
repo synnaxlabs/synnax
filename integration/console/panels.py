@@ -43,7 +43,6 @@ class PanelsClient:
         return self.pills.all_inner_texts()
 
     def selected_name(self) -> str:
-        """The name of the selected panel."""
         return self.strip.locator("[role='tab'][aria-selected='true']").inner_text()
 
     @property

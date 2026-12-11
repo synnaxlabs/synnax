@@ -104,9 +104,9 @@ client.tasks.configure(task)
 task.start()
 ```
 
-Python creates the task on the embedded Driver of the Core. For a device on another
-Driver, use the Console or TypeScript. If you open the task in the Console and click
-**Start**, the Console replaces your channels with its own.
+Python puts the task on the Driver of the devices that its channels use. All the devices
+must be on the same Driver. If you open the task in the Console and click **Start**, the
+Console replaces your channels with its own.
 
   </Fragment>
   <Fragment slot="typescript">

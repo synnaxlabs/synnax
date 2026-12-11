@@ -54,7 +54,6 @@ class SymbolEditor:
         self.modal.wait_for(state="hidden", timeout=5000)
 
     def set_name(self, name: str) -> None:
-        """Set the symbol name."""
         name_input = self.page.locator("input[placeholder='Symbol name']")
         name_input.fill(name)
 
@@ -122,7 +121,6 @@ class SymbolEditor:
         )
 
     def part_count(self) -> int:
-        """Return the number of parts."""
         return self._part_rows().count()
 
     def part_rows_fit(self) -> bool:
