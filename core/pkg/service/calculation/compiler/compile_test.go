@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -254,6 +255,95 @@ var _ = Describe("Compile", func() {
 			Calculation:    c,
 		})).Error().To(ContainSubstring("extraneous input '{'"))
 	})
+})
+
+var _ = Describe("Check", func() {
+	// check analyzes c as the calculation that writes out over the channels in the
+	// database, gives out the type of the analysis, and checks the compile of c, as a
+	// save does.
+	check := func(
+		ctx SpecContext,
+		out channel.Channel,
+		c calculation.Calculation,
+	) error {
+		GinkgoHelper()
+		a := compiler.NewAnalyzer(resolver.New(channelSvc, db))
+		result := MustSucceed(a.AnalyzeExpression(
+			ctx,
+			out,
+			c.Expression,
+			compiler.HasDerivative(c.Operations),
+		))
+		out.DataType = result.ChanDataType
+		c.Output = out.Key()
+		return compiler.Check(ctx, db, result, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        out,
+			Calculation:    c,
+		})
+	}
+
+	It("Should accept a calculation whose program compiles", func(ctx SpecContext) {
+		base := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &base)
+		})).To(Succeed())
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float64T,
+			Expression: "return 1.0",
+		}))
+		Expect(check(ctx, out, calculation.Calculation{
+			Expression: "return " + base.Name + " * 2.0",
+			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
+				Window: calculation.Window{Duration: 5 * telem.Second},
+			}}},
+		})).To(Succeed())
+	})
+
+	It("Should return the compile error of an operation that the type of the "+
+		"expression does not take", func(ctx SpecContext) {
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Int64T,
+			Expression: "return 1",
+		}))
+		Expect(check(ctx, out, calculation.Calculation{
+			Expression: `return "a"`,
+			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{
+				Window: calculation.Window{Duration: 5 * telem.Second},
+			}}},
+		})).To(MatchError(ContainSubstring(
+			"type mismatch: str is not compatible with numeric in edge from " +
+				"'calculation' output 'output' to 'avg' input 'input'",
+		)))
+	})
+})
+
+var _ = Describe("HasDerivative", func() {
+	window := calculation.Window{Duration: telem.Second}
+	DescribeTable("Should report whether the operations hold a derivative", func(
+		ops []calculation.Operation,
+		expected bool,
+	) {
+		Expect(compiler.HasDerivative(ops)).To(Equal(expected))
+	},
+		Entry("no operations", nil, false),
+		Entry("a window operation", []calculation.Operation{
+			{Variant: calculation.AvgOperation{Window: window}},
+		}, false),
+		Entry("a derivative", []calculation.Operation{
+			{Variant: calculation.DerivativeOperation{}},
+		}, true),
+		Entry("a derivative after a window operation", []calculation.Operation{
+			{Variant: calculation.MaxOperation{Window: window}},
+			{Variant: calculation.DerivativeOperation{}},
+		}, true),
+	)
 })
 
 var _ = Describe("PreProcess", func() {
