@@ -8,9 +8,19 @@
 # included in the file licenses/APL.txt.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "os",
     hdrs = ["os.h"],
     visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "os_test",
+    srcs = ["os_test.cpp"],
+    deps = [
+        ":os",
+        "@googletest//:gtest_main",
+    ],
 )

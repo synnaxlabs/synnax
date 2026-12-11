@@ -54,7 +54,7 @@ const RULES: Notifications.Rules = {
   sift_environment: HARDWARE_RULE,
   udp_socket: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
-  channel: Channel.NOTIFICATION_RULE,
+  calculation: Channel.CALCULATION_NOTIFICATION_RULE,
   ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(

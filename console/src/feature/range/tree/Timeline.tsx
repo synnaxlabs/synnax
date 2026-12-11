@@ -27,7 +27,7 @@ import { Store } from "@synnaxlabs/lyra/store";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Color } from "@synnaxlabs/pluto";
+import { Access, Color, Ranger } from "@synnaxlabs/pluto";
 import { box, color, type TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   type CSSProperties,
@@ -237,6 +237,7 @@ interface BarProps {
 const Bar = ({ range }: BarProps): ReactElement | null => {
   const { origin, onZoom } = useContext("Tree.Bar");
   const resolve = Color.useResolve();
+  const now = Ranger.useClock(range.timeRange);
   if (!Range.scheduled(range.timeRange)) return null;
   const open = range.timeRange.end.equals(TimeStamp.MAX);
   const { start, end } = range.timeRange.makeValid();
@@ -260,7 +261,11 @@ const Bar = ({ range }: BarProps): ReactElement | null => {
         <Telem.Text.TimeRange level="small" color={9}>
           {range.timeRange}
         </Telem.Text.TimeRange>
-        {open ? (
+        {open && Ranger.getStage(range.timeRange, now) === "to_do" ? (
+          <Text.Text level="small" color={9}>
+            Planned
+          </Text.Text>
+        ) : open ? (
           <RunningFor start={start} />
         ) : (
           <Text.Text level="small" color={9}>
