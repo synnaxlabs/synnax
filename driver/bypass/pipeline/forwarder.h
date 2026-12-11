@@ -376,10 +376,12 @@ class Forwarder {
     /// @brief the segment header once segment_header gives one, for the timestamps
     /// of live frames.
     std::optional<spool::Header> index_header;
-    /// @brief the error of the last replay that the Core refused, which the task
-    /// status shows until drop_report_interval passes.
+    /// @brief the error of the last replay or live frame that the Core refused, which
+    /// the task status shows until drop_report_interval passes.
     x::errors::Error refused_err;
     std::chrono::steady_clock::time_point refused_at;
+    /// @brief true when refused_err is from a live frame.
+    bool refused_live = false;
     /// @brief when the Core last refused a live frame.
     std::optional<std::chrono::steady_clock::time_point> refused_live_at;
     /// @brief true while the forwarder waits for an earlier writer of its channels
@@ -650,8 +652,12 @@ class Forwarder {
         if (this->refused_err) {
             this->show(
                 "The Core refused frames",
-                "The Driver gave them to its drainer, which tries each frame again and "
-                "counts the ones the Core refuses as lost. " +
+                (this->refused_live
+                     ? "The Core refused a frame and ended the stream. The Driver sends "
+                       "its queue again, but the frames that the Core got after the "
+                       "refused one can be lost. "
+                     : "The Driver gave them to its drainer, which tries each frame "
+                       "again and counts the ones the Core refuses as lost. ") +
                     this->refused_err.data()
             );
             return;
@@ -1362,6 +1368,7 @@ class Forwarder {
         this->spool->share(key);
         this->refused_err = err;
         this->refused_at = std::chrono::steady_clock::now();
+        this->refused_live = false;
         return x::errors::Error(
             SPILL_SHARED,
             "segment " + std::to_string(key) + ": " + err.message()
@@ -1894,6 +1901,9 @@ class Forwarder {
                 LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                              << " spools its queue, since the Core refused a frame: "
                              << err;
+                this->refused_err = err;
+                this->refused_at = now;
+                this->refused_live = true;
                 this->settle();
                 this->spool_queue();
                 return true;
