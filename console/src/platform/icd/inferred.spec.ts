@@ -206,6 +206,18 @@ describe("ICD inferred formats", () => {
       },
     );
 
+    it.each([
+      ["no negative label", ["0", "7"], "unsigned"],
+      ["a negative label", ["-1", "7"], "float"],
+      ["no labels", [], "float"],
+    ] as const)("should widen integer with %s and unsigned", (_, labels, kind) => {
+      const merged = ICD.mergeFields([
+        { pointer: "/id", kind: "unsigned", enumLabels: ["18446744073709551615"] },
+        { pointer: "/id", kind: "integer", enumLabels: [...labels] },
+      ]);
+      expect(merged[0].kind).toEqual(kind);
+    });
+
     it("should keep the kind of the first shape when a kind is not a number", () => {
       expect(
         ICD.mergeFields([
