@@ -12,7 +12,6 @@
 import { caseconv, filter, type optional, record, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { device } from "@/device";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -319,7 +318,7 @@ export const readConfigZ = persistConfigZ.extend({
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
 export const writeConfigZ = persistConfigZ.extend({
-  device: device.keyZ.default(""),
+  device: z.string().default(""),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
