@@ -84,6 +84,7 @@ func OpenSignals(ctx context.Context) *Signals {
 		Status:  stat,
 		Group:   groups,
 	}))
+	testutil.StartRun(channelSvc.Run)
 	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      node.DB,
 		Channel: channelSvc,

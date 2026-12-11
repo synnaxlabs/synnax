@@ -81,6 +81,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	dist = testutil.NewNode(ctx)
 	db = dist.DB
 	layer = MustOpenContext(svclayer.Open(ctx, dist))
+	StartRun(layer.Channel.Run)
 	channelSvc, groupSvc, statusSvc, rbacSvc = layer.Channel, layer.Group, layer.Status,
 		layer.RBAC
 	userSvc = layer.User

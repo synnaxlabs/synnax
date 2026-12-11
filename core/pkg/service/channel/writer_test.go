@@ -1370,6 +1370,7 @@ var _ = Describe("Writer", func() {
 					})
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
 					faultySvc := MustOpen(channel.OpenService(ctx, cfg))
+					StartRun(faultySvc.Run)
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.TimestampT,
