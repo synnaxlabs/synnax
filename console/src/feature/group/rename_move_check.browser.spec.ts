@@ -156,10 +156,13 @@ const findEnabled = async (verb: string): Promise<HTMLButtonElement> => {
   return button;
 };
 
-/** Waits for the dialog titled title. The dialog before it can still be closing. */
+/**
+ * Waits until the dialog titled title shows. A new modal can draw nothing for its first
+ * 300 ms, and a role query skips it then, so the next press reaches a dialog that the
+ * user sees. The dialog before it can still be closing.
+ */
 const findDialog = async (title: string): Promise<void> => {
-  const heading = await screen.findByText(title);
-  expect(heading.closest("dialog")).not.toBeNull();
+  await screen.findByRole("dialog", { name: title });
 };
 
 /** Counts the tree rows that show text. */
@@ -175,19 +178,6 @@ const renameFromOther = async (folder: group.Group, name: string): Promise<void>
 };
 
 const STALE = "These records changed. Check them again.";
-
-/** Presses verb, and presses it again when the Core refused a stale plan. */
-const pressUntilApplied = async (verb: string): Promise<void> => {
-  fireEvent.click(await findEnabled(verb));
-  await waitFor(() => {
-    const dialog = screen.queryByRole("dialog");
-    if (dialog == null) return;
-    expect(within(dialog).queryByText(STALE)).not.toBeNull();
-  });
-  if (screen.queryByRole("dialog") == null) return;
-  fireEvent.click(await findEnabled(verb));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-};
 
 const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key));
 
@@ -264,7 +254,11 @@ describe("channel folder rename and move checks", () => {
         programText(pathOf(top.name, theirs, ch.name)),
       ),
     );
-    await pressUntilApplied("Rename");
+    fireEvent.click(await findEnabled("Rename"));
+    await screen.findByText(STALE);
+    expect(await nameOf(folder)).toBe(theirs);
+    fireEvent.click(await findEnabled("Rename"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(async () => expect(await nameOf(folder)).toBe(mine));
     expect(await textOf(program)).toBe(programText(pathOf(top.name, mine, ch.name)));
     await findTreeRow(mine);
