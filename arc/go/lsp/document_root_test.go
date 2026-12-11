@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/symbol"
@@ -71,11 +70,7 @@ var _ = Describe("NewDocumentRoot", func() {
 	}
 	// refuse returns a check that refuses each read of sensor at the range that locate
 	// gives it.
-	refuse := func(
-		_ context.Context,
-		_ ir.IR,
-		locate func(string) []protocol.Range,
-	) error {
+	refuse := func(_ context.Context, locate func(string) []protocol.Range) error {
 		var diag diagnostics.Diagnostics
 		for _, r := range locate("sensor") {
 			diag.Add(diagnostics.Diagnostic{
@@ -141,7 +136,6 @@ var _ = Describe("NewDocumentRoot", func() {
 			var located []protocol.Range
 			open(ctx, docURI, content, func(
 				_ context.Context,
-				_ ir.IR,
 				locate func(string) []protocol.Range,
 			) error {
 				located = locate("sensor")
@@ -212,7 +206,7 @@ var _ = Describe("NewDocumentRoot", func() {
 			ctx,
 			programURI,
 			"func f() f32 { return sensor }",
-			func(context.Context, ir.IR, func(string) []protocol.Range) error {
+			func(context.Context, func(string) []protocol.Range) error {
 				return errors.New("check failed to read")
 			},
 		)
@@ -243,21 +237,39 @@ var _ = Describe("NewDocumentRoot", func() {
 			To(Equal("record read failed"))
 	})
 
-	It("Should give the check of a function block one function that holds the "+
-		"channels of the block", func(ctx SpecContext) {
-		var program ir.IR
-		open(ctx, blockURI, "return sensor", func(
-			_ context.Context,
-			p ir.IR,
-			_ func(string) []protocol.Range,
-		) error {
-			program = p
-			return nil
-		})
-		Expect(program.Functions).To(HaveLen(1))
-		Expect(program.Functions[0].Channels.Read).
-			To(Equal(map[uint32]string{uint32(sensor.ID): "sensor"}))
-	})
+	DescribeTable(
+		"Should check the root after the analysis records the channels of the document",
+		func(ctx SpecContext, docURI uri.URI, content string) {
+			var resolved atomic.Value
+			server, _, _ := SetupTestServerWithClient(lsp.Config{
+				NewRoot: newRoot,
+				NewDocumentRoot: func(
+					context.Context,
+					uri.URI,
+				) (*symbol.Symbol, lsp.Check, error) {
+					root := newRoot()
+					return root, func(
+						context.Context,
+						func(string) []protocol.Range,
+					) error {
+						resolved.Store(root.ResolvedChannels())
+						return nil
+					}, nil
+				},
+			})
+			OpenArcDocument(server, ctx, docURI, content)
+			Expect(resolved.Load()).To(Equal(map[string]uint32{
+				"sensor":       uint32(sensor.ID),
+				"stand.sensor": uint32(inStand.ID),
+			}))
+		},
+		Entry("of a function block", blockURI, "return sensor + stand.sensor"),
+		Entry(
+			"of a program",
+			programURI,
+			"func f() f32 { return sensor + stand.sensor }",
+		),
+	)
 
 	It("Should check an analysis that has only warnings", func(ctx SpecContext) {
 		_, client := open(
@@ -278,7 +290,7 @@ var _ = Describe("NewDocumentRoot", func() {
 			ctx,
 			programURI,
 			"func f() f32 { return sensor + nope }",
-			func(context.Context, ir.IR, func(string) []protocol.Range) error {
+			func(context.Context, func(string) []protocol.Range) error {
 				calls.Add(1)
 				return nil
 			},

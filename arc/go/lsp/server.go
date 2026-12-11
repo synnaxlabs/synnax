@@ -48,16 +48,12 @@ import (
 // should return nil for symbols they do not handle.
 type OnRename func(_ context.Context, _ *symbol.Symbol, oldName, newName string) error
 
-// Check checks an analysis of a document that has no errors. program holds the channels
-// of the document; for a function block, its one function holds the channels of the
-// block. locate returns the range of each token of the document that reads a channel by
-// name. A *diagnostics.Diagnostics error adds its diagnostics to the analysis, and any
-// other error adds one error diagnostic.
-type Check func(
-	ctx context.Context,
-	program ir.IR,
-	locate func(name string) []protocol.Range,
-) error
+// Check checks an analysis of a document that has no errors. It runs after the analysis
+// on the root of NewDocumentRoot, so the root holds the lookups of the document
+// (symbol.Symbol.ResolvedChannels). locate returns the range of each token of the
+// document that reads a channel by name. A *diagnostics.Diagnostics error adds its
+// diagnostics to the analysis, and any other error adds one error diagnostic.
+type Check func(ctx context.Context, locate func(name string) []protocol.Range) error
 
 // Config defines the configuration for opening an arc LSP Server.
 type Config struct {
@@ -655,7 +651,7 @@ func (s *Server) analyzeFunctionBlock(
 	cfg parser.Config,
 	tokens *tokenCache,
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
-	t, parseDiag := parser.ParseBlock(parser.WrapBlock(content), cfg)
+	t, parseDiag := parser.ParseBody(content, cfg)
 	if parseDiag != nil {
 		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
 		return translateDiagnostics(docDiag), ir.IR{}, nil
@@ -669,14 +665,9 @@ func (s *Server) analyzeFunctionBlock(
 	docDiag := *parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
 	docIR := ir.IR{Symbols: aCtx.Scope}
 	if check != nil && docDiag.Ok() {
-		block, err := aCtx.Scope.GetChildByParserRule(t)
-		if err != nil {
-			return failedAnalysis(err)
-		}
-		program := ir.IR{Functions: ir.Functions{{Channels: block.Channels}}}
 		docDiag = append(
 			docDiag,
-			checkAnalysis(ctx, check, program, tokens, content, docIR, true)...,
+			checkAnalysis(ctx, check, tokens, content, docIR, true)...,
 		)
 	}
 	return translateDiagnostics(docDiag), docIR, docDiag
@@ -711,7 +702,7 @@ func (s *Server) analyzeProgram(
 	if check != nil && docDiag.Ok() {
 		docDiag = append(
 			docDiag,
-			checkAnalysis(ctx, check, docIR, tokens, content, docIR, false)...,
+			checkAnalysis(ctx, check, tokens, content, docIR, false)...,
 		)
 	}
 	if len(docDiag) == 0 {
@@ -720,18 +711,18 @@ func (s *Server) analyzeProgram(
 	return translateDiagnostics(docDiag), docIR, docDiag
 }
 
-// checkAnalysis returns the diagnostics of check over program. analysis is the analysis
-// of content, a block when block is true, and tokens holds the tokens of content.
+// checkAnalysis returns the diagnostics of check. analysis is the analysis of content,
+// a
+// block when block is true, and tokens holds the tokens of content.
 func checkAnalysis(
 	ctx context.Context,
 	check Check,
-	program ir.IR,
 	tokens *tokenCache,
 	content string,
 	analysis ir.IR,
 	block bool,
 ) diagnostics.Diagnostics {
-	err := check(ctx, program, func(name string) []protocol.Range {
+	err := check(ctx, func(name string) []protocol.Range {
 		return channelReads(ctx, tokens.of(content), analysis, block, name)
 	})
 	if err == nil {

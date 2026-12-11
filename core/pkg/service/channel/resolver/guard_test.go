@@ -103,15 +103,10 @@ var _ = Describe("BareGuard", Ordered, func() {
 	) error {
 		GinkgoHelper()
 		root, guard := guarded(ctx, allowed, hidden, keys...)
-		program, err := arc.CompileText(ctx, arc.Text{Raw: raw}, root)
-		if err != nil {
+		if _, err := arc.CompileText(ctx, arc.Text{Raw: raw}, root); err != nil {
 			return err
 		}
-		held := make([]types.Channels, 0, len(program.Functions))
-		for _, f := range program.Functions {
-			held = append(held, f.Channels)
-		}
-		return guard.Check(ctx, held, locate)
+		return guard.Check(ctx, locate)
 	}
 	// compileAs is compileLocated with no locate.
 	compileAs := func(
@@ -158,6 +153,52 @@ var _ = Describe("BareGuard", Ordered, func() {
 			top := create(ctx, name, nil)
 			root, _ := guarded(ctx, nil, false, channel.Key(1<<31))
 			Expect(root.Resolve(ctx, name)).To(HaveField("ID", int(top)))
+		})
+	})
+
+	Describe("CheckChannels", func() {
+		// check compiles raw against a root that guards the kept channels with keys,
+		// and checks the channels of its functions.
+		check := func(ctx context.Context, raw string, keys ...channel.Key) error {
+			GinkgoHelper()
+			root, guard := guarded(ctx, nil, false, keys...)
+			program := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: raw}, root))
+			held := make([]types.Channels, 0, len(program.Functions))
+			for _, f := range program.Functions {
+				held = append(held, f.Channels)
+			}
+			return guard.CheckChannels(ctx, held)
+		}
+
+		It("Should refuse channels that read a kept channel by a bare name where Arc "+
+			"cannot read its path", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			kept := create(ctx, name, folder(ctx, "Stand A"))
+			Expect(check(ctx, "func f() f64 { return "+name+" }", kept)).
+				To(MatchError(ContainSubstring(
+					`"` + name + `" reads channel "Stand A.` + name + `"`,
+				)))
+		})
+
+		It("Should refuse channels that read the channel of a bare name in place of a "+
+			"kept channel of the name", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			create(ctx, name, nil)
+			kept := create(ctx, name, folder(ctx, "plant"))
+			Expect(check(ctx, "func f() f64 { return "+name+" }", kept)).
+				To(MatchError(ContainSubstring(
+					`"` + name + `" now reads a channel that is not in a folder`,
+				)))
+		})
+
+		It("Should pass channels that read a kept channel by its path", func(
+			ctx SpecContext,
+		) {
+			name := UniqueChannelName()
+			create(ctx, name, nil)
+			kept := create(ctx, name, folder(ctx, "plant"))
+			Expect(check(ctx, "func f() f64 { return plant."+name+" }", kept)).
+				To(Succeed())
 		})
 	})
 

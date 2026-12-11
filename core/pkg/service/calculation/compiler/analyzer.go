@@ -204,7 +204,7 @@ func (a *Analyzer) AnalyzeExpression(
 	a.resolver.SymbolResolver = guard
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
-	t, parseErr := parser.ParseBlock(parser.WrapBlock(expression), a.cfg)
+	t, parseErr := parser.ParseBody(expression, a.cfg)
 	if parseErr != nil {
 		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
 	}
@@ -215,7 +215,7 @@ func (a *Analyzer) AnalyzeExpression(
 	if a.resolver.readErr != nil {
 		return AnalysisResult{}, a.resolver.readErr
 	}
-	failed, err := refusal(ctx, aCtx, t, guard)
+	failed, err := refusal(ctx, aCtx, guard)
 	if err != nil {
 		return AnalysisResult{}, err
 	}
@@ -276,19 +276,18 @@ func (a *Analyzer) guard(
 	)
 }
 
-// refusal returns the diagnostics of the analysis of block t, or else those of the
-// check of guard over the channels that t resolved. It returns nil for both when the
-// analysis passes, and an error when the check fails to read.
+// refusal returns the diagnostics of the analysis, or else those of the check of guard
+// over the channels that the analysis resolved by name. It returns nil for both when
+// the analysis passes, and an error when the check fails to read.
 func refusal(
 	ctx context.Context,
 	aCtx acontext.Context[parser.IBlockContext],
-	t parser.IBlockContext,
 	guard *resolver.BareGuard,
 ) (*diagnostics.Diagnostics, error) {
 	if !aCtx.Diagnostics.Ok() {
 		return aCtx.Diagnostics, nil
 	}
-	err := guard.Check(ctx, []types.Channels{channelsOf(aCtx, t)}, nil)
+	err := guard.Check(ctx, nil)
 	if err == nil {
 		return nil, nil
 	}

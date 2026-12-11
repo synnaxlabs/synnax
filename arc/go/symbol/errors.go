@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -178,8 +177,8 @@ func (e *UndefinedSymbolError) hiddenHint(cfg parser.Config) string {
 }
 
 // writtenRename returns the rename of the folder that Arc cannot read in path, when the
-// source before Name and Name spell path, ignoring case and Unicode normal form. The
-// hint quotes the folder as the source spells it.
+// source before Name and Name spell path in any Unicode normal form. The hint quotes
+// the folder as the source spells it.
 func (e *UndefinedSymbolError) writtenRename(
 	path string,
 	cfg parser.Config,
@@ -190,22 +189,19 @@ func (e *UndefinedSymbolError) writtenRename(
 	if _, unreadable := parser.UnreadableHint(path, cfg); !unreadable {
 		return "", false
 	}
-	before, want := e.before(), foldName(path)
-	for i := len(before) - 1; i >= 0; i-- {
+	before, want := e.before(), norm.NFC.String(path)
+	// NFC keeps at least a third of the bytes of a text, so no longer suffix spells
+	// path.
+	stop := max(len(before)-4*len(want), 0)
+	for i := len(before) - 1; i >= stop; i-- {
 		if !utf8.RuneStart(before[i]) {
 			continue
 		}
-		if written := before[i:] + e.Name; foldName(written) == want {
+		if written := before[i:] + e.Name; norm.NFC.String(written) == want {
 			return parser.UnreadableHint(written, cfg)
 		}
 	}
 	return "", false
-}
-
-// foldName returns name case-folded and in NFC, so two spellings that differ only in
-// case or in canonical normal form compare equal.
-func foldName(name string) string {
-	return norm.NFC.String(cases.Fold().String(norm.NFC.String(name)))
 }
 
 // holderHint returns the hint for the channels in folders whose name is e.Name, or ""

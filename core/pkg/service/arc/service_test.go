@@ -564,6 +564,17 @@ var _ = Describe("Channel names", func() {
 				To(Succeed())
 		})
 	})
+	create := func(ctx SpecContext, a *arc.Arc) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, a)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
+			})).To(Succeed())
+		})
+	}
 	compileRead := func(ctx SpecContext, arcName, name string) error {
 		GinkgoHelper()
 		a := newAutomation(arc.Base{
@@ -572,14 +583,7 @@ var _ = Describe("Channel names", func() {
 				Text: text.Text{Raw: "func f() {\n\tx := " + name + "\n}"},
 			}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
-			})).To(Succeed())
-		})
+		create(ctx, &a)
 		_, err := svc.CompileProgram(ctx, a.Base().Key)
 		return err
 	}
@@ -595,6 +599,28 @@ var _ = Describe("Channel names", func() {
 		Expect(compileRead(ctx, "names_new", "new_root_ch_3")).To(Succeed())
 		Expect(compileRead(ctx, "names_old", "new_root_ch")).
 			To(MatchError(ContainSubstring("undefined symbol: new_root_ch\n")))
+	})
+
+	It("Should name no channel in the stored hint of a member that an imported "+
+		"module does not hold", func(ctx SpecContext) {
+		m := newModule(arc.Base{
+			Name: "names_pumps",
+			Source: arc.Source{
+				Variant: arc.TextSource{Text: text.Text{Raw: "func f() {}"}},
+			},
+		})
+		create(ctx, &m)
+		a := newAutomation(arc.Base{
+			Name: "names_member",
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "import names_pumps\n\nfunc g() {\n\tx := names_pumps.new_root_c\n}",
+			}}},
+		})
+		create(ctx, &a)
+		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: new_root_c\n"),
+			Not(ContainSubstring("new_root_ch")),
+		)))
 	})
 })
 
