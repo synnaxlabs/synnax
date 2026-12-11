@@ -2439,7 +2439,7 @@ describe("a fetch against a write during it", () => {
         during: [7],
         read: 6,
         shown: "frame",
-        reported: "reconcile",
+        reported: "always",
       },
       {
         name: "a set comes before the fetch, a frame at seq 7 during it, and the read is at seq 7",
@@ -2483,6 +2483,14 @@ describe("a fetch against a write during it", () => {
         read: 2,
         shown: "read",
         reported: "never",
+      },
+      {
+        name: "the stream reopens and a set comes before the fetch, a frame at seq 2 during it, and the read is at seq 1",
+        before: ["reopen", "set"],
+        during: [2],
+        read: 1,
+        shown: "frame",
+        reported: "always",
       },
       {
         name: "the stream reopens during the fetch, and the read is at seq 9",
