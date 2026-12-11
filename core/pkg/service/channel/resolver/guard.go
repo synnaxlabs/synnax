@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -155,22 +156,54 @@ func (g *BareGuard) Resolve(ctx context.Context, name string) (*symbol.Symbol, e
 	return g.SymbolResolver.Resolve(ctx, name)
 }
 
-// Check returns diagnostics for channels, those of each node and function of the
-// compiled text. They name each kept channel in a folder that channels read or write by
-// a bare name where the root cannot read its path, and each that channels no longer
-// read or write while they read the channel of its bare name, which is not kept. Each
-// names the path of its channel only as NewBareGuard describes. It returns nil when
-// there is none.
-func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error {
+// Check returns diagnostics for the channels that the text of the compile read or
+// wrote by name through the root of g (symbol.Symbol.ResolvedChannels). A module that
+// the text imports reads through its own root, so its channels do not count. The
+// diagnostics name each kept channel in a folder that the text reads by a bare name
+// where the root cannot read its path, and each that the text no longer reads while it
+// reads the channel of its bare name, which is not kept. Each names the path of its
+// channel only as NewBareGuard describes. It returns nil when there is none.
+func (g *BareGuard) Check(ctx context.Context) error {
+	return g.check(ctx, func(yield func(channel.Key, string) bool) {
+		for name, key := range g.root.ResolvedChannels() {
+			if !yield(channel.Key(key), name) {
+				return
+			}
+		}
+	})
+}
+
+// CheckChannels returns the diagnostics of Check for channels, those of each function
+// of a compiled graph, whose nodes read channels by key and not through g.
+func (g *BareGuard) CheckChannels(
+	ctx context.Context,
+	channels []types.Channels,
+) error {
+	return g.check(ctx, func(yield func(channel.Key, string) bool) {
+		for _, c := range channels {
+			for _, names := range []map[uint32]string{c.Read, c.Write} {
+				for key, name := range names {
+					if !yield(channel.Key(key), name) {
+						return
+					}
+				}
+			}
+		}
+	})
+}
+
+// check returns the diagnostics of Check for the channels that used yields, each with
+// the name that the text reads it by.
+func (g *BareGuard) check(
+	ctx context.Context,
+	used iter.Seq2[channel.Key, string],
+) error {
 	var diag diagnostics.Diagnostics
 	hidden := g.root.ChannelNamesHidden()
 	for _, h := range g.held {
 		shown := !hidden && h.visible
-		if !uses(
-			channels,
-			func(key channel.Key, _ string) bool { return key == h.key },
-		) {
-			moved, err := g.moved(ctx, channels, h)
+		if !uses(used, func(key channel.Key, _ string) bool { return key == h.key }) {
+			moved, err := g.moved(ctx, used, h)
 			if err != nil {
 				return err
 			}
@@ -179,7 +212,7 @@ func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error 
 			}
 			continue
 		}
-		if !uses(channels, func(key channel.Key, name string) bool {
+		if !uses(used, func(key channel.Key, name string) bool {
 			return key == h.key && strings.IndexByte(name, channel.PathSeparator) < 0
 		}) {
 			continue
@@ -215,12 +248,11 @@ func (g *BareGuard) topLevel(ctx context.Context, name string) (bool, error) {
 	return err == nil, err
 }
 
-// moved reports whether channels read or write the channel that the bare name of h
-// reads, which is not kept. The resolver of g gives the answer that it gave the
-// compile.
+// moved reports whether used reads or writes the channel that the bare name of h reads,
+// which is not kept. The resolver of g gives the answer that it gave the compile.
 func (g *BareGuard) moved(
 	ctx context.Context,
-	channels []types.Channels,
+	used iter.Seq2[channel.Key, string],
 	h heldChannel,
 ) (bool, error) {
 	sym, err := g.SymbolResolver.Resolve(ctx, h.name)
@@ -232,25 +264,18 @@ func (g *BareGuard) moved(
 	}
 	bound := channel.Key(sym.ID)
 	return !g.kept.Contains(bound) &&
-		uses(
-			channels,
-			func(key channel.Key, _ string) bool { return key == bound },
-		), nil
+		uses(used, func(key channel.Key, _ string) bool { return key == bound }), nil
 }
 
-// uses reports whether one of channels reads or writes a channel whose key, and the
-// name that the text reads it by, match accepts.
+// uses reports whether used yields a channel whose key, and the name that the text
+// reads it by, match accepts.
 func uses(
-	channels []types.Channels,
+	used iter.Seq2[channel.Key, string],
 	match func(key channel.Key, name string) bool,
 ) bool {
-	for _, c := range channels {
-		for _, names := range []map[uint32]string{c.Read, c.Write} {
-			for key, name := range names {
-				if match(channel.Key(key), name) {
-					return true
-				}
-			}
+	for key, name := range used {
+		if match(key, name) {
+			return true
 		}
 	}
 	return false

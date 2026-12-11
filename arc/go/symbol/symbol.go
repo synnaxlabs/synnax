@@ -30,6 +30,7 @@ package symbol
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -302,6 +303,9 @@ type Symbol struct {
 	// in the symbol tree (e.g., global channels). Consulted by Resolve
 	// when a name is not found among Children. Set on the root only via NewRoot.
 	globalResolver Resolver
+	// resolvedChannels holds the key of each channel that a lookup with usage tracking
+	// got from globalResolver, by the name or path that the lookup read.
+	resolvedChannels map[string]uint32
 	// moduleResolver supplies the modules the ambient prelude does not hold.
 	moduleResolver ModuleResolver
 	// parserConfig is how the programs of the root are lexed. Set on the root only.
@@ -1037,6 +1041,9 @@ func (s *Symbol) findChannel(
 			}
 			if err == nil && sym.Kind == KindChannel &&
 				(opts.includeInternal || !sym.Internal) {
+				if !l.byKey {
+					scope.recordChannel(l.path, sym, opts)
+				}
 				return sym, nil
 			}
 		}
@@ -1084,13 +1091,15 @@ func (s *Symbol) resolveGlobal(
 	origin *Symbol,
 ) (*Symbol, error) {
 	var (
-		sym *Symbol
-		err error
+		sym    *Symbol
+		err    error
+		scoped bool
 	)
 	switch r := s.globalResolver.(type) {
 	case nil:
 		return nil, nil
 	case scopeResolver:
+		scoped = true
 		sym, err = r.scope.resolve(ctx, name, opts, origin)
 	default:
 		if opts.excludeGlobals {
@@ -1101,7 +1110,30 @@ func (s *Symbol) resolveGlobal(
 	if isUndefined(err) || (err == nil && sym.Internal && !opts.includeInternal) {
 		return nil, nil
 	}
+	if err == nil && !scoped {
+		s.recordChannel(name, sym, opts)
+	}
 	return sym, err
+}
+
+// recordChannel records that a lookup of name got sym from the global resolver of s,
+// when sym is a channel and the lookup tracks usage.
+func (s *Symbol) recordChannel(name string, sym *Symbol, opts resolveOpts) {
+	if opts.suppressUsage || sym.Kind != KindChannel {
+		return
+	}
+	if s.resolvedChannels == nil {
+		s.resolvedChannels = make(map[string]uint32)
+	}
+	s.resolvedChannels[name] = uint32(sym.ID)
+}
+
+// ResolvedChannels returns the key of each channel that a lookup got from the global
+// resolver of s, by the name or path that the lookup read. A lookup with
+// WithoutUsageTracking, such as that of ReadsPath, leaves no record, and neither does
+// a lookup by key. The result is nil when no lookup got a channel.
+func (s *Symbol) ResolvedChannels() map[string]uint32 {
+	return maps.Clone(s.resolvedChannels)
 }
 
 // Search returns symbols matching the given prefix or fuzzy term using the

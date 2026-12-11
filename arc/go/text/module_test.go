@@ -150,6 +150,34 @@ var _ = Describe("Loader", func() {
 
 	Describe("Resolution", func() {
 		It(
+			"Should record the channels that a module reads in the root of the module, "+
+				"not in the root that imports it",
+			func(ctx SpecContext) {
+				sources["m"] = "export func f() i64 {\n\treturn out\n}"
+				loader := text.NewLoader(text.LoaderConfig{
+					Source:   source,
+					Channels: chans,
+					Ambient:  stl.NewSymbols,
+				})
+				root := symbol.NewRoot(
+					chans,
+					stl.NewSymbols(),
+					symbol.WithModules(loader),
+				)
+				_, diag := text.Analyze(
+					ctx,
+					parse("import m\n\nfunc g() i64 {\n\treturn m.f() + i64(trig)\n}"),
+					root,
+				)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(root.ResolvedChannels()).
+					To(Equal(map[string]uint32{"trig": 100}))
+				Expect(MustSucceed(loader.Resolve(ctx, "m")).ResolvedChannels()).
+					To(Equal(map[string]uint32{"out": 101}))
+			},
+		)
+
+		It(
 			"Should resolve an exported function of a user module",
 			func(ctx SpecContext) {
 				sources["m"] = `export func f() i64 { return 1 }`
