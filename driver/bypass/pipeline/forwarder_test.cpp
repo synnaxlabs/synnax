@@ -136,6 +136,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
 
         [[nodiscard]] x::errors::Error commit() override {
             std::lock_guard lock(this->factory.mu);
+            this->factory.commits++;
             if (this->factory.unreachable) return this->factory.loss;
             if (this->overlap) {
                 this->close_err = x::errors::Error(x::errors::OVERLAP, "");
@@ -176,6 +177,8 @@ public:
     std::atomic<bool> auto_commit = false;
     /// @brief the writes that left out their frame for lack of control.
     std::atomic<size_t> refused = 0;
+    /// @brief the commits of all writers.
+    std::atomic<size_t> commits = 0;
     /// @brief fails each open at authority 0 as unreachable.
     std::atomic<bool> fail_checks = false;
     /// @brief the opens that failed once the Core was lost.
@@ -4080,6 +4083,58 @@ TEST_F(ForwarderSpoolTest, FindsTheFirstUnheldFrameWithFewOpens) {
     ASSERT_EQ(server->written_values(), want);
     // A binary search over the 64 sent frames takes about 6 opens.
     ASSERT_LE(server->starts().size() + server->overlapped_opens.load(), 12);
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should send the marked frames of a replay together once the Core takes
+/// the first of them, since the Core then holds none of the rest.
+TEST_F(ForwarderSpoolTest, SendsMarkedFramesTogetherOnceTheCoreTakesOne) {
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    constexpr int frames = 64;
+    std::uint64_t key = 0;
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < frames; i++)
+            ASSERT_NIL(writer->write(stamped(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+        key = writer->segments().front();
+    }
+    {
+        // An earlier writer sent every frame, and the Core lost all of them.
+        const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
+        for (int i = 0; i < frames; i++)
+            ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        reader->mark_sent();
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.commit_interval = x::telem::HOUR,
+         .spool = this->spool,
+         .segment_header = [header] {
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(stamped(frames)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), frames + 1);
+    ASSERT_NIL(forwarder.close());
+    std::vector<float> want;
+    want.reserve(frames + 1);
+    for (int i = 0; i <= frames; i++)
+        want.push_back(static_cast<float>(i));
+    ASSERT_EQ(server->written_values(), want);
+    // One commit for the first marked frame, one for the rest, and a few for the
+    // opens and the close.
+    ASSERT_LE(server->commits.load(), 6);
     ASSERT_TRUE(this->spool->segments().empty());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
