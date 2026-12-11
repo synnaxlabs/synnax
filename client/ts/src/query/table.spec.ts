@@ -2266,6 +2266,25 @@ describe("a fetch against a write during it", () => {
       await expectSkipped(table, skipped, before);
     });
 
+    it("should tell each holder of a key that a frame kept out of a fetch again after it spanned a fetch", async () => {
+      const { table, answers, skipped } = newHeld();
+      const retrieved = table.retrieve(["k1"], { refresh: true });
+      await expect.poll(() => answers.length).toBe(1);
+      const reconciled = table.reconcile();
+      await expect.poll(() => answers.length).toBe(2);
+      answers[1]({ records: [doc("a")], seq: 3 });
+      await reconciled;
+      answers[0]({ records: [doc("a")], seq: 3 });
+      await retrieved;
+      await expect.poll(() => answers.length).toBe(3);
+      const before = await table.track(async (since) => await Promise.resolve(since));
+      table.mirrorSet("k1", doc("frame"), 5);
+      answers[2]({ records: [doc("read")], seq: 4 });
+      await expect.poll(() => skipped.mock.calls.length).toBe(1);
+      expect(table.get("k1")).toEqual(doc("frame"));
+      await expectSkipped(table, skipped, before);
+    });
+
     it("should not tell a holder of a key whose entry holds the read", async () => {
       const { table, answers, skipped } = newHeld();
       const reconciled = table.reconcile();

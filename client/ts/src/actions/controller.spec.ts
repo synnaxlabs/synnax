@@ -2524,6 +2524,24 @@ describe("actions.Controller", () => {
       expect(held.calls).toHaveLength(3);
     });
 
+    it("fetches the doc again when a frame keeps out the read after a reconcile that a fetch spans", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      const retrieved = docs.retrieve(["k"]);
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      // The stream missed the frame at seq 6, which set b to 6.
+      docs.streamOpened();
+      await docs.reconcile();
+      held.calls[0](readOf(5, { a: 0, b: 0 }));
+      await retrieved;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      controller.applyRemote("k", 7, "foreign", [set("a", 7)]);
+      held.calls[1](readOf(6, { a: 0, b: 6 }));
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(7, { a: 7, b: 6 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 7, b: 6 }));
+    });
+
     it("fetches nothing more when a frame keeps out the read of a refresh", async () => {
       const held = createHeldFetch();
       const { docs, controller } = setupStore({ fetch: held.fetch });
