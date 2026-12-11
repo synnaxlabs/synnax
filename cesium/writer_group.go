@@ -711,11 +711,18 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 		if key == clock || !chW.Wrote() {
 			continue
 		}
-		_, _, cErr := chW.CommitHeldUnless(ctx, 0, &w.group, nil)
+		// A zero end commits only the samples that the clock stamps, so the channel
+		// commits only once the clock stamps its last sample.
+		_, stamped, cErr := w.resolveCommitEnd(ctx, chW.landedCount)
+		if cErr == nil && !stamped {
+			cErr = index.ErrDiscontinuous
+		}
 		if cErr == nil {
-			chW.uncommitted = false
-			delete(w.promised, key)
-			delete(w.changed, key)
+			if _, _, cErr = chW.CommitHeldUnless(ctx, 0, &w.group, nil); cErr == nil {
+				chW.uncommitted = false
+				delete(w.promised, key)
+				delete(w.changed, key)
+			}
 		}
 		if errors.IsAny(cErr, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
 			if ownStamps {
