@@ -75,10 +75,23 @@ func receiveSamples(responses confluence.Outlet[framer.StreamerResponse]) [][]by
 }
 
 // defaultChannelNames returns the default set and delete channel names of the table of
-// E.
-func defaultChannelNames[K gorp.Key, E gorp.Entry[K]]() []string {
-	cfg := signals.DefaultTableConfig[K, E]()
-	return []string{cfg.SetName, cfg.DeleteName}
+// E, then those of the table of *E.
+func defaultChannelNames[
+	K gorp.Key,
+	E gorp.Entry[K],
+	P interface {
+		*E
+		gorp.Entry[K]
+	},
+]() []string {
+	value := signals.DefaultTableConfig[K, E]()
+	pointer := signals.DefaultTableConfig[K, P]()
+	return []string{
+		value.SetName,
+		value.DeleteName,
+		pointer.SetName,
+		pointer.DeleteName,
+	}
 }
 
 var _ = Describe("Table", func() {
@@ -150,7 +163,7 @@ var _ = Describe("Table", func() {
 
 		DescribeTable("Should keep the stored channel names of each table",
 			func(names []string, set, del string) {
-				Expect(names).To(Equal([]string{set, del}))
+				Expect(names).To(Equal([]string{set, del, set, del}))
 			},
 			Entry(
 				"arc.Arc",

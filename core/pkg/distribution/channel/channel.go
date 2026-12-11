@@ -121,7 +121,7 @@ func (c Channel) Index() Key {
 // Lease returns the key of the node that leases the channel.
 func (c Channel) Lease() node.Key { return c.Leaseholder }
 
-// String implements fmt.Stringer. It returns a readable form of the Channel.
+// String implements fmt.Stringer.
 func (c Channel) String() string {
 	if c.Name != "" {
 		return fmt.Sprintf("[%s]<%d>", c.Name, c.Key())

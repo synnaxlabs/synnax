@@ -125,10 +125,14 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						i = db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 					)
 					MustSucceed(w.Write([]byte{5}))
-					Expect(w.Commit(ctx, start+telem.SecondTS, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, start+telem.SecondTS, w.Len(), nil),
+					).To(Succeed())
 					Expect(i.SeekGE(ctx, start)).To(BeTrue())
 					MustSucceed(w.Write([]byte{6}))
-					Expect(w.Commit(ctx, start+2*telem.SecondTS, nil)).To(Succeed())
+					Expect(
+						w.CommitPrefix(ctx, start+2*telem.SecondTS, w.Len(), nil),
+					).To(Succeed())
 					Expect(i.Next()).To(BeFalse())
 					Expect(i.Close()).To(Succeed())
 					Expect(w.Close()).To(Succeed())
