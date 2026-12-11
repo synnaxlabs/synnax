@@ -1180,6 +1180,44 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		},
 	)
 	It(
+		"Should show a read the stamps of a commit before the samples of a held data "+
+			"channel, and no held sample before its stamp",
+		func(ctx SpecContext) {
+			clock := openClock(ctx, data, other)
+			mustWrite(ctx, clock, clockFrame(10, data, other))
+			_, skipped := MustSucceed2(
+				clock.Write(ctx, clockFrame(11, data, other), skipData),
+			)
+			Expect(skipped).To(BeTrue())
+			var (
+				asked               bool
+				seenStamps          []telem.TimeStamp
+				seenData, seenOther []int64
+			)
+			// Commit asks skip about the held channel at its commit, after the group
+			// publishes.
+			readAtHeld := func(k cesium.ChannelKey) bool {
+				if k == data {
+					asked = true
+					seenStamps = stamps(ctx)
+					seenData, seenOther = stored(ctx, data), stored(ctx, other)
+				}
+				return false
+			}
+			end, refused := MustSucceed2(clock.Commit(ctx, readAtHeld))
+			Expect(refused).To(BeFalse())
+			Expect(end).To(Equal(11*telem.SecondTS + 1))
+			Expect(asked).To(BeTrue())
+			Expect(seenStamps).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				11 * telem.SecondTS,
+			}))
+			Expect(seenOther).To(Equal([]int64{10, 11}))
+			Expect(seenData).To(BeEmpty())
+			Expect(stored(ctx, data)).To(Equal([]int64{10}))
+		},
+	)
+	It(
 		"Should keep a skipped data channel held at a commit without control, and "+
 			"commit its earlier samples at the next commit with control",
 		func(ctx SpecContext) {
