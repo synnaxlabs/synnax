@@ -135,8 +135,8 @@ export class Client extends statused.Client<
    * @throws {NotFoundError} if an output does not exist.
    * @throws {AccessDeniedError} if the caller cannot read the data of a channel that a
    * calculation reads, directly or through another calculation.
-   * @throws {Error} the error of the read of a cached output channel. The Core created
-   * the calculations and refuses a create of the same inputs again, so retrieve them by
+   * @throws {Error} if the read of a cached output channel fails. The Core created the
+   * calculations and refuses a create of the same inputs again, so retrieve them by
    * output instead.
    */
   override async create(
@@ -187,8 +187,8 @@ export class Client extends statused.Client<
    * @throws {ValidationError} if an action or the result is not valid.
    * @throws {AccessDeniedError} if the caller cannot retrieve the calculation or a
    * channel it reads after the actions.
-   * @throws {Error} the error of the read of the cached output channel. The Core
-   * applied the actions, so a send of the same actions again is safe.
+   * @throws {Error} if the read of the cached output channel fails. The Core applied
+   * the actions, so a send of the same actions again is safe.
    */
   override async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
     await super.dispatch(key, actions);
@@ -199,8 +199,8 @@ export class Client extends statused.Client<
    * Deletes calculations. The output of each one stays as a channel that no calculation
    * writes. When the client caches an output, the cached channel holds no calculation
    * before the delete resolves. A key with no calculation is not an error.
-   * @throws {Error} the error of the read of a cached output channel. The Core deleted
-   * the calculations, so a delete of the same keys again is safe.
+   * @throws {Error} if the read of a cached output channel fails. The Core deleted the
+   * calculations, so a delete of the same keys again is safe.
    */
   override async delete(keys: Key | Key[], opts?: query.WriteOptions): Promise<void> {
     const outputs = this.outputsOf(array.toArray(keys));
@@ -221,8 +221,10 @@ export class Client extends statused.Client<
   /** Reads again each channel among outputs that the client caches. */
   private async readOutputs(outputs: channel.Key[]): Promise<void> {
     const { store } = this.channels;
-    const cached = outputs.filter((key) => store.has(key));
-    if (cached.length > 0) await store.retrieve(cached, { refresh: true });
+    await store.retrieve(
+      outputs.filter((key) => store.has(key)),
+      { refresh: true },
+    );
   }
 
   /**
@@ -240,8 +242,8 @@ export class Client extends statused.Client<
    * @throws {ValidationError} if the expression is empty or does not compile.
    * @throws {AccessDeniedError} if the caller cannot retrieve the calculation, or a
    * channel the new expression reads.
-   * @throws {Error} the error of the read of the cached output channel. The Core set
-   * the expression, so a set of the same expression again is safe.
+   * @throws {Error} if the read of the cached output channel fails. The Core set the
+   * expression, so a set of the same expression again is safe.
    */
   async setExpression(key: Key, expression: string, base?: string): Promise<void> {
     await this.dispatch(key, setExpression({ expression, base }));
