@@ -1015,6 +1015,16 @@ var _ = Describe("Formatter", func() {
 			"authority (valve 100 vent 150 200)",
 			"authority (\n    200\n    valve 100\n    vent 150\n)\n",
 		),
+		Entry(
+			"keeps the dots of a channel path",
+			"authority (sensors.valve 100 200)",
+			"authority (\n    200\n    sensors.valve 100\n)\n",
+		),
+		Entry(
+			"keeps the dots of a path on its own line",
+			"authority (\n    sensors.valve 100\n    vent 150\n)",
+			"authority (\n    sensors.valve 100\n    vent 150\n)\n",
+		),
 	)
 
 	DescribeTable("Malformed Input",
