@@ -113,10 +113,11 @@ func (s StringZ) Dump(data any) (any, error) {
 }
 
 // Parse converts the given data from a string to the destination type. It validates the
-// data and returns an error if the data is invalid. For UUID fields, it ensures the
-// string is a valid UUID format and can parse into a UUID type. For regular string
-// fields, it accepts:
+// data and returns an error if the data is invalid. For UUID fields, or for any
+// uuid.UUID destination, it ensures the string is a valid UUID format. For regular
+// string fields, it accepts:
 //   - string values
+//   - uuid.UUID values (converted to string)
 //   - numeric values (converted to string)
 //   - boolean values (converted to string)
 func (s StringZ) Parse(data, dest any) error {
