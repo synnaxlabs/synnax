@@ -78,12 +78,8 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 			}
 			// openBoth opens a writer of the data channel alone at 5 s that writes 50
 			// and does not commit. Then it opens a writer of the index and the data
-			// channel at 1 ns that writes the stamp s and the value 7. The caller
-			// registers the Close of the second writer.
-			openBoth := func(
-				ctx SpecContext,
-				s telem.TimeStamp,
-			) (a, b *cesium.Writer) {
+			// channel at 1 ns. The caller registers the Close of the second writer.
+			openBoth := func(ctx SpecContext) (a, b *cesium.Writer) {
 				GinkgoHelper()
 				a = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{data},
@@ -100,21 +96,25 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 					Clock:    idx,
 					Start:    1,
 				}))
-				MustSucceed2(b.Write(ctx, telem.MultiFrame(
+				return a, b
+			}
+			// stampedAt returns a frame of the stamp s and the value 7.
+			stampedAt := func(s telem.TimeStamp) cesium.Frame {
+				return telem.MultiFrame(
 					[]cesium.ChannelKey{idx, data},
 					[]telem.Series{
 						telem.NewSeries([]telem.TimeStamp{s}),
 						telem.NewSeriesV[int64](7),
 					},
-				), nil))
-				return a, b
+				)
 			}
 
 			DescribeTable(
 				"Should store the write at its own stamp, with no error and no report",
 				func(ctx SpecContext, s telem.TimeStamp) {
-					a, b := openBoth(ctx, s)
+					a, b := openBoth(ctx)
 					DeferClose(b)
+					MustSucceed2(b.Write(ctx, stampedAt(s), nil))
 					Expect(MustSucceed2(b.Commit(ctx, nil))).To(Equal(s + 1))
 					check := func(when string) {
 						GinkgoHelper()
@@ -143,29 +143,31 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 			)
 
 			It(
-				"Should refuse the commit of a write whose stamp falls on the unstamped "+
-					"sample of the other writer, and store no sample there",
+				"Should refuse a write whose stamp falls on the unstamped sample of the "+
+					"other writer at the write, its commit, and its Close, and store no "+
+					"sample there",
 				func(
 					ctx SpecContext,
 				) {
-					a, b := openBoth(ctx, 5*telem.SecondTS)
+					a, b := openBoth(ctx)
 					DeferCleanup(func() {
 						Expect(b.Close()).To(MatchError(index.ErrDiscontinuous))
 					})
-					Expect(
-						b.Commit(ctx, nil),
-					).Error().
-						To(MatchError(index.ErrDiscontinuous))
-					Expect(
-						read(ctx, telem.TimeRangeMax, data),
-					).To(BeEmpty(), "while open")
+					Expect(b.Write(ctx, stampedAt(5*telem.SecondTS), nil)).
+						Error().To(MatchError(index.ErrDiscontinuous))
+					Expect(b.Commit(ctx, nil)).
+						Error().To(MatchError(index.ErrDiscontinuous))
+					check := func(when string) {
+						GinkgoHelper()
+						Expect(read(ctx, telem.TimeRangeMax, data)).To(BeEmpty(), when)
+						Expect(read(ctx, telem.TimeRangeMax, idx)).To(BeEmpty(), when)
+					}
+					check("while open")
 					Expect(a.Close()).To(Succeed())
 					Expect(b.Close()).To(MatchError(index.ErrDiscontinuous))
-					Expect(read(ctx, telem.TimeRangeMax, data)).
-						To(BeEmpty(), "after both Closes")
+					check("after both Closes")
 					reopen(ctx)
-					Expect(read(ctx, telem.TimeRangeMax, data)).
-						To(BeEmpty(), "after a reopen")
+					check("after a reopen")
 				},
 			)
 		})

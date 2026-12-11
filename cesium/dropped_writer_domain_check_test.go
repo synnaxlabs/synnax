@@ -334,9 +334,9 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				})
 
 			DescribeTable(
-				"Should report the unstamped samples of the writer that another "+
-					"writer's domain end dropped once, at the next write of the writer "+
-					"in a new domain, or else at Close",
+				"Should not report the unstamped samples of the writer that another "+
+					"writer's domain end dropped when no commit asked for them, at the "+
+					"next write of the writer in a new domain or at Close",
 				func(ctx SpecContext, writesAgain bool) {
 					create(ctx)
 					stamp(ctx, 10, 11)
@@ -358,20 +358,12 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					Expect(at10).To(Equal([]int64{100}))
 					Expect(at11).To(Equal([]int64{110}))
 					Expect(beforeWrite).To(BeEmpty())
-					droppedReport := SatisfyAll(
-						MatchError(index.ErrDiscontinuous),
-						MatchError(ContainSubstring("samples 2 to 2")),
-					)
-					if writesAgain {
-						Expect(held(afterWrite)).To(ConsistOf(droppedReport))
-						Expect(
-							afterClose,
-						).To(HaveLen(len(afterWrite)), "reports at Close")
-						return
+					Expect(held(afterWrite)).To(BeEmpty(), "held reports at the write")
+					Expect(held(afterClose)).To(BeEmpty(), "held reports at Close")
+					Expect(afterClose).To(HaveLen(len(afterWrite)), "reports at Close")
+					if !writesAgain {
+						Expect(afterClose).To(BeEmpty())
 					}
-					Expect(afterWrite).To(BeEmpty())
-					Expect(afterClose).To(ConsistOf(droppedReport))
-					Expect(held(afterClose)).To(HaveLen(1))
 				},
 				Entry("when the writer writes in a new domain", true),
 				Entry("when the writer closes without another write", false),
