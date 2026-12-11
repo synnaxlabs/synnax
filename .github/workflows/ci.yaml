@@ -102,12 +102,13 @@ permissions:
 jobs:
   # One output per key in .github/filters.yaml, true when the pull request or merge
   # group touched one of its paths. The ci output is a JSON list of the jobs that an
-  # edit to this file or the change map selects. spec_only is true when the change
-  # touches only unit tests.
+  # edit to this file or the change map selects. since_green.py leaves out of both what
+  # a green run passed. spec_only is true when the change touches only unit tests.
   changes:
     name: Changes
-    # paths-filter lists the changed files of a pull request through the API.
+    # The API lists the changed files of a pull request and its green run records.
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     runs-on:
@@ -156,6 +157,7 @@ jobs:
       freighter_ts: ${{ steps.filter.outputs.freighter_ts }}
       go_bench: ${{ steps.filter.outputs.go_bench }}
       gorp: ${{ steps.filter.outputs.gorp }}
+      green: ${{ steps.filter.outputs.green }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
       lint_inputs_moved: ${{ steps.lint.outputs.moved }}
@@ -199,7 +201,7 @@ jobs:
 
       # A pull request lists its changes through the API and ignores base.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
-        id: filter
+        id: paths
         with:
           base:
             ${{ github.event_name == 'merge_group' && steps.base.outputs.sha || '' }}
@@ -208,13 +210,34 @@ jobs:
       - name: Install uv
         uses: ./.github/actions/setup-uv
 
+      # After a green run, a push of only integration/ files starts only their checks.
+      - name: Leave out the filters that the last green run passed
+        id: filter
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          FILTERS: ${{ toJSON(steps.paths.outputs) }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          filters=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/since_green.py "$PR" "$BASE_REF" "$HEAD_REPO" \
+            <<< "$FILTERS")
+          echo "$filters"
+          echo "$filters" >> "$GITHUB_OUTPUT"
+
+      # The green run passed the jobs of a CI edit, and the push changed no CI file.
       - name: Find the jobs a CI edit selects
         id: ci
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          REUSE: ${{ steps.filter.outputs.reuse }}
         run: |
-          jobs=$(uv run --locked --no-dev --project .github/scripts \
-            python .github/scripts/changed_jobs.py "$BASE")
+          jobs='[]'
+          if [[ "$REUSE" != true ]]; then
+            jobs=$(uv run --locked --no-dev --project .github/scripts \
+              python .github/scripts/changed_jobs.py "$BASE")
+          fi
           echo "$jobs"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
@@ -258,6 +281,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.alamos_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'alamos-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: alamos-go
@@ -350,6 +376,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.arc_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'arc-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: arc-go
@@ -393,6 +422,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.cesium == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'cesium')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: cesium
@@ -458,6 +490,7 @@ jobs:
       directory: client/py
       free_threaded: true
       macos: *full
+      macos_intel: *full
       type_check_dir: ./synnax ./examples ./tests
       ubuntu_arm: *full
       windows: *full
@@ -548,6 +581,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.core == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'core')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: core
@@ -952,8 +988,8 @@ jobs:
   # Fails on the exported identifiers no other package uses that the change adds, and
   # on every one of a module and usage that .github/exports-go.json gates, for Linux. It
   # checks each changed module and each module that depends on one. It counts the module
-  # of each pending entry as changed, so the change that adds its caller fails on the
-  # entry. Check - Go exports reports every finding each night.
+  # of each entry in .github/exports-go/ as changed, so the change that adds its caller
+  # fails on the entry. Check - Go exports reports every finding each night.
   exports-go:
     name: Exports (Go)
     needs: changes
@@ -980,12 +1016,16 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
-          pending=$(jq -r '(.pending // [])[].module + "/go.mod"' \
-            .github/exports-go.json)
+          shopt -s nullglob
+          pending_files=(.github/exports-go/*.json)
+          pending=""
+          if [ "${#pending_files[@]}" -gt 0 ]; then
+            pending=$(jq -r '.[].module + "/go.mod"' "${pending_files[@]}")
+          fi
           # shellcheck disable=SC2086
           affected=$(printf '%s\n%s\n' "$changed" "$pending" |
             python3 .github/scripts/go_affected.py $MODULES | xargs)
-          if grep -qx .github/exports-go.json <<< "$changed"; then
+          if grep -qE '^\.github/exports-go(\.json|/)' <<< "$changed"; then
             affected=$MODULES
           fi
           echo "affected=$affected" >> "$GITHUB_OUTPUT"
@@ -1027,7 +1067,8 @@ jobs:
           set +e
           # shellcheck disable=SC2086
           "$RUNNER_TEMP/exports" -goos linux -base "$RUNNER_TEMP/base" \
-            -gates .github/exports-go.json -workspace "${MODULES// /,}" $AFFECTED \
+            -gates .github/exports-go.json -pending .github/exports-go \
+            -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
           status=$?
           set -e
@@ -1150,6 +1191,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-go
@@ -1180,6 +1224,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-integration')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-integration
@@ -1252,6 +1299,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.gorp == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'gorp')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: gorp
@@ -1274,6 +1324,7 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'integration'))
     permissions:
       actions: read
+      checks: read
       contents: write
       packages: write
     uses: ./.github/workflows/test.integration.yaml
@@ -1367,6 +1418,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.oracle == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'oracle')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: oracle
@@ -1475,6 +1529,8 @@ jobs:
       inputs.full || needs.changes.outputs.py_packages == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'py-packages')
     uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      full: *full
 
   scripts:
     name: Scripts
@@ -1682,6 +1738,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.x_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'x-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: x-go
@@ -1819,7 +1878,7 @@ jobs:
           done
 
   # GitHub skips a job whose dependency failed or was skipped, so always() makes this
-  # one run and report. A skipped job passed: the change map left it out on purpose.
+  # one run and report. A skipped job passed: the changes job left it out on purpose.
   ok:
     name: OK
     if: always()
@@ -1912,6 +1971,23 @@ jobs:
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
           jq -e '[.[].result] | all(. == "success" or . == "skipped")' \
             <<< "$RESULTS" > /dev/null
+
+      # The changes job of the next push to the pull request reads this record.
+      - name: Write the green run record
+        if: needs.changes.outputs.green != ''
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: echo "$HEAD" > "$RUNNER_TEMP/green"
+
+      # A lost record costs one full run, so a failed upload does not fail the gate.
+      - name: Upload the green run record
+        if: needs.changes.outputs.green != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ needs.changes.outputs.green }}
+          path: ${{ runner.temp }}/green
+          retention-days: 30
 
   # GitHub sends no event to the default branch for a failed run of a pull request.
   shepherd:

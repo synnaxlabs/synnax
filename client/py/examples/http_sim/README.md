@@ -53,7 +53,8 @@ This script will:
 **Configuration**: Edit the constants at the top of `connect_server.py`:
 
 - `DEVICE_NAME`: A friendly name for your HTTP server
-- `HOST`: Host and port of the server (e.g., `127.0.0.1:8081`)
+- `HOST`: The IP address or host name of the server (e.g., `127.0.0.1`)
+- `PORT`: The port of the server (`8081` for the mock server)
 
 ### 3. Read data from HTTP endpoints
 

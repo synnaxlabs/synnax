@@ -117,6 +117,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.Port]()).To(Equal("serial_port"))
+			Expect(types.Name[*v0.Port]()).To(Equal("serial_port"))
 		})
 	})
 	Describe("ReadChannels", func() {
