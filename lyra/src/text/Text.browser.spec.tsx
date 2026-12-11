@@ -167,13 +167,32 @@ describe("Text", () => {
       );
     });
 
-    it("should wrap the words around inline code but never break the code", async () => {
+    it("should wrap the words around inline code but keep the code whole", async () => {
       const { getByTestId, getByText } = await renderThemed(SENTENCE);
       const sentence = getByTestId("sentence").element();
       const code = getByText("--key-exchange=cnsa2").element();
       const lineHeight = parseFloat(computed(sentence, "line-height"));
       expect(sentence.getBoundingClientRect().height).toBeGreaterThan(lineHeight);
-      expect(code.getClientRects()).toHaveLength(1);
+      expect(code.getBoundingClientRect().height).toBeCloseTo(lineHeight, 0);
+    });
+
+    it("should break inline code that is longer than the line", async () => {
+      const token = "--a-flag-far-longer-than-the-narrow-box-around-it=value";
+      const { getByTestId, getByText } = await renderThemed(
+        <div style={{ width: "10rem" }}>
+          <Text.Text level="small" flow data-testid="narrow">
+            Set <Text.Code>{token}</Text.Code>.
+          </Text.Text>
+        </div>,
+      );
+      const box = getByTestId("narrow").element();
+      const code = getByText(token).element();
+      expect(code.getBoundingClientRect().right).toBeLessThanOrEqual(
+        box.getBoundingClientRect().right + 0.5,
+      );
+      expect(box.scrollWidth).toBe(box.clientWidth);
+      const lineHeight = parseFloat(computed(box, "line-height"));
+      expect(code.getBoundingClientRect().height).toBeGreaterThan(lineHeight);
     });
   });
 });
