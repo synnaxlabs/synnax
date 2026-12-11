@@ -525,7 +525,6 @@ type brokerOptions struct {
 	username, password string
 	// refusal, when set, is the reason with which the broker refuses each connect.
 	refusal packets.Code
-	port    int
 }
 
 // startSilentServer starts a TCP server on a free port that never answers, and returns
@@ -574,7 +573,7 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 	Expect(b.server.AddHook(&subscribeHook{broker: b}, nil)).To(Succeed())
 	tcp := newTCPListener(listeners.Config{
 		ID:        "tcp",
-		Address:   net.JoinHostPort("127.0.0.1", strconv.Itoa(opts.port)),
+		Address:   "127.0.0.1:0",
 		TLSConfig: opts.tls,
 	})
 	b.listener = tcp
