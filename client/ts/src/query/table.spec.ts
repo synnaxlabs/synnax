@@ -2368,6 +2368,50 @@ describe("refetch", () => {
         { key: "k2", name: "b" },
       ]);
   });
+
+  it("should count a record that only the fetch after a reconcile finds as a change", async () => {
+    const answers: Array<(docs: Doc[]) => void> = [];
+    const fetch = vi.fn(
+      async () => await new Promise<Doc[]>((resolve) => answers.push(resolve)),
+    );
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+    const listener = vi.fn();
+    table.subscribe(listener);
+    const retrieved = table.retrieve(["k1"]);
+    await expect.poll(() => answers.length).toBe(1);
+    await table.reconcile();
+    answers[0]([]);
+    await retrieved;
+    await expect.poll(() => answers.length).toBe(2);
+    answers[1]([doc("a")]);
+    await expect.poll(() => listener.mock.calls.length).toBe(1);
+    expect(listener).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: doc("a"),
+      origin: "fetch",
+      added: true,
+    });
+  });
+
+  it("should not tell a holder of a key that a frame during it kept out", async () => {
+    const answers: Array<(answer: query.Answer<Doc>) => void> = [];
+    const table = new query.Table<string, Doc>({
+      ...TABLE_PARAMS,
+      fetch: async () =>
+        await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
+    });
+    const skipped = vi.fn();
+    table.hold({ held: () => [], skipped });
+    table.ingest([doc("a")], { seq: 3 });
+    table.refetch(["k1", "k2"]);
+    await expect.poll(() => answers.length).toBe(1);
+    table.mirrorSet("k1", doc("frame"), 5);
+    answers[0]({ records: [doc("read"), { key: "k2", name: "b" }], seq: 4 });
+    await expect.poll(() => table.get("k2")).toEqual({ key: "k2", name: "b" });
+    expect(table.get("k1")).toEqual(doc("frame"));
+    expect(skipped).not.toHaveBeenCalled();
+  });
 });
 
 describe("Tombstones", () => {
