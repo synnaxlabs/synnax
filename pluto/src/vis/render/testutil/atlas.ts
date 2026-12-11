@@ -147,9 +147,9 @@ export const atlasSurface = (): AtlasSurface => {
       text: texts,
       region: box.ZERO,
       dpr: 1,
-      loop: { set: () => {} },
+      loop: { set: () => {}, remove: () => {} },
       scissor: () => () => {},
-      erase: () => {},
+      on2DRestore: () => () => {},
     } as unknown as render.Context,
     glyphs: () => [...glyphs],
     clear: () => {

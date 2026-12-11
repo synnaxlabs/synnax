@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -158,28 +159,66 @@ inline std::string utf8_encode(int64_t cp) {
     return out;
 }
 
-/// Counts UTF-8 code points in s. Each byte whose top two bits are not 10
-/// starts a new rune, so this also counts invalid bytes as one rune each
-/// (matching Go's tolerance for non-UTF-8 input).
+/// A rune decoded from UTF-8 text. An invalid byte decodes to U+FFFD with a size of
+/// 1, as Go's utf8.DecodeRuneInString does.
+struct DecodedRune {
+    int32_t cp;
+    size_t size;
+    bool valid;
+};
+
+/// Decodes the rune at byte i of s with Go's UTF-8 rules, which reject overlong forms,
+/// surrogates, and code points above U+10FFFF.
+inline DecodedRune utf8_decode(const std::string &s, size_t i) {
+    constexpr DecodedRune invalid{0xFFFD, 1, false};
+    const auto b0 = static_cast<unsigned char>(s[i]);
+    if (b0 < 0x80) return {b0, 1, true};
+    size_t size = 0;
+    unsigned char lo = 0x80;
+    unsigned char hi = 0xBF;
+    int32_t cp = 0;
+    if (b0 >= 0xC2 && b0 <= 0xDF) {
+        size = 2;
+        cp = b0 & 0x1F;
+    } else if (b0 >= 0xE0 && b0 <= 0xEF) {
+        size = 3;
+        cp = b0 & 0x0F;
+        if (b0 == 0xE0) lo = 0xA0;
+        if (b0 == 0xED) hi = 0x9F;
+    } else if (b0 >= 0xF0 && b0 <= 0xF4) {
+        size = 4;
+        cp = b0 & 0x07;
+        if (b0 == 0xF0) lo = 0x90;
+        if (b0 == 0xF4) hi = 0x8F;
+    } else {
+        return invalid;
+    }
+    if (i + size > s.size()) return invalid;
+    for (size_t k = 1; k < size; ++k) {
+        const auto b = static_cast<unsigned char>(s[i + k]);
+        if (b < lo || b > hi) return invalid;
+        lo = 0x80;
+        hi = 0xBF;
+        cp = (cp << 6) | (b & 0x3F);
+    }
+    return {cp, size, true};
+}
+
+/// Counts the runes in s. Each invalid byte counts as one rune, as in Go.
 inline int utf8_rune_count(const std::string &s) {
     int count = 0;
-    for (const unsigned char c: s)
-        if ((c & 0xC0) != 0x80) ++count;
+    for (size_t i = 0; i < s.size(); i += utf8_decode(s, i).size)
+        ++count;
     return count;
 }
 
 /// Returns the byte prefix of s covering the first n runes. Used for Go-style
-/// precision truncation on %s and %q, which counts code points, not bytes.
+/// precision truncation on %s and %q, which counts runes, not bytes.
 inline std::string utf8_truncate(const std::string &s, int n) {
     if (n <= 0) return "";
     int count = 0;
-    for (size_t i = 0; i < s.size(); ++i) {
-        const auto c = static_cast<unsigned char>(s[i]);
-        if ((c & 0xC0) != 0x80) {
-            if (count == n) return s.substr(0, i);
-            ++count;
-        }
-    }
+    for (size_t i = 0; i < s.size(); i += utf8_decode(s, i).size)
+        if (count++ == n) return s.substr(0, i);
     return s;
 }
 
@@ -210,6 +249,15 @@ inline std::string apply_width(
     // Zero flag is suppressed when precision is explicitly set (Go behavior).
     if (f.zero && f.precision < 0) return sign + prefix + std::string(pad, '0') + body;
     return std::string(pad, ' ') + sign + prefix + body;
+}
+
+/// Pads body to the spec width as Go's fmt does for %c, %s, %q, and string %x: width
+/// counts runes, and the 0 flag pads on the left with zeros.
+inline std::string pad_runes(const std::string &body, const FormatSpec &f) {
+    const int pad = f.width - utf8_rune_count(body);
+    if (pad <= 0) return body;
+    if (f.minus) return body + std::string(pad, ' ');
+    return std::string(pad, f.zero ? '0' : ' ') + body;
 }
 
 /// Formats an integer value to match Go's fmt.Sprintf("%"+spec, v). When
@@ -272,21 +320,20 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
             alt_prefix = "0X";
             alt_applies = true;
             break;
-        case 'c': {
-            // %c outputs one rune; width is in rune count, not bytes.
-            std::string body_c = utf8_encode(value);
-            if (f.width <= 1) return body_c;
-            const int pad = f.width - 1;
-            if (f.minus) return body_c + std::string(pad, ' ');
-            return std::string(pad, ' ') + body_c;
-        }
+        case 'c':
+            return pad_runes(utf8_encode(value), f);
         case 'q': {
             // %q on a rune mirrors Go's strconv.QuoteRune: wrap in single
             // quotes and escape control chars / DEL; printable code points
-            // pass through as UTF-8.
+            // pass through as UTF-8. A value that is not a valid rune quotes as
+            // U+FFFD.
+            const int64_t r = value < 0 || value > 0x10FFFF ||
+                                      (value >= 0xD800 && value <= 0xDFFF)
+                                ? 0xFFFD
+                                : value;
             std::string body_q = "'";
             bool special = true;
-            switch (value) {
+            switch (r) {
                 case '\\':
                     body_q += "\\\\";
                     break;
@@ -319,23 +366,35 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
                     break;
             }
             if (!special) {
-                if (value >= 0x20 && value < 0x7F) {
-                    body_q += static_cast<char>(value);
-                } else if (value < 0x80) {
+                if (r >= 0x20 && r < 0x7F) {
+                    body_q += static_cast<char>(r);
+                } else if (r < 0x80) {
                     char buf[8];
-                    std::snprintf(buf, sizeof(buf), "\\x%02x", static_cast<int>(value));
+                    std::snprintf(buf, sizeof(buf), "\\x%02x", static_cast<int>(r));
                     body_q += buf;
+                } else if (!f.plus) {
+                    body_q += utf8_encode(r);
                 } else {
-                    body_q += utf8_encode(value);
+                    char buf[16];
+                    if (r < 0x10000)
+                        std::snprintf(
+                            buf,
+                            sizeof(buf),
+                            "\\u%04x",
+                            static_cast<unsigned>(r)
+                        );
+                    else
+                        std::snprintf(
+                            buf,
+                            sizeof(buf),
+                            "\\U%08x",
+                            static_cast<unsigned>(r)
+                        );
+                    body_q += buf;
                 }
             }
             body_q += '\'';
-            if (f.width <= 0) return body_q;
-            const int body_runes = utf8_rune_count(body_q);
-            if (body_runes >= f.width) return body_q;
-            const int pad = f.width - body_runes;
-            if (f.minus) return body_q + std::string(pad, ' ');
-            return std::string(pad, ' ') + body_q;
+            return pad_runes(body_q, f);
         }
         case 'U': {
             std::string hex = convert_base(abs_v, 16, true);
@@ -348,16 +407,23 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
             return "%!" + std::string(1, f.verb) + "(int=" + raw + ")";
         }
     }
+    // Go writes only the padding for a zero value with a precision of zero.
+    if (f.precision == 0 && abs_v == 0) return std::string(std::max(f.width, 0), ' ');
+    // Go zero-pads the digits to the width less the sign, so a prefix widens the
+    // result.
+    int digits = f.precision;
+    if (digits < 0 && f.zero && !f.minus && f.width > 0)
+        digits = sign.empty() ? f.width : f.width - 1;
     body = convert_base(abs_v, base, upper);
-    // Go suppresses the '#' prefix only on `%#o` of zero, because the body
-    // "0" already carries the implicit octal prefix. `%#x`, `%#X`, and
-    // `%#b` keep their prefixes (0x0, 0X0, 0b0) even when the value is 0.
-    if (f.alt && alt_applies && (f.verb != 'o' || abs_v != 0)) prefix = alt_prefix;
-    if (f.precision > 0 && std::cmp_less(body.size(), f.precision))
-        body = std::string(f.precision - body.size(), '0') + body;
-    else if (f.precision == 0 && abs_v == 0)
-        body = "";
-    return apply_width(sign, prefix, body, f);
+    if (std::cmp_less(body.size(), digits))
+        body = std::string(digits - body.size(), '0') + body;
+    // The octal # prefix is a single 0, which Go adds only when the digits do not
+    // already start with one.
+    if (f.alt && alt_applies && (f.verb != 'o' || body[0] != '0')) prefix = alt_prefix;
+    if (f.verb == 'O' && f.alt && body[0] != '0') prefix += '0';
+    FormatSpec g = f;
+    g.zero = false;
+    return apply_width(sign, prefix, body, g);
 }
 
 /// Formats a float value to match Go's fmt.Sprintf("%"+spec, v). Delegates finite
@@ -454,54 +520,79 @@ std::string format_float_value(const std::string &spec_str, T v) {
     return apply_width(sign, "", body, g);
 }
 
-/// Quotes a string with Go's strconv.Quote semantics. Bytes >= 0x80 pass
-/// through, so callers are responsible for UTF-8 validity.
-inline std::string go_quote(const std::string &s) {
+/// Quotes a string with Go's strconv.Quote semantics, or strconv.QuoteToASCII when
+/// ascii_only is set. Invalid UTF-8 bytes become \x escapes. Valid non-ASCII runes pass
+/// through unless ascii_only is set.
+inline std::string go_quote(const std::string &s, bool ascii_only = false) {
     std::string out;
     out.reserve(s.size() + 2);
     out += '"';
-    for (const unsigned char c: s) {
-        switch (c) {
+    char buf[16];
+    for (size_t i = 0; i < s.size();) {
+        const auto [cp, size, valid] = utf8_decode(s, i);
+        const auto byte = static_cast<unsigned char>(s[i]);
+        i += size;
+        if (!valid) {
+            std::snprintf(buf, sizeof(buf), "\\x%02x", byte);
+            out += buf;
+            continue;
+        }
+        switch (cp) {
             case '\\':
                 out += "\\\\";
-                break;
+                continue;
             case '"':
                 out += "\\\"";
-                break;
+                continue;
             case '\a':
                 out += "\\a";
-                break;
+                continue;
             case '\b':
                 out += "\\b";
-                break;
+                continue;
             case '\f':
                 out += "\\f";
-                break;
+                continue;
             case '\n':
                 out += "\\n";
-                break;
+                continue;
             case '\r':
                 out += "\\r";
-                break;
+                continue;
             case '\t':
                 out += "\\t";
-                break;
+                continue;
             case '\v':
                 out += "\\v";
-                break;
+                continue;
             default:
-                if ((c >= 0x20 && c < 0x7F) || c >= 0x80) {
-                    out += static_cast<char>(c);
-                } else {
-                    char hexbuf[8];
-                    std::snprintf(hexbuf, sizeof(hexbuf), "\\x%02x", c);
-                    out += hexbuf;
-                }
                 break;
         }
+        if (cp < 0x20 || cp == 0x7F)
+            std::snprintf(buf, sizeof(buf), "\\x%02x", static_cast<unsigned>(cp));
+        else if (cp < 0x80 || !ascii_only) {
+            out.append(s, i - size, size);
+            continue;
+        } else if (cp < 0x10000)
+            std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(cp));
+        else
+            std::snprintf(buf, sizeof(buf), "\\U%08x", static_cast<unsigned>(cp));
+        out += buf;
     }
     out += '"';
     return out;
+}
+
+/// Reports whether Go's strconv.CanBackquote accepts s: valid UTF-8 with no control
+/// characters other than tab, no backquote, and no byte order mark.
+inline bool can_backquote(const std::string &s) {
+    for (size_t i = 0; i < s.size();) {
+        const auto [cp, size, valid] = utf8_decode(s, i);
+        i += size;
+        if (!valid || cp == 0xFEFF || cp == '`' || cp == 0x7F) return false;
+        if (cp < 0x20 && cp != '\t') return false;
+    }
+    return true;
 }
 
 inline std::string format_str_value(const std::string &spec_str, const std::string &v) {
@@ -518,7 +609,10 @@ inline std::string format_str_value(const std::string &spec_str, const std::stri
             body = truncated;
             break;
         case 'q':
-            body = go_quote(truncated);
+            if (f.alt && can_backquote(truncated))
+                body = "`" + truncated + "`";
+            else
+                body = go_quote(truncated, f.plus);
             break;
         case 'x':
         case 'X': {
@@ -534,15 +628,7 @@ inline std::string format_str_value(const std::string &spec_str, const std::stri
         default:
             return "%!" + std::string(1, f.verb) + "(string=" + v + ")";
     }
-    // Width compares against rune count for %s/%q, byte count for %x/%X.
-    if (f.width <= 0) return body;
-    const int body_len = (f.verb == 's' || f.verb == 'q')
-                           ? utf8_rune_count(body)
-                           : static_cast<int>(body.size());
-    if (body_len >= f.width) return body;
-    const int pad = f.width - body_len;
-    if (f.minus) return body + std::string(pad, ' ');
-    return std::string(pad, ' ') + body;
+    return pad_runes(body, f);
 }
 
 class Module : public stl::Module {

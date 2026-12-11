@@ -26,21 +26,34 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// writerCreateGrowth is the most channels that BenchmarkWriterCreate adds to its table
+// before it opens a new one, so that the time of a create does not depend on b.N.
+const writerCreateGrowth = 5_000
+
 // BenchmarkWriterCreate measures a create of a batch of virtual channels in a table
-// that holds 1,000 channels.
+// that holds 1,000 to 6,000 channels.
 func BenchmarkWriterCreate(b *testing.B) {
 	for _, batch := range []int{1, 100} {
 		b.Run(fmt.Sprintf("batch=%d", batch), func(b *testing.B) {
 			env := newBenchEnv(b, 1_000)
 			b.Cleanup(func() { env.close(b) })
-			db := env.db
 			chs := make([]channel.Channel, batch)
+			created := 0
 			b.ReportAllocs()
 			// The setup leaves garbage, and its collection would otherwise run in the
 			// timed loop.
 			runtime.GC()
 			b.ResetTimer()
 			for i := range b.N {
+				if created+batch > writerCreateGrowth {
+					b.StopTimer()
+					env.close(b)
+					env = newBenchEnv(b, 1_000)
+					created = 0
+					runtime.GC()
+					b.StartTimer()
+				}
+				created += batch
 				for j := range chs {
 					chs[j] = channel.Channel{
 						Name:     fmt.Sprintf("create_%d_%d", i, j),
@@ -48,7 +61,7 @@ func BenchmarkWriterCreate(b *testing.B) {
 						Virtual:  true,
 					}
 				}
-				if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
+				if err := env.db.WithTx(b.Context(), func(tx gorp.Tx) error {
 					return env.svc.NewWriter(tx).CreateMany(b.Context(), &chs)
 				}); err != nil {
 					b.Fatal(err)

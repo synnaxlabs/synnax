@@ -14,8 +14,10 @@ import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
+import { OPCUA } from "@/feature/opcua";
 import { Rack } from "@/feature/rack";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
@@ -42,6 +44,7 @@ const HARDWARE_RULE: Notifications.Rule = {
 const RULES: Notifications.Rules = {
   ethercat_master: HARDWARE_RULE,
   ethercat_slave: EtherCAT.Slave.NOTIFICATION_RULE,
+  can_bus: HARDWARE_RULE,
   http_server: HARDWARE_RULE,
   kafka_cluster: HARDWARE_RULE,
   labjack_device: LabJack.Device.NOTIFICATION_RULE,
@@ -59,11 +62,15 @@ const RULES: Notifications.Rules = {
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(
     [
-      ...Task.createScanners(
-        Device.INTEGRATIONS.filter(({ make }) => make !== NI.Device.MAKE),
-      ),
-      NI.Device.SCANNER,
+      EtherCAT.Device.SCANNER,
+      HTTP.Device.SCANNER,
+      Kafka.Cluster.SCANNER,
       LabJack.Device.SCANNER,
+      Modbus.Device.SCANNER,
+      MQTT.Broker.SCANNER,
+      NI.Device.SCANNER,
+      OPCUA.Device.SCANNER,
+      Sift.Environment.SCANNER,
     ],
     [
       FileBrowser.TASK_TYPE,
