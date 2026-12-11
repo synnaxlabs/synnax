@@ -357,8 +357,10 @@ func (i *Domain) NextStart(
 	if !iter.TimeRange().ContainsStamp(ref) {
 		return iter.TimeRange().Start, nil
 	}
+	// A domain that grew since the last move comes back with a read from its old end,
+	// which continues it.
 	for end := iter.TimeRange().End; iter.Next(); end = iter.TimeRange().End {
-		if start = iter.TimeRange().Start; start != end {
+		if start = iter.ReadRange().Start; start != end {
 			return start, nil
 		}
 	}
