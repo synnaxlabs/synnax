@@ -16,7 +16,6 @@
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
-#include "client/cpp/device/device.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -106,9 +105,8 @@ public:
     x::errors::Error start() override { return this->resources->load(); }
 
     /// @brief finds the NI hardware and saves it as the chassis and devices of the
-    /// rack. It returns no devices, as it saves them itself.
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const common::ScannerContext &ctx) override;
+    /// rack.
+    x::errors::Error scan(const common::ScannerContext &ctx) override;
 
     void on_signal(
         const synnax::channel::Channel &ch,

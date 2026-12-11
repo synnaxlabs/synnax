@@ -102,8 +102,7 @@ TEST(ConnectionTest, testBasicConn) {
     server_cfg.test_nodes = {node};
 
     testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -120,10 +119,8 @@ TEST(ConnectionTest, testBasicConn) {
 
 /// @brief it should log open62541 messages with their UA_String arguments formatted.
 TEST(ConnectionTest, testLogFormatsUAString) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -172,10 +169,8 @@ TEST(ConnectionTest, invalidHostname) {
 
 /// @brief it should reconnect successfully after disconnect.
 TEST(ConnectionTest, disconnectAndReconnect) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -204,8 +199,7 @@ TEST(ConnectionTest, disconnectAndReconnect) {
 TEST(ConnectionTest, serverStopDuringConnection) {
     testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
     auto server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
 
     Config cfg;
     cfg.endpoint = server->endpoint();
@@ -238,8 +232,7 @@ TEST(ConnectionTest, connectionAfterServerRestart) {
     testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
 
     auto server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
 
     Config cfg;
     cfg.endpoint = server->endpoint();
@@ -251,8 +244,7 @@ TEST(ConnectionTest, connectionAfterServerRestart) {
     server.reset();
 
     server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
+    ASSERT_TRUE(server->start_and_wait());
 
     auto client2 = ASSERT_NIL_P(connect(cfg, {}, "test"));
 
@@ -261,10 +253,8 @@ TEST(ConnectionTest, connectionAfterServerRestart) {
 
 /// @brief it should read successfully before disconnect changes session state.
 TEST(ConnectionTest, readAfterDisconnect) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -285,10 +275,8 @@ TEST(ConnectionTest, readAfterDisconnect) {
 
 /// @brief it should handle multiple consecutive disconnects gracefully.
 TEST(ConnectionTest, multipleDisconnects) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -306,10 +294,8 @@ TEST(ConnectionTest, multipleDisconnects) {
 TEST(ConnectionTest, usernamePasswordWithoutEncryption) {
     // Mock server rejects username/password without encryption to prevent
     // credential leaks over the network
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -325,10 +311,8 @@ TEST(ConnectionTest, usernamePasswordWithoutEncryption) {
 TEST(ConnectionTest, emptyUsernameWithPassword) {
     // When password is provided without encryption, the server rejects the
     // identity token to prevent credential leaks
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -344,10 +328,8 @@ TEST(ConnectionTest, emptyUsernameWithPassword) {
 TEST(ConnectionTest, usernameWithEmptyPassword) {
     // When username is provided without encryption, the server rejects the
     // identity token to prevent credential leaks
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -361,10 +343,8 @@ TEST(ConnectionTest, usernameWithEmptyPassword) {
 
 /// @brief it should apply default timeout of 5 seconds when client_timeout_ms is 0.
 TEST(ConnectionTest, DefaultClientTimeout) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -379,10 +359,8 @@ TEST(ConnectionTest, DefaultClientTimeout) {
 
 /// @brief it should apply custom client timeout when specified.
 TEST(ConnectionTest, CustomClientTimeout) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -398,10 +376,8 @@ TEST(ConnectionTest, CustomClientTimeout) {
 /// @brief it should apply default secure channel (10 min) and session (20 min)
 /// timeouts when not specified.
 TEST(ConnectionTest, DefaultSessionAndChannelTimeouts) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();
@@ -418,10 +394,8 @@ TEST(ConnectionTest, DefaultSessionAndChannelTimeouts) {
 
 /// @brief it should apply custom secure channel and session timeouts.
 TEST(ConnectionTest, CustomSessionAndChannelTimeouts) {
-    testutil::ServerConfig server_cfg = testutil::ServerConfig::create_default();
-    testutil::Server server(server_cfg);
-    server.start();
-    ASSERT_TRUE(server.wait_until_ready());
+    testutil::Server server(testutil::ServerConfig::create_default());
+    ASSERT_TRUE(server.start_and_wait());
 
     Config cfg;
     cfg.endpoint = server.endpoint();

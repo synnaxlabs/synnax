@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { can } from "@synnaxlabs/client";
+
 import { Bus as CANBus } from "@/feature/can/bus";
 import type { Bus } from "@/platform/bus";
 
@@ -14,6 +16,7 @@ import type { Bus } from "@/platform/bus";
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof CANBus.useConfigured>> = {
   channels: CANBus.CHANNELS,
   use: CANBus.useConfigured,
+  resourceID: can.bus.resourceID,
   useConnectModal: CANBus.useConnectModal,
   useNoneSelected: CANBus.useNoneSelected,
   Select: CANBus.Select,
