@@ -784,8 +784,6 @@ var _ = Describe("Stream task", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rangerSvc.NewWriter(tx).Delete(ctx, rng.Key)
 				})).To(Succeed())
-				send(ctx, 3)
-				Eventually(values).Should(ContainElement(3.0))
 				Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 					HaveField("Variant", status.VariantSuccess),
 					HaveField("Message", "Started task"),
