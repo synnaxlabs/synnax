@@ -266,11 +266,12 @@ func (s *Service) newRoot(
 ) *symbol.Symbol {
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	loader := arctext.NewLoader(arctext.LoaderConfig{
-		Source:   source,
-		Paths:    paths,
-		Channels: modules,
-		Ambient:  standardSymbols,
-		Config:   cfg,
+		Source:             source,
+		Paths:              paths,
+		Channels:           modules,
+		Ambient:            standardSymbols,
+		Config:             cfg,
+		ChannelNamesHidden: hidden,
 	})
 	return symbol.NewRoot(
 		channels,
@@ -637,8 +638,10 @@ func (s *Service) buildIn(
 		b.failed = arctext.FailedPaths(root)
 		_, graph := v.Source.Variant.(GraphSource)
 		held := programChannels(program.IR, graph)
-		if b.err == nil {
-			b.err = guard.Check(ctx, held)
+		if b.err == nil && graph {
+			b.err = guard.CheckChannels(ctx, held)
+		} else if b.err == nil {
+			b.err = guard.Check(ctx)
 		}
 		if b.err == nil {
 			if err = s.buildModules(ctx, snap, &b); err != nil {
@@ -654,9 +657,8 @@ func (s *Service) buildIn(
 		analysis, b.err = s.analyzeModule(ctx, root, v)
 		b.failed = arctext.FailedPaths(root)
 		if b.err == nil {
-			held := programChannels(analysis, false)
-			if b.err = guard.Check(ctx, held); b.err == nil {
-				b.reads, b.writes = channelKeys(held)
+			if b.err = guard.Check(ctx); b.err == nil {
+				b.reads, b.writes = channelKeys(programChannels(analysis, false))
 			}
 		}
 	}

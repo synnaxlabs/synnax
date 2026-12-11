@@ -483,14 +483,24 @@ type Name struct {
 }
 
 // Before returns the source on the line of n before n, or "" when n is not a qualified
-// name of a parse tree.
+// name of a parse tree. It reads no wrapper that ParseBody adds to the source.
 func (n Name) Before() string {
-	if n.start == nil || n.start.GetStart() <= 0 {
+	if n.start == nil {
 		return ""
 	}
-	before := n.start.GetInputStream().GetText(0, n.start.GetStart()-1)
-	if nl := strings.LastIndexAny(before, "\r\n"); nl >= 0 {
-		return before[nl+1:]
+	in, start := n.start.GetInputStream(), n.start.GetStart()
+	from := 0
+	if s, ok := in.(*configuredStream); ok {
+		from = s.bodyStart
+	}
+	// A token of ParseExpressionAt has the column of an enclosing source.
+	if from = max(from, start-n.start.GetColumn()); from >= start {
+		return ""
+	}
+	before := in.GetText(from, start-1)
+	// The lexer starts a line only after a line feed.
+	if _, after, found := strings.CutLast(before, "\r"); found {
+		return after
 	}
 	return before
 }

@@ -531,7 +531,8 @@ var _ = Describe("AST Utilities", func() {
 			Expect(parser.PrimaryName(primaryOf("42"))).To(BeZero())
 		})
 
-		DescribeTable("Should return the source on the line before a qualified name",
+		DescribeTable(
+			"Should return the source on the line before a qualified name",
 			func(code, before string) {
 				primaries := parser.CollectNamedPrimaries(parseExpr(code), nil)
 				last := primaries[len(primaries)-1]
@@ -540,7 +541,28 @@ var _ = Describe("AST Utilities", func() {
 			Entry("first in the source", "stand.pt_01", ""),
 			Entry("after an operator", "x + stand.pt_01", "x + "),
 			Entry("on a later line", "(x +\n  stand.pt_01)", "  "),
+			Entry(
+				"after a carriage return and a line feed",
+				"(x +\r\n  stand.pt_01)",
+				"  ",
+			),
+			Entry("after a carriage return alone", "(x +\r  stand.pt_01)", "  "),
+			Entry("after a rune of more than one byte", `"é" + stand.pt_01`, `"é" + `),
 			Entry("with spaces in it", "x * stand . pt_01", "x * "),
+		)
+
+		DescribeTable(
+			"Should return the source of the body before a qualified name in a body",
+			func(body, before string) {
+				statements := MustSucceed(parser.ParseBody(body)).AllStatement()
+				expr := statements[len(statements)-1].Expression()
+				primaries := parser.CollectNamedPrimaries(expr, nil)
+				last := primaries[len(primaries)-1]
+				Expect(parser.PrimaryName(last).Before()).To(Equal(before))
+			},
+			Entry("first in the body", "stand.pt_01 * 2", ""),
+			Entry("after an operator", "x + stand.pt_01", "x + "),
+			Entry("on a later line", "x := 1\n  stand.pt_01", "  "),
 		)
 
 		It(

@@ -127,16 +127,18 @@ var _ = Describe(
 			Entry("a folder with a dash while dashed names are off", "stand-c"),
 		)
 
-		It("Should quote the folder as the text writes it, not as it is stored, in "+
-			"the rename hint for a path through a folder that Arc cannot read",
+		It("Should give the general hint, with no folder rename, for a path that "+
+			"differs only in case from a path through a folder that Arc cannot read",
 			func(ctx SpecContext) {
 				ch, _ := inUnreadableFolder(ctx, "Stand Q")
 				Expect(analyze(ctx, "return stand q."+ch.Name+" * 2")).
 					To(MatchError(SatisfyAll(
 						ContainSubstring(
-							`folder "stand q" cannot be read in Arc yet. `+
-								"rename the folder",
+							`no channel has the name "q.%s". open it in the editor `+
+								"to see similar names",
+							ch.Name,
 						),
+						Not(ContainSubstring("rename the folder")),
 						Not(ContainSubstring("Stand Q")),
 					)))
 			},

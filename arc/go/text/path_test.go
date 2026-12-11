@@ -11,6 +11,7 @@ package text_test
 
 import (
 	"context"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -170,6 +171,8 @@ stand.trig -> f()
 	})
 
 	Describe("A root that hides channel names", func() {
+		// kelvin is the Kelvin sign, whose NFC form is the letter K.
+		kelvin := string(rune(0x212A))
 		hint := func(ctx SpecContext, path, source string) string {
 			GinkgoHelper()
 			root := symbol.NewRoot(
@@ -202,26 +205,47 @@ stand.trig -> f()
 				"W q",
 				"W q.pt_01",
 			),
-			Entry("in another case", "W q.pt_01", "w q.pt_01", "w q", `"W q"`),
+			Entry(
+				"at the end of a long line",
+				"W q.pt_01",
+				strings.Repeat("1.0 + ", 50)+"W q.pt_01",
+				"W q",
+				"W q.pt_01",
+			),
+			Entry(
+				"in the normal form of a stored path that is not in NFC",
+				kelvin+" q.pt_01",
+				"K q.pt_01",
+				"K q",
+				kelvin,
+			),
+		)
+
+		DescribeTable(
+			"Should point to the editor when the text does not spell the path",
+			func(ctx SpecContext, path, written, stored string) {
+				source := "func f() f64 {\n    return " + written + "\n}"
+				Expect(hint(ctx, path, source)).To(SatisfyAll(
+					ContainSubstring(`no channel has the name "q.pt_01". open it in `+
+						`the editor to see similar names`),
+					Not(ContainSubstring(stored)),
+					Not(ContainSubstring("folder")),
+				))
+			},
+			Entry("in another folder", "W q.pt_01", "v q.pt_01", "W q"),
+			Entry(
+				"in a placeholder of a format string",
+				"W q.pt_01",
+				`f"{q.pt_01}"`,
+				"W q",
+			),
+			Entry("in another case", "W q.pt_01", "w q.pt_01", "W q"),
 			Entry(
 				"in a case that only a full case fold matches",
 				"Straße q.pt_01",
 				"STRASSE q.pt_01",
-				"STRASSE q",
 				"Straße",
 			),
 		)
-
-		It("Should point to the editor when the text does not spell the path", func(
-			ctx SpecContext,
-		) {
-			source := "func f() f64 {\n    return v q.pt_01\n}"
-			Expect(hint(ctx, "W q.pt_01", source)).To(SatisfyAll(
-				ContainSubstring(`no channel has the name "q.pt_01". open it in the `+
-					`editor to see similar names`),
-				Not(ContainSubstring("W q")),
-				Not(ContainSubstring("folder")),
-			))
-		})
 	})
 })

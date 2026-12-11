@@ -247,4 +247,66 @@ var _ = Describe("Paths", func() {
 		Expect(channels.keys).To(Equal(1))
 		Expect(channels.names).To(BeZero())
 	})
+
+	Describe("ResolvedChannels", func() {
+		It("Should record the key of a channel by the bare name or path that a lookup "+
+			"read", func(ctx SpecContext) {
+			MustSucceed(root.Resolve(ctx, "other"))
+			MustSucceed(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_01"}))
+			Expect(root.ResolvedChannels()).
+				To(Equal(map[string]uint32{"other": 2024, "stand.pt_01": 1}))
+		})
+
+		It("Should return the record of the root from a nested scope", func(
+			ctx SpecContext,
+		) {
+			fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+				Type: types.Function(types.FunctionProperties{}),
+			}))
+			MustSucceed(fn.Resolve(ctx, "other"))
+			Expect(fn.ResolvedChannels()).To(Equal(map[string]uint32{"other": 2024}))
+			Expect(root.ResolvedChannels()).To(Equal(map[string]uint32{"other": 2024}))
+		})
+
+		It("Should record nothing for a lookup with no usage tracking", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(root.Resolve(ctx, "other", symbol.WithoutUsageTracking))
+			Expect(root.ReadsPath(ctx, "stand.pt_01")).To(BeTrue())
+			Expect(channels.names).To(Equal(2))
+			Expect(root.ResolvedChannels()).To(BeEmpty())
+		})
+
+		It("Should record nothing for a declaration that takes the name of a channel",
+			func(ctx SpecContext) {
+				MustSucceed(root.Add(ctx, symbol.Symbol{
+					Name: "other",
+					Kind: symbol.KindConstant,
+					Type: types.F64(),
+				}))
+				Expect(root.ResolvedChannels()).To(BeEmpty())
+			})
+
+		It("Should record nothing for a lookup by key", func(ctx SpecContext) {
+			MustSucceed(root.ResolveChannelKey(ctx, 2024))
+			Expect(root.ResolvedChannels()).To(BeEmpty())
+		})
+
+		It("Should record nothing for a name that no channel holds", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(resolve(ctx, parser.Name{Head: "valves", Tail: "limit"}))
+			Expect(resolve(ctx, parser.Name{Head: "stand", Tail: "pt_02"})).Error().
+				To(MatchError("stand.pt_02 does not exist"))
+			Expect(root.ResolvedChannels()).To(BeEmpty())
+		})
+
+		It("Should return a copy of the record", func(ctx SpecContext) {
+			MustSucceed(root.Resolve(ctx, "other"))
+			root.ResolvedChannels()["other"] = 7
+			Expect(root.ResolvedChannels()).To(Equal(map[string]uint32{"other": 2024}))
+		})
+	})
 })
