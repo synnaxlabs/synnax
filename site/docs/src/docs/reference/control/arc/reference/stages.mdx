@@ -53,16 +53,16 @@ start_cmd => monitor(tank_pt, 450, tank_alarm)
 
 ## Stage body
 
-| Item                     | Example                                        |
-| ------------------------ | ---------------------------------------------- |
-| Flow                     | `tank_pt -> scale(k=6.895) -> tank_pt_kpa`     |
-| Transition               | `tank_pt > 500 => abort`                       |
-| Function call            | `monitor()`                                    |
-| Variable declaration     | `peak $= 0.0`                                  |
-| Assignment               | `target = 400.0`                               |
-| Inline stage or sequence | `inline watch(500)`, `inline sequence { ... }` |
+| Item                       | Example                                    |
+| -------------------------- | ------------------------------------------ |
+| Flow                       | `tank_pt -> scale(k=6.895) -> tank_pt_kpa` |
+| Transition                 | `tank_pt > 500 => abort`                   |
+| Function call              | `monitor()`                                |
+| Variable declaration       | `peak $= 0.0`                              |
+| Assignment                 | `target = 400.0`                           |
+| Stage or sequence in place | `watch(500)`, `sequence { ... }`           |
 
-An inline stage or sequence runs while the stage runs. When more than one transition is
+A stage or sequence in place runs while the stage runs. When more than one transition is
 true in the same cycle, the first one in the code wins. See
 [conditions and transitions](/reference/control/arc/execution-model#conditions-and-transitions).
 
@@ -70,28 +70,28 @@ true in the same cycle, the first one in the code wins. See
 
 ## Transitions
 
-| Transition | Effect                                                                    |
-| ---------- | ------------------------------------------------------------------------- |
-| `=> next`  | Moves to the next step, or completes the sequence from its last step.     |
-| `=> name`  | Moves to the named step of the same sequence, also an earlier step.       |
-| `=> other` | Stops this sequence, then starts the top-level sequence or stage `other`. |
+| Transition | Effect                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `=> next`  | Moves to the next step, or completes the sequence from its last step.                                                                   |
+| `=> name`  | Moves to the named step of the same sequence, also an earlier step.                                                                     |
+| `=> a`     | Starts `a`, a [named instance](/reference/control/arc/reference/flow#named-instances) that the stage declares. The stage keeps running. |
 
 A stage of a different sequence is not a valid target: `undefined symbol: name`. A
 `=> next` in the last stage completes the sequence, in the same way as a last write,
 wait, or gate. Moving a stage to the end of its sequence changes what its `=> next`
 does.
 
-A transition to a top-level target stops the whole top-level sequence or stage that
-holds it, including all nested items. To run the target inside this stage, write
-`=> inline other`. The target then stops when this stage stops.
+A flow from inside a stage to a top-level sequence or stage fails with
+`invalid transition target: 'other' is not a member of sequence 'main'`. To run it
+inside this stage, write its name or a call alone on a line, or declare a named instance
+and go to it. It then stops when this stage stops.
 
 <Divider.Divider x />
 
 ## Top-level stages
 
 A named top-level stage runs only after a `=> name` starts it. A stage with no name at
-the top level is written `inline stage { }`. It runs for as long as the automation runs.
-A named top-level stage can take
+the top level runs for as long as the automation runs. A named top-level stage can take
 [parameters](/reference/control/arc/reference/flow#stage-and-sequence-parameters).
 
 ```arc channels="tank_pt, alarm_cmd" bodies="alarm"
@@ -99,7 +99,7 @@ func alarm() {
     alarm_cmd = true
 }
 
-inline stage {
+stage {
     tank_pt > 500 => alarm()
 }
 ```

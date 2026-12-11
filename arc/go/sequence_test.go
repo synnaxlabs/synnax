@@ -11573,6 +11573,226 @@ var _ = Describe("Sequence", func() {
 			})
 		})
 
+		Describe("A sequence that gets its shutdown as an argument", func() {
+			const (
+				startCmd uint32 = 200 + iota
+				goCmd
+				holdCmd
+				resumeCmd
+				doneCmd
+				abortCmd
+				oxPT
+				pressVlv
+				ventVlv
+				purgeVlv
+			)
+			resolver := channelSymbols(map[string]channelDef{
+				"start_cmd":    {types.Bool(), int(startCmd)},
+				"go_cmd":       {types.Bool(), int(goCmd)},
+				"hold_cmd":     {types.Bool(), int(holdCmd)},
+				"resume_cmd":   {types.Bool(), int(resumeCmd)},
+				"done_cmd":     {types.Bool(), int(doneCmd)},
+				"abort_cmd":    {types.Bool(), int(abortCmd)},
+				"ox_pt":        {types.F32(), int(oxPT)},
+				"ox_press_cmd": {types.Bool(), int(pressVlv)},
+				"ox_vent_cmd":  {types.Bool(), int(ventVlv)},
+				"ox_purge_cmd": {types.Bool(), int(purgeVlv)},
+			})
+			modules := map[string]string{
+				"tank": `
+import time
+
+export func safe(press_vlv chan bool, vent_vlv chan bool) {
+    press_vlv = false
+    vent_vlv = true
+}
+export func hold(press_vlv chan bool, vent_vlv chan bool) {
+    press_vlv = false
+    vent_vlv = false
+}
+export func press(press_vlv chan bool, vent_vlv chan bool) {
+    vent_vlv = false
+    press_vlv = true
+}
+export func evaluate(pt chan f32, target f32, band f32, limit f32) (
+    low u8,
+    high u8,
+    ok u8,
+    over u8,
+) {
+    if pt > limit {
+        over = 1
+    } else if pt < target - band {
+        low = 1
+    } else if pt > target + band {
+        high = 1
+    } else {
+        ok = 1
+    }
+}
+export sequence purge_down(
+    press_vlv chan bool,
+    vent_vlv chan bool,
+    purge_vlv chan bool,
+) {
+    stage purge {
+        safe(press_vlv, vent_vlv)
+        true -> purge_vlv
+        time.wait(10s) => next
+    }
+    false -> purge_vlv
+}`,
+				"lib": `
+import tank
+
+export sequence valve_control(p chan bool, v chan bool) {
+    stage hold { tank.hold(p, v) }
+    stage press { tank.press(p, v) }
+    stage vent { tank.safe(p, v) }
+}
+export sequence press_control(
+    pt chan f32,
+    press_vlv chan bool,
+    vent_vlv chan bool,
+    target f32,
+    shutdown sequence,
+) {
+    stage init {
+        tank.safe(press_vlv, vent_vlv)
+        go_cmd => next
+    }
+    stage ops {
+        vc := valve_control(press_vlv, vent_vlv)
+        tank.evaluate(pt, target, 10, 500) -> {
+            low: vc.press,
+            high: vc.vent,
+            ok: vc.hold,
+            over: shutdown
+        }
+        hold_cmd => paused
+        done_cmd => shutdown
+    }
+    stage paused {
+        tank.hold(press_vlv, vent_vlv)
+        resume_cmd => ops
+        done_cmd => shutdown
+    }
+    shutdown
+}`,
+			}
+			// open starts ox and moves it to ops.
+			open := func(ctx SpecContext) *runtimeHarness {
+				GinkgoHelper()
+				digests := make([]channels.Digest, 0, purgeVlv-startCmd+1)
+				for key := startCmd; key <= purgeVlv; key++ {
+					dataType := telem.BooleanT
+					if key == oxPT {
+						dataType = telem.Float32T
+					}
+					digests = append(
+						digests,
+						channels.Digest{Key: key, DataType: dataType},
+					)
+				}
+				h := newModuleRuntimeHarness(ctx, `
+import lib
+import tank
+
+ox_shutdown := tank.purge_down(ox_press_cmd, ox_vent_cmd, ox_purge_cmd)
+ox := lib.press_control(ox_pt, ox_press_cmd, ox_vent_cmd, 450, ox_shutdown)
+
+start_cmd => ox
+abort_cmd => ox.shutdown`, modules, resolver, digests...)
+				DeferCleanup(func() { h.Close(ctx) })
+				triggerBool(h, ctx, startCmd)
+				triggerBool(h, ctx, goCmd)
+				return h
+			}
+			// pressure ingests a pressure and returns what the program writes.
+			pressure := func(
+				h *runtimeHarness,
+				ctx SpecContext,
+				value float32,
+			) telem.Frame[uint32] {
+				h.Ingest(oxPT, telem.NewSeriesV(value))
+				for range 5 {
+					advance(h, ctx, telem.Millisecond)
+				}
+				out, _ := h.Flush()
+				return out
+			}
+			// valves ingests a pressure and returns the press valve and the vent valve.
+			valves := func(h *runtimeHarness, ctx SpecContext, value float32) [2]bool {
+				GinkgoHelper()
+				out := pressure(h, ctx, value)
+				return [2]bool{lastBool(out, pressVlv), lastBool(out, ventVlv)}
+			}
+			// after returns a step that sends each command and returns what the program
+			// writes.
+			after := func(
+				commands ...uint32,
+			) func(*runtimeHarness, SpecContext) telem.Frame[uint32] {
+				return func(h *runtimeHarness, ctx SpecContext) telem.Frame[uint32] {
+					for _, command := range commands {
+						triggerBool(h, ctx, command)
+					}
+					out, _ := h.Flush()
+					return out
+				}
+			}
+
+			It("Should move the valve control of its stage with the pressure", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx)
+				Expect(valves(h, ctx, 100)).To(Equal([2]bool{true, false}))
+				Expect(valves(h, ctx, 455)).To(Equal([2]bool{false, false}))
+				Expect(valves(h, ctx, 470)).To(Equal([2]bool{false, true}))
+				Expect(valves(h, ctx, 100)).To(Equal([2]bool{true, false}))
+			})
+
+			It("Should stop the valve control while it is paused", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx)
+				Expect(valves(h, ctx, 100)).To(Equal([2]bool{true, false}))
+				triggerBool(h, ctx, holdCmd)
+				Expect(valves(h, ctx, 100)).To(Equal([2]bool{false, false}))
+
+				triggerBool(h, ctx, resumeCmd)
+				Expect(valves(h, ctx, 100)).To(Equal([2]bool{true, false}))
+			})
+
+			DescribeTable("Should run its shutdown and stop the valve control",
+				func(
+					ctx SpecContext,
+					leave func(*runtimeHarness, SpecContext) telem.Frame[uint32],
+				) {
+					h := open(ctx)
+					Expect(valves(h, ctx, 100)).To(Equal([2]bool{true, false}))
+					out := leave(h, ctx)
+					Expect(lastBool(out, purgeVlv)).To(BeTrue())
+					Expect(lastBool(out, pressVlv)).To(BeFalse())
+					Expect(lastBool(out, ventVlv)).To(BeTrue())
+					Expect(written(pressure(h, ctx, 100), pressVlv)).To(BeFalse())
+
+					advance(h, ctx, 11*telem.Second)
+					advance(h, ctx, 11*telem.Second)
+					out, _ = h.Flush()
+					Expect(lastBool(out, purgeVlv)).To(BeFalse())
+				},
+				Entry("over the limit", func(
+					h *runtimeHarness,
+					ctx SpecContext,
+				) telem.Frame[uint32] {
+					return pressure(h, ctx, 600)
+				}),
+				Entry("on done", after(doneCmd)),
+				Entry("on done while it is paused", after(holdCmd, doneCmd)),
+				Entry("on a go to its shutdown from a line outside", after(abortCmd)),
+			)
+		})
+
 		It("Should run each call as its own instance", func(ctx SpecContext) {
 			h := open(ctx, fill+`
 			start_a == 1 => fill(10, valve_a)
@@ -12260,6 +12480,42 @@ var _ = Describe("Sequence", func() {
 				"fill(l * 2, valve_a)",
 				float32(2),
 			),
+		)
+
+		// dose is fill with a last step that ends, so a go to it starts it again.
+		const dose = `
+		sequence dose(limit f32, valve chan u8) {
+		    stage open {
+		        1 -> valve
+		        tank > limit => next
+		    }
+		    0 -> valve
+		}`
+
+		DescribeTable(
+			"Should take the value again when the member starts again",
+			func(ctx SpecContext, line string, scale float32) {
+				h := open(ctx, dose+arm(line))
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 15*scale)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				raise(h, ctx)
+				trigger(h, ctx, gate)
+				level(h, ctx, 15*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 25*scale)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			},
+			Entry("as the argument",
+				"a := dose(l, valve_a)\n gate == 1 => a", float32(1)),
+			Entry("in an expression argument",
+				"a := dose(l * 2, valve_a)\n gate == 1 => a", float32(2)),
 		)
 
 		// relay holds a copy of fill that starts on start_b, in a copy that arm holds.

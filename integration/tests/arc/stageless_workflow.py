@@ -14,7 +14,7 @@ from tests.arc.arc import ArcCase
 ARC_STAGELESS_WORKFLOW_SOURCE = """
 authority 200
 
-inline sequence {
+sequence {
     1 -> sw_a
     1 -> sw_b
     1 -> sw_c

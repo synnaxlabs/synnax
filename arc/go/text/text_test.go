@@ -8769,6 +8769,32 @@ time.wait(duration=500ms) -> output`
 					"[E5005]: invalid transition target: transition target requires a source",
 				),
 				Entry(
+					"a go to a stage that a stage declares",
+					`stage main {
+					    stage vent {
+					        1 -> output
+					    }
+					    input > 10 => vent
+					}
+					input > 20 => main`,
+					[]symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10081,
+						},
+						{
+							Name: "output",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10082,
+						},
+					},
+					"[E5005]: invalid transition target: 'vent' is not a step of an enclosing "+
+						"sequence",
+				),
+				Entry(
 					"next outside a stage or sequence",
 					`input > 10 => next`,
 					[]symbol.Symbol{

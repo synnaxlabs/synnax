@@ -2522,7 +2522,7 @@ func memberStart(
 	ctx acontext.Context[parser.IIdentifierContext],
 ) (transitionIntent, bool) {
 	variable, tail, err := ctx.Scope.CopyVariable(ctx, parser.IdentifierName(ctx.AST))
-	if err != nil || tail == "" || variable == nil {
+	if err != nil || variable == nil || variable.Target.BodyMember(tail) == nil {
 		return transitionIntent{}, false
 	}
 	return startMember(variable, tail), true
@@ -2540,8 +2540,7 @@ func analyzeNamedRef(
 	}
 	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
 		ctx.AST,
-		"'%s' is not reachable from here: it is neither a sibling within an "+
-			"enclosing sequence nor a top-level scope",
+		"'%s' is not a step of an enclosing sequence",
 		sym.Name,
 	))
 	return transitionIntent{}, false

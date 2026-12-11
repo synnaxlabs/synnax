@@ -15,10 +15,12 @@ ARC_TRANSITION_ARROWS_SOURCE = """
 authority 200
 
 sequence main {
+    a := abort
     stage armed {
         1 -> ta_state
-        ta_abort_cmd == 1 => abort
+        ta_abort_cmd == 1 => a
     }
+    a
 }
 
 sequence abort {

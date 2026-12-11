@@ -46,15 +46,15 @@ learn when a step moves on and when a sequence stops, see
 
 ## Steps
 
-| Step          | Example                                     |
-| ------------- | ------------------------------------------- |
-| Write         | `true -> press_vlv_cmd`                     |
-| Wait          | `time.wait(duration=10s)`                   |
-| Gate          | `tank_pt > 300 => next`, or `tank_pt > 300` |
-| Stage         | `stage hold { ... }`                        |
-| Sequence      | `inline sequence { ... }`                   |
-| Assignment    | `target = 400.0`                            |
-| Function call | `notify()`                                  |
+| Step          | Example                                                      |
+| ------------- | ------------------------------------------------------------ |
+| Write         | `true -> press_vlv_cmd`                                      |
+| Wait          | `time.wait(duration=10s)`                                    |
+| Gate          | `tank_pt > 300 => next`, or `tank_pt > 300`                  |
+| Stage         | `stage hold { ... }`                                         |
+| Sequence      | `sequence { ... }`, `press_to(ox_pt, ox_press_vlv_cmd, 500)` |
+| Assignment    | `target = 400.0`                                             |
+| Function call | `notify()`                                                   |
 
 A step that is not a stage or a sequence moves on when the last node of the step outputs
 a true value. When that node has no output, the step moves on after the node runs
@@ -86,10 +86,9 @@ Starting a sequence with an empty body fails with
 | Anonymous, top level | When the automation starts.                           |
 | Nested               | When its parent sequence or stage reaches it.         |
 
-A flow that starts a top-level sequence can be at the top level, or in a step of a
-different sequence. Each flow keeps its own state. From a step, the flow stops the whole
-top-level sequence or stage that holds it. With `inline`, the sequence runs inside the
-step.
+A flow that starts a top-level sequence is at the top level, and each flow keeps its own
+state. In a different sequence, the name or a call alone on a line runs the sequence as
+a step. See [named instances](/reference/control/arc/reference/flow#named-instances).
 
 Several flows can start the same sequence. Each flow can activate it when its condition
 is true and the sequence is not already running.
