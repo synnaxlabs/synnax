@@ -14,6 +14,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -79,6 +80,42 @@ type (
 		Groups []group.Group `json:"groups"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Groups, func(e group.Group, _ int) resource.ID {
+		return group.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the groups of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, group.Key] {
+	return bind.Replay[CreateResponse, group.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []group.Key {
+			return lo.Map(
+				res.Groups,
+				func(e group.Group, _ int) group.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[group.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(group.MatchKeys(rec.Keys...)).
+				Entries(&res.Groups).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates the groups, in order. It returns an error wrapping
 // validate.ErrValidation when the request holds no groups or a group with one of their

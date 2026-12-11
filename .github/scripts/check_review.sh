@@ -17,6 +17,7 @@
 # also needs a signed contributor license agreement and a maintainer's approval of the
 # head. Exits non-zero only when the GitHub API fails.
 
+# shellcheck disable=SC2016 # The GraphQL queries and jq programs use their variables.
 set -euo pipefail
 
 PR=${1:?usage: check_review.sh <pr_number>}
@@ -28,10 +29,19 @@ report() {
     exit 0
 }
 
-PULL=$("$GH_API" "repos/${REPO}/pulls/${PR}" --jq '"\(.head.sha) \(.base.ref) \(
-    .head.repo.full_name != .base.repo.full_name) \(.user.login) \(
-    any(.labels[]; .name == "hold")) \(
-    [.labels[].name | select(startswith("review/"))] | join(","))"')
+# GraphQL reads the pull request, since its limit is apart from the REST limit. The
+# check runs stay on REST: with the workflow token, GraphQL shows no Sedosaur suites.
+PULL_QUERY='query($owner: String!, $name: String!, $pr: Int!) {
+    repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+        headRefOid baseRefName isCrossRepository
+        author { __typename login }
+        labels(first: 100) { nodes { name } } } } }'
+PULL=$("$GH_API" graphql -f query="$PULL_QUERY" -f owner="${REPO%%/*}" \
+    -f name="${REPO#*/}" -F pr="$PR" --jq '.data.repository.pullRequest
+        | "\(.headRefOid) \(.baseRefName) \(.isCrossRepository) \(
+            (.author.login // "ghost") + (if .author.__typename == "Bot"
+            then "[bot]" else "" end)) \(any(.labels.nodes[]; .name == "hold")) \(
+            [.labels.nodes[].name | select(startswith("review/"))] | join(","))"')
 read -r HEAD BASE FORK AUTHOR HOLD TIER <<< "$PULL"
 
 # No path can merge or queue a held pull request.
