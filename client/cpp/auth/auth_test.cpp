@@ -437,7 +437,7 @@ rotating_middleware(std::unique_ptr<MockRotateClient> rotate) {
 }
 
 /// @brief it should log in, send the API key it logs in with, keep its session, and
-/// use the new key from then on.
+/// keep its proof until the caller sets the new one.
 TEST(TestAuth, RotateAPIKey) {
     grpc::auth::APIKeyCreateResponse res;
     res.set_token("syk_new");
@@ -455,6 +455,7 @@ TEST(TestAuth, RotateAPIKey) {
     ASSERT_EQ(sent->params[0].at(HEADER_KEY), HEADER_VALUE_PREFIX + "abc");
     const auto session = mw->current_session().key;
     ASSERT_FALSE(session.is_nil());
+    mw->set_proof(api_key_proof(rotated.token));
     ASSERT_NIL_P(mw->rotate_api_key());
     ASSERT_EQ(sent->requests[1].token(), "syk_new");
     ASSERT_EQ(mw->current_session().key, session);

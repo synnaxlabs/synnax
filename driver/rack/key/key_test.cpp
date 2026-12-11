@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -60,6 +61,58 @@ struct Saved {
     }
 };
 
+/// @brief records the tokens that a Renewer saves, and holds each save until the test
+/// releases it, so the Renewer cannot rotate again in between.
+struct HeldSaves {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::vector<std::string> tokens;
+    size_t released = 0;
+    bool closed = false;
+
+    Save save() {
+        return [this](const std::string &token) {
+            std::unique_lock lock(this->mu);
+            this->tokens.push_back(token);
+            const auto n = this->tokens.size();
+            this->cv.notify_all();
+            this->cv.wait(lock, [&] { return this->closed || this->released >= n; });
+            return x::errors::NIL;
+        };
+    }
+
+    /// @brief waits for the nth save and returns its token, or "" when none comes.
+    std::string wait_for(const size_t n) {
+        std::unique_lock lock(this->mu);
+        this->cv.wait_for(lock, std::chrono::seconds(10), [&] {
+            return this->tokens.size() >= n;
+        });
+        if (this->tokens.size() < n) return "";
+        return this->tokens[n - 1];
+    }
+
+    /// @brief lets the oldest held save finish.
+    void release() {
+        std::lock_guard lock(this->mu);
+        this->released++;
+        this->cv.notify_all();
+    }
+
+    /// @brief lets every save finish at once, now and later.
+    void close() {
+        std::lock_guard lock(this->mu);
+        this->closed = true;
+        this->cv.notify_all();
+    }
+};
+
+/// @brief closes saves when it goes out of scope, so a Renewer declared before it can
+/// stop.
+struct CloseOnExit {
+    HeldSaves &saves;
+    ~CloseOnExit() { this->saves.close(); }
+};
+
 /// @brief returns the token of a new rack's key that expires after lifetime, or never
 /// when lifetime is empty.
 std::string rack_token(const std::optional<x::telem::TimeSpan> &lifetime) {
@@ -101,30 +154,47 @@ x::errors::Error log_in(const std::string &token) {
 }
 
 /// @brief it should rotate the key before it expires, save the new token, and keep its
-/// session. The old token should log in until the new token does.
+/// session. The old token should log in until the new token does, and later logins
+/// should use the new token.
 TEST(KeyRenewerTest, RotatesBeforeExpiry) {
     const auto token = rack_token(4 * x::telem::SECOND);
     const auto client = token_client(token);
     ASSERT_NIL(client->auth->authenticate());
     const auto session = client->auth->current_session();
-    Saved saved;
+    HeldSaves saves;
     const auto alert = std::make_shared<status::Alert>();
-    const Renewer renewer(FAST, client, saved.save(), alert);
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        saved.count(),
-        1,
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(50)
-    );
+    const Renewer renewer(FAST, client, saves.save(), alert);
+    const CloseOnExit close{saves};
+    const auto first = saves.wait_for(1);
+    ASSERT_FALSE(first.empty());
     ASSERT_EQ(client->auth->current_session().key, session.key);
     ASSERT_NIL_P(client->api_keys.retrieve());
     ASSERT_NIL(log_in(token));
-    ASSERT_NIL(log_in(saved.last()));
+    ASSERT_NIL(log_in(first));
     ASSERT_OCCURRED_AS(log_in(token), synnax::auth::ERR_INVALID_CREDENTIALS);
+    saves.release();
+    // The second rotation starts only after the first save finishes.
+    ASSERT_FALSE(saves.wait_for(2).empty());
     ASSERT_NIL(client->auth->log_out());
     ASSERT_NIL(client->auth->authenticate());
     ASSERT_EQ(client->auth->current_session().credential, session.credential);
-    ASSERT_EVENTUALLY_EQ(health_message(alert), "");
+    ASSERT_EQ(health_message(alert), "");
+}
+
+/// @brief it should log in again with the old key until it saves the new key, so the
+/// old key keeps working.
+TEST(KeyRenewerTest, KeepsOldKeyUntilSaved) {
+    const auto token = rack_token(4 * x::telem::SECOND);
+    const auto client = token_client(token);
+    ASSERT_NIL(client->auth->authenticate());
+    HeldSaves saves;
+    const Renewer
+        renewer(FAST, client, saves.save(), std::make_shared<status::Alert>());
+    const CloseOnExit close{saves};
+    ASSERT_FALSE(saves.wait_for(1).empty());
+    ASSERT_NIL(client->auth->log_out());
+    ASSERT_NIL(client->auth->authenticate());
+    ASSERT_NIL(log_in(token));
 }
 
 /// @brief it should never rotate a key that never expires.

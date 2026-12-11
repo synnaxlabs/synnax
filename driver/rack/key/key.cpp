@@ -129,8 +129,8 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
             rotated = res;
             failures = 0;
         }
-        // The old key logs in until the new key does, so a crash before the save
-        // leaves a key that works.
+        // The client logs in with the old key until the save, so a crash before it
+        // leaves a saved key that works.
         if (const auto err = this->save(rotated->token)) {
             LOG(ERROR) << "[api_key] failed to save the rotated API key: " << err;
             this->set_health(
@@ -145,6 +145,7 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
             this->back_off(std::max<size_t>(failures, 1));
             continue;
         }
+        this->client->auth->set_proof(synnax::auth::api_key_proof(rotated->token));
         LOG(INFO) << "[api_key] rotated the API key. The new key expires at "
                   << rotated->key.expires.iso8601();
         this->set_health(std::nullopt);
