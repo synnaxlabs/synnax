@@ -851,6 +851,11 @@ class Forwarder {
                     (*run)->keys.end()
                 );
                 (*run)->keys.clear();
+                // The frames that the spool refused for the Core go after the keys.
+                for (const auto &fr: (*run)->unstored)
+                    if (this->store(fr)) unspooled++;
+                (*run)->unstored.clear();
+                this->spill_refused = false;
             } else
                 std::get<::driver::pipeline::Authorities>(entry.op).apply(this->config);
             this->unqueue(entry);
@@ -1333,13 +1338,15 @@ class Forwarder {
     };
 
     /// @returns true when the Core refuses a writer that starts at start as an overlap,
-    /// so it holds a frame at start. Any other open error stops the search.
+    /// so it holds a frame at start, and any other open error.
     std::pair<bool, x::errors::Error> held_at(const x::telem::Timestamp start) {
         auto config = this->config;
         config.start = start;
-        // The check must not take a channel from another writer.
+        // The check must not take a channel from another writer, or clash with the
+        // subject of the writer that the Core still closes.
         config.authorities = {0};
         config.err_on_unauthorized = false;
+        config.subject.key += ".check";
         auto [writer, err] = this->server->open_writer(
             config,
             std::make_shared<freighter::Canceler>()
@@ -1360,11 +1367,11 @@ class Forwarder {
     /// marked frames after them, such as after a lost writer or a Driver restart. A
     /// binary search over writer opens finds the first frame that it does not hold,
     /// and the read offset moves before it, so the next writer starts there. Without
-    /// timestamps, past the drain deadline, or when the search finds no held frame, the
-    /// next writer opens at the open time and commits each marked frame alone.
+    /// timestamps, past the drain deadline, after an open error, or when the search
+    /// finds no held frame, the next writer opens at the open time and commits each
+    /// marked frame alone.
     /// @param marked true when sent is one frame that an earlier writer sent.
-    /// @returns SPILL_STORED, SPILL_UNREAD when the read offset fails to store, or the
-    /// error of an open in the search.
+    /// @returns SPILL_STORED, or SPILL_UNREAD when the read offset fails to store.
     x::errors::Error skip_held(
         spool::Reader &reader,
         std::vector<Sent> &sent,
@@ -1410,7 +1417,9 @@ class Forwarder {
             const auto start = sent[mid].start;
             if (!start) return fallback();
             const auto [held, open_err] = this->held_at(*start);
-            if (open_err) return open_err;
+            // The next open reports the error, and the reopen goes on as without the
+            // search.
+            if (open_err) return fallback();
             if (held)
                 lo = mid + 1;
             else

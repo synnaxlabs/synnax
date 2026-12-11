@@ -174,6 +174,8 @@ public:
     std::atomic<bool> auto_commit = false;
     /// @brief the writes that left out their frame for lack of control.
     std::atomic<size_t> refused = 0;
+    /// @brief fails each open at authority 0 as unreachable.
+    std::atomic<bool> fail_checks = false;
 
     /// @returns the values of the written frames, in order.
     std::vector<float> written_values() {
@@ -240,6 +242,9 @@ public:
     ) override {
         std::lock_guard lock(this->mu);
         if (this->unreachable) return {nullptr, freighter::UNREACHABLE};
+        if (this->fail_checks &&
+            config.authorities == std::vector<x::control::Authority>{0})
+            return {nullptr, freighter::UNREACHABLE};
         if (config.start != x::telem::Timestamp(0) && config.start <= this->held_end) {
             this->overlapped_opens++;
             return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
@@ -3673,6 +3678,45 @@ TEST_F(ForwarderSpoolTest, GoesOnPastHeldFramesWhoseOverlapComesAtAWrite) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2, 3, 4}));
     ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should go on past frames that the Core holds when a writer open of the
+/// search for the first frame it does not hold fails.
+TEST_F(ForwarderSpoolTest, GoesOnPastHeldFramesWhenASearchOpenFails) {
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 8; i++)
+            ASSERT_NIL(writer->write(stamped(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold({0, 1, 2}, stamp(2));
+    server->fail_checks = true;
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = [header] {
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(stamped(8)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 9);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(
+        server->written_values(),
+        (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8})
+    );
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
