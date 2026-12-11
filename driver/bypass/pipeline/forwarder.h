@@ -273,8 +273,8 @@ class Forwarder {
     /// @brief how many ops in a row must take stall() or longer before the Core
     /// counts as slower, not stalled.
     static constexpr int64_t SLOW_RUN = 3;
-    /// @brief a live refusal within this time of the last one backs off before the
-    /// reopen, so an error that each frame repeats does not reopen at once.
+    /// @brief a live refusal within this time of the last one stops the forwarder, as
+    /// the Core then refuses each frame that it sends.
     static constexpr std::chrono::nanoseconds REFUSAL_WINDOW = std::chrono::minutes(1);
     /// @brief the description of a lag from a write that waits for the queue to drain.
     static constexpr auto PACED_DESCRIPTION =
@@ -1331,7 +1331,9 @@ class Forwarder {
     }
 
     /// @brief gives the segment key, which the Core refused at err, to the drainer, so
-    /// the forwarder goes on with the rest. The task status shows the refusal.
+    /// the forwarder goes on with the rest. The segment keeps its marks for the
+    /// drainer, so the next Core writer opens only after the drainer writes the valid
+    /// frames after the refused one. The task status shows the refusal.
     /// @returns SPILL_SHARED, so the forwarder opens a new Core writer.
     x::errors::Error
     refuse(Spill &run, const std::uint64_t key, const x::errors::Error &err) {
@@ -1339,7 +1341,7 @@ class Forwarder {
                      << " gives spool segment " << key
                      << " to the drainer, since the Core refused it: " << err;
         run.keys.pop_front();
-        this->give_up(key);
+        this->spool->share(key);
         this->refused_err = err;
         this->refused_at = std::chrono::steady_clock::now();
         return x::errors::Error(
@@ -1848,8 +1850,9 @@ class Forwarder {
     }
 
     /// @brief backs off after a transient Core error, or a refusal for the control
-    /// subject within subject_wait. Any other Core error stops the forwarder. Returns
-    /// false when the forwarder must stop.
+    /// subject within subject_wait. Spools the queue and reopens after the first live
+    /// refusal within REFUSAL_WINDOW. Any other Core error stops the forwarder.
+    /// Returns false when the forwarder must stop.
     /// @param live is true for an error from the frames or changes that the forwarder
     /// sent to an open writer, not from an open or a claim.
     bool wait(const x::errors::Error &err, const bool live = false) {
