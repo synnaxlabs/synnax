@@ -936,11 +936,11 @@ func (r *takeBackRequest) run(s *State) {
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
 // every segment that w holds, seals each at its durable length, and returns their
-// Seals, which the caller logs, and the samples it took, in key order. The samples it
-// took include the visible data of each writer that pins the clock of w and needs the
-// stamps that w took back. A segment with no durable Create leaves the state for OnDead
-// instead. A writer calls it after a failed segment sync or a refused entry, with no
-// entry of its own in the log queue.
+// Seals, which the caller logs, and the samples it took, in key order. It also takes
+// such samples out of each segment of a writer that pins the clock of w and needs the
+// stamps that w took back, and returns them with its own. A segment with no durable
+// Create leaves the state for OnDead instead. A writer calls it after a failed segment
+// sync or a refused entry, with no entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 	r := &takeBackRequest{w: w}
 	if err := w.call(r); err != nil {
