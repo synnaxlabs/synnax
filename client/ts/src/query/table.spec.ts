@@ -2241,6 +2241,275 @@ describe("a fetch against a write during it", () => {
     );
   });
 
+  describe("in each order of writes and reads", () => {
+    // A set has no seq, a number is a frame at that seq, and a reopen is the change
+    // stream opening again.
+    type Step = "set" | "reopen" | number;
+    interface Order {
+      name: string;
+      before?: Step[];
+      during?: Step[];
+      read?: number;
+      shown: "entry" | "set" | "frame" | "read";
+      reported: "never" | "refresh" | "reconcile" | "always";
+    }
+    const apply = (table: query.Table<string, Doc>, steps: Step[] = []) =>
+      steps.forEach((step) => {
+        if (step === "set") table.set("k1", doc("set"));
+        else if (step === "reopen") table.streamOpened();
+        else table.mirrorSet("k1", doc("frame"), step);
+      });
+    // The entry holds a read at seq 5.
+    const orders: Order[] = [
+      {
+        name: "no write comes, and the read is below the held seq",
+        read: 4,
+        shown: "entry",
+        reported: "never",
+      },
+      {
+        name: "no write comes, and the read is at the held seq",
+        read: 5,
+        shown: "entry",
+        reported: "never",
+      },
+      {
+        name: "no write comes, and the read is above the held seq",
+        read: 6,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "no write comes, and the read has no seq",
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "no write comes, and the read is at seq 0",
+        read: 0,
+        shown: "entry",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, and the read is below the held seq",
+        before: ["set"],
+        read: 4,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, and the read is at the held seq",
+        before: ["set"],
+        read: 5,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, and the read is above the held seq",
+        before: ["set"],
+        read: 6,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, and the read has no seq",
+        before: ["set"],
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes during the fetch, and the read is at the held seq",
+        during: ["set"],
+        read: 5,
+        shown: "set",
+        reported: "always",
+      },
+      {
+        name: "a set comes during the fetch, and the read is above the held seq",
+        during: ["set"],
+        read: 6,
+        shown: "set",
+        reported: "always",
+      },
+      {
+        name: "a set comes during the fetch, and the read has no seq",
+        during: ["set"],
+        shown: "set",
+        reported: "always",
+      },
+      {
+        name: "a frame at seq 7 comes before the fetch, and the read is at seq 6",
+        before: [7],
+        read: 6,
+        shown: "frame",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes before the fetch, and the read is at seq 7",
+        before: [7],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes before the fetch, and the read has no seq",
+        before: [7],
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes before the fetch, and the read is at seq 0",
+        before: [7],
+        read: 0,
+        shown: "frame",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes during the fetch, and the read is at seq 6",
+        during: [7],
+        read: 6,
+        shown: "frame",
+        reported: "reconcile",
+      },
+      {
+        name: "a frame at seq 7 comes during the fetch, and the read is at seq 7",
+        during: [7],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7 comes during the fetch, and the read has no seq",
+        during: [7],
+        shown: "frame",
+        reported: "reconcile",
+      },
+      {
+        name: "a frame at seq 7 comes during the fetch, and the read is at seq 0",
+        during: [7],
+        read: 0,
+        shown: "frame",
+        reported: "reconcile",
+      },
+      {
+        name: "a set, then a frame at seq 7, come before the fetch, and the read is at seq 6",
+        before: ["set", 7],
+        read: 6,
+        shown: "frame",
+        reported: "never",
+      },
+      {
+        name: "a set, then a frame at seq 7, come before the fetch, and the read is at seq 7",
+        before: ["set", 7],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a frame at seq 7, then a set, come before the fetch, and the read is at seq 7",
+        before: [7, "set"],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set comes before the fetch, a frame at seq 7 during it, and the read is at seq 6",
+        before: ["set"],
+        during: [7],
+        read: 6,
+        shown: "frame",
+        reported: "reconcile",
+      },
+      {
+        name: "a set comes before the fetch, a frame at seq 7 during it, and the read is at seq 7",
+        before: ["set"],
+        during: [7],
+        read: 7,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "a set, then a frame at seq 7, come during the fetch, and the read is at seq 9",
+        during: ["set", 7],
+        read: 9,
+        shown: "frame",
+        reported: "always",
+      },
+      {
+        name: "the stream reopens before the fetch, and the read is below the held seq",
+        before: ["reopen"],
+        read: 4,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens before the fetch, and the read is at seq 0",
+        before: ["reopen"],
+        read: 0,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens and a frame at seq 2 comes before the fetch, and the read is at seq 1",
+        before: ["reopen", 2],
+        read: 1,
+        shown: "frame",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens and a frame at seq 2 comes before the fetch, and the read is at seq 2",
+        before: ["reopen", 2],
+        read: 2,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens during the fetch, and the read is at seq 9",
+        during: ["reopen"],
+        read: 9,
+        shown: "read",
+        reported: "never",
+      },
+      {
+        name: "the stream reopens and a frame at seq 2 comes during the fetch, and the read is at seq 9",
+        during: ["reopen", 2],
+        read: 9,
+        shown: "frame",
+        reported: "reconcile",
+      },
+    ];
+
+    describe.each(["refresh", "reconcile"] as const)("by a %s", (kind) => {
+      it.each(orders)(
+        "should show the $shown when $name",
+        async ({ before, during, read, shown, reported }) => {
+          const answers: Array<(answer: query.Answer<Doc>) => void> = [];
+          const table = new query.Table<string, Doc>({
+            ...TABLE_PARAMS,
+            fetch: async () =>
+              await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
+          });
+          const skipped = vi.fn();
+          table.hold({ held: () => [], skipped });
+          table.ingest([doc("entry")], { seq: 5 });
+          apply(table, before);
+          const fetched =
+            kind === "refresh"
+              ? table.retrieve(["k1"], { refresh: true })
+              : table.reconcile();
+          await expect.poll(() => answers.length).toBe(1);
+          apply(table, during);
+          const records = [doc("read")];
+          answers[0](read == null ? { records } : { records, seq: read });
+          await fetched;
+          expect(table.get("k1")).toEqual(doc(shown));
+          const told = reported === "always" || reported === kind;
+          expect(skipped).toHaveBeenCalledTimes(told ? 1 : 0);
+        },
+      );
+    });
+  });
+
   describe("by a reconcile", () => {
     const newHeld = () => {
       const answers: Array<(answer: query.Answer<Doc>) => void> = [];

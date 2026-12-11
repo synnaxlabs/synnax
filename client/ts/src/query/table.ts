@@ -345,8 +345,10 @@ export class Table<
   private readonly unsequencedStamps = new Map<Key, Stamp>();
   // Holds the stamp of the last write that carried a seq, for a fetch that read no seq.
   private readonly sequencedStamps = new Map<Key, Stamp>();
-  // The seq at or below which each change stream frame is in the entry. See seqOf.
-  private readonly seqs = new Map<Key, number>();
+  // The seq at or below which each change stream frame is in the entry (see seqOf),
+  // and the stamp at which the entry took it. A write with no seq after that stamp
+  // replaced the record that the seq describes.
+  private readonly seqs = new Map<Key, { seq: number; at: Stamp }>();
   // The write sequence when the change stream last opened. A fetch from before it can
   // hold the seq of a Core that has since restarted and numbered its commits again.
   private seqsClearedAt = 0;
@@ -719,7 +721,7 @@ export class Table<
     else {
       this.sequencedStamps.set(key, stamp);
       // Other batches of the frame's commit can still come.
-      this.seqs.set(key, Math.max(this.seqOf(key), seq - 1));
+      this.seqs.set(key, { seq: Math.max(this.seqOf(key), seq - 1), at: stamp });
     }
     if (this.writtenInBatch != null) this.writtenInBatch.add(key);
     else this.holders.forEach((holder) => holder.written?.([key]));
@@ -729,13 +731,17 @@ export class Table<
   // write of the key.
   private writtenSince(key: Key, since: Stamp, seq?: number): boolean {
     if (this.resetSeq > since) return true;
-    const stamp = this.unsequencedStamps.get(key) ?? this.dropped.get(key) ?? 0;
-    if (stamp > since) return true;
-    // A fetch from before the stream opened can hold the seq of an earlier Core boot.
-    if (seq == null || since < this.seqsClearedAt)
-      return (this.sequencedStamps.get(key) ?? 0) > since;
+    const unsequenced = this.unsequencedStamps.get(key);
+    if ((unsequenced ?? this.dropped.get(key) ?? 0) > since) return true;
     const held = this.seqs.get(key);
-    return held != null && seq <= held;
+    // A fetch from before the stream opened can hold the seq of an earlier Core boot.
+    if (
+      seq == null ||
+      since < this.seqsClearedAt ||
+      (held != null && (unsequenced ?? 0) > held.at)
+    )
+      return (this.sequencedStamps.get(key) ?? 0) > since;
+    return held != null && seq <= held.seq;
   }
 
   // Returns the stamp of the write that kept out the read of the key by a fetch that
@@ -894,7 +900,7 @@ export class Table<
   // left its value as it was.
   private holdSeq(key: Key, seq?: number, since?: Stamp): void {
     if (seq == null || (since != null && since < this.seqsClearedAt)) return;
-    this.seqs.set(key, seq);
+    this.seqs.set(key, { seq, at: this.writeSeq });
   }
 
   /**
@@ -903,7 +909,7 @@ export class Table<
    * change stream frame with a seq at or below it is in the entry.
    */
   seqOf(key: Key): number {
-    return this.seqs.get(key) ?? 0;
+    return this.seqs.get(key)?.seq ?? 0;
   }
 
   // Orders the entries that trim drops. A fetch touches each record it ingests, so a
