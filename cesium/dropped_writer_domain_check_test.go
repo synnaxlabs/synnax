@@ -782,6 +782,53 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				Entry("when the writer commits", false),
 				Entry("when the writer commits at each write", true),
 			)
+
+			DescribeTable(
+				"Should store only the samples of the committing writer, and none "+
+					"that another open writer of the index wrote after them",
+				func(ctx SpecContext, laterCommit bool) {
+					create(ctx)
+					openAt := func(s telem.TimeStamp) *cesium.Writer {
+						GinkgoHelper()
+						return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{idx, data},
+							Clock:    idx,
+							Start:    s * telem.SecondTS,
+						}))
+					}
+					// stored returns the samples of the data channel and the number
+					// of stamps in each second from 1 s to 3 s.
+					stored := func() [][]int64 {
+						GinkgoHelper()
+						out := make([][]int64, 0, 6)
+						for s := 1; s <= 3; s++ {
+							out = append(
+								out,
+								[]int64{int64(len(samplesOf(ctx, idx, s)))},
+								at(ctx, s),
+							)
+						}
+						return out
+					}
+					a, b := openAt(1), openAt(2)
+					MustSucceed2(a.Write(ctx, pair([]telem.TimeStamp{1}, 1), nil))
+					MustSucceed2(b.Write(ctx, pair([]telem.TimeStamp{2, 3}, 2, 3), nil))
+					Expect(commit(ctx, a)).To(Equal(result{end: 1*telem.SecondTS + 1}))
+					afterA := stored()
+					want := [][]int64{{1}, {1}, {0}, {}, {0}, {}}
+					if laterCommit {
+						Expect(commit(ctx, b)).
+							To(Equal(result{end: 3*telem.SecondTS + 1}))
+						want = [][]int64{{1}, {1}, {1}, {2}, {1}, {3}}
+					}
+					Expect(b.Close()).To(Succeed())
+					Expect(a.Close()).To(Succeed())
+					Expect(afterA).To(Equal([][]int64{{1}, {1}, {0}, {}, {0}, {}}))
+					Expect(stored()).To(Equal(want))
+				},
+				Entry("when the other writer commits later", true),
+				Entry("when the other writer closes with no commit", false),
+			)
 		})
 	}
 })
