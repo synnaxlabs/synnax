@@ -223,15 +223,15 @@ var _ = Describe("Scan task", func() {
 				g.Expect(stat.Message).To(Equal("Broker connected"))
 				g.Expect(stat.Details.Rack).To(Equal(rackKey))
 			}).Should(Succeed())
-			port := broker.port
-			broker.stop()
+			broker.refusing.Store(true)
 			Eventually(func(g Gomega) {
 				stat := brokerStatus(ctx, dev)
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Message).To(Equal("Failed to reach broker"))
-				g.Expect(stat.Description).To(ContainSubstring("refused"))
+				g.Expect(stat.Description).
+					To(HavePrefix("Broker not available: "))
 			}).Should(Succeed())
-			startBroker(port)
+			broker.refusing.Store(false)
 			Eventually(func() status.Variant { return brokerStatus(ctx, dev).Variant }).
 				Should(Equal(status.VariantSuccess))
 		})
@@ -1093,12 +1093,7 @@ var _ = Describe("Scan task", func() {
 		})
 
 		It("Should report a filter that the broker refuses", func(ctx SpecContext) {
-			port := broker.port
-			broker.stop()
-			broker = startBrokerWith(brokerOptions{
-				port:    port,
-				refused: []string{"plant/#"},
-			})
+			broker.refuseTopics("plant/#")
 			configured, t := scan(ctx)
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "browse", Key: "browse",

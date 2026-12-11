@@ -624,10 +624,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should fail to start when the broker refuses its commands",
 			func(ctx SpecContext) {
-				broker = startBrokerWith(brokerOptions{
-					refused: []string{"spBv1.0/plant/NCMD/line1"},
-				})
-				movePort(ctx, dev, broker.port)
+				broker.refuseTopics("spBv1.0/plant/NCMD/line1")
 				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
 					dev,
 					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
@@ -654,12 +651,8 @@ var _ = Describe("Edge task", func() {
 					dev,
 					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
 				))
-				port := broker.port
-				broker.stop()
-				broker = startBrokerWith(brokerOptions{
-					port:    port,
-					refused: []string{"spBv1.0/plant/NCMD/line1"},
-				})
+				broker.refuseTopics("spBv1.0/plant/NCMD/line1")
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))

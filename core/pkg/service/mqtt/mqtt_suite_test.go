@@ -221,6 +221,9 @@ type testBroker struct {
 	refusing atomic.Bool
 	// refused counts the connections that the broker refused while refusing was set.
 	refused atomic.Int64
+	// refusedTopics holds the topic filters that an open broker refuses to subscribe
+	// to.
+	refusedTopics atomic.Pointer[[]string]
 	// early is a message that the broker publishes as each client subscribes, before it
 	// sends the client its retained messages.
 	early atomic.Pointer[received]
@@ -333,10 +336,11 @@ func (h *connectHook) OnConnect(cl *mochi.Client, pk packets.Packet) error {
 	return nil
 }
 
-// openHook lets every client connect, and refuses each subscription to one of refused.
+// openHook lets every client connect, and refuses each subscription to a topic filter
+// that the broker refuses.
 type openHook struct {
 	mochi.HookBase
-	refused []string
+	broker *testBroker
 }
 
 func (h *openHook) ID() string { return "open" }
@@ -350,7 +354,16 @@ func (h *openHook) OnConnectAuthenticate(*mochi.Client, packets.Packet) bool {
 }
 
 func (h *openHook) OnACLCheck(_ *mochi.Client, topic string, write bool) bool {
-	return write || !slices.Contains(h.refused, topic)
+	if write {
+		return true
+	}
+	refused := h.broker.refusedTopics.Load()
+	return refused == nil || !slices.Contains(*refused, topic)
+}
+
+// refuseTopics makes an open broker refuse each later subscription to one of filters.
+func (b *testBroker) refuseTopics(filters ...string) {
+	b.refusedTopics.Store(&filters)
 }
 
 // refusingHook answers each connect with reason and closes the connection.
@@ -510,8 +523,6 @@ type brokerOptions struct {
 	tls *tls.Config
 	// username and password, when set, are the only credentials the broker accepts.
 	username, password string
-	// refused holds the topic filters that an open broker refuses to subscribe to.
-	refused []string
 	// refusal, when set, is the reason with which the broker refuses each connect.
 	refusal packets.Code
 	port    int
@@ -544,7 +555,7 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 		Logger:       slog.New(slog.DiscardHandler),
 	})
 	if opts.username == "" {
-		Expect(b.server.AddHook(&openHook{refused: opts.refused}, nil)).To(Succeed())
+		Expect(b.server.AddHook(&openHook{broker: b}, nil)).To(Succeed())
 	} else {
 		Expect(b.server.AddHook(new(auth.Hook), &auth.Options{
 			Ledger: &auth.Ledger{Auth: auth.AuthRules{{

@@ -770,12 +770,7 @@ var _ = Describe("Read task", func() {
 		It("Should fail to start when the broker refuses a topic",
 			func(ctx SpecContext) {
 				_, data := createIndexed(ctx, telem.Float64T)
-				port := broker.port
-				broker.stop()
-				broker = startBrokerWith(brokerOptions{
-					port:    port,
-					refused: []string{"plant/denied"},
-				})
+				broker.refuseTopics("plant/denied")
 				t := newTask(
 					ctx,
 					rackKey,
@@ -803,12 +798,8 @@ var _ = Describe("Read task", func() {
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/line9", field("v", data[0], ""),
 				)))
-				port := broker.port
-				broker.stop()
-				broker = startBrokerWith(brokerOptions{
-					port:    port,
-					refused: []string{"plant/line9"},
-				})
+				broker.refuseTopics("plant/line9")
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -1074,12 +1065,7 @@ var _ = Describe("Read task", func() {
 		It("Should report a task that fails to start at boot",
 			func(ctx SpecContext) {
 				_, data := createIndexed(ctx, telem.Float64T)
-				port := broker.port
-				broker.stop()
-				broker = startBrokerWith(brokerOptions{
-					port:    port,
-					refused: []string{"plant/denied"},
-				})
+				broker.refuseTopics("plant/denied")
 				cfg := readConfig(
 					ctx,
 					dev,
