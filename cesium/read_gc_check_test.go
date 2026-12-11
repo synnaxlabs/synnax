@@ -17,25 +17,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-// totalSize returns the sum of the sizes of the files under dir of fs.
-func totalSize(fs xfs.FS, dir string) int64 {
-	GinkgoHelper()
-	var n int64
-	for _, info := range MustSucceed(fs.List(dir)) {
-		if info.IsDir() {
-			n += totalSize(fs, dir+"/"+info.Name())
-			continue
-		}
-		n += info.Size()
-	}
-	return n
-}
 
 var _ = Describe("Check: a chunk read across a delete of another range and a "+
 	"garbage collection", func() {
@@ -112,14 +97,17 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 						keys,
 						(1 * telem.SecondTS).Range(6*telem.SecondTS),
 					)).To(Succeed())
-					// A garbage collection of the index removes the stamps of the
-					// delete
-					// from its files.
-					dir := channelKeyToPath(idx)
-					deleted := totalSize(fs, dir)
-					Eventually(func() int64 { return totalSize(fs, dir) }).
-						WithTimeout(10 * time.Second).
-						Should(BeNumerically("<", deleted))
+					// A garbage collection of the index empties or removes the file of
+					// the deleted domain.
+					first := channelKeyToPath(idx) + "/1.domain"
+					Eventually(func(g Gomega) int64 {
+						info, err := fs.Stat(first)
+						if err != nil {
+							g.Expect(fs.Exists(first)).To(BeFalse())
+							return 0
+						}
+						return info.Size()
+					}).WithTimeout(10 * time.Second).Should(BeZero())
 					// The bound makes a read that does not end fail instead of hang.
 					var after []int64
 					for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
