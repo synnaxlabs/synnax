@@ -303,6 +303,10 @@ public:
     /// @returns true when the frame that ends at end is at or before the mark of
     /// mark_sent, so a refusal of it as x::errors::OVERLAP means the Core holds it.
     [[nodiscard]] bool sent(std::uint64_t end) const;
+
+    /// @brief removes the mark of mark_sent, once the reader knows that the Core holds
+    /// no frame after its stored read offset.
+    void clear_sent();
 };
 
 /// @brief stores frames that a Driver cannot deliver to the Core in segments on disk,

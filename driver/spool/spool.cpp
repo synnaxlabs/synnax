@@ -915,6 +915,11 @@ bool Reader::sent(const std::uint64_t end) const {
     return it != this->spool.sent.end() && end <= it->second;
 }
 
+void Reader::clear_sent() {
+    std::lock_guard lock(this->spool.mu);
+    this->spool.sent.erase(this->key);
+}
+
 x::errors::Error Reader::commit(const std::uint64_t offset) {
     std::lock_guard lock(this->spool.offset_mu);
     if (!this->spool.is_closed(this->key))
