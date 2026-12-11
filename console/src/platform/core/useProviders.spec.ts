@@ -42,6 +42,18 @@ describe("useProviders", () => {
     ]);
   });
 
+  it("should read the providers through the TLS proxy that the caller passes", async () => {
+    mocks.tlsProxy = undefined;
+    const answered = answerMethods(["oidc"]);
+    const { result } = await renderHookWithConsole(() =>
+      Core.useProviders({ ...CORE, tlsProxy: TLS_PROXY }, true),
+    );
+    await waitFor(() => expect(result.current).toEqual([]));
+    expect(fetchURLsOf(answered)).toEqual([
+      `${TLS_PROXY}/127.0.0.1/9098/api/v1/auth/methods`,
+    ]);
+  });
+
   it("should read the providers of another Core directly", async () => {
     const answered = answerMethods(["oidc"]);
     const { result } = await renderHookWithConsole(() =>
