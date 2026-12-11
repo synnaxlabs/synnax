@@ -169,6 +169,24 @@ var _ = Describe("Service", func() {
 				To(MatchError(idempotency.ErrMismatch))
 		})
 
+		It("Should fail a replay of a secret that no longer exists", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), all, secretType)
+			keyed := KeyedCtx(AuthedCtx(ctx, u), uuid.New().String())
+			req := apisecret.CreateRequest{Secrets: []apisecret.Input{{
+				Source: secret.SourceStored,
+				Name:   "Deleted",
+				Value:  "a",
+			}}}
+			res := MustSucceed(create(keyed, req))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Secret.NewWriter(tx).Delete(ctx, res.Secrets[0].GorpKey())
+			})).To(Succeed())
+			Expect(create(keyed, req)).Error().To(MatchError(query.ErrNotFound))
+		})
+
 		It("Should refuse a secret whose key exists", func(ctx SpecContext) {
 			u := createUser(ctx)
 			allow(ctx, u.ResourceID(), all, secretType)
