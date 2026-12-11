@@ -260,6 +260,8 @@ class Reader {
     std::unique_ptr<journal::Reader> file;
     std::uint64_t pos = 0;
     x::errors::Error failed;
+    /// @brief true when a claim skips the segment while the reader is open.
+    bool counted = true;
 
     Reader(Spool &spool, std::uint64_t key);
 
@@ -342,7 +344,7 @@ class Spool {
     Order segment_order;
 
     std::pair<std::unique_ptr<Reader>, x::errors::Error>
-    open_reader(std::uint64_t key, bool shared);
+    open_reader(std::uint64_t key, bool shared, bool counted = true);
     Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
     [[nodiscard]] std::filesystem::path segment_path(std::uint64_t key) const;
     [[nodiscard]] std::filesystem::path offset_path(std::uint64_t key) const;
@@ -432,6 +434,12 @@ public:
     /// @returns HELD when the segment is held, or the errors of open_reader.
     std::pair<std::unique_ptr<Reader>, x::errors::Error>
     open_shared_reader(std::uint64_t key);
+
+    /// @brief opens a reader as open_shared_reader does, but a claim ignores it. Use it
+    /// only for a short read that commits nothing, so a claim never takes an older
+    /// segment of a task because of the read.
+    std::pair<std::unique_ptr<Reader>, x::errors::Error>
+    open_peek_reader(std::uint64_t key);
 
     /// @brief deletes a closed segment and its read offset. On Windows, a reader of the
     /// segment must first read to the end or be destroyed.

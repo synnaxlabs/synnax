@@ -408,6 +408,40 @@ TEST_F(DrainerTest, LeavesATaskOnlyTheNewerSegmentsOfItsRunAfterARestart) {
     ASSERT_EQ(drainer->lost().frames, 0);
 }
 
+/// @brief it should let a task claim every segment of its run while the drainer reads
+/// the first frame of one of them to order them.
+TEST_F(DrainerTest, LetsATaskClaimASegmentWhoseFirstFrameItReads) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    auto run = this->header(this->cluster);
+    run.task = x::uuid::create();
+    this->write_segment({at(4), at(5)}, run);
+    this->write_segment({at(0), at(1)}, run);
+    const auto keys = this->spool->segments();
+    std::vector<std::uint64_t> claimed;
+    std::atomic<bool> peeked = false;
+    std::atomic<bool> done = false;
+    Drainer drainer({
+        .spool = this->spool,
+        .client = this->client,
+        .cluster = this->cluster,
+        .poll_interval = x::telem::MILLISECOND * 5,
+        .on_peek = [&](const std::uint64_t key) {
+            if (key != keys.front() || peeked.exchange(true)) return;
+            claimed = this->spool->claim([&](const Header &h) {
+                return h.task == run.task;
+            });
+            done = true;
+        },
+    });
+    ASSERT_EVENTUALLY_TRUE(done.load());
+    ASSERT_EQ(claimed, keys);
+    ASSERT_TRUE(this->spool->segments().empty());
+    for (const auto key: claimed)
+        ASSERT_NIL(this->spool->remove(key));
+    ASSERT_EQ(drainer.lost().frames, 0);
+}
+
 /// @brief it should leave a segment that a task claims after the drainer lists it, and
 /// drain the next segment in the same pass.
 TEST_F(DrainerTest, LeavesASegmentThatATaskClaims) {

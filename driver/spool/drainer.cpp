@@ -187,8 +187,9 @@ std::map<std::uint64_t, Drainer::Head>
 Drainer::heads(const std::vector<std::uint64_t> &keys) const {
     std::map<std::uint64_t, Head> heads;
     for (const auto key: keys) {
-        auto [reader, err] = this->cfg.spool->open_shared_reader(key);
+        auto [reader, err] = this->cfg.spool->open_peek_reader(key);
         if (err) continue;
+        this->cfg.on_peek(key);
         Head head{.channels = reader->header.channels};
         if (auto [fr, read_err] = reader->read(); !read_err && fr)
             head.next = first_timestamp(reader->header, *fr);

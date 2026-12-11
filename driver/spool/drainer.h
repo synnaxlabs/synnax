@@ -66,6 +66,9 @@ struct DrainerConfig {
         .scale = 1.1f,
         .max_interval = x::telem::MINUTE,
     };
+    /// @brief called on the drain thread with each segment whose next frame the
+    /// drainer reads to order the segments, while it has the segment open.
+    std::function<void(std::uint64_t)> on_peek = [](std::uint64_t) {};
     /// @brief called on the drain thread with what the drainer lost since it started
     /// and the segments the spool set aside, each time either grows or the spool cuts
     /// more bytes from a damaged segment.
