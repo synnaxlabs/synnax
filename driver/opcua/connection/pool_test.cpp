@@ -792,16 +792,9 @@ TEST_F(ConnectionPoolTest, AcquireKeepsConnectionOpenedAfterDeadline) {
 /// deadline passes.
 TEST_F(ConnectionPoolTest, AcquireStopsWaitingAtDeadline) {
     Pool pool(testutil::create_store());
-    server->probe_delay = 200 * x::telem::MILLISECOND;
+    server->pause_after_next_session();
     std::jthread first([&] { ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ")); });
-    // A created session shows that the first caller is mid-connect, which the slow
-    // server keeps it in for several more requests.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        server->sessions_created.load(),
-        size_t{1},
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
+    server->wait_paused();
     ASSERT_OCCURRED_AS_P(
         pool.acquire(
             conn_cfg,
@@ -810,6 +803,7 @@ TEST_F(ConnectionPoolTest, AcquireStopsWaitingAtDeadline) {
         ),
         errors::DEADLINE_EXCEEDED
     );
+    server->resume();
 }
 
 /// @brief it should stop following continuation points once its deadline passes, and
@@ -993,20 +987,27 @@ TEST_F(SessionLimitPoolTest, DroppedConnectionStaysLost) {
 
 /// @brief it should double the cooldown each time the breaker opens again.
 TEST_F(SessionLimitPoolTest, CooldownDoubles) {
+    auto now = std::chrono::steady_clock::now();
     Pool pool(
         testutil::create_store(),
         {.min_cooldown = std::chrono::milliseconds(200),
-         .max_cooldown = std::chrono::seconds(1)}
+         .max_cooldown = std::chrono::seconds(1),
+         .now = [&now] { return now; }}
     );
-    this->server->stop();
-    this->server.reset();
+    auto held1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    auto held2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
     for (int i = 0; i < 3; ++i)
-        ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        ASSERT_OCCURRED_AS_P(
+            pool.acquire(conn_cfg, "[test] "),
+            errors::SESSION_REJECTED
+        );
+    now += std::chrono::milliseconds(200);
+    ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::SESSION_REJECTED);
+    now += std::chrono::milliseconds(399);
     auto [conn, err] = pool.acquire(conn_cfg, "[test] ");
     EXPECT_EQ(err.data(), BREAKER_OPEN_TEXT);
+    now += std::chrono::milliseconds(1);
+    ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::SESSION_REJECTED);
 }
 
 /// @brief it should close a connection that no one used for the idle timeout, with no

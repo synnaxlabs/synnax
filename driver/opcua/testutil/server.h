@@ -601,6 +601,29 @@ public:
         }
     }
 
+    /// @brief makes the server pause after it creates its next Session, so the client
+    /// that opened it waits mid-connect. wait_paused blocks until the pause starts,
+    /// and resume ends it.
+    void pause_after_next_session() {
+        std::lock_guard lock(this->added_mu);
+        this->pause_requested = true;
+    }
+
+    /// @brief blocks until the pause that pause_after_next_session asked for starts.
+    void wait_paused() {
+        std::unique_lock lock(this->added_mu);
+        this->added_cv.wait(lock, [this] { return this->paused || !this->ready; });
+    }
+
+    /// @brief ends the pause that pause_after_next_session asked for.
+    void resume() {
+        {
+            std::lock_guard lock(this->added_mu);
+            this->pause_requested = false;
+        }
+        this->added_cv.notify_all();
+    }
+
     void start() {
         running = true;
         exited = false;
@@ -657,6 +680,8 @@ private:
     std::vector<std::pair<std::string, std::vector<TestNode>>> added;
     std::optional<Motor> added_motor;
     std::optional<x::telem::TimeSpan> requested_stall;
+    bool pause_requested = false;
+    bool paused = false;
 
     static void add_node(UA_Server *server, const TestNode &node) {
         UA_VariableAttributes attr = UA_VariableAttributes_default;
@@ -799,6 +824,20 @@ private:
             this->added_motor.reset();
         }
         this->added_cv.notify_all();
+    }
+
+    void pause_if_requested(const size_t sessions_before) {
+        std::unique_lock lock(this->added_mu);
+        if (!this->pause_requested || this->sessions_created == sessions_before) return;
+        this->paused = true;
+        this->added_cv.notify_all();
+        // stop does not notify, so check running again each millisecond.
+        const auto resumed = [this] {
+            return !this->pause_requested || !this->running;
+        };
+        while (!resumed())
+            this->added_cv.wait_for(lock, std::chrono::milliseconds(1), resumed);
+        this->paused = false;
     }
 
     void stall_requested() {
@@ -1112,7 +1151,9 @@ private:
             this->stall_requested();
             const auto stats = UA_Server_getStatistics(server);
             this->channels = stats.scs.currentChannelCount;
+            const size_t sessions_before = this->sessions_created;
             this->sessions_created = stats.ss.cumulatedSessionCount;
+            this->pause_if_requested(sessions_before);
         }
 
         ready = false;
@@ -1121,6 +1162,7 @@ private:
             this->added.clear();
             this->added_motor.reset();
             this->requested_stall.reset();
+            this->pause_requested = false;
         }
         this->added_cv.notify_all();
         UA_Server_run_shutdown(server);
