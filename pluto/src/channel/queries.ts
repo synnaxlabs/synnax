@@ -9,6 +9,7 @@
 
 import {
   AccessDeniedError,
+  actions,
   calculation,
   channel,
   DataType,
@@ -40,10 +41,20 @@ import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Synnax } from "@/synnax";
 
+/**
+ * The description of a channel without its outer whitespace, checked by the rule the
+ * Core stores it under.
+ */
+export const descriptionZ = z
+  .string()
+  .trim()
+  .pipe(channel.payloadZ.shape.description.unwrap());
+
 export const formSchema = channel.payloadZ
   .required({ expression: true })
   .extend({
     name: channel.nameZ,
+    description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
   })
@@ -244,22 +255,29 @@ const updateForm = async ({
 }: Flux.FormUpdateParams<typeof formSchema | typeof calculatedFormSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
+  values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const ch = await client.channels.create(values);
     set(formPath.key, ch.key);
     return;
   }
+  const channelEdits: channel.Action[] = actions.diffFields(
+    channel.payloadZ,
+    stored,
+    values,
+    ["description"],
+  );
+  if (stored?.name !== values.name)
+    channelEdits.unshift(channel.rename({ name: values.name }));
   const edits = calculationEdits(stored, base, values);
-  const rename =
-    stored?.name === values.name ? null : channel.rename({ name: values.name });
   if (edits.length === 0) {
-    if (rename != null) await client.channels.dispatch(values.key, rename);
+    if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
     return;
   }
   const key = calculationOf(values);
-  // The rename carries no base, so when the calculation edit after it fails, no base
-  // that the Core no longer holds stays in the form.
-  if (rename != null) await client.channels.dispatch(values.key, rename);
+  // The channel edits carry no base, so when the calculation edit after them fails, no
+  // base that the Core no longer holds stays in the form.
+  if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
   try {
     await client.calculations.dispatch(key, edits);
   } catch (e) {
@@ -375,3 +393,25 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
     return data;
   },
 });
+
+export interface SetDescriptionParams {
+  key: channel.Key;
+  /** The description of the channel. An empty one removes it. */
+  description: string;
+}
+
+export const { useUpdate: useSetDescription } = Flux.createUpdate<SetDescriptionParams>(
+  {
+    name: RESOURCE_NAME,
+    verbs: verbs.UPDATE,
+    update: async ({ client, data }) => {
+      const { key } = data;
+      const value = descriptionZ.parse(data.description);
+      await client.channels.dispatch(
+        key,
+        channel.set({ path: ["description"], value }),
+      );
+      return data;
+    },
+  },
+);

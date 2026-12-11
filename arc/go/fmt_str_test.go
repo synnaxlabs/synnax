@@ -356,9 +356,7 @@ trig -> f"v={q}" -> log`, "v=14.7"),
 					elapsed += telem.Millisecond
 					h.channelState.ClearReads()
 					out, _ := h.Flush()
-					for _, s := range out.Get(101).Series {
-						logged = append(logged, s.Unmarshal[string]()...)
-					}
+					logged = append(logged, readAll[string](out, 101)...)
 				}
 			}
 			return logged
@@ -633,9 +631,7 @@ true => inline sequence {
 				h.Tick(ctx, telem.TimeSpan(i)*telem.Millisecond)
 				h.channelState.ClearReads()
 				out, _ := h.Flush()
-				for _, s := range out.Get(101).Series {
-					logged = append(logged, s.Unmarshal[string]()...)
-				}
+				logged = append(logged, readAll[string](out, 101)...)
 			}
 			Expect(logged).To(Equal([]string{"Daily Range (day)"}))
 		})

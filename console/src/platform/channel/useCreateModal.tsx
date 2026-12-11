@@ -22,6 +22,7 @@ import { Channel, Telem } from "@synnaxlabs/pluto";
 import { useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
+import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { FolderSelect } from "@/platform/channel/FolderSelect";
 import { Modals } from "@/platform/modals";
 
@@ -121,6 +122,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
               />
             )}
           </Form.Field>
+          <DescriptionField />
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>
