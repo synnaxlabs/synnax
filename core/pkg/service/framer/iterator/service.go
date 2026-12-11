@@ -518,7 +518,10 @@ func openCalculationTransform(
 		make([]*calculator.Calculator, 0, len(modules)),
 	)
 	for _, mod := range modules {
-		calc, err := calculator.Open(ctx, calculator.Config{Module: mod})
+		calc, err := calculator.Open(ctx, calculator.Config{
+			Module: mod,
+			Until:  func() telem.TimeStamp { return telem.TimeStampMax },
+		})
 		if err != nil {
 			return nil, errors.Combine(err, transform.close())
 		}

@@ -11,7 +11,11 @@ package calculator
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
 
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -52,8 +56,11 @@ func (g Group) WriteTo() channel.Keys {
 }
 
 // Next runs every calculator in the group on input. It reports an error status for each
-// calculator whose step fails. After a failed step, it reports a success status on each
-// clean step with output until report saves the success.
+// calculator whose step fails, and a warning status for each calculator whose step
+// finds
+// a set of stale inputs other than the one it last reported. After a failed step or a
+// stale input, it reports a success status on each clean step with output until report
+// saves the success.
 func (g Group) Next(
 	ctx context.Context,
 	input framer.Frame,
@@ -73,19 +80,73 @@ func (g Group) Next(
 			continue
 		}
 		output = next
+		stale := c.join.stale
+		if len(stale) > 0 && !sameInputs(stale, c.stale) && report(
+			ctx,
+			c.Channel().Key(),
+			c.expression(),
+			c.staleStatus(stale),
+		) {
+			c.stale = slices.Clone(stale)
+		}
 		if !changedLocal {
 			continue
 		}
 		changed = true
-		if c.failed {
-			c.failed = !report(ctx, c.Channel().Key(), c.expression(), Status{
+		if len(stale) == 0 && (c.failed || len(c.stale) > 0) && report(
+			ctx,
+			c.Channel().Key(),
+			c.expression(),
+			Status{
 				Name:    c.Channel().Name,
 				Variant: status.VariantSuccess,
 				Message: "Calculation running",
-			})
+			},
+		) {
+			c.failed, c.stale = false, nil
 		}
 	}
 	return output, changed
+}
+
+// sameInputs returns true when a and b hold the same inputs.
+func sameInputs(a, b []join.Stale) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(st join.Stale) bool {
+		return !slices.ContainsFunc(b, func(other join.Stale) bool {
+			return other.Input == st.Input
+		})
+	})
+}
+
+// staleStatus returns the status that reports the stale inputs of c.
+func (c *Calculator) staleStatus(stale []join.Stale) Status {
+	var description strings.Builder
+	for i, st := range stale {
+		if i > 0 {
+			description.WriteString(" ")
+		}
+		name := c.cfg.Module.JoinInputs[st.Input].Name
+		if st.Limit == 0 {
+			fmt.Fprintf(
+				&description,
+				"%s has no sample before the output's stamps.",
+				name,
+			)
+		} else {
+			fmt.Fprintf(
+				&description,
+				"%s has no sample within its hold limit of %s.",
+				name,
+				st.Limit,
+			)
+		}
+	}
+	return Status{
+		Name:        c.Channel().Name,
+		Variant:     status.VariantWarning,
+		Message:     "Input stale",
+		Description: description.String(),
+	}
 }
 
 func (g Group) Close() error {

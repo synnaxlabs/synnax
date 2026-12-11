@@ -12,6 +12,9 @@ package compiler_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/ir"
+	stljoin "github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -25,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var (
@@ -257,6 +261,166 @@ var _ = Describe("Compile", func() {
 			Calculation:    c,
 		})).Error().To(ContainSubstring("extraneous input '{'"))
 	})
+})
+
+var _ = Describe("Join", func() {
+	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+	// timed creates a data channel with an index of its own.
+	timed := func(ctx SpecContext, name string) channel.Channel {
+		GinkgoHelper()
+		index := create(ctx, channel.Channel{
+			Name:     name + "_time",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		})
+		return create(ctx, channel.Channel{
+			Name:       name,
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		})
+	}
+	virtual := func(ctx SpecContext, name string) channel.Channel {
+		GinkgoHelper()
+		return create(ctx, channel.Channel{
+			Name:     name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+		})
+	}
+	// compileCalc creates the calculation name of expression, applies change to its
+	// stored record, and compiles it.
+	compileCalc := func(
+		ctx SpecContext,
+		name, expression string,
+		change ...func(*calculation.Calculation),
+	) (compiler.Module, error) {
+		GinkgoHelper()
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       name,
+			Expression: expression,
+		}))
+		c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
+		for _, f := range change {
+			f(&c)
+		}
+		return compiler.Compile(ctx, db, compiler.Config{
+			ChannelService: channelSvc,
+			Channel:        out,
+			Calculation:    c,
+		})
+	}
+	joinNode := func(mod compiler.Module) (ir.Node, bool) {
+		return lo.Find(
+			mod.Nodes,
+			func(n ir.Node) bool { return n.Type == stljoin.Type },
+		)
+	}
+	keys := func(chs []channel.Channel) []channel.Key {
+		return lo.Map(
+			chs,
+			func(ch channel.Channel, _ int) channel.Key { return ch.Key() },
+		)
+	}
+
+	It("Should pair the inputs in a join node in the order of the text", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "join_order_a")
+		b := timed(ctx, "join_order_b")
+		mod := MustSucceed(
+			compileCalc(ctx, "join_order", "return join_order_b + join_order_a"),
+		)
+		Expect(keys(mod.JoinInputs)).To(Equal([]channel.Key{b.Key(), a.Key()}))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+	})
+
+	It("Should time the join by the primary input", func(ctx SpecContext) {
+		a := timed(ctx, "join_primary_a")
+		timed(ctx, "join_primary_b")
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_primary",
+			"return join_primary_b + join_primary_a",
+			func(c *calculation.Calculation) { c.Primary = new(a.Key()) },
+		))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(1))
+	})
+
+	It("Should pair an input with no index by arrival", func(ctx SpecContext) {
+		timed(ctx, "join_arrival_a")
+		v := virtual(ctx, "join_arrival_v")
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_arrival",
+			"return join_arrival_a + join_arrival_v",
+		))
+		Expect(keys(mod.JoinInputs)).To(ContainElement(v.Key()))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
+	})
+
+	DescribeTable("Should compile with no join node", func(
+		ctx SpecContext,
+		name string,
+		makeInputs func(SpecContext, string) string,
+	) {
+		mod := MustSucceed(compileCalc(ctx, name, makeInputs(ctx, name)))
+		Expect(mod.JoinInputs).To(BeEmpty())
+		_, joined := joinNode(mod)
+		Expect(joined).To(BeFalse())
+	},
+		Entry("one input", "join_one", func(ctx SpecContext, name string) string {
+			timed(ctx, name+"_a")
+			return "return " + name + "_a * 2"
+		}),
+		Entry("inputs with no index", "join_virtual", func(
+			ctx SpecContext,
+			name string,
+		) string {
+			virtual(ctx, name+"_a")
+			virtual(ctx, name+"_b")
+			return "return " + name + "_a + " + name + "_b"
+		}),
+	)
+
+	DescribeTable("Should fail a joined calculation with no primary input among its "+
+		"inputs, with an error that names the calculation", func(
+		ctx SpecContext,
+		name string,
+		primary func(SpecContext) *channel.Key,
+	) {
+		timed(ctx, name+"_a")
+		timed(ctx, name+"_b")
+		p := primary(ctx)
+		Expect(compileCalc(
+			ctx,
+			name,
+			"return "+name+"_a + "+name+"_b",
+			func(c *calculation.Calculation) { c.Primary = p },
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("calculation "+name+" ")),
+			MatchError(ContainSubstring("no primary input")),
+		))
+	},
+		Entry("no primary", "join_none", func(SpecContext) *channel.Key { return nil }),
+		Entry("a primary it does not read", "join_other", func(
+			ctx SpecContext,
+		) *channel.Key {
+			return new(timed(ctx, "join_other_c").Key())
+		}),
+	)
 })
 
 var _ = Describe("Check", func() {

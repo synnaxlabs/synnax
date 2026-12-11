@@ -509,7 +509,10 @@ func (s *Service) openCalculator(
 	if err != nil {
 		return nil, err
 	}
-	calc, err := calculator.Open(ctx, calculator.Config{Module: mod, Failed: failed})
+	calc, err := calculator.Open(
+		ctx,
+		calculator.Config{Module: mod, Failed: failed, Load: s.load},
+	)
 	if err != nil {
 		return nil, errors.Wrapf(
 			err, "failed to open calculator for channel %s", mod.Channel,

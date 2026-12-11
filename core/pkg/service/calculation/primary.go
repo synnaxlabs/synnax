@@ -31,9 +31,11 @@ import (
 // of their 16 intervals.
 const rateSamples = 17
 
-// lastSamples returns the last rateSamples samples of each of keys, or fewer when fewer
-// exist.
-func lastSamples(
+// LastSamples returns the last 17 stored samples of each of keys, or fewer when fewer
+// exist: the samples whose newest 16 intervals rate a channel. Each series of a data
+// channel comes with the stamps of its index for the same alignments, unless keys holds
+// the index.
+func LastSamples(
 	ctx context.Context,
 	frm *framer.Service,
 	keys channel.Keys,
@@ -112,7 +114,7 @@ func (s *Service) pick(
 		if in.Virtual {
 			continue
 		}
-		fr, err := lastSamples(ctx, s.framer, channel.Keys{in.Index()})
+		fr, err := LastSamples(ctx, s.framer, channel.Keys{in.Index()})
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr

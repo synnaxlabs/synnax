@@ -400,14 +400,14 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
+	if err := w.setPrimary(ctx, c, result, named); err != nil {
+		return err
+	}
 	if err := validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
 	}), "operations"); err != nil {
-		return err
-	}
-	if err := w.setPrimary(ctx, c, result, named); err != nil {
 		return err
 	}
 	c.Reads = result.Deps

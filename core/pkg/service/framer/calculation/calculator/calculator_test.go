@@ -418,38 +418,24 @@ var _ = Describe("Calculator", Ordered, func() {
 		Specify(
 			"Clock resumes above stamps forwarded into an index",
 			func(ctx SpecContext) {
-				indexes := []channel.Channel{{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}}
 				bases := []channel.Channel{
-					{Name: UniqueChannelName(), DataType: telem.Int64T},
 					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
 				}
 				stepped := 10 * telem.SecondTS
-				c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Expression: fmt.Sprintf(
-						"return %s + %s",
-						bases[0].Name,
-						bases[1].Name,
-					),
+				c, calc := open(ctx, nil, &bases, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
 				}, calculator.Config{
 					Now: func() telem.TimeStamp { return stepped },
 				})
 				var stamps []telem.TimeStamp
 				for i := range 2 {
-					idxData := telem.NewSeriesSecondsTSV(telem.TimeStamp(i + 1))
-					idxData.Alignment = telem.NewAlignment(10, uint32(i))
-					valData := telem.NewSeriesV[int64](100)
-					valData.Alignment = telem.NewAlignment(10, uint32(i))
 					virtData := telem.NewSeriesV[int64](1, 2, 3)
 					virtData.Alignment = telem.NewAlignment(20, uint32(3*i))
 					fr := frame.NewMulti(
-						[]channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()},
-						[]telem.Series{idxData, valData, virtData},
+						[]channel.Key{bases[0].Key()},
+						[]telem.Series{virtData},
 					)
 					of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 					Expect(changed).To(BeTrue())
@@ -503,10 +489,9 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
 				10*telem.SecondTS, 20*telem.SecondTS, 30*telem.SecondTS,
 			))
-			// Alignment is summed: (5,2) + (5,2) = (10,4)
 			Expect(
 				of.Get(calc.Index()).Series[0].Alignment,
-			).To(Equal(telem.NewAlignment(10, 4)))
+			).To(Equal(idxData.Alignment))
 		})
 
 		Specify("Omitted channel holds its last sample", func(ctx SpecContext) {
@@ -661,7 +646,10 @@ var _ = Describe("Calculator", Ordered, func() {
 			idx1Data.Alignment = telem.NewAlignment(3, 1)
 			voltageData := telem.NewSeriesV[float32](2.0, 4.0)
 			voltageData.Alignment = telem.NewAlignment(3, 1)
-			idx2Data := telem.NewSeriesSecondsTSV(10, 20)
+			idx2Data := telem.NewSeriesV(
+				500*telem.MillisecondTS,
+				1500*telem.MillisecondTS,
+			)
 			idx2Data.Alignment = telem.NewAlignment(7, 3)
 			currentData := telem.NewSeriesV[float32](3.0, 5.0)
 			currentData.Alignment = telem.NewAlignment(7, 3)
@@ -679,9 +667,10 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV[float32](6.0, 20.0))
+			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesData(idx1Data))
 			Expect(
 				of.Get(calc.Index()).Series[0].Alignment,
-			).To(Equal(telem.NewAlignment(10, 4)))
+			).To(Equal(idx1Data.Alignment))
 		})
 
 		Specify("Mixed virtual and persisted", func(ctx SpecContext) {
@@ -718,12 +707,13 @@ var _ = Describe("Calculator", Ordered, func() {
 			)
 			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 			Expect(changed).To(BeTrue())
+			// The input with no clock holds its newest sample.
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(MatchSeriesDataV[int64](70, 150))
+			).To(MatchSeriesDataV[int64](50, 150))
 			Expect(
 				of.Get(calc.Index()).Series[0].Alignment,
-			).To(Equal(telem.NewAlignment(20, 6)))
+			).To(Equal(idxData.Alignment))
 		})
 	})
 
@@ -928,15 +918,15 @@ var _ = Describe("Calculator", Ordered, func() {
 			fr1 := frame.NewUnary(indexes[0].Key(), idx)
 			_, changed := MustSucceed2(c.Next(ctx, fr1, frame.Frame{}))
 			Expect(changed).To(BeFalse())
-			ch1Data := telem.NewSeriesV(10.0, 20.0, 30.0)
-			ch1Data.Alignment = telem.NewAlignment(5, 1)
-			fr2 := frame.NewUnary(bases[0].Key(), ch1Data)
+			ch2Data := telem.NewSeriesV(1.0, 2.0, 3.0)
+			ch2Data.Alignment = telem.NewAlignment(5, 1)
+			fr2 := frame.NewUnary(bases[1].Key(), ch2Data)
 			of := frame.Frame{}
 			_, changed = MustSucceed2(c.Next(ctx, fr2, of))
 			Expect(changed).To(BeFalse())
-			ch2Data := telem.NewSeriesV(1.0, 2.0, 3.0)
-			ch2Data.Alignment = telem.NewAlignment(5, 1)
-			fr3 := frame.NewUnary(bases[1].Key(), ch2Data)
+			ch1Data := telem.NewSeriesV(10.0, 20.0, 30.0)
+			ch1Data.Alignment = telem.NewAlignment(5, 1)
+			fr3 := frame.NewUnary(bases[0].Key(), ch1Data)
 			of = frame.Frame{}
 			of, changed = MustSucceed2(c.Next(ctx, fr3, of))
 			Expect(changed).To(BeTrue())
@@ -946,10 +936,9 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
 				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
 			))
-			// Alignment is summed: (5,1) + (5,1) = (10,2)
 			Expect(
 				of.Get(calc.Index()).Series[0].Alignment,
-			).To(Equal(telem.NewAlignment(10, 2)))
+			).To(Equal(idx.Alignment))
 		})
 
 		Specify("Different indexes from different writers", func(ctx SpecContext) {
@@ -980,33 +969,34 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
 			})
-
-			// Writer 1 sends idx1 + ch1 — not enough inputs to compute yet
+			idx2 := telem.NewSeriesV(
+				500*telem.MillisecondTS,
+				1500*telem.MillisecondTS,
+				2500*telem.MillisecondTS,
+			)
+			idx2.Alignment = telem.NewAlignment(8, 0)
+			ch2Data := telem.NewSeriesV(1.0, 2.0, 3.0)
+			ch2Data.Alignment = telem.NewAlignment(8, 0)
+			fr1 := frame.NewMulti(
+				[]channel.Key{indexes[1].Key(), bases[1].Key()},
+				[]telem.Series{idx2, ch2Data},
+			)
+			_, changed := MustSucceed2(c.Next(ctx, fr1, frame.Frame{}))
+			Expect(changed).To(BeFalse())
 			idx1 := telem.NewSeriesSecondsTSV(1, 2, 3)
 			idx1.Alignment = telem.NewAlignment(5, 0)
 			ch1Data := telem.NewSeriesV(10.0, 20.0, 30.0)
 			ch1Data.Alignment = telem.NewAlignment(5, 0)
-			fr1 := frame.NewMulti(
+			fr2 := frame.NewMulti(
 				[]channel.Key{indexes[0].Key(), bases[0].Key()},
 				[]telem.Series{idx1, ch1Data},
-			)
-			_, changed := MustSucceed2(c.Next(ctx, fr1, frame.Frame{}))
-			Expect(changed).To(BeFalse())
-
-			// Writer 2 sends idx2 + ch2 — now both inputs available, should compute
-			idx2 := telem.NewSeriesSecondsTSV(10, 20, 30)
-			idx2.Alignment = telem.NewAlignment(8, 0)
-			ch2Data := telem.NewSeriesV(1.0, 2.0, 3.0)
-			ch2Data.Alignment = telem.NewAlignment(8, 0)
-			fr2 := frame.NewMulti(
-				[]channel.Key{indexes[1].Key(), bases[1].Key()},
-				[]telem.Series{idx2, ch2Data},
 			)
 			of, changed := MustSucceed2(c.Next(ctx, fr2, frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV(11.0, 22.0, 33.0))
+			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesData(idx1))
 		})
 	})
 
@@ -1056,11 +1046,21 @@ var _ = Describe("Calculator", Ordered, func() {
 		)
 		o, changed = MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 		Expect(changed).To(BeTrue())
-		Expect(o.Len()).To(BeEquivalentTo(1))
+		// The window [0s, 6s) ends at 5s, and the window [6s, 12s) starts at 6s.
+		var (
+			stamps []telem.TimeStamp
+			values []int64
+		)
+		for _, s := range o.Get(calc.Index()).Series {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		for _, s := range o.Get(calc.Key()).Series {
+			values = append(values, s.Unmarshal[int64]()...)
+		}
 		Expect(
-			o.Get(calc.Index()).Series[0],
-		).To(MatchSeriesData(telem.NewSeriesSecondsTSV(6)))
-		Expect(o.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](35))
+			stamps,
+		).To(Equal([]telem.TimeStamp{5 * telem.SecondTS, 6 * telem.SecondTS}))
+		Expect(values).To(Equal([]int64{30, 60}))
 	})
 
 	Describe("Reset channel", func() {

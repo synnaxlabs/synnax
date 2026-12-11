@@ -676,10 +676,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(
 							v.Series[1],
 						).To(MatchSeriesDataV[float32](46, 52, 58, 64, 70))
-						// The diamond's second read increments the alignment.
+						// E takes the alignment of its primary input.
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(telem.NewAlignment(1, 0)))
 
 						v = iter.Value().Get(calcE.Index())
 						Expect(v.Series).To(HaveLen(2))
@@ -690,7 +690,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(v.Series[1]).To(MatchSeriesData(idxData.Series[1]))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(telem.NewAlignment(1, 0)))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
