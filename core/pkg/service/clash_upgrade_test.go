@@ -77,7 +77,7 @@ var _ = Describe("Clash upgrade", func() {
 			Where(gorp.MatchKeys[channel.Key, channel.Channel](stored[2].Key())).
 			Entry(&calc).
 			Exec(ctx, n.DB)).To(Succeed())
-		Expect(l.Channel.CalculationInputs(ctx, n.DB, []channel.Channel{calc})).
+		Expect(l.Calculation.Inputs(ctx, n.DB, channel.Keys{calc.Key()}, nil)).
 			To(ConsistOf(bound))
 	})
 
@@ -110,14 +110,15 @@ var _ = Describe("Clash upgrade", func() {
 				byKey[c.Key()] = c
 			}
 			// The same shape with a channel that keeps its name reads the channel.
-			Expect(l.Channel.CalculationInputs(
+			Expect(l.Calculation.Inputs(
 				ctx,
 				n.DB,
-				[]channel.Channel{byKey[stored[3].Key()]},
+				channel.Keys{byKey[stored[3].Key()].Key()},
+				nil,
 			)).To(ConsistOf(stored[2].Key()))
 			// A local in scope holds the new name, so the text keeps the old name and
 			// the report names the place.
-			Expect(byKey[stored[1].Key()].Expression).
+			Expect(expressionOf(ctx, n, byKey[stored[1].Key()].Key())).
 				To(Equal("Metrics_2 f32 := 2.0\nreturn Metrics * Metrics_2"))
 			Expect(renameStatuses(ctx, n)["scaled"].Description).To(Equal(
 				`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of ` +

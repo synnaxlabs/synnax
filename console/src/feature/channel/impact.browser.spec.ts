@@ -43,6 +43,7 @@ import {
   pickChoice,
   waitForDelete,
 } from "@/feature/channel/testutil";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { CSS } from "@/platform/css";
 import { findLastButton, findSurface } from "@/platform/modals/testutil";
 import { UncappedFeed } from "@/platform/notifications/testutil";
@@ -124,6 +125,14 @@ describe("impact dialog", () => {
       await openDelete(client, [ch]);
       const group = await screen.findByRole("region", { name: "Deleted with it" });
       await within(group).findByText(name);
+    });
+
+    it("lists the calculation of a deleted output by the output's name", async () => {
+      const output = await createTestCalculatedChannel(client);
+      await openDelete(client, [output]);
+      const group = await screen.findByRole("region", { name: "Deleted with it" });
+      await within(group).findByText(output.name);
+      await waitForDelete();
     });
 
     it("counts a table that keeps a link to the channel", async () => {
