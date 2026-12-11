@@ -2169,6 +2169,42 @@ describe("a fetch against a write during it", () => {
     });
   });
 
+  describe("by a set with a seq", () => {
+    it("should keep the local origin", () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      table.ingest([doc("a")], { seq: 3 });
+      const listener = vi.fn();
+      table.subscribe(listener);
+      table.set("k1", doc("echo"), 5);
+      expect(listener).toHaveBeenCalledExactlyOnceWith({
+        variant: "set",
+        key: "k1",
+        value: doc("echo"),
+        origin: "local",
+      });
+    });
+
+    it.each([
+      { read: 6, shown: "read" },
+      { read: 5, shown: "read" },
+      { read: 4, shown: "echo" },
+    ])(
+      "should show the $shown when the fetch read seq $read and a set at seq 5 came",
+      async ({ read, shown }) => {
+        const table = new query.Table<string, Doc>(TABLE_PARAMS);
+        const skipped = vi.fn();
+        table.hold({ held: () => [], skipped });
+        table.ingest([doc("a")], { seq: 3 });
+        await table.track(async (since) => {
+          table.set("k1", doc("echo"), 5);
+          table.ingest([doc("read")], { since, seq: read });
+        });
+        expect(table.get("k1")).toEqual(doc(shown));
+        expect(skipped).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe("by a reconcile", () => {
     const newHeld = () => {
       const answers: Array<(answer: query.Answer<Doc>) => void> = [];
