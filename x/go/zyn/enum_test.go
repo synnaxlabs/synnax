@@ -137,6 +137,17 @@ var _ = Describe("Enum", func() {
 			Expect(zyn.Enum("a", "b", "c").Dump("d")).Error().
 				To(MatchError(ContainSubstring("invalid enum value")))
 		})
+		Specify("value of a custom type", func() {
+			type MyEnum string
+			Expect(zyn.Enum("a", "b").Dump(MyEnum("a"))).To(Equal(MyEnum("a")))
+		})
+		Specify("value of another numeric type", func() {
+			Expect(zyn.Enum(1, 2, 3).Dump(int64(2))).To(Equal(int64(2)))
+		})
+		Specify("number of a different kind family", func() {
+			Expect(zyn.Enum("1").Dump(1)).Error().
+				To(MatchError(ContainSubstring("invalid enum value")))
+		})
 		Specify("nil value", func() {
 			Expect(zyn.Enum("a", "b", "c").Dump(nil)).Error().
 				To(MatchError(ContainSubstring("required")))
