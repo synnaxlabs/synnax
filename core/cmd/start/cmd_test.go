@@ -27,12 +27,24 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var _ = Describe("AddFlags", func() {
+	It("Should add the idempotency TTL flag with its default", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		flag := cmd.Flags().Lookup(start.FlagIdempotencyTTL)
+		Expect(flag).ToNot(BeNil())
+		Expect(flag.DefValue).To(Equal(telem.TimeSpan(idempotency.DefaultTTL).String()))
+	})
+})
 
 var _ = Describe("GetCoreConfigFromViper", func() {
 	BeforeEach(func() {
@@ -196,6 +208,33 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(start.FlagSessionIdleTimeout)),
 				))
+		})
+	})
+
+	Describe("Idempotency TTL", func() {
+		It("Should fill the default when the flag is unset", func() {
+			viper.Set(start.FlagInsecure, true)
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("idempotency_ttl")))
+		})
+
+		It("Should read a TTL as text", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagIdempotencyTTL, "2h")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).
+				ToNot(MatchError(ContainSubstring("idempotency_ttl")))
+		})
+
+		It("Should reject a negative TTL", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagIdempotencyTTL, "-1000000000")
+			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
+			Expect(cfg.Validate()).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("idempotency_ttl")),
+			))
 		})
 	})
 
