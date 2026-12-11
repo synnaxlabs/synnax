@@ -51,7 +51,9 @@ type Chassis struct {
 	// model is the product name of the chassis.
 	Model string `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
 	// status is the current operational status of the chassis.
-	Status        *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// group is the group the chassis sits in, if any.
+	Group         *string `protobuf:"bytes,8,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -133,6 +135,13 @@ func (x *Chassis) GetStatus() *pb.Status {
 		return x.Status
 	}
 	return nil
+}
+
+func (x *Chassis) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
 }
 
 type WhereList struct {
@@ -379,6 +388,50 @@ func (x *RackKeySet) GetIn() *RackKeyList {
 	return nil
 }
 
+type GroupKeyList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GroupKeyList) Reset() {
+	*x = GroupKeyList{}
+	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GroupKeyList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GroupKeyList) ProtoMessage() {}
+
+func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
+func (*GroupKeyList) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *GroupKeyList) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // Where is a filter that selects NI chassis.
 type Where struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -399,14 +452,18 @@ type Where struct {
 	// model selects by model.
 	Model *pb1.String `protobuf:"bytes,8,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,9,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,9,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	// groups matches the chassis in any of the given groups.
+	Groups *GroupKeyList `protobuf:"bytes,10,opt,name=groups,proto3" json:"groups,omitempty"`
+	// grouped matches the chassis in a group, or in no group when false.
+	Grouped       *bool `protobuf:"varint,11,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[6]
+	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -418,7 +475,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[6]
+	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -431,7 +488,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDescGZIP(), []int{6}
+	return file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -497,6 +554,20 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
+func (x *Where) GetGroups() *GroupKeyList {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *Where) GetGrouped() bool {
+	if x != nil && x.Grouped != nil {
+		return *x.Grouped
+	}
+	return false
+}
+
 // StatusDetails identifies the chassis and rack that a status pertains to.
 type StatusDetails struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -510,7 +581,7 @@ type StatusDetails struct {
 
 func (x *StatusDetails) Reset() {
 	*x = StatusDetails{}
-	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[7]
+	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -522,7 +593,7 @@ func (x *StatusDetails) String() string {
 func (*StatusDetails) ProtoMessage() {}
 
 func (x *StatusDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[7]
+	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -535,7 +606,7 @@ func (x *StatusDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusDetails.ProtoReflect.Descriptor instead.
 func (*StatusDetails) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDescGZIP(), []int{7}
+	return file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *StatusDetails) GetRack() uint32 {
@@ -570,7 +641,7 @@ type Identity struct {
 
 func (x *Identity) Reset() {
 	*x = Identity{}
-	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[8]
+	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -582,7 +653,7 @@ func (x *Identity) String() string {
 func (*Identity) ProtoMessage() {}
 
 func (x *Identity) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[8]
+	mi := &file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -595,7 +666,7 @@ func (x *Identity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Identity.ProtoReflect.Descriptor instead.
 func (*Identity) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDescGZIP(), []int{8}
+	return file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Identity) GetRack() uint32 {
@@ -630,7 +701,7 @@ var File_core_pkg_service_ni_chassis_pb_ni_chassis_proto protoreflect.FileDescri
 
 const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\n" +
-	"/core/pkg/service/ni/chassis/pb/ni_chassis.proto\x12\x15service.ni_chassis.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xd9\x01\n" +
+	"/core/pkg/service/ni/chassis/pb/ni_chassis.proto\x12\x15service.ni_chassis.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xfe\x01\n" +
 	"\aChassis\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -638,8 +709,10 @@ const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\x06serial\x18\x04 \x01(\tR\x06serial\x12#\n" +
 	"\rresource_name\x18\x05 \x01(\tR\fresourceName\x12\x14\n" +
 	"\x05model\x18\x06 \x01(\tR\x05model\x126\n" +
-	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
-	"\a_status\"A\n" +
+	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\a_statusB\b\n" +
+	"\x06_group\"A\n" +
 	"\tWhereList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.ni_chassis.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -654,7 +727,9 @@ const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x122\n" +
 	"\x02in\x18\x02 \x01(\v2\".service.ni_chassis.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xad\x04\n" +
+	"\x03_eq\"&\n" +
+	"\fGroupKeyList\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x95\x05\n" +
 	"\x05Where\x122\n" +
 	"\x03and\x18\x01 \x01(\v2 .service.ni_chassis.pb.WhereListR\x03and\x120\n" +
 	"\x02or\x18\x02 \x01(\v2 .service.ni_chassis.pb.WhereListR\x02or\x123\n" +
@@ -664,14 +739,19 @@ const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\x06serial\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x06serial\x88\x01\x01\x12=\n" +
 	"\rresource_name\x18\a \x01(\v2\x13.x.filter.pb.StringH\x04R\fresourceName\x88\x01\x01\x12.\n" +
 	"\x05model\x18\b \x01(\v2\x13.x.filter.pb.StringH\x05R\x05model\x88\x01\x01\x12:\n" +
-	"\x04rack\x18\t \x01(\v2!.service.ni_chassis.pb.RackKeySetH\x06R\x04rack\x88\x01\x01B\x06\n" +
+	"\x04rack\x18\t \x01(\v2!.service.ni_chassis.pb.RackKeySetH\x06R\x04rack\x88\x01\x01\x12;\n" +
+	"\x06groups\x18\n" +
+	" \x01(\v2#.service.ni_chassis.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\v \x01(\bH\aR\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_serialB\x10\n" +
 	"\x0e_resource_nameB\b\n" +
 	"\x06_modelB\a\n" +
-	"\x05_rack\"=\n" +
+	"\x05_rackB\n" +
+	"\n" +
+	"\b_grouped\"=\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x18\n" +
 	"\achassis\x18\x02 \x01(\tR\achassis\"q\n" +
@@ -694,7 +774,7 @@ func file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDescData
 }
 
-var file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_goTypes = []any{
 	(*Chassis)(nil),       // 0: service.ni_chassis.pb.Chassis
 	(*WhereList)(nil),     // 1: service.ni_chassis.pb.WhereList
@@ -702,31 +782,33 @@ var file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_goTypes = []any{
 	(*UuidSet)(nil),       // 3: service.ni_chassis.pb.UuidSet
 	(*RackKeyList)(nil),   // 4: service.ni_chassis.pb.RackKeyList
 	(*RackKeySet)(nil),    // 5: service.ni_chassis.pb.RackKeySet
-	(*Where)(nil),         // 6: service.ni_chassis.pb.Where
-	(*StatusDetails)(nil), // 7: service.ni_chassis.pb.StatusDetails
-	(*Identity)(nil),      // 8: service.ni_chassis.pb.Identity
-	(*pb.Status)(nil),     // 9: service.status.pb.Status
-	(*pb1.String)(nil),    // 10: x.filter.pb.String
+	(*GroupKeyList)(nil),  // 6: service.ni_chassis.pb.GroupKeyList
+	(*Where)(nil),         // 7: service.ni_chassis.pb.Where
+	(*StatusDetails)(nil), // 8: service.ni_chassis.pb.StatusDetails
+	(*Identity)(nil),      // 9: service.ni_chassis.pb.Identity
+	(*pb.Status)(nil),     // 10: service.status.pb.Status
+	(*pb1.String)(nil),    // 11: x.filter.pb.String
 }
 var file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_depIdxs = []int32{
-	9,  // 0: service.ni_chassis.pb.Chassis.status:type_name -> service.status.pb.Status
-	6,  // 1: service.ni_chassis.pb.WhereList.values:type_name -> service.ni_chassis.pb.Where
+	10, // 0: service.ni_chassis.pb.Chassis.status:type_name -> service.status.pb.Status
+	7,  // 1: service.ni_chassis.pb.WhereList.values:type_name -> service.ni_chassis.pb.Where
 	2,  // 2: service.ni_chassis.pb.UuidSet.in:type_name -> service.ni_chassis.pb.UuidList
 	4,  // 3: service.ni_chassis.pb.RackKeySet.in:type_name -> service.ni_chassis.pb.RackKeyList
 	1,  // 4: service.ni_chassis.pb.Where.and:type_name -> service.ni_chassis.pb.WhereList
 	1,  // 5: service.ni_chassis.pb.Where.or:type_name -> service.ni_chassis.pb.WhereList
-	6,  // 6: service.ni_chassis.pb.Where.not:type_name -> service.ni_chassis.pb.Where
+	7,  // 6: service.ni_chassis.pb.Where.not:type_name -> service.ni_chassis.pb.Where
 	3,  // 7: service.ni_chassis.pb.Where.key:type_name -> service.ni_chassis.pb.UuidSet
-	10, // 8: service.ni_chassis.pb.Where.name:type_name -> x.filter.pb.String
-	10, // 9: service.ni_chassis.pb.Where.serial:type_name -> x.filter.pb.String
-	10, // 10: service.ni_chassis.pb.Where.resource_name:type_name -> x.filter.pb.String
-	10, // 11: service.ni_chassis.pb.Where.model:type_name -> x.filter.pb.String
+	11, // 8: service.ni_chassis.pb.Where.name:type_name -> x.filter.pb.String
+	11, // 9: service.ni_chassis.pb.Where.serial:type_name -> x.filter.pb.String
+	11, // 10: service.ni_chassis.pb.Where.resource_name:type_name -> x.filter.pb.String
+	11, // 11: service.ni_chassis.pb.Where.model:type_name -> x.filter.pb.String
 	5,  // 12: service.ni_chassis.pb.Where.rack:type_name -> service.ni_chassis.pb.RackKeySet
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	6,  // 13: service.ni_chassis.pb.Where.groups:type_name -> service.ni_chassis.pb.GroupKeyList
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_init() }
@@ -737,14 +819,14 @@ func file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_init() {
 	file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[0].OneofWrappers = []any{}
 	file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[3].OneofWrappers = []any{}
 	file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[5].OneofWrappers = []any{}
-	file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[6].OneofWrappers = []any{}
+	file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc), len(file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

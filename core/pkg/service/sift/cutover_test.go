@@ -199,7 +199,7 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal("Production"))
 	})
 
-	It("Should move a device out of its group", func(ctx SpecContext) {
+	It("Should keep the group of a device", func(ctx SpecContext) {
 		g := group.Group{Name: "Environments", Parent: new(rackKey.ResourceID())}
 		dev := device.Device{
 			Key:      uuid.New().String(),
@@ -221,7 +221,7 @@ var _ = Describe("DeviceMigration", func() {
 			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
 		run(ctx)
-		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal("Production"))
+		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
 	})
 
 	It("Should keep an environment that already has the key of a device",
