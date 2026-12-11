@@ -101,7 +101,7 @@ const setupStore = (
     coalesceWindow: TimeSpan;
     stackCap: number;
     now: () => TimeStamp;
-    fetch: (keys: string[]) => Promise<Array<Doc & { key: string }>>;
+    fetch: (keys: string[]) => Promise<Fetched[] | query.Answer<Fetched>>;
     encode: (doc: Doc, action: Action) => Action;
     send: actions.SendDispatch<string, Action>;
     listed: (a: Action) => boolean;
@@ -144,6 +144,22 @@ const setupStore = (
 };
 
 const set = (key: string, value: number): Action => ({ type: "set", key, value });
+
+type Fetched = Doc & { key: string };
+
+/** A fetch that answers only when the spec says, to hold a read in flight. */
+const createHeldFetch = () => {
+  const calls: Array<(answer: query.Answer<Fetched>) => void> = [];
+  const fetch = async (): Promise<query.Answer<Fetched>> =>
+    await new Promise((resolve) => calls.push(resolve));
+  return { fetch, calls };
+};
+
+/** A read of doc "k" at the seq. */
+const readOf = (
+  seq: number,
+  values: Record<string, number>,
+): query.Answer<Fetched> => ({ records: [{ key: "k", values }], seq });
 
 interface HeldCall {
   actions: Action[];
@@ -2280,6 +2296,99 @@ describe("actions.Controller", () => {
       misses.notify();
       await controller.dispatch("k", [set("a", 1)]);
       expect(controller.hasPending("k")).toBe(true);
+    });
+  });
+
+  describe("a refresh during a frame", () => {
+    it("keeps the newer read when the echo of an older state arrives", async () => {
+      const held = createHeldFetch();
+      const { docs, controller, send } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 2, send.mock.calls[0][2], [set("a", 1)]);
+      held.calls[0](readOf(3, { a: 1, b: 5 }));
+      await refreshed;
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 5 });
+    });
+
+    it("keeps the newer read when a foreign frame arrives", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 2, "foreign", [set("a", 1)]);
+      held.calls[0](readOf(3, { a: 1, b: 5 }));
+      await refreshed;
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 5 });
+    });
+
+    it("keeps the newer read when a frame that an earlier read holds arrives", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0 } }, { seq: 10 });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 9, "foreign", [set("a", 0)]);
+      held.calls[0](readOf(12, { a: 3 }));
+      await refreshed;
+      expect(docs.get("k")?.values).toEqual({ a: 3 });
+    });
+
+    it("applies each batch of one commit", () => {
+      const { docs, controller } = setupStore();
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      controller.applyRemote("k", 2, "first", [set("a", 1)]);
+      controller.applyRemote("k", 2, "second", [set("b", 1)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1, b: 1 } });
+    });
+
+    it("keeps a frame that a fetch from before the stream reopened predates", async () => {
+      const held = createHeldFetch();
+      const { docs, epochs, downs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      controller.applyRemote("k", 2, "foreign", [set("a", 1)]);
+      downs.notify();
+      docs.streamOpened();
+      epochs.notify(2);
+      const reconciled = docs.reconcile();
+      expect(held.calls).toHaveLength(2);
+      // The first read predates the frame before the drop.
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      await refreshed;
+      controller.applyRemote("k", 4, "foreign", [set("b", 3)]);
+      // The reconcile, and the fetch again of the read it spanned, predate the last
+      // frame.
+      held.calls[1](readOf(3, { a: 1, b: 0 }));
+      await reconciled;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(3, { a: 1, b: 0 }));
+      await sleep.sleep(TimeSpan.milliseconds(1));
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 3 });
+    });
+
+    it("fetches the doc again when an edit settles without its echo during a reconcile", async () => {
+      const held = createHeldFetch();
+      const { send, calls } = createHeldSend();
+      const { docs, misses, controller } = setupStore({ send, fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      calls[0].resolve();
+      await dispatched;
+      // After a miss, the cache starts the reconcile before it tells the controller.
+      const reconciled = docs.reconcile();
+      misses.notify();
+      expect(controller.hasPending("k")).toBe(false);
+      // The read holds the edit and a change that the stream missed.
+      held.calls[0](readOf(3, { a: 1, b: 2 }));
+      await reconciled;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      held.calls[1](readOf(3, { a: 1, b: 2 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 }));
     });
   });
 
