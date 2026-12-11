@@ -1863,8 +1863,9 @@ jobs:
               echo "::error::A job failed, so the run is cancelled."
               # Merge - Rerun reruns the failed jobs after the run completes.
               if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
-                gh workflow run merge.rerun.yaml -R "$GITHUB_REPOSITORY" \
-                  --ref "$DEFAULT_BRANCH" -f run="$GITHUB_RUN_ID" ||
+                rerun="repos/$GITHUB_REPOSITORY/actions/workflows/merge.rerun.yaml"
+                gh api -X POST "$rerun/dispatches" \
+                  -f ref="$DEFAULT_BRANCH" -f "inputs[run]=$GITHUB_RUN_ID" ||
                   echo "::warning::Could not start Merge - Rerun."
               fi
               gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
