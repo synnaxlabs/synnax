@@ -519,7 +519,7 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 }
 
 // newAnalyzer returns an analyzer that resolves every channel. When the writer has
-// allowed, the analyzer suggests only a channel that a subject with allowed sees.
+// allowed, its hints find similar channels only among those that allowed admits.
 func (w Writer) newAnalyzer() *compiler.Analyzer {
 	symbols := resolver.New(w.channels, w.tx)
 	if w.allowed != nil {
@@ -535,8 +535,8 @@ func (w Writer) newAnalyzer() *compiler.Analyzer {
 	return w.svc.newAnalyzer(symbols)
 }
 
-// suggesting resolves as its SymbolResolver does and searches as search does, so a "did
-// you mean" hint names only a channel that search finds.
+// suggesting resolves as its SymbolResolver does and searches as search does, so the
+// hint of an undefined name points to a similar channel only when search finds one.
 type suggesting struct {
 	arc.SymbolResolver
 	search arc.SymbolResolver

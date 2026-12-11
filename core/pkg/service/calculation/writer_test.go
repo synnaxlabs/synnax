@@ -909,6 +909,7 @@ var _ = Describe("Writer", func() {
 				To(SatisfyAll(
 					MatchError(ContainSubstring("pressure_hidde")),
 					Not(MatchError(ContainSubstring("pressure_hidden"))),
+					Not(MatchError(ContainSubstring("open it in the editor"))),
 				))
 			Expect(compile(func(resource.ID) bool { return true })).To(SatisfyAll(
 				MatchError(

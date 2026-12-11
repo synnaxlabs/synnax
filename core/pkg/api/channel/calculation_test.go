@@ -521,6 +521,7 @@ var _ = Describe("Calculation records", func() {
 			Expect(createChannels(AuthedCtx(ctx, limited), req)).Error().To(SatisfyAll(
 				MatchError(ContainSubstring(typo)),
 				Not(MatchError(ContainSubstring(hidden.Name))),
+				Not(MatchError(ContainSubstring("open it in the editor"))),
 			))
 			Expect(createChannels(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
 				MatchError(ContainSubstring(fmt.Sprintf(
