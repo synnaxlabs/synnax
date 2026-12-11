@@ -37,9 +37,13 @@ import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import { Rack } from "@/feature/rack";
 import { Arc } from "@/platform/arc";
 import { answerNextCommand } from "@/platform/task/testutil";
+import { Tree } from "@/platform/tree";
 import {
   createResource,
+  expandTreeRow,
   findModalButton,
+  findTreeRow,
+  renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 import { createTestClientWithGrants, selectTestProject } from "@/testutil";
