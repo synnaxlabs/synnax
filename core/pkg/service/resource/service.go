@@ -226,6 +226,29 @@ func (s *Service) Retrieve(
 	return s.retrieve(ctx, snap, ids)
 }
 
+// Names returns the name of each of ids as snap sees it, in the order of ids, with an
+// empty name for an ID that names no resource. It reads each record with no subject, so
+// its names must not reach one. An ID of a type with no Provider is a validation error.
+func (s *Service) Names(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	ids []ID,
+) ([]string, error) {
+	found, err := s.Retrieve(ctx, snap, func(ID) bool { return true }, ids...)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[ID]string, len(found))
+	for _, r := range found {
+		byID[r.ID] = r.Name
+	}
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = byID[id]
+	}
+	return names, nil
+}
+
 // deny returns the DeniedError of the first record of ids that allowed does not let a
 // subject read. It checks the types with no Denial in the order of ids, then the others
 // in the order of their types.

@@ -124,6 +124,9 @@ const TaskForm: FC = createForm<ReadChannel>({
   tareable: true,
 });
 
+const channelName = ({ name, nodeName }: ReadChannel): string =>
+  primitive.isNonZero(name) ? name : channel.escapeInvalidName(nodeName, true);
+
 interface DetermineIndexChannelParams {
   client: Synnax;
   config: ReadConfig;
@@ -154,7 +157,7 @@ const determineIndexChannel = async ({
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
       }
     const { key } = await client.channels.create({
-      name: channel.escapeInvalidName(indexChannelInTaskConfig.nodeName, true),
+      name: channelName(indexChannelInTaskConfig),
       dataType: "timestamp",
       isIndex: true,
     });
@@ -222,13 +225,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   }
   if (toCreate.length > 0) {
     const channels = await client.channels.create(
-      toCreate.map(({ name, nodeName, dataType }) => ({
-        dataType,
-        name: primitive.isNonZero(name)
-          ? name
-          : channel.escapeInvalidName(nodeName, true),
-        index,
-      })),
+      toCreate.map((ch) => ({ dataType: ch.dataType, name: channelName(ch), index })),
     );
     channels.forEach(({ key }, i) =>
       Device.bindRead(target.bindings, toCreate[i], key),
