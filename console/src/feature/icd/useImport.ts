@@ -21,24 +21,38 @@ interface Picked {
   data: Uint8Array;
 }
 
-/** Asks for a DBC, CSV, or XLSX file. The file's extension selects the format. */
+/** The file extension of each import format. */
+const EXTENSIONS: Record<icd.ImportFormat, string> = {
+  dbc: "dbc",
+  csv: "csv",
+  xlsx: "xlsx",
+  xtce: "xml",
+};
+
+/**
+ * Asks for a DBC, CSV, XLSX, or XTCE file. The file's extension selects the format.
+ * @throws {Error} if the file has an extension that no format uses.
+ */
 const pick = async (): Promise<Picked | null> => {
   const file = await Runtime.pickFiles({
     title: "Import ICD",
-    extension: [...icd.IMPORT_FORMATS],
+    extension: icd.IMPORT_FORMATS.map((f) => EXTENSIONS[f]),
   });
   if (file == null) return null;
   const dot = file.path.lastIndexOf(".");
+  const extension = file.path.slice(dot + 1).toLowerCase();
+  const format = icd.IMPORT_FORMATS.find((f) => EXTENSIONS[f] === extension);
+  if (format == null) throw new Error(`Cannot import a .${extension} file`);
   return {
     name: file.path.slice(0, dot),
-    format: icd.importFormatZ.parse(file.path.slice(dot + 1).toLowerCase()),
+    format,
     data: await Runtime.toBytes(await file.read()),
   };
 };
 
 /**
- * @returns a function that asks for a DBC, CSV, or XLSX file and imports it into the
- * ICD with the given key.
+ * @returns a function that asks for a DBC, CSV, XLSX, or XTCE file and imports it into
+ * the ICD with the given key.
  */
 export const useImport = (): ((key: icd.Key) => void) => {
   const handleError = Status.useErrorHandler();
@@ -53,8 +67,8 @@ export const useImport = (): ((key: icd.Key) => void) => {
 };
 
 /**
- * @returns a function that asks for a DBC, CSV, or XLSX file, creates an ICD named
- * after the file, and opens the ICD in a tab.
+ * @returns a function that asks for a DBC, CSV, XLSX, or XTCE file, creates an ICD
+ * named after the file, and opens the ICD in a tab.
  */
 export const useImportNew = (): (() => void) => {
   const handleError = Status.useErrorHandler();
