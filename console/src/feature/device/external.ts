@@ -41,5 +41,5 @@ export const COMMANDS: Command.Command[] = [
   ...Serial.Port.COMMANDS,
   ...TCP.Server.COMMANDS,
   ...UDP.Socket.COMMANDS,
-  ...CAN.Device.COMMANDS,
+  ...CAN.Bus.COMMANDS,
 ];

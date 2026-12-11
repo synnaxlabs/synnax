@@ -498,15 +498,19 @@ var _ = Describe(
 				t := createRunningTask(ctx, ch.Key())
 				u := createUser(ctx, channel.ResourceID(ch.Key()))
 				records := []resource.ID{channel.ResourceID(ch.Key())}
-				guess := func(holder resource.ID) string {
-					return impact.Token("delete", records, impact.Plan{
-						Entries: []impact.Entry{{
+				guess := func(holder resource.ID, holderName string) string {
+					return impact.Token(
+						"delete",
+						records,
+						impact.Plan{Entries: []impact.Entry{{
 							Record: holder,
 							Effect: impact.EffectRestrict,
-						}},
-					})
+						}}},
+						ch.Name,
+						holderName,
+					)
 				}
-				right := guess(t.ResourceID())
+				right := guess(t.ResourceID(), t.Name)
 				Expect(right).To(Equal(MustSucceed(layer.Impact.Plan(
 					ctx,
 					db,
@@ -517,11 +521,16 @@ var _ = Describe(
 					Change: deleteOf(ch),
 					Token:  right,
 				}))
-				ofWrong := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				ofWrongKey := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 					Change: deleteOf(ch),
-					Token:  guess(task.ResourceID(uuid.New())),
+					Token:  guess(task.ResourceID(uuid.New()), t.Name),
 				}))
-				expectOneAnswer(ofRight, ofWrong, t.Key.String())
+				expectOneAnswer(ofRight, ofWrongKey, t.Key.String())
+				ofWrongName := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+					Change: deleteOf(ch),
+					Token:  guess(t.ResourceID(), "not_"+t.Name),
+				}))
+				expectOneAnswer(ofRight, ofWrongName, t.Key.String())
 				expectHeld(ctx, ch, t)
 			})
 		})
