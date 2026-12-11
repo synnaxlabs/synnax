@@ -677,7 +677,7 @@ _CrudeSampleList: TypeAlias = (
     | list[Timestamp]
     | list[np.datetime64]
     # list is invariant, so each NumPy scalar type that DataType supports needs its
-    # own member. list[np.number] takes a literal that mixes them.
+    # own member. list[np.number] takes a typed list that mixes them.
     | list[np.float64]
     | list[np.float32]
     | list[np.int64]

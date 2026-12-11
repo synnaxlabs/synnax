@@ -125,7 +125,8 @@ class TestSeries:
 
     def test_construction_from_mixed_np_list(self) -> None:
         """Should promote a list that mixes NumPy scalar types"""
-        s = telem.Series([np.float32(1.5), np.int16(2)])
+        d: list[np.number[Any]] = [np.float32(1.5), np.int16(2)]
+        s = telem.Series(d)
         assert s.data_type == telem.DataType.FLOAT32
         assert list(s) == [1.5, 2.0]
 
