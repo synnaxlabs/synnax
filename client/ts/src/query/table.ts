@@ -126,9 +126,10 @@ export interface Holder<Key extends record.Key> {
   /**
    * Learns of keys whose fetched records a write during the fetch kept out of the
    * table, when the entry can lack a change that the Core committed: the write carried
-   * no seq, or the fetch was a reconcile. A later fetch of the keys repairs them.
+   * no seq, or the fetch was a reconcile. Each key maps to the stamp of the write, as
+   * {@link Table.track} hands out. A fetch that starts at or after it repairs the key.
    */
-  skipped?: (keys: readonly Key[]) => void;
+  skipped?: (writes: ReadonlyMap<Key, Stamp>) => void;
 }
 
 /** A point in a table's write history, handed to a fetch by {@link Table.track}. */
@@ -737,13 +738,16 @@ export class Table<
     return held != null && seq <= held;
   }
 
-  // Returns whether each holder learns that a write kept out the read of the key by a
-  // fetch that started at since. A reconcile also reports a write that carried a seq.
-  private skipReported(key: Key, since: Stamp, reconcile: boolean): boolean {
-    if (!this.entries.has(key)) return false;
+  // Returns the stamp of the write that kept out the read of the key by a fetch that
+  // started at since, when each holder learns of it. A reconcile also reports a write
+  // that carried a seq.
+  private skipStamp(key: Key, since: Stamp, reconcile: boolean): Stamp | undefined {
+    if (!this.entries.has(key)) return undefined;
     const unsequenced = this.unsequencedStamps.get(key) ?? 0;
-    if (!reconcile) return unsequenced > since;
-    return Math.max(unsequenced, this.sequencedStamps.get(key) ?? 0) > since;
+    const stamp = reconcile
+      ? Math.max(unsequenced, this.sequencedStamps.get(key) ?? 0)
+      : unsequenced;
+    return stamp > since ? stamp : undefined;
   }
 
   /**
@@ -838,12 +842,13 @@ export class Table<
         rollback =
           this.setOne(key, valueOrOptions as Value, "fetch", !changed) ??
           destructor.NOOP;
-      } else if (
-        mode === "set" &&
-        since != null &&
-        this.skipReported(key, since, false)
-      )
-        this.holders.forEach((holder) => holder.skipped?.([key]));
+      } else if (mode === "set" && since != null) {
+        const stamp = this.skipStamp(key, since, false);
+        if (stamp != null) {
+          const writes = new Map([[key, stamp]]);
+          this.holders.forEach((holder) => holder.skipped?.(writes));
+        }
+      }
       this.touch(key);
       return rollback;
     }
@@ -859,11 +864,14 @@ export class Table<
     { mode = this.hydrateMode, since, changed = false, seq }: IngestOptions,
     reconcile: boolean,
   ): destructor.Destructor {
-    let skipped: Key[] | undefined;
+    let skipped: Map<Key, Stamp> | undefined;
     const arr = values.filter(({ key }) => {
       if (this.ingestible(key, since, seq)) return true;
-      if (mode === "set" && since != null && this.skipReported(key, since, reconcile))
-        (skipped ??= []).push(key);
+      const stamp =
+        mode === "set" && since != null
+          ? this.skipStamp(key, since, reconcile)
+          : undefined;
+      if (stamp != null) (skipped ??= new Map()).set(key, stamp);
       return false;
     });
     const written =
@@ -876,8 +884,8 @@ export class Table<
         : this.setMany(arr, "fetch", !changed);
     values.forEach(({ key }) => this.touch(key));
     if (skipped != null) {
-      const keys = skipped;
-      this.holders.forEach((holder) => holder.skipped?.(keys));
+      const writes = skipped;
+      this.holders.forEach((holder) => holder.skipped?.(writes));
     }
     return rollback;
   }

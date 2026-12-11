@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { type record, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 import * as z from "zod";
 
 import {
@@ -2120,6 +2120,21 @@ describe("a fetch against a write during it", () => {
     ["records", (table, value, opts) => table.ingest([value], opts)],
     ["one key", (table, value, opts) => table.ingest(value.key, value, opts)],
   ];
+  type Skipped = Mock<(writes: ReadonlyMap<string, query.Stamp>) => void>;
+  // Expects one report of the key, with the stamp of a write after since that a fetch
+  // started now comes after.
+  const expectSkipped = async (
+    table: query.Table<string, Doc>,
+    skipped: Skipped,
+    since: query.Stamp,
+  ) => {
+    const now = await table.track(async (stamp) => await Promise.resolve(stamp));
+    expect(skipped).toHaveBeenCalledOnce();
+    const [writes] = skipped.mock.calls[0];
+    expect([...writes.keys()]).toEqual(["k1"]);
+    expect(writes.get("k1")).toBeGreaterThan(since);
+    expect(writes.get("k1")).toBeLessThanOrEqual(now);
+  };
 
   describe.each(forms)("ingested by %s", (_, ingest) => {
     it.each([
@@ -2157,16 +2172,18 @@ describe("a fetch against a write during it", () => {
 
     it("should skip a read when a write with no seq came before a frame, and tell each holder", async () => {
       const table = new query.Table<string, Doc>(TABLE_PARAMS);
-      const skipped = vi.fn();
+      const skipped: Skipped = vi.fn();
       table.hold({ held: () => [], skipped });
       table.ingest([doc("a")], { seq: 3 });
+      let read: query.Stamp = 0;
       await table.track(async (since) => {
+        read = since;
         table.set("k1", doc("local"));
         table.mirrorSet("k1", doc("frame"), 5);
         ingest(table, doc("read"), { since, seq: 9 });
       });
       expect(table.get("k1")).toEqual(doc("frame"));
-      expect(skipped).toHaveBeenCalledExactlyOnceWith(["k1"]);
+      await expectSkipped(table, skipped, read);
     });
 
     it("should show a read at seq 1 after a read at seq 0", async () => {
@@ -2232,7 +2249,7 @@ describe("a fetch against a write during it", () => {
         fetch: async () =>
           await new Promise<query.Answer<Doc>>((resolve) => answers.push(resolve)),
       });
-      const skipped = vi.fn();
+      const skipped: Skipped = vi.fn();
       table.hold({ held: () => [], skipped });
       table.ingest([doc("a")], { seq: 3 });
       return { table, answers, skipped };
@@ -2240,12 +2257,13 @@ describe("a fetch against a write during it", () => {
 
     it("should tell each holder of a key that a frame during it kept out", async () => {
       const { table, answers, skipped } = newHeld();
+      const before = await table.track(async (since) => await Promise.resolve(since));
       const reconciled = table.reconcile();
       table.mirrorSet("k1", doc("frame"), 5);
       answers[0]({ records: [doc("read")], seq: 4 });
       await reconciled;
       expect(table.get("k1")).toEqual(doc("frame"));
-      expect(skipped).toHaveBeenCalledExactlyOnceWith(["k1"]);
+      await expectSkipped(table, skipped, before);
     });
 
     it("should not tell a holder of a key whose entry holds the read", async () => {

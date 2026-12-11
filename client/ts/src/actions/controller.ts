@@ -484,6 +484,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   // Documents with a fetch in flight, each with whether a frame or a write for it came
   // during the fetch.
   private readonly fetching = new Map<Key, boolean>();
+  // The table stamp at which the last fetch of each doc began.
+  private readonly fetchedAt = new Map<Key, query.Stamp>();
 
   constructor(opts: ControllerParams<Key, State, Action>) {
     this.params = {
@@ -518,13 +520,17 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // with no delete event.
     this.docs.hold({
       held: () => [...this.rebases.keys(), ...this.queues.keys(), ...this.undos.keys()],
-      drop: (keys) => keys.forEach((key) => this.reads.delete(key)),
-      written: (keys) => keys.forEach((key) => this.markFetch(key)),
-      creating: () => this.creating(),
-      // A fetch in flight started after the write, or the write marked it to run again.
-      skipped: (keys) =>
+      drop: (keys) =>
         keys.forEach((key) => {
-          if (!this.fetching.has(key)) this.refetch(key);
+          this.reads.delete(key);
+          this.fetchedAt.delete(key);
+        }),
+      creating: () => this.creating(),
+      // A fetch that began at or after the write, in flight or done, repairs the doc.
+      skipped: (writes) =>
+        writes.forEach((stamp, key) => {
+          const at = this.fetchedAt.get(key);
+          if (at == null || at < stamp) this.refetch(key);
         }),
     });
     this.docs.intercept({
@@ -546,6 +552,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private drop(key: Key): void {
     this.undos.delete(key);
     this.reads.delete(key);
+    this.fetchedAt.delete(key);
     this.unechoed.delete(key);
     this.stale.delete(key);
     this.release(key);
@@ -796,6 +803,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     origin: query.SetOrigin = "local",
     seq?: number,
   ): void {
+    this.markFetch(key);
     this.writing = true;
     try {
       if (origin === "stream") this.docs.mirrorSet(key, doc, seq);
@@ -858,6 +866,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (applied != null) r.base = applied.next;
     if (i !== -1) this.leave(...r.pending.splice(i, 1));
     if (held) {
+      this.markFetch(key);
       this.docs.stampWrite(key, seq);
       // A list that the Core answered before it applied the entry places the key again.
       this.docs.renotify(key);
@@ -1689,7 +1698,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     try {
       do {
         this.fetching.set(key, false);
-        await this.docs.retrieve([key], { refresh: true });
+        await this.docs.track(async (since) => {
+          this.fetchedAt.set(key, since);
+          await this.docs.retrieve([key], { refresh: true });
+        });
         if (this.rebases.has(key)) {
           this.stale.add(key);
           return;

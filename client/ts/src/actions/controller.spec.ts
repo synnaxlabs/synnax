@@ -2436,6 +2436,27 @@ describe("actions.Controller", () => {
       expect(held.calls).toHaveLength(3);
     });
 
+    it("fetches the doc once when a read that a write kept out lands after the fetch", async () => {
+      const held = createHeldFetch();
+      const { docs } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const first = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      const second = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      docs.set("k", { values: { a: 0, b: 1 } });
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      await first;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(2, { a: 5, b: 1 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
+      held.calls[1](readOf(1, { a: 0, b: 0 }));
+      await second;
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(3);
+      expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 });
+    });
+
     it("fetches the doc again when a write keeps out the read of its fetch", async () => {
       const held = createHeldFetch();
       const { docs } = setupStore({ fetch: held.fetch });
