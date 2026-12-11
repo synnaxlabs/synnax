@@ -54,11 +54,13 @@ func CompareEntries(a, b Entry) int {
 }
 
 // planDelete plans the delete of records, as seen by snap, through the Deleter of each
-// type.
+// type. With listed false, it skips the Entries of each Deleter, whose entries offer no
+// choice and so change no write.
 func (s *Service) planDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
+	listed bool,
 ) (planned, error) {
 	var p planned
 	for t, ids := range byType(records) {
@@ -95,7 +97,7 @@ func (s *Service) planDelete(
 	s.addEntries(&p, removed)
 	added := false
 	for _, b := range p.batches {
-		if b.deleter.Entries == nil {
+		if !listed || b.deleter.Entries == nil {
 			continue
 		}
 		more, err := b.deleter.Entries(ctx, snap, b.removed, b.effects)
@@ -312,20 +314,27 @@ func compareRecords(a, b resource.ID) int {
 	)
 }
 
-// Token returns the token of p, the plan of a change to records: a hash of kind,
-// values, the records in sorted order, and each entry's record, effect, path, and
-// notes. kind names the change as its API arm does, so two kinds of change never share
-// a token. values are what the change holds beyond its records, such as the new name of
-// a rename, so two changes of one kind to the same records never share a token. The
-// token detects a stale view, not a forged one, so it needs no cryptographic hash.
-func Token(kind string, records []resource.ID, p Plan, values ...string) string {
+// SortedRecords returns records sorted by type, then key, with no repeats: the order in
+// which Token hashes them. It does not change records.
+func SortedRecords(records []resource.ID) []resource.ID {
 	sorted := records
 	if !slices.IsSortedFunc(records, compareRecords) {
 		sorted = slices.SortedFunc(slices.Values(records), compareRecords)
 	}
-	sorted = slices.CompactFunc(slices.Clone(sorted), func(a, b resource.ID) bool {
+	return slices.CompactFunc(slices.Clone(sorted), func(a, b resource.ID) bool {
 		return compareRecords(a, b) == 0
 	})
+}
+
+// Token returns the token of p, the plan of a change to records: a hash of kind,
+// values, the records in sorted order, and each entry's record, effect, path, and
+// notes. kind names the change as its API arm does, so two kinds of change never share
+// a token. values hold what the change holds beyond its records, such as the new name
+// of a rename, and what the plan shows of its records, such as their current paths in
+// the order of SortedRecords. The token detects a stale view, not a forged one, so it
+// needs no cryptographic hash.
+func Token(kind string, records []resource.ID, p Plan, values ...string) string {
+	sorted := SortedRecords(records)
 	h := content.NewHash()
 	h.String(kind)
 	h.Len(len(values))

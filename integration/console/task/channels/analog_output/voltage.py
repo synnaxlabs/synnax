@@ -29,5 +29,4 @@ class Voltage(Analog):
         device: str,
         **kwargs: Unpack[OutputOptions],
     ) -> None:
-        """Initialize voltage output channel with configuration."""
         super().__init__(layout=layout, name=name, device=device, **kwargs)

@@ -59,7 +59,9 @@ func (s *Service) PlanUngroup(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	u.plan.Token = impact.Token(ungroupChange, u.plan.Records, u.plan)
+	if u.plan.Token, err = s.token(ctx, snap, ungroupChange, u.plan); err != nil {
+		return impact.Plan{}, err
+	}
 	return u.plan, nil
 }
 
@@ -81,12 +83,8 @@ func (s *Service) ApplyUngroup(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	if token != "" {
-		if t := impact.Token(ungroupChange, u.plan.Records, u.plan); t != token {
-			u.plan.Token = t
-			return impact.Plan{}, impact.PlanChangedError{Plan: u.plan}
-		}
-		u.plan.Token = token
+	if u.plan, err = s.check(ctx, tx, ungroupChange, u.plan, token); err != nil {
+		return impact.Plan{}, err
 	}
 	if err = s.renameAside(ctx, tx, u.folders); err != nil {
 		return impact.Plan{}, err

@@ -1065,7 +1065,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Properties: map[string]func(msgpack.EncodedJSON) error{
 			can.Make: device.CheckProperties[can.Properties](),
-			udp.Make: device.CheckProperties(udp.Properties.CheckLocal),
 		},
 	}); !ok(err, l.Device) {
 		return nil, err
@@ -1410,6 +1409,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newArcTextMigration(storedArcConfig),
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
+			l.Device.DropMigration(l.RBAC.Policy, can.Make),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1619,10 +1619,11 @@ var rackedDevices = []resource.Type{
 	resource.TypeCANBus,
 }
 
-// movedDevices are the resource types that legacy devices move into. A device moves
-// when its service opens, or in a Composition migration that runs before the policy
-// migration. The policy migration runs once per store, so the list must be complete
-// before a stable release ships it.
+// movedDevices are the resource types that a policy on every legacy device also
+// covers: the types that legacy devices move into, and UDP sockets, which replace UDP
+// devices. A device moves when its service opens, or in a Composition migration that
+// runs before the policy migration. The policy migration runs once per store, so the
+// list must be complete before a stable release ships it.
 var movedDevices = []resource.Type{
 	resource.TypeNIChassis,
 	resource.TypeNIDevice,
@@ -1637,6 +1638,7 @@ var movedDevices = []resource.Type{
 	resource.TypeSiftEnvironment,
 	resource.TypeSerialPort,
 	resource.TypeTCPServer,
+	resource.TypeUDPSocket,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own

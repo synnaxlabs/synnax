@@ -21,6 +21,7 @@ import {
   type RenderOptions,
   type RenderResult,
   screen,
+  within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { Provider } from "react-redux";
@@ -293,6 +294,21 @@ export const findButton = (text: string): HTMLButtonElement => {
     .map((el) => el.closest<HTMLButtonElement>("button"))
     .find((b) => b != null);
   if (btn == null) throw new Error(`button with text ${text} not found`);
+  return btn;
+};
+
+/**
+ * Finds the button with the given text in the smallest element that holds both the
+ * button and the given item text. Use when a list shows the same button on each item.
+ */
+export const findItemButton = async (
+  item: string,
+  text: string,
+): Promise<HTMLButtonElement> => {
+  let el: HTMLElement | null = await screen.findByText(item);
+  while (el != null && within(el).queryByText(text) == null) el = el.parentElement;
+  const btn = el == null ? null : within(el).getByText(text).closest("button");
+  if (btn == null) throw new Error(`button with text ${text} not found for ${item}`);
   return btn;
 };
 

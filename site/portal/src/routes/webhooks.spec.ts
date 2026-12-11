@@ -9,11 +9,11 @@
 
 import { createHmac } from "node:crypto";
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST } from "@/pages/api/webhooks/clerk";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { NOW } from "@/server/license/testutil";
 import { joined } from "@/server/slack";
 import {
@@ -55,15 +55,10 @@ const userCreated = (data: Record<string, unknown>) => ({
 });
 
 describe("POST /api/webhooks/clerk", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
   });
 
