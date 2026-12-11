@@ -89,7 +89,12 @@ var _ = Describe(
 			)
 			write(ctx, c, []cesium.ChannelKey{index}, telem.NewSeriesSecondsTSV(4))
 			MustSucceed2(c.Commit(ctx, nil))
-			MustSucceed2(a.Commit(ctx, nil))
+			// The commit of a ends at its own last sample, so it stores none of the
+			// samples of b.
+			Expect(a.Commit(ctx, nil)).To(Equal(1*telem.SecondTS + 1))
+			afterA := [][]int64{at(ctx, 1), at(ctx, 2), at(ctx, 3)}
+			Expect(b.Commit(ctx, nil)).To(Equal(3*telem.SecondTS + 1))
+			Expect(afterA).To(Equal([][]int64{{1}, {}, {}}))
 			Expect(at(ctx, 1)).To(Equal([]int64{1}))
 			Expect(at(ctx, 2)).To(Equal([]int64{2}))
 			Expect(at(ctx, 3)).To(Equal([]int64{3}))
@@ -121,13 +126,19 @@ var _ = Describe(
 				write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](40))
 				write(ctx, c, []cesium.ChannelKey{index}, telem.NewSeriesSecondsTSV(4))
 				MustSucceed2(c.Commit(ctx, nil))
-				MustSucceed2(a.Commit(ctx, nil))
+				// Each commit ends at the last sample of its own writer, so it stores
+				// none of the later samples of the other writers.
+				Expect(a.Commit(ctx, nil)).To(Equal(1*telem.SecondTS + 1))
+				afterA := [][]int64{at(ctx, 1), at(ctx, 2), at(ctx, 4)}
+				Expect(b.Commit(ctx, nil)).To(Equal(2*telem.SecondTS + 1))
+				afterB := [][]int64{at(ctx, 1), at(ctx, 2), at(ctx, 4)}
+				Expect(d.Commit(ctx, nil)).To(Equal(4*telem.SecondTS + 1))
+				Expect(afterA).To(Equal([][]int64{{1}, {}, {}}))
+				Expect(afterB).To(Equal([][]int64{{1}, {2}, {}}))
 				Expect(at(ctx, 1)).To(Equal([]int64{1}))
 				Expect(at(ctx, 2)).To(Equal([]int64{2}))
 				Expect(at(ctx, 3)).To(BeEmpty())
-				// The commit of a may or may not store the sample of d, which d has not
-				// committed, but a read finds it only at its stamp.
-				Expect(at(ctx, 4)).To(Or(BeEmpty(), Equal([]int64{40})))
+				Expect(at(ctx, 4)).To(Equal([]int64{40}))
 				Expect(at(ctx, 5)).To(BeEmpty())
 			})
 
