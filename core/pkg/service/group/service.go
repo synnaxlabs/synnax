@@ -193,6 +193,9 @@ func (s *Service) retrieveTop(
 	return err == nil, err
 }
 
+// Idempotency returns the idempotency index of groups.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // Changes returns the changes that c made to groups.
 func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Group] {
 	return s.table.Changes(c)
@@ -452,12 +455,14 @@ func (w Writer) parentScope(
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus:
+		fallthrough
+	default:
+		return "", validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"must be a group, project, or rack, got %q",
+			parent.Type,
+		), "parent")
 	}
-	return "", validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"must be a group, project, or rack, got %q",
-		parent.Type,
-	), "parent")
 }
 
 func checkScope(g Group, parentScope resource.Type) error {

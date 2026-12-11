@@ -12,7 +12,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device, Flux, Status } from "@synnaxlabs/pluto";
+import { Flux, Status } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import type { z } from "zod";
@@ -81,7 +81,7 @@ export const createTypedList = <Q, E extends TypedRecord, I>({
   const renderStatus = (entry: unknown): ReactElement | undefined => {
     const parsed = schema.safeParse(entry);
     return parsed.success ? (
-      <Device.StatusBadge status={parsed.data.status} />
+      <Status.ConnectionBadge status={parsed.data.status} />
     ) : undefined;
   };
   const TypedList = ({

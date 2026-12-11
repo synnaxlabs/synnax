@@ -23,7 +23,7 @@ import {
   type FetchInit,
   type FetchResponse,
 } from "@/connector";
-import { asTLSFailure, Timeout, Unreachable } from "@/errors";
+import { asTLSFailure, registerErrors, Timeout, Unreachable } from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
 import type { UnaryClient } from "@/unary";
@@ -111,6 +111,27 @@ const isGoAwayRefusal = (err: unknown): boolean =>
 
 const BROWSER_CERTIFICATE_HINT =
   "The server may be down, or the browser may not trust its certificate";
+
+const MIXED_CONTENT_HINT =
+  "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
+  "with TLS, or load the page over HTTP";
+
+// Browsers let a page over HTTPS reach a loopback host without TLS.
+const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$|\.localhost$/i;
+
+const blocksMixedContent = (target: url.URL): boolean =>
+  target.protocol === "http" &&
+  typeof location !== "undefined" &&
+  location.protocol === "https:" &&
+  !LOOPBACK.test(target.host);
+
+// A body read failure comes after the TLS handshake.
+const browserHint = (target: url.URL, err: Error, delivered: boolean) => {
+  if (delivered || !isBrowserFetchFailure(err)) return undefined;
+  if (target.protocol === "https") return BROWSER_CERTIFICATE_HINT;
+  if (blocksMixedContent(target)) return MIXED_CONTENT_HINT;
+  return undefined;
+};
 
 const HTTP_STATUS_BAD_REQUEST = 400;
 
@@ -217,6 +238,7 @@ export class HTTPClient
     connector = defaultConnector(),
   }: HTTPClientConfig) {
     super();
+    registerErrors();
     this.endpoint = endpoint.replace({ protocol: secure ? "https" : "http" });
     this.encoder = codec;
     this.timeout = limitOf(timeout);
@@ -389,11 +411,7 @@ export class HTTPClient
       const tls = asTLSFailure(err, url);
       if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
-      // A body read failure comes after the TLS handshake.
-      const hint =
-        url.protocol === "https" && !delivered && isBrowserFetchFailure(err)
-          ? BROWSER_CERTIFICATE_HINT
-          : undefined;
+      const hint = browserHint(url, err, delivered);
       return new Unreachable({ url, cause: err, delivered, hint });
     };
     const send = async (replayable: boolean): Promise<FetchResponse> => {

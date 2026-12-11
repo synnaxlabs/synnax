@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -58,6 +59,7 @@ const (
 	frameIteratorAddr  address.Address = "iterator"
 	framerStreamerAddr address.Address = "streamer"
 	frameWriterAddr    address.Address = "writer"
+	recordFilterAddr   address.Address = "record_filter"
 )
 
 // ServiceConfig is the configuration for the framer API service.
@@ -483,6 +485,28 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
+// unopenedIndexes returns each index that a writer of channels that auto indexes
+// stamps and that channels does not hold, once each.
+func unopenedIndexes(channels []channel.Channel) channel.Keys {
+	dist := make([]distchannel.Channel, len(channels))
+	for i, ch := range channels {
+		dist[i] = ch.Distribution()
+	}
+	var (
+		keys    = channel.KeysFromChannels(channels)
+		stored  = distchannel.ToStorage(dist)
+		stamped = distchannel.StampedIndexes(stored)
+		indexes channel.Keys
+	)
+	for _, ch := range stored {
+		index, ok := stamped[ch.Key]
+		if k := channel.Key(index); ok && !keys.Contains(k) && !indexes.Contains(k) {
+			indexes = append(indexes, k)
+		}
+	}
+	return indexes
+}
+
 // untimedKeys returns untimed with the keys that untimed adds for the channels of keys.
 func (s *Service) untimedKeys(
 	ctx context.Context,
@@ -741,7 +765,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	if err != nil {
 		return err
 	}
-	records, err := s.newRecordSender(sCtx, subject, req.MissedRequested, stream)
+	records, err := s.newRecordFilter(sCtx, subject, req.MissedRequested)
 	if err != nil {
 		return err
 	}
@@ -761,7 +785,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 		}
 		sender = &freightfluence.Sender[StreamerResponse]{
 			Sender: freighter.SenderNopCloser[StreamerResponse]{
-				StreamSender: records,
+				StreamSender: stream,
 			},
 			KeepAliveInterval: req.KeepAlive.Duration(),
 			NewKeepAlive: func() StreamerResponse {
@@ -772,6 +796,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	)
 
 	pipe.SetSegment(framerStreamerAddr, streamer)
+	pipe.SetSegment(recordFilterAddr, records)
 	pipe.SetSink(frameSenderAddr, sender)
 	pipe.SetSource(frameReceiverAddr, receiver)
 	pipe.MustConnect[StreamerRequest](
@@ -781,9 +806,11 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	)
 	pipe.MustConnect[StreamerResponse](
 		framerStreamerAddr,
-		frameSenderAddr,
+		recordFilterAddr,
 		streamingResponseBufferSize,
 	)
+	// The streamer link holds the buffer. The filter adds at most two responses.
+	pipe.MustConnect[StreamerResponse](recordFilterAddr, frameSenderAddr, 1)
 	pipe.Flow(sCtx, confluence.CloseOutputInletsOnExit(), confluence.CancelOnFail())
 	return sCtx.Wait()
 }
@@ -879,7 +906,8 @@ type WriterConfig struct {
 	// each Write call is stamped with the Core's current time, or 1ns after Start or
 	// the last generated stamp of its index when either is later. The remaining
 	// samples are spaced 1ns apart, so the stamps of each index rise across Write
-	// calls.
+	// calls. The writer also stamps the index of each stored data channel in Keys that
+	// Keys does not hold, so the subject needs create access to that index.
 	AutoIndex bool `json:"auto_index"`
 }
 
@@ -1020,11 +1048,30 @@ func (s *Service) openWriter(
 		return nil, err
 	}
 
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		enforcer := s.access.NewEnforcer(snap)
+		if err = enforcer.Enforce(ctx, access.Request{
 			Subject: subject,
 			Action:  access.ActionCreate,
 			Objects: framer.ResourceIDs(req.Config.Keys),
+		}); err != nil || !req.Config.AutoIndex {
+			return err
+		}
+		var channels []channel.Channel
+		if err = s.channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(req.Config.Keys...)).
+			Exec(ctx, snap); err != nil {
+			return err
+		}
+		indexes := unopenedIndexes(channels)
+		if len(indexes) == 0 {
+			return nil
+		}
+		return enforcer.Enforce(ctx, access.Request{
+			Subject: subject,
+			Action:  access.ActionCreate,
+			Objects: framer.ResourceIDs(indexes),
 		})
 	}); err != nil {
 		return nil, err

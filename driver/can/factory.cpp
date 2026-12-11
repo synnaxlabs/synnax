@@ -11,9 +11,12 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/can/bus/bus.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/can/json.gen.h"
 #include "client/cpp/can/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
 #include "driver/can/can.h"
@@ -24,13 +27,36 @@
 #include "driver/transport/errors.h"
 
 namespace driver::can {
-using Device = bus::Device<synnax::can::Properties>;
+using Device = bus::Device<synnax::can::bus::Bus>;
+
+namespace {
+/// @brief reads the CAN bus with key.
+std::pair<Device, x::errors::Error>
+retrieve(const synnax::Synnax &client, const std::string &key) {
+    const auto [bus_key, parse_err] = x::uuid::UUID::parse(key);
+    if (parse_err) return {Device{}, parse_err};
+    auto [b, err] = client.can.buses.retrieve(bus_key);
+    if (err) return {Device{}, err};
+    auto dev_key = b.key.to_string();
+    auto name = b.name;
+    const auto rack = b.rack;
+    return {
+        Device{
+            .key = std::move(dev_key),
+            .name = std::move(name),
+            .props = std::move(b),
+            .rack = rack,
+        },
+        x::errors::NIL,
+    };
+}
+}
 
 std::unique_ptr<task::Factory> create_factory(const Open &open) {
     return std::make_unique<bus::Factory<
         synnax::can::ReadConfig,
         synnax::can::WriteConfig,
-        synnax::can::Properties>>(bus::FactoryConfig<synnax::can::Properties>{
+        synnax::can::bus::Bus>>(bus::FactoryConfig<synnax::can::bus::Bus>{
         .name = INTEGRATION_NAME,
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
@@ -50,6 +76,7 @@ std::unique_ptr<task::Factory> create_factory(const Open &open) {
                 return {nullptr, err};
             return {std::move(conn), x::errors::NIL};
         },
+        .retrieve = retrieve,
         .datagram = true,
         .connectionless = true,
         .check_send =
@@ -57,9 +84,9 @@ std::unique_ptr<task::Factory> create_factory(const Open &open) {
                 if (!dev.props.listen_only) return x::errors::NIL;
                 return x::errors::Error(
                     driver::errors::CONFIGURATION_ERROR,
-                    "The device '" + dev.name +
+                    "The CAN bus '" + dev.name +
                         "' is listen-only, so it cannot send frames. Turn off "
-                        "listen-only on the device."
+                        "listen-only on the bus."
                 );
             },
         .header = [](const Device &dev,
