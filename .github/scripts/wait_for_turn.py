@@ -72,6 +72,28 @@ class Http:
     ) -> None:
         self.token = token
         self.urlopen = urlopen
+        self.rest_calls = 0
+        self.limits = "remaining= used="
+
+    def _count(self, url: str, headers: Any) -> None:
+        if url.startswith(f"{API}/graphql"):
+            return
+        self.rest_calls += 1
+        if headers is not None and headers.get("X-RateLimit-Remaining") is not None:
+            left = headers.get("X-RateLimit-Remaining")
+            self.limits = f"remaining={left} used={headers.get('X-RateLimit-Used', '')}"
+
+    def report(self) -> None:
+        """Prints the REST requests of the job and the last rate limit headers, in the
+        form of gh_api.sh."""
+        total = self.rest_calls
+        if temp := os.environ.get("RUNNER_TEMP"):
+            path = os.path.join(temp, "gh_rest_calls")
+            with open(path, "a") as f:
+                f.write(f"{self.rest_calls}\n")
+            with open(path) as f:
+                total = sum(int(n) for n in f.read().split())
+        print(f"gh-rest: job={total} {self.limits}", file=sys.stderr, flush=True)
 
     def __call__(self, url: str, body: dict[str, Any] | None) -> Any:
         req = urllib.request.Request(
@@ -84,8 +106,10 @@ class Http:
         )
         try:
             with self.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as resp:
+                self._count(url, getattr(resp, "headers", None))
                 return json.load(resp)
         except urllib.error.HTTPError as e:
+            self._count(url, e.headers)
             if e.code in (403, 429) and (
                 e.headers.get("Retry-After")
                 or e.headers.get("X-RateLimit-Remaining") == "0"
@@ -230,11 +254,12 @@ def wait(
 
 def main() -> None:
     sha, slots = sys.argv[1], int(sys.argv[2])
-    github = GitHub(
-        repository=os.environ["GITHUB_REPOSITORY"],
-        request=Http(token=os.environ["GH_TOKEN"]),
-    )
-    wait(github, sha=sha, slots=max(slots, 1))
+    http = Http(token=os.environ["GH_TOKEN"])
+    github = GitHub(repository=os.environ["GITHUB_REPOSITORY"], request=http)
+    try:
+        wait(github, sha=sha, slots=max(slots, 1))
+    finally:
+        http.report()
 
 
 if __name__ == "__main__":
