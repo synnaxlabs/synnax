@@ -138,7 +138,7 @@ describe("Device.createStatusTreeItem", () => {
     await renderTreeContextMenu(ContextMenu, {
       client,
       resources: [createResource(device.resourceID("one"), "One")],
-      rootID: device.TYPE_RESOURCE_ID,
+      rootID: Device.SCOPE_RESOURCE_ID,
       parentID: rack.resourceID(1),
     });
     expect(await screen.findByText("Group selection")).toBeTruthy();

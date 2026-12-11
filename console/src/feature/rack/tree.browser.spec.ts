@@ -307,7 +307,7 @@ describe("rack groups", () => {
     // device scope.
     await renderLiveTree({
       client,
-      root: device.TYPE_RESOURCE_ID,
+      root: Device.SCOPE_RESOURCE_ID,
       items: {
         ...Rack.TREE_ITEMS,
         ...NI.Chassis.TREE_ITEMS,

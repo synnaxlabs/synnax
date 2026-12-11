@@ -467,7 +467,7 @@ describe("ungrouping under a rack", () => {
     await renderTreeContextMenu(DeviceItem.ContextMenu, {
       client,
       resources: [groupResource(g)],
-      rootID: device.TYPE_RESOURCE_ID,
+      rootID: Device.SCOPE_RESOURCE_ID,
       parentID: rack.resourceID(r.key),
     });
     fireEvent.click(await screen.findByText("Ungroup"));
