@@ -143,12 +143,8 @@ sequence main {
 				}
 				return nil
 			})).To(Succeed())
-			calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-				DB:      db,
-				Channel: channelSvc,
-			}))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				created, err := calcSvc.NewWriter(tx).CreateOutput(
+				created, err := calculationSvc.NewWriter(tx).CreateOutput(
 					ctx,
 					&calculation.Calculation{
 						Expression: "total $= 0.0\ntotal = total + sk_low\n" +
@@ -327,6 +323,7 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 					MatchTasks:       arcTaskSvc.MatchArcs,
 					Status:           statusSvc,
 					ImEx:             imex.NewService(),
+					Calculation:      calculationSvc,
 					TaskSyncDebounce: 5 * telem.Millisecond,
 				}))
 				Expect(started.FillLists(ctx)).To(Succeed())
