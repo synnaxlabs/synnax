@@ -28,7 +28,7 @@ export interface PickFilesParams {
 export interface PickedFile {
   /**
    * Path relative to the picked root in forward-slash form, e.g. "sub/foo.json". For
-   * pickFiles this is just the file's name.
+   * pickFiles, it is the name of the file.
    */
   path: string;
   /**
@@ -59,8 +59,7 @@ export const toStream = (bytes: Uint8Array): ReadableStream<Uint8Array> =>
     },
   });
 
-// The Tauri dialog wants a named filter group; the name is just the dialog's label for
-// the extensions.
+// The Tauri dialog needs a named filter group. The name is the label of the extensions.
 const tauriFilters = (extension: string | string[]) => {
   const extensions = array.toArray(extension);
   return [{ name: extensions.join(", ").toUpperCase(), extensions }];

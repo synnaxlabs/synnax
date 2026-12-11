@@ -44,7 +44,22 @@ func wrapReader[K Key, E Entry[K]](snap Snapshot, prefix []byte) Reader[K, E] {
 	if prefix == nil {
 		prefix = key.Prefix[E]()
 	}
+	if isPointer[E]() {
+		snap = pointerSnapshot[E]{Snapshot: snap}
+	}
 	return Reader[K, E]{snap: snap, keyCodec: key.NewCodec[K](prefix)}
+}
+
+// pointerSnapshot is a Snapshot that decodes each pointer entry E into a new value, so
+// that the result of an earlier decode does not change.
+type pointerSnapshot[E any] struct{ Snapshot }
+
+// Decode implements encoding.Decoder.
+func (s pointerSnapshot[E]) Decode(data []byte, value any) error {
+	if e, ok := value.(*E); ok {
+		return decodePointer(s.Snapshot, data, e)
+	}
+	return s.Snapshot.Decode(data, value)
 }
 
 // Get retrieves a single entry from the database. If the entry does not exist,

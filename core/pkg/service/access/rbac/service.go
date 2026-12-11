@@ -263,12 +263,14 @@ func (s *Service) roleOf(
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus:
+		fallthrough
+	default:
+		return uuid.Nil(), errors.Wrapf(
+			validate.ErrValidation,
+			"%s cannot hold roles",
+			subject,
+		)
 	}
-	return uuid.Nil(), errors.Wrapf(
-		validate.ErrValidation,
-		"%s cannot hold roles",
-		subject,
-	)
 }
 
 // NewPolicyRetrieve opens a policy retrieve whose [policy.MatchSubjects] filters read
