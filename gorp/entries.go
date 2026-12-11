@@ -10,6 +10,9 @@
 package gorp
 
 import (
+	"reflect"
+
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -150,4 +153,32 @@ func (e *Entries[K, E]) ensureCap(n int) {
 		return
 	}
 	*e.entries = (*e.entries)[:0]
+}
+
+// isPointer reports whether E is a pointer type.
+func isPointer[E any]() bool { return reflect.TypeFor[E]().Kind() == reflect.Pointer }
+
+// isNil reports whether e, of a pointer type E, is nil.
+func isNil[E any](e E) bool {
+	var zero E
+	return any(e) == any(zero)
+}
+
+// decode decodes data into e. For a pointer E, it decodes into a new value and points e
+// at it, so the result of an earlier decode does not change.
+func decode[E any](d encoding.Decoder, data []byte, e *E) error {
+	if !isPointer[E]() {
+		return d.Decode(data, e)
+	}
+	return decodePointer(d, data, e)
+}
+
+// decodePointer is decode for a pointer E.
+func decodePointer[E any](d encoding.Decoder, data []byte, e *E) error {
+	v := reflect.New(reflect.TypeFor[E]().Elem())
+	if err := d.Decode(data, v.Interface()); err != nil {
+		return err
+	}
+	reflect.ValueOf(e).Elem().Set(v)
+	return nil
 }

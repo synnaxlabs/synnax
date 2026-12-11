@@ -19,6 +19,7 @@ import (
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -40,7 +41,18 @@ type Module struct {
 	//
 	// [REQUIRED]
 	BatchCapacity uint32
-	arena         *arena
+	// InputsJoined marks a module whose nodes take inputs that a join pairs by sample
+	// time. A node's outputs then take the alignment and time range of the input that
+	// gives their stamps, not the sum of its inputs' alignments.
+	//
+	// [OPTIONAL] - Defaults to false.
+	InputsJoined bool
+	// FaultGuard checks each panic that a node recovers, and each error of a guest call
+	// that wraps a panic that wazero recovered from a host function.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
+	arena      *arena
 }
 
 // Create returns a node that calls the function cfg names. It returns a validation
@@ -108,6 +120,8 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		stringOutputs: kindFlags(irFn.Outputs, types.KindString),
 		strings:       w.Strings,
 		channels:      w.Channels,
+		inputsJoined:  w.InputsJoined,
+		faultGuard:    w.FaultGuard,
 	}
 	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
 		return nil, err

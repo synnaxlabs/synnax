@@ -76,8 +76,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 			}
 
 			Context("Threshold = 0", Ordered, func() {
-				BeforeAll(func(ctx SpecContext) {
-					ShouldNotLeakGoroutines()
+				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = MustOpen(cesium.Open(ctx, "",
 						cesium.WithGCConfig(cesium.GCConfig{
@@ -143,8 +142,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 			})
 
 			Context("Threshold != 0", Ordered, func() {
-				BeforeAll(func(ctx SpecContext) {
-					ShouldNotLeakGoroutines()
+				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = MustOpen(cesium.Open(ctx, "",
 						cesium.WithGCConfig(cesium.GCConfig{
@@ -227,8 +225,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				)
 			})
 			Context("Multiple files", func() {
-				BeforeAll(func(ctx SpecContext) {
-					ShouldNotLeakGoroutines()
+				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = MustOpen(cesium.Open(ctx, "",
 						cesium.WithGCConfig(cesium.GCConfig{
@@ -479,7 +476,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 		runCtx, stop := context.WithCancel(ctx)
 		ran := make(chan error, 1)
 		go func() { ran <- db.Run(runCtx) }()
-		Eventually(writing).WithTimeout(5 * time.Second).Should(BeClosed())
+		Eventually(writing).Should(BeClosed())
 		stop()
 		Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 		release()

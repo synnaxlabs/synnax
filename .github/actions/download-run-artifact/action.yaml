@@ -1,0 +1,62 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Download run artifact
+description:
+  Downloads an artifact of another workflow run. When the download fails, it waits for
+  the REST budget of the token to reset, then tries one more time. Needs .github/scripts
+  at the root of the workspace.
+
+inputs:
+  name:
+    description: Name of the artifact
+    required: true
+  path:
+    description: Directory to download the artifact into
+    required: true
+  run-id:
+    description: ID of the workflow run that holds the artifact
+    required: true
+  max-wait-seconds:
+    description:
+      Longest wait for the REST budget to reset. Keep it below the job's timeout.
+    default: "900"
+
+runs:
+  using: composite
+  steps:
+    # A download from another run calls the REST API with the GITHUB_TOKEN, and every
+    # job of the repository spends the same hourly budget of that token.
+    - name: Download the artifact
+      id: first
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        run-id: ${{ inputs.run-id }}
+        github-token: ${{ github.token }}
+
+    # A failure that was not a rate limit fails again on the second try.
+    - name: Wait for the REST budget
+      if: steps.first.outcome == 'failure'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MAX_WAIT_SECONDS: ${{ inputs.max-wait-seconds }}
+      run: .github/scripts/wait_rest_budget.sh "$MAX_WAIT_SECONDS"
+
+    - name: Download the artifact again
+      if: steps.first.outcome == 'failure'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        run-id: ${{ inputs.run-id }}
+        github-token: ${{ github.token }}
