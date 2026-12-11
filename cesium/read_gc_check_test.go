@@ -27,8 +27,7 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 	for fsName, makeFS := range FileSystems {
 		Context("FS: "+fsName, func() {
 			// Only the old layout keeps versions of an index for a read. The pointer
-			// log
-			// reads a view of the log, and its files do not shrink at a collection.
+			// log reads a view of the log, and its files do not shrink at a collection.
 			It("Should give each sample of a domain that no delete touched, with no "+
 				"error, when a delete of an earlier range and a garbage collection run "+
 				"during a chunk read of the domain",
