@@ -80,13 +80,18 @@ class Harness:
         """Sets the Sedosaur Review check runs of a commit."""
         self.gh.serve(f"api */commits/{sha}/check-runs*", {"check_runs": list(runs)})
 
-    def run(self) -> tuple[str, str]:
-        """Runs the script and returns the (state, description) it reports."""
+    def report(self) -> tuple[str, str, str]:
+        """Runs the script and returns the (state, description, head) it reports."""
         result = subprocess.run(
             [str(SCRIPT), "42"], env=self.env, capture_output=True, text=True
         )
         assert result.returncode == 0, result.stderr
-        state, description = result.stdout.rstrip("\n").split("\t")
+        state, description, head = result.stdout.rstrip("\n").split("\t")
+        return state, description, head
+
+    def run(self) -> tuple[str, str]:
+        """Runs the script and returns the (state, description) it reports."""
+        state, description, _ = self.report()
         return state, description
 
 
@@ -369,6 +374,32 @@ class TestTier:
         harness.env["GH_API_RETRY_DELAY"] = "0"
         harness.gh.fail(route, "unexpected end of JSON input")
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
+
+
+class TestHead:
+    """Tests for the commit the script reports it judged."""
+
+    def test_reports_the_head_it_judged(self, harness: Harness) -> None:
+        assert harness.report()[2] == "head"
+
+    def test_reports_the_head_while_it_waits_for_a_tier(self, harness: Harness) -> None:
+        harness.pull("someone", "core")
+        assert harness.report() == (
+            "pending",
+            "waiting for one label: review/bot or review/human",
+            "head",
+        )
+
+    def test_reports_the_head_of_a_dependabot_pull_request(
+        self, harness: Harness
+    ) -> None:
+        harness.pull("dependabot[bot]")
+        assert harness.report()[::2] == ("success", "head")
+
+    def test_reads_the_pull_request_once(self, harness: Harness) -> None:
+        harness.report()
+        reads = [c for c in harness.gh.calls() if c[1].endswith("/pulls/42")]
+        assert len(reads) == 1
 
 
 class TestHold:

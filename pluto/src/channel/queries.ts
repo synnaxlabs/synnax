@@ -9,6 +9,7 @@
 
 import {
   AccessDeniedError,
+  actions,
   calculation,
   channel,
   DataType,
@@ -42,6 +43,15 @@ import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Synnax } from "@/synnax";
 
+/**
+ * The description of a channel without its outer whitespace, checked by the rule the
+ * Core stores it under.
+ */
+export const descriptionZ = z
+  .string()
+  .trim()
+  .pipe(channel.payloadZ.shape.description.unwrap());
+
 export const formSchema = channel.payloadZ
   .pick({
     key: true,
@@ -55,6 +65,7 @@ export const formSchema = channel.payloadZ
   })
   .extend({
     name: channel.nameZ,
+    description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
   })
@@ -89,6 +100,7 @@ export const calculatedFormSchema = z.object({
   calculation: calculation.keyZ.optional(),
   name: channel.nameZ,
   group: group.keyZ.optional(),
+  description: descriptionZ,
   expression: z
     .string()
     .min(1, "Expression must not be empty")
@@ -234,13 +246,18 @@ const updateForm = async ({
 }: Flux.FormUpdateParams<typeof formSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
+  values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const ch = await client.channels.create(values);
     set(formPath.key, ch.key);
     return;
   }
+  const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
+    "description",
+  ]);
   if (stored?.name !== values.name)
-    await client.channels.dispatch(values.key, channel.rename({ name: values.name }));
+    edits.unshift(channel.rename({ name: values.name }));
+  if (edits.length > 0) await client.channels.dispatch(values.key, edits);
 };
 
 export type FormQuery = RetrieveQuery;
@@ -265,6 +282,7 @@ type CalculatedFormValues = z.infer<typeof calculatedFormSchema>;
 export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   key: 0,
   name: "",
+  description: "",
   expression: "",
   operations: [ZERO_OPERATION],
 };
@@ -302,6 +320,7 @@ const toCalculatedFormValues = (
   calculation: calc.key,
   name: ch.name,
   group: ch.group,
+  description: ch.payload.description ?? "",
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
 });
@@ -376,6 +395,7 @@ const updateCalculatedForm = async ({
   discard,
 }: Flux.FormUpdateParams<typeof calculatedFormSchema>) => {
   const values = value();
+  values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
     const calc = await client.calculations.create({
       name: values.name,
@@ -385,14 +405,25 @@ const updateCalculatedForm = async ({
     });
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);
+    if (values.description !== "")
+      await client.channels.dispatch(
+        calc.output,
+        channel.set({ path: ["description"], value: values.description }),
+      );
     return;
   }
   const edits = calculationEdits(stored, base, values);
-  const rename =
-    stored?.name === values.name ? null : channel.rename({ name: values.name });
-  // The rename carries no base, so when the calculation edit after it fails, no base
-  // that the Core no longer holds stays in the form.
-  if (rename != null) await client.channels.dispatch(values.key, rename);
+  const channelEdits: channel.Action[] = actions.diffFields(
+    channel.payloadZ,
+    stored,
+    values,
+    ["description"],
+  );
+  if (stored?.name !== values.name)
+    channelEdits.unshift(channel.rename({ name: values.name }));
+  // The channel edits carry no base, so when the calculation edit after them fails, no
+  // base that the Core no longer holds stays in the form.
+  if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
   if (edits.length === 0) return;
   const key = calculationOf(values.calculation);
   try {
@@ -515,3 +546,25 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
     return data;
   },
 });
+
+export interface SetDescriptionParams {
+  key: channel.Key;
+  /** The description of the channel. An empty one removes it. */
+  description: string;
+}
+
+export const { useUpdate: useSetDescription } = Flux.createUpdate<SetDescriptionParams>(
+  {
+    name: RESOURCE_NAME,
+    verbs: verbs.UPDATE,
+    update: async ({ client, data }) => {
+      const { key } = data;
+      const value = descriptionZ.parse(data.description);
+      await client.channels.dispatch(
+        key,
+        channel.set({ path: ["description"], value }),
+      );
+      return data;
+    },
+  },
+);

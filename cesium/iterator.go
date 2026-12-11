@@ -311,7 +311,7 @@ func (i *Iterator) readInChunks(
 	var (
 		ends, last = i.startChunks(ctx, span, prev)
 		n          = max(1, i.chunkSize/int64(max(1, len(i.internal))))
-		// probed holds the indexes that the end of the chunk was found on.
+		// probed holds the clocks that the end of the chunk was found on.
 		probed = make(set.Set[channel.Key], len(i.internal))
 	)
 	for {
@@ -319,12 +319,10 @@ func (i *Iterator) readInChunks(
 		end := last
 		clear(probed)
 		for j, u := range i.internal {
-			idx := u.Channel.Clock()
-			if u.View().End >= ends[j] || probed.Contains(idx) {
+			if u.View().End >= ends[j] {
 				continue
 			}
-			probed.Add(idx)
-			chunkEnd, err := u.EndAfter(ctx, n)
+			chunkEnd, err := i.probe(ctx, u, n, probed)
 			if err != nil {
 				return false, err
 			}
@@ -353,6 +351,41 @@ func (i *Iterator) readInChunks(
 			return ok, nil
 		}
 	}
+}
+
+// probe returns the earliest chunk end that holds the next n samples of u, over each
+// clock of u that probed does not hold, and adds those clocks to probed. On the pointer
+// log, the clocks of u are those of its view. It returns telem.TimeStampMax when probed
+// holds every clock of u.
+func (i *Iterator) probe(
+	ctx context.Context,
+	u *unary.Iterator,
+	n int64,
+	probed set.Set[channel.Key],
+) (telem.TimeStamp, error) {
+	home := u.Channel.Clock()
+	c := i.clock(home)
+	if c == nil {
+		if probed.Contains(home) {
+			return telem.TimeStampMax, nil
+		}
+		probed.Add(home)
+		return u.EndAfter(ctx, n)
+	}
+	end := telem.TimeStampMax
+	for k := range c.clocks() {
+		idx := c.index(k)
+		if probed.Contains(idx.Channel.Key) {
+			continue
+		}
+		probed.Add(idx.Channel.Key)
+		chunkEnd, err := idx.EndAfter(ctx, u.View().End, n)
+		if err != nil {
+			return 0, channel.Wrap(u.Channel.Key, err)
+		}
+		end = min(end, chunkEnd)
+	}
+	return end, nil
 }
 
 // startChunks moves the iterator of each channel to the start of the range of a read

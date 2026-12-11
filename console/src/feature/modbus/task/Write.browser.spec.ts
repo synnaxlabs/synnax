@@ -32,7 +32,7 @@ import { awaitTextEditingElement, commitTextEdit, getIconButton } from "@/testut
 
 const client = createTestClient();
 
-preloadForms(Modbus.Task.FORMS);
+await preloadForms(Modbus.Task.FORMS);
 
 // The channels of the task, while no menu is open.
 const getItems = () => screen.queryAllByRole("option");
