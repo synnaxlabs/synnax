@@ -232,8 +232,8 @@ type Writer struct {
 	// closed stores whether the writer is closed. Operations like Write and Commit do
 	// not succeed on closed writers.
 	closed bool
-	// wroteAt is the commit count of the shared writer at the writer's last write or
-	// commit.
+	// wroteAt is the commit count of the shared writer at the writer's last write, or
+	// at its commit of the samples before that write.
 	wroteAt uint64
 	// wrote is the session of the writer's last write. wroteFrom and wroteTo are the
 	// sample counts of that session before and after the write, and before is the last
@@ -789,18 +789,23 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	if w.closed {
 		return 0, w.wrapError(ErrWriterClosed)
 	}
-	ts, _, _, err := w.commitWithEnd(ctx, telem.TimeStamp(0), nil, nil, false)
+	var end telem.TimeStamp
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		var cErr error
+		end, cErr = w.commitTo(ctx, dw, 0, nil)
+		return cErr
+	})
 	if err != nil {
 		return 0, w.wrapError(err)
 	}
-	return ts, nil
+	return end, nil
 }
 
 // stored reports whether the series of the writer's last write is stored through a
 // non-zero end. When the domain of the write ended, it is if a commit of the domain
-// held the write. Otherwise it is when a commit of another holder after the write
-// stored the domain that the writer shares with the other holders of its claim, and the
-// domain reaches end or starts at or after it.
+// held the write. Otherwise it is when a commit after the write stored the domain that
+// the writer shares with the other holders of its claim, and the domain reaches end or
+// starts at or after it.
 func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	if end.IsZero() {
 		return false
@@ -816,27 +821,19 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 // of the domain when that is after end. A zero end commits every written sample of the
 // domain through the last one. It leaves the commit when the series of the writer's
 // last write is stored through a non-zero end: the end of the domain of the write
-// committed it, or a commit of another holder after the write stored the domain that
-// the writer shares with the other holders of its claim, and the domain reaches end or
-// starts at or after it. When g is not nil, readers see the commit only once g
-// publishes. It calls a non-nil skip first with no lock and skips at once on true.
-// Otherwise it calls skip again under the claim's lock, so the decision holds for the
-// commit. It returns true for left when it leaves the commit, and true for skipped when
-// it skips the commit for skip.
+// committed it, or a commit after the write stored the domain that the writer shares
+// with the other holders of its claim, and the domain reaches end or starts at or after
+// it. It checks whether to leave the commit before it calls skip, and calls skip under
+// the claim's lock, so the decision holds for the commit. When g is not nil, readers
+// see the commit only once g publishes. It returns true for left when it leaves the
+// commit, and true for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
 	g *domain.Group,
 	skip func(channel.Key) bool,
 ) (left, skipped bool, err error) {
-	if w.closed {
-		return false, false, w.wrapError(ErrWriterClosed)
-	}
-	if skip != nil && skip(w.Channel.Key) {
-		return false, true, nil
-	}
-	_, skipped, left, err = w.commitWithEnd(ctx, end, g, skip, true)
-	return left, skipped, w.wrapError(err)
+	return w.CommitIndexHeldUnless(ctx, end, g, skip, func() error { return nil })
 }
 
 // CommitIndexHeldUnless commits the written series as CommitHeldUnless does, then calls
@@ -909,6 +906,7 @@ func (w *Writer) CommitBeforeLastWriteUnless(
 			if err := w.commitAt(ctx, dw, w.before+1, w.wroteFrom, nil); err != nil {
 				return err
 			}
+			w.wroteAt = dw.commits
 		}
 		thenErr = then()
 		return nil
@@ -917,33 +915,6 @@ func (w *Writer) CommitBeforeLastWriteUnless(
 		return false, w.wrapError(err)
 	}
 	return skipped, thenErr
-}
-
-func (w *Writer) commitWithEnd(
-	ctx context.Context,
-	end telem.TimeStamp,
-	g *domain.Group,
-	skip func(channel.Key) bool,
-	leaveHeld bool,
-) (telem.TimeStamp, bool, bool, error) {
-	skipped, left := false, false
-	err := w.claim.Use(func(dw *sharedWriter) error {
-		if skip != nil && skip(w.Channel.Key) {
-			skipped = true
-			return nil
-		}
-		if leaveHeld && w.stored(dw, end) {
-			left = true
-			return nil
-		}
-		var err error
-		end, err = w.commitTo(ctx, dw, end, g)
-		return err
-	})
-	if err != nil {
-		return 0, false, false, err
-	}
-	return end, skipped, left, nil
 }
 
 // writeRange returns the stamps of a write of n samples from start: through last when
@@ -1072,7 +1043,6 @@ func (w *Writer) commitAt(
 	}
 	dw.commits++
 	dw.session.committed = k
-	w.wroteAt = dw.commits
 	dw.tracker.publish(end, k)
 	return nil
 }
