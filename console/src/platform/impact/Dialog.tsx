@@ -473,33 +473,30 @@ const intoOf = (change: impact.Change): group.Key | undefined => {
   return undefined;
 };
 
-/** Returns the names of the group with key and of each group above it, from the top. */
-const retrievePath = async (client: Client, key: group.Key): Promise<string> => {
-  const [[target], above] = await Promise.all([
+/**
+ * Returns the names of the group with key and of each group above it, from the top, as
+ * the client caches them after a read, or undefined when a group on the path is gone.
+ */
+const retrievePath = async (
+  client: Client,
+  key: group.Key,
+): Promise<string | undefined> => {
+  await Promise.all([
     client.groups.retrieve([key]),
     client.groups.retrieve({ ancestorsOf: [key] }),
   ]);
-  const byKey = new Map(above.map((g) => [g.key, g]));
-  const names: string[] = [];
-  const passed = new Set<group.Key>();
-  let at: group.Group | undefined = target;
-  while (at != null && !passed.has(at.key)) {
-    passed.add(at.key);
-    names.push(at.name);
-    at = at.parent?.type === "group" ? byKey.get(at.parent.key) : undefined;
-  }
-  return names.reverse().join(".");
+  return client.groups.getCachedPath(key)?.join(".");
 };
 
 /**
  * Returns the names of the records of change as the Core holds them now, and the path
- * of the group that a move goes to. A record that the Core no longer finds keeps its
- * name from opened, the names that the dialog opened with.
+ * of the group that a move goes to. A record or a path that the Core no longer finds
+ * keeps its text from opened, the heading that the dialog opened with.
  */
 const retrieveHeading = async (
   client: Client,
   change: impact.Change,
-  opened: string[],
+  opened: Heading,
 ): Promise<Heading> => {
   const ids = subjectsOf(change);
   const into = intoOf(change);
@@ -509,8 +506,8 @@ const retrieveHeading = async (
   ]);
   const byID = new Map(found.map((r) => [resource.idToString(r.id), r.name]));
   return {
-    names: ids.map((id, i) => byID.get(resource.idToString(id)) ?? opened[i]),
-    to,
+    names: ids.map((id, i) => byID.get(resource.idToString(id)) ?? opened.names[i]),
+    to: to ?? opened.to,
   };
 };
 
@@ -637,7 +634,7 @@ const createView = async (
   change: impact.Change,
   plan: impact.Plan,
   previous: impact.Plan | null,
-  opened: string[],
+  opened: Heading,
 ): Promise<View> => {
   const ids = plan.entries.filter((e) => e.path == null).map((e) => e.record);
   const [found, heading] = await Promise.all([
@@ -1532,7 +1529,7 @@ const Dialog = ({
         const planned = await client.impact.plan(change, {
           picks: picksOf(request.picks),
         });
-        next = await createView(client, change, planned, shown, names);
+        next = await createView(client, change, planned, shown, { names, to });
       } catch (e) {
         failure = e;
       }
