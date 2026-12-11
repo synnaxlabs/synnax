@@ -5398,10 +5398,41 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 			write(ctx, u, 12)
 			Expect(mustCommit(ctx, u)).To(Equal(12*telem.SecondTS + 1))
 			write(ctx, s, 11)
-			mustCommit(ctx, s)
+			Expect(mustCommit(ctx, s)).To(Equal(11*telem.SecondTS + 1))
 			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
 			Expect(stored.Series).To(HaveLen(1))
 			Expect(stored.Series[0]).To(MatchSeriesDataV[int64](10, 11))
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable(
+		"Should write the data of a writer past a gap that a skip left, behind the "+
+			"end of a commit of a stream-only writer",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10)
+			half := 11*telem.SecondTS + 500*telem.MillisecondTS
+			MustSucceed2(u.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{telem.NewSeriesV(half), telem.NewSeriesV[int64](11)},
+			), nil))
+			Expect(mustCommit(ctx, u)).To(Equal(half + 1))
+			MustSucceed2(s.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(11),
+					telem.NewSeriesV[int64](11),
+				},
+			), func(k cesium.ChannelKey) bool { return k == data }))
+			write(ctx, s, 12)
+			Expect(mustCommit(ctx, s)).To(Equal(12*telem.SecondTS + 1))
+			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			Expect(stored.Series).To(HaveLen(2))
+			Expect(stored.Series[0]).To(MatchSeriesDataV[int64](10))
+			Expect(stored.Series[1]).To(MatchSeriesDataV[int64](12))
 		},
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),

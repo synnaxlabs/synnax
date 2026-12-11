@@ -197,6 +197,16 @@ func (w *sharedWriter) setStart(start telem.TimeStamp) error {
 	return nil
 }
 
+// floorEnd returns end, or the end of the last commit of the domain when that is later
+// and the domain has no preset end. An unstored holder can commit past every stamp that
+// a stored sample gives, and the domain refuses a commit that ends before its last one.
+func (w *sharedWriter) floorEnd(end telem.TimeStamp) telem.TimeStamp {
+	if !w.End.IsZero() {
+		return end
+	}
+	return max(end, w.CommitEnd())
+}
+
 func (w *sharedWriter) endDomain(ctx context.Context) error {
 	if w.Len() == 0 {
 		return nil
@@ -751,7 +761,7 @@ func (w *Writer) stampedEnd(
 	if err != nil {
 		return 0, err
 	}
-	return max(approx.Lower+1, dw.CommitEnd()), nil
+	return dw.floorEnd(approx.Lower + 1), nil
 }
 
 // checkOwnStamped returns an error that wraps index.ErrDiscontinuous when an end that
@@ -897,13 +907,13 @@ func (w *Writer) CommitIndexHeldUnless(
 }
 
 // CommitBeforeLastWriteUnless commits the samples of the shared domain that came before
-// the writer's last write, through the stamp before it, then calls then, unless skip
-// returns true for the channel. It does both under the claim's lock, so no holder of
-// the claim writes between them. It calls a non-nil skip first with no lock and skips
-// at once on true. Otherwise it calls skip again under the claim's lock. It returns
-// true when it skipped, and returns the error of then as it is. then can lock the
-// claims of other channels, so code that holds one of those claims must not wait for
-// this one.
+// the writer's last write, through the stamp before it or the end of the last commit of
+// the domain when that is later, then calls then, unless skip returns true for the
+// channel. It does both under the claim's lock, so no holder of the claim writes
+// between them. It calls a non-nil skip first with no lock and skips at once on true.
+// Otherwise it calls skip again under the claim's lock. It returns true when it
+// skipped, and returns the error of then as it is. then can lock the claims of other
+// channels, so code that holds one of those claims must not wait for this one.
 func (w *Writer) CommitBeforeLastWriteUnless(
 	ctx context.Context,
 	skip func(channel.Key) bool,
@@ -924,7 +934,8 @@ func (w *Writer) CommitBeforeLastWriteUnless(
 			return nil
 		}
 		if w.wrote == dw.session && w.wroteFrom > dw.session.committed {
-			if err := w.commitAt(ctx, dw, w.before+1, w.wroteFrom, nil); err != nil {
+			end := dw.floorEnd(w.before + 1)
+			if err := w.commitAt(ctx, dw, end, w.wroteFrom, nil); err != nil {
 				return err
 			}
 			w.wroteAt = dw.commits
@@ -1031,12 +1042,9 @@ func (w *Writer) commitEnd(
 		// Add 1 to the end timestamp because the end timestamp is exclusive.
 		end = approx.Lower + 1
 	}
-	// Another holder of the claim may have written samples through a later stamp.
-	end = max(end, dw.highWaterMark+1)
-	// A holder that does not store commits through stamps that no stored sample gives.
-	if dw.End.IsZero() {
-		end = max(end, dw.CommitEnd())
-	}
+	// Another holder of the claim may have written samples through a later stamp, or
+	// committed past them.
+	end = dw.floorEnd(max(end, dw.highWaterMark+1))
 	// A sample that another writer of the session wrote with no stamp may lie past end.
 	if !w.Channel.IsIndex && dw.shared {
 		if n := dw.tracker.count(dw.Writer); n > dw.stamped {
