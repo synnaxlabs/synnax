@@ -690,13 +690,13 @@ func (s *Service) buildModules(
 	return nil
 }
 
-// buildFailed builds alone each module that the compile of b failed to load, as
-// buildIn does. The compile reads a module through the loader with no guard of the
-// lists of the module, so a module whose bare name reads a kept channel in a folder
-// fails there as an unknown name. Alone, it fails with the path of that channel. b.err
-// joins the failure of each module that does not build alone, named by its path, before
-// its own. A path that holds no module is left out. buildFailed reads through snap and
-// records each lookup in b.
+// buildFailed builds alone each module that the compile of b failed to load, as buildIn
+// does. The compile reads a module through the loader with no guard of the lists of the
+// module, so a module whose bare name reads a kept channel in a folder fails there as
+// an unknown name. Alone, the guard of its lists refuses the bare name. b.err joins the
+// failure of each module that does not build alone, named by its path, before its own.
+// A path that holds no module is left out. buildFailed reads through snap and records
+// each lookup in b.
 func (s *Service) buildFailed(ctx context.Context, snap gorp.Snapshot, b *Build) error {
 	moduleKey := s.checkedModuleKey(snap, b.lookups)
 	var failures []error

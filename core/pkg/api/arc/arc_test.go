@@ -388,9 +388,12 @@ var _ = Describe("Service", func() {
 				IncludeProgram: true,
 			})).Error().To(SatisfyAll(
 				BeAssignableToTypeOf(apiarc.CompileError{}),
-				MatchError(ContainSubstring(`module "um_api_bad"`)),
-				MatchError(ContainSubstring("nope")),
-				MatchError(ContainSubstring("um_api_bad.f")),
+				MatchError(ContainSubstring(
+					`module "um_api_bad": 1:29 error [E4004]: undefined symbol: nope`,
+				)),
+				MatchError(ContainSubstring(
+					`1:7 error [E4000]: import failed: module "um_api_bad" does not compile`,
+				)),
 			))
 		})
 

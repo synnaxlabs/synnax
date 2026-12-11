@@ -336,13 +336,13 @@ var _ = Describe("BareGuard", Ordered, func() {
 					kept,
 				)).To(MatchError(SatisfyAll(
 					ContainSubstring(
-						`"nan" read a channel in a folder that Arc cannot read `+
-							`by its path, but a bare name now reads only a channel that is not `+
-							`in a folder`+"\n  note: open it in the editor to see the channel "+
-							`and how to fix it`,
+						`"nan" read a channel in a folder that Arc cannot read by `+
+							`its path, but a bare name now reads only a channel that `+
+							`is not in a folder`+"\n  note: open it in the editor to "+
+							"see the channel and how to fix it",
 					),
 					Not(ContainSubstring("an imported module holds")),
-					Not(ContainSubstring("math.nan")),
+					Not(ContainSubstring("math")),
 				)))
 			},
 		)
