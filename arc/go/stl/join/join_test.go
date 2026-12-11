@@ -352,7 +352,8 @@ var _ = Describe("Join", func() {
 				Expect(ps.changed).To(Equal([]int{0, 1}))
 				_, wantTime := joined(5, []float64{0, 0.25, 0.5, 0.75}, 0, 1, 2, 3)
 				want := telem.NewSeriesV("a", "a", "bb", "bb")
-				want.Alignment, want.TimeRange, want.Clock = 5, wantTime.TimeRange, clock
+				want.Alignment, want.TimeRange = 5, wantTime.TimeRange
+				want.Clock = clock
 				data, dataTime := p.output(1)
 				Expect(data).To(MatchSeries(want))
 				Expect(dataTime).To(MatchSeries(wantTime))
