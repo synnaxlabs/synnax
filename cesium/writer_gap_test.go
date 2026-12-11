@@ -98,6 +98,14 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 	dataOf := func(vals ...int64) cesium.Frame {
 		return telem.UnaryFrame(d, telem.NewSeriesV(vals...))
 	}
+	// yz returns a frame of y and z, with the same values in each.
+	yz := func(vals ...int64) cesium.Frame {
+		return telem.MultiFrame(
+			[]cesium.ChannelKey{y, z},
+			[]telem.Series{telem.NewSeriesV(vals...), telem.NewSeriesV(vals...)},
+		)
+	}
+	skipZ := func(k cesium.ChannelKey) bool { return k == z }
 	closeWriters := func(ws ...*cesium.Writer) {
 		GinkgoHelper()
 		for _, w := range ws {
@@ -499,23 +507,10 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 						telem.NewSeriesSecondsTSV(slices.Clone(stamps)...),
 					))).To(Succeed())
 					w := open(ctx, 10*telem.SecondTS, false, y, z)
-					frame := func(vals ...int64) cesium.Frame {
-						return telem.MultiFrame(
-							[]cesium.ChannelKey{y, z},
-							[]telem.Series{
-								telem.NewSeriesV(vals...),
-								telem.NewSeriesV(vals...),
-							},
-						)
-					}
-					mustWrite(ctx, w, frame(1, 2))
-					_, skipped := MustSucceed2(w.Write(
-						ctx,
-						frame(3),
-						func(k cesium.ChannelKey) bool { return k == z },
-					))
+					mustWrite(ctx, w, yz(1, 2))
+					_, skipped := MustSucceed2(w.Write(ctx, yz(3), skipZ))
 					Expect(skipped).To(BeTrue())
-					mustWrite(ctx, w, frame(4))
+					mustWrite(ctx, w, yz(4))
 					Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
 					closeWriters(w)
 					Expect(between(ctx, y, 10, 14)).To(Equal([]int64{1, 2, 3, 4}))
@@ -530,6 +525,42 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 					"when the index stamps a later sample",
 					[]telem.TimeStamp{10, 11, 12, 13, 14},
 				),
+			)
+			DescribeTable(
+				"Should start the domain of a data series that the first writes of a "+
+					"frame skipped at the stamp of its own first write",
+				func(ctx SpecContext, skips int) {
+					db = mustOpenDBOnFS(ctx, openFS())
+					create(ctx)
+					stamps := make([]telem.TimeStamp, skips+1)
+					for i := range stamps {
+						stamps[i] = telem.TimeStamp(10 + i)
+					}
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(stamps...),
+					))).To(Succeed())
+					w := open(ctx, 10*telem.SecondTS, false, y, z)
+					for i := range skips {
+						_, skipped := MustSucceed2(w.Write(ctx, yz(int64(i+1)), skipZ))
+						Expect(skipped).To(BeTrue())
+					}
+					mustWrite(ctx, w, yz(int64(skips+1)))
+					first := 10 + skips
+					Expect(mustCommit(ctx, w)).
+						To(Equal(telem.TimeStamp(first)*telem.SecondTS + 1))
+					closeWriters(w)
+					all := make([]int64, skips+1)
+					for i := range all {
+						all[i] = int64(i + 1)
+					}
+					Expect(between(ctx, y, 10, first+1)).To(Equal(all))
+					Expect(between(ctx, z, 10, first)).To(BeEmpty())
+					Expect(between(ctx, z, first, first+1)).
+						To(Equal([]int64{int64(skips + 1)}))
+				},
+				Entry("after one write that skipped it", 1),
+				Entry("after two writes that skipped it", 2),
 			)
 		})
 	}
