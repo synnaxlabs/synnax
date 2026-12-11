@@ -20,9 +20,9 @@ import { describe, expect, it } from "vitest";
 
 import { lineplot } from "@/lineplot/aether";
 
-describe("lineplot.Layout", () => {
+describe("lineplot.Coordinates", () => {
   describe("one segment", () => {
-    const layout = new lineplot.Layout([{ lower: 100, upper: 200 }], box.DECIMAL);
+    const layout = new lineplot.Coordinates([{ lower: 100, upper: 200 }], box.DECIMAL);
 
     it("should map the segment bounds onto the home view", () => {
       expect(layout.home(100)).toBeCloseTo(0);
@@ -42,7 +42,7 @@ describe("lineplot.Layout", () => {
     });
 
     it("should map positions across the viewport", () => {
-      const zoomed = new lineplot.Layout(
+      const zoomed = new lineplot.Coordinates(
         [{ lower: 100, upper: 200 }],
         box.construct({ x: 0.5, y: 0 }, { width: 0.25, height: 1 }),
       );
@@ -55,7 +55,7 @@ describe("lineplot.Layout", () => {
 
   describe("several segments", () => {
     // Spans of 10, 30, and 60 share the home view as 0.1, 0.3, and 0.6.
-    const layout = new lineplot.Layout(
+    const layout = new lineplot.Coordinates(
       [
         { lower: 0, upper: 10 },
         { lower: 1000, upper: 1030 },
@@ -262,9 +262,9 @@ describe("lineplot.spans", () => {
   });
 });
 
-describe("lineplot.Layout.span", () => {
+describe("lineplot.Coordinates.span", () => {
   it("should give a line with no span every value", () => {
-    const layout = new lineplot.Layout([{ lower: 0, upper: 1 }], box.DECIMAL);
+    const layout = new lineplot.Coordinates([{ lower: 0, upper: 1 }], box.DECIMAL);
     expect(layout.span("x")).toEqual(bounds.INFINITE);
   });
 });
@@ -342,8 +342,8 @@ describe("lineplot.collapse", () => {
   });
 });
 
-describe("lineplot.Layout.segment", () => {
-  const layout = new lineplot.Layout(
+describe("lineplot.Coordinates.segment", () => {
+  const layout = new lineplot.Coordinates(
     [
       { lower: 0, upper: 10 },
       { lower: 100, upper: 110 },
@@ -403,7 +403,7 @@ describe("lineplot.join", () => {
   });
 });
 
-describe("lineplot.Layout.gapAt", () => {
+describe("lineplot.Coordinates.gapAt", () => {
   const PIECES = [
     { lower: 0, upper: 10 },
     { lower: 100, upper: 110 },
@@ -411,7 +411,7 @@ describe("lineplot.Layout.gapAt", () => {
   ];
   const layout = (open: number[]) => {
     const { segments: s, gaps } = lineplot.join(PIECES, open);
-    return new lineplot.Layout(s, box.DECIMAL, new Map(), gaps);
+    return new lineplot.Coordinates(s, box.DECIMAL, new Map(), gaps);
   };
 
   it("should find the closed gap whose seam is within tolerance", () => {
@@ -438,7 +438,7 @@ describe("lineplot.Layout.gapAt", () => {
   });
 });
 
-describe("lineplot.Layout breaks", () => {
+describe("lineplot.Coordinates breaks", () => {
   const PIECES = [
     { lower: 0, upper: 10 },
     { lower: 100, upper: 110 },
@@ -446,7 +446,7 @@ describe("lineplot.Layout breaks", () => {
   ];
   const layout = (open: number[]) => {
     const { segments: s, gaps } = lineplot.join(PIECES, open);
-    return new lineplot.Layout(s, box.DECIMAL, new Map(), gaps);
+    return new lineplot.Coordinates(s, box.DECIMAL, new Map(), gaps);
   };
 
   it("should list the home position of each seam", () => {

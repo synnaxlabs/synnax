@@ -114,12 +114,12 @@ describe("Line on two clocks", () => {
       "samples after a read of y bounds and a find",
     () => {
       const m = mount(read(Y, Y_SECONDS, 2));
-      m.line.render(PROPS);
+      lineTest.frame(m.line, PROPS);
       const from = m.calls.length;
       const alloc = vi.spyOn(Series, "alloc");
       m.line.yBounds({ lower: 0, upper: 100 });
       m.line.findByXValue(PROPS, 20);
-      m.line.render(PROPS);
+      lineTest.frame(m.line, PROPS);
       expect(alloc).not.toHaveBeenCalled();
       alloc.mockRestore();
       expect(

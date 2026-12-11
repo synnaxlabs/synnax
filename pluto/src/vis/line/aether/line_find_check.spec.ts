@@ -113,7 +113,7 @@ const findIn = (
     },
   });
   const l = h.child<line.Line>("line");
-  l.render(PROPS);
+  lineTest.frame(l, PROPS);
   return l.findByXValue(PROPS, target).value;
 };
 
