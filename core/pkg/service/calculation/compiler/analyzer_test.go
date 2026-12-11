@@ -753,7 +753,7 @@ var _ = Describe("Scopes", func() {
 		Expect(sym.Kind).To(Equal(symbol.KindChannel))
 	})
 
-	It("Should hold the scopes of an expression that returns no value", func(
+	It("Should hold only the scopes of an expression that returns no value", func(
 		ctx SpecContext,
 	) {
 		a := compiler.NewAnalyzer(StaticResolver{sensor})
@@ -762,6 +762,11 @@ var _ = Describe("Scopes", func() {
 			Expression: "sensor := 1.0\nsensor + 1",
 		})
 		Expect(err).To(MatchError(ContainSubstring("returns no value")))
+		Expect(res.ChanDataType).To(BeZero())
+		Expect(res.ExpressionReturnType).To(BeZero())
+		Expect(res.Deps).To(BeEmpty())
+		Expect(res.Reads).To(BeEmpty())
+		Expect(res.Unresolved).To(BeEmpty())
 		Expect(res.Scoped()).To(BeTrue())
 		sym := MustSucceed(res.ScopeAt(2, 0).Resolve(ctx, "sensor"))
 		Expect(sym.Kind).ToNot(Equal(symbol.KindChannel))
