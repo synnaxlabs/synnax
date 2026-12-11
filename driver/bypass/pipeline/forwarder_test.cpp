@@ -2800,6 +2800,7 @@ TEST_F(ForwarderSpoolTest, SpoolsTheRefusedFramesOfASpillOnceTheCoreIsLost) {
     auto spooled = this->spooled();
     std::ranges::sort(spooled);
     std::vector<float> want;
+    want.reserve(written.load());
     for (int i = 0; i < written.load(); i++)
         want.push_back(static_cast<float>(i));
     ASSERT_EQ(spooled, want);
