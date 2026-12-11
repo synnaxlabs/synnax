@@ -10,6 +10,7 @@
 package text_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -33,6 +34,16 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
+
+// mustAnalyze parses and analyzes source with the standard library and extras in scope,
+// and expects no diagnostics.
+func mustAnalyze(ctx context.Context, source string, extras ...symbol.Symbol) ir.IR {
+	GinkgoHelper()
+	parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+	inter, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, extras...))
+	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	return inter
+}
 
 // findNodeByKey finds a node by key and asserts it exists.
 func findNodeByKey(nodes ir.Nodes, key string) ir.Node {
@@ -276,13 +287,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				counter := vars[0]
@@ -339,13 +344,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(variableNodes(inter)).To(BeEmpty())
 				writeKey := nodeWriting(inter, 902)
 				Expect(writeKey).ToNot(BeEmpty())
@@ -416,13 +415,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				Expect(vars[0].Type).To(Equal("stateful_variable"))
@@ -443,13 +436,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				found := false
 				for _, e := range inter.Edges {
 					if e.Target.Param == "channel" &&
@@ -482,13 +469,7 @@ var _ = Describe("Text", func() {
 				source := `import math
 			cpu := sensor_f
 			cpu -> math.avg() -> out_f`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				Expect(nodeReading(inter, 905)).ToNot(BeEmpty(),
 					"expected an on-node reading the aliased channel")
 				Expect(nodeWriting(inter, 906)).ToNot(BeEmpty())
@@ -531,13 +512,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				found := false
 				for _, e := range inter.Edges {
 					if e.Target.Param == "channel" &&
@@ -687,13 +662,7 @@ var _ = Describe("Text", func() {
 					Type: types.Chan(types.String()),
 					ID:   950,
 				}}, varResolver...)
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				scale := findNodeByKey(inter.Nodes, "scale_0")
 				Expect(scale.Type).To(Equal(compiler.ScaleSyntheticPrefix + "scale_0"))
 				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal(from))
@@ -1389,13 +1358,7 @@ var _ = Describe("Text", func() {
 
 		It("Should sample a computed config input per fire", func(ctx SpecContext) {
 			source := `count_ch -> wait(duration=1s+1s) -> flag_ch`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			inter, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, varResolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			inter := mustAnalyze(ctx, source, varResolver...)
 			duration := MustBeOk(
 				findNodeByKey(inter.Nodes, "wait_0").Inputs.Get("duration"),
 			)
@@ -1431,13 +1394,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				var ref types.Param
@@ -1491,13 +1448,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				found := false
@@ -1538,13 +1489,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				Expect(variableNodes(inter)).To(BeEmpty())
 				found := false
 				for _, n := range inter.Nodes {
@@ -1574,13 +1519,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				Expect(vars[0].Type).To(Equal("stateful_variable"))
@@ -1628,13 +1567,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				Expect(vars[0].Type).To(Equal("stateful_variable"))
@@ -1668,13 +1601,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(variableNodes(inter)).To(BeEmpty())
 				found := false
 				for _, n := range inter.Nodes {
@@ -1707,13 +1634,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			inter, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, resolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			inter := mustAnalyze(ctx, source, resolver...)
 			Expect(variableNodes(inter)).To(BeEmpty())
 			found := false
 			for _, n := range inter.Nodes {
@@ -1754,13 +1675,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				found := false
@@ -1792,13 +1707,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			inter, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, varResolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			inter := mustAnalyze(ctx, source, varResolver...)
 			Expect(variableNodes(inter)).To(BeEmpty())
 			found := false
 			for _, n := range inter.Nodes {
@@ -1827,13 +1736,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				tag := MustBeOk(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
@@ -1859,13 +1762,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				tag := MustBeOk(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
@@ -1929,13 +1826,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				duration := MustBeOk(
 					findNodeByKey(inter.Nodes, "wait_0").Inputs.Get("duration"),
 				)
@@ -1998,13 +1889,7 @@ var _ = Describe("Text", func() {
 				inline stage {
 				    inline main
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2042,13 +1927,7 @@ var _ = Describe("Text", func() {
 				inline stage {
 				    inline main
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, varResolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2079,13 +1958,7 @@ var _ = Describe("Text", func() {
 				inline stage {
 				    inline main
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, varResolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2117,13 +1990,7 @@ var _ = Describe("Text", func() {
 				inline stage {
 				    inline main
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, resolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, resolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2152,13 +2019,7 @@ var _ = Describe("Text", func() {
 				inline stage {
 				    inline main
 				}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				noEmptyEdgeTargets(inter)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
@@ -2185,13 +2046,7 @@ var _ = Describe("Text", func() {
 				inline stage {
 				    inline main
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, varResolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
 					vars := variableNodes(inter)
 					Expect(vars).To(HaveLen(1))
@@ -2221,13 +2076,7 @@ var _ = Describe("Text", func() {
 				inline stage {
 				    inline main
 				}`
-					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					inter, diagnostics := text.Analyze(
-						ctx,
-						parsedText,
-						NewRoot(nil, varResolver...),
-					)
-					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+					inter := mustAnalyze(ctx, source, varResolver...)
 					noEmptyEdgeTargets(inter)
 					reads := liveReads(inter)
 					Expect(reads).To(HaveLen(1))
@@ -2284,13 +2133,7 @@ var _ = Describe("Text", func() {
 			}
 			analyze := func(ctx SpecContext, source string) ir.IR {
 				GinkgoHelper()
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, exprResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, exprResolver...)
 				return inter
 			}
 
@@ -2601,13 +2444,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				tag := MustBeOk(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
@@ -2660,13 +2497,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				tag := MustBeOk(
 					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
@@ -2731,13 +2562,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				found := false
 				for _, n := range inter.Nodes {
 					for _, p := range n.Inputs {
@@ -2780,13 +2605,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				found := false
 				for _, n := range inter.Nodes {
 					for _, name := range n.Channels.Write {
@@ -2818,13 +2637,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				mustAnalyze(ctx, source, varResolver...)
 			},
 		)
 
@@ -2847,13 +2660,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				n := findNodeByType(inter.Nodes, "reader")
 				Expect(n.Channels.Read).To(HaveKey(uint32(901)),
 					"declared binding must stay a read candidate")
@@ -2895,13 +2702,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, resolver...)
 				n := findNodeByType(inter.Nodes, "writer")
 				Expect(n.Channels.Write).To(HaveKey(uint32(905)),
 					"declared binding must stay a write candidate")
@@ -2991,13 +2792,7 @@ var _ = Describe("Text", func() {
 		DescribeTable(
 			"Should lower a flow on a variable with a computed initializer",
 			func(ctx SpecContext, source string) {
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(inter.Nodes).ToNot(BeEmpty())
 			},
 			Entry("top-level source", "y := 1 + 2\ny -> out_ch"),
@@ -3015,13 +2810,7 @@ var _ = Describe("Text", func() {
 
 		DescribeTable("Should lower reactive re-expression and alias rebind",
 			func(ctx SpecContext, source string) {
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				Expect(inter.Nodes).ToNot(BeEmpty())
 			},
 			Entry("reactive variable reassigned to a new expression", `
@@ -3248,13 +3037,7 @@ var _ = Describe("Text", func() {
 				// the same literal so the register exists.
 				lit := strings.SplitN(decl, ":= ", 2)[1]
 				source := "sequence main {\n" + decl + "\na = " + lit + "\n}" + runMain
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				Expect(vars).To(HaveLen(1))
 				Expect(vars[0].Inputs[0].Value).To(Equal(expected))
@@ -3300,13 +3083,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				var msg *ir.Node
 				for _, n := range variableNodes(inter) {
 					if n.Inputs[0].Value == "hello" {
@@ -3339,13 +3116,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				vars := variableNodes(inter)
 				// r's deref and its sel register.
 				Expect(vars).To(HaveLen(2))
@@ -3413,13 +3184,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				// k's register, r's derivation reader, and r's sel register. k needs
 				// a reassignment to lower to a register at all.
 				vars := variableNodes(inter)
@@ -3454,13 +3219,7 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				inter, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, varResolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				inter := mustAnalyze(ctx, source, varResolver...)
 				// Every channel the alias can point at is opened up front; the bind
 				// register selects between them at runtime.
 				var readNode ir.Node
