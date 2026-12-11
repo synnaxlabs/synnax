@@ -156,6 +156,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v1.ReadConfig]()).To(Equal("modbus_read_config"))
+			Expect(types.Name[*v1.ReadConfig]()).To(Equal("modbus_read_config"))
 		})
 	})
 	Describe("RegisterValue", func() {
@@ -201,6 +202,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v1.ScanConfig]()).To(Equal("modbus_scan_config"))
+			Expect(types.Name[*v1.ScanConfig]()).To(Equal("modbus_scan_config"))
 		})
 	})
 	Describe("WriteChannel", func() {
@@ -256,6 +258,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v1.WriteConfig]()).To(Equal("modbus_write_config"))
+			Expect(types.Name[*v1.WriteConfig]()).To(Equal("modbus_write_config"))
 		})
 	})
 })

@@ -9,7 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { channel } from "@/channel";
 import { connectLater, createPathFixtures } from "@/channel/testutil";
@@ -77,6 +77,52 @@ describe("channel paths under a folder the client has not read", () => {
     );
     const path = await watchPath(ch.key, later);
     await later.groups.setParent(folder.key, group.resourceID(outer.key));
+    await expect.poll(path).toEqual(`${outer.name}.${folder.name}.${ch.name}`);
+  });
+
+  it("should show the path when a fetch of the folder holds this client's move before its echo", async () => {
+    const [outer, folder] = await Promise.all([createFolder(), createFolder()]);
+    const ch = await createChannel(folder);
+    let committed: () => void = () => {};
+    const commit = new Promise<void>((resolve) => (committed = resolve));
+    // The move commits after the read of the folders above starts.
+    const order: Middleware = async (ctx, next) => {
+      if (!ctx.target.endsWith("/batch")) return await next(ctx);
+      await sleep.sleep(TimeSpan.milliseconds(200));
+      const res = await next(ctx);
+      committed();
+      return res;
+    };
+    const later = createTestClient({ middleware: [order] });
+    onTestFinished(async () => await later.close());
+    let held = false;
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const open = later.openStreamer.bind(later);
+    vi.spyOn(later, "openStreamer").mockImplementation(async (cfg) => {
+      const streamer = await open(cfg);
+      const read = streamer.read.bind(streamer);
+      streamer.read = async () => {
+        const frame = await read();
+        if (held) await released;
+        return frame;
+      };
+      return streamer;
+    });
+    await later.connect();
+    delayResponses(
+      later,
+      (_, req) => (req as group.RetrieveRequest).where?.ancestorsOf != null,
+      TimeSpan.milliseconds(800),
+    );
+    const path = await watchPath(ch.key, later);
+    held = true;
+    const moved = later.groups.setParent(folder.key, group.resourceID(outer.key));
+    await commit;
+    await later.groups.store.retrieve([folder.key], { refresh: true });
+    held = false;
+    release();
+    await moved;
     await expect.poll(path).toEqual(`${outer.name}.${folder.name}.${ch.name}`);
   });
 });

@@ -50,15 +50,9 @@ protected:
         ir::Transition to_exit;
         to_exit.on = ir::Handle{"second_node", "output"};
         to_exit.target = exit_target();
-        auto first_scope = parallel_scope(
-            "first",
-            {stratum_of({ir::node_member("first_node")})}
-        );
+        auto first_scope = node_scope("first", "first_node");
         first_scope.label = "first";
-        auto second_scope = parallel_scope(
-            "second",
-            {stratum_of({ir::node_member("second_node")})}
-        );
+        auto second_scope = node_scope("second", "second_node");
         second_scope.label = "second";
         auto main = sequential_scope(
             "main",

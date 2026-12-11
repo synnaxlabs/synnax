@@ -1,0 +1,14 @@
+[
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/log",
+    "name": "Pointer",
+    "caller": "sy-6571-18e1-replace-state"
+  },
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/log",
+    "name": "Replace",
+    "caller": "sy-6571-18e1-replace-state"
+  }
+]
