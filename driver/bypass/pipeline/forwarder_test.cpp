@@ -1827,9 +1827,11 @@ TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSpoolCannotStartASegment) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.breaker = {.base_interval = x::telem::HOUR}, .open_segment = [] {
-             return std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>{
-                 nullptr,
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{
+                 {},
                  x::errors::Error(SPOOL_UNREADY, "no channels yet")
              };
          }}
