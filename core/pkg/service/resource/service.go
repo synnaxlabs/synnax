@@ -220,7 +220,7 @@ func (s *Service) Retrieve(
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
-	if err := s.deny(ctx, snap, allowed, ids); err != nil {
+	if err := s.Refuse(ctx, snap, allowed, ids); err != nil {
 		return nil, err
 	}
 	return s.retrieve(ctx, snap, ids)
@@ -249,10 +249,12 @@ func (s *Service) Names(
 	return names, nil
 }
 
-// deny returns the DeniedError of the first record of ids that allowed does not let a
-// subject read. It checks the types with no Denial in the order of ids, then the others
-// in the order of their types.
-func (s *Service) deny(
+// Refuse returns the DeniedError of the first record of ids that a subject cannot read:
+// allowed refuses the record, or another resource that the read of the record needs
+// (ServiceConfig.Denied). It returns nil when allowed admits each of ids. It checks the
+// types with no Denial in the order of ids, then the others in the order of their
+// types. Refuse reads through snap.
+func (s *Service) Refuse(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	allowed func(ID) bool,

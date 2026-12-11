@@ -56,6 +56,36 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	// readsChannel is a Denial in which rack "1" reads channel "1".
+	readsChannel := func(
+		_ context.Context,
+		_ gorp.Snapshot,
+		ids []resource.ID,
+		allowed func(resource.ID) bool,
+	) error {
+		for _, id := range ids {
+			if !allowed(id) {
+				return resource.DeniedError{ID: id, Refused: id}
+			}
+			if id == racks.id("1") && !allowed(channels.id("1")) {
+				return resource.DeniedError{ID: id, Refused: channels.id("1")}
+			}
+		}
+		return nil
+	}
+	var denied *resource.Service
+	BeforeEach(func() {
+		denied = MustSucceed(resource.NewService(resource.ServiceConfig{
+			Providers: map[resource.Type]resource.Provider{
+				resource.TypeChannel: channels.provider,
+				resource.TypeRack:    racks.provider,
+			},
+			Denied: map[resource.Type]resource.Denial{
+				resource.TypeRack: readsChannel,
+			},
+		}))
+	})
+
 	Describe("NewService", func() {
 		It("Should require providers", func() {
 			Expect(resource.NewService(resource.ServiceConfig{})).Error().
@@ -356,36 +386,6 @@ var _ = Describe("Service", func() {
 			})
 
 		Context("With a Denial", func() {
-			// readsChannel is a Denial in which rack "1" reads channel "1".
-			readsChannel := func(
-				_ context.Context,
-				_ gorp.Snapshot,
-				ids []resource.ID,
-				allowed func(resource.ID) bool,
-			) error {
-				for _, id := range ids {
-					if !allowed(id) {
-						return resource.DeniedError{ID: id, Refused: id}
-					}
-					if id == racks.id("1") && !allowed(channels.id("1")) {
-						return resource.DeniedError{ID: id, Refused: channels.id("1")}
-					}
-				}
-				return nil
-			}
-			var denied *resource.Service
-			BeforeEach(func() {
-				denied = MustSucceed(resource.NewService(resource.ServiceConfig{
-					Providers: map[resource.Type]resource.Provider{
-						resource.TypeChannel: channels.provider,
-						resource.TypeRack:    racks.provider,
-					},
-					Denied: map[resource.Type]resource.Denial{
-						resource.TypeRack: readsChannel,
-					},
-				}))
-			})
-
 			It("Should refuse a record whose Denial refuses another resource", func(
 				ctx SpecContext,
 			) {
@@ -442,6 +442,55 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Refuse", func() {
+		// The IDs are literals, since a table builds its entries before the fixtures.
+		channelID := func(key string) resource.ID {
+			return resource.ID{Type: resource.TypeChannel, Key: key}
+		}
+		rackID := func(key string) resource.ID {
+			return resource.ID{Type: resource.TypeRack, Key: key}
+		}
+		It("Should return nil when allowed admits each record", func(ctx SpecContext) {
+			Expect(denied.Refuse(
+				ctx,
+				db,
+				all,
+				[]resource.ID{channels.id("1"), racks.id("1")},
+			)).To(Succeed())
+		})
+
+		DescribeTable("Should return the denial of the first record that a subject "+
+			"cannot read", func(
+			ctx SpecContext,
+			allowed func(resource.ID) bool,
+			ids []resource.ID,
+			expected resource.DeniedError,
+		) {
+			Expect(denied.Refuse(ctx, db, allowed, ids)).To(MatchError(expected))
+		},
+			Entry(
+				"a record that allowed refuses",
+				func(id resource.ID) bool { return id != channelID("3") },
+				[]resource.ID{channelID("3")},
+				resource.DeniedError{ID: channelID("3"), Refused: channelID("3")},
+			),
+			Entry(
+				"a resource that the Denial of a record needs",
+				func(id resource.ID) bool { return id != channelID("1") },
+				[]resource.ID{rackID("1")},
+				resource.DeniedError{ID: rackID("1"), Refused: channelID("1")},
+			),
+			Entry(
+				"a type with no Denial before a type with one",
+				func(id resource.ID) bool {
+					return id != channelID("1") && id != channelID("3")
+				},
+				[]resource.ID{rackID("1"), channelID("3")},
+				resource.DeniedError{ID: channelID("3"), Refused: channelID("3")},
+			),
+		)
+	})
+
 	Describe("Names", func() {
 		It("Should return the name of each ID in the order of the IDs", func(
 			ctx SpecContext,
@@ -460,6 +509,11 @@ var _ = Describe("Service", func() {
 				channels.id("99"),
 				racks.id("1"),
 			}))).To(Equal([]string{"", "pump"}))
+		})
+
+		It("Should read a record whose Denial needs a resource", func(ctx SpecContext) {
+			Expect(MustSucceed(denied.Names(ctx, db, []resource.ID{racks.id("1")}))).
+				To(Equal([]string{"pump"}))
 		})
 
 		It("Should refuse an ID of a type with no Provider", func(ctx SpecContext) {

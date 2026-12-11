@@ -48,10 +48,11 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:    layer.RBAC,
-			Impact:  layer.Impact,
-			Tree:    layer.Tree,
-			Channel: layer.Channel,
+			RBAC:     layer.RBAC,
+			Impact:   layer.Impact,
+			Tree:     layer.Tree,
+			Channel:  layer.Channel,
+			Resource: layer.Resource,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			IdempotencySecret: []byte("secret"),
