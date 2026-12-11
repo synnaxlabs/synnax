@@ -280,6 +280,8 @@ describe("http", () => {
         corsRedirect?: boolean;
         // The status that a Core without TLS, or a TLS front end, gives plain HTTP.
         plainStatus?: number;
+        // The probe with TLS times out instead of failing at once.
+        slow?: boolean;
       }
 
       let probes: string[] = [];
@@ -295,11 +297,14 @@ describe("http", () => {
           trusted = false,
           corsRedirect = true,
           plainStatus = 200,
+          slow = false,
         }: Core): Connector["fetch"] =>
         async (target, init) => {
           if (init.method !== "GET") throw browserFailure();
           probes.push(`${target} ${init.mode ?? "cors"} ${init.redirect ?? "follow"}`);
           const secure = target.startsWith("https");
+          if (secure && slow)
+            throw new DOMException("signal timed out", "TimeoutError");
           if (secure && tls && trusted) return respond("opaque", 0);
           if (secure) throw browserFailure();
           if (!tls) return respond("cors", plainStatus);
@@ -373,6 +378,17 @@ describe("http", () => {
       test("name all causes with TLS for a plain HTTP error", async () => {
         const err = await sendWith(browserTo({ tls: false, plainStatus: 400 }), true);
         expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("name all causes with TLS when the probe with TLS times out", async () => {
+        const err = await sendWith(browserTo({ tls: true, slow: true }), true);
+        expect(err).toHaveProperty("message", CERTIFICATE);
+      });
+
+      test("not name the certificate without TLS when the probe with TLS times out", async () => {
+        const err = await sendWith(browserTo({ tls: true, slow: true }), false);
+        expect(RequiresTLS.matches(err)).toBe(true);
+        expect(err).toHaveProperty("cause", browserFailure());
       });
 
       test("name all causes with TLS when a redirect has no CORS header", async () => {
