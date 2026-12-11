@@ -170,7 +170,8 @@ void send_back(benchmark::State &state) {
     state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * frames));
 }
 
-/// @brief the frames per second that a held spool segment stores, and reads back.
+/// @brief the frames per second that a held and buffered spool segment stores, as a
+/// spill does, and reads back.
 void spool_codec(benchmark::State &state) {
     const auto channels = static_cast<size_t>(state.range(0));
     const auto samples = static_cast<size_t>(state.range(1));
@@ -190,7 +191,7 @@ void spool_codec(benchmark::State &state) {
         }
         auto start = std::chrono::steady_clock::now();
         {
-            auto [writer, w_err] = sp->open_writer(header, true);
+            auto [writer, w_err] = sp->open_writer(header, true, true);
             for (size_t i = 0; i < frames; i++)
                 static_cast<void>(writer->write(fr));
             static_cast<void>(writer->close());
@@ -238,8 +239,39 @@ void offset_commit(benchmark::State &state) {
     sp = nullptr;
     std::filesystem::remove_all(dir);
 }
+
+/// @brief the time of a claim at the first open of a writer, over a spool with
+/// state.range(0) segments of other tasks.
+void claim(benchmark::State &state) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("claim_" + x::uuid::create().to_string());
+    auto [sp, err] = spool::Spool::open({.dir = dir});
+    if (err) throw std::runtime_error(err.message());
+    const auto fr = make_frame(1, 1);
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    for (std::int64_t i = 0; i < state.range(0); i++) {
+        auto other = header;
+        other.task = x::uuid::create();
+        auto [writer, w_err] = sp->open_writer(other);
+        static_cast<void>(writer->write(fr));
+        static_cast<void>(writer->close());
+    }
+    for (auto _: state)
+        benchmark::DoNotOptimize(sp->claim([&](const spool::Header &h) {
+            return h.task == header.task;
+        }));
+    sp = nullptr;
+    std::filesystem::remove_all(dir);
+}
 }
 
+BENCHMARK(claim)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMillisecond);
 BENCHMARK(offset_commit)->Unit(benchmark::kMillisecond)->Iterations(200);
 BENCHMARK(spool_codec)
     ->Args({10, 1, 0})

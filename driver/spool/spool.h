@@ -57,6 +57,10 @@ inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a frame is larger than the max_payload or the cap of the spool, so the spool
 /// can never store it.
 inline const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
+/// @brief the spool has no closed segment with the key, as after a remove.
+inline const x::errors::Error NOT_FOUND = BASE_ERROR.sub("not_found");
+/// @brief a running task holds the segment.
+inline const x::errors::Error HELD = BASE_ERROR.sub("held");
 /// @brief a setting of the config is out of its range.
 inline const x::errors::Error INVALID_CONFIG = BASE_ERROR.sub("invalid_config");
 
@@ -128,6 +132,12 @@ struct Header {
     std::string version;
 };
 
+/// @returns the earliest sample of an index channel in fr, or the earliest time range
+/// start of its series when it holds no index sample, or std::nullopt when it has
+/// neither.
+std::optional<x::telem::Timestamp>
+first_timestamp(const Header &header, const x::telem::Frame &fr);
+
 /// @brief a segment file that the spool set aside because it failed its checks.
 struct BadSegment {
     /// @brief the path of the file after the spool renamed it.
@@ -149,6 +159,7 @@ class Writer {
     std::string header_payload;
     std::uint64_t key;
     const bool held;
+    const bool buffered;
     std::vector<std::uint64_t> ended;
     std::unique_ptr<journal::Writer> file;
     std::uint64_t size = 0;
@@ -171,7 +182,8 @@ class Writer {
         Header header,
         std::string header_payload,
         std::uint64_t key,
-        bool held
+        bool held,
+        bool buffered
     );
     x::errors::Error end_segment();
     x::errors::Error
@@ -226,7 +238,7 @@ public:
     [[nodiscard]] const std::vector<std::uint64_t> &segments() const;
 
     /// @returns the frames that write accepted, but that a later failed write of the
-    /// memory buffer of a held segment lost. Spool::refused counts them too.
+    /// memory buffer of a buffered segment lost. Spool::refused counts them too.
     [[nodiscard]] std::uint64_t lost() const;
 };
 
@@ -244,6 +256,10 @@ class Reader {
     Reader(Spool &spool, std::uint64_t key);
 
 public:
+    ~Reader();
+    Reader(const Reader &) = delete;
+    Reader &operator=(const Reader &) = delete;
+
     /// @brief the header of the segment.
     Header header;
 
@@ -279,6 +295,10 @@ public:
     /// @returns true when the frame that ends at end is at or before the mark of
     /// mark_sent, so a refusal of it as x::errors::OVERLAP means the Core holds it.
     [[nodiscard]] bool sent(std::uint64_t end) const;
+
+    /// @brief removes the mark of mark_sent, once the reader knows that the Core holds
+    /// no frame after its stored read offset.
+    void clear_sent();
 };
 
 /// @brief stores frames that a Driver cannot deliver to the Core in segments on disk,
@@ -312,8 +332,12 @@ class Spool {
     std::set<std::uint64_t> cut_segments;
     /// @brief the offset of Reader::mark_sent of each segment.
     std::map<std::uint64_t, std::uint64_t> sent;
+    /// @brief the number of open readers of each segment.
+    std::map<std::uint64_t, std::size_t> readers;
     std::vector<BadSegment> bad;
 
+    std::pair<std::unique_ptr<Reader>, x::errors::Error>
+    open_reader(std::uint64_t key, bool shared);
     Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
     [[nodiscard]] std::filesystem::path segment_path(std::uint64_t key) const;
     [[nodiscard]] std::filesystem::path offset_path(std::uint64_t key) const;
@@ -325,6 +349,10 @@ class Spool {
     void close(std::uint64_t key, std::uint64_t size, bool held);
     std::uint64_t take_key();
     void count_cut(std::uint64_t key, std::uint64_t bytes);
+    /// @returns the header of the segment, read without a Reader, so a claim never
+    /// counts as a reader.
+    [[nodiscard]] std::pair<std::optional<Header>, x::errors::Error>
+    segment_header(std::uint64_t key) const;
     [[nodiscard]] bool is_closed(std::uint64_t key) const;
     x::errors::Error remove_files(std::uint64_t key);
     x::errors::Error recover(const std::filesystem::path &path);
@@ -351,12 +379,13 @@ public:
     /// @brief starts a new segment for the header. The writer creates the file at its
     /// first frame.
     /// @param held keeps the segments of the writer out of segments() until share, so
-    /// only the owner of the writer reads them. A held segment syncs only when it
-    /// ends, so a crash can lose all of it.
+    /// only the owner of the writer reads them.
+    /// @param buffered keeps up to 1 MiB of frames in memory, and syncs a segment only
+    /// when it ends, so a crash can lose all of it.
     /// @returns BASE_ERROR when the header is not valid. TOO_LARGE when the encoded
     /// header is larger than Config::max_payload.
     std::pair<std::unique_ptr<Writer>, x::errors::Error>
-    open_writer(Header header, bool held = false);
+    open_writer(Header header, bool held = false, bool buffered = false);
 
     /// @returns the keys of the closed segments that are not held, oldest first. A
     /// spool that opens again holds none.
@@ -366,13 +395,25 @@ public:
     /// @param key a key from Writer::segments().
     void share(std::uint64_t key);
 
+    /// @brief holds each closed segment that is not held, has no open reader, and has
+    /// a header that match accepts, so segments() leaves it out until share.
+    /// @returns the keys of the held segments, oldest first.
+    [[nodiscard]] std::vector<std::uint64_t>
+    claim(const std::function<bool(const Header &)> &match);
+
     /// @brief opens a reader on a closed segment. The readers of a segment share its
     /// read offset, and the last commit of any of them wins.
     /// @param key a key from segments().
-    /// @returns BASE_ERROR when the segment is not closed. CORRUPT when the header or
+    /// @returns NOT_FOUND when the segment is not closed. CORRUPT when the header or
     /// the read offset of the segment is not valid. A journal error when a file of the
     /// segment is not valid.
     std::pair<std::unique_ptr<Reader>, x::errors::Error> open_reader(std::uint64_t key);
+
+    /// @brief opens a reader as open_reader does, unless the segment is held. A claim
+    /// never holds a segment that such a reader has open.
+    /// @returns HELD when the segment is held, or the errors of open_reader.
+    std::pair<std::unique_ptr<Reader>, x::errors::Error>
+    open_shared_reader(std::uint64_t key);
 
     /// @brief deletes a closed segment and its read offset. On Windows, a reader of the
     /// segment must first read to the end or be destroyed.
