@@ -13,6 +13,7 @@ import {
   type lineplot,
   NotFoundError,
   query,
+  type resource,
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
@@ -22,6 +23,7 @@ import type { ReactNode } from "react";
 import { expect } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { CSS } from "@/platform/css";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
@@ -38,6 +40,13 @@ export const createVirtualChannel = async (client: Synnax): Promise<channel.Chan
     dataType: DataType.FLOAT32,
     virtual: true,
   });
+
+/** Creates a calculated channel, and returns the ID of its calculation. */
+export const createCalculation = async (client: Synnax): Promise<resource.ID> => {
+  const { calculation } = (await createTestCalculatedChannel(client)).payload;
+  assertDefined(calculation);
+  return { type: "calculation", key: calculation };
+};
 
 /** Creates a Modbus read task, on a rack and server of its own, that reads channels. */
 export const createReadTask = async (

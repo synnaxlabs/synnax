@@ -177,11 +177,9 @@ Synnax does not yet meet these points. Each has a plan, but no date:
 
 - **`cnsa2` cipher suites** -> in `cnsa2` mode, the Core still accepts AES-128-GCM and
   ChaCha20-Poly1305. The plan is to accept only AES-256-GCM with SHA-384.
-- **Clients of a `cnsa2` Core** -> the Driver, the Console, and the C++ client do not
-  offer an ML-KEM-1024 group, so they cannot connect to a Core in `cnsa2` mode. Most
-  Python and TypeScript runtimes cannot connect either. The Core does not start in
-  `cnsa2` mode while the embedded Driver is on, so `cnsa2` needs `--no-driver`. The plan
-  is to let the Driver, the Console, and the C++ client connect.
+- **Clients of a `cnsa2` Core** -> the Console does not offer an ML-KEM-1024 group, so
+  it cannot connect to a Core in `cnsa2` mode. Most Python and TypeScript runtimes
+  cannot connect either. The plan is to let the Console connect.
 - **Default key exchange** -> the default is `any`, which accepts classical groups. The
   plan is to make `hybrid` the default.
 - **FIPS 140-3** -> no build uses a validated cryptographic module. `--fips` changes
@@ -218,7 +216,7 @@ Synnax does not yet meet these points. Each has a plan, but no date:
 
 | Question                                                         | Answer                                                                                                                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Which products will be PQC-ready before the end of 2030?         | The Core supports ML-KEM key exchange and ML-DSA certificates now. The [known gaps](#known-gaps) remain open.                                                                                                                                                                                                          |
+| Which products will be PQC-ready before the end of 2030?         | The Core supports ML-KEM key exchange and ML-DSA certificates now. The Driver and the C++ client connect to a Core in `cnsa2` mode from version 0.63. The [known gaps](#known-gaps) remain open.                                                                                                                       |
 | Which components need hardware replacement or re-architecture?   | None. Each change ships as software.                                                                                                                                                                                                                                                                                   |
 | Do you support hybrid modes, and when will you move to PQC-only? | Yes. `--key-exchange=hybrid` accepts only hybrid and ML-KEM groups. `--key-exchange=cnsa2` accepts only SecP384r1MLKEM1024, a hybrid of ECDH P-384 and ML-KEM-1024, and MLKEM1024. No mode accepts only PQC groups for key exchange. ML-DSA certificates are PQC-only. Synnax has no date to remove the hybrid groups. |
 | How do you consider customer risk when you order PQC work?       | We do work that blocks a customer deadline first, such as CNSA 2.0 from 2027-01-01. Then we do the work that reaches the most customers.                                                                                                                                                                               |

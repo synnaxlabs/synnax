@@ -77,7 +77,8 @@ var (
 	)
 	// ErrMisaligned is returned by WriteAtUnless when the domain that the holders of
 	// the writer's claim share holds samples, and the series does not start at the
-	// domain's next position.
+	// domain's next position. It is also returned when the domain holds no samples, and
+	// the writer's domain start does not name the first sample of the series.
 	ErrMisaligned = errors.New(
 		"series does not start at the next position of the domain",
 	)
@@ -229,6 +230,9 @@ type Writer struct {
 	// domainStart is where the domain starts if this writer persists its first
 	// sample. Defaults to cfg.Start, or to the open time when cfg.Start is zero.
 	domainStart telem.TimeStamp
+	// domainStartStale is true once a write call wrote or skipped its series after
+	// domainStart was set, so it no longer names the first sample of the next write.
+	domainStartStale bool
 	// closed stores whether the writer is closed. Operations like Write and Commit do
 	// not succeed on closed writers.
 	closed bool
@@ -350,7 +354,10 @@ func (w *Writer) WriteUnless(
 // alignment of the first sample written, and true when it skipped the series. When the
 // shared domain holds samples and a is before its next position in the same alignment
 // domain, it writes series at that position, with the alignment of that position. It
-// writes nothing and returns ErrMisaligned when a is any other position.
+// writes nothing and returns ErrMisaligned when a is any other position. When the
+// shared domain holds no samples, it starts one only at a domain start set since the
+// writer last wrote or skipped a series, or at Start before the writer first does. It
+// writes nothing and returns ErrMisaligned otherwise.
 func (w *Writer) WriteAtUnless(
 	series telem.Series,
 	a telem.Alignment,
@@ -408,7 +415,7 @@ func (w *Writer) RestartAtUnless(
 			}
 		}
 		if dw.Len() == 0 {
-			w.domainStart = start
+			w.SetDomainStart(start)
 		}
 		a, err = w.writeLocked(dw, series, a, last, aligned)
 		return err
@@ -498,6 +505,7 @@ func (w *Writer) useUnless(
 		return false, w.wrapError(err)
 	}
 	if skip != nil && skip(w.Channel.Key) {
+		w.domainStartStale = true
 		return true, nil
 	}
 	err = w.claim.Use(func(dw *sharedWriter) error {
@@ -506,6 +514,9 @@ func (w *Writer) useUnless(
 		}
 		return f(dw)
 	})
+	if err == nil {
+		w.domainStartStale = true
+	}
 	return skipped, w.wrapError(err)
 }
 
@@ -513,6 +524,12 @@ func (w *Writer) useUnless(
 // a is not its next position.
 func (w *Writer) pastGap(dw *sharedWriter, a telem.Alignment) bool {
 	return !*w.cfg.Unstored && dw.Len() > 0 && a != dw.loadAlignment()
+}
+
+// unplaced returns true when the stored domain that the writer shares holds no samples,
+// and the writer's domain start does not name the first sample of the next write.
+func (w *Writer) unplaced(dw *sharedWriter) bool {
+	return !*w.cfg.Unstored && dw.Len() == 0 && w.domainStartStale
 }
 
 // overtaken returns true when the writer stored a write before and a is in another
@@ -564,7 +581,7 @@ func (w *Writer) writeLocked(
 	}
 	if p == aligned && w.behind(dw, a) {
 		p = derived
-	} else if p == aligned && w.pastGap(dw, a) {
+	} else if p == aligned && (w.pastGap(dw, a) || w.unplaced(dw)) {
 		return 0, ErrMisaligned
 	}
 	if w.Channel.IsIndex && stored {
@@ -632,8 +649,12 @@ func (w *Writer) noteWrite(
 // SetDomainStart sets where the writer's domain starts, in place of Start. It applies
 // at the next persisted write, and only while the domain holds no data. The writer's
 // claim moves to the start, unless the writer is bounded and the start comes after the
-// claim.
-func (w *Writer) SetDomainStart(start telem.TimeStamp) { w.domainStart = start }
+// claim. The start names the first sample of the next series that the writer writes or
+// skips, and no later one.
+func (w *Writer) SetDomainStart(start telem.TimeStamp) {
+	w.domainStart = start
+	w.domainStartStale = false
+}
 
 // EndDomainUnless commits the samples of the domain the writer holds that the index
 // stamps, then ends the domain and drops the samples past them, unless skip returns
@@ -713,6 +734,22 @@ func (w *Writer) stampedCount(
 		return 0, err
 	}
 	return min(n, run), nil
+}
+
+// stampedPrefix returns the end and the count of a commit of the first samples of the
+// session of dw that the index stamps. It returns a zero end when the index stamps none
+// of them. The caller holds the claim's lock.
+func (w *Writer) stampedPrefix(
+	ctx context.Context,
+	dw *sharedWriter,
+) (telem.TimeStamp, int64, error) {
+	n := dw.tracker.count(dw.Writer)
+	k, err := w.stampedCount(ctx, dw, n)
+	if err != nil || k == 0 {
+		return 0, 0, err
+	}
+	end, err := w.stampedEnd(ctx, dw, n, k)
+	return end, k, err
 }
 
 // stampedEnd returns the end of a commit of the first k of the n samples of the session
@@ -811,22 +848,41 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 		return false
 	}
 	if w.wrote != nil && w.wrote.ended {
-		return w.wrote.committed >= w.wroteTo
+		return w.endStored()
 	}
 	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
 
+// ownStored reports whether the writer stores its samples, its last write was in the
+// domain of dw, and a commit stored each sample of that write.
+func (w *Writer) ownStored(dw *sharedWriter) bool {
+	return !*w.cfg.Unstored && w.wrote == dw.session &&
+		dw.session.committed >= w.wroteTo
+}
+
+// endStored reports whether the domain of the writer's last write ended, and a commit
+// of that domain stored the series of the write.
+func (w *Writer) endStored() bool {
+	return w.wrote != nil && w.wrote.ended && w.wrote.committed >= w.wroteTo
+}
+
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. The commit ends past the stamp of the last sample
-// of the domain when that is after end. A zero end commits every written sample of the
-// domain through the last one. It leaves the commit when the series of the writer's
-// last write is stored through a non-zero end: the end of the domain of the write
-// committed it, or a commit after the write stored the domain that the writer shares
-// with the other holders of its claim, and the domain reaches end or starts at or after
-// it. It checks whether to leave the commit before it calls skip, and calls skip under
-// the claim's lock, so the decision holds for the commit. When g is not nil, readers
-// see the commit only once g publishes. It returns true for left when it leaves the
-// commit, and true for skipped when it skips the commit for skip.
+// of the domain when that is after end. For an index, a zero end commits every written
+// sample of the domain through the last one. For a data channel, a zero end commits the
+// samples that the index stamps through the stamp of the last one, and the leave check
+// uses that end. It leaves the commit when the series of the writer's last write is
+// stored through a non-zero end: the end of the domain of the write committed it, or a
+// commit after the write stored the domain that the writer shares with the other
+// holders of its claim, and the domain reaches end or starts at or after it. A data
+// channel whose index stamps no sample of the domain also leaves when the end of the
+// domain of the write committed it. It checks whether to leave the commit before it
+// calls skip, and calls skip under the claim's lock, so the decision holds for the
+// commit. When skip holds a data channel at a zero end, a writer whose own samples of
+// the domain a commit stored leaves the commit in place of a skip, as the later samples
+// of other holders wait for their own commits. When g is not nil, readers see the
+// commit only once g publishes. It returns true for left when it leaves the commit, and
+// true for skipped when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -854,12 +910,31 @@ func (w *Writer) CommitIndexHeldUnless(
 		return false, false, w.wrapError(ErrWriterClosed)
 	}
 	var thenErr error
-	err = w.claim.Use(func(dw *sharedWriter) error {
-		if left = w.stored(dw, end); !left {
-			if skipped = skip != nil && skip(w.Channel.Key); skipped {
+	err = w.claim.Use(func(dw *sharedWriter) (err error) {
+		var k int64
+		prefix := end.IsZero() && !w.Channel.IsIndex
+		if prefix {
+			if end, k, err = w.stampedPrefix(ctx, dw); err != nil {
+				return err
+			}
+		}
+		// A data channel with no stamped sample in dw still leaves when the end of the
+		// domain of its last write stored that write.
+		left = w.stored(dw, end) || prefix && w.endStored()
+		if !left && skip != nil && skip(w.Channel.Key) {
+			if left = prefix && w.ownStored(dw); !left {
+				skipped = true
 				return nil
 			}
-			if _, err := w.commitTo(ctx, dw, end, g); err != nil {
+		}
+		if !left {
+			switch {
+			case !prefix:
+				_, err = w.commitTo(ctx, dw, end, g)
+			case k > dw.session.committed:
+				err = w.commitAt(ctx, dw, end, k, g)
+			}
+			if err != nil {
 				return err
 			}
 		}
