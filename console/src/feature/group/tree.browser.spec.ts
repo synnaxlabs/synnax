@@ -11,7 +11,7 @@ import { channel, DataType, device, group, rack, resource } from "@synnaxlabs/cl
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { uuid } from "@synnaxlabs/x";
+import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -169,13 +169,27 @@ describe("group tree item", () => {
       parentID: group.resourceID(parent.key),
       stateOverrides: { nodes, expanded: [nodeKey(parent), nodeKey(child)] },
     });
+    const clicked = TimeStamp.now();
     fireEvent.click(await screen.findByText("Ungroup"));
     await waitFor(async () =>
       expect(
         await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
       ).toEqual([grandchild.key]),
     );
-    expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key);
+    const cached = (await client.channels.retrieve(ch.key)).group;
+    const cachedAfter = TimeStamp.since(clicked);
+    let message = "";
+    if (cached !== parent.key) {
+      // The Core's read tells whether only the client cache held the old group.
+      const [stored] = await client.channels.store.retrieve([ch.key], {
+        refresh: true,
+      });
+      message =
+        `parent ${parent.key}, child ${child.key}: the cache gave ${cached} ` +
+        `${cachedAfter.toString()} after Ungroup, and the Core gave ${stored?.group} ` +
+        `${TimeStamp.since(clicked).toString()} after Ungroup`;
+    }
+    expect(cached, message).toBe(parent.key);
   });
 
   it("should move every child of an ungrouped group, not only the shown ones", async () => {
