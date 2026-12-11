@@ -1820,6 +1820,29 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsDuringABackoff) {
     ASSERT_EQ(server->writes->size(), 0);
 }
 
+/// @brief it should keep its queue for the Core while the spool cannot start a
+/// segment, as before the Driver gets the channels of the task.
+TEST_F(ForwarderSpoolTest, KeepsItsQueueWhileTheSpoolCannotStartASegment) {
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR}, .open_segment = [] {
+             return std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>{
+                 nullptr,
+                 x::errors::Error(SPOOL_UNREADY, "no channels yet")
+             };
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should show on the task status that a spool segment failed to sync, as
 /// spooled frames can then be lost.
 TEST_F(ForwarderSpoolTest, ShowsAFailedSpoolSync) {
@@ -1898,11 +1921,16 @@ TEST_F(ForwarderSpoolTest, ShowsASyncThatFailsInAWrite) {
 /// @brief it should clear a failed spool sync from the task status once
 /// drop_report_interval passes, so the status does not keep it for good.
 TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncAfterTheReportInterval) {
+    // Each record syncs, so the sync of the header passes and the sync of the frame
+    // fails, whatever the time between them.
+    auto syncs = std::make_shared<std::atomic<int>>(0);
     const std::shared_ptr<spool::Spool> failing = ASSERT_NIL_P(
         spool::Spool::open({
             .dir = this->dir / "failing",
-            .sync_interval = x::telem::MILLISECOND,
-            .on_sync = [](const x::errors::Error &) {
+            .sync_interval = x::telem::HOUR,
+            .sync_bytes = 1,
+            .on_sync = [syncs](const x::errors::Error &err) {
+                if ((*syncs)++ == 0) return err;
                 return x::errors::Error("test.disk", "disk failed");
             },
         })
