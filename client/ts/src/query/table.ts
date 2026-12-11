@@ -124,9 +124,10 @@ export interface Holder<Key extends record.Key> {
    */
   creating?: () => Iterable<Key>;
   /**
-   * Learns of keys whose fetched records stayed out of the table because a write with
-   * no seq came during the fetch. Each entry can miss what the Core committed before
-   * the fetch read it.
+   * Learns of keys whose fetched records a write during the fetch kept out of the
+   * table, when the entry can lack a change that the Core committed: the write carried
+   * no seq, or the entry has not held a read since a reconcile. A later fetch of the
+   * keys repairs them.
    */
   skipped?: (keys: readonly Key[]) => void;
 }
@@ -349,6 +350,10 @@ export class Table<
   // The write sequence when the change stream last opened. A fetch from before it can
   // hold the seq of a Core that has since restarted and numbered its commits again.
   private seqsClearedAt = 0;
+  // The keys whose reconcile read a write kept out, each with the stamp of that
+  // reconcile. The entry can lack a change that the stream missed, so each holder
+  // learns of every read of it that a write keeps out, until a later read lands.
+  private readonly unrepaired = new Map<Key, Stamp>();
   // The write stamps of the dropped keys. Each is forgotten once no fetch in flight
   // predates it.
   private readonly dropped = new Map<Key, Stamp>();
@@ -455,6 +460,7 @@ export class Table<
     this.unsequencedStamps.delete(key);
     this.sequencedStamps.delete(key);
     this.seqs.delete(key);
+    this.unrepaired.delete(key);
     this.meta.delete(key);
     for (const index of this.indexes) index.delete(key);
   }
@@ -737,8 +743,20 @@ export class Table<
     return held != null && seq <= held;
   }
 
-  private unsequencedSince(key: Key, since: Stamp): boolean {
-    return this.entries.has(key) && (this.unsequencedStamps.get(key) ?? 0) > since;
+  // Returns whether each holder learns that a write kept out the read of the key by a
+  // fetch that started at since. A reconcile read marks the key unrepaired.
+  private skipReported(
+    key: Key,
+    since: Stamp,
+    seq: number | undefined,
+    reconcile: boolean,
+  ): boolean {
+    if (!this.entries.has(key)) return false;
+    if (!reconcile && !this.unrepaired.has(key))
+      return (this.unsequencedStamps.get(key) ?? 0) > since;
+    if (!this.writtenSince(key, since, seq)) return false;
+    if (reconcile) this.unrepaired.set(key, since);
+    return true;
   }
 
   /**
@@ -829,33 +847,46 @@ export class Table<
         (mode !== "if-absent" || !this.entries.has(key))
       ) {
         // Before the write, so its subscribers read the seq of the read.
-        this.holdSeq(key, seq, since);
+        this.holdRead(key, seq, since);
         rollback =
           this.setOne(key, valueOrOptions as Value, "fetch", !changed) ??
           destructor.NOOP;
-      } else if (mode === "set" && since != null && this.unsequencedSince(key, since))
+      } else if (
+        mode === "set" &&
+        since != null &&
+        this.skipReported(key, since, seq, false)
+      )
         this.holders.forEach((holder) => holder.skipped?.([key]));
       this.touch(key);
       return rollback;
     }
-    const {
-      mode = this.hydrateMode,
-      since,
-      changed = false,
-      seq,
-    }: IngestOptions = (valueOrOptions as IngestOptions | undefined) ?? {};
-    const values = array.toArray(keyOrValues);
+    return this.ingestRecords(
+      array.toArray(keyOrValues),
+      (valueOrOptions as IngestOptions | undefined) ?? {},
+      false,
+    );
+  }
+
+  private ingestRecords(
+    values: Array<Keyed<Key, Value>>,
+    { mode = this.hydrateMode, since, changed = false, seq }: IngestOptions,
+    reconcile: boolean,
+  ): destructor.Destructor {
     let skipped: Key[] | undefined;
     const arr = values.filter(({ key }) => {
       if (this.ingestible(key, since, seq)) return true;
-      if (mode === "set" && since != null && this.unsequencedSince(key, since))
+      if (
+        mode === "set" &&
+        since != null &&
+        this.skipReported(key, since, seq, reconcile)
+      )
         (skipped ??= []).push(key);
       return false;
     });
     const written =
       mode === "if-absent" ? arr.filter(({ key }) => !this.entries.has(key)) : arr;
     // Before the write, so its subscribers read the seq of the read.
-    written.forEach(({ key }) => this.holdSeq(key, seq, since));
+    written.forEach(({ key }) => this.holdRead(key, seq, since));
     const rollback =
       mode === "if-absent"
         ? this.setIfAbsent(arr, !changed)
@@ -868,9 +899,12 @@ export class Table<
     return rollback;
   }
 
-  // Records that the entry of the key holds the Core read at seq, even when the read
-  // left its value as it was.
-  private holdSeq(key: Key, seq?: number, since?: Stamp): void {
+  // Records that the entry of the key holds the read of a fetch that started at since,
+  // at the Core seq, even when the read left its value as it was.
+  private holdRead(key: Key, seq?: number, since?: Stamp): void {
+    const unrepairedAt = this.unrepaired.get(key);
+    if (unrepairedAt != null && since != null && since >= unrepairedAt)
+      this.unrepaired.delete(key);
     if (seq == null || (since != null && since < this.seqsClearedAt)) return;
     this.seqs.set(key, seq);
   }
@@ -1133,7 +1167,7 @@ export class Table<
       return await fetchBatcher.enqueue(keys);
     };
     const reconciles = this.reconciles;
-    this.refresh(keys, fetch, true)
+    this.refresh(keys, fetch, false)
       .then(() => {
         if (this.reconciles !== reconciles) this.refetch(keys);
       })
@@ -1166,19 +1200,20 @@ export class Table<
         throw this.closed ? closedError(exc) : errors.fromUnknown(exc);
       }
     };
-    await this.refresh(keys, fetch, false);
+    await this.refresh(keys, fetch, true);
   }
 
   /**
    * Fetches the keys with fetch, then refreshes the entries it finds, tombstones the
    * entries that vanished, and evicts the entries that the caller cannot retrieve.
-   * @param changed - Whether the records changed on the Core, as in
-   * {@link IngestOptions}.
+   * @param reconcile - Whether the fetch is the repair after the stream opened or
+   * missed frames. Its records are not changes, as in {@link IngestOptions}. Each
+   * holder learns of each entry that a write during the fetch kept from it.
    */
   private async refresh(
     keys: Key[],
     fetch: NonNullable<TableParams<Key, Value>["fetch"]>,
-    changed: boolean,
+    reconcile: boolean,
   ): Promise<void> {
     await this.track(async (since) => {
       const { found: values, denied, seq } = await fetchSurvivors(fetch, keys);
@@ -1194,7 +1229,11 @@ export class Table<
         if (vanished.length > 0) this.remove(vanished, "confirmed");
         if (forgotten.length > 0) this.remove(forgotten, "evict");
         if (values.length > 0)
-          this.ingest(values, { mode: "set", since, changed, seq });
+          this.ingestRecords(
+            values,
+            { mode: "set", since, changed: !reconcile, seq },
+            reconcile,
+          );
       });
     });
   }
@@ -1214,6 +1253,7 @@ export class Table<
     this.unsequencedStamps.clear();
     this.sequencedStamps.clear();
     this.seqs.clear();
+    this.unrepaired.clear();
     this.dropped.clear();
     this.meta.clear();
     for (const index of this.indexes) index.reset();

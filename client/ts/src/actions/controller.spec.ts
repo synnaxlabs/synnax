@@ -2390,6 +2390,59 @@ describe("actions.Controller", () => {
       held.calls[1](readOf(3, { a: 1, b: 2 }));
       await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 }));
     });
+
+    it("fetches the doc once after an edit when several reads skip it", async () => {
+      const held = createHeldFetch();
+      const { send, calls } = createHeldSend();
+      const { docs, controller } = setupStore({ send, fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const first = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      const second = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      held.calls[1](readOf(1, { a: 0, b: 0 }));
+      await Promise.all([first, second]);
+      // No fetch while the edit is pending.
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(2);
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 1)]);
+      calls[0].resolve();
+      await dispatched;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(2, { a: 1, b: 0 }));
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(3);
+      expect(docs.get("k")?.values).toEqual({ a: 1, b: 0 });
+    });
+
+    it("fetches the doc again until a read after a reconcile lands", async () => {
+      const held = createHeldFetch();
+      const { docs, controller } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      // The stream missed the frame at seq 2, which set b to 2.
+      const reconciled = docs.reconcile();
+      controller.applyRemote("k", 3, "foreign", [set("a", 1)]);
+      held.calls[0](readOf(2, { a: 0, b: 2 }));
+      await reconciled;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      // A frame during the fetch again keeps its read out too.
+      controller.applyRemote("k", 4, "foreign", [set("a", 2)]);
+      held.calls[1](readOf(3, { a: 1, b: 2 }));
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.calls[2](readOf(4, { a: 2, b: 2 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 2, b: 2 }));
+      // Once a read lands, a frame during a fetch no longer fetches the doc again.
+      const refreshed = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(4));
+      controller.applyRemote("k", 6, "foreign", [set("b", 3)]);
+      held.calls[3](readOf(5, { a: 2, b: 2 }));
+      await refreshed;
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(held.calls).toHaveLength(4);
+      expect(docs.get("k")?.values).toEqual({ a: 2, b: 3 });
+    });
   });
 
   describe("a frame that the read of the doc holds", () => {
