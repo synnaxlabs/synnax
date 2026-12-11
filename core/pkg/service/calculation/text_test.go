@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Text holder", func() {
@@ -305,6 +307,94 @@ var _ = Describe("Text holder", func() {
 		) {
 			Expect(svc.AnalyzeText(ctx, db, &resolver.Lookups{}, uuid.New(), "")).
 				Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("EditText", func() {
+		edit := func(ctx SpecContext, k calculation.Key, edits ...text.Edit) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).EditText(ctx, k, edits)
+			})
+		}
+		expression := func(ctx SpecContext, k calculation.Key) string {
+			GinkgoHelper()
+			src, ok := MustSucceed2(svc.ReadText(ctx, db, k))
+			Expect(ok).To(BeTrue())
+			return src
+		}
+		output := func(ctx SpecContext, c calculation.Calculation) channel.Channel {
+			GinkgoHelper()
+			var ch channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&ch).
+				Exec(ctx, db)).To(Succeed())
+			return ch
+		}
+
+		It("Should write the edited expression and type the output by it", func(
+			ctx SpecContext,
+		) {
+			data := createData(ctx)
+			other := createChannel(ctx, channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
+				Virtual:  true,
+			})
+			c := create(ctx, "return "+data.Name)
+			Expect(output(ctx, c).DataType).To(Equal(telem.Float32T))
+			Expect(edit(ctx, c.Key, text.Edit{
+				Start: 7,
+				End:   7 + len(data.Name),
+				Text:  other.Name,
+			})).To(Succeed())
+			Expect(expression(ctx, c.Key)).To(Equal("return " + other.Name))
+			Expect(output(ctx, c).DataType).To(Equal(telem.Float64T))
+		})
+
+		It("Should write an expression that does not compile, and keep the type of "+
+			"the output", func(ctx SpecContext) {
+			data := createData(ctx)
+			c := create(ctx, "return "+data.Name)
+			Expect(edit(ctx, c.Key, text.Edit{
+				Start: 7,
+				End:   7 + len(data.Name),
+				Text:  "no_such_channel",
+			})).To(Succeed())
+			Expect(expression(ctx, c.Key)).To(Equal("return no_such_channel"))
+			Expect(output(ctx, c).DataType).To(Equal(telem.Float32T))
+		})
+
+		It("Should move the text stamp", func(ctx SpecContext) {
+			data := createData(ctx)
+			c := create(ctx, "return "+data.Name)
+			since := stamp(ctx)
+			Expect(edit(ctx, c.Key, text.Edit{Start: 0, End: 0, Text: " "})).
+				To(Succeed())
+			Expect(written(ctx, since)).To(Equal([]calculation.Key{c.Key}))
+		})
+
+		It("Should refuse an edit after which calculations read each other", func(
+			ctx SpecContext,
+		) {
+			data := createData(ctx)
+			src := "return " + data.Name
+			a := create(ctx, src)
+			b := create(ctx, "return "+output(ctx, a).Name)
+			Expect(edit(ctx, a.Key, text.Edit{
+				Start: 7,
+				End:   len(src),
+				Text:  output(ctx, b).Name,
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("would read each other")),
+			))
+			Expect(expression(ctx, a.Key)).To(Equal(src))
+		})
+
+		It("Should fail for a calculation that does not exist", func(ctx SpecContext) {
+			Expect(edit(ctx, uuid.New(), text.Edit{Start: 0, End: 0, Text: " "})).
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 })

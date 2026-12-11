@@ -359,12 +359,12 @@ func (w Writer) compileAnalyzed(
 	return nil
 }
 
-// rewrite compiles c, which a heal of a channel path rewrote in the transaction of w,
-// as a save does, stores it with the reads that the compile finds, and sends it as a
-// create. When the expression of c does not analyze, c keeps the reads that the heal
-// wrote, and only the cycle check runs. Any other failure refuses the heal with an
-// error that names no channel, since the subject of the request that heals may not see
-// the channels of c.
+// rewrite compiles c, which a heal of a channel path or EditText rewrote in the
+// transaction of w, as a save does, stores it with the reads that the compile finds,
+// and sends it as a create. When the expression of c does not analyze, c keeps its
+// reads, and only the cycle check runs. Any other failure refuses the write with an
+// error that names no channel, since the subject of the request may not see the
+// channels of c.
 func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	var output channel.Channel
 	if err := w.channels.NewRetrieve().

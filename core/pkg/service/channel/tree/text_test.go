@@ -167,9 +167,9 @@ var _ = Describe("Text pass", Ordered, func() {
 		Expect(ok).To(BeTrue())
 		return src
 	}
-	expression := func(ctx SpecContext, k channel.Key) string {
+	expression := func(ctx SpecContext, k calculation.Key) string {
 		GinkgoHelper()
-		src, ok := MustSucceed2(layer.Channel.ReadExpression(ctx, db, k))
+		src, ok := MustSucceed2(layer.Calculation.ReadText(ctx, db, k))
 		Expect(ok).To(BeTrue())
 		return src
 	}
@@ -229,7 +229,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
 			a := createArc(ctx, fn(ch.Name+" + "+f.Name+"."+ch.Name))
-			calc := createCalculated(ctx, "return "+f.Name+"."+ch.Name)
+			calc := createCalculation(ctx, "return "+f.Name+"."+ch.Name)
 			name := UniqueChannelName()
 			var pass *tree.TextPass
 			if prepared {
@@ -245,7 +245,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			))
 			Expect(planned.Entries).To(ConsistOf(
 				updateText(a),
-				updateText(channel.ResourceID(calc.Key())),
+				updateText(calculation.ResourceID(calc.Key)),
 			))
 			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
 				return svc.ApplyRename(
@@ -261,7 +261,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			})).To(Succeed())
 			Expect(arcText(ctx, a)).To(Equal(fn(name + " + " + f.Name + "." + name)))
 			Expect(
-				expression(ctx, calc.Key()),
+				expression(ctx, calc.Key),
 			).To(Equal("return " + f.Name + "." + name))
 		},
 			Entry("prepared outside the write lock", true),
@@ -366,18 +366,22 @@ var _ = Describe("Text pass", Ordered, func() {
 		) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			g := createFolder(ctx, UniqueChannelName(), nil)
-			calc := createCalculated(ctx, "return "+createIn(ctx, nil).Name)
+			calc := createCalculation(ctx, "return "+createIn(ctx, nil).Name)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, calc.Key())
+				return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, calc.Output)
 			})).To(Succeed())
-			var idx channel.Channel
+			var output, idx channel.Channel
 			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(calc.Index())).
+				Where(channel.MatchKeys(calc.Output)).
+				Entry(&output).
+				Exec(ctx, db)).To(Succeed())
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(output.Index())).
 				Entry(&idx).
 				Exec(ctx, db)).To(Succeed())
 			Expect(idx.Group).To(Equal(&f.Key))
 			a := createArc(ctx, fn(f.Name+"."+idx.Name))
-			planned := move(ctx, []channel.Key{calc.Key()}, &g)
+			planned := move(ctx, []channel.Key{calc.Output}, &g)
 			Expect(planned.Entries).To(ConsistOf(updateText(a)))
 			Expect(arcText(ctx, a)).To(Equal(fn(g.Name + "." + idx.Name)))
 		})
