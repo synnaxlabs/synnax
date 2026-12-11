@@ -91,6 +91,11 @@ export interface Config {
   credential: () => string | undefined;
   onChange: ChangeHandler;
   onSession: SessionHandler;
+  /**
+   * Ends the session the Core opened for a change whose response came after the
+   * credentials changed, so nobody holds it and a cookie that names it is cleared.
+   */
+  endSession: (token: string, session: Session) => Promise<void>;
 }
 
 export class Client {
@@ -132,7 +137,10 @@ export class Client {
       setReqZ,
       setResZ,
     );
-    if (generation !== this.config.generation()) return;
+    if (generation !== this.config.generation()) {
+      if (res.session != null) await this.config.endSession(res.token, res.session);
+      return;
+    }
     this.config.onChange(params.subject, { password: params.password });
     if (res.session != null) this.config.onSession(res.token, res.session);
   }

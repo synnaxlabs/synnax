@@ -227,6 +227,11 @@ describe("password", () => {
       await expect(self.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
+      const observer = createTestAuthClient({
+        credentials: { username, password: "new" },
+      });
+      const sessions = await observer.sessions.retrieve();
+      expect(sessions.map((s) => s.key)).toEqual([observer.session?.key]);
     });
 
     it("should keep the owner's session when setting another's password", async () => {
