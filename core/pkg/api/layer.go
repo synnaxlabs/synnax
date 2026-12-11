@@ -926,7 +926,7 @@ func (l *Layer) BindTo(t Transport) {
 		return l.Session.Retrieve(ctx, snap, req)
 	}))
 	t.AuthSessionDelete.BindHandler(bind.Write(l.binder, l.Session.Delete))
-	t.AuthAPIKeyCreate.BindHandler(bind.Write(l.binder, l.APIKey.Create))
+	bind.Create(l.binder, t.AuthAPIKeyCreate, l.APIKey.Create, l.APIKey.Replay())
 	t.AuthAPIKeyRetrieve.BindHandler(bind.Read(l.binder, func(
 		ctx context.Context,
 		snap bind.Snapshot,
@@ -1123,7 +1123,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.EnumerationRetrieveBuiltins.BindHandler(l.Enumeration.RetrieveBuiltins)
 
 	// RACK
-	t.RackCreate.BindHandler(bind.Write(l.binder, l.Rack.Create))
+	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
 	t.RackRetrieve.BindHandler(bind.Read(l.binder, l.Rack.Retrieve))
 	t.RackDelete.BindHandler(bind.Write(l.binder, l.Rack.Delete))
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
@@ -1357,6 +1357,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.APIKey, err = apikey.NewService(apikey.ServiceConfig{
 		Auth:   cfg.Service.Auth,
 		APIKey: cfg.Service.APIKey,
+		Seal:   cfg.Service.IdempotencySeal,
 	}); err != nil {
 		return nil, err
 	}
