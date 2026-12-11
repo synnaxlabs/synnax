@@ -1036,6 +1036,50 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					},
 				)
 				It(
+					"Should store the channels that the writer controls when it ends "+
+						"its domain after a write that lost a sibling channel",
+					func(ctx SpecContext) {
+						sibling := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Key:      sibling,
+							Index:    idx,
+							DataType: telem.Int64T,
+						})).To(Succeed())
+						withSibling := func(seconds ...telem.TimeStamp) cesium.Frame {
+							values := make([]int64, len(seconds))
+							for i, s := range seconds {
+								values[i] = int64(s)
+							}
+							return frame(seconds...).Extend(
+								telem.UnaryFrame(sibling, telem.NewSeries(values)),
+							)
+						}
+						live := MustSucceed(db.OpenWriter(ctx, config(
+							"live",
+							[]cesium.ChannelKey{idx, data, sibling},
+							10*telem.SecondTS,
+							100,
+						)))
+						MustSucceed(live.Write(ctx, withSibling(10, 11)))
+						holder := MustSucceed(db.OpenWriter(ctx, config(
+							"holder",
+							[]cesium.ChannelKey{sibling},
+							10*telem.SecondTS,
+							200,
+						)))
+						expectUnauthorized(live.Write(ctx, withSibling(12, 13)))
+						Expect(
+							live.EndDomain(ctx, idx),
+						).To(MatchError(control.ErrUnauthorized))
+						Expect(read(ctx, idx).Len()).To(Equal(int64(4)))
+						Expect(read(ctx, data).Data()).
+							To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13).Data))
+						Expect(read(ctx, sibling).Len()).To(BeZero())
+						Expect(holder.Close()).To(Succeed())
+						Expect(live.Close()).To(Succeed())
+					},
+				)
+				It(
 					"Should end the domain of a persist only writer while a live "+
 						"writer holds its data channel",
 					func(ctx SpecContext) {
@@ -1058,6 +1102,29 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						series := read(ctx, data).Series
 						Expect(series).To(HaveLen(2))
 						Expect(series[1]).To(MatchSeriesDataV[int64](5, 6))
+					},
+				)
+				It(
+					"Should accept the end of the index of a persist only writer of "+
+						"data alone while a live writer holds its data channel",
+					func(ctx SpecContext) {
+						live := MustSucceed(db.OpenWriter(ctx, config(
+							"live",
+							[]cesium.ChannelKey{data},
+							100*telem.SecondTS,
+							1,
+						)))
+						cfg := config(
+							"persist",
+							[]cesium.ChannelKey{data},
+							1*telem.SecondTS,
+							1,
+						)
+						cfg.Mode = writer.ModePersistOnly
+						persist := MustSucceed(db.OpenWriter(ctx, cfg))
+						Expect(persist.EndDomain(ctx, idx)).To(Succeed())
+						Expect(persist.Close()).To(Succeed())
+						Expect(live.Close()).To(Succeed())
 					},
 				)
 				It(

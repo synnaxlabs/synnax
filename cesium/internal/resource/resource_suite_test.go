@@ -11,17 +11,16 @@ package resource_test
 
 import (
 	"testing"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestResource(t *testing.T) {
 	RegisterFailHandler(Fail)
-	// The race build on a loaded CI runner can stall background work past 1 s.
-	SetDefaultEventuallyTimeout(10 * time.Second)
+	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
 	RunSpecs(t, "Resource Suite", SuiteConfig())
 }
 

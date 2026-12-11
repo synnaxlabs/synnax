@@ -9,11 +9,8 @@
 
 import {
   type bounds,
-  box,
-  color,
   DataType,
   MultiSeries,
-  scale,
   Series,
   TimeRange,
   TimeStamp,
@@ -22,35 +19,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { renderAether } from "@/testutil/internal";
-import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
-const RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(100));
-
-const PROPS: line.LineProps = {
-  region: box.construct(0, 0, 800, 600),
-  dataToDecimalScale: scale.XY.IDENTITY,
-};
-
-type Data = [bounds.Bounds, MultiSeries];
-
-const values = (data: number[], clock: number): Series =>
-  new Series({
-    data: new Float32Array(data),
-    dataType: DataType.FLOAT32,
-    timeRange: RANGE,
-    clock,
-  });
-
-const stamps = (seconds: number[], clock: number): Series =>
-  new Series({
-    data: new BigInt64Array(seconds.map((s) => TimeStamp.seconds(s).valueOf())),
-    dataType: DataType.TIMESTAMP,
-    timeRange: RANGE,
-    clock,
-  });
+const { PROPS, RANGE, values, stamps } = lineTest;
+type Data = lineTest.Data;
 
 // The samples of one series: their values and the second of each.
 type Samples = [number[], number[]];
@@ -75,13 +48,6 @@ const lookBack = (data: number[], seconds: number[], end: number): telem.LookBac
   end: TimeStamp.seconds(end),
 });
 
-const sourceSpec = (source: telemTest.TestSource<Data>): telem.SeriesSourceSpec => ({
-  type: telemTest.TestSource.TYPE,
-  props: { testId: source.id },
-  variant: "source",
-  valueType: "series",
-});
-
 // x on clock 1 has 10, 20, and 30 at seconds 2, 3, and 4.
 const X: Samples = [
   [10, 20, 30],
@@ -103,25 +69,7 @@ const mount = (x: Read, y: Read, back?: telem.LookBack) => {
   xSource.lookBack = back;
   const ySource = telemTest.source<Data>(y.data);
   ySource.time = y.time;
-  const recorder = canvasTest.record();
-  (recorder as { gl: unknown }).gl = gl;
-  recorder.resize(PROPS.region, 1);
-  const h = renderAether(lineTest.Host, {
-    state: {},
-    render: recorder,
-    registry: { [line.Line.TYPE]: line.Line },
-    children: {
-      line: {
-        type: line.Line.TYPE,
-        state: {
-          x: sourceSpec(xSource),
-          y: sourceSpec(ySource),
-          color: color.construct("#ff0000"),
-        },
-      },
-    },
-  });
-  const l = h.child<line.Line>("line");
+  const l = lineTest.mount(xSource, ySource, gl);
   // Draws a frame, then returns the x bounds of the next frame.
   const bounds = (): bounds.Bounds => {
     lineTest.frame(l, PROPS);
