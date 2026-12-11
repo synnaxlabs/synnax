@@ -34,7 +34,16 @@ runs:
     # Without a token, a download reads this run's artifacts at no cost to the REST
     # budget.
     - name: Download the artifact of this run
+      id: own
       if: inputs.run-id == github.run_id
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+
+    - name: Download the artifact of this run again
+      if: steps.own.outcome == 'failure'
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: ${{ inputs.name }}
