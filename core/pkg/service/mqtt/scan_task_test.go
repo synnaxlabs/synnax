@@ -214,7 +214,7 @@ var _ = Describe("Scan task", func() {
 
 	Describe("Device status", func() {
 		It("Should follow the broker as it stops and returns", func(ctx SpecContext) {
-			broker := startBroker(0)
+			broker := startBroker()
 			dev := createBroker(ctx, rackKey, broker.port)
 			scan(ctx)
 			Eventually(func(g Gomega) {
@@ -236,7 +236,7 @@ var _ = Describe("Scan task", func() {
 		})
 
 		It("Should probe a broker with a client ID of its own", func(ctx SpecContext) {
-			broker := startBroker(0)
+			broker := startBroker()
 			dev := createBroker(ctx, rackKey, broker.port, withClientID("line-7"))
 			scan(ctx)
 			Eventually(func() status.Variant {
@@ -249,7 +249,7 @@ var _ = Describe("Scan task", func() {
 
 		It("Should report the connection of a running task in place of its own",
 			func(ctx SpecContext) {
-				broker := startBroker(0)
+				broker := startBroker()
 				dev := createBroker(ctx, rackKey, broker.port)
 				_, data := createIndexed(ctx, telem.Float64T)
 				read := configure(ctx, factory, newTask(
@@ -277,7 +277,7 @@ var _ = Describe("Scan task", func() {
 	Describe("Broker edits", func() {
 		It("Should reconnect a running task with the new settings, with no scan task",
 			func(ctx SpecContext) {
-				broker := startBroker(0)
+				broker := startBroker()
 				dev := createBroker(ctx, rackKey, broker.port)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
@@ -289,7 +289,7 @@ var _ = Describe("Scan task", func() {
 
 		It("Should start a task configured before an edit with the new settings",
 			func(ctx SpecContext) {
-				broker := startBroker(0)
+				broker := startBroker()
 				dev := createBroker(ctx, rackKey, broker.port)
 				read := configureRead(ctx, dev)
 				editBroker(ctx, dev, "client_id", "line-9")
@@ -303,7 +303,7 @@ var _ = Describe("Scan task", func() {
 		It("Should keep the new settings when a task configured before the edit "+
 			"joins the connection",
 			func(ctx SpecContext) {
-				broker := startBroker(0)
+				broker := startBroker()
 				dev := createBroker(ctx, rackKey, broker.port)
 				first, second := configureRead(ctx, dev), configureRead(ctx, dev)
 				startRead(ctx, first)
@@ -319,7 +319,7 @@ var _ = Describe("Scan task", func() {
 
 		It("Should report an edit that the connection cannot take, and keep it",
 			func(ctx SpecContext) {
-				broker := startBroker(0)
+				broker := startBroker()
 				dev := createBroker(ctx, rackKey, broker.port)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
@@ -437,7 +437,7 @@ var _ = Describe("Scan task", func() {
 
 		DescribeTable("Should send the keep-alive of the broker",
 			func(ctx SpecContext, keepAlive telem.TimeSpan, seconds uint16) {
-				broker := startBroker(0)
+				broker := startBroker()
 				stat := check(ctx, broker.port, func(b *mqttbroker.Broker) {
 					b.KeepAlive = keepAlive
 				})
@@ -533,7 +533,7 @@ var _ = Describe("Scan task", func() {
 		)
 
 		BeforeEach(func(ctx SpecContext) {
-			broker = startBroker(0)
+			broker = startBroker()
 			dev = createBroker(ctx, rackKey, broker.port)
 		})
 
@@ -1164,7 +1164,7 @@ var _ = Describe("Scan task", func() {
 
 		DescribeTable("Should report a broker that it cannot reach",
 			func(ctx SpecContext, cmdType string, args msgpack.EncodedJSON) {
-				broker := startBroker(0)
+				broker := startBroker()
 				dev := createBroker(ctx, rackKey, broker.port)
 				broker.stop()
 				expectReply(
@@ -1309,7 +1309,7 @@ var _ = Describe("Scan task", func() {
 		)
 
 		BeforeEach(func(ctx SpecContext) {
-			broker = startBroker(0)
+			broker = startBroker()
 			dev = createBroker(ctx, rackKey, broker.port)
 		})
 

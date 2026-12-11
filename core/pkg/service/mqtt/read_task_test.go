@@ -224,7 +224,7 @@ var _ = Describe("Read task", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
 		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
@@ -630,7 +630,7 @@ var _ = Describe("Read task", func() {
 	Describe("Connection", func() {
 		It("Should start and stop tasks of two brokers at the same time",
 			func(ctx SpecContext) {
-				other := startBroker(0)
+				other := startBroker()
 				otherDev := createBroker(ctx, rackKey, other.port)
 				ch := createVirtual(ctx, telem.Float64T)
 				tasks := []driver.Task{

@@ -540,11 +540,11 @@ func startSilentServer() int {
 	return addr.Port
 }
 
-// startBroker starts an open broker on port, or on a free port when port is zero. It
-// stops the broker after the tasks of the spec.
-func startBroker(port int) *testBroker {
+// startBroker starts an open broker on a free port. It stops the broker after the tasks
+// of the spec.
+func startBroker() *testBroker {
 	GinkgoHelper()
-	return startBrokerWith(brokerOptions{port: port})
+	return startBrokerWith(brokerOptions{})
 }
 
 func startBrokerWith(opts brokerOptions) *testBroker {
@@ -600,7 +600,7 @@ func (b *testBroker) stop() {
 var _ = Describe("Test broker", func() {
 	It("Should stop while clients keep dialing", func(ctx SpecContext) {
 		for range 50 {
-			b := startBroker(0)
+			b := startBroker()
 			addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(b.port))
 			dialCtx, stopDialing := context.WithCancel(ctx)
 			var connected sync.Once
@@ -632,7 +632,7 @@ var _ = Describe("Test broker", func() {
 	})
 
 	It("Should stop with a connection that never sends CONNECT", func() {
-		b := startBroker(0)
+		b := startBroker()
 		c := MustSucceed(net.Dial(
 			"tcp",
 			net.JoinHostPort("127.0.0.1", strconv.Itoa(b.port)),
@@ -663,7 +663,7 @@ var _ = Describe("Test broker", func() {
 		DeferCleanup(func() {
 			Expect(MustSucceed(net.Dial("tcp", addr)).Close()).To(Succeed())
 		})
-		addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(startBroker(0).port))
+		addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(startBroker().port))
 	})
 })
 

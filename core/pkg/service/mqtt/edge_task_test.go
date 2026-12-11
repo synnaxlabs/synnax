@@ -78,7 +78,7 @@ var _ = Describe("Edge task", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
 		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
@@ -948,7 +948,7 @@ var _ = Describe("Edge task", func() {
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
-				moved := startBroker(0)
+				moved := startBroker()
 				movedHost := startHost(moved)
 				movePort(ctx, dev, moved.port)
 				Eventually(host.deaths).Should(HaveLen(1))
@@ -1014,7 +1014,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should start with the settings of an edit after its configure",
 			func(ctx SpecContext) {
-				moved := startBroker(0)
+				moved := startBroker()
 				movedHost := startHost(moved)
 				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
 					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),

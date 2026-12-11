@@ -68,7 +68,7 @@ var _ = Describe("Sparkplug B host session", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
 		factory = newTimedFactory(testRebirthInterval, testBirthGrace)
 	})

@@ -96,7 +96,7 @@ var _ = Describe("Write task", func() {
 	)
 
 	BeforeEach(func(ctx SpecContext) {
-		broker = startBroker(0)
+		broker = startBroker()
 		broker.collect("#")
 		rackKey = createRack(ctx)
 		dev = createBroker(ctx, rackKey, broker.port)
