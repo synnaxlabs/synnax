@@ -275,6 +275,67 @@ TEST_F(DrainerTest, DrainsInterleavedSegmentsInTimeOrderAfterARestart) {
     ASSERT_EQ(drainer->lost().frames, 6);
 }
 
+/// @brief it should hold back a segment at the next frame of a segment that a live
+/// writer holds and that shares a channel with it, and move its marks to that frame.
+TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
+    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    const auto create = [this](const std::string &name) {
+        return ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name(name),
+            x::telem::FLOAT32_T,
+            this->index.key,
+            false
+        ));
+    };
+    const auto first_only = create("first_only");
+    const auto second_only = create("second_only");
+    const auto write = [&](const synnax::channel::Channel &own,
+                           const std::vector<x::telem::Timestamp> &times) {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer({
+            .cluster = this->cluster,
+            .channels = {this->index.key, this->data.key, own.key},
+            .indexes = {this->index.key, this->index.key, this->index.key},
+            .data_types =
+                {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+            .subject = {.key = own.name, .name = own.name},
+        }));
+        for (const auto &t: times) {
+            x::telem::Frame fr;
+            fr.emplace(this->index.key, x::telem::Series(t));
+            fr.emplace(this->data.key, x::telem::Series(1.5f));
+            fr.emplace(own.key, x::telem::Series(2.5f));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
+    };
+    write(first_only, {at(0), at(1), at(4), at(5)});
+    write(second_only, {at(2), at(3)});
+    auto holder = ASSERT_NIL_P(this->client->telem.open_writer({
+        .channels = {second_only.key},
+        .start = at(2),
+        .authorities = {1},
+        .subject = {.key = "holder", .name = "holder"},
+    }));
+    const auto drainer = this->drainer();
+    const auto other = this->spool->order().owner();
+    // The first segment sends t0 and t1, then waits at t4 for the second at t2.
+    ASSERT_EVENTUALLY_FALSE(
+        this->spool->order().blocked(other, {first_only.key}, at(3))
+    );
+    ASSERT_TRUE(this->spool->order().blocked(other, {first_only.key}, at(5)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    ASSERT_EQ(this->spool->segments().size(), 2);
+    ASSERT_EQ(drainer->lost().frames, 0);
+    ASSERT_NIL(holder.close());
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 0);
+    // Each frame the Core stored drops as an overlap when it comes again.
+    this->write_segment({at(0), at(1), at(2), at(3), at(4), at(5)});
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 6);
+}
+
 /// @brief it should leave a segment that a task claims after the drainer lists it, and
 /// drain the next segment in the same pass.
 TEST_F(DrainerTest, LeavesASegmentThatATaskClaims) {

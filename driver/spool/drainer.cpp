@@ -117,7 +117,7 @@ void Drainer::run() {
         x::errors::Error err;
         const auto keys = this->cfg.spool->segments();
         std::map<std::uint64_t, Head> heads;
-        if (keys.size() > 1 && !this->check_cluster()) heads = this->heads(keys);
+        bool peeked = keys.size() < 2;
         std::set<std::uint64_t> done;
         bool moved = true;
         bool stop = false;
@@ -125,13 +125,18 @@ void Drainer::run() {
             moved = false;
             for (const auto key: keys) {
                 if (done.contains(key)) continue;
+                auto seg_err = this->check_cluster();
+                // The heads wait for a reachable Core, so an outage reads no files.
+                if (!seg_err && !peeked) {
+                    heads = this->heads(keys);
+                    peeked = true;
+                }
                 const auto bound = earliest_other(heads, key);
                 const auto head = heads.find(key);
-                if (bound && head != heads.end() && head->second.next &&
+                if (!seg_err && bound && head != heads.end() && head->second.next &&
                     *bound < *head->second.next)
                     continue;
                 std::optional<x::telem::Timestamp> paused;
-                auto seg_err = this->check_cluster();
                 if (!seg_err) seg_err = this->drain(key, bound, paused);
                 if (!seg_err && paused) {
                     head->second.next = paused;
