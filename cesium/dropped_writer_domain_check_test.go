@@ -699,6 +699,36 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				Expect(reports()).To(BeEmpty())
 			})
 
+			It("Should store the samples that an open writer of the data channel "+
+				"wrote before the data of the committing writer dropped, at the "+
+				"first commit after the drop", func(ctx SpecContext) {
+				create(ctx)
+				a := open(ctx, 10, idx, data)
+				MustSucceed2(
+					a.Write(
+						ctx,
+						pair([]telem.TimeStamp{10, 11, 12}, 100, 110, 120),
+						nil,
+					),
+				)
+				Expect(commit(ctx, a)).To(Equal(result{end: 12*telem.SecondTS + 1}))
+				o := open(ctx, 13, data)
+				write(ctx, o, 130)
+				// The data of each write lands after the sample of o, where the index
+				// stamps nothing, so only the stamps land.
+				MustSucceed2(a.Write(ctx, pair([]telem.TimeStamp{13}, 131), nil))
+				Expect(commit(ctx, a)).To(Equal(result{end: 13*telem.SecondTS + 1}))
+				afterFirst := [][]int64{at(ctx, 13), at(ctx, 14)}
+				MustSucceed2(a.Write(ctx, pair([]telem.TimeStamp{14}, 141), nil))
+				Expect(commit(ctx, a)).To(Equal(result{end: 14*telem.SecondTS + 1}))
+				afterSecond := [][]int64{at(ctx, 13), at(ctx, 14)}
+				Expect(commit(ctx, o)).To(Equal(result{end: 13*telem.SecondTS + 1}))
+				Expect(closeAll()).To(HaveEach(Succeed()))
+				Expect(afterFirst).To(Equal([][]int64{{130}, {}}))
+				Expect(afterSecond).To(Equal(afterFirst))
+				Expect(at(ctx, 13)).To(Equal([]int64{130}))
+			})
+
 			DescribeTable(
 				"Should store the samples of a closed writer at the commit that "+
 					"stamps them, so a read right after that commit returns them",
