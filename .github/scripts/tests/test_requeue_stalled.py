@@ -136,7 +136,10 @@ def test_requeue_does_not_jump_a_later_entry() -> None:
     api = Api("{}", "{}")
     line = requeue(Api(), api, REPO, entry(2, 8476))
     assert "jump=false" in api.calls[1]
-    assert line.startswith("Requeued #8476 at the back:")
+    assert line == (
+        "Requeued #8476 at the back: no CI run started in 20 minutes. "
+        f"https://github.com/{REPO}/pull/8476"
+    )
 
 
 def test_requeue_retries_a_failed_add() -> None:

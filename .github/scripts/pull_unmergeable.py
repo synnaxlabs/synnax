@@ -25,8 +25,9 @@ only because of it, so the script never looks further. It removes the entry when
 
 It waits while the CI run is in progress, and for WAIT after it passed, since GitHub
 can mark the entry again a little later. After a removal it prints one line that names
-the pull request, then comments the reason on it. A dequeue that fails can still land,
-so the script then reads the queue again. Environment: GH_TOKEN and GITHUB_REPOSITORY.
+the pull request, the reason, and a link, then comments the reason on it. A dequeue
+that fails can still land, so the script then reads the queue again. Environment:
+GH_TOKEN and GITHUB_REPOSITORY.
 """
 
 import json
@@ -147,22 +148,24 @@ def failed_jobs(jobs: list[Job]) -> list[str]:
     return out
 
 
+def _named(failed: list[str]) -> str:
+    more = f" (+{len(failed) - 1} more)" if len(failed) > 1 else ""
+    return f"`{failed[0]}` failed{more}"
+
+
 def reason(entry: Entry, run: Run | None, failed: list[str]) -> str:
-    """Returns the reason to post for the removal of an entry."""
+    """Returns the reason to post for the removal of an entry, as a short clause."""
     commit = entry["headCommit"]
     gates = failed_gates(commit) if commit else []
     if run is None and gates:
-        return f"The required check {', '.join(f'`{g}`' for g in gates)} failed."
+        return f"{' and '.join(f'`{g}`' for g in gates)} failed"
     if run is None:
-        return "It conflicts with `main` or with an entry ahead of it in the queue."
-    link = f"[run {run['id']}]({run['html_url']})"
+        return "conflicts with main or an entry ahead"
     if run["conclusion"] == "success":
-        return f"CI passed in {link}, so another required check failed."
-    jobs = ", ".join(f"`{j}`" for j in failed) or "no job ended as failed"
-    return (
-        f"CI ended `{run['conclusion']}` in {link} on attempt {run['run_attempt']}. "
-        f"Failed: {jobs}."
-    )
+        return "CI passed, but another required check failed"
+    if failed:
+        return _named(failed)
+    return f"CI ended `{run['conclusion']}`"
 
 
 def _queued(read: Api, repo: str, number: int) -> bool:
@@ -215,11 +218,15 @@ def sweep(read: Api, write: Api, repo: str, now: datetime) -> str | None:
     except subprocess.CalledProcessError:
         if _queued(read, repo, pull["number"]):
             raise
-    line = f"Removed #{pull['number']} from the merge queue. {why}"
+    url = run["html_url"] if run else f"https://github.com/{repo}/pull/{pull['number']}"
+    line = f"Removed #{pull['number']}: {why}. {url}"
+    names = ", ".join(f"`{j}`" for j in failed)
+    seen = f" Failed jobs: {names}." if len(failed) > 1 else ""
+    see = f" See [run {run['id']}]({run['html_url']})." if run else ""
     body = (
         "<!-- queue:pull -->\nRemoved from the merge queue at position "
-        f"{entry['position']}. {why} Fix it, then add the pull request to the queue "
-        "again."
+        f"{entry['position']}: {why}.{seen}{see} Fix it, then add the pull request to "
+        "the queue again."
     )
     try:
         write(f"repos/{repo}/issues/{pull['number']}/comments", "-f", f"body={body}")

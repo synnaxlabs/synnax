@@ -102,6 +102,13 @@ class TestMatches:
             for pattern in patterns(value):
                 matches("integration/a.py", pattern)
 
+    def test_should_run_the_ci_scripts_specs_on_an_edit_to_the_change_map(
+        self,
+    ) -> None:
+        filters = yaml.safe_load((SCRIPTS.parent / "filters.yaml").read_text())
+        ci_scripts = patterns(filters["ci_scripts"])
+        assert any(matches(".github/filters.yaml", p) for p in ci_scripts)
+
 
 class TestPatterns:
     """Tests reading the paths of one filter."""

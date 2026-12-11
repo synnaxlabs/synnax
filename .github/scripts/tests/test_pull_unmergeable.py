@@ -18,7 +18,13 @@ import pytest
 from scripts_common import FakeGH
 
 import pull_unmergeable
-from pull_unmergeable import CommentFailed, choose, failed_jobs, reason, sweep
+from pull_unmergeable import (
+    CommentFailed,
+    choose,
+    failed_jobs,
+    reason,
+    sweep,
+)
 
 REPO = "synnaxlabs/synnax"
 NOW = datetime(2026, 12, 7, 7, 0, tzinfo=UTC)
@@ -51,16 +57,20 @@ def gate(e: dict[str, Any], name: str, state: str) -> dict[str, Any]:
     return {**e, "headCommit": commit}
 
 
+RUN_URL = "https://github.com/synnaxlabs/synnax/actions/runs/"
+
+
 def run(
     *,
     status: str = "completed",
     conclusion: str = "failure",
     attempt: int = 2,
     updated_at: str = OLD,
+    id: int = 43090120253,
 ) -> dict[str, Any]:
     return {
-        "id": 43090120253,
-        "html_url": "https://github.com/synnaxlabs/synnax/actions/runs/43090120253",
+        "id": id,
+        "html_url": f"{RUN_URL}{id}",
         "status": status,
         "conclusion": conclusion,
         "run_attempt": attempt,
@@ -142,32 +152,40 @@ class TestChoose:
 
 
 class TestReason:
-    """Tests the reason the comment gives."""
+    """Tests the reason the Slack line and the comment give."""
 
     def test_should_name_a_conflict(self) -> None:
-        assert "conflicts" in reason(entry(1, "UNMERGEABLE"), None, [])
+        text = reason(entry(1, "UNMERGEABLE"), None, [])
+        assert text == "conflicts with main or an entry ahead"
 
     def test_should_name_a_failed_gate(self) -> None:
         held = gate(entry(1, "UNMERGEABLE"), "CodeQL gate", "FAILURE")
-        assert "`CodeQL gate` failed" in reason(held, None, [])
+        assert reason(held, None, []) == "`CodeQL gate` failed"
 
-    def test_should_name_the_failed_jobs_and_the_conclusion(self) -> None:
+    def test_should_name_one_failed_job(self) -> None:
         text = reason(entry(1, "UNMERGEABLE"), run(), ["Console / Test (1/3)"])
-        assert "`Console / Test (1/3)`" in text
-        assert "attempt 2" in text
-        assert "`failure`" in text
+        assert text == "`Console / Test (1/3)` failed"
+
+    def test_should_count_the_other_failed_jobs(self) -> None:
+        text = reason(entry(1, "UNMERGEABLE"), run(), ["A", "B", "C"])
+        assert text == "`A` failed (+2 more)"
+
+    def test_should_name_the_job_of_a_run_cancelled_after_it_failed(self) -> None:
+        text = reason(entry(1, "UNMERGEABLE"), run(conclusion="cancelled"), ["A"])
+        assert text == "`A` failed"
 
     def test_should_give_the_real_conclusion_without_failed_jobs(self) -> None:
         text = reason(entry(1, "UNMERGEABLE"), run(conclusion="startup_failure"), [])
-        assert "`startup_failure`" in text
-        assert "no job ended as failed" in text
+        assert text == "CI ended `startup_failure`"
 
     def test_should_name_another_check_when_ci_passed(self) -> None:
         text = reason(entry(1, "UNMERGEABLE"), run(conclusion="success"), [])
         assert "another required check" in text
 
 
-def job(name: str, conclusion: str, at: str, runner: int | None = 7) -> dict[str, Any]:
+def job(
+    name: str, conclusion: str | None, at: str | None, runner: int | None = 7
+) -> dict[str, Any]:
     return {
         "name": name,
         "conclusion": conclusion,
@@ -176,8 +194,9 @@ def job(name: str, conclusion: str, at: str, runner: int | None = 7) -> dict[str
     }
 
 
+CONSOLE = "Console / Test (ubuntu-latest, 2/3)"
 JOBS = [
-    job("Console / Test (ubuntu-latest, 2/3)", "failure", "2026-12-07T06:20:00Z"),
+    job(CONSOLE, "failure", "2026-12-07T06:20:00Z"),
     job("Core / Test (ubuntu-latest)", "cancelled", "2026-12-07T06:21:31Z"),
     job("Fail fast", "failure", "2026-12-07T06:21:30Z"),
     job("OK", "failure", "2026-12-07T06:21:35Z"),
@@ -199,12 +218,22 @@ class TestFailedJobs:
         assert "Driver / Test" not in failed_jobs([*JOBS, queued])
 
 
-class FakeAPI:
-    """Answers the `gh api` calls of a sweep and records the writes."""
+AHEAD = 1
 
-    def __init__(self, entries: list[dict[str, Any]], runs: dict[str, Any]) -> None:
+
+class FakeAPI:
+    """Answers the `gh api` calls of a sweep and records the writes. Each run has the
+    jobs in jobs, or JOBS."""
+
+    def __init__(
+        self,
+        entries: list[dict[str, Any]],
+        runs: dict[str, Any],
+        jobs: dict[int, list[dict[str, Any]]] | None = None,
+    ) -> None:
         self.entries = entries
         self.runs = runs
+        self.jobs = jobs or {}
         self.writes: list[tuple[str, ...]] = []
         self.queued = False
         self.refuse: set[str] = set()
@@ -222,7 +251,9 @@ class FakeAPI:
             sha = path.split("head_sha=")[1].split("&")[0]
             return json.dumps(self.runs.get(sha))
         if path.endswith("/jobs?filter=latest&per_page=100"):
-            return "".join(json.dumps(j) + "\n" for j in JOBS)
+            run_id = int(path.split("/runs/")[1].split("/")[0])
+            jobs = self.jobs.get(run_id, JOBS)
+            return "".join(json.dumps(j) + "\n" for j in jobs)
         raise AssertionError(f"unexpected read: {args}")
 
     def write(self, *args: str) -> str:
@@ -237,10 +268,13 @@ class TestSweep:
     """Tests the removal and the comment."""
 
     def test_should_remove_and_comment_with_the_failed_job(self) -> None:
-        api = FakeAPI([entry(1, "MERGEABLE"), entry(4, "UNMERGEABLE")], {"sha4": run()})
+        api = FakeAPI(
+            [entry(1, "MERGEABLE"), entry(4, "UNMERGEABLE")],
+            {"sha1": run(conclusion="success", id=AHEAD), "sha4": run()},
+            {AHEAD: [job(CONSOLE, "success", OLD)]},
+        )
         line = sweep(api.read, api.write, REPO, NOW)
-        assert line is not None
-        assert line.startswith("Removed #10004")
+        assert line == f"Removed #10004: `{CONSOLE}` failed. {RUN_URL}43090120253"
         dequeue, comment = api.writes
         assert "dequeuePullRequest" in dequeue[2]
         assert dequeue[-1] == "id=PR_4"
@@ -269,6 +303,25 @@ class TestSweep:
         with pytest.raises(CommentFailed) as e:
             sweep(api.read, api.write, REPO, NOW)
         assert e.value.args[0].startswith("Removed #10004")
+
+    def test_should_post_a_conflict_with_a_link_to_the_pull_request(self) -> None:
+        api = FakeAPI([entry(1, "UNMERGEABLE", mergeable="CONFLICTING")], {})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line == (
+            "Removed #10001: conflicts with main or an entry ahead. "
+            f"https://github.com/{REPO}/pull/10001"
+        )
+
+    def test_should_remove_only_the_frontmost_failing_entry(self) -> None:
+        api = FakeAPI(
+            [entry(1, "UNMERGEABLE"), entry(2, "UNMERGEABLE")],
+            {"sha1": run(), "sha2": run(id=2)},
+        )
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("Removed #10001:")
+        dequeue, _ = api.writes
+        assert dequeue[-1] == "id=PR_1"
 
     def test_should_write_nothing_when_no_entry_is_chosen(self) -> None:
         api = FakeAPI([entry(1, "AWAITING_CHECKS")], {})

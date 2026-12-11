@@ -184,10 +184,10 @@ def requeue(
         )
         if not _add(read, write, repo, number, *merge):
             raise Lost(number)
-    sha = entry["headCommit"]["oid"][:10]
+    minutes = int(STALL.total_seconds() // 60)
     return (
-        f"Requeued #{number} {place}: GitHub started no workflow for its merge "
-        f"group {sha} in {int(STALL.total_seconds() // 60)} minutes."
+        f"Requeued #{number} {place}: no CI run started in {minutes} minutes. "
+        f"https://github.com/{repo}/pull/{number}"
     )
 
 
@@ -226,7 +226,8 @@ def main() -> None:
     except Lost as e:
         print(
             f"Could not requeue #{e.args[0]}: it may be out of the merge queue. "
-            "Check it and add it again by hand."
+            f"Check it and add it again by hand. https://github.com/{repo}/pull/"
+            f"{e.args[0]}"
         )
         sys.exit(1)
     if line is not None:
