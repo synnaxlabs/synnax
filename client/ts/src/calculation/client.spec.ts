@@ -365,5 +365,43 @@ describe("calculation", () => {
       ).rejects.toThrow("read failed");
       expect((await storedOf(c)).expression).toEqual("return 2");
     });
+
+    it("should cache the calculation and data type of an existing output before the echo of a create", async () => {
+      const streamed = createTestClient();
+      const changes = holdChanges(streamed);
+      await streamed.connect();
+      await waitForCacheCurrent(streamed);
+      const output = await newVirtualChannel(client);
+      await streamed.channels.retrieve(output.key);
+      changes.engage();
+      const c = await streamed.calculations.create({
+        output: output.key,
+        expression: "return 1",
+      });
+      const cached = await streamed.channels.retrieve(output.key);
+      const stored = await createTestClient().channels.retrieve(output.key);
+      expect(cached.calculated).toBe(true);
+      expect(cached.payload.calculation).toEqual(c.key);
+      expect(cached.dataType).toEqual(DataType.INT64);
+      expect(cached.dataType).toEqual(stored.dataType);
+      expect(stored.calculated).toBe(true);
+    });
+
+    it("should cache the output with no calculation before the echo of a delete", async () => {
+      const streamed = createTestClient();
+      const changes = holdChanges(streamed);
+      await streamed.connect();
+      await waitForCacheCurrent(streamed);
+      const c = await createCalculation();
+      expect((await streamed.channels.retrieve(c.output)).calculated).toBe(true);
+      changes.engage();
+      await streamed.calculations.delete(c.key);
+      const cached = await streamed.channels.retrieve(c.output);
+      const stored = await createTestClient().channels.retrieve(c.output);
+      expect(cached.calculated).toBe(false);
+      expect(cached.payload.calculation).toBeUndefined();
+      expect(cached.dataType).toEqual(stored.dataType);
+      expect(stored.calculated).toBe(false);
+    });
   });
 });

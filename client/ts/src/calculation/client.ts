@@ -126,13 +126,18 @@ export class Client extends statused.Client<
 
   /**
    * Creates calculations. Each input names its output, or holds the name, and the
-   * group if any, of a virtual output for the create to make.
+   * group if any, of a virtual output for the create to make. When the client caches
+   * an output, the cached channel holds its calculation and data type before the create
+   * resolves.
    * @throws {ValidationError} if a calculation is not valid, if an input names both or
    * neither of an output and a name, or if an output stores its samples or has another
    * writer.
    * @throws {NotFoundError} if an output does not exist.
    * @throws {AccessDeniedError} if the caller cannot read the data of a channel that a
    * calculation reads, directly or through another calculation.
+   * @throws {Error} the error of the read of a cached output channel. The Core created
+   * the calculations and refuses a create of the same inputs again, so retrieve them by
+   * output instead.
    */
   override async create(
     input: CreateInput,
@@ -164,6 +169,7 @@ export class Client extends statused.Client<
       inputZ,
       opts,
     );
+    await this.readOutputs(created.map(({ output }) => output));
     return isSingle ? created[0] : created;
   }
 
@@ -186,13 +192,37 @@ export class Client extends statused.Client<
    */
   override async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
     await super.dispatch(key, actions);
+    await this.readOutputs(this.outputsOf([key]));
+  }
+
+  /**
+   * Deletes calculations. The output of each one stays as a channel that no calculation
+   * writes. When the client caches an output, the cached channel holds no calculation
+   * before the delete resolves. A key with no calculation is not an error.
+   * @throws {Error} the error of the read of a cached output channel. The Core deleted
+   * the calculations, so a delete of the same keys again is safe.
+   */
+  override async delete(keys: Key | Key[], opts?: query.WriteOptions): Promise<void> {
+    const outputs = this.outputsOf(array.toArray(keys));
+    await super.delete(keys, opts);
+    await this.readOutputs(outputs);
+  }
+
+  /** @returns the keys of the cached channels that the calculations write. */
+  private outputsOf(keys: Key[]): channel.Key[] {
+    const calcs = new Set(keys);
+    return this.channels.store
+      .get(
+        ({ payload }) => payload.calculation != null && calcs.has(payload.calculation),
+      )
+      .map(({ key }) => key);
+  }
+
+  /** Reads again each channel among outputs that the client caches. */
+  private async readOutputs(outputs: channel.Key[]): Promise<void> {
     const { store } = this.channels;
-    const outputs = store.get((ch) => ch.payload.calculation === key);
-    if (outputs.length > 0)
-      await store.retrieve(
-        outputs.map((ch) => ch.key),
-        { refresh: true },
-      );
+    const cached = outputs.filter((key) => store.has(key));
+    if (cached.length > 0) await store.retrieve(cached, { refresh: true });
   }
 
   /**
