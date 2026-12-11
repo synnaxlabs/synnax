@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -114,19 +115,23 @@ var _ = Describe("Channel dispatch text checks", func() {
 				return svc.Group.NewWriter(tx).Create(ctx, &f)
 			})).To(Succeed())
 			x := createData(ctx, &f.Key)
-			calc := channel.Channel{
-				Name:       UniqueChannelName(),
+			calc := calculation.Calculation{
 				Expression: "return " + x.Name + " + " + f.Name + "." + x.Name,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &calc)
+				_, err := svc.Calculation.NewWriter(tx).CreateOutput(
+					ctx,
+					&calc,
+					channel.Channel{Name: UniqueChannelName()},
+				)
+				return err
 			})).To(Succeed())
 			y := UniqueChannelName()
 			Expect(
 				post(rootToken, "/api/v1/channel/dispatch", rename(x.Key(), y), nil),
 			).
 				To(Succeed())
-			src, ok := MustSucceed2(svc.Channel.ReadExpression(ctx, db, calc.Key()))
+			src, ok := MustSucceed2(svc.Calculation.ReadText(ctx, db, calc.Key))
 			Expect(ok).To(BeTrue())
 			Expect(src).To(Equal("return " + y + " + " + f.Name + "." + y))
 		},
