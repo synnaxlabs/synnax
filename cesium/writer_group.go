@@ -81,9 +81,10 @@ type idxWriter struct {
 	// samples. A later Commit with no new samples commits only these channels, and
 	// leaves each one that a commit stored.
 	pending set.Set[ChannelKey]
-	// promised holds each data channel that a held commit answered commit for, until a
-	// commit stores its samples.
-	promised map[ChannelKey]promise
+	// promised maps each data channel that a held commit answered commit for, until a
+	// commit stores its samples, to true once a write lands in the channel. The samples
+	// of a changed channel commit only under the answer of a later commit.
+	promised map[ChannelKey]bool
 	// writeSkipped is true when a write skipped a channel of the group, landed in none,
 	// and no later write landed in the group. The next Commit then commits nothing.
 	writeSkipped bool
@@ -99,19 +100,6 @@ type idxWriter struct {
 	lastCommitEnd telem.TimeStamp
 	// group shows every channel of a commit to readers in one step.
 	group domain.Group
-}
-
-// promise is the answer of a held commit to commit the samples of a data channel.
-type promise struct {
-	// start is the start of the held commit.
-	start telem.TimeStamp
-	// count is the number of the samples of the group that the promise covers. They
-	// commit through the stamp of sample count-1, or as a prompt commit commits a held
-	// channel.
-	count int64
-	// changed is true when a write landed in the channel after the held commit. The
-	// samples then commit only under the answer of a later commit.
-	changed bool
 }
 
 // resolveAlignment returns the alignment for the current write when no index series is
@@ -479,9 +467,8 @@ func (w *idxWriter) landed(key ChannelKey) {
 	if len(w.held) > 0 {
 		delete(w.held, key)
 	}
-	if p, ok := w.promised[key]; ok {
-		p.changed = true
-		w.promised[key] = p
+	if _, ok := w.promised[key]; ok {
+		w.promised[key] = true
 	}
 	w.landedCount = w.sampleCount
 }
@@ -587,10 +574,9 @@ func (w *idxWriter) holdUnstamped(
 ) (telem.TimeStamp, bool, error) {
 	var refused bool
 	for key, chW := range w.internal {
-		if p, ok := w.promised[key]; ok && !p.changed {
+		if w.promisedAt(key) {
 			continue
 		}
-		count := w.landedCount
 		if len(w.held) > 0 && w.held.Contains(key) {
 			stored, err := w.heldStored(ctx, chW)
 			if err != nil {
@@ -599,16 +585,15 @@ func (w *idxWriter) holdUnstamped(
 			if stored {
 				continue
 			}
-			count = chW.landedCount
 		}
 		if skip != nil && skip(key) {
 			refused = true
 			continue
 		}
 		if w.promised == nil {
-			w.promised = make(map[ChannelKey]promise, len(w.internal))
+			w.promised = make(map[ChannelKey]bool, len(w.internal))
 		}
-		w.promised[key] = promise{start: w.lastCommitEnd, count: count}
+		w.promised[key] = false
 	}
 	if refused {
 		return 0, true, nil
@@ -632,75 +617,48 @@ func (w *idxWriter) heldStored(
 	return chW.Stored(end.Lower + 1)
 }
 
-// commitUnstamped commits the samples of each channel that a held commit promised and
+// commitPromised commits the samples of each channel that a held commit promised and
 // that no commit stored since. It returns an error that wraps index.ErrDiscontinuous
-// and names the start of the earliest of those held commits when the clock still does
-// not stamp them all, or when a write landed in one of those channels after its held
-// commit.
-func (w *idxWriter) commitUnstamped(ctx context.Context) error {
-	var (
-		count   int64
-		changed bool
-		start   = telem.TimeStampMax
-	)
-	for _, p := range w.promised {
-		start = min(start, p.start)
-		count = max(count, p.count)
-		changed = changed || p.changed
-	}
-	if changed {
-		return unstampedError(start)
+// and names the end of the last commit when the clock still does not stamp them all,
+// or when a write landed in one of those channels after its held commit.
+func (w *idxWriter) commitPromised(ctx context.Context) error {
+	var count int64
+	for key, changed := range w.promised {
+		if changed {
+			return unstampedError(w.lastCommitEnd)
+		}
+		count = max(count, w.internal[key].landedCount)
 	}
 	end, stamped, err := w.resolveCommitEnd(ctx, count)
 	if err != nil {
 		return err
 	}
 	if !stamped {
-		return unstampedError(start)
+		return unstampedError(w.lastCommitEnd)
 	}
 	var held []ChannelKey
-	for key, p := range w.promised {
+	for key := range w.promised {
 		if len(w.held) > 0 && w.held.Contains(key) {
 			held = append(held, key)
 			continue
 		}
-		pEnd, pErr := w.promisedEnd(ctx, p, end.Lower+1, count)
-		if pErr == nil {
-			_, _, pErr = w.internal[key].CommitHeldUnless(ctx, pEnd, &w.group, nil)
-		}
+		_, _, pErr := w.internal[key].CommitHeldUnless(ctx, end.Lower+1, &w.group, nil)
 		if err == nil {
 			err = pErr
 		}
 	}
 	w.group.Publish()
 	for _, key := range held {
-		if _, _, hErr := w.internal[key].CommitHeldUnless(ctx, 0, nil, nil); err == nil {
+		if _, _, hErr := w.internal[key].CommitHeldUnless(
+			ctx,
+			0,
+			nil,
+			nil,
+		); err == nil {
 			err = hErr
 		}
 	}
 	return err
-}
-
-// promisedEnd returns the end of a commit of the samples that the promise p of a
-// channel that no write holds covers. end is the end of a commit of count samples of
-// the group.
-func (w *idxWriter) promisedEnd(
-	ctx context.Context,
-	p promise,
-	end telem.TimeStamp,
-	count int64,
-) (telem.TimeStamp, error) {
-	if p.count == count {
-		return end, nil
-	}
-	approx, stamped, err := w.resolveCommitEnd(ctx, p.count)
-	if err != nil {
-		return 0, err
-	}
-	if !stamped {
-		return 0, unstampedError(p.start)
-	}
-	return approx.Lower + 1, nil
 }
 
 // commitData commits every data channel of the group with end, except the channels for
@@ -746,7 +704,8 @@ func (w *idxWriter) commitData(
 	var held []ChannelKey
 	for key, chW := range w.internal {
 		promised := w.promisedAt(key)
-		if key == w.idx.ch.Key || (!promised && onlyPending && !w.pending.Contains(key)) {
+		if key == w.idx.ch.Key ||
+			(!promised && onlyPending && !w.pending.Contains(key)) {
 			continue
 		}
 		if len(w.held) > 0 && w.held.Contains(key) {
@@ -755,18 +714,7 @@ func (w *idxWriter) commitData(
 			}
 			continue
 		}
-		chEnd := end
-		if promised {
-			var pErr error
-			chEnd, pErr = w.promisedEnd(ctx, w.promised[key], end, w.landedCount)
-			if pErr != nil {
-				if err == nil {
-					err = pErr
-				}
-				continue
-			}
-		}
-		commit(key, chW, chEnd, &w.group)
+		commit(key, chW, end, &w.group)
 	}
 	if len(held) == 0 {
 		return skipped, committed, err
@@ -783,8 +731,8 @@ func (w *idxWriter) commitData(
 // promisedAt reports whether a held commit promised the samples of the channel key,
 // with no write in the channel since.
 func (w *idxWriter) promisedAt(key ChannelKey) bool {
-	p, ok := w.promised[key]
-	return ok && !p.changed
+	changed, ok := w.promised[key]
+	return ok && !changed
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
@@ -1015,7 +963,8 @@ func (w *idxWriter) resolveCommitEnd(
 		return index.Exactly(w.idx.highWaterMark), true, nil
 	}
 	end, err := w.stamp(ctx, count-1)
-	if !w.unstored && errors.IsAny(err, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
+	if !w.unstored &&
+		errors.IsAny(err, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
 		final, fErr := w.startUnstampable(ctx)
 		if fErr != nil || !final {
 			return index.TimeStampApproximation{}, false, fErr
