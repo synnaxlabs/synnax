@@ -1693,6 +1693,62 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						)))
 					},
 				)
+				Specify(
+					"End of a domain after a held commit of a closed writer, which "+
+						"reports only the samples that a commit asked to store",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a, _ := MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						w := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(
+							w.WriteUnless(ctx, telem.NewSeries([]int64{0, 1, 2}), nil),
+						)
+						Expect(
+							MustSucceed(w.Commit(ctx)),
+						).To(Equal(12*telem.SecondTS + 1))
+						d := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(d.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{3}),
+							a.AddSamples(3),
+							unary.Stamps{},
+							nil,
+						))
+						MustSucceed2(
+							d.CommitHeldUnless(ctx, 13*telem.SecondTS+1, nil, nil),
+						)
+						MustSucceed2(d.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{4, 5, 6}),
+							a.AddSamples(4),
+							unary.Stamps{},
+							nil,
+						))
+						Expect(d.Close()).To(Succeed())
+						Expect(MustSucceed(w.EndDomainUnless(ctx, nil))).To(BeFalse())
+						Expect(w.Close()).To(Succeed())
+						Expect(stored(ctx)).To(Equal([]int64{0, 1, 2}))
+						Expect(reports).To(ConsistOf(SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring("samples 3 to 3")),
+							MatchError(ContainSubstring("before their domain ended")),
+						)))
+					},
+				)
 				DescribeTable(
 					"Close of a writer whose last write skip held, which reports only "+
 						"the samples that the writer wrote",

@@ -1191,8 +1191,8 @@ func (w *Writer) commitHanded(
 	if err != nil {
 		return false, false, err
 	}
-	// No caller commits an index before this commit, so the writer's own stamps count
-	// only once a commit of its group stored them.
+	// No caller commits an index with the stamps that the writer wrote in the session
+	// of dw before this commit, so those stamps count only once a lookup sees them.
 	k, err := w.commitCount(ctx, dw, to, limit, false)
 	if err != nil || k <= committed {
 		return false, false, err
