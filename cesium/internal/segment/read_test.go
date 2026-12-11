@@ -12,7 +12,6 @@ package segment_test
 import (
 	"encoding/binary"
 	"io"
-	"runtime"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -364,29 +364,31 @@ var _ = Describe("Reader", func() {
 						"device fault")),
 				))
 			})
-
-			It("Should read with no allocation", func() {
-				com := write(cfg, pattern(3*segment.BlockSize+5))
-				p := make([]byte, 2*segment.BlockSize)
-				r := &countingReader{ReaderAt: h}
-				var err error
-				allocs := testing.AllocsPerRun(10, func() {
-					err = errors.Join(err, rd.Read(r, com, p[:10], 100))
-					err = errors.Join(err, rd.Read(r, com, p, segment.BlockSize))
-				})
-				// On Windows, os.File.ReadAt pins its buffer for the overlapped read,
-				// and the Go runtime can allocate a new pinner then. AllocsPerRun
-				// counts every allocation in the process, so this bound is a
-				// tolerance for runtime allocations on Windows, not a proven cost of
-				// Read. memFS checks that Read itself does not allocate.
-				// AllocsPerRun runs the function 11 times.
-				if fsName == "osFS" && runtime.GOOS == "windows" {
-					Expect(allocs).To(BeNumerically("<=", r.reads/11))
-				} else {
-					Expect(allocs).To(BeZero())
-				}
-				Expect(err).ToNot(HaveOccurred())
-			})
 		})
 	}
+
+	// The file is in memory, so the count leaves out OS file reads. On Windows, each
+	// one takes a struct from a sync.Pool, which the race detector empties at random.
+	It("Should read with no allocation", func() {
+		budget := MustSucceed(segment.NewBudget(1, 1, goExec))
+		h := MustSucceed(budget.Create(xfs.NewMem(), "3.seg"))
+		DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
+		w := MustSucceed(segment.NewWriter(h, cfg))
+		Expect(w.Write(pattern(3*segment.BlockSize + 5))).To(Succeed())
+		length, tail := w.Commit()
+		com := segment.Committed{
+			Config:  cfg,
+			Key:     6,
+			Length:  int64(length),
+			TailCRC: tail,
+		}
+		rd := segment.NewReader(nil)
+		p := make([]byte, 2*segment.BlockSize)
+		var err error
+		Expect(testing.AllocsPerRun(10, func() {
+			err = errors.Join(err, rd.Read(h, com, p[:10], 100))
+			err = errors.Join(err, rd.Read(h, com, p, segment.BlockSize))
+		})).To(BeZero())
+		Expect(err).ToNot(HaveOccurred())
+	})
 })

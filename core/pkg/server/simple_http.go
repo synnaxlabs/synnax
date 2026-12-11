@@ -18,6 +18,7 @@ import (
 	"github.com/cockroachdb/cmux"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"go.uber.org/zap"
 )
 
@@ -64,7 +65,10 @@ func (h *SimpleHTTPBranch) Serve(ctx BranchContext) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Handler:           guardHandler(ctx.FaultGuard, handler),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 	h.mu.Lock()
 	if h.mu.stopped {
 		h.mu.Unlock()
@@ -89,4 +93,17 @@ func (h *SimpleHTTPBranch) Stop() {
 			h.ins.L.Error("failed to shut down http redirect server", zap.Error(err))
 		}
 	}
+}
+
+// guardHandler checks each panic of handler with guard before net/http recovers it.
+func guardHandler(guard fault.Guard, handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if p := recover(); p != nil {
+				guard.Check(p)
+				panic(p)
+			}
+		}()
+		handler.ServeHTTP(w, r)
+	})
 }

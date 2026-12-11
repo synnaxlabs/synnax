@@ -192,6 +192,12 @@ ranges that the device reports, such as **±10 V**, beside **Range**. Select a r
 set the minimum and the maximum to it. The menu shows **Custom** when the range matches
 none of them. A **Current** channel whose shunt is **External** does not show the menu.
 
+The default range in code is `0` to `1`. In the Console, a new **Voltage** channel with
+no custom scale starts at the widest input range of the device, or ±10 V when the device
+reports none. A channel changed to **Current** gets the widest current range of the
+device. A channel changed to a temperature type gets 0 to 100 °C, converted to its
+units.
+
 ### Terminal configuration
 
 Select the configuration that matches the wiring of the sensor:
