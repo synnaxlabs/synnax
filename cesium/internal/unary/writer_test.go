@@ -212,6 +212,31 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(next.Close()).To(Succeed())
 					},
 				)
+				It(
+					"Should commit the samples that another writer wrote in the shared "+
+						"domain for a writer that never wrote, as it has no sample of its "+
+						"own to end at",
+					func(ctx SpecContext) {
+						live := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(live.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						idle := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						Expect(MustSucceed(idle.Commit(ctx))).
+							To(Equal(11*telem.SecondTS + 1))
+						f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
+						Expect(f.SeriesAt(0)).
+							To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)))
+						Expect(idle.Close()).To(Succeed())
+						Expect(live.Close()).To(Succeed())
+					},
+				)
 				Describe("Unstored", func() {
 					var cfg unary.WriterConfig
 					BeforeEach(func() {
