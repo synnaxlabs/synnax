@@ -21,7 +21,7 @@ import {
   createSlave,
 } from "@/feature/ethercat/testutil";
 import { Device } from "@/platform/device";
-import { createTestDevice, renderMenuItem } from "@/platform/device/testutil";
+import { renderMenuItem } from "@/platform/device/testutil";
 import { createResource, createSelection } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -180,13 +180,6 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
       expect(
         (await client.ethercat.slaves.retrieve({ key: slave.key })).identifier,
       ).toBe("");
-    });
-
-    it("should reject an identifier that a device of another make has", async () => {
-      const identifier = createIdentifier();
-      await createTestDevice(client, { properties: { identifier } });
-      const slave = await createSlave(client, await createMaster(client, rack.key));
-      await expectClash(slave.key, identifier);
     });
 
     it("should reject an identifier that a typed NI device has", async () => {

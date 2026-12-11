@@ -550,6 +550,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v11.LinePlot]()).To(Equal("LinePlot"))
+			Expect(types.Name[*v11.LinePlot]()).To(Equal("LinePlot"))
 		})
 	})
 })

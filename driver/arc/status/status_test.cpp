@@ -36,17 +36,8 @@
 namespace driver::arc::status {
 namespace {
 
-::arc::runtime::node::Context make_context() {
-    return ::arc::runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = ::arc::runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .mark_self_changed = [] {},
-        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
+using ::arc::stl::testutil::make_context;
+using ::arc::stl::testutil::str_input;
 
 // make_set_ir_node builds a `set` IR node with the {key_or_name, message, variant}
 // config.
@@ -80,13 +71,6 @@ namespace {
     out.type = std::move(out_type);
     node.outputs = ::arc::types::Params{out};
     return node;
-}
-
-::arc::types::Param str_input(const std::string &name) {
-    ::arc::types::Param p;
-    p.name = name;
-    p.type = ::arc::types::Type{.kind = ::arc::types::Kind::String};
-    return p;
 }
 
 // set_spec declares the set native's input shape for building test configs.
@@ -216,6 +200,14 @@ protected:
 
     void wait_sent() const { ASSERT_EVENTUALLY_EQ(this->outbox->size(), 0); }
 };
+
+/// @brief it should send a set that an outbox behind on its writes refused to the
+/// disk of the Driver, not to the connection to the Core.
+TEST(RefusedDescription, NamesTheDiskWhenTheOutboxIsBehind) {
+    const auto description = refused_description(1, ::driver::outbox::BEHIND, true);
+    EXPECT_NE(description.find("disk of the Driver"), std::string::npos);
+    EXPECT_EQ(description.find("connection to the Core"), std::string::npos);
+}
 
 /// @brief it should handle only the set node.
 TEST_F(StatusTest, HandlesSet) {

@@ -615,6 +615,14 @@ public:
         return this->ready;
     }
 
+    /// @brief starts the server and blocks until it accepts connections or fails to
+    /// start.
+    /// @return true if the server is ready, false if it failed to start.
+    [[nodiscard]] bool start_and_wait() {
+        this->start();
+        return this->wait_until_ready();
+    }
+
     /// @brief returns the port that the server listens on. Valid after
     /// wait_until_ready.
     [[nodiscard]] std::uint16_t port() const {
