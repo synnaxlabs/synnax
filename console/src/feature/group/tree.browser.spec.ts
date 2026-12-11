@@ -181,13 +181,13 @@ describe("group tree item", () => {
     const cachedAfter = TimeStamp.since(clicked);
     let message = "";
     if (cached !== parent.key) {
-      // The Core's read tells whether only the client cache held the old group.
-      const [stored] = await client.channels.store.retrieve([ch.key], {
-        refresh: true,
-      });
+      // A new client has no cached channel, no pending write, and no change to merge,
+      // so it reads the channel as the Core holds it.
+      const [stored] = await createTestClient().channels.store.retrieve([ch.key]);
       message =
         `parent ${parent.key}, child ${child.key}: the cache gave ${cached} ` +
-        `${cachedAfter.toString()} after Ungroup, and the Core gave ${stored?.group} ` +
+        `${cachedAfter.toString()} after Ungroup, and the Core gave ` +
+        `${stored == null ? "no channel" : String(stored.group)} ` +
         `${TimeStamp.since(clicked).toString()} after Ungroup`;
     }
     expect(cached, message).toBe(parent.key);
