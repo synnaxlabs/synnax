@@ -124,6 +124,9 @@ type sink[K Key, E Entry[K]] struct {
 	entry *E
 	// entries is the bound slice, or nil.
 	entries *[]E
+	// buf holds the bound slice during the read, and flush writes it back, so the
+	// read does not write the slice header to the heap for each kept candidate.
+	buf []E
 	// values is the slice that BindValues bound, or nil.
 	values valueBind[E]
 	// cur points to the last candidate.
@@ -159,6 +162,9 @@ func newSink[K Key, E Entry[K]](entries Entries[K, E], direct bool) sink[K, E] {
 		s.values = entries.values
 	case entries.isMultiple:
 		s.entries = entries.entries
+		if s.entries != nil {
+			s.buf = *s.entries
+		}
 	default:
 		s.entry = entries.entry
 		s.direct = direct && !s.pointer && s.entry != nil
@@ -171,9 +177,12 @@ func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (*E, error) {
 	if s.pointer {
 		return s.decodePointer(d, data)
 	}
-	e := s.valueTarget()
-	var zero E
-	*e = zero
+	var e *E
+	if s.entries != nil {
+		e = s.next()
+	} else {
+		e = s.valueTarget()
+	}
 	if err := d.Decode(data, e); err != nil {
 		return nil, err
 	}
@@ -181,18 +190,33 @@ func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (*E, error) {
 	return e, nil
 }
 
-// valueTarget returns the value that a candidate of a value E decodes into.
+// next zeroes the element of buf past its length, growing buf when it is full, and
+// returns a pointer to that element.
+func (s *sink[K, E]) next() *E {
+	if len(s.buf) == cap(s.buf) {
+		s.buf = slices.Grow(s.buf, 1)
+	}
+	e := &s.buf[:len(s.buf)+1][len(s.buf)]
+	var zero E
+	*e = zero
+	return e
+}
+
+// valueTarget returns the zeroed value that a candidate of a value E decodes into when
+// the read binds no slice.
 func (s *sink[K, E]) valueTarget() *E {
+	var e *E
 	if s.direct {
-		return s.entry
+		e = s.entry
+	} else {
+		if s.scratch == nil {
+			s.scratch = new(E)
+		}
+		e = s.scratch
 	}
-	if s.entries != nil {
-		return nextIn(s.entries)
-	}
-	if s.scratch == nil {
-		s.scratch = new(E)
-	}
-	return s.scratch
+	var zero E
+	*e = zero
+	return e
 }
 
 // decodePointer is decode for a pointer E.
@@ -250,21 +274,33 @@ func (s *sink[K, E]) nextSlot() reflect.Value {
 func (s *sink[K, E]) keep() {
 	s.kept++
 	switch {
+	case s.entries == nil:
+	case s.pointer:
+		s.buf = append(s.buf, *s.cur)
+		s.slot = reflect.Value{}
+		return
+	default:
+		s.buf = s.buf[:len(s.buf)+1]
+		return
+	}
+	switch {
 	case s.values != nil:
 		s.values.keep()
 	case s.entry != nil:
 		if !s.direct {
 			*s.entry = *s.cur
 		}
-	case s.entries == nil:
-		return
-	case s.pointer:
-		*s.entries = append(*s.entries, *s.cur)
 	default:
-		keepIn(s.entries)
 		return
 	}
 	s.slot = reflect.Value{}
+}
+
+// flush writes the kept candidates back to the bound slice.
+func (s *sink[K, E]) flush() {
+	if s.entries != nil {
+		*s.entries = s.buf
+	}
 }
 
 // detach returns the last candidate, which the read holds outside the binding.

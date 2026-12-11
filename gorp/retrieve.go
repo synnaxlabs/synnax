@@ -462,6 +462,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 		}
 		found, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &s)
 		if err != nil {
+			s.flush()
 			return nil, err
 		}
 		if !found {
@@ -475,6 +476,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 			}
 		}
 	}
+	s.flush()
 	r.entries.changes += s.kept
 	return notFound, nil
 }
@@ -541,6 +543,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		rawValue := iter.Iterator.Value()
 		rawMatched, rErr := r.filter.matchRaw(rawKey, rawValue)
 		if rErr != nil {
+			s.flush()
 			return rErr
 		}
 		if !rawMatched {
@@ -551,10 +554,12 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		}
 		v, dErr := s.decode(reader.snap, rawValue)
 		if dErr != nil {
+			s.flush()
 			return dErr
 		}
 		match, err = r.match(gorpCtx, v, rawKey, rawValue)
 		if err != nil {
+			s.flush()
 			return err
 		}
 		if match {
@@ -565,6 +570,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 			}
 		}
 	}
+	s.flush()
 	r.entries.changes += s.kept
 	if r.entries.isMultiple || !r.entries.Bound() {
 		return err
@@ -606,7 +612,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 			continue
 		}
 		if r.limit > 0 {
-			s.left = r.limit - len(matched)
+			s.left = r.limit - s.kept
 		}
 		_, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &s)
 		if err != nil {
@@ -628,10 +634,11 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		counted.Add(k)
 		delete(moved, k)
 		s.keep()
-		if r.limit > 0 && len(matched) == r.limit {
+		if r.limit > 0 && s.kept == r.limit {
 			break
 		}
 	}
+	s.flush()
 	if snapshot || len(moved) > 0 {
 		matched = r.orderBy.sort(append(matched, slices.Collect(maps.Values(moved))...))
 	}
