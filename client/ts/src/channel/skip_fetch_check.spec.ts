@@ -126,4 +126,23 @@ describe("Check: the fetch after reads that a write kept out", () => {
     }
     expect(reads()).toHaveLength(3);
   });
+
+  it("Should repair a channel that a stale write replaced after a read", async () => {
+    const { store } = client.channels;
+    const renamed = `${ch.name}_renamed`;
+    await client.channels.rename(ch.key, renamed);
+    await expect.poll(() => store.get(ch.key)?.name).toBe(renamed);
+    // The entry holds a Core read at the seq of the rename.
+    await store.retrieve([ch.key], { refresh: true });
+    await countRequests(client);
+    retrieves.hold();
+    const refresh = store.retrieve([ch.key], { refresh: true });
+    await expect.poll(() => retrieves.held).toBe(1);
+    // A write with no seq that lacks the rename, as a late create answer.
+    store.set(ch);
+    retrieves.release();
+    await refresh;
+    // The read was kept out, so a fetch that starts after the write repairs it.
+    await expect.poll(() => store.get(ch.key)?.name).toBe(renamed);
+  });
 });
