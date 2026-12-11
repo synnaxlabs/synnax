@@ -10,14 +10,17 @@
 import {
   arc,
   device,
+  ethercat,
   group,
   ni,
   NotFoundError,
+  opcua,
   rack,
   type resource,
   status,
   type Synnax as Client,
   task,
+  udp,
 } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
@@ -27,6 +30,7 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Group } from "@/feature/group";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -34,9 +38,13 @@ import { Rack } from "@/feature/rack";
 import { Arc } from "@/platform/arc";
 import { Device } from "@/platform/device";
 import { answerNextCommand } from "@/platform/task/testutil";
+import { Tree } from "@/platform/tree";
 import {
   createResource,
+  expandTreeRow,
   findModalButton,
+  findTreeRow,
+  renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 import { createTestClientWithGrants, selectTestProject } from "@/testutil";
@@ -134,6 +142,18 @@ describe("rack tree item", () => {
 
     it("should refuse a legacy device", () => {
       expect(canDrop(device.resourceID("d"), [rack.resourceID(1), root])).toBe(false);
+    });
+
+    it("should accept a typed device of its own rack out of a group", () => {
+      const from = [group.resourceID("g"), rack.resourceID(1), root];
+      expect(canDrop(opcua.server.resourceID("s"), from)).toBe(true);
+      expect(canDrop(udp.socket.resourceID("u"), from)).toBe(true);
+    });
+
+    it("should refuse a typed device that another record holds", () => {
+      const r = rack.resourceID(1);
+      const slave = ethercat.slave.resourceID("s");
+      expect(canDrop(slave, [ethercat.master.resourceID("m"), r, root])).toBe(false);
     });
 
     it("should refuse a rack", () => {
@@ -263,6 +283,48 @@ describe("rack tree item", () => {
       });
       expect(after.config.disabled).toBe(!scanTask.config.disabled);
     });
+  });
+});
+
+describe("rack groups", () => {
+  it("should list a typed device in its group, not on the rack", async () => {
+    const r = await createRack();
+    const g = await client.groups.create({
+      parent: rack.resourceID(r.key),
+      name: uniqueName("group"),
+    });
+    const createChassis = async (grp?: group.Key) =>
+      await client.ni.chassis.create({
+        rack: r.key,
+        name: uniqueName("chassis"),
+        resourceName: uniqueName("res"),
+        model: "cDAQ-9178",
+        group: grp,
+      });
+    const loose = await createChassis();
+    const grouped = await createChassis(g.key);
+    // Groups list their members by the scope of the tree, so the tree is rooted at the
+    // device scope.
+    await renderLiveTree({
+      client,
+      root: device.TYPE_RESOURCE_ID,
+      items: {
+        ...Rack.TREE_ITEMS,
+        ...NI.Chassis.TREE_ITEMS,
+        ...Group.createTreeItems([NI.Chassis.GROUP_MEMBER]),
+      },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    await findTreeRow(loose.name);
+    expect(screen.queryByText(grouped.name)).toBeNull();
+    expandTreeRow(g.name);
+    expect(await findTreeRow(grouped.name)).not.toBeNull();
   });
 });
 

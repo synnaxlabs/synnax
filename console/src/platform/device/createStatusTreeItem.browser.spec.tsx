@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, query, task } from "@synnaxlabs/client";
+import { device, query, rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
@@ -131,5 +131,16 @@ describe("Device.createStatusTreeItem", () => {
     const row = await findTreeRow(dev.name);
     await waitFor(() => expect(row.textContent).toContain("10.0.0.5:4840"));
     expect(row.textContent).not.toContain("opc.tcp://");
+  });
+
+  it("should offer to group a resource under a rack", async () => {
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(device.resourceID("one"), "One")],
+      rootID: device.TYPE_RESOURCE_ID,
+      parentID: rack.resourceID(1),
+    });
+    expect(await screen.findByText("Group selection")).toBeTruthy();
   });
 });
