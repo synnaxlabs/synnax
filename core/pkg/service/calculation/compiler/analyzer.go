@@ -204,7 +204,7 @@ func (a *Analyzer) AnalyzeExpression(
 	a.resolver.SymbolResolver = guard
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
-	t, parseErr := parser.ParseBlock(parser.WrapBlock(expression), a.cfg)
+	t, parseErr := parser.ParseBody(expression, a.cfg)
 	if parseErr != nil {
 		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
 	}

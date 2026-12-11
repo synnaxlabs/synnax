@@ -233,6 +233,12 @@ stand.trig -> f()
 				))
 			},
 			Entry("in another folder", "W q.pt_01", "v q.pt_01", "W q"),
+			Entry(
+				"in a placeholder of a format string",
+				"W q.pt_01",
+				`f"{q.pt_01}"`,
+				"W q",
+			),
 			Entry("in another case", "W q.pt_01", "w q.pt_01", "W q"),
 			Entry(
 				"in a case that only a full case fold matches",
