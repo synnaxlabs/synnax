@@ -19,7 +19,7 @@ import (
 // character, or bytes that are not UTF-8. It returns an empty name, which the group
 // reports as required.
 func CheckFolderName(name string) (string, error) {
-	name = normalizeName(name)
+	name = NormalizeName(name)
 	if name == "" || isPathSegment(name) {
 		return name, nil
 	}

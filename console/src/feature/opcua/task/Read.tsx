@@ -130,6 +130,9 @@ interface IndexChannel {
   created: boolean;
 }
 
+const channelName = ({ name, nodeName }: ReadChannel): string =>
+  primitive.isNonZero(name) ? name : channel.escapeInvalidName(nodeName, true);
+
 interface DetermineIndexChannelParams {
   client: Synnax;
   config: ReadConfig;
@@ -160,7 +163,7 @@ const determineIndexChannel = async ({
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
       }
     const { key } = await client.channels.create({
-      name: channel.escapeInvalidName(indexChannelInTaskConfig.nodeName, true),
+      name: channelName(indexChannelInTaskConfig),
       dataType: "timestamp",
       isIndex: true,
     });
@@ -208,6 +211,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
     taskName: name,
   });
 
+  const createdKeys: channel.Key[] = created ? [index] : [];
   try {
     const toCreate: ReadChannel[] = [];
     for (const ch of config.channels) {
@@ -229,28 +233,24 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
     }
     if (toCreate.length > 0) {
       const channels = await client.channels.create(
-        toCreate.map(({ name, nodeName, dataType }) => ({
-          dataType,
-          name: primitive.isNonZero(name)
-            ? name
-            : channel.escapeInvalidName(nodeName, true),
-          index,
-        })),
+        toCreate.map((ch) => ({ dataType: ch.dataType, name: channelName(ch), index })),
       );
+      createdKeys.push(...channels.map(({ key }) => key));
       channels.forEach(({ key }, i) =>
         Device.bindRead(target.bindings, toCreate[i], key),
       );
     }
+    config.channels = config.channels.map((c) => ({
+      ...c,
+      channel: Device.readChannel(target.bindings, c),
+    }));
+    await Device.writeBindings(client, target.key, before, target.bindings);
   } catch (e) {
-    // Left in place, the new index would take its name from a retry.
-    if (created) await client.channels.delete(index);
+    // Left in place, the new channels would take their names from a retry.
+    if (createdKeys.length > 0)
+      await client.channels.delete(createdKeys).catch(console.error);
     throw errors.fromUnknown(e);
   }
-  config.channels = config.channels.map((c) => ({
-    ...c,
-    channel: Device.readChannel(target.bindings, c),
-  }));
-  await Device.writeBindings(client, target.key, before, target.bindings);
   return [config, target.rack];
 };
 

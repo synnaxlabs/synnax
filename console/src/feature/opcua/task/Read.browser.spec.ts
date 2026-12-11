@@ -402,6 +402,47 @@ describe("Read", () => {
     expect(config.channels[0].channel).not.toBe(0);
   });
 
+  it("should deploy after a failed bindings write", async () => {
+    const dev = await createOPCDevice(client);
+    const ts = createReadChannel({ isIndex: true, dataType: "timestamp" });
+    const ch = createReadChannel();
+    const draft = await createDraft(client, createReadConfig(dev.key, [ts, ch]));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(ts.nodeName));
+    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
+      new Error("dispatch failed"),
+    );
+    await clickFailedDeploy(container);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    const [index] = await client.channels.retrieve({
+      where: { name: { eq: ts.nodeName } },
+    });
+    expect(config.channels[0].channel).toBe(index.key);
+  });
+
+  it("should show the deploy error when the cleanup fails", async () => {
+    const dev = await createOPCDevice(client);
+    const ch = createReadChannel();
+    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(ch.nodeName));
+    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
+      new Error("dispatch failed"),
+    );
+    vi.spyOn(client.channels, "delete").mockRejectedValueOnce(
+      new Error("delete failed"),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await clickFailedDeploy(container);
+    expect(await screen.findByText(/dispatch failed/)).toBeTruthy();
+    expect(screen.queryByText(/delete failed/)).toBeNull();
+  });
+
   it("should leave an error on a node to its item on Start", async () => {
     const dev = await createOPCDevice(client);
     const ch = createReadChannel({ field: "x" });
@@ -447,6 +488,27 @@ describe("Read", () => {
       });
       expect(saved.config.channels[0].channel).toBe(existing.key);
     });
+  });
+
+  it("should give a new index channel the name the form holds", async () => {
+    const dev = await createOPCDevice(client);
+    const name = uniqueName("time");
+    const tsChannel = createReadChannel({ isIndex: true, dataType: "timestamp", name });
+    const draft = await createDraft(
+      client,
+      createReadConfig(dev.key, [tsChannel, createReadChannel()]),
+    );
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(name);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    const index = await client.channels.retrieve(config.channels[0].channel);
+    expect(index.isIndex).toBe(true);
+    expect(index.name).toBe(name);
   });
 
   it("should use the flagged timestamp channel as the index and reuse it on redeploy", async () => {

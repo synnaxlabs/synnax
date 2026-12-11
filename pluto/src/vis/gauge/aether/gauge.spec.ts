@@ -8,17 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, scale, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
+import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { canvasTest } from "@/vis/render/testutil";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
 const BOX = box.construct({ x: 0, y: 0 }, { width: 200, height: 200 });
+const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 interface SetupOptions {
   value?: string;
@@ -26,24 +28,35 @@ interface SetupOptions {
   seriesColors?: color.Color[];
 }
 
-// Mounts a Gauge under the real provider stack with a recording render context. No
-// render loop runs in tests, so the gauge draws synchronously on mount and on every
-// telem emit; call `recorder.clear()` before an explicit `render({})` to isolate that
-// render's calls.
+// Mounts a Gauge in a Diagram under the real provider stack with a recording render
+// context, and draws the first frame. No render loop runs in tests: `draw` runs one
+// Diagram frame, the way the loop would. Call `recorder.clear()` before `draw()` to
+// isolate that frame's calls.
 const setup = ({ value = "50", state = {}, seriesColors = [] }: SetupOptions = {}) => {
   const source = telemTest.source<string>(value);
   const recorder = canvasTest.record();
-  const h = renderAether(gauge.Gauge, {
-    state: gauge.Gauge.z.parse({
-      box: BOX,
-      telem: telemTest.stringSourceSpec(source),
-      ...state,
-    }),
+  const h = renderAether(diagram.Diagram, {
+    state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
     theming: { theme: THEME, fontURLs: [] },
     series: { colors: seriesColors },
     render: recorder,
+    registry: gauge.REGISTRY,
+    children: {
+      g: {
+        type: gauge.Gauge.TYPE,
+        state: gauge.Gauge.z.parse({
+          box: BOX,
+          telem: telemTest.stringSourceSpec(source),
+          ...state,
+        }),
+      },
+    },
   });
-  return { h, component: h.component, source, recorder };
+  const draw = (): void => {
+    h.component.render();
+  };
+  draw();
+  return { h, component: h.child<gauge.Gauge>("g"), source, recorder, draw };
 };
 
 // The gauge draws on the upper canvas.
@@ -56,8 +69,8 @@ const styles = (recorder: canvasTest.Recorder, prop: string): string[] =>
 const valueEnd = (recorder: canvasTest.Recorder): number =>
   recorder.upper2d.calls.filter((c) => c.op === "arc").at(-1)?.args[4] as number;
 
-const ZOOM = scale.XY.magnify(xy.construct(2, 2));
-// The context transform ZOOM sets at a device pixel ratio of 1.
+const ZOOM = 2;
+// The context transform a diagram zoom of ZOOM sets at a device pixel ratio of 1.
 const ZOOMED = [2, 0, 0, 2, 0, 0];
 
 describe("gauge/aether/Gauge", () => {
@@ -92,9 +105,10 @@ describe("gauge/aether/Gauge", () => {
 
   describe("viewport scale", () => {
     it("should draw its text and arcs through the viewport scale, then restore", () => {
-      const { component, recorder } = setup();
+      const { h, recorder, draw } = setup();
+      h.setState((p) => ({ ...p, zoom: ZOOM }));
       recorder.clear();
-      component.render({ viewportScale: ZOOM });
+      draw();
       const { draws, depth } = canvasTest.replayTransforms(recorder.upper2d.calls);
       expect(draws.filter(({ op }) => op === "fillText")).toHaveLength(4);
       expect(draws.filter(({ op }) => op === "arc")).toHaveLength(2);
@@ -103,8 +117,9 @@ describe("gauge/aether/Gauge", () => {
     });
 
     it("should leave the canvas at identity for the next element", () => {
-      const { component, recorder } = setup();
-      component.render({ viewportScale: ZOOM });
+      const { h, recorder, draw } = setup();
+      h.setState((p) => ({ ...p, zoom: ZOOM }));
+      draw();
       recorder.upper2d.line({
         stroke: THEME.colors.gray.l5,
         lineWidth: 1,
@@ -142,14 +157,14 @@ describe("gauge/aether/Gauge", () => {
     });
 
     it("should keep its own colors once the source goes quiet", () => {
-      const { component, source, recorder } = setup({
+      const { component, source, recorder, draw } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
       });
       source.setValue("60");
       vi.advanceTimersByTime(1250);
       expect(component.state.stale).toBe(true);
       recorder.clear();
-      component.render({});
+      draw();
       const warning = color.hex(THEME.colors.warning.m1);
       expect(styles(recorder, "fillStyle")).not.toContain(warning);
       expect(styles(recorder, "strokeStyle")).not.toContain(warning);
