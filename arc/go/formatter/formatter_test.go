@@ -151,6 +151,16 @@ var _ = Describe("Formatter", func() {
 			"sequence main {\n    stage s {\n        true => next\n    }\n    a := 1 }",
 		),
 		Entry(
+			"moves a declaration with a multi-line string as a block",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` // note\n}",
+			"sequence main {\n    a := `one\ntwo` // note\n    stage s {\n        true => next\n    }\n}",
+		),
+		Entry(
+			"leaves a multi-line string that ends on the closing brace's line alone",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` }",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` }",
+		),
+		Entry(
 			"hoists below a parameter list on several lines",
 			"sequence main(\n    x f32,\n) {\n    stage s {\n        true => next\n    }\n    a := 1\n}",
 			"sequence main(\n    x f32,\n) {\n    a := 1\n    stage s {\n        true => next\n    }\n}",
