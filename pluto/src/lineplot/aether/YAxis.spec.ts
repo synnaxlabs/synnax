@@ -25,6 +25,7 @@ import { lineplot } from "@/lineplot/aether";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
+import { theming } from "@/theming/aether";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { render } from "@/vis/render";
@@ -63,8 +64,12 @@ interface Mount {
   axis: lineplot.YAxis;
   setVisible: (line: string, visible: boolean) => void;
   setXAxis: (state: Record<string, unknown>) => void;
+  /** Sets a new theme with the same fonts, as the provider does once they load. */
+  loadFonts: () => void;
+  text: canvasTest.Recorder["text"];
   calls: canvasTest.RecordingGL["calls"];
   lower2d: canvasTest.Recorder["lower2d"];
+  upper2d: canvasTest.Recorder["upper2d"];
 }
 
 // across returns a layout of one segment over b, so a y axis bounds its lines inside b.
@@ -74,14 +79,13 @@ const across = (b: bounds.Bounds): lineplot.Coordinates =>
 // The passes of an x axis and its children, in the order that the plot draws them.
 const PASSES = [lineplot.AXES, line.LINES, line.RAISED_LINES, lineplot.BREAKS];
 
-// frame draws one frame of x and its children on canvases, as the plot does.
-const frame = (
-  x: lineplot.XAxis,
-  canvases: render.CanvasVariant[],
-): lineplot.XAxisLayout => {
+// frame draws one frame of the x axis of m and its children on canvases, as the plot
+// does.
+const frame = (m: Mount, canvases: render.CanvasVariant[]): lineplot.XAxisLayout => {
+  const x = m.xAxis;
   const region = box.construct(0, 0, 800, 600);
   const layout = x.layout({
-    grid: {},
+    tracks: {},
     plot: region,
     viewport: box.DECIMAL,
     container: region,
@@ -93,7 +97,7 @@ const frame = (
     pointer: null,
   });
   const entries = [render.entry(x, layout), ...layout.children];
-  expect(render.drawPasses(PASSES, entries, canvases)).toEqual([]);
+  expect(render.drawPasses(PASSES, entries, canvases, m)).toEqual([]);
   entries.forEach((e) => e.afterDraw());
   return layout;
 };
@@ -156,15 +160,31 @@ describe("YAxis", () => {
       axis: stack.driver.find<lineplot.YAxis>(path),
       setVisible,
       setXAxis,
+      loadFonts: () => {
+        const provider = stack.providers.theming!;
+        provider._updateState({
+          path: [provider.key],
+          type: theming.Provider.TYPE,
+          state: {
+            ...provider.state,
+            theme: { ...provider.state.theme, key: "loaded" },
+          },
+          create: () => {
+            throw new Error("should not create");
+          },
+        });
+      },
+      text: recorder.text,
       calls,
       lower2d: recorder.lower2d,
+      upper2d: recorder.upper2d,
     };
   };
 
   describe("layout", () => {
     const REGION = box.construct(0, 0, 800, 600);
     const ctx = (canvases: render.CanvasVariant[]): lineplot.YAxisLayoutContext => ({
-      grid: {},
+      tracks: {},
       plot: REGION,
       viewport: box.DECIMAL,
       container: REGION,
@@ -189,12 +209,27 @@ describe("YAxis", () => {
       expect(m.axis.layout(ctx(["upper2d"])).children).toHaveLength(0);
     });
 
-    it("should store the size of its ticks only after it draws", () => {
-      const m = mount();
-      m.axis.layout(ctx(["lower2d"]));
-      expect(m.axis.state.size).toBe(0);
-      canvasTest.frame(m.axis, ctx(["lower2d"]));
-      expect(m.axis.state.size).toBeGreaterThan(0);
+    it("should size its track from the ticks it lays out and its label", () => {
+      const m = mount({ axis: { label: "Pressure" } });
+      const sizes = m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(sizes).toEqual({
+        key: `${lineplot.YAxis.TYPE}-y1`,
+        loc: "left",
+        ticks: expect.any(Number),
+        label: canvasTest.TEXT_HEIGHT + 9,
+      });
+      expect(sizes?.ticks).toBeGreaterThan(0);
+      expect(m.axis.sizes(m.axis.layout(ctx(["gl"])).axis)).toBeNull();
+    });
+
+    it("should measure its label again once the fonts load", () => {
+      const m = mount({ axis: { label: "Pressure" } });
+      const lower = () => m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(lower()?.label).toEqual(canvasTest.TEXT_HEIGHT + 9);
+      vi.spyOn(m.text, "dimensions").mockReturnValue({ width: 60, height: 20 });
+      expect(lower()?.label).toEqual(canvasTest.TEXT_HEIGHT + 9);
+      m.loadFonts();
+      expect(lower()?.label).toEqual(29);
     });
 
     it("should lay out each y axis on its x axis, and only the lines that draw", () => {
@@ -221,7 +256,7 @@ describe("YAxis", () => {
           plain: { x: sourceSpec([0, 50]), y: sourceSpec([3, 4]) },
         },
       });
-      frame(m.xAxis, ["gl"]);
+      frame(m, ["gl"]);
       const colors = m.calls
         .filter((c) => c.op === "uniform4fv")
         .map((c) => [...(c.args[1] as Iterable<number>)]);
@@ -232,7 +267,7 @@ describe("YAxis", () => {
 
     it("should draw tick labels with tabular digits", () => {
       const m = mount();
-      frame(m.xAxis, ["lower2d"]);
+      frame(m, ["lower2d"]);
       const fonts = m.lower2d.calls
         .filter((c) => c.op === "set:font")
         .map((c) => String(c.args[0]));
@@ -246,7 +281,7 @@ describe("YAxis", () => {
         throw new Error("x source failed");
       });
       teardowns.push(() => failed.mockRestore());
-      expect(frame(m.xAxis, ["lower2d"]).error?.message).toBe("x source failed");
+      expect(frame(m, ["lower2d"]).error?.message).toBe("x source failed");
       expect(m.lower2d.calls.length).toBeGreaterThan(0);
     });
   });
@@ -766,7 +801,7 @@ describe("XAxis", () => {
       const plot = box.construct(0, 0, 800, 600);
       canvasTest.frame(x, {
         ...props(),
-        grid: {},
+        tracks: {},
         plot,
         container: plot,
         region: plot,

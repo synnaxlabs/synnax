@@ -297,15 +297,8 @@ func (p *Plugin) resolveExtendsType(
 		}
 	}
 
-	if len(extendsRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(extendsRef.TypeArgs))
-		for _, arg := range extendsRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-
-	return name
+	params := resolution.TypeParams(parent.Form)
+	return name + p.typeArgsToCpp(params, extendsRef.TypeArgs, data)
 }
 
 func (p *Plugin) processStruct(
@@ -914,14 +907,8 @@ func (p *Plugin) typeRefToCpp(typeRef resolution.TypeRef, data *templateData) st
 		data.AddInternal(foreignInclude(resolved, outputPath, data))
 		name = qualify(outputPath, name)
 	}
-	if len(typeRef.TypeArgs) > 0 {
-		args := make([]string, 0, len(typeRef.TypeArgs))
-		for _, arg := range typeRef.TypeArgs {
-			args = append(args, p.typeRefToCpp(arg, data))
-		}
-		name = fmt.Sprintf("%s<%s>", name, strings.Join(args, ", "))
-	}
-	return name
+	params := resolution.TypeParams(resolved.Form)
+	return name + p.typeArgsToCpp(params, typeRef.TypeArgs, data)
 }
 
 func (p *Plugin) mapToCpp(typeRef resolution.TypeRef, data *templateData) string {
@@ -1150,6 +1137,18 @@ func (f fieldParser) array(elemType resolution.TypeRef) string {
 	}
 	if union, ok := dealiasUnion(elemType, f.data.table); ok {
 		_, parseFn := f.unionNames(union)
+		if f.field.Optional {
+			return fmt.Sprintf(
+				`[&]() -> std::optional<std::vector<%s>> {
+        if (!parser.has("%s") || parser.field<x::json::json>("%s").is_null())
+            return std::nullopt;
+        std::vector<%s> result;
+        parser.iter("%s", [&result](x::json::Parser& p) { result.push_back(%s(p)); });
+        return result;
+    }()`,
+				innerType, f.jsonName, f.jsonName, innerType, f.jsonName, parseFn,
+			)
+		}
 		return fmt.Sprintf(
 			`[&] {
         std::vector<%s> result;%s
@@ -1521,21 +1520,21 @@ func (w fieldWriter) array(elemType resolution.TypeRef) string {
 		return w.call("x::json::to_array")
 	}
 	if _, isUnion := elem.Form.(resolution.UnionForm); isUnion {
-		return fmt.Sprintf(`{
+		return w.guard(fmt.Sprintf(`{
         auto arr = x::json::json::array();
         for (const auto& item : %s) arr.push_back(%s::to_json(item));
         j["%s"] = arr;
-    }`, w.member, w.data.unionQualifier(elem), w.jsonName)
+    }`, w.source(), w.data.unionQualifier(elem), w.jsonName))
 	}
 	// nlohmann_json cannot serialize vector<vector<Struct>>, so write each inner array
 	// through to_array.
 	if innerElem, ok := arrays.ElementType(elemType, w.data.table); ok &&
 		isStructRef(innerElem, w.data.table) {
-		return fmt.Sprintf(`{
+		return w.guard(fmt.Sprintf(`{
         auto arr = x::json::json::array();
         for (const auto& inner : %s) arr.push_back(x::json::to_array(inner));
         j["%s"] = arr;
-    }`, w.member, w.jsonName)
+    }`, w.source(), w.jsonName))
 	}
 	return w.value()
 }

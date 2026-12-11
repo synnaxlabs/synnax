@@ -59,6 +59,25 @@ describe("channel", () => {
       expect(retrieved.dataType.equals(randomChannel.dataType)).toBe(true);
     });
 
+    it("should make a calculation readable only to a caller who can retrieve it", async () => {
+      const calculated = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 1",
+      });
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [channel.resourceID(0)],
+        actions: ["retrieve"],
+      });
+      const hidden = await userClient.channels.retrieve(calculated.key);
+      expect(channel.isCalculated(hidden.payload)).toBe(true);
+      expect(channel.isCalculationReadable(hidden.payload)).toBe(false);
+      const shown = await client.channels.retrieve(calculated.key);
+      expect(channel.isCalculationReadable(shown.payload)).toBe(true);
+    });
+
     it("should allow the caller to create channels with the correct policy", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
