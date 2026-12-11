@@ -9,7 +9,7 @@
 // included in the file licenses/APL.txt.
 
 import CdnPicture from "@synnaxlabs/site-common/CdnPicture.astro";
-import { inferRemoteSize } from "astro:assets";
+import { image } from "@synnaxlabs/site-common/image";
 import type { ComponentProps } from "astro/types";
 
 import { CDN } from "@/components/media/cdn";
@@ -41,7 +41,7 @@ const classes = ["docs-image", className].filter(Boolean).join(" ");
 if (themed && extension === "svg")
     throw new Error(`docs image ${id}: a vector image cannot be themed`);
 // An image service does not rasterize a vector image, so it ships as is, at its size.
-const svg = extension === "svg" ? await inferRemoteSize(src) : null;
+const svg = extension === "svg" ? image.size(src) : null;
 ---
 
 {svg != null ? (
