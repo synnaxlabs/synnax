@@ -20,6 +20,7 @@ from tests.driver.outage_case import (
     OutageCase,
     at_start,
     check_gap,
+    eventually,
     gap_bound,
     loss,
     start_loss,
@@ -162,20 +163,7 @@ class _OutageData(OutageCase):
                 jump = int(steps[jumps[0]]) - 1 if len(jumps) else 0
                 missing[channel] = loss(jump, outage=outage, period=PERIOD)
 
-        last: AssertionError | None = None
-
-        def complete() -> bool | None:
-            nonlocal last
-            try:
-                check()
-            except AssertionError as e:
-                last = e
-                return None
-            return True
-
-        if sy.poll(complete, timeout=DRAIN_TIMEOUT, interval=1) is None:
-            assert last is not None
-            raise last
+        eventually(check, DRAIN_TIMEOUT)
         self.log(f"Samples missing at the outage start: {missing}")
 
         arc_dropped = _dropped(
