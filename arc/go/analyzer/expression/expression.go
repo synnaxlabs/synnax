@@ -228,7 +228,7 @@ func validateType[T, N antlr.ParserRuleContext](
 	first := infer(ctx.Child(items[0]))
 	firstType := first.Unwrap()
 
-	// If first operand is Invalid, skip validation - we can't check types we don't know
+	// An invalid operand has no known type to check.
 	if firstType.Kind == basetypes.KindInvalid {
 		return
 	}
@@ -249,15 +249,12 @@ func validateType[T, N antlr.ParserRuleContext](
 		next := infer(ctx.Child(items[i]).WithTypeHint(firstType))
 		nextType := next.Unwrap()
 
-		// Skip if this operand is Invalid - we can't check types we don't know
 		if nextType.Kind == basetypes.KindInvalid {
 			continue
 		}
 
-		// Check dimensional compatibility first if either operand has units This must
-		// be checked even for type variables since the unit is known at parse time
-		// Note: Power operations (^) are handled separately in analyzePower via
-		// ValidatePowerOp.
+		// Check the units also for a type variable, because its unit is known at parse
+		// time. analyzePower checks the units of '^'.
 		if firstType.Unit != nil || nextType.Unit != nil {
 			if !units.ValidateBinaryOp(ctx, opName, firstType, nextType) ||
 				!CheckOperandUnits(ctx, first, next) {
@@ -411,7 +408,7 @@ func analyzeAdditive(ctx context.Context[parser.IAdditiveExpressionContext]) {
 	for _, multiplicative := range mults {
 		analyzeMultiplicative(ctx.Child(multiplicative))
 	}
-	// Determine the operator - strings are only allowed for + (concatenation)
+	// Only '+' accepts strings.
 	op := getAdditiveOperator(ctx.AST)
 	want := numericOperand
 	if op == "+" {
@@ -777,7 +774,6 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 	if typeCast := ctx.AST.TypeCast(); typeCast != nil {
 		if expr := typeCast.Expression(); expr != nil {
 			Analyze(ctx.Child(expr))
-			// Validate that the cast is allowed
 			sourceType := types.InferFromExpression(ctx.Child(expr)).UnwrapChan()
 			if typeCtx := typeCast.Type_(); typeCtx != nil {
 				// bool casting is not allowed. User should explicitly define their

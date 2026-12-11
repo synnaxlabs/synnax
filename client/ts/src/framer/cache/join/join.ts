@@ -141,9 +141,13 @@ class Join {
     return null;
   }
 
-  // Returns true when the series ends before every remembered index series.
+  // Returns true when the series ends before every remembered index series of its
+  // stretch. Alignments order samples only inside one stretch.
   precedes(s: Series): boolean {
-    const first = this.recent[0];
+    const stretch = cacheBlock.domainOf(s.alignment);
+    const first = this.recent.find(
+      (m) => cacheBlock.domainOf(m.series.alignment) === stretch,
+    );
     return first != null && s.alignment + BigInt(s.length) <= first.series.alignment;
   }
 }

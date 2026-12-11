@@ -98,13 +98,12 @@ const mlDSAKey = "cCcftfOK8LsLzSgZrpZKe7SjC/2F0EBFgNb7/CnMD5E2V6JlmxSQlyVX" +
 	"FVOmTl7Y8BXp2tF+esLVyn3RGCXiY8qjjf2zH2QVLFtofaqOC++UAXmZAgvXQo9Ft41kgUJ9" +
 	"+4ptRWPDwfvabp71"
 
-// DefaultConfig gets the files of the Synnax releases on GitHub. Its minisign keys are
-// the updater signing keys, 7B5E66A4F279E515 and C845FA55E317C720.
+// DefaultConfig gets the files of the Synnax releases on GitHub. Its minisign key is
+// the updater signing key, 7B5E66A4F279E515.
 var DefaultConfig = Config{
 	URL: "https://github.com/synnaxlabs/synnax/releases/download",
 	PublicKeys: []string{
 		"RWQV5XnypGZee6srtdT2W0j01RTgCv5QJtt1kpgMiwLJFuyO4f4ptFyf",
-		"RWQgxxfjVfpFyJKxsLvQ4hcTpvkSs4DJq0kIvcvdk49PTCCkovyHWZr1",
 	},
 	MLDSAKeys:    map[string]string{"1": mlDSAKey},
 	StallTimeout: time.Minute,
