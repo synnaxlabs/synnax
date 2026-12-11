@@ -592,7 +592,7 @@ func (i *Iterator) stampSample(
 
 // distance returns the distance of tr in the index as the move that loaded the current
 // domain found the index: through the cache while no delete changed the index since
-// then, and else from the snapshot of the move.
+// then, and else from the version of the index that the first such delete kept.
 func (i *Iterator) distance(
 	ctx context.Context,
 	tr telem.TimeRange,
@@ -604,14 +604,18 @@ func (i *Iterator) distance(
 	approx, stale, err := i.Cache.Distance(
 		ctx,
 		i.idx,
-		i.internal.snap.Deletes(),
+		i.internal.snap,
 		tr,
 		continuous,
 	)
 	if !stale {
 		return approx, err
 	}
-	approx, err = i.internal.snap.Domain().Distance(ctx, tr, continuous)
+	v, err := i.idx.Version(i.internal.snap)
+	if err != nil {
+		return approx, channel.Wrap(i.idx.Channel.Key, err)
+	}
+	approx, err = v.Distance(ctx, tr, continuous)
 	return approx, channel.Wrap(i.idx.Channel.Key, err)
 }
 
@@ -629,7 +633,7 @@ func (i *Iterator) stamp(
 	approx, stale, err := i.Cache.Stamp(
 		ctx,
 		i.idx,
-		i.internal.snap.Deletes(),
+		i.internal.snap,
 		ref,
 		offset,
 		continuous,
@@ -637,7 +641,11 @@ func (i *Iterator) stamp(
 	if !stale {
 		return approx, err
 	}
-	approx, err = i.internal.snap.Domain().Stamp(ctx, ref, offset, continuous)
+	v, err := i.idx.Version(i.internal.snap)
+	if err != nil {
+		return approx, channel.Wrap(i.idx.Channel.Key, err)
+	}
+	approx, err = v.Stamp(ctx, ref, offset, continuous)
 	return approx, channel.Wrap(i.idx.Channel.Key, err)
 }
 
@@ -656,7 +664,7 @@ func (i *Iterator) appendSegments(
 	dst, stale, err := i.Cache.AppendSegments(
 		ctx,
 		i.idx,
-		i.internal.snap.Deletes(),
+		i.internal.snap,
 		dst,
 		ts,
 		start,
@@ -665,7 +673,11 @@ func (i *Iterator) appendSegments(
 	if !stale {
 		return dst, err
 	}
-	dst, err = i.internal.snap.Domain().AppendSegments(ctx, dst, ts, start, end)
+	v, err := i.idx.Version(i.internal.snap)
+	if err != nil {
+		return dst, channel.Wrap(i.idx.Channel.Key, err)
+	}
+	dst, err = v.AppendSegments(ctx, dst, ts, start, end)
 	return dst, channel.Wrap(i.idx.Channel.Key, err)
 }
 

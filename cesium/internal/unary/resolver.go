@@ -40,7 +40,9 @@ const scanBufferSize = 64 * telem.Kilobyte
 // pointer at the time the table was built, used to invalidate the cache when a
 // subsequent write appends more data and extends the pointer's End.
 type offsetTable struct {
-	end         telem.TimeStamp
+	end telem.TimeStamp
+	// deletes is the count of deletes of the DB at which the DB held the domain.
+	deletes     uint64
 	offsets     []uint32
 	sampleCount int64
 	// size is the bytes of the range that a table at a location covers.
@@ -52,22 +54,15 @@ func (t *offsetTable) byteOffsetAt(sampleIdx int64) telem.Size {
 }
 
 // offsetCache memoizes per-domain offset tables for variable-length channels. Tables
-// are keyed by the Start timestamp of the domain pointer they describe and the count of
-// deletes of the DB at which the domain was in the DB. A delete and a later write can
-// put a domain with the same Start and End in place of one that a reader still reads,
-// so the Start alone does not name the bytes of a domain.
+// are keyed by the Start timestamp of the domain pointer they describe, and a hit also
+// matches the count of deletes of the DB at which the domain was in the DB. A delete
+// and a later write can put a domain with the same Start and End in place of one that a
+// reader still reads, so the Start alone does not name the bytes of a domain.
 type offsetCache struct {
 	mu     sync.RWMutex
-	tables map[tableKey]*offsetTable
+	tables map[telem.TimeStamp]*offsetTable
 	// located holds the tables of the ranges that have a location.
 	located map[domain.Location]*locatedTable
-}
-
-// tableKey names the domain that a DB held at start when its count of deletes was
-// deletes.
-type tableKey struct {
-	start   telem.TimeStamp
-	deletes uint64
 }
 
 // deleteCount is the count of deletes of a DB at which a cursor loaded its domain.
@@ -90,7 +85,7 @@ type locatedTable struct {
 
 func newOffsetCache() *offsetCache {
 	return &offsetCache{
-		tables:  make(map[tableKey]*offsetTable),
+		tables:  make(map[telem.TimeStamp]*offsetTable),
 		located: make(map[domain.Location]*locatedTable),
 	}
 }
@@ -112,17 +107,22 @@ func (c *offsetCache) entry(loc domain.Location) *locatedTable {
 	return e
 }
 
-func (c *offsetCache) get(key tableKey) (*offsetTable, bool) {
+// get returns the table of the domain that the DB held at start when its count of
+// deletes was deletes, and whose end was end.
+func (c *offsetCache) get(
+	start, end telem.TimeStamp,
+	deletes uint64,
+) (*offsetTable, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	t, ok := c.tables[key]
-	return t, ok
+	t, ok := c.tables[start]
+	return t, ok && t.end == end && t.deletes == deletes
 }
 
-func (c *offsetCache) set(key tableKey, t *offsetTable) {
+func (c *offsetCache) set(start telem.TimeStamp, t *offsetTable) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.tables[key] = t
+	c.tables[start] = t
 }
 
 func (c *offsetCache) invalidateAll() {
@@ -326,12 +326,11 @@ func (r *offsetResolver) tableFor(
 		}
 		return *t, nil
 	}
-	key := tableKey{start: tr.Start, deletes: at.n}
 	// A pointer's Start is immutable; its End advances on commit. Match End
 	// exactly: a stale-behind cache (cached.end < tr.End) misses tail samples,
 	// and a stale-ahead cache (cached.end > tr.End, published by a concurrent
 	// commit) inflates sampleCount and yields offsets past iter.Size().
-	if cached, ok := r.cache.get(key); ok && cached.end == tr.End {
+	if cached, ok := r.cache.get(tr.Start, tr.End, at.n); ok {
 		return *cached, nil
 	}
 	// Concurrent callers missing on the same (Start, End, count) collapse into one scan
@@ -348,14 +347,15 @@ func (r *offsetResolver) tableFor(
 	result, err, _ := r.rebuilds.Do(flight, func() (any, error) {
 		// Re-check the cache: the leader of a prior call may have populated it
 		// while this goroutine was waiting on the singleflight entry.
-		if cached, ok := r.cache.get(key); ok && cached.end == tr.End {
+		if cached, ok := r.cache.get(tr.Start, tr.End, at.n); ok {
 			return cached, nil
 		}
 		t, err := scanTable(ctx, r.ins, iter, tr)
 		if err != nil {
 			return nil, err
 		}
-		r.cache.set(key, t)
+		t.deletes = at.n
+		r.cache.set(tr.Start, t)
 		return t, nil
 	})
 	if err != nil {
@@ -525,9 +525,9 @@ func (t *offsetTracker) publish(end telem.TimeStamp) {
 	if t.density != 0 || t.resolver.cache == nil || len(t.domainOffsets) == 0 {
 		return
 	}
-	key := tableKey{start: t.currentStart, deletes: t.resolver.deletes()}
-	t.resolver.cache.set(key, &offsetTable{
+	t.resolver.cache.set(t.currentStart, &offsetTable{
 		end:         end,
+		deletes:     t.resolver.deletes(),
 		offsets:     slices.Clone(t.domainOffsets),
 		sampleCount: int64(len(t.domainOffsets)),
 	})

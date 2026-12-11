@@ -3131,6 +3131,51 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										To(MatchError(domain.ErrDeletedDuringRead))
 								},
 							)
+
+							It(
+								"Should read the loaded domain with its own stamps when "+
+									"the clock grows past it before a delete",
+								func(ctx SpecContext) {
+									i := open(5)
+									Expect(i.SeekFirst(ctx)).To(BeTrue())
+									Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									Expect(values(i)).To(Equal([]int64{0, 1, 2, 3, 4}))
+									Expect(unary.Write(
+										ctx,
+										indexDB,
+										20*telem.SecondTS,
+										telem.NewSeriesSecondsTSV(20, 21, 22, 23, 24),
+									)).To(Succeed())
+									tr := (10 * telem.SecondTS).Range(
+										20 * telem.SecondTS,
+									)
+									Expect(deleteRange(ctx, db, tr)).To(Succeed())
+									Expect(deleteRange(ctx, indexDB, tr)).To(Succeed())
+									Expect(unary.Write(
+										ctx,
+										indexDB,
+										10*telem.SecondTS,
+										telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18),
+									)).To(Succeed())
+									Expect(unary.Write(
+										ctx,
+										db,
+										10*telem.SecondTS,
+										telem.NewSeriesV[int64](
+											100,
+											101,
+											102,
+											103,
+											104,
+										),
+									)).To(Succeed())
+									Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									Expect(values(i)).To(Equal([]int64{5, 6, 7, 8, 9}))
+									Expect(i.Next(ctx, unary.AutoSpan)).To(BeFalse())
+									Expect(i.Error()).To(Succeed())
+									Expect(i.Close()).To(Succeed())
+								},
+							)
 						})
 
 						Context(

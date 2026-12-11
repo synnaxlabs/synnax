@@ -31,7 +31,7 @@ func (s iteratorSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 	return domain.NewCursor(s.db.OpenIterator(cfg), cfg.Bounds)
 }
 
-var _ = Describe("Snapshot", func() {
+var _ = Describe("Version", func() {
 	for fsName, openFS := range FileSystems {
 		Describe("FS:"+fsName, func() {
 			var (
@@ -86,14 +86,15 @@ var _ = Describe("Snapshot", func() {
 				})
 			})
 
-			Describe("Snapshot", func() {
+			Describe("Version", func() {
 				It("Should give the stamps of the index as it was at the snapshot, "+
 					"after a delete and a write", func(ctx SpecContext) {
-					var s index.Snapshot
-					Expect(idx.Snapshot(&s, at)).To(BeTrue())
+					deletes, ok := idx.Snapshot()
+					Expect(ok).To(BeTrue())
+					Expect(deletes).To(BeZero())
 					rewrite(ctx)
-					Expect(s.Deletes()).To(BeZero())
-					Expect(s.Domain().Stamp(
+					v := MustSucceed(idx.Version(deletes))
+					Expect(v.Stamp(
 						ctx,
 						10*telem.SecondTS,
 						2,
@@ -107,34 +108,27 @@ var _ = Describe("Snapshot", func() {
 					)).To(Equal(index.Exactly(14 * telem.SecondTS)))
 				})
 
-				It("Should fail a lookup of the snapshot once garbage collection "+
-					"removed its stamps", func(ctx SpecContext) {
-					var s index.Snapshot
-					Expect(idx.Snapshot(&s, at)).To(BeTrue())
+				It("Should fail once garbage collection dropped the version", func(
+					ctx SpecContext,
+				) {
+					deletes, ok := idx.Snapshot()
+					Expect(ok).To(BeTrue())
 					rewrite(ctx)
 					Expect(db.GarbageCollect(ctx)).To(Succeed())
-					Expect(s.Domain().Stamp(
-						ctx,
-						10*telem.SecondTS,
-						2,
-						index.MustBeContinuous,
-					)).Error().To(MatchError(domain.ErrDeletedDuringRead))
+					Expect(idx.Version(deletes)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
 				})
 
-				It("Should return false, and leave the snapshot as it was, for an "+
-					"index whose DB is another source", func(ctx SpecContext) {
-					var s index.Snapshot
-					Expect(idx.Snapshot(&s, at)).To(BeTrue())
-					rewrite(ctx)
-					other := &index.Domain{DB: iteratorSource{db: db}}
-					Expect(other.Snapshot(&s, at)).To(BeFalse())
-					Expect(s.Domain().Stamp(
-						ctx,
-						10*telem.SecondTS,
-						2,
-						index.MustBeContinuous,
-					)).To(Equal(index.Exactly(12 * telem.SecondTS)))
-				})
+				It("Should take no snapshot of an index whose DB is another source",
+					func(ctx SpecContext) {
+						other := &index.Domain{DB: iteratorSource{db: db}}
+						deletes, ok := other.Snapshot()
+						Expect(ok).To(BeFalse())
+						Expect(deletes).To(BeZero())
+						rewrite(ctx)
+						Expect(other.Version(deletes)).Error().
+							To(MatchError(domain.ErrDeletedDuringRead))
+					})
 			})
 		})
 	}

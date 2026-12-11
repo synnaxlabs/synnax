@@ -115,6 +115,7 @@ func (db *DB) Delete(
 	start.ptr.offset = db.idx.mu.pointers[start.position].offset
 	end.ptr.offset = db.idx.mu.pointers[end.position].offset
 
+	db.unprotectedKeepVersion()
 	db.idx.deletes.Add(1)
 	changes = db.idx.unprotectedSplice(start, end, tr)
 
@@ -290,6 +291,7 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
+	db.dropVersions()
 
 	if err := db.fc.gcWriters(); err != nil {
 		return span.Error(err)

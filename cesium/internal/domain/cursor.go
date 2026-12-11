@@ -244,7 +244,7 @@ func (c *Cursor) Close() error {
 // Alignment implements Ranges. On the old layout, the position of a domain in the index
 // is its alignment number.
 func (i *Iterator) Alignment() telem.Alignment {
-	return telem.NewAlignment(uint32(i.base+i.position), 0)
+	return telem.NewAlignment(uint32(i.position), 0)
 }
 
 // Location implements Ranges. A garbage collection of the old layout moves committed

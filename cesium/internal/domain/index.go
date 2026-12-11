@@ -35,6 +35,9 @@ type index struct {
 		lastID uint64
 		// rewrites counts the GC rewrites of each file.
 		rewrites map[uint16]uint64
+		// versions holds the index as readers saw it before each delete since the last
+		// garbage collection, once a reader took a snapshot of the index.
+		versions []*Version
 		sync.RWMutex
 	}
 	// persistHead is the position of the first pointer that the index file may not
@@ -46,6 +49,9 @@ type index struct {
 	// before it changes the pointers, so a read of the pointers under mu sees the count
 	// of the deletes that made them.
 	deletes atomic.Uint64
+	// snapshotted is true once a reader took a snapshot of the index. It changes under
+	// mu.
+	snapshotted atomic.Bool
 }
 
 // unprotectedStage records the domain at p.Start as readers see it until g publishes,
@@ -541,5 +547,6 @@ func (idx *index) close() error {
 
 	idx.mu.pointers = nil
 	idx.mu.staged = nil
+	idx.mu.versions = nil
 	return idx.indexPersist.Close()
 }

@@ -22,16 +22,17 @@ import (
 const maxReloads = 3
 
 // cursor moves over the domains of the channel. Each move that loads a domain takes a
-// snapshot of the index around the domain, so a read of the domain finds the stamps of
-// the version of the index that the domain goes with after a later delete.
+// snapshot of the index, so a read of the domain finds the stamps of the version of the
+// index that the domain goes with after a later delete.
 type cursor struct {
 	domain.Cursor
 	// data is the DB of the domains, or nil when the source of the cursor is not a
 	// *domain.DB.
 	data *domain.DB
 	idx  *index.Domain
-	// snap is the index around the loaded domain, at the move that loaded it.
-	snap index.Snapshot
+	// snap is the count of deletes of the index at the move that loaded the domain,
+	// which names the index as the move found it.
+	snap uint64
 	// loaded is the count of deletes of data at which the move loaded the domain.
 	loaded deleteCount
 	// torn is true when deletes changed both the index and the domains during each load
@@ -90,17 +91,18 @@ func (c *cursor) dataDeletes() uint64 {
 	return c.data.Deletes()
 }
 
-// load takes the snapshot of the index around the domain that a move loaded when ok is
-// true. clock and data are the counts of deletes of the index and of the domains before
-// the move. When deletes changed both during the move, the domain may not go with the
+// load takes a snapshot of the index for the domain that a move loaded when ok is true.
+// clock and data are the counts of deletes of the index and of the domains before the
+// move. When deletes changed both during the move, the domain may not go with the
 // snapshot, so load repeats the move against the DB as it is now, at most maxReloads
 // times.
 func (c *cursor) load(ctx context.Context, clock, data uint64, ok bool) bool {
 	for reloads := 0; ok; reloads++ {
-		pinned := c.idx.Snapshot(&c.snap, c.TimeRange())
+		snap, pinned := c.idx.Snapshot()
+		c.snap = snap
 		after := c.dataDeletes()
 		c.loaded = deleteCount{n: data, known: after == data}
-		c.torn = pinned && c.snap.Deletes() != clock && !c.loaded.known
+		c.torn = pinned && snap != clock && !c.loaded.known
 		if !c.torn || reloads == maxReloads {
 			return true
 		}

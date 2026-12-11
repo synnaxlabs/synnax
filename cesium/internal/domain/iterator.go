@@ -44,11 +44,9 @@ func IterRange(tr telem.TimeRange) IteratorConfig { return IteratorConfig{Bounds
 type Iterator struct {
 	// db is the DB that the iterator is iterating over.
 	db *DB
-	// idx is the index that the iterator moves over: the index of db, or the copy of a
-	// Snapshot.
+	// idx is the index that the iterator moves over: the index of db, or a Version of
+	// it.
 	idx *index
-	// base is the position in the index of db of the first domain of idx.
-	base int
 	IteratorConfig
 	// position stores the current position of the iterator in the idx. NOTE: At the
 	// moment, this position may not hold a consistent reference to the same domain if
