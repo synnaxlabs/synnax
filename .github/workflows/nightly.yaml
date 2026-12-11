@@ -94,10 +94,10 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # The pull request gate leaves out the Gorp benchmarks, so this run compares them on
-  # main against the commit of the last scheduled run whose bench finished its compare,
-  # whatever it found. A regression fails one run, and the relay reports it. The next
-  # run compares against the regressed commit, so an accepted slowdown needs no action.
-  # With no new commit since that run, the bench does not run.
+  # main against the commit of the last scheduled run whose bench finished each compare
+  # it started, whatever it found. A regression fails one run, and the relay reports it.
+  # The next run compares against the regressed commit, so an accepted slowdown needs no
+  # action. With no new commit since that run, the bench does not run.
   go-bench-base:
     name: Find the Go benchmark base
     runs-on: ubuntu-latest
@@ -119,13 +119,18 @@ jobs:
             --json databaseId,headSha \
             --jq ".[] | select(.databaseId < $GITHUB_RUN_ID) |
               \"\\(.databaseId) \\(.headSha)\"")
-          bench='.jobs[] | select(.name == "Go benchmarks / Bench"
-            and .conclusion == "success") | .id'
+          # Each line is ok when the job compared: Bench passed, and Confirm was
+          # skipped or its Compare step ended with a verdict.
+          compared='.jobs[] | select(.name | startswith("Go benchmarks / ")) |
+            if .name == "Go benchmarks / Bench" then .conclusion == "success"
+            elif .conclusion == "skipped" then true
+            else any(.steps[]; .name == "Compare" and
+              (.conclusion == "success" or .conclusion == "failure")) end'
           while read -r id head; do
             [ -n "$id" ] || continue
-            found=$(gh api --paginate --jq "$bench" \
-              "repos/$repo/actions/runs/$id/jobs?per_page=100")
-            if [ -n "$found" ]; then sha=$head; break; fi
+            found=$(gh api --paginate --jq "$compared" \
+              "repos/$repo/actions/runs/$id/jobs?per_page=100" | sort -u)
+            if [ "$found" = true ]; then sha=$head; break; fi
           done <<< "$runs"
           if [ -z "$sha" ]; then
             sha=$(gh api "repos/$repo/commits/$GITHUB_SHA" --jq '.parents[0].sha')
