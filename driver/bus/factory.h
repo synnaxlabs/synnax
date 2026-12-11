@@ -45,8 +45,6 @@ using Connect = std::function<std::pair<
     std::shared_ptr<transport::Connection>,
     x::errors::Error>(const Device<Properties> &dev, const transport::Report &report)>;
 
-/// @brief returns a report that sets the status of dev to whether its tasks reach it.
-/// The report keeps the status in ctx, and never waits for the Core.
 /// @brief returns the key of the typed device that a task config names, or an empty
 /// string when it names none or a nil key.
 inline std::string device_key(const std::optional<x::uuid::UUID> &key) {
