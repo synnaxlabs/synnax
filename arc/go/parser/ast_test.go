@@ -531,7 +531,8 @@ var _ = Describe("AST Utilities", func() {
 			Expect(parser.PrimaryName(primaryOf("42"))).To(BeZero())
 		})
 
-		DescribeTable("Should return the source on the line before a qualified name",
+		DescribeTable(
+			"Should return the source on the line before a qualified name",
 			func(code, before string) {
 				primaries := parser.CollectNamedPrimaries(parseExpr(code), nil)
 				last := primaries[len(primaries)-1]
@@ -540,6 +541,13 @@ var _ = Describe("AST Utilities", func() {
 			Entry("first in the source", "stand.pt_01", ""),
 			Entry("after an operator", "x + stand.pt_01", "x + "),
 			Entry("on a later line", "(x +\n  stand.pt_01)", "  "),
+			Entry(
+				"after a carriage return and a line feed",
+				"(x +\r\n  stand.pt_01)",
+				"  ",
+			),
+			Entry("after a carriage return alone", "(x +\r  stand.pt_01)", "  "),
+			Entry("after a rune of more than one byte", `"é" + stand.pt_01`, `"é" + `),
 			Entry("with spaces in it", "x * stand . pt_01", "x * "),
 		)
 
