@@ -89,38 +89,40 @@ var _ = Describe("DB", func() {
 	Describe("Run", func() {
 		var (
 			runDB   *gorp.DB
-			nameIdx *gorp.LookupIndex[int32, indexedEntry, string]
+			nameIdx *gorp.LookupIndex[int32, *indexedEntry, string]
 		)
 		BeforeEach(func() {
 			runDB = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 			nameIdx = gorp.NewLookupIndex(
-				"name", func(e *indexedEntry) string { return e.Name },
+				"name", func(e **indexedEntry) string { return (*e).Name },
 			)
 		})
-		openTable := func(ctx context.Context) (*gorp.Table[int32, indexedEntry], error) {
-			return gorp.OpenTable(ctx, gorp.TableConfig[int32, indexedEntry]{
+		openTable := func(ctx context.Context) (*gorp.Table[int32, *indexedEntry], error) {
+			return gorp.OpenTable(ctx, gorp.TableConfig[int32, *indexedEntry]{
 				DB:      runDB,
-				Indexes: []gorp.Index[int32, indexedEntry]{nameIdx},
+				Indexes: []gorp.Index[int32, *indexedEntry]{nameIdx},
 			})
 		}
 
 		It(
 			"Should open a table without indexes or references before Run starts",
 			func(ctx SpecContext) {
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{DB: runDB}))
+				MustOpen(
+					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{DB: runDB}),
+				)
 			},
 		)
 
 		It("Should wait for Run to start to open a table with only references", func(
 			ctx SpecContext,
 		) {
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
 				DB:   runDB,
 				Name: "rack",
 			}))
 			opened := make(chan error, 1)
 			go func() {
-				_, err := gorp.OpenTable(ctx, gorp.TableConfig[string, refDevice]{
+				_, err := gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
 					DB:         runDB,
 					Name:       "device",
 					References: newDeviceRefs().all(),
@@ -180,8 +182,8 @@ var _ = Describe("DB", func() {
 				Expect(openTable(canceled)).Error().To(MatchError(context.Canceled))
 				StartRun(runDB.Run)
 				MustOpen(openTable(ctx))
-				Expect(gorp.WrapWriter[int32, indexedEntry](runDB).
-					Set(ctx, indexedEntry{ID: 1, Name: "a"})).To(Succeed())
+				Expect(gorp.WrapWriter[int32, *indexedEntry](runDB).
+					Set(ctx, &indexedEntry{ID: 1, Name: "a"})).To(Succeed())
 				Expect(nameIdx.Get(ctx, runDB, "a")).To(Equal([]int32{1}))
 			},
 		)
@@ -226,8 +228,8 @@ var _ = Describe("DB", func() {
 			BeforeEach(func(ctx SpecContext) {
 				kvs = &blockingDB{DB: memkv.New(), release: make(chan struct{})}
 				runDB = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
-				Expect(gorp.WrapWriter[int32, indexedEntry](runDB).
-					Set(ctx, indexedEntry{ID: 1, Name: "a"})).To(Succeed())
+				Expect(gorp.WrapWriter[int32, *indexedEntry](runDB).
+					Set(ctx, &indexedEntry{ID: 1, Name: "a"})).To(Succeed())
 			})
 
 			It(
@@ -266,23 +268,23 @@ var _ = Describe("DB", func() {
 			"Should commit the transaction if the callback returns nil",
 			func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.NewCreate[int32, entry]().Entry(&entry{ID: 1, Data: "One"}).
+					return gorp.NewCreate[int32, *entry]().Entry(new(&entry{ID: 1, Data: "One"})).
 						Exec(ctx, tx)
 				})).To(Succeed())
-				var res entry
+				var res *entry
 				Expect(
-					gorp.NewRetrieve[int32, entry]().Where(gorp.MatchKeys[int32, entry](1)).
+					gorp.NewRetrieve[int32, *entry]().Where(gorp.MatchKeys[int32, *entry](1)).
 						Entry(&res).
 						Exec(ctx, db),
 				).To(Succeed())
-				Expect(res).To(Equal(entry{ID: 1, Data: "One"}))
+				Expect(res).To(Equal(&entry{ID: 1, Data: "One"}))
 			},
 		)
 		It(
 			"Should not commit the transaction if the callback returns an error",
 			func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.NewCreate[int32, entry]().Entry(&entry{ID: 1, Data: "One"}).
+					return gorp.NewCreate[int32, *entry]().Entry(new(&entry{ID: 1, Data: "One"})).
 						Exec(ctx, tx)
 				})).To(Succeed())
 				Expect(
@@ -290,7 +292,7 @@ var _ = Describe("DB", func() {
 				).
 					To(MatchError(query.ErrNotFound))
 				Expect(
-					gorp.NewRetrieve[int32, entry]().Where(gorp.MatchKeys[int32, entry](2)).
+					gorp.NewRetrieve[int32, *entry]().Where(gorp.MatchKeys[int32, *entry](2)).
 						Exec(ctx, db),
 				).To(MatchError(query.ErrNotFound))
 			},
@@ -326,8 +328,8 @@ var _ = Describe("DB", func() {
 			"Should give a waiting transaction the lock after the first one commits",
 			func(ctx SpecContext) {
 				first := lockDB.OpenTx()
-				Expect(gorp.NewCreate[int32, entry]().
-					Entry(&entry{ID: 1, Data: "One"}).
+				Expect(gorp.NewCreate[int32, *entry]().
+					Entry(new(&entry{ID: 1, Data: "One"})).
 					Exec(ctx, first)).To(Succeed())
 				opened := openAsync()
 				Consistently(opened, 50*time.Millisecond).ShouldNot(Receive())
@@ -335,8 +337,8 @@ var _ = Describe("DB", func() {
 				var second gorp.Tx
 				Eventually(opened).Should(Receive(&second))
 				Expect(first.Close()).To(Succeed())
-				Expect(gorp.NewRetrieve[int32, entry]().
-					Where(gorp.MatchKeys[int32, entry](1)).
+				Expect(gorp.NewRetrieve[int32, *entry]().
+					Where(gorp.MatchKeys[int32, *entry](1)).
 					Exists(ctx, second)).To(BeTrue())
 				Expect(second.Close()).To(Succeed())
 			},
@@ -361,8 +363,8 @@ var _ = Describe("DB", func() {
 				first := lockDB.OpenTx()
 				written := make(chan error, 1)
 				go func() {
-					written <- gorp.NewCreate[int32, entry]().
-						Entry(&entry{ID: 1, Data: "One"}).
+					written <- gorp.NewCreate[int32, *entry]().
+						Entry(new(&entry{ID: 1, Data: "One"})).
 						Exec(ctx, lockDB)
 				}()
 				Consistently(written, 50*time.Millisecond).ShouldNot(Receive())
@@ -382,8 +384,8 @@ var _ = Describe("DB", func() {
 					},
 				)
 				defer disconnect()
-				Expect(gorp.NewCreate[int32, entry]().
-					Entry(&entry{ID: 1, Data: "One"}).
+				Expect(gorp.NewCreate[int32, *entry]().
+					Entry(new(&entry{ID: 1, Data: "One"})).
 					Exec(ctx, lockDB)).To(Succeed())
 				Eventually(observed).Should(Receive(Succeed()))
 			},
@@ -412,8 +414,8 @@ var _ = Describe("DB", func() {
 					func(_ context.Context, c gorp.Commit) { observed <- c },
 				))
 				first := syncDB.OpenTx()
-				Expect(gorp.NewCreate[int32, entry]().
-					Entry(&entry{ID: 1, Data: "One"}).
+				Expect(gorp.NewCreate[int32, *entry]().
+					Entry(new(&entry{ID: 1, Data: "One"})).
 					Exec(ctx, first)).To(Succeed())
 				fs.armed.Store(true)
 				committed := make(chan error, 1)
@@ -424,8 +426,8 @@ var _ = Describe("DB", func() {
 				go func() {
 					defer GinkgoRecover()
 					Expect(syncDB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-						read <- MustSucceed(gorp.NewRetrieve[int32, entry]().
-							Where(gorp.MatchKeys[int32, entry](1)).
+						read <- MustSucceed(gorp.NewRetrieve[int32, *entry]().
+							Where(gorp.MatchKeys[int32, *entry](1)).
 							Exists(ctx, snap))
 						return nil
 					})).To(Succeed())
@@ -468,8 +470,8 @@ var _ = Describe("DB", func() {
 				))
 				committed := make(chan error, 1)
 				go func() {
-					committed <- gorp.NewCreate[int32, entry]().
-						Entry(&entry{ID: 1, Data: "One"}).
+					committed <- gorp.NewCreate[int32, *entry]().
+						Entry(new(&entry{ID: 1, Data: "One"})).
 						Exec(ctx, lockDB)
 				}()
 				Consistently(committed, 2*waitWarning).ShouldNot(Receive())
@@ -512,24 +514,24 @@ var _ = Describe("DB", func() {
 
 		Describe("WithSnapshot", func() {
 			var (
-				table    *gorp.Table[int32, indexedEntry]
-				nameIdx  *gorp.LookupIndex[int32, indexedEntry, string]
-				scoreIdx *gorp.SortedIndex[int32, indexedEntry, int64]
-				textIdx  *gorp.SearchIndex[int32, indexedEntry]
+				table    *gorp.Table[int32, *indexedEntry]
+				nameIdx  *gorp.LookupIndex[int32, *indexedEntry, string]
+				scoreIdx *gorp.SortedIndex[int32, *indexedEntry, int64]
+				textIdx  *gorp.SearchIndex[int32, *indexedEntry]
 			)
 			BeforeEach(func(ctx SpecContext) {
 				nameIdx = gorp.NewLookupIndex(
-					"name", func(e *indexedEntry) string { return e.Name },
+					"name", func(e **indexedEntry) string { return (*e).Name },
 				)
 				scoreIdx = gorp.NewSortedIndex(
-					"score", func(e *indexedEntry) int64 { return e.Score },
+					"score", func(e **indexedEntry) int64 { return (*e).Score },
 				)
 				textIdx = newTextIndex()
 				table = DeferClose(
 					openIndexedTable(ctx, lockDB, nameIdx, scoreIdx, textIdx),
 				)
 				Expect(table.NewCreate().
-					Entries(&[]indexedEntry{
+					Entries(&[]*indexedEntry{
 						{ID: 1, Name: "alpha", Score: 10},
 						{ID: 2, Name: "beta", Score: 20},
 					}).
@@ -540,7 +542,7 @@ var _ = Describe("DB", func() {
 				go func() {
 					defer GinkgoRecover()
 					Expect(lockDB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-						var res []indexedEntry
+						var res []*indexedEntry
 						if err := table.NewRetrieve().
 							Entries(&res).
 							Exec(ctx, snap); err != nil {
@@ -575,9 +577,9 @@ var _ = Describe("DB", func() {
 				"Should retrieve entries through a snapshot",
 				func(
 					ctx SpecContext,
-					filter func() gorp.Filter[int32, indexedEntry],
+					filter func() gorp.Filter[int32, *indexedEntry],
 				) {
-					var res []indexedEntry
+					var res []*indexedEntry
 					Expect(lockDB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 						return table.NewRetrieve().
 							Where(filter()).
@@ -586,16 +588,16 @@ var _ = Describe("DB", func() {
 					})).To(Succeed())
 					Expect(idsOf(res)).To(Equal([]int32{2}))
 				},
-				Entry("by key", func() gorp.Filter[int32, indexedEntry] {
-					return gorp.MatchKeys[int32, indexedEntry](2)
+				Entry("by key", func() gorp.Filter[int32, *indexedEntry] {
+					return gorp.MatchKeys[int32, *indexedEntry](2)
 				}),
-				Entry("by an index filter", func() gorp.Filter[int32, indexedEntry] {
+				Entry("by an index filter", func() gorp.Filter[int32, *indexedEntry] {
 					return nameIdx.Filter("beta")
 				}),
-				Entry("by a scan", func() gorp.Filter[int32, indexedEntry] {
+				Entry("by a scan", func() gorp.Filter[int32, *indexedEntry] {
 					return gorp.Match(
-						func(_ gorp.Context, e *indexedEntry) (bool, error) {
-							return e.Name == "beta", nil
+						func(_ gorp.Context, e **indexedEntry) (bool, error) {
+							return (*e).Name == "beta", nil
 						},
 					)
 				}),
@@ -655,7 +657,7 @@ var _ = Describe("DB", func() {
 								return err
 							}
 							exists, err = table.NewRetrieve().
-								Where(gorp.MatchKeys[int32, indexedEntry](2)).
+								Where(gorp.MatchKeys[int32, *indexedEntry](2)).
 								Exists(ctx, snap)
 							return err
 						}),
@@ -685,10 +687,10 @@ var _ = Describe("DB", func() {
 			Context("A filter that retrieves other entries", func() {
 				// matchNamed returns a filter whose keys a retrieve by name reads
 				// through the Context of the filter.
-				matchNamed := func(name string) gorp.Filter[int32, indexedEntry] {
-					return gorp.MatchKeysFunc[int32, indexedEntry](
+				matchNamed := func(name string) gorp.Filter[int32, *indexedEntry] {
+					return gorp.MatchKeysFunc[int32, *indexedEntry](
 						func(qCtx gorp.Context) ([]int32, error) {
-							var res []indexedEntry
+							var res []*indexedEntry
 							err := table.NewRetrieve().
 								Where(nameIdx.Filter(name)).
 								Entries(&res).
@@ -699,7 +701,7 @@ var _ = Describe("DB", func() {
 				}
 
 				It("Should read through the snapshot", func(ctx SpecContext) {
-					var res []indexedEntry
+					var res []*indexedEntry
 					Expect(lockDB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 						return table.NewRetrieve().
 							Where(matchNamed("beta")).
@@ -712,9 +714,9 @@ var _ = Describe("DB", func() {
 				It("Should see the writes of a transaction", func(ctx SpecContext) {
 					tx := DeferClose(lockDB.OpenTx())
 					Expect(table.NewCreate().
-						Entry(&indexedEntry{ID: 3, Name: "gamma"}).
+						Entry(new(&indexedEntry{ID: 3, Name: "gamma"})).
 						Exec(ctx, tx)).To(Succeed())
-					var res []indexedEntry
+					var res []*indexedEntry
 					Expect(table.NewRetrieve().
 						Where(matchNamed("gamma")).
 						Entries(&res).
@@ -749,7 +751,7 @@ var _ = Describe("DB", func() {
 				func(ctx SpecContext) {
 					tx := lockDB.OpenTx()
 					Expect(table.NewCreate().
-						Entry(&indexedEntry{ID: 3, Name: "gamma"}).
+						Entry(new(&indexedEntry{ID: 3, Name: "gamma"})).
 						Exec(ctx, tx)).To(Succeed())
 					read := readAsync(ctx)
 					Consistently(read, 50*time.Millisecond).ShouldNot(Receive())
@@ -801,14 +803,14 @@ var _ = Describe("DB", func() {
 				}
 			}
 			create = func(ctx context.Context, tx gorp.Tx) error {
-				return gorp.NewCreate[int32, entry]().
-					Entry(&entry{ID: 1, Data: "One"}).
+				return gorp.NewCreate[int32, *entry]().
+					Entry(new(&entry{ID: 1, Data: "One"})).
 					Exec(ctx, tx)
 			}
 			exists = func(ctx context.Context) bool {
 				GinkgoHelper()
-				return MustSucceed(gorp.NewRetrieve[int32, entry]().
-					Where(gorp.MatchKeys[int32, entry](1)).
+				return MustSucceed(gorp.NewRetrieve[int32, *entry]().
+					Where(gorp.MatchKeys[int32, *entry](1)).
 					Exists(ctx, hookDB))
 			}
 		)
@@ -888,8 +890,8 @@ var _ = Describe("DB", func() {
 				}
 			}
 			create = func(ctx context.Context, tx gorp.Tx) error {
-				return gorp.NewCreate[int32, entry]().
-					Entry(&entry{ID: 1, Data: "One"}).
+				return gorp.NewCreate[int32, *entry]().
+					Entry(new(&entry{ID: 1, Data: "One"})).
 					Exec(ctx, tx)
 			}
 		)
@@ -961,8 +963,8 @@ var _ = Describe("DB", func() {
 			Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
 				gorp.AfterEnd(tx, func(bool) {
 					Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
-						found = MustSucceed(gorp.NewRetrieve[int32, entry]().
-							Where(gorp.MatchKeys[int32, entry](1)).
+						found = MustSucceed(gorp.NewRetrieve[int32, *entry]().
+							Where(gorp.MatchKeys[int32, *entry](1)).
 							Exists(ctx, tx))
 						return nil
 					})).To(Succeed())

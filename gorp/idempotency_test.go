@@ -43,15 +43,15 @@ func (e coveringEntry) GorpKey() int32 { return e.ID }
 var _ = Describe("Idempotency", func() {
 	var (
 		db      *gorp.DB
-		entries *gorp.Table[int32, entry]
-		uuids   *gorp.Table[uuid.UUID, uuidEntry]
+		entries *gorp.Table[int32, *entry]
+		uuids   *gorp.Table[uuid.UUID, *uuidEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(OpenGorpMsgpackDB())
 		StartRun(db.Run)
-		entries = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{DB: db}))
+		entries = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{DB: db}))
 		uuids = MustOpen(
-			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, uuidEntry]{DB: db}),
+			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *uuidEntry]{DB: db}),
 		)
 	})
 
@@ -65,7 +65,9 @@ var _ = Describe("Idempotency", func() {
 
 	Describe("OpenTable", func() {
 		It("Should refuse a table under the idempotency prefix", func(ctx SpecContext) {
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, prefixedEntry]{DB: db})).
+			Expect(
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *prefixedEntry]{DB: db}),
+			).
 				Error().
 				To(MatchError(ContainSubstring("prefix of idempotency records")))
 		})
@@ -73,7 +75,9 @@ var _ = Describe("Idempotency", func() {
 		It("Should refuse a table whose prefix covers idempotency records", func(
 			ctx SpecContext,
 		) {
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, coveringEntry]{DB: db})).
+			Expect(
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *coveringEntry]{DB: db}),
+			).
 				Error().
 				To(MatchError(ContainSubstring("prefix of idempotency records")))
 		})
@@ -200,14 +204,14 @@ var _ = Describe("Idempotency", func() {
 			func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := entries.NewCreate().
-						Entry(&entry{ID: 1, Data: "a"}).Exec(ctx, tx); err != nil {
+						Entry(new(&entry{ID: 1, Data: "a"})).Exec(ctx, tx); err != nil {
 						return err
 					}
 					return entries.Idempotency().Set(ctx, tx, "user", "a", record(1, 1))
 				})).To(Succeed())
-				var res []entry
+				var res []*entry
 				Expect(entries.NewRetrieve().Entries(&res).Exec(ctx, db)).To(Succeed())
-				Expect(res).To(Equal([]entry{{ID: 1, Data: "a"}}))
+				Expect(res).To(Equal([]*entry{{ID: 1, Data: "a"}}))
 			},
 		)
 
