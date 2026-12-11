@@ -138,12 +138,6 @@ func (c CoreConfig) Validate() error {
 			c.keyExchange.IsValid() && c.keyExchange != security.KeyExchangeAny,
 		"must be any with insecure, which turns off TLS",
 	)
-	// The embedded Driver offers no ML-KEM-1024 group, so the Core would refuse it.
-	v.Ternary(
-		"key_exchange",
-		c.driverEnabled() && c.keyExchange == security.KeyExchangeCNSA2,
-		"cannot be cnsa2 while the embedded Driver is on. Set no_driver",
-	)
 	v.NotNil("debug", c.debug)
 	v.NotNil("auto_cert", c.autoCert)
 	v.NotNil("mem_backed", c.memBacked)
