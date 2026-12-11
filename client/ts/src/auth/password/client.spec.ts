@@ -9,7 +9,7 @@
 
 import type { Context } from "@synnaxlabs/freighter";
 import { id, url, uuid } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { auth } from "@/auth";
 import { password } from "@/auth/password";
@@ -137,10 +137,16 @@ describe("password", () => {
         return await next(ctx);
       });
       await client.sessions.retrieve();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       failDelete = true;
       const change = client.passwords.set({ password: "new", currentPassword: "old" });
       client.setCredentials({ username: second.username, password: "old" });
       await expect(change).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        "failed to end the session of a late password change",
+        expect.objectContaining({ message: "unreachable" }),
+      );
+      warn.mockRestore();
       failDelete = false;
       await createTestAuthClient({
         credentials: { username: first.username, password: "new" },
