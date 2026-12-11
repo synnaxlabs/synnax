@@ -9,7 +9,7 @@
 
 import "@/feature/device/Connect.css";
 
-import type { device, rack } from "@synnaxlabs/client";
+import type { rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -143,7 +143,7 @@ interface FindStepProps {
 }
 
 const FindStep = ({ hardware, rack, close, onBack }: FindStepProps): ReactElement => {
-  const [configuring, setConfiguring] = useState<device.Key | null>(null);
+  const [configuring, setConfiguring] = useState<string | null>(null);
   if (configuring == null)
     return (
       <PlatformDevice.Find

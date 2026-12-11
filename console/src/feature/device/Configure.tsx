@@ -7,13 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
 import type { ComponentType, ReactElement } from "react";
 
 import { FIND_HARDWARE, type Findable } from "@/feature/device/integrations";
 
 interface HardwareProps {
-  deviceKey: device.Key;
+  deviceKey: string;
   close: () => void;
   /** Returns to the view that opened the form. */
   onBack?: () => void;

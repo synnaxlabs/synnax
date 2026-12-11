@@ -366,11 +366,6 @@ private:
             LOG(WARNING) << "[ni] failed to abort the read: " << err;
     }
 
-    x::errors::Error restart() {
-        if (const auto err = this->stop()) return err;
-        return this->start_hw();
-    }
-
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
         return this->cfg.writer();
     }
@@ -378,8 +373,8 @@ private:
     common::ReadResult
     read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override {
         common::ReadResult res;
-        // A failed in-loop restart leaves no hardware, so claim it again before
-        // reading. The pipeline retries temporary errors, giving recovery a
+        // A read error that needs a restart releases the hardware, so claim it again
+        // before reading. The pipeline retries temporary errors, giving recovery a
         // chance on every attempt.
         if (this->hw_reader == nullptr) {
             res.error = translate_error(this->start_hw());
@@ -409,8 +404,12 @@ private:
         res.error = this->curr_read_err;
 
         if (this->curr_read_err.matches(daqmx::REQUIRES_RESTART)) {
-            res.error = translate_error(this->restart());
-            this->curr_read_err = res.error;
+            // Rebuild on the read after the breaker wait, so the hardware does not
+            // acquire samples that nobody reads while the pipeline waits.
+            if (const auto err = this->stop()) {
+                res.error = translate_error(err);
+                this->curr_read_err = res.error;
+            }
             return res;
         }
 

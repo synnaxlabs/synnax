@@ -465,12 +465,20 @@ describe("reduce.Reducer", () => {
     expect([complete.span, tail.span]).toEqual([o.span, o.span]);
   });
 
+  it("should mark only the op of a partial group as a tail", () => {
+    const [complete, tail] = reduceOne(op(ramp(6), ramp(6)), "min_max", 4);
+    expect([complete.tail, tail.tail]).toEqual([false, true]);
+    const [whole] = reduceOne(op(ramp(8), ramp(8)), "min_max", 4);
+    expect(whole.tail).toBe(false);
+  });
+
   it("should bridge from the tail of an op to the op after it", () => {
     const o = spanned(op(ramp(6), ramp(6)), 0, 6);
     const next = spanned(op(ramp(2, alignment(1, 0)), ramp(2, alignment(1, 0))), 6, 8);
     const ops = new reduce.Reducer().reduce([o, next], "min_max", 4);
+    // The segments of the tails of o and of next follow the bridge.
     expect(Array.from(line.bridgeVertices(ops, scale.XY.IDENTITY))).toEqual([
-      5, 5, 0, 0,
+      5, 5, 0, 0, 3, 3, 4, 4, 4, 4, 5, 5, 0, 0, 1, 1,
     ]);
   });
 

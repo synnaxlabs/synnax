@@ -119,6 +119,7 @@ export const wrapTaskForm = (
 ): FC<{}> =>
   Device.wrapTaskForm({
     use: useServer,
+    resourceID: http.server.resourceID,
     useConfigure: useConnectModal,
     useNoneSelected,
     Content,

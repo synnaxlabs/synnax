@@ -15,8 +15,9 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
-import { Access, type Device } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
+import type { Select as LyraSelect } from "@synnaxlabs/lyra/select";
+import { Access } from "@synnaxlabs/pluto";
+import { deep, type record } from "@synnaxlabs/x";
 import { type ComponentType, type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -56,7 +57,7 @@ const ConnectButton = ({ title, open, onChange }: ConnectButtonProps): ReactElem
 
 /** The props that a select gives the list of devices it selects from. */
 export interface SelectListProps extends Pick<
-  Device.SelectSingleProps,
+  LyraSelect.SingleProps<string, record.Keyed<string> | undefined>,
   | "value"
   | "onChange"
   | "preview"
@@ -65,10 +66,12 @@ export interface SelectListProps extends Pick<
   | "footer"
   | "grow"
   | "emptyContent"
-  | "resourceName"
   | "icon"
   | "triggerProps"
-> {}
+> {
+  /** What the select calls a device, such as "connection". */
+  resourceName?: string;
+}
 
 /** Where a select lists and reads its devices. */
 export interface SelectSource {

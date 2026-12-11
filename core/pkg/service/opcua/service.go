@@ -109,7 +109,7 @@ type Service struct {
 }
 
 // danglingServers clears each config reference to a server that did not move into the
-// typed server table, such as a quarantined device.
+// typed server table, such as a dropped device.
 const danglingServers = "v63_opcua_config_dangling_servers"
 
 // OpenService opens the OPC UA service with the provided configuration.

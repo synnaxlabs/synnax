@@ -60,22 +60,22 @@ func (PemChangedPayload) Handle(Certificate) (Certificate, error) {
 
 // Handle applies the set to the certificate's name.
 func (p SetPayload) Handle(c Certificate) (Certificate, error) {
-	return edit(c, patch.Set(p).Apply)
+	return edit(c, patch.Set(p))
 }
 
 // Handle applies the remove to the certificate's name.
 func (p RemovePayload) Handle(c Certificate) (Certificate, error) {
-	return edit(c, patch.Remove(p).Apply)
+	return edit(c, patch.Remove(p))
 }
 
 // Handle applies the insert to the certificate's name.
 func (p InsertPayload) Handle(c Certificate) (Certificate, error) {
-	return edit(c, patch.Insert(p).Apply)
+	return edit(c, patch.Insert(p))
 }
 
 // Handle applies the move to the certificate's name.
 func (p MovePayload) Handle(c Certificate) (Certificate, error) {
-	return edit(c, patch.Move(p).Apply)
+	return edit(c, patch.Move(p))
 }
 
 // document is the part of a certificate that path actions edit. The chain changes only
@@ -84,11 +84,11 @@ type document struct {
 	Name string `json:"name"`
 }
 
-// edit applies a path action to a copy of the certificate's document. A document that
-// gains a member it does not declare is rejected.
-func edit(c Certificate, apply func(map[string]any) error) (Certificate, error) {
+// edit applies a path action to a copy of the certificate's document. An action outside
+// the document is rejected.
+func edit(c Certificate, a patch.Action) (Certificate, error) {
 	base := c.Base()
-	d, err := patch.Edit(document{Name: base.Name}, apply)
+	d, err := patch.Edit(document{Name: base.Name}, a)
 	if err != nil {
 		return Certificate{}, err
 	}
