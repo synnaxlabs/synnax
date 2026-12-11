@@ -2111,51 +2111,62 @@ describe("a fetch against a write during it", () => {
     name: string;
   }
   const doc = (name: string): Doc => ({ key: "k1", name });
+  type Ingest = (
+    table: query.Table<string, Doc>,
+    value: Doc,
+    opts: query.IngestOptions,
+  ) => void;
+  const forms: Array<[string, Ingest]> = [
+    ["records", (table, value, opts) => table.ingest([value], opts)],
+    ["one key", (table, value, opts) => table.ingest(value.key, value, opts)],
+  ];
 
-  it.each([
-    { read: 6, shown: "read" },
-    { read: 5, shown: "read" },
-    { read: 4, shown: "frame" },
-  ])(
-    "should show the $shown when the fetch read seq $read and a frame at seq 5 came",
-    async ({ read, shown }) => {
+  describe.each(forms)("ingested by %s", (_, ingest) => {
+    it.each([
+      { read: 6, shown: "read" },
+      { read: 5, shown: "read" },
+      { read: 4, shown: "frame" },
+    ])(
+      "should show the $shown when the fetch read seq $read and a frame at seq 5 came",
+      async ({ read, shown }) => {
+        const table = new query.Table<string, Doc>(TABLE_PARAMS);
+        const skipped = vi.fn();
+        table.hold({ held: () => [], skipped });
+        table.ingest([doc("a")], { seq: 3 });
+        await table.track(async (since) => {
+          table.mirrorSet("k1", doc("frame"), 5);
+          ingest(table, doc("read"), { since, seq: read });
+        });
+        expect(table.get("k1")).toEqual(doc(shown));
+        expect(skipped).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should keep the entry of a newer read when an older read lands", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      table.ingest([doc("a")], { seq: 3 });
+      await table.track(async (older) => {
+        await table.track(async (newer) => {
+          ingest(table, doc("newer"), { since: newer, seq: 7 });
+        });
+        ingest(table, doc("older"), { since: older, seq: 6 });
+      });
+      expect(table.get("k1")).toEqual(doc("newer"));
+    });
+
+    it("should skip a read when a write with no seq came before a frame, and tell each holder", async () => {
       const table = new query.Table<string, Doc>(TABLE_PARAMS);
       const skipped = vi.fn();
       table.hold({ held: () => [], skipped });
       table.ingest([doc("a")], { seq: 3 });
       await table.track(async (since) => {
+        table.set("k1", doc("local"));
         table.mirrorSet("k1", doc("frame"), 5);
-        table.ingest([doc("read")], { since, seq: read });
+        ingest(table, doc("read"), { since, seq: 9 });
       });
-      expect(table.get("k1")).toEqual(doc(shown));
-      expect(skipped).not.toHaveBeenCalled();
-    },
-  );
-
-  it("should keep the entry of a newer read when an older read lands", async () => {
-    const table = new query.Table<string, Doc>(TABLE_PARAMS);
-    table.ingest([doc("a")], { seq: 3 });
-    await table.track(async (older) => {
-      await table.track(async (newer) => {
-        table.ingest([doc("newer")], { since: newer, seq: 7 });
-      });
-      table.ingest([doc("older")], { since: older, seq: 6 });
+      expect(table.get("k1")).toEqual(doc("frame"));
+      expect(skipped).toHaveBeenCalledExactlyOnceWith(["k1"]);
     });
-    expect(table.get("k1")).toEqual(doc("newer"));
-  });
-
-  it("should skip a read when a write with no seq came before a frame, and tell each holder", async () => {
-    const table = new query.Table<string, Doc>(TABLE_PARAMS);
-    const skipped = vi.fn();
-    table.hold({ held: () => [], skipped });
-    table.ingest([doc("a")], { seq: 3 });
-    await table.track(async (since) => {
-      table.set("k1", doc("local"));
-      table.mirrorSet("k1", doc("frame"), 5);
-      table.ingest([doc("read")], { since, seq: 9 });
-    });
-    expect(table.get("k1")).toEqual(doc("frame"));
-    expect(skipped).toHaveBeenCalledExactlyOnceWith(["k1"]);
   });
 });
 
@@ -3005,6 +3016,16 @@ describe("drop", () => {
       table.set({ key: "a", name: "new" });
       table.drop(["a"]);
       table.ingest([{ key: "a", name: "old" }], { since });
+    });
+    expect(table.get("a")).toBeUndefined();
+  });
+
+  it("should not let an older fetch restore a dropped entry that a frame wrote", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.mirrorSet("a", { key: "a", name: "new" }, 5);
+      table.drop(["a"]);
+      table.ingest([{ key: "a", name: "old" }], { since, seq: 4 });
     });
     expect(table.get("a")).toBeUndefined();
   });

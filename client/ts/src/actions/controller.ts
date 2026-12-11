@@ -1565,7 +1565,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       return;
     }
     try {
-      // A Core that predates seqs sends 0.
+      // A frame from a Core that predates seqs has seq 0.
       this.applyFrame(key, seq === 0 ? undefined : seq, dispatchKey, actions);
     } catch (exc) {
       this.params.onError(

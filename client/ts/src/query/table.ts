@@ -708,8 +708,8 @@ export class Table<
    * exits if one runs.
    * @param seq - The seq of the change stream frame that carries the write. A fetch
    * that read the Core at or above it then overwrites the key. Without one, the table
-   * cannot place the write in the order of the Core's commits, and tells each holder
-   * that skips a fetched record for it.
+   * cannot place the write in the order of the Core's commits: it skips the record of a
+   * fetch that started before the write, and tells each holder.
    */
   stampWrite(key: Key, seq?: number): void {
     if (!this.entries.has(key)) return;
