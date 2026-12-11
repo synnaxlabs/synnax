@@ -200,16 +200,13 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	DescribeTable("Should quarantine a device that cannot move",
+	DescribeTable("Should drop a device that cannot move",
 		func(ctx SpecContext, props map[string]any) {
 			secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
 			certs := MustSucceed(certSvc.NewRetrieve().Count(ctx, db))
 			dev := create(ctx, "kafka", props)
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
-			b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(deviceSvc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
 				Exists(ctx, db)).To(BeFalse())

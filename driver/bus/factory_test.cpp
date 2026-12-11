@@ -16,6 +16,8 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
+#include "client/cpp/can/json.gen.h"
+#include "client/cpp/can/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/udp/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
@@ -28,7 +30,7 @@
 
 namespace driver::bus {
 namespace {
-using Props = synnax::udp::Properties;
+using Props = synnax::can::Properties;
 using UDPFactory = Factory<synnax::udp::ReadConfig, synnax::udp::WriteConfig, Props>;
 
 const x::errors::Error MISSING(x::errors::VALIDATION, "the make has no such device");
@@ -93,11 +95,12 @@ protected:
 
 /// @brief it should read the device of a read task through the retrieve of the make.
 TEST_F(BusFactory, ReadTaskRetrievesThroughConfig) {
+    const auto socket = x::uuid::create();
     synnax::udp::ReadConfig cfg;
-    cfg.device = "boiler";
+    cfg.device = socket;
     cfg.entries = {synnax::bus::ReadEntry{.key = "entry", .icd = x::uuid::create()}};
     const auto status = this->configure("udp_read", cfg.to_json());
-    EXPECT_EQ(*this->retrieved, std::vector<std::string>{"boiler"});
+    EXPECT_EQ(*this->retrieved, std::vector<std::string>{socket.to_string()});
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_NE(
         status.description.find("the make has no such device"),
@@ -107,11 +110,12 @@ TEST_F(BusFactory, ReadTaskRetrievesThroughConfig) {
 
 /// @brief it should read the device of a write task through the retrieve of the make.
 TEST_F(BusFactory, WriteTaskRetrievesThroughConfig) {
+    const auto socket = x::uuid::create();
     synnax::udp::WriteConfig cfg;
-    cfg.device = "boiler";
+    cfg.device = socket;
     cfg.targets = {synnax::bus::WriteTarget{.key = "target", .icd = x::uuid::create()}};
     const auto status = this->configure("udp_write", cfg.to_json());
-    EXPECT_EQ(*this->retrieved, std::vector<std::string>{"boiler"});
+    EXPECT_EQ(*this->retrieved, std::vector<std::string>{socket.to_string()});
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
 }
 

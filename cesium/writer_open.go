@@ -62,7 +62,9 @@ type WriterConfig struct {
 	// Unstored makes the writer check, claim, stamp, and commit its frames as any
 	// writer does, and write no sample to disk. It does not check the order of the
 	// clock's stamps. On the pointer log layout it takes no claim, so it opens beside a
-	// writer of the same channels and at any start.
+	// writer of the same channels and at any start. On the old layout, a writer of
+	// channels without their clock commits even when the clock holds no stamp for its
+	// last sample: the commit then ends where the last one ended.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Unstored bool
@@ -149,7 +151,7 @@ func (db *DB) OpenWriter(
 	if err != nil {
 		return nil, err
 	}
-	idx, err := openClockWriter(ctx, dbs, cfg)
+	idx, err := openClockWriter(ctx, dbs, cfg, db.errorHandler)
 	if err != nil {
 		return nil, err
 	}
@@ -223,13 +225,15 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 // openClockWriter opens the writers of the clock of cfg and of each channel of cfg that
 // it times. Alignment is not decided here: data channels resolve it from their clock on
 // every write, so a writer that joins an existing claim cannot end up in a different
-// alignment space than the clock it writes against.
+// alignment space than the clock it writes against. The writers send each error that a
+// write survives to warn.
 func openClockWriter(
 	ctx context.Context,
 	dbs channelDBs,
 	cfg WriterConfig,
+	warn func(error),
 ) (_ *idxWriter, err error) {
-	idx, err := openDomainIdxWriter(dbs.unary[cfg.Clock], cfg)
+	idx, err := openDomainIdxWriter(dbs.unary[cfg.Clock], cfg, warn)
 	if err != nil {
 		return nil, err
 	}
@@ -281,20 +285,25 @@ func openChannelWriter(
 	return nil
 }
 
-func openDomainIdxWriter(u unary.DB, cfg WriterConfig) (*idxWriter, error) {
+func openDomainIdxWriter(
+	u unary.DB,
+	cfg WriterConfig,
+	warn func(error),
+) (*idxWriter, error) {
 	if !u.Channel().IsIndex {
 		return nil, channel.Wrap(u.Channel().Key, errors.Wrap(
 			validate.ErrValidation,
 			"writer clock is not an index",
 		))
 	}
-	w := &idxWriter{internal: make(map[ChannelKey]*unaryWriterState)}
+	w := &idxWriter{internal: make(map[ChannelKey]*unaryWriterState), warn: warn}
 	w.idx.ch = u.Channel()
 	w.idx.Domain = u.Index()
 	w.idx.db = &u
 	w.idx.highWaterMark = cfg.Start
 	w.writingToIdx = false
 	w.start = cfg.Start
+	w.unstored = cfg.Unstored
 	w.lastCommitEnd = cfg.Start
 	return w, nil
 }

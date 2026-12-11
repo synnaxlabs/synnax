@@ -204,9 +204,9 @@ export const createOf = (action: Action) =>
 
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
-  // A drag dispatches a stream of `set_node_position` per frame, plus config edits
-  // synthesized by augmentWithEdgeSegments for any affected edges. Both shapes are part
-  // of one user gesture and must coalesce together; classify them all as "move" so the
+  // A drag dispatches a stream of `set_node_position` per frame, plus the config edits
+  // that augmentWithEdgePaths makes for the edges it moves. Both shapes are part of one
+  // user gesture and must coalesce together; classify them all as "move" so the
   // per-kind coalesce window collapses them into a single undoable.
   const hasMove = actions.some((a) => a.type === "set_node_position");
   const onlyMoveOrSegment = actions.every(
