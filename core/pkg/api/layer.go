@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/alamos"
 	"github.com/synnaxlabs/freighter/recovery"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
@@ -1027,16 +1028,21 @@ func (l *Layer) BindTo(t Transport) {
 	// BATCH
 	// A group dispatch in a batch runs the text pass with no prepared pass, so every
 	// batch first brings the text index up to date, outside the transaction.
-	execBatch := bind.WriteRetrievable(l.binder, l.Batch.Exec)
-	t.Batch.BindHandler(func(
-		ctx context.Context,
-		req batch.ExecRequest,
-	) (batch.ExecResponse, error) {
-		if err := l.config.Service.Tree.Refresh(ctx); err != nil {
-			return batch.ExecResponse{}, err
-		}
-		return execBatch(ctx, req)
-	})
+	t.Batch.BindHandler(bind.WritePreparedRetrievable(
+		l.binder,
+		func(ctx context.Context, _ batch.ExecRequest) (struct{}, error) {
+			return struct{}{}, l.config.Service.Tree.Refresh(ctx)
+		},
+		func(
+			ctx context.Context,
+			tx gorp.Tx,
+			allowed bind.Retrievable,
+			req batch.ExecRequest,
+			_ struct{},
+		) (batch.ExecResponse, error) {
+			return l.Batch.Exec(ctx, tx, allowed, req)
+		},
+	))
 
 	// RANGE
 	t.RangeRetrieve.BindHandler(bind.Read(l.binder, l.Range.Retrieve))

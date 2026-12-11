@@ -1711,6 +1711,57 @@ var _ = Describe("WriteRetrievable", func() {
 	})
 })
 
+var _ = Describe("WritePreparedRetrievable", func() {
+	It("Should pass apply what prepare returns and what the subject can retrieve",
+		func(ctx SpecContext) {
+			u := newUser(ctx)
+			seen, hidden := createLabel(ctx), createLabel(ctx)
+			grant(ctx, u, access.ActionRetrieve, seen.ResourceID())
+			Expect(bind.WritePreparedRetrievable(
+				binder,
+				func(_ context.Context, req string) (string, error) {
+					return req + " prepared", nil
+				},
+				func(
+					_ context.Context,
+					_ gorp.Tx,
+					retrievable bind.Retrievable,
+					_ string,
+					prepared string,
+				) ([]string, error) {
+					return []string{
+						prepared,
+						fmt.Sprint(retrievable(seen.ResourceID())),
+						fmt.Sprint(retrievable(hidden.ResourceID())),
+					}, nil
+				},
+			)(AuthedCtx(ctx, u), "request")).
+				To(Equal([]string{"request prepared", "true", "false"}))
+		})
+	It("Should return the error of prepare without running apply", func(
+		ctx SpecContext,
+	) {
+		u := newUser(ctx)
+		failed := errors.New("failed")
+		applied := false
+		Expect(bind.WritePreparedRetrievable(
+			binder,
+			func(context.Context, string) (string, error) { return "", failed },
+			func(
+				context.Context,
+				gorp.Tx,
+				bind.Retrievable,
+				string,
+				string,
+			) (string, error) {
+				applied = true
+				return "response", nil
+			},
+		)(AuthedCtx(ctx, u), "request")).Error().To(MatchError(failed))
+		Expect(applied).To(BeFalse())
+	})
+})
+
 var _ = Describe("RehearseRetrievable", func() {
 	createLabelAs := func(
 		ctx context.Context,
