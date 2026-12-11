@@ -1443,6 +1443,32 @@ describe("LinePlot", () => {
       expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
     });
 
+    it("should zoom to the range under the press on a click on the range strip", async () => {
+      // The frame has no Core, so the plot answers the press with a range by stub.
+      const picked: lineplot.Picked = {
+        variant: "range",
+        range: {
+          key: uuid.create(),
+          name: "Burn",
+          hasChildren: false,
+          timeRange: new TimeRange(0, MINUTE),
+          labels: [],
+          viewport: { lower: 0.2, upper: 0.4 },
+        },
+      };
+      const pick = vi.spyOn(lineplot.LinePlot.prototype, "pick");
+      pick.mockReturnValue(picked);
+      const { result, press } = await renderFrame({
+        x1: { children: <LinePlot.Range.Provider /> },
+      });
+      const strip = document.querySelector(".pluto-lineplot-range-provider");
+      assert(strip != null);
+      press(strip, { x: 300, y: 10 });
+      fireEvent.click(strip);
+      await waitFor(() => expect(result.current.zoomedKey).toBe(picked.range.key));
+      expect(pick).toHaveBeenCalledWith({ x: 300, y: 10 });
+    });
+
     it("should not toggle a break on a strip with breaks disabled", async () => {
       const { pressSeam, clickSeam, actions } = await renderFrame({
         extra: () => (

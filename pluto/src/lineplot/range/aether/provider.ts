@@ -290,9 +290,9 @@ export class Provider
   }
 
   hit({ bars, lanes, props }: Layout, point: xy.XY, pass: render.Pass): Hit | null {
-    const { visible, menuOpen, hovered } = this.state;
-    // The tooltip shows beside the pointer, so only the bars take a hit.
-    if (pass !== STRIPS || !visible || (menuOpen && hovered != null)) return null;
+    // The tooltip shows beside the pointer, so only the bars take a hit. A bar takes
+    // it while the menu holds another, so the press that closes the menu picks its bar.
+    if (pass !== STRIPS || !this.state.visible) return null;
     const bar = hitTest(bars, props.region, lanes, point);
     return bar == null ? null : { bar, cursor: point };
   }
