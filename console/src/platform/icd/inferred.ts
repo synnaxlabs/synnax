@@ -90,32 +90,23 @@ const NUMBER_KINDS: ReadonlySet<payload.Kind> = new Set([
   "float",
 ]);
 
-type Kinded = Pick<json.InferredField, "kind" | "enumLabels">;
-
 /**
- * @returns the kind that holds the values of each field: one kind, or float for number
- * kinds that differ. Integer and unsigned stay unsigned when the labels of each integer
- * field show no negative value. Else float, which rounds unsigned values above 2^53. A
+ * @returns the kind that holds the values of each kind: one kind, or float for number
+ * kinds that differ. Integer and unsigned widen to float too, which rounds unsigned
+ * values above 2^53, since a shape does not tell whether its integers are negative. A
  * kind that is not a number keeps the first kind.
  */
-const widenKind = (fields: Kinded[]): payload.Kind => {
-  const kinds = fields.map((f) => f.kind);
+const widenKind = (kinds: payload.Kind[]): payload.Kind => {
   const [first] = kinds;
   if (!kinds.every((k) => NUMBER_KINDS.has(k))) return first;
-  if (kinds.every((k) => k === first)) return first;
-  if (kinds.includes("float")) return "float";
-  const nonNegative = fields.every(
-    ({ kind, enumLabels: l }) =>
-      kind !== "integer" || (l.length > 0 && l.every((v) => !v.startsWith("-"))),
-  );
-  return nonNegative ? "unsigned" : "float";
+  return kinds.every((k) => k === first) ? first : "float";
 };
 
 /**
  * @returns one inferred field for each pointer of fields, in the order of the first
  * field at that pointer. It is that first field with the sorted labels of every field
  * at the pointer, or with no labels when one of them has none. Number kinds that
- * differ widen to a kind that holds them all.
+ * differ widen to float.
  */
 export const mergeFields = <
   F extends Pick<json.InferredField, "pointer" | "kind" | "enumLabels">,
@@ -125,7 +116,7 @@ export const mergeFields = <
   const byPointer = new Map<string, F[]>();
   for (const f of fields) map.getOrInsert(byPointer, f.pointer, () => []).push(f);
   return [...byPointer.values()].map((same) => {
-    const kind = widenKind(same);
+    const kind = widenKind(same.map((f) => f.kind));
     const labels = same.map(({ enumLabels: l }) => l);
     if (labels.some((l) => l.length === 0)) return { ...same[0], kind, enumLabels: [] };
     return { ...same[0], kind, enumLabels: [...new Set(labels.flat())].sort() };
