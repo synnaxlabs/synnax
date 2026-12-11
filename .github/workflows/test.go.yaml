@@ -527,10 +527,8 @@ jobs:
         -gcflags=all=-dwarf=false
         '-gcflags=github.com/synnaxlabs/synnax/...=-dwarf=false -l' -ldflags=-w
       SYNNAX_TEST_FULL_SWEEP: ${{ inputs.full_sweep }}
-      # A --cover build recompiles, for each suite, its package and each package of the
-      # suite that imports it, so the warm cache serves none of them. That takes about
-      # half of the Ubuntu Core build. The pull request already sent its coverage, so a
-      # merge group builds and runs the same suites without it.
+      # A --cover build recompiles the package of each suite and the packages that
+      # import it, which no cache serves. The pull request already sent its coverage.
       COVERED: ${{ github.event_name != 'merge_group' }}
       # A filter leaves most suites with no specs, so a filtered run counts the specs
       # that ran, and the specs job fails it when no suite of an OS ran one.
