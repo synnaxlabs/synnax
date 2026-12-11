@@ -107,24 +107,23 @@ class DevicesClient(ResourceClient):
         self.ctx_menu.action(rack_item, "Copy as JSON")
         return sy.Rack.model_validate_json(self.layout.read_clipboard())
 
-    def _ensure_device_visible(self, name: str) -> Locator | None:
-        """Return a device or a Modbus server that is visible in the tree.
+    def _ensure_server_visible(self, name: str) -> Locator | None:
+        """Return the Modbus server named name, expanding the tree to it.
 
-        A visible item returns at once. For a Modbus server that is not visible, the
-        Python client looks up its rack, and the tree expands in order: rack → groups.
-        Other hidden items return None.
+        A hidden server's rack comes from the Python client, and the tree expands its
+        rack, then its groups.
 
-        :param name: Name of the device or Modbus server.
-        :returns: The Locator if the item is now visible, None otherwise.
+        :param name: Name of the Modbus server.
+        :returns: The Locator if the server is now visible, None otherwise.
         """
         self.show_toolbar()
-        item = self._find_device_or_server(name)
+        item = self._find_server(name)
         if item is not None:
             return item
         rack_key = self._retrieve_rack_key(name)
         if rack_key is None:
             return None
-        # Expand the rack that owns this item, waiting for it to appear.
+        # Expand the rack that owns this server, waiting for it to appear.
         rack = self.client.racks.retrieve(rack_key)
         rack_item = self.tree.find_by_name(self.RACK_PREFIX, rack.name, exact=False)
         if rack_item is None:
@@ -135,9 +134,9 @@ class DevicesClient(ResourceClient):
         if rack_item is not None:
             self.tree.expand(rack_item)
         self._expand_visible_groups()
-        return self._find_device_or_server(name)
+        return self._find_server(name)
 
-    def _find_device_or_server(self, name: str) -> Locator | None:
+    def _find_server(self, name: str) -> Locator | None:
         """Find a visible Modbus server item by name."""
         return self.tree.find_by_name(self.MODBUS_SERVER_PREFIX, name, exact=False)
 
@@ -153,10 +152,10 @@ class DevicesClient(ResourceClient):
                 self.tree.expand(g)
 
     def get(self, name: str) -> Locator:
-        """Get a device item locator from the devices panel."""
-        item = self._ensure_device_visible(name)
+        """Get the item of the Modbus server named name from the devices panel."""
+        item = self._ensure_server_visible(name)
         if item is None:
-            raise ValueError(f"Device '{name}' not found")
+            raise ValueError(f"Modbus server '{name}' not found")
         return item
 
     def get_status(self, name: str) -> sy.Status:

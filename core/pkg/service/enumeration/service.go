@@ -107,6 +107,9 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Enumeration] {
 // Actions returns the action batches that writers attach to their transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
+// Idempotency returns the idempotency index of enumerations.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a query for enumerations.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
