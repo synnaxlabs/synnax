@@ -57,6 +57,7 @@ import { Tree } from "@/platform/tree";
 /** The inputs of the dialog: the change to plan, and the names of what it names. */
 export interface DialogParams {
   change: impact.Change;
+  /** names are the names of the records of the change, in the order of its keys. */
   names: string[];
   /** to is the path of the group that a move goes to. Absent moves out of any group. */
   to?: string;
@@ -448,7 +449,7 @@ interface Heading {
   to?: string;
 }
 
-/** Returns the records that change names, in the order of its keys. */
+/** Returns the records that change deletes, moves, or renames, in key order. */
 const subjectsOf = (change: impact.Change): resource.ID[] => {
   switch (change.type) {
     case "delete":
