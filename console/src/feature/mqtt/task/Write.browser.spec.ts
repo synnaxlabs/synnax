@@ -51,7 +51,7 @@ import { getSwitchInput } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(MQTT.Task.FORMS);
+await preloadForms(MQTT.Task.FORMS);
 
 // Drafts carry no key; the created task mints its own.
 const ZERO_DRAFT: task.New<MQTT.Task.WriteSchemas> = {

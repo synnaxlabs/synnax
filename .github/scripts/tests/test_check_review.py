@@ -60,17 +60,18 @@ class Harness:
     def pull(self, author: str, *labels: str, fork: bool = False) -> None:
         """Sets the account that opened the pull request, its labels, and whether its
         head is in a fork."""
-        repo = "synnaxlabs/synnax"
-        payload = {
-            "head": {
-                "sha": "head",
-                "repo": {"full_name": f"{author}/synnax" if fork else repo},
+        bot = author.endswith("[bot]")
+        node = {
+            "headRefOid": "head",
+            "baseRefName": "main",
+            "isCrossRepository": fork,
+            "author": {
+                "__typename": "Bot" if bot else "User",
+                "login": author.removesuffix("[bot]"),
             },
-            "base": {"ref": "main", "repo": {"full_name": repo}},
-            "user": {"login": author},
-            "labels": [{"name": n} for n in labels or ("review/bot",)],
+            "labels": {"nodes": [{"name": n} for n in labels or ("review/bot",)]},
         }
-        self.gh.serve("api */pulls/42", payload)
+        self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": node}}})
 
     def commits(self, *commits: dict[str, object]) -> None:
         """Sets the commits on the pull request's branch."""
@@ -80,13 +81,18 @@ class Harness:
         """Sets the Sedosaur Review check runs of a commit."""
         self.gh.serve(f"api */commits/{sha}/check-runs*", {"check_runs": list(runs)})
 
-    def run(self) -> tuple[str, str]:
-        """Runs the script and returns the (state, description) it reports."""
+    def report(self) -> tuple[str, str, str]:
+        """Runs the script and returns the (state, description, head) it reports."""
         result = subprocess.run(
             [str(SCRIPT), "42"], env=self.env, capture_output=True, text=True
         )
         assert result.returncode == 0, result.stderr
-        state, description = result.stdout.rstrip("\n").split("\t")
+        state, description, head = result.stdout.rstrip("\n").split("\t")
+        return state, description, head
+
+    def run(self) -> tuple[str, str]:
+        """Runs the script and returns the (state, description) it reports."""
+        state, description, _ = self.report()
         return state, description
 
 
@@ -363,12 +369,54 @@ class TestTier:
         harness.pull("someone", "review/human")
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
 
-    @pytest.mark.parametrize("route", ["api */pulls/42", "api */check-runs*"])
+    @pytest.mark.parametrize("route", ["api graphql", "api */check-runs*"])
     def test_retries_an_empty_response(self, harness: Harness, route: str) -> None:
         """Should decide from the retry when GitHub answers a read with nothing."""
         harness.env["GH_API_RETRY_DELAY"] = "0"
         harness.gh.fail(route, "unexpected end of JSON input")
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
+
+
+class TestHead:
+    """Tests for the commit the script reports it judged."""
+
+    def test_reports_the_head_it_judged(self, harness: Harness) -> None:
+        assert harness.report()[2] == "head"
+
+    def test_reports_the_head_while_it_waits_for_a_tier(self, harness: Harness) -> None:
+        harness.pull("someone", "core")
+        assert harness.report() == (
+            "pending",
+            "waiting for one label: review/bot or review/human",
+            "head",
+        )
+
+    def test_reports_the_head_of_a_dependabot_pull_request(
+        self, harness: Harness
+    ) -> None:
+        harness.pull("dependabot[bot]")
+        assert harness.report()[::2] == ("success", "head")
+
+    def test_reads_the_pull_request_once_through_graphql(
+        self, harness: Harness
+    ) -> None:
+        harness.report()
+        calls = [c[1] for c in harness.gh.calls()]
+        assert calls.count("graphql") == 1
+        assert not any(c.endswith("/pulls/42") for c in calls)
+
+    def test_reports_a_ghost_author(self, harness: Harness) -> None:
+        """Should keep the fields in place when the author's account is gone."""
+        node = {
+            "headRefOid": "head",
+            "baseRefName": "main",
+            "isCrossRepository": False,
+            "author": None,
+            "labels": {"nodes": [{"name": "review/bot"}]},
+        }
+        repository = {"pullRequest": node}
+        harness.gh.serve("api graphql", {"data": {"repository": repository}})
+        assert harness.report() == ("success", "Sedosaur scored the head 5/5", "head")
 
 
 class TestHold:

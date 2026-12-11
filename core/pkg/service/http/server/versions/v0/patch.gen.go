@@ -148,6 +148,8 @@ func (s *Server) Patch(c patch.Cursor) error {
 		return patch.List(&s.Reads, c.Next())
 	case "writes":
 		return patch.List(&s.Writes, c.Next())
+	case "group":
+		return patch.OptionalValue(&s.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}

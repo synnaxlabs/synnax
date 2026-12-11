@@ -47,7 +47,7 @@ describe("shiki", () => {
       const render = await highlighter([grammar]);
       const html = render("sequence fill(limit f32, valve chan u8) {}", "arc");
       expect(html).toContain(`color:${color(tokens.keyword)}">sequence</span>`);
-      expect(html).toContain(`color:${color(tokens.function)}"> fill</span>`);
+      expect(html).toContain(`color:${color(tokens.sequence)}"> fill</span>`);
       expect(html).toContain(`color:${color(tokens.variable)}">limit</span>`);
       expect(html).toContain(`color:${color(tokens.type)}"> chan</span>`);
     });
@@ -94,7 +94,7 @@ describe("shiki", () => {
         'channels="pressure_1" bodies="main"',
       );
       expect(html).toContain(span("pressure_1", color(tokens.channel)));
-      expect(html).toContain(span("main", color(tokens.function)));
+      expect(html).toContain(span("main", color(tokens.sequence)));
     });
 
     it("should leave undeclared identifiers as variables", async () => {

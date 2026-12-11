@@ -171,7 +171,7 @@ const openTab = async (name: string): Promise<void> => {
   fireEvent.click(await within(rail).findByRole("tab", { name }));
 };
 
-preloadTab();
+await preloadTab();
 
 describe("Schematic toolbar Properties", () => {
   describe("single selection", () => {
