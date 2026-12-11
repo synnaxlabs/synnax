@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/alamos"
 	"github.com/synnaxlabs/freighter/recovery"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
@@ -991,14 +990,16 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
+	t.ChannelCreate.BindHandler(bind.WriteRetrievable(l.binder, l.Channel.Create))
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
 	t.ImpactPlan.BindHandler(l.Impact.PlanHandler(l.binder))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	t.ChannelCountLimited.BindHandler(bind.Read(l.binder, l.Channel.CountLimited))
-	t.ChannelDispatch.BindHandler(bind.Write(l.binder, l.Channel.Dispatch))
+	t.ChannelDispatch.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
+	)
 
 	// FRAME
 	t.FrameWriter.BindHandler(l.Framer.Write)
@@ -1026,20 +1027,16 @@ func (l *Layer) BindTo(t Transport) {
 	// BATCH
 	// A group dispatch in a batch runs the text pass with no prepared pass, so every
 	// batch first brings the text index up to date, outside the transaction.
-	t.Batch.BindHandler(bind.WritePrepared(
-		l.binder,
-		func(ctx context.Context, _ batch.ExecRequest) (struct{}, error) {
-			return struct{}{}, l.config.Service.Tree.Refresh(ctx)
-		},
-		func(
-			ctx context.Context,
-			tx gorp.Tx,
-			req batch.ExecRequest,
-			_ struct{},
-		) (batch.ExecResponse, error) {
-			return l.Batch.Exec(ctx, tx, req)
-		},
-	))
+	execBatch := bind.WriteRetrievable(l.binder, l.Batch.Exec)
+	t.Batch.BindHandler(func(
+		ctx context.Context,
+		req batch.ExecRequest,
+	) (batch.ExecResponse, error) {
+		if err := l.config.Service.Tree.Refresh(ctx); err != nil {
+			return batch.ExecResponse{}, err
+		}
+		return execBatch(ctx, req)
+	})
 
 	// RANGE
 	t.RangeRetrieve.BindHandler(bind.Read(l.binder, l.Range.Retrieve))
@@ -1411,6 +1408,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:              cfg.Distribution.DB,
 		Framer:          cfg.Service.Framer,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
 		Errors:          cfg.Errors,
@@ -1423,13 +1421,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Channel, err = channel.NewService(channel.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		RBAC:    cfg.Service.RBAC,
-		Channel: cfg.Service.Channel,
-		Status:  cfg.Service.Status,
-		Holders: cfg.Service.TaskHolders,
-		Impact:  cfg.Service.Impact,
-		Tree:    cfg.Service.Tree,
+		DB:          cfg.Distribution.DB,
+		RBAC:        cfg.Service.RBAC,
+		Channel:     cfg.Service.Channel,
+		Status:      cfg.Service.Status,
+		Calculation: cfg.Service.Calculation,
+		Holders:     cfg.Service.TaskHolders,
+		Impact:      cfg.Service.Impact,
+		Tree:        cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}
@@ -1662,8 +1661,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Arc:             cfg.Service.Arc,
 		Status:          cfg.Service.Status,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
-		DispatchChannel: bind.Write(l.binder, l.Channel.Dispatch),
+		DispatchChannel: bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
 		Stopper:         cfg.Service.TaskStopper,
 	}); err != nil {
 		return nil, err

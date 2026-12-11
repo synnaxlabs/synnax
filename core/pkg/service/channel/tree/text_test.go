@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
@@ -94,12 +95,20 @@ var _ = Describe("Text pass", Ordered, func() {
 		GinkgoHelper()
 		return createData(ctx, UniqueChannelName(), g)
 	}
-	// createCalculated creates a calculated channel with expression at the top.
-	createCalculated := func(ctx SpecContext, expression string) channel.Channel {
+	// createCalculation creates a calculation of expression whose output is at the top.
+	createCalculation := func(
+		ctx SpecContext,
+		expression string,
+	) calculation.Calculation {
 		GinkgoHelper()
-		calc := channel.Channel{Name: UniqueChannelName(), Expression: expression}
+		calc := calculation.Calculation{Expression: expression}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &calc)
+			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
+				ctx,
+				&calc,
+				channel.Channel{Name: UniqueChannelName()},
+			)
+			return err
 		})).To(Succeed())
 		return calc
 	}
@@ -619,30 +628,34 @@ var _ = Describe("Text pass", Ordered, func() {
 			func(name string) string { return "x := := " + name + " +" }, true),
 	)
 
-	It("Should note a calculated channel whose expression holds a bare name of a "+
-		"deleted channel", func(ctx SpecContext) {
+	It("Should note a calculation whose expression holds a bare name of a deleted "+
+		"channel", func(ctx SpecContext) {
 		f := createFolder(ctx, spaced(), nil)
 		ch := createIn(ctx, &f)
-		calc := createCalculated(ctx, "return "+ch.Name+" * 2")
-		id := channel.ResourceID(calc.Key())
-		Expect(planDelete(ctx, ch).Entries).
-			To(ContainElement(noted(id, impact.NoteBareRebind)))
+		calc := createCalculation(ctx, "return "+ch.Name+" * 2")
+		Expect(planDelete(ctx, ch).Entries).To(ContainElement(
+			noted(calculation.ResourceID(calc.Key), impact.NoteBareRebind),
+		))
 	})
 
-	It("Should not note a calculated channel that the same delete removes", func(
+	It("Should not note a calculation that the delete of its output removes", func(
 		ctx SpecContext,
 	) {
 		f := createFolder(ctx, spaced(), nil)
 		ch := createIn(ctx, &f)
-		calc := createCalculated(ctx, "return "+ch.Name+" * 2")
-		id := channel.ResourceID(calc.Key())
+		calc := createCalculation(ctx, "return "+ch.Name+" * 2")
 		planned := MustSucceed(layer.Impact.Plan(
 			ctx,
 			db,
-			[]resource.ID{channel.ResourceID(ch.Key()), id},
+			[]resource.ID{
+				channel.ResourceID(ch.Key()),
+				channel.ResourceID(calc.Output),
+			},
 			impact.PlanOptions{},
 		))
-		Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", id)))
+		Expect(planned.Entries).ToNot(ContainElement(
+			HaveField("Notes", ContainElement(impact.NoteBareRebind)),
+		))
 	})
 
 	It("Should note a bare name of two deleted channels that share it", func(

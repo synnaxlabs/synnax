@@ -41,10 +41,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	passwordversions "github.com/synnaxlabs/synnax/pkg/service/auth/password/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/can"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -359,6 +361,8 @@ type Layer struct {
 	// Channel is the highest-level channel service and owns calculated channel
 	// behavior.
 	Channel *channel.Service
+	// Calculation stores the calculation of each calculated channel.
+	Calculation *calculation.Service
 	// Tree makes the edits of the channel tree.
 	Tree *tree.Service
 	// Control reads the control state of channels and publishes every transfer on the
@@ -581,13 +585,48 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
 		Group:           l.Group,
+		// The calculation service opens after this one, so an announce reads it as it
+		// runs.
+		AnnounceLinked: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			w channel.Writer,
+			keys ...channel.Key,
+		) error {
+			return l.Calculation.AnnounceOutputs(ctx, tx, w, keys...)
+		},
+		Computes: func(u channel.Use) bool {
+			return u.Holder.Table == string(resource.TypeCalculation) &&
+				u.Direction == channel.DirectionWrite
+		},
 	}); !ok(err, l.Channel) {
+		return nil, err
+	}
+	if l.Calculation, err = calculation.OpenService(ctx, calculation.ServiceConfig{
+		Instrumentation: cfg.Child("calculation"),
+		DB:              cfg.Distribution.DB,
+		Channel:         l.Channel,
+	}); !ok(err, l.Calculation) {
+		return nil, err
+	}
+	// The graph writes the statuses of calculations as it opens, so their records and
+	// statuses move first.
+	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Child("composition"),
+		DB:              cfg.Distribution.DB,
+		Namespace:       "Composition",
+		Migrations: []gorp.Migration{l.Calculation.Migration(
+			l.Status,
+			cfg.Distribution.Channel.IssuedAtFirstOpen,
+		)},
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
 		Instrumentation: cfg.Child("channel.calculation.graph"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
+		Calculation:     l.Calculation,
 		Status:          l.Status,
 		Group:           l.Group,
 	})
@@ -609,6 +648,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			DB:              cfg.Distribution.DB,
 			Framer:          cfg.Distribution.Framer,
 			Channel:         l.Channel,
+			Calculation:     l.Calculation,
 			ChannelGraph:    channelGraph,
 			Reserved:        l.Signals.Publishes,
 		},
@@ -624,9 +664,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if err = l.Signals.PublishActions(
 		ctx,
 		signals.ActionConfig[channel.Key, channel.Action]{
-			Name:     "sy_channel_action_set",
-			Actions:  l.Channel.Actions(),
-			Resource: channel.ResourceID,
+			Name:        "sy_channel_action_set",
+			Actions:     l.Channel.Actions(),
+			Resource:    channel.ResourceID,
+			BatchChecks: l.Calculation.ChannelBatchChecks,
 		},
 	); !ok(err, nil) {
 		return nil, err
@@ -702,6 +743,30 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Name:     "sy_color_action_set",
 			Actions:  l.Color.Actions(),
 			Resource: color.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[calculation.Key, calculation.Calculation]{
+			SetName:      "sy_calculation_set",
+			DeleteName:   "sy_calculation_delete",
+			Changes:      l.Calculation.Changes,
+			Resource:     calculation.ResourceID,
+			SetCheck:     l.Calculation.Readable,
+			DeleteChecks: l.Calculation.DeleteChecks,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[calculation.Key, calculation.Action]{
+			Name:        "sy_calculation_action_set",
+			Actions:     l.Calculation.Actions(),
+			Resource:    calculation.ResourceID,
+			BatchChecks: l.Calculation.BatchChecks,
 		},
 	); !ok(err, nil) {
 		return nil, err
@@ -1192,7 +1257,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("arc"),
 		DB:              cfg.Distribution.DB,
 		Parser: parser.Config{
-			AllowDashedNames: !l.Channel.ShouldValidateNames(),
+			AllowDashedNames: resolver.AllowDashedNames(l.Channel),
 		},
 	})
 	if !ok(err, arcTable) {
@@ -1319,6 +1384,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Providers: map[resource.Type]resource.Provider{
 			resource.TypeArc:             l.Arc.Resources(),
 			resource.TypeArcDirectory:    l.Arc.DirectoryResources(),
+			resource.TypeCalculation:     l.Calculation.Resources(),
 			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
@@ -1384,6 +1450,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Namespace:       "Composition",
 		Migrations: append(
 			l.Panel.CompositionMigrations(),
+			newCalculationGrantMigration(l.RBAC.Policy, l.Calculation),
 			newGroupRemovalReport(l.Resource, l.Status),
 			ontologyDropMigration,
 			l.Group.BuiltinDeleteMigration(),
@@ -1546,8 +1613,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		RecordOf: l.TaskHolders.RecordOf,
 		DB:       cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
-			resource.TypeArc:     arcText(l.Arc),
-			resource.TypeChannel: expressionText(l.Channel),
+			resource.TypeArc:         arcText(l.Arc),
+			resource.TypeCalculation: calculationText(l.Calculation),
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -1577,6 +1644,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			DB:              cfg.Distribution.DB,
 			Framer:          l.Framer,
 			Channel:         l.Channel,
+			Calculation:     l.Calculation,
 			HostKey:         cfg.Distribution.Identity.HostKey,
 			Storage:         cfg.Storage,
 			Group:           l.Group,
@@ -1658,14 +1726,15 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// the display fields of schematics and tables, and the lists and read inputs of Arcs,
-// move onto the channel that takes the path, while schematic command fields, the Arc
-// inputs that can write, the records that holders names, typed devices, Kafka clusters,
-// the index, and statuses keep the deleted key. A command field and an Arc input that
-// can write keep it because a heal with no dialog, such as a create, must never send
-// commands or Arc output to a channel that no person picked. The lists of an Arc only
-// cache the channels that its text or functions name at each compile. Line plots and
-// logs keep their links, since a delete detaches them before any heal.
+// the display fields of schematics and tables, the lists and read inputs of Arcs, and
+// the reads, primary, and reset of calculations move onto the channel that takes the
+// path, while schematic command fields, the Arc inputs that can write, the records that
+// holders names, typed devices, Kafka clusters, the index, statuses, and calculation
+// outputs keep the deleted key. A command field and an Arc input that can write keep it
+// because a heal with no dialog, such as a create, must never send commands or Arc
+// output to a channel that no person picked. The lists of an Arc only cache the
+// channels that its text or functions name at each compile. Line plots and logs keep
+// their links, since a delete detaches them before any heal.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -1686,6 +1755,10 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "status", Name: "owner"}:                                 keep,
+			{Table: "calculation", Name: "output"}:                           keep,
+			{Table: "calculation", Name: "reads"}:                            retarget,
+			{Table: "calculation", Name: "primary"}:                          retarget,
+			{Table: "calculation", Name: "operations.reset"}:                 retarget,
 		},
 		Kept: func(table string) bool {
 			if _, ok := holders.TaskOf(gorp.Target{Table: table}); ok {
@@ -1768,7 +1841,7 @@ func arcText(svc *arc.Service) tree.TextHolder {
 		Analyze: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
-			lookups *channel.Lookups,
+			lookups *resolver.Lookups,
 			id resource.ID,
 			src string,
 		) (func(line, column int) *symbol.Symbol, bool, error) {
@@ -1793,47 +1866,48 @@ func arcText(svc *arc.Service) tree.TextHolder {
 	}
 }
 
-// expressionText returns the tree.TextHolder of calculated channels, as the expression
-// functions of svc read and edit them.
-func expressionText(svc *channel.Service) tree.TextHolder {
-	keyOf := func(id resource.ID) (channel.Key, error) {
-		keys, err := channel.KeysFromResourceIDs([]resource.ID{id})
-		if err != nil {
-			return 0, err
-		}
-		return keys[0], nil
-	}
+// calculationText returns the tree.TextHolder of calculations, as the text functions of
+// svc read, analyze, and edit them.
+func calculationText(svc *calculation.Service) tree.TextHolder {
 	return tree.TextHolder{
 		Written: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			since uint64,
 		) ([]resource.ID, uint64, error) {
-			keys, now, err := svc.ExpressionsWritten(ctx, snap, since)
+			keys, now, err := svc.TextWritten(ctx, snap, since)
 			if err != nil {
 				return nil, 0, err
 			}
-			return channel.ResourceIDsFromKeys(keys), now, nil
+			ids := make([]resource.ID, len(keys))
+			for i, k := range keys {
+				ids[i] = calculation.ResourceID(k)
+			}
+			return ids, now, nil
 		},
 		Read: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			id resource.ID,
 		) (string, bool, error) {
-			key, err := keyOf(id)
+			key, err := resource.ParseUUIDKey(id)
 			if err != nil {
 				return "", false, err
 			}
-			return svc.ReadExpression(ctx, snap, key)
+			return svc.ReadText(ctx, snap, key)
 		},
 		Analyze: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
-			lookups *channel.Lookups,
-			_ resource.ID,
+			lookups *resolver.Lookups,
+			id resource.ID,
 			src string,
 		) (func(line, column int) *symbol.Symbol, bool, error) {
-			return svc.AnalyzeExpression(ctx, snap, lookups, src)
+			key, err := resource.ParseUUIDKey(id)
+			if err != nil {
+				return nil, false, err
+			}
+			return svc.AnalyzeText(ctx, snap, lookups, key, src)
 		},
 		Edit: func(
 			ctx context.Context,
@@ -1841,11 +1915,11 @@ func expressionText(svc *channel.Service) tree.TextHolder {
 			id resource.ID,
 			edits []text.Edit,
 		) error {
-			key, err := keyOf(id)
+			key, err := resource.ParseUUIDKey(id)
 			if err != nil {
 				return err
 			}
-			return svc.NewWriter(tx).EditExpression(ctx, key, edits)
+			return svc.NewWriter(tx).EditText(ctx, key, edits)
 		},
 	}
 }

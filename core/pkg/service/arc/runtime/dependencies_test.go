@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -475,9 +476,9 @@ var _ = Describe("Dependencies", Ordered, func() {
 				`, virtCh.Name),
 				}
 
-				resolver := channelSvc.NewArcSymbolResolver(db)
+				symbols := resolver.New(channelSvc, db)
 				compiled := MustSucceed(
-					arc.CompileText(ctx, prog, symboltestutil.NewRoot(resolver)),
+					arc.CompileText(ctx, prog, symboltestutil.NewRoot(symbols)),
 				)
 
 				deps := MustSucceed(
@@ -524,9 +525,9 @@ var _ = Describe("Dependencies", Ordered, func() {
 				`, valveCh.Name, triggerCh.Name),
 				}
 
-				resolver := channelSvc.NewArcSymbolResolver(db)
+				symbols := resolver.New(channelSvc, db)
 				compiled := MustSucceed(
-					arc.CompileText(ctx, prog, symboltestutil.NewRoot(resolver)),
+					arc.CompileText(ctx, prog, symboltestutil.NewRoot(symbols)),
 				)
 
 				deps := MustSucceed(
