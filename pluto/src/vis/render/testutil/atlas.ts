@@ -150,6 +150,7 @@ export const atlasSurface = (): AtlasSurface => {
       loop: { set: () => {} },
       scissor: () => () => {},
       erase: () => {},
+      on2DRestore: () => () => {},
     } as unknown as render.Context,
     glyphs: () => [...glyphs],
     clear: () => {

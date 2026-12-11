@@ -926,7 +926,7 @@ func (l *Layer) BindTo(t Transport) {
 		return l.Session.Retrieve(ctx, snap, req)
 	}))
 	t.AuthSessionDelete.BindHandler(bind.Write(l.binder, l.Session.Delete))
-	t.AuthAPIKeyCreate.BindHandler(bind.Write(l.binder, l.APIKey.Create))
+	bind.Create(l.binder, t.AuthAPIKeyCreate, l.APIKey.Create, l.APIKey.Replay())
 	t.AuthAPIKeyRetrieve.BindHandler(bind.Read(l.binder, func(
 		ctx context.Context,
 		snap bind.Snapshot,
@@ -1016,7 +1016,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ResourceRetrieve.BindHandler(bind.Read(l.binder, l.Resource.Retrieve))
 
 	// GROUP
-	t.GroupCreate.BindHandler(bind.Write(l.binder, l.Group.Create))
+	bind.Create(l.binder, t.GroupCreate, l.Group.Create, l.Group.Replay())
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
 	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
 	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
@@ -1102,13 +1102,13 @@ func (l *Layer) BindTo(t Transport) {
 	t.TableDispatch.BindHandler(bind.Write(l.binder, l.Table.Dispatch))
 
 	// LABEL
-	t.LabelCreate.BindHandler(bind.Write(l.binder, l.Label.Create))
+	bind.Create(l.binder, t.LabelCreate, l.Label.Create, l.Label.Replay())
 	t.LabelRetrieve.BindHandler(bind.Read(l.binder, l.Label.Retrieve))
 	t.LabelDelete.BindHandler(bind.Write(l.binder, l.Label.Delete))
 	t.LabelDispatch.BindHandler(bind.Write(l.binder, l.Label.Dispatch))
 
 	// COLOR
-	t.ColorCreate.BindHandler(bind.Write(l.binder, l.Color.Create))
+	bind.Create(l.binder, t.ColorCreate, l.Color.Create, l.Color.Replay())
 	t.ColorRetrieve.BindHandler(bind.Read(l.binder, l.Color.Retrieve))
 	t.ColorDelete.BindHandler(bind.Write(l.binder, l.Color.Delete))
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
@@ -1123,7 +1123,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.EnumerationRetrieveBuiltins.BindHandler(l.Enumeration.RetrieveBuiltins)
 
 	// RACK
-	t.RackCreate.BindHandler(bind.Write(l.binder, l.Rack.Create))
+	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
 	t.RackRetrieve.BindHandler(bind.Read(l.binder, l.Rack.Retrieve))
 	t.RackDelete.BindHandler(bind.Write(l.binder, l.Rack.Delete))
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
@@ -1357,6 +1357,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.APIKey, err = apikey.NewService(apikey.ServiceConfig{
 		Auth:   cfg.Service.Auth,
 		APIKey: cfg.Service.APIKey,
+		Seal:   cfg.Service.IdempotencySeal,
 	}); err != nil {
 		return nil, err
 	}
