@@ -36,7 +36,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // triggerParam is the input of a call that a wire only activates. The `$` keeps it
@@ -1058,8 +1057,8 @@ func bindVariable(
 	if _, text := value.(string); !converts || value == nil || text {
 		return argument{value: value}, true
 	}
-	parsed, err := literal.Convert(
-		telem.CastNumeric[float64](value), from.Unit, param.Type,
+	parsed, err := literal.ConvertValue(
+		value, from.Unit, param.Type,
 	)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, expr))
@@ -3322,8 +3321,8 @@ func (p *inputParser) parseVariable(
 	// A value that is not finite is text, the same in each unit.
 	_, nonFinite := sym.DefaultValue.(string)
 	if convertible && sym.DefaultValue != nil && !nonFinite {
-		parsed, err := literal.Convert(
-			telem.CastNumeric[float64](sym.DefaultValue), t.Unit, paramType,
+		parsed, err := literal.ConvertValue(
+			sym.DefaultValue, t.Unit, paramType,
 		)
 		if err != nil {
 			p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
@@ -3368,8 +3367,8 @@ func (p *inputParser) convertArgument(
 		!types.UnitsConvertible(sym.Type.Unit, paramType.Unit) {
 		return value, true
 	}
-	parsed, err := literal.Convert(
-		telem.CastNumeric[float64](value), sym.Type.Unit, paramType,
+	parsed, err := literal.ConvertValue(
+		value, sym.Type.Unit, paramType,
 	)
 	if err != nil {
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))

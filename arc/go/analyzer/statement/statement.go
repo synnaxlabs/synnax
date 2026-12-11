@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // AnalyzeBlock validates a block of statements in a new scope.
@@ -446,8 +445,8 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 		return nil
 	}
 	if types.WriteConverts(castType.Unit, t.Unit) {
-		parsed, err = literal.Convert(
-			telem.CastNumeric[float64](parsed.Value), castType.Unit, t,
+		parsed, err = literal.ConvertValue(
+			parsed.Value, castType.Unit, t,
 		)
 		if err != nil {
 			return nil

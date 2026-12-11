@@ -13,6 +13,7 @@ package literal
 
 import (
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -238,29 +239,23 @@ func parseIntegerValue(
 	if unitID == nil {
 		return parseIntegerLiteral(intValue, targetType)
 	}
-	if parsed, ok, err := convertInteger(
-		intValue,
-		unitID.GetText(),
-		targetType,
-	); ok {
-		return parsed, err
+	if from, ok := units.Resolve(unitID.GetText()); ok {
+		if parsed, ok, err := convertInteger(intValue, from, targetType); ok {
+			return parsed, err
+		}
 	}
 	return parseNumericWithUnit(float64(intValue), true, unitID.GetText(), targetType)
 }
 
-// convertInteger converts an integer literal in the unit unitName to the integer
-// targetType with integer math, so a value above 2^53 keeps each digit. It returns
+// convertInteger converts an integer in the unit from to the integer targetType with
+// integer math, so a value above 2^53 keeps each digit. It returns
 // false when the conversion needs floating point: a target that is not an integer, a
 // factor that is not whole, a rate to a period, or a product that overflows int64.
 func convertInteger(
 	value int64,
-	unitName string,
+	from *types.Unit,
 	targetType types.Type,
 ) (ParsedValue, bool, error) {
-	from, ok := units.Resolve(unitName)
-	if !ok {
-		return ParsedValue{}, false, nil
-	}
 	targetType = types.Concrete(targetType)
 	if !targetType.IsValid() {
 		targetType.Kind = types.KindI64
@@ -343,6 +338,36 @@ func parseNumericWithUnit(
 		return convertToTargetKind(numericValue, targetType, unit)
 	}
 	return Convert(numericValue, unit, targetType)
+}
+
+// ConvertValue is Convert for a value of any numeric type. An integer value converts
+// with integer math when it can, so a value above 2^53 keeps each digit.
+func ConvertValue(
+	value any,
+	from *types.Unit,
+	targetType types.Type,
+) (ParsedValue, error) {
+	if intValue, ok := asInt64(value); ok {
+		if parsed, ok, err := convertInteger(intValue, from, targetType); ok {
+			return parsed, err
+		}
+	}
+	return Convert(telem.CastNumeric[float64](value), from, targetType)
+}
+
+// asInt64 returns value as an int64 when it is an integer that fits.
+func asInt64(value any) (int64, bool) {
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return v.Int(), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if u := v.Uint(); u <= math.MaxInt64 {
+			return int64(u), true
+		}
+	default:
+	}
+	return 0, false
 }
 
 // Convert returns value, a number in the unit from, as a value of targetType in its

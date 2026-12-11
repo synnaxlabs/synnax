@@ -967,6 +967,7 @@ var _ = Describe("Literal Parser", func() {
 var _ = Describe("Convert", func() {
 	var (
 		ns  = &types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"}
+		us  = &types.Unit{Dimensions: types.DimTime, Scale: 1e3, Name: "us"}
 		ms  = &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
 		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 		hz  = &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
@@ -1093,6 +1094,45 @@ var _ = Describe("Convert", func() {
 	It("Should reject a time span that goes to a rate", func() {
 		Expect(literal.Convert(1, s, in(types.I64(), hz))).Error().
 			To(MatchError(units.ErrIncompatibleDimensions))
+	})
+
+	DescribeTable("ConvertValue should keep each digit of an integer above 2^53",
+		func(value any, from *types.Unit, target types.Type, want any) {
+			parsed := MustSucceed(literal.ConvertValue(value, from, target))
+			Expect(parsed.Value).To(Equal(want))
+		},
+		Entry("a time span",
+			telem.TimeSpan(9007199254740993), us, in(types.I64(), ns),
+			telem.TimeSpan(9007199254740993000),
+		),
+		Entry("an int64",
+			int64(-90071992547413), bar, in(types.I64(), pa),
+			int64(-9007199254741300000),
+		),
+		Entry("a uint64",
+			uint64(9007199254740993), khz, in(types.U64(), hz),
+			uint64(9007199254740993000),
+		),
+	)
+
+	DescribeTable("ConvertValue should convert as Convert does",
+		func(value any, from *types.Unit, target types.Type, want any, trunc bool) {
+			parsed := MustSucceed(literal.ConvertValue(value, from, target))
+			Expect(parsed.Value).To(Equal(want))
+			Expect(parsed.Truncated).To(Equal(trunc))
+		},
+		Entry("an integer with a remainder",
+			int64(1500), ms, in(types.I64(), s), telem.TimeSpan(1), true),
+		Entry("a rate to its period",
+			int64(10), hz, in(types.I64(), ns), telem.TimeSpan(100000000), false),
+		Entry("an integer to a float", int64(1500), ms, in(types.F64(), s), 1.5, false),
+		Entry("a float", 2.5, s, in(types.I64(), ms), telem.TimeSpan(2500), false),
+	)
+
+	It("ConvertValue should reject a product above i64", func() {
+		Expect(
+			literal.ConvertValue(int64(math.MaxInt64/2), s, in(types.I64(), ns)),
+		).Error().To(MatchError(ContainSubstring("out of range for i64")))
 	})
 })
 
