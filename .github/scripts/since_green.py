@@ -34,6 +34,8 @@ ROOT = "integration/"
 HEAD = "HEAD^2"
 # Glob syntax past * and **, where full_match and paths-filter can disagree.
 OTHER_GLOB = re.compile(r"[!?\[\]{}()|\\]")
+# A last segment of !(stem)suffix: a name with the suffix whose stem is not the glob.
+EXCLUDE = re.compile(r"(?P<dir>.*/)?!\((?P<stem>[^/]*)\)(?P<suffix>[^/]*)")
 # The head of the newest record that a run of this repository left.
 NEWEST = (
     "[.artifacts[] | select((.expired | not) and"
@@ -51,6 +53,11 @@ def patterns(value: Any) -> list[str]:
 
 def matches(path: str, pattern: str) -> bool:
     """Returns True if the change map pattern selects path, as paths-filter decides."""
+    if m := EXCLUDE.fullmatch(pattern):
+        head, stem, suffix = m["dir"] or "", m["stem"], m["suffix"]
+        return matches(path, f"{head}*{suffix}") and not matches(
+            PurePosixPath(path).name, f"{stem}{suffix}"
+        )
     if OTHER_GLOB.search(pattern):
         raise ValueError(f"no rule to match {pattern!r}")
     return PurePosixPath(path).full_match(pattern)
