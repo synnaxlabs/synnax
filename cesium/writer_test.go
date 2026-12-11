@@ -5106,8 +5106,9 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 		Expect(w.Close()).To(Succeed())
 	}
 
-	It("Should store the data that another holder wrote when a third holder's commit "+
-		"stored the index",
+	It(
+		"Should leave the data that another holder wrote to its own commit when a third "+
+			"holder's commit stored the index",
 		func(ctx SpecContext) {
 			a := MustSucceed(db.OpenWriter(ctx, config(1*telem.SecondTS)))
 			b := MustSucceed(db.OpenWriter(ctx, config(2*telem.SecondTS)))
@@ -5122,11 +5123,15 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(mustCommit(ctx, c)).To(Equal(4*telem.SecondTS + 1))
 			Expect(mustCommit(ctx, a)).To(Equal(1*telem.SecondTS + 1))
 			fr := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(2, 3), data))
+			Expect(fr.Get(data).Len()).To(BeZero())
+			Expect(mustCommit(ctx, b)).To(Equal(2*telem.SecondTS + 1))
+			fr = MustSucceed(db.Read(ctx, telem.NewRangeSeconds(2, 3), data))
 			Expect(fr.Get(data).Len()).To(Equal(int64(1)))
 			Expect(c.Close()).To(Succeed())
 			Expect(b.Close()).To(Succeed())
 			Expect(a.Close()).To(Succeed())
-		})
+		},
+	)
 
 	It("Should store the data channel of each holder at the stamps of its samples",
 		func(ctx SpecContext) {
@@ -5844,7 +5849,8 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(c.Close()).To(Succeed())
 		},
 	)
-	It("Should store the samples that another holder wrote in the range of a commit",
+	It("Should leave the samples that another holder wrote past the range of a commit "+
+		"to the commit of that holder",
 		func(ctx SpecContext) {
 			a := MustSucceed(db.OpenWriter(ctx, config(1*telem.SecondTS)))
 			b := MustSucceed(db.OpenWriter(ctx, config(2*telem.SecondTS)))
@@ -5852,6 +5858,10 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			mustWrite(ctx, b, frameAt(2, 3))
 			Expect(mustCommit(ctx, a)).To(Equal(1*telem.SecondTS + 1))
 			fr := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(2, 4), index, data))
+			Expect(fr.Get(index).Len()).To(BeZero())
+			Expect(fr.Get(data).Len()).To(BeZero())
+			Expect(mustCommit(ctx, b)).To(Equal(3*telem.SecondTS + 1))
+			fr = MustSucceed(db.Read(ctx, telem.NewRangeSeconds(2, 4), index, data))
 			Expect(fr.Get(index).Len()).To(Equal(int64(2)))
 			Expect(fr.Get(data).Len()).To(Equal(int64(2)))
 			Expect(b.Close()).To(Succeed())

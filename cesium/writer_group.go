@@ -513,10 +513,9 @@ func (w *idxWriter) commitHanded(
 }
 
 // commitUndecided publishes the group and commits its data channels again with end, as
-// commitData does, when a data channel that skip does not skip is undecided: the index
-// could not place the stamps of a write of the group before, or the domain holds
-// samples that closed holders handed to it. A lookup sees the stamps of the index
-// commit of the group only once the group publishes.
+// commitData does, when a data channel that skip does not skip is undecided: it holds
+// samples that a commit of it stores and that no commit stored yet. A lookup sees the
+// stamps of the index commit of the group only once the group publishes.
 func (w *idxWriter) commitUndecided(
 	ctx context.Context,
 	end telem.TimeStamp,
