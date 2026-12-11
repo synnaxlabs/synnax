@@ -9,7 +9,7 @@
 
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
-import { schema, type Store } from "@/server/db";
+import { isKey, schema, type Store } from "@/server/db";
 import { badRequest, notFound } from "@/server/errors";
 import { requireEnterprise } from "@/server/license/activate";
 import { build } from "@/server/license/claims";
@@ -363,7 +363,8 @@ export const restore = async (
  * offline, so a Core that already holds it keeps running as its terms allow.
  * @throws {HTTPError} 404 when the license does not exist.
  */
-export const remove = async (store: Store, licenseKey: string): Promise<void> =>
+export const remove = async (store: Store, licenseKey: string): Promise<void> => {
+  if (!isKey(licenseKey)) throw notFound("License");
   await store.transact(async (tx) => {
     // Holds the lock activate takes, so no machine takes a seat during the delete.
     const [row] = await tx
@@ -376,6 +377,7 @@ export const remove = async (store: Store, licenseKey: string): Promise<void> =>
     await tx.delete(schema.activation).where(eq(schema.activation.license, licenseKey));
     await tx.delete(schema.license).where(eq(schema.license.key, licenseKey));
   });
+};
 
 export interface FloatingArgs {
   licenseKey: string;

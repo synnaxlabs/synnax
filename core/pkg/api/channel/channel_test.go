@@ -28,6 +28,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -83,6 +84,18 @@ func retrieveChannel(ctx SpecContext, key channel.Key) channel.Channel {
 	return ch
 }
 
+// expressionOf returns the expression of the calculation that writes the channel with
+// key.
+func expressionOf(ctx SpecContext, key channel.Key) string {
+	GinkgoHelper()
+	var c calculation.Calculation
+	Expect(layer.Calculation.NewRetrieve().
+		Where(calculation.MatchOutputs(key)).
+		Entry(&c).
+		Exec(ctx, db)).To(Succeed())
+	return c.Expression
+}
+
 var _ = Describe("Service", func() {
 	// hidden matches a denial that names no record to subject.
 	hidden := func(subject resource.ID) types.GomegaMatcher {
@@ -114,6 +127,7 @@ var _ = Describe("Service", func() {
 					u.ResourceID(),
 					[]access.Action{access.ActionCreate, access.ActionRetrieve},
 					resource.ID{Type: resource.TypeChannel},
+					resource.ID{Type: resource.TypeCalculation},
 				)
 				key = uuid.New().String()
 			})
@@ -272,15 +286,16 @@ var _ = Describe("Service", func() {
 			) {
 				hidden := createChannel(ctx, telem.Float32T)
 				shown := createChannel(ctx, telem.Float32T)
-				stored := channel.Channel{
+				creator := calctestutil.Creator{
+					DB:          db,
+					Channel:     channelSvc,
+					Calculation: layer.Calculation,
+				}
+				stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
-					Virtual:    true,
 					Expression: fmt.Sprintf("return %s * 2", hidden.Name),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &stored)
-				})).To(Succeed())
+				}))
 				reader := MustSucceed(rbactestutil.CreateUser(
 					ctx,
 					db,
@@ -374,11 +389,24 @@ var _ = Describe("Service", func() {
 				[]access.Action{access.ActionCreate},
 				resource.ID{Type: resource.TypeChannel},
 			)
+			// The old API writes the calculation record of each calculated channel, so
+			// the subject may act on calculations and a refusal comes from the reads.
+			grantOn(
+				ctx,
+				u.ResourceID(),
+				access.AllActions,
+				resource.ID{Type: resource.TypeCalculation},
+			)
+			// A calculation's record uses each channel it reads, so a save needs
+			// retrieve on the channel as well as on its data.
 			grantOn(
 				ctx,
 				u.ResourceID(),
 				[]access.Action{access.ActionRetrieve},
-				framer.ResourceIDs(channel.Keys{public.Key()})...,
+				append(
+					framer.ResourceIDs(channel.Keys{public.Key()}),
+					channel.ResourceID(public.Key()),
+				)...,
 			)
 		})
 		It(
@@ -420,7 +448,11 @@ var _ = Describe("Service", func() {
 		It(
 			"Should refuse an edit that reads an unreadable channel through a stored one",
 			func(ctx SpecContext) {
-				creator := calctestutil.Creator{DB: db, Channel: channelSvc}
+				creator := calctestutil.Creator{
+					DB:          db,
+					Channel:     channelSvc,
+					Calculation: layer.Calculation,
+				}
 				stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
@@ -442,7 +474,7 @@ var _ = Describe("Service", func() {
 				}
 				calc.Expression = fmt.Sprintf("return %s * 2", stored.Name)
 				Expect(create(ctx, plain, calc)).Error().To(hidden(u.ResourceID()))
-				Expect(retrieveChannel(ctx, calc.Key).Expression).
+				Expect(expressionOf(ctx, calc.Key)).
 					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
 			},
 		)
@@ -452,7 +484,28 @@ var _ = Describe("Service", func() {
 				calc := MustSucceed(create(ctx, calculate(public.Name))).Channels[0]
 				calc.Expression = fmt.Sprintf("return %s * 2", secret.Name)
 				Expect(create(ctx, calc)).Error().To(MatchError(access.ErrDenied))
-				Expect(retrieveChannel(ctx, calc.Key).Expression).
+				Expect(expressionOf(ctx, calc.Key)).
+					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
+			},
+		)
+		It(
+			"Should refuse a dispatch that makes a calculation read an unreadable channel",
+			func(ctx SpecContext) {
+				calc := MustSucceed(create(ctx, calculate(public.Name))).Channels[0]
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionUpdate},
+					channel.ResourceID(calc.Key),
+				)
+				Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+					Key: calc.Key,
+					Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"expression"},
+						Value: fmt.Sprintf("return %s * 2", secret.Name),
+					})},
+				})).Error().To(MatchError(access.ErrDenied))
+				Expect(expressionOf(ctx, calc.Key)).
 					To(Equal(fmt.Sprintf("return %s * 2", public.Name)))
 			},
 		)
@@ -467,46 +520,6 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
 				To(Equal(control.ConcurrencyShared))
 		})
-		It(
-			"Should name a stored calculation that a create gives an index in a denial",
-			func(ctx SpecContext) {
-				creator := calctestutil.Creator{DB: db, Channel: channelSvc}
-				stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Expression: fmt.Sprintf("return %s * 2", public.Name),
-				}))
-				// The create adopts the old index and returns it unchanged, which needs
-				// retrieve, so the update of stored is the one that the subject lacks.
-				grantOn(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionRetrieve},
-					channel.ResourceID(stored.Index()),
-				)
-				stored.LocalIndex = 0
-				Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
-					Set(ctx, stored)).To(Succeed())
-				Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
-					Channels: []apichannel.Channel{{
-						Name:       stored.Name,
-						DataType:   telem.Float32T,
-						Virtual:    true,
-						Expression: stored.Expression,
-					}},
-					RetrieveIfNameExists: true,
-				})).Error().To(SatisfyAll(
-					MatchError(access.ErrDenied),
-					MatchError(ContainSubstring(
-						"%s cannot %s %s",
-						u.ResourceID(),
-						access.ActionUpdate,
-						stored.ResourceID(),
-					)),
-				))
-				Expect(retrieveChannel(ctx, stored.Key()).LocalIndex).To(BeZero())
-			},
-		)
 	})
 
 	Describe("Group", func() {
@@ -679,22 +692,23 @@ var _ = Describe("Service", func() {
 			"Should return the key of each channel that it deletes, the unused index of "+
 				"a calculated channel included",
 			func(ctx SpecContext) {
-				calc := channel.Channel{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float64T,
-					Expression: "return 1 + 1",
-					Virtual:    true,
+				creator := calctestutil.Creator{
+					DB:          db,
+					Channel:     channelSvc,
+					Calculation: layer.Calculation,
 				}
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					Expression: "return 1 + 1",
+				}))
 				named := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				created := []channel.Channel{calc, named}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &created)
+					return channelSvc.NewWriter(tx).Create(ctx, &named)
 				})).To(Succeed())
-				calc, named = retrieveChannel(ctx, created[0].Key()), created[1]
 				Expect(calc.Index()).ToNot(BeZero())
 				deleter := MustSucceed(rbactestutil.CreateUser(
 					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
@@ -704,6 +718,7 @@ var _ = Describe("Service", func() {
 					deleter.ResourceID(),
 					[]access.Action{access.ActionRetrieve, access.ActionDelete},
 					resource.ID{Type: resource.TypeChannel},
+					resource.ID{Type: resource.TypeCalculation},
 				)
 				res := MustSucceed(deleteChannels(
 					AuthedCtx(ctx, deleter),
