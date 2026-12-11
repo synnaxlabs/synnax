@@ -86,12 +86,9 @@ export const HARDWARE: Hardware[] = [NI_HARDWARE, ETHERCAT_HARDWARE];
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
-/**
- * The hardware that the connect picker finds and configures, from the typed device
- * tables of NI and LabJack.
- */
+/** The hardware that the connect picker finds and configures. */
 export const FIND_HARDWARE: Findable[] = [
-  withNIMenus(NI.Device.TYPED_HARDWARE),
+  NI_HARDWARE,
   { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
   ETHERCAT_HARDWARE,
 ];

@@ -9,15 +9,20 @@
 
 import random
 from functools import partial
+from typing import Any
+from uuid import uuid4
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from pydantic import JsonValue
 
 import synnax as sy
 from console.case import ConsoleCase
+from framework.hardware_case import HardwareCase
+
+# A device in the toolbar: a generic device, an NI device, or an NI chassis.
+_Item = sy.Device | sy.ni.device.Device | sy.ni.chassis.Chassis
 
 
-class DevicesToolbar(ConsoleCase):
+class DevicesToolbar(HardwareCase, ConsoleCase):
     """Test device toolbar operations in the Console UI.
 
     Covers the rc.md checklist for Console > Resources Toolbar > Devices:
@@ -30,104 +35,46 @@ class DevicesToolbar(ConsoleCase):
     - Group devices (including chassis, edge cases)
     - Move devices between chassis via Python client
     - Delete device (single, chassis with children)
+
+    The test rack runs no Driver, and its teardown deletes every record on it.
     """
 
     def setup(self) -> None:
         super().setup()
         self.suffix: int = random.randint(1000, 9999)
-        self._live_keys: set[str] = set()
-
-        self.rack = self.client.racks.retrieve(name="Node 1 Embedded Driver")
+        self.rack = self.create_test_rack(
+            f"Devices rack {self.suffix}", integrations=["ni"]
+        )
 
         # Chassis A with 3 modules
-        self.chassis_a = self._create_device(
-            key="chassis-a",
-            name="cDAQ-9178 A",
-            make="NI",
-            model="cDAQ-9178",
-            location="Slot 1",
-            properties={
-                "is_chassis": True,
-                "is_simulated": True,
-                "resource_name": "cDAQ1",
-            },
+        self.chassis_a = self._create_chassis(name="cDAQ-9178 A", model="cDAQ-9178")
+        self.mod_1 = self._create_ni_device(
+            name="NI 9205", model="NI 9205", alias="cDAQ1Mod1", chassis=self.chassis_a
         )
-        self.mod_1 = self._create_device(
-            key="mod-9205",
-            name="NI 9205",
-            make="NI",
-            model="NI 9205",
-            location="Analog input",
-            parent=self.chassis_a.key,
-            properties={"is_simulated": True, "resource_name": "cDAQ1Mod1"},
+        self.mod_2 = self._create_ni_device(
+            name="NI 9263", model="NI 9263", alias="cDAQ1Mod2", chassis=self.chassis_a
         )
-        self.mod_2 = self._create_device(
-            key="mod-9263",
-            name="NI 9263",
-            make="NI",
-            model="NI 9263",
-            location="Analog Output",
-            parent=self.chassis_a.key,
-            properties={"is_simulated": True, "resource_name": "cDAQ1Mod2"},
-        )
-        self.mod_3 = self._create_device(
-            key="mod-9401",
-            name="NI 9401",
-            make="NI",
-            model="NI 9401",
-            location="Digital I/O",
-            parent=self.chassis_a.key,
-            properties={"is_simulated": True, "resource_name": "cDAQ1Mod3"},
+        self.mod_3 = self._create_ni_device(
+            name="NI 9401", model="NI 9401", alias="cDAQ1Mod3", chassis=self.chassis_a
         )
         self.modules = [self.mod_1, self.mod_2, self.mod_3]
 
-        # Standalone device (no parent, unconfigured)
-        self.standalone = self._create_device(
-            key="standalone",
-            name="PXI-6255",
-            make="NI",
-            model="PXI-6255",
-            location="dev1",
-            properties={"is_simulated": True, "resource_name": "Dev1"},
+        # Standalone device (no chassis, unconfigured)
+        self.standalone = self._create_ni_device(
+            name="PXI-6255", model="PXI-6255", alias="Dev1"
         )
 
         # Configured device (for change identifier test)
-        self.configured_dev = self._create_device(
-            key="configured",
-            name="USB-6000",
-            make="NI",
-            model="USB-6000",
-            location="dev2",
-            configured=True,
-            properties={
-                "is_simulated": True,
-                "resource_name": "Dev2",
-                "identifier": "OriginalID",
-            },
+        self.configured_dev = self._create_ni_device(
+            name="USB-6000", model="USB-6000", alias="Dev2", identifier="OriginalID"
         )
 
         # Chassis B (for move test)
-        self.chassis_b = self._create_device(
-            key="chassis-b",
-            name="cDAQ-9174 B",
-            make="NI",
-            model="cDAQ-9174",
-            location="Slot 2",
-            properties={
-                "is_chassis": True,
-                "is_simulated": True,
-                "resource_name": "cDAQ2",
-            },
-        )
+        self.chassis_b = self._create_chassis(name="cDAQ-9174 B", model="cDAQ-9174")
 
         # Unconfigured device (for configure test)
-        self.unconfigured_dev = self._create_device(
-            key="unconfigured",
-            name="USB-6001",
-            make="NI",
-            model="USB-6001",
-            location="dev3",
-            properties={"is_simulated": True, "resource_name": "Dev3"},
+        self.unconfigured_dev = self._create_ni_device(
+            name="USB-6001", model="USB-6001", alias="Dev3"
         )
 
         # Devices with different makes (for icon test)
@@ -160,48 +107,72 @@ class DevicesToolbar(ConsoleCase):
             location="0:1",
         )
 
-    def _create_device(
-        self,
-        *,
-        key: str,
-        name: str,
-        make: str,
-        model: str,
-        location: str,
-        parent: str = "",
-        configured: bool = False,
-        properties: dict[str, JsonValue] | None = None,
-    ) -> sy.Device:
-        """Create a device with auto-suffixed key/name and track for teardown."""
-        dev = self.client.devices.create(
-            sy.Device(
-                key=f"{key}-{self.suffix}",
+    def _create_chassis(self, *, name: str, model: str) -> sy.ni.chassis.Chassis:
+        """Create an NI chassis on the test rack with a suffixed name."""
+        return self.client.ni.chassis.create(
+            sy.ni.chassis.Chassis(
                 rack=self.rack.key,
                 name=f"{name} ({self.suffix})",
-                make=make,
+                resource_name=str(uuid4()),
                 model=model,
-                location=location,
-                configured=configured,
-                properties=properties or {},
-                parent=parent or None,
-            ),
+            )
         )
-        self._live_keys.add(dev.key)
+
+    def _create_ni_device(
+        self,
+        *,
+        name: str,
+        model: str,
+        alias: str,
+        chassis: sy.ni.chassis.Chassis | None = None,
+        identifier: str | None = None,
+    ) -> sy.ni.device.Device:
+        """Create an NI device on the test rack with a suffixed name."""
+        return self.client.ni.devices.create(
+            sy.ni.device.Device(
+                rack=self.rack.key,
+                name=f"{name} ({self.suffix})",
+                resource_name=str(uuid4()),
+                alias=f"{alias}{self.suffix}",
+                model=model,
+                chassis=chassis.key if chassis is not None else None,
+                identifier=identifier,
+            )
+        )
+
+    def _create_device(
+        self, *, key: str, name: str, make: str, model: str, location: str
+    ) -> sy.Device:
+        """Create a generic device on the test rack with a suffixed key and name."""
+        [dev] = self.create_test_devices(
+            [
+                sy.Device(
+                    key=f"{key}-{self.suffix}",
+                    rack=self.rack.key,
+                    name=f"{name} ({self.suffix})",
+                    make=make,
+                    model=model,
+                    location=location,
+                )
+            ]
+        )
         return dev
 
-    def _move_device(self, device: sy.Device, target_chassis: sy.Device) -> sy.Device:
-        """Move a device to a different chassis and verify in UI."""
-        self.client.devices.dispatch(
+    def _move_device(
+        self, device: sy.ni.device.Device, target: sy.ni.chassis.Chassis
+    ) -> sy.ni.device.Device:
+        """Move an NI device to a different chassis and verify in UI."""
+        self.client.ni.devices.dispatch(
             device.key,
-            sy.device.set_rack(
-                sy.device.SetRackPayload(rack=self.rack.key, parent=target_chassis.key)
+            sy.ni.device.set(
+                sy.ni.device.SetPayload(path=["chassis"], value=str(target.key))
             ),
         )
-        self.console.devices.expand(target_chassis.name)
-        assert self.console.devices.is_child_of(device.name, target_chassis.name), (
-            f"'{device.name}' should be under '{target_chassis.name}'"
+        self.console.devices.expand(target.name)
+        assert self.console.devices.is_child_of(device.name, target.name), (
+            f"'{device.name}' should be under '{target.name}'"
         )
-        return self.client.devices.retrieve(key=device.key)
+        return self.client.ni.devices.retrieve(device.key)
 
     def _assert_modules_under(self, chassis_name: str) -> None:
         """Assert all modules are visible children of the given chassis."""
@@ -231,12 +202,13 @@ class DevicesToolbar(ConsoleCase):
     def test_devices_visible(self) -> None:
         """All created devices should appear in the devices toolbar."""
         self.log("Testing: Devices visible in toolbar")
-        for dev in [
+        devices: list[_Item] = [
             self.chassis_a,
             self.standalone,
             self.configured_dev,
             self.chassis_b,
-        ]:
+        ]
+        for dev in devices:
             assert self.console.devices.exists(dev.name), (
                 f"Device '{dev.name}' should be visible in the devices toolbar"
             )
@@ -244,7 +216,7 @@ class DevicesToolbar(ConsoleCase):
     def test_device_icons(self) -> None:
         """Each device should display the icon matching its make."""
         self.log("Testing: Device icons")
-        cases: list[tuple[sy.Device, str]] = [
+        cases: list[tuple[_Item, str]] = [
             (self.chassis_a, "ni"),
             (self.standalone, "ni"),
             (self.configured_dev, "ni"),
@@ -262,35 +234,29 @@ class DevicesToolbar(ConsoleCase):
             )
 
     def test_configure_device(self) -> None:
-        """Configure an unconfigured device, verify properties."""
+        """Configure an unconfigured device, verify its name and identifier."""
         self.log("Testing: Configure device flow")
         dev = self.unconfigured_dev
+        new_name = f"NI USB-6001 ({self.suffix})"
 
-        self.console.devices.configure(
-            dev.name, device_name="NI USB-6001", identifier="lt"
+        self.console.devices.configure(dev.name, device_name=new_name, identifier="lt")
+
+        retrieved = self.client.ni.devices.retrieve(dev.key)
+        assert retrieved.name == new_name, (
+            f"Expected name '{new_name}', got '{retrieved.name}'"
+        )
+        assert retrieved.identifier == "lt", (
+            f"Expected identifier 'lt', got '{retrieved.identifier}'"
         )
 
-        props = self.console.devices.copy_as_json("NI USB-6001")
-        assert props.configured, f"Expected configured=True, got {props.configured}"
-        assert props.name == "NI USB-6001", (
-            f"Expected name 'NI USB-6001', got '{props.name}'"
+        self.console.devices.change_identifier(new_name, "lt_new")
+
+        retrieved = self.client.ni.devices.retrieve(dev.key)
+        assert retrieved.identifier == "lt_new", (
+            f"Expected identifier 'lt_new', got '{retrieved.identifier}'"
         )
 
-        retrieved = self.client.devices.retrieve(key=dev.key)
-        assert isinstance(retrieved.properties, dict)
-        assert retrieved.properties["identifier"] == "lt", (
-            f"Expected identifier 'lt', got '{retrieved.properties['identifier']}'"
-        )
-
-        self.console.devices.change_identifier("NI USB-6001", "lt_new")
-
-        retrieved = self.client.devices.retrieve(key=dev.key)
-        assert isinstance(retrieved.properties, dict)
-        assert retrieved.properties["identifier"] == "lt_new", (
-            f"Expected identifier 'lt_new', got '{retrieved.properties['identifier']}'"
-        )
-
-        self.unconfigured_dev = self.client.devices.retrieve(key=dev.key)
+        self.unconfigured_dev = retrieved
 
     def test_chassis_children_visible(self) -> None:
         """Modules should be nested under their parent chassis."""
@@ -300,7 +266,7 @@ class DevicesToolbar(ConsoleCase):
     def test_device_state_display(self) -> None:
         """Each device shows the variant and the message of its stored status."""
         self.log("Testing: Device state display")
-        for dev in [
+        devices: list[_Item] = [
             self.chassis_a,
             self.mod_1,
             self.mod_2,
@@ -313,29 +279,39 @@ class DevicesToolbar(ConsoleCase):
             self.modbus_dev,
             self.http_dev,
             self.ethercat_dev,
-        ]:
+        ]
+        for dev in devices:
             # A Driver can change the status between the two reads.
             if sy.poll(partial(self._shows_stored_status, dev), timeout=10) is None:
                 raise AssertionError(f"'{dev.name}' should show its stored status")
 
-    def _shows_stored_status(self, dev: sy.Device) -> bool | None:
-        stored = self.client.devices.retrieve(key=dev.key, include_status=True).status
+    def _stored_status(self, dev: _Item) -> tuple[str, str] | None:
+        """The variant and the message of the stored status of dev."""
+        s: sy.Status[Any] | None
+        if isinstance(dev, sy.ni.chassis.Chassis):
+            s = self.client.ni.chassis.retrieve(dev.key, include_status=True).status
+        elif isinstance(dev, sy.ni.device.Device):
+            s = self.client.ni.devices.retrieve(dev.key, include_status=True).status
+        else:
+            s = self.client.devices.retrieve(key=dev.key, include_status=True).status
+        return None if s is None else (s.variant, s.message)
+
+    def _shows_stored_status(self, dev: _Item) -> bool | None:
+        stored = self._stored_status(dev)
         shown = self.console.devices.get_status(dev.name)
         if stored is None:
             return None
-        matched = (shown.variant, shown.message) == (stored.variant, stored.message)
-        return True if matched else None
+        return True if (shown.variant, shown.message) == stored else None
 
     def test_change_identifier(self) -> None:
-        """Change identifier should update the device's identifier property."""
+        """Change identifier should update the device's identifier."""
         self.log("Testing: Change identifier on configured device")
         new_id = f"NewID_{self.suffix}"
         self.console.devices.change_identifier(self.configured_dev.name, new_id)
 
-        updated = self.client.devices.retrieve(key=self.configured_dev.key)
-        assert updated.properties.get("identifier") == new_id, (
-            f"Expected identifier '{new_id}', "
-            f"got '{updated.properties.get('identifier')}'"
+        updated = self.client.ni.devices.retrieve(self.configured_dev.key)
+        assert updated.identifier == new_id, (
+            f"Expected identifier '{new_id}', got '{updated.identifier}'"
         )
 
     def test_rename_single_device(self) -> None:
@@ -343,7 +319,7 @@ class DevicesToolbar(ConsoleCase):
         self.log("Testing: Rename single device")
         new_name = f"Renamed PXI ({self.suffix})"
         self.console.devices.rename(old_name=self.standalone.name, new_name=new_name)
-        updated = self.client.devices.retrieve(key=self.standalone.key)
+        updated = self.client.ni.devices.retrieve(self.standalone.key)
         assert updated.name == new_name, (
             f"Expected name '{new_name}', got '{updated.name}'"
         )
@@ -355,7 +331,7 @@ class DevicesToolbar(ConsoleCase):
         new_name = f"Renamed cDAQ ({self.suffix})"
         self.console.devices.rename(old_name=self.chassis_a.name, new_name=new_name)
 
-        updated_chassis = self.client.devices.retrieve(key=self.chassis_a.key)
+        updated_chassis = self.client.ni.chassis.retrieve(self.chassis_a.key)
         assert updated_chassis.name == new_name, (
             f"Expected chassis name '{new_name}', got '{updated_chassis.name}'"
         )
@@ -425,24 +401,12 @@ class DevicesToolbar(ConsoleCase):
         """Delete a standalone device via context menu."""
         self.log("Testing: Delete single device")
         self.console.devices.delete(self.standalone.name)
-        result = self.client.devices.retrieve(
-            key=self.standalone.key, ignore_not_found=True
-        )
-        assert result is None, f"Device '{self.standalone.key}' should be deleted"
-        self._live_keys.discard(self.standalone.key)
+        found = self.client.ni.devices.retrieve(key=[self.standalone.key])
+        assert not found, f"Device '{self.standalone.key}' should be deleted"
 
     def test_delete_chassis_with_children(self) -> None:
         """Delete a chassis; its children should also be removed."""
         self.log("Testing: Delete chassis with children")
         self.console.devices.delete(self.chassis_b.name)
-        result = self.client.devices.retrieve(
-            key=self.chassis_b.key, ignore_not_found=True
-        )
-        assert result is None, f"Chassis '{self.chassis_b.key}' should be deleted"
-        self._live_keys.discard(self.chassis_b.key)
-
-    def teardown(self) -> None:
-        self.log("Start teardown")
-        if self._live_keys:
-            self.client.devices.delete(keys=list(self._live_keys))
-        super().teardown()
+        found = self.client.ni.chassis.retrieve(key=[self.chassis_b.key])
+        assert not found, f"Chassis '{self.chassis_b.key}' should be deleted"

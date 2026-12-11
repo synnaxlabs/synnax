@@ -18,6 +18,7 @@ import type { z } from "zod";
 
 import { Device } from "@/feature/device";
 import { NI } from "@/feature/ni";
+import { createFoundNIDevice } from "@/feature/ni/task/testutil";
 import { OPCUA } from "@/feature/opcua";
 import { createTestDevice } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
@@ -80,10 +81,7 @@ describe("device/notifications", () => {
   });
 
   it("offers a configure action that opens the vendor configure modal", async () => {
-    const dev = await createTestDevice(client, {
-      configured: false,
-      make: NI.Device.MAKE,
-    });
+    const dev = await createFoundNIDevice(client);
     await addStatus(createCrude(dev));
     fireEvent.click(await screen.findByText("Configure"));
     expect(await screen.findByText(dev.name)).toBeTruthy();

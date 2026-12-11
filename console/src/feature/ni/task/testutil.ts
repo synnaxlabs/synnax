@@ -15,6 +15,10 @@ import { waitFor } from "@testing-library/react";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
+import {
+  createTestDevice,
+  type CreateTestDeviceOptions,
+} from "@/platform/device/testutil";
 import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
@@ -69,6 +73,33 @@ export const createNIDevice = async (
   // task configuration flows see it.
   await waitFor(async () => {
     await client.devices.retrieve({ key: dev.key, schemas: Device.SCHEMAS });
+  });
+  return dev;
+};
+
+/**
+ * Creates an unconfigured legacy NI row and a typed NI device with the same UUID key.
+ * No deployment holds both, since the NI cut deletes each legacy row. The specs need
+ * the pair only while the generic device tree lists legacy rows and the NI configure
+ * form reads the typed table.
+ */
+export const createFoundNIDevice = async (
+  client: Synnax,
+  { name }: Pick<CreateTestDeviceOptions, "name"> = {},
+): Promise<device.Device> => {
+  const dev = await createTestDevice(client, {
+    key: uuid.create(),
+    make: Device.MAKE,
+    configured: false,
+    name,
+  });
+  await client.ni.devices.create({
+    key: dev.key,
+    rack: dev.rack,
+    name: dev.name,
+    resourceName: id.create(),
+    model: dev.model,
+    alias: dev.location,
   });
   return dev;
 };

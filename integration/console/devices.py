@@ -42,7 +42,10 @@ class DevicesClient(ResourceClient):
     """Device and rack management for Console UI automation."""
 
     RACK_PREFIX = "rack:"
-    DEVICE_PREFIX = "device:"
+    # NI devices and chassis have their own tables, so their items have their own
+    # ID types.
+    DEVICE_PREFIXES = ("device:", "ni_device:", "ni_chassis:")
+    DEVICE_SELECTOR = ", ".join(f"div[id^='{p}']" for p in DEVICE_PREFIXES)
     MODBUS_SERVER_PREFIX = "modbus_server:"
 
     def __init__(self, *, layout: LayoutClient, client: sy.Synnax):
@@ -161,29 +164,38 @@ class DevicesClient(ResourceClient):
             self.tree.expand(rack_item)
         self._expand_visible_groups()
         # Expand any visible chassis nodes that might contain this device.
-        chassis_items = self.layout.page.locator(
-            f"div[id^='{self.DEVICE_PREFIX}']"
-        ).all()
+        chassis_items = self.layout.page.locator(self.DEVICE_SELECTOR).all()
         for item in chassis_items:
             if item.is_visible():
                 self.tree.expand(item)
         self._expand_visible_groups()
         return self._find_device_or_server(name)
 
-    def _find_device_or_server(self, name: str) -> Locator | None:
-        """Find a visible device or Modbus server item by name."""
-        for prefix in (self.DEVICE_PREFIX, self.MODBUS_SERVER_PREFIX):
+    def _find_device(self, name: str) -> Locator | None:
+        """Find a visible device or NI chassis item by name."""
+        for prefix in self.DEVICE_PREFIXES:
             item = self.tree.find_by_name(prefix, name, exact=False)
             if item is not None:
                 return item
         return None
 
+    def _find_device_or_server(self, name: str) -> Locator | None:
+        """Find a visible device, NI chassis, or Modbus server item by name."""
+        item = self._find_device(name)
+        if item is not None:
+            return item
+        return self.tree.find_by_name(self.MODBUS_SERVER_PREFIX, name, exact=False)
+
     def _retrieve_rack_key(self, name: str) -> int | None:
-        """Return the rack of the device or Modbus server named name, or None if
-        neither exists."""
+        """Return the rack of the device, NI chassis, or Modbus server named name, or
+        None if none exists."""
         device = self.client.devices.retrieve(name=name, ignore_not_found=True)
         if device is not None:
             return device.rack
+        if ni_devices := self.client.ni.devices.retrieve(name=[name]):
+            return ni_devices[0].rack
+        if chassis := self.client.ni.chassis.retrieve(name=[name]):
+            return chassis[0].rack
         servers = self.client.modbus.servers.retrieve(name=[name])
         return servers[0].rack if servers else None
 
@@ -207,14 +219,15 @@ class DevicesClient(ResourceClient):
     def wait_for(self, name: str, *, timeout: int = 10000) -> None:
         """Wait for a device to appear in the devices panel."""
         self.show_toolbar()
-        self.layout.page.locator(f"div[id^='{self.DEVICE_PREFIX}']").filter(
+        self.layout.page.locator(self.DEVICE_SELECTOR).filter(
             has_text=name
         ).first.wait_for(state="visible", timeout=timeout)
 
     def wait_for_removed(self, name: str) -> None:
         """Wait for a device to be removed from the devices panel."""
         self.show_toolbar()
-        self.tree.wait_for_removal(self.DEVICE_PREFIX, name, exact=False)
+        for prefix in self.DEVICE_PREFIXES:
+            self.tree.wait_for_removal(prefix, name, exact=False)
 
     # The theme color of each status variant, as in lyra/src/status/colors.ts.
     _COLOR_TO_VARIANT: ClassVar[dict[str, sy.status.Variant]] = {
@@ -234,7 +247,7 @@ class DevicesClient(ResourceClient):
         :returns: The status, with its variant and message.
         """
         self.show_toolbar()
-        item = self._find_item(self.DEVICE_PREFIX, name)
+        item = self._find_device(name)
         is_device = item is not None
         if is_device:
             item = self.get(name)
@@ -276,7 +289,7 @@ class DevicesClient(ResourceClient):
         self.show_toolbar()
         device_item = self.get(old_name)
         self.tree.rename(device_item, new_name)
-        self.layout.page.locator(f"div[id^='{self.DEVICE_PREFIX}']").filter(
+        self.layout.page.locator(self.DEVICE_SELECTOR).filter(
             has_text=new_name
         ).first.wait_for(state="visible", timeout=5000)
 
@@ -313,7 +326,7 @@ class DevicesClient(ResourceClient):
         self.show_toolbar()
         items: list[Locator] = []
         for name in names:
-            item = self.tree.find_by_name(self.DEVICE_PREFIX, name, exact=False)
+            item = self._find_device(name)
             if item is None:
                 item = self.tree.find_by_name(self.RACK_PREFIX, name, exact=False)
             if item is None:
@@ -345,7 +358,11 @@ class DevicesClient(ResourceClient):
         for _ in range(5):
             parent = self.get(parent_name)
             self.tree.expand(parent)
-            names = self.tree.list_nested_names(parent, prefix=self.DEVICE_PREFIX)
+            names = [
+                name
+                for prefix in self.DEVICE_PREFIXES
+                for name in self.tree.list_nested_names(parent, prefix=prefix)
+            ]
             if names:
                 return names
             self.layout.page.wait_for_timeout(200)
