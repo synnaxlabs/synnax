@@ -369,3 +369,17 @@ class TestTier:
         harness.env["GH_API_RETRY_DELAY"] = "0"
         harness.gh.fail(route, "unexpected end of JSON input")
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
+
+
+class TestHold:
+    """Tests for the hold label."""
+
+    def test_pends_a_held_pull_request_with_a_passing_review(
+        self, harness: Harness
+    ) -> None:
+        harness.pull("someone", "review/bot", "hold")
+        assert harness.run() == ("pending", "held: remove the hold label to merge")
+
+    def test_pends_a_held_dependabot_pull_request(self, harness: Harness) -> None:
+        harness.pull("dependabot[bot]", "hold")
+        assert harness.run()[0] == "pending"

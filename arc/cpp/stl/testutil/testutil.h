@@ -125,6 +125,56 @@ std::shared_ptr<VarInput<T>> var_of(T value) {
     return v;
 }
 
+/// @brief returns the context of a cycle at elapsed for reason, whose callbacks do
+/// nothing.
+inline runtime::node::Context make_context(
+    const x::telem::TimeSpan elapsed = x::telem::TimeSpan(0),
+    const runtime::node::RunReason reason = runtime::node::RunReason::TimerTick
+) {
+    return runtime::node::Context{
+        .cycle = {.elapsed = elapsed, .reason = reason},
+        .mark_changed = [](size_t) {},
+        .mark_self_changed = [] {},
+        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
+        .report_error = [](const x::errors::Error &) {},
+    };
+}
+
+/// @brief builds a param with the given name, type, and configured value.
+inline types::Param
+param(std::string name, const types::Kind kind, x::json::json value = nullptr) {
+    types::Param p;
+    p.name = std::move(name);
+    p.type.kind = kind;
+    p.value = std::move(value);
+    return p;
+}
+
+/// @brief builds an IR node with the given key, type, inputs, and outputs.
+inline ir::Node make_node(
+    std::string key,
+    std::string type,
+    const std::vector<types::Param> &inputs,
+    const std::vector<types::Param> &outputs
+) {
+    ir::Node n;
+    n.key = std::move(key);
+    n.type = std::move(type);
+    for (const auto &p: inputs)
+        n.inputs.push_back(p);
+    for (const auto &p: outputs)
+        n.outputs.push_back(p);
+    return n;
+}
+
+/// @brief returns a string input param with the given name.
+inline types::Param str_input(const std::string &name) {
+    types::Param p;
+    p.name = name;
+    p.type = types::Type{.kind = types::Kind::String};
+    return p;
+}
+
 /// @brief the value for one declared input: a constant, or a VarInput the node reads
 /// live.
 using InputValue = std::variant<x::json::json, std::shared_ptr<VarBinding>>;
