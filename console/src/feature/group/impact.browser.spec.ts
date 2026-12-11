@@ -592,6 +592,7 @@ describe("folder impact dialog", () => {
       fireEvent.click(findLastButton("Rename"));
       await screen.findByText(CHANGED);
       expect(await nameOf(folder)).toBe(other);
+      await findDialog(`Rename group ${other} to ${name}`);
       fireEvent.click(await findEnabled("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       expect(await textOf(program)).toBe(programText(pathOf(top.name, name, ch.name)));
@@ -726,10 +727,34 @@ describe("folder impact dialog", () => {
       expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual(
         [],
       );
+      await findDialog(`Move group ${other} to ${pathOf(top.name, to.name)}`);
       fireEvent.click(await findEnabled("Move"));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
           programText(pathOf(top.name, to.name, other, ch.name)),
+        ),
+      );
+    });
+
+    it("should name the new path of the destination after another viewer renamed it", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      await findTreeRow(folder.name);
+      dragOnto(getTreeRow(folder.name), getTreeRow(to.name));
+      await findEnabled("Move");
+      const other = uniqueName("folder");
+      await renameElsewhere(to, other);
+      fireEvent.click(findLastButton("Move"));
+      await screen.findByText(CHANGED);
+      await findDialog(`Move group ${folder.name} to ${pathOf(top.name, other)}`);
+      fireEvent.click(await findEnabled("Move"));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.name, other, folder.name, ch.name)),
         ),
       );
     });

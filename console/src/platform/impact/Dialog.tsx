@@ -11,6 +11,8 @@ import "@/platform/impact/Dialog.css";
 
 import {
   AccessDeniedError,
+  channel,
+  group,
   impact,
   isConnectionError,
   PlanChangedError,
@@ -439,6 +441,79 @@ const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
 const toOf = (change: impact.Change, to: string | undefined): string | undefined =>
   "name" in change ? change.name : to;
 
+/** The names that the title gives the records of a change and the group of a move. */
+interface Heading {
+  names: string[];
+  /** to is the path of the group that a move goes to. Absent moves out of any group. */
+  to?: string;
+}
+
+/** Returns the records that change names, in the order of its keys. */
+const subjectsOf = (change: impact.Change): resource.ID[] => {
+  switch (change.type) {
+    case "delete":
+      return change.records;
+    case "delete_groups":
+    case "ungroup_groups":
+    case "move_groups":
+      return change.groups.map((key) => group.resourceID(key));
+    case "move_channels":
+      return change.channels.map((key) => channel.resourceID(key));
+    case "rename_channel":
+      return [channel.resourceID(change.channel)];
+    case "rename_group":
+      return [group.resourceID(change.group)];
+  }
+};
+
+/** Returns the group that change moves its records into, when it is a move into one. */
+const intoOf = (change: impact.Change): group.Key | undefined => {
+  if (change.type === "move_channels") return change.group;
+  if (change.type === "move_groups") return change.parent;
+  return undefined;
+};
+
+/** Returns the names of the group with key and of each group above it, from the top. */
+const retrievePath = async (client: Client, key: group.Key): Promise<string> => {
+  const [[target], above] = await Promise.all([
+    client.groups.retrieve([key]),
+    client.groups.retrieve({ ancestorsOf: [key] }),
+  ]);
+  const byKey = new Map(above.map((g) => [g.key, g]));
+  const names: string[] = [];
+  const passed = new Set<group.Key>();
+  let at: group.Group | undefined = target;
+  while (at != null && !passed.has(at.key)) {
+    passed.add(at.key);
+    names.push(at.name);
+    at = at.parent?.type === "group" ? byKey.get(at.parent.key) : undefined;
+  }
+  return names.reverse().join(".");
+};
+
+/**
+ * Returns the names of the records of change as the Core holds them now, and the path
+ * of the group that a move goes to. A record that the Core no longer finds keeps its
+ * name from opened, the names that the dialog opened with.
+ */
+const retrieveHeading = async (
+  client: Client,
+  change: impact.Change,
+  opened: string[],
+): Promise<Heading> => {
+  const ids = subjectsOf(change);
+  const into = intoOf(change);
+  const [found, to] = await Promise.all([
+    client.resources.retrieve(ids),
+    into == null ? undefined : retrievePath(client, into),
+  ]);
+  const byID = new Map(found.map((r) => [resource.idToString(r.id), r.name]));
+  return {
+    names: ids.map((id, i) => byID.get(resource.idToString(id)) ?? opened[i]),
+    to,
+  };
+};
+
 /** Returns the spec of change. The dialog plans only the types in CHANGE_SPECS. */
 const specOf = (change: impact.Change): ChangeSpec => {
   const spec = CHANGE_SPECS[change.type];
@@ -544,20 +619,31 @@ interface View {
   resources: Map<string, resource.Resource>;
   /** fresh holds each record that the plan lists and the plan before it did not. */
   fresh: Set<string>;
+  /**
+   * heading holds the names of the change's records as they were after the Core refused
+   * a stale plan, since another viewer can have renamed or moved them.
+   */
+  heading?: Heading;
 }
 
 /**
- * Returns the view of plan, with the records that its entries name. An entry with a
- * path names a deleted channel, so it names no record to retrieve. A record that
- * previous does not list is fresh.
+ * Returns the view of plan for change, with the records that its entries name. An entry
+ * with a path names a deleted channel, so it names no record to retrieve. When the Core
+ * refused previous, the plan that the user saw, a record that previous does not list is
+ * fresh, and the view holds the current names of the change's records.
  */
 const createView = async (
   client: Client,
+  change: impact.Change,
   plan: impact.Plan,
   previous: impact.Plan | null,
+  opened: string[],
 ): Promise<View> => {
   const ids = plan.entries.filter((e) => e.path == null).map((e) => e.record);
-  const found = ids.length === 0 ? [] : await client.resources.retrieve(ids);
+  const [found, heading] = await Promise.all([
+    ids.length === 0 ? [] : client.resources.retrieve(ids),
+    previous == null ? undefined : retrieveHeading(client, change, opened),
+  ]);
   const fresh = new Set<string>();
   if (previous != null) {
     const listed = new Set(previous.entries.map(recordKey));
@@ -568,6 +654,7 @@ const createView = async (
     plan,
     resources: new Map(found.map((r) => [resource.idToString(r.id), r])),
     fresh,
+    heading,
   };
 };
 
@@ -1354,6 +1441,10 @@ const Dialog = ({
   const drawn = Modals.usePending(!painted);
   const updating = useSpinner(planning && view != null);
   const plural = names.length > 1;
+  // After the Core refused a stale plan, the text names the records as they are now.
+  const heading = view?.heading;
+  const named = heading?.names ?? names;
+  const destination = heading == null ? to : heading.to;
 
   const apply = async (v: View) => {
     if (client == null) return;
@@ -1415,10 +1506,10 @@ const Dialog = ({
       setFooter({
         variant: "error",
         message: AccessDeniedError.matches(failure)
-          ? spec.denied(names)
+          ? spec.denied(named)
           : unanswered(failure)
             ? "No answer from the Core"
-            : spec.failure(names),
+            : spec.failure(named),
         description: reasonOf(failure, "apply", spec),
       });
       return;
@@ -1441,7 +1532,7 @@ const Dialog = ({
         const planned = await client.impact.plan(change, {
           picks: picksOf(request.picks),
         });
-        next = await createView(client, planned, shown);
+        next = await createView(client, change, planned, shown, names);
       } catch (e) {
         failure = e;
       }
@@ -1460,7 +1551,7 @@ const Dialog = ({
       dispatch({ type: "keep", plan: planned.plan });
       setView((prev) => {
         if (prev == null || shown != null) return planned;
-        return { ...planned, fresh: prev.fresh };
+        return { ...planned, fresh: prev.fresh, heading: prev.heading };
       });
       if (first && spec.applyEmpty && touchesNothing(planned.plan)) {
         setUnseen(true);
@@ -1531,9 +1622,9 @@ const Dialog = ({
           </Note.Note>
         )}
         <Text.Text level="h3" weight={450} id={titleID}>
-          {spec.message(names, toOf(change, to))}
+          {spec.message(named, toOf(change, destination))}
         </Text.Text>
-        <Text.Text weight={450}>{spec.description(names, empty, changes)}</Text.Text>
+        <Text.Text weight={450}>{spec.description(named, empty, changes)}</Text.Text>
         {listing && (
           <Status.Summary
             variant="loading"
