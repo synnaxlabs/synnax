@@ -187,9 +187,16 @@ public:
         return this->opened_starts;
     }
 
+    /// @returns the authorities of the config of each writer that opened, in order.
+    std::vector<std::vector<x::control::Authority>> authorities() {
+        std::lock_guard lock(this->mu);
+        return this->opened_authorities;
+    }
+
 private:
     std::vector<float> values;
     std::vector<x::telem::Timestamp> opened_starts;
+    std::vector<std::vector<x::control::Authority>> opened_authorities;
     x::telem::Timestamp held_end = x::telem::Timestamp(0);
 
 public:
@@ -245,6 +252,7 @@ public:
             return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
         }
         this->opened_starts.push_back(config.start);
+        this->opened_authorities.push_back(config.authorities);
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
@@ -4244,5 +4252,44 @@ TEST(ForwarderTest, OpensAtTheAuthorityOfItsQueuedFrames) {
         server->authority_changes->at(0).authorities,
         (std::vector<x::control::Authority>{50})
     );
+}
+
+/// @brief it should keep the authority of an outage decrease for a writer that it
+/// opens again before the replay sends the decrease.
+TEST_F(ForwarderSpoolTest, KeepsTheOutageCapWhenItReopensDuringAReplay) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    const auto budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .authorities = {200}},
+        {.budget = budget,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    for (int i = 0; i < 4; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.set_authority({.authorities = {50}}));
+    // The backoff moves the frames and the decrease into the outage.
+    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
+    // The Core holds the first frames, so the replay reopens past them.
+    server->hold({0, 1}, stamp(1));
+    server->allow(1000);
+    server->restore();
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(
+        std::ranges::count(server->written_values(), GatedFactory::AUTHORITY_MARK),
+        1
+    );
+    ASSERT_NIL(forwarder.close());
+    size_t opens = 0;
+    for (const auto &authorities: server->authorities()) {
+        // The checks for held frames open at authority 0.
+        if (authorities == std::vector<x::control::Authority>{0}) continue;
+        opens++;
+        ASSERT_EQ(authorities, (std::vector<x::control::Authority>{50}));
+    }
+    ASSERT_GE(opens, 2);
 }
 }

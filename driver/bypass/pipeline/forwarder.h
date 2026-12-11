@@ -317,6 +317,8 @@ class Forwarder {
         /// write path.
         std::unique_ptr<Extra> extra;
         Held held = Held::UNCHECKED;
+        /// @brief true for an authority change of an outage that a replay queued.
+        bool replayed = false;
 
         [[nodiscard]] const Filter *before() const {
             return this->extra != nullptr && this->extra->before ? &this->extra->before
@@ -960,11 +962,21 @@ class Forwarder {
         );
     }
 
-    /// @returns the authority of each channel after the changes of the outage. The
-    /// changes in the queue stay out, so the frames before them go to the Core at the
-    /// authority that they were written with.
+    /// @returns the authority of each channel after the changes of the outage, also
+    /// those that a replay queued and did not send yet. The live changes in the queue
+    /// stay out, so the frames before them go to the Core at the authority that they
+    /// were written with.
     std::vector<x::control::Authority> newest_authorities() {
         auto config = this->config;
+        {
+            std::lock_guard lock(this->mu);
+            for (const auto &entry: this->queue)
+                if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(
+                        &entry.op
+                    );
+                    auth != nullptr && entry.replayed)
+                    auth->apply(config);
+        }
         for (const auto &op: this->outage)
             if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op))
                 auth->apply(config);
@@ -1003,7 +1015,14 @@ class Forwarder {
             // The replay is backlog, so writes do not wait for it.
             const auto ops = this->outage.size();
             while (!this->outage.empty()) {
-                this->queue.emplace_front(std::move(this->outage.back()), 0);
+                auto &entry = this->queue.emplace_front(
+                    std::move(this->outage.back()),
+                    0
+                );
+                entry
+                    .replayed = std::holds_alternative<::driver::pipeline::Authorities>(
+                    entry.op
+                );
                 this->outage.pop_back();
             }
             this->queue_ops.fetch_add(ops, std::memory_order_relaxed);
