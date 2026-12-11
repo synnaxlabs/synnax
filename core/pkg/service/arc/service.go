@@ -253,6 +253,7 @@ func (s *Service) checkedRoot(
 		snap,
 		lookups,
 		channels,
+		nil,
 		keys,
 		nil,
 	)
@@ -451,6 +452,7 @@ func (s *Service) newDocumentRoot(
 		s.cfg.DB,
 		new(resolver.Lookups),
 		access.channels,
+		resolver.NewConsistent(resolver.New(s.cfg.Channel, s.cfg.DB)),
 		kept,
 		predicate,
 	)

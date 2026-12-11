@@ -79,6 +79,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 			db,
 			lookups,
 			resolver.NewChecked(svc, db, lookups),
+			nil,
 			keys,
 			allowed,
 		))
@@ -125,6 +126,41 @@ var _ = Describe("BareGuard", Ordered, func() {
 		return compileAs(ctx, nil, false, raw, keys...)
 	}
 
+	// subjectGuarded returns a root whose channel resolver is a BareGuard for the kept
+	// channels with keys, over a resolver for a subject that cannot retrieve the folder
+	// hidden, and that guard. With stored, the guard reads paths with a resolver that
+	// sees every folder, as a stored compile does.
+	subjectGuarded := func(
+		ctx context.Context,
+		hidden group.Key,
+		stored bool,
+		keys ...channel.Key,
+	) (*symbol.Symbol, *resolver.BareGuard) {
+		GinkgoHelper()
+		subject := func(context.Context) (func(resource.ID) bool, error) {
+			return func(id resource.ID) bool {
+				return id != group.ResourceID(hidden)
+			}, nil
+		}
+		var paths arc.SymbolResolver
+		if stored {
+			paths = resolver.New(svc, db)
+		}
+		guard := MustSucceed(resolver.NewBareGuard(
+			ctx,
+			svc,
+			db,
+			&resolver.Lookups{},
+			resolver.NewSubject(svc, db, subject),
+			paths,
+			keys,
+			nil,
+		))
+		root := symbol.NewRoot(guard, stl.NewSymbols())
+		guard.Bind(root)
+		return root, guard
+	}
+
 	Describe("Resolve", func() {
 		It(
 			"Should read a bare name as the kept channel whose path Arc cannot read",
@@ -154,6 +190,34 @@ var _ = Describe("BareGuard", Ordered, func() {
 			root, _ := guarded(ctx, nil, false, channel.Key(1<<31))
 			Expect(root.Resolve(ctx, name)).To(HaveField("ID", int(top)))
 		})
+
+		DescribeTable(
+			"Should decide whether Arc can read the path of a kept channel with paths, "+
+				"where the resolver of the guard does not see its folder",
+			func(
+				ctx SpecContext,
+				stored bool,
+				bound func(top, kept channel.Key) channel.Key,
+			) {
+				name := UniqueChannelName()
+				top := create(ctx, name, nil)
+				g := folder(ctx, "plant")
+				kept := create(ctx, name, g)
+				root, _ := subjectGuarded(ctx, *g, stored, top, kept)
+				Expect(root.Resolve(ctx, name)).
+					To(HaveField("ID", int(bound(top, kept))))
+			},
+			Entry(
+				"as the top-level channel with the resolver of the stored compile",
+				true,
+				func(top, _ channel.Key) channel.Key { return top },
+			),
+			Entry(
+				"as the kept channel with the resolver of the guard alone",
+				false,
+				func(_, kept channel.Key) channel.Key { return kept },
+			),
+		)
 	})
 
 	Describe("CheckChannels", func() {
@@ -428,6 +492,22 @@ var _ = Describe("BareGuard", Ordered, func() {
 				To(Succeed())
 		})
 
+		It("Should pass a text that reads the channel of a bare name that is kept "+
+			"beside a kept channel of the name in a folder that only the stored compile "+
+			"sees", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			top := create(ctx, name, nil)
+			g := folder(ctx, "plant")
+			kept := create(ctx, name, g)
+			root, guard := subjectGuarded(ctx, *g, true, top, kept)
+			MustSucceed(arc.CompileText(
+				ctx,
+				arc.Text{Raw: "func f() f64 { return " + name + " }"},
+				root,
+			))
+			Expect(guard.Check(ctx, nil)).To(Succeed())
+		})
+
 		It("Should pass a text that reads the kept channel by its path and the "+
 			"channel of its bare name", func(ctx SpecContext) {
 			name := UniqueChannelName()
@@ -558,6 +638,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 				db,
 				lookups,
 				resolver.NewChecked(svc, db, lookups),
+				nil,
 				[]channel.Key{kept},
 				nil,
 			))

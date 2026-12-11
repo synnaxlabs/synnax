@@ -272,6 +272,7 @@ func (a *Analyzer) guard(
 		a.snap,
 		lookups,
 		resolver.NewConsistent(a.symbols),
+		nil,
 		kept,
 		a.allowed,
 	)

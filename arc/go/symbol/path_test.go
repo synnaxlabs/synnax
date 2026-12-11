@@ -220,6 +220,30 @@ var _ = Describe("Paths", func() {
 		})
 	})
 
+	Describe("ReadsPathIn", func() {
+		DescribeTable(
+			"Should find the channel at the path with the given resolver",
+			func(ctx SpecContext, path string, expected bool) {
+				stored := StaticResolver{
+					pathChannel("plant.x", 8),
+					pathChannel("valves.open", 9),
+					pathChannel("Stand B.pt", 10),
+				}
+				Expect(root.ReadsPathIn(ctx, path, stored)).To(Equal(expected))
+				Expect(alias.Used).To(BeFalse())
+				Expect(channels.names).To(BeZero())
+			},
+			Entry("a path that only the given resolver holds", "plant.x", true),
+			Entry(
+				"a path that only the resolver of the root holds",
+				"stand.pt_01",
+				false,
+			),
+			Entry("a path that a module member also holds", "valves.open", false),
+			Entry("a path with a segment that Arc cannot lex", "Stand B.pt", false),
+		)
+	})
+
 	DescribeTable(
 		"PathHint should say why the root cannot read a dotted name",
 		func(path, hint string) { Expect(root.PathHint(path)).To(Equal(hint)) },
