@@ -484,6 +484,7 @@ export class Client {
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = undefined;
+    this.authenticating = undefined;
   }
 
   /**
