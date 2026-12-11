@@ -15,7 +15,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
-import { createModbusServer } from "@/feature/modbus/testutil";
+import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
 import {
   awaitEditableForm,
   clickFailedDeploy,
@@ -32,7 +32,7 @@ import { awaitTextEditingElement, commitTextEdit, getIconButton } from "@/testut
 
 const client = createTestClient();
 
-preloadForms(Modbus.Task.FORMS);
+await preloadForms(Modbus.Task.FORMS);
 
 // The channels of the task, while no menu is open.
 const getItems = () => screen.queryAllByRole("option");
@@ -189,6 +189,186 @@ describe("Write", () => {
     expect(matches).toHaveLength(1);
   });
 
+  it("should redeploy a disabled channel that overlaps an enabled one", async () => {
+    const dev = await createModbusServer(client);
+    const name = uniqueName("modbus_disabled");
+    const draft = await createDraft(client, {
+      ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+          type: "holding_register",
+          key: id.create(),
+          address: 0,
+          dataType: "uint32",
+          name,
+          disabled: true,
+        }),
+        Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+          type: "holding_register",
+          key: id.create(),
+          address: 0,
+          dataType: "uint16",
+        }),
+      ],
+    });
+    const deploy = async () => {
+      const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
+      await waitFor(() => expect(getItems()).toHaveLength(2));
+      const deployed = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        Modbus.Task.WRITE_SCHEMAS,
+      );
+      await reportTaskStopped(client, deployed.payload);
+      unmount();
+      return deployed.config.channels.map(({ channel }) => channel);
+    };
+    const first = await deploy();
+    const second = await deploy();
+    expect(second).toEqual(first);
+  });
+
+  it("should keep the channel of a write that an overlapping write replaced", async () => {
+    const dev = await createModbusServer(client);
+    const wide = Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+      type: "holding_register",
+      key: id.create(),
+      address: 0,
+      dataType: "uint32",
+      name: uniqueName("modbus_wide"),
+    });
+    const narrow = Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+      type: "holding_register",
+      key: id.create(),
+      address: 0,
+      dataType: "uint16",
+      disabled: true,
+    });
+    const draft = await createDraft(client, {
+      ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [wide, narrow],
+    });
+    const deploy = async (wideDisabled: boolean) => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Modbus.Task.WRITE_SCHEMAS,
+      });
+      await saveTaskChannels(
+        client,
+        draft.key,
+        saved.config.channels.map((c) => ({
+          ...c,
+          disabled: c.key === wide.key ? wideDisabled : !wideDisabled,
+        })),
+      );
+      const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
+      await waitFor(() => expect(getItems()).toHaveLength(2));
+      const deployed = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        Modbus.Task.WRITE_SCHEMAS,
+      );
+      await reportTaskStopped(client, deployed.payload);
+      unmount();
+      return deployed.config.channels[0].channel;
+    };
+    const first = await deploy(false);
+    expect(first).not.toBe(0);
+    await deploy(true);
+    expect(await deploy(false)).toBe(first);
+  });
+
+  describe("generated names held by a disabled write", () => {
+    const holding = (disabled: boolean) =>
+      Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+        type: "holding_register",
+        key: id.create(),
+        address: 0,
+        dataType: "uint16",
+        disabled,
+      });
+
+    const setup = async () => {
+      const dev = await createModbusServer(client);
+      const first = holding(false);
+      const second = holding(true);
+      const draft = await createDraft(client, {
+        ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
+        device: dev.key,
+        channels: [first, second],
+      });
+      const save = async (
+        update: (c: Modbus.Task.WriteChannel) => {
+          disabled: boolean;
+          channel?: number;
+        },
+      ) => {
+        const saved = await client.tasks.retrieve({
+          key: draft.key,
+          schemas: Modbus.Task.WRITE_SCHEMAS,
+        });
+        await saveTaskChannels(
+          client,
+          draft.key,
+          saved.config.channels.map((c) => ({ ...c, ...update(c) })),
+        );
+      };
+      const deploy = async () => {
+        const { container, unmount } = await renderWrite({
+          client,
+          taskKey: draft.key,
+        });
+        await waitFor(() => expect(getItems()).toHaveLength(2));
+        const deployed = await deployAndAwaitTask(
+          client,
+          container,
+          draft.key,
+          Modbus.Task.WRITE_SCHEMAS,
+        );
+        await reportTaskStopped(client, deployed.payload);
+        unmount();
+        return deployed.config.channels.map((c) => c.channel);
+      };
+      return { first, draft, save, deploy };
+    };
+
+    it("should show the numbered name before deploying", async () => {
+      const { first, draft, save, deploy } = await setup();
+      const [firstKey] = await deploy();
+      await save((c) => ({ disabled: c.key === first.key }));
+      const { name } = await client.channels.retrieve(firstKey);
+      await renderWrite({ client, taskKey: draft.key });
+      await screen.findByText(`${name}_2`);
+    });
+
+    it("should number the name of a write that takes the place of a disabled write", async () => {
+      const { first, save, deploy } = await setup();
+      const [firstKey] = await deploy();
+      await save((c) => ({ disabled: c.key === first.key }));
+      const [, secondKey] = await deploy();
+      expect(secondKey).not.toBe(firstKey);
+      const [firstCh, secondCh] = await Promise.all(
+        [firstKey, secondKey].map(async (k) => await client.channels.retrieve(k)),
+      );
+      expect(secondCh.name).toBe(`${firstCh.name}_2`);
+      await save((c) => ({ disabled: c.key !== first.key }));
+      expect(await deploy()).toEqual([firstKey, secondKey]);
+    });
+
+    it("should not bind a write to a channel that a disabled write also holds", async () => {
+      const { first, save, deploy } = await setup();
+      const [firstKey] = await deploy();
+      await save((c) => ({ disabled: c.key === first.key, channel: firstKey }));
+      const [kept, secondKey] = await deploy();
+      expect(kept).toBe(firstKey);
+      expect(secondKey).not.toBe(firstKey);
+    });
+  });
+
   it("should reuse a holding register command channel when redeploying", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {
@@ -307,7 +487,7 @@ describe("Write", () => {
       expect(await deployCoil(await coilDraft(dev.key))).toBe(existing.key);
     });
 
-    it("should not reuse a channel that another server binds", async () => {
+    it("should number a generated name whose channel another server binds", async () => {
       const first = await createModbusServer(client);
       const bound = await deployCoil(await coilDraft(first.key));
       const second = await client.modbus.servers.create({
@@ -315,9 +495,12 @@ describe("Write", () => {
         name: first.name,
         connection: first.connection,
       });
-      await expectDeployFails(await coilDraft(second.key));
+      const created = await deployCoil(await coilDraft(second.key));
+      expect(created).not.toBe(bound);
+      const ch = await client.channels.retrieve(created);
+      expect(ch.name).toBe(`${first.name}_coil_output_0_cmd_2`);
       const stored = await client.modbus.servers.retrieve({ key: second.key });
-      expect(stored.writes.map(({ channel }) => channel)).not.toContain(bound);
+      expect(stored.writes.map(({ channel }) => channel)).toEqual([created]);
     });
 
     it("should not reuse a channel that has the typed name, and keep no index", async () => {

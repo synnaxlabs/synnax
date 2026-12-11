@@ -300,7 +300,6 @@ class AccessClient(ResourceClient):
         return nav
 
     def _show_users_page(self) -> None:
-        """Show the Users page of Settings."""
         nav = self._open_settings()
         nav.get_by_role("menuitem", name="Users", exact=True).click()
         self.layout.page.get_by_placeholder(

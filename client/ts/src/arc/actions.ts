@@ -237,8 +237,6 @@ export const encode = (state: Arc, action: Action): Action => {
   }
 };
 
-// createOf hands the dispatch controller the document carried by a create
-// action so frames for never-cached documents ingest instead of drop.
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.arc : undefined;
 

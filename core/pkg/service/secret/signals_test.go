@@ -40,9 +40,7 @@ var _ = Describe("Signals", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
-		StartRun(layer.Run)
-		Eventually(layer.Signals.Ready()).Should(BeClosed())
+		layer = svclayer.Start(ctx, node)
 	})
 	// receive streams the channel with the given name, runs each write and waits for
 	// the frame it makes, and returns the samples of the last frame.

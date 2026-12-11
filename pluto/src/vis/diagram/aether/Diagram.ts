@@ -22,12 +22,10 @@ export const diagramStateZ = z.object({
   visible: z.boolean().default(true),
 });
 
-interface ElementProps {
-  viewportScale?: scale.XY;
-}
-
-export interface Element extends aether.Component {
-  render?: (props: ElementProps) => void;
+/** What the diagram gives each element to lay out. */
+interface LayoutContext extends render.LayoutContext {
+  /** Maps the coordinates of the diagram to canvas pixels. */
+  viewportScale: scale.XY;
 }
 
 interface InternalState {
@@ -39,11 +37,9 @@ interface InternalState {
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
 
-export class Diagram extends aether.Composite<
-  typeof diagramStateZ,
-  InternalState,
-  Element
-> {
+const PASSES = [render.LOWER_2D, render.UPPER_2D];
+
+export class Diagram extends aether.Composite<typeof diagramStateZ, InternalState> {
   static readonly TYPE = "Diagram";
   static readonly stateZ = diagramStateZ;
   override schema = Diagram.stateZ;
@@ -54,57 +50,66 @@ export class Diagram extends aether.Composite<
     i.handleError = status.useErrorHandler(ctx);
     i.stopListeningRestore?.();
     i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
-      if (this.state.visible) this.requestRender("high");
+      if (this.state.visible) this.requestRender("layout");
     });
-    render.control(ctx, () => {
+    render.control(ctx, (reason, priority) => {
       if (!this.state.visible) return;
-      this.requestRender("low");
+      this.requestRender(reason, priority);
     });
-    if (!this.state.visible && !this.prevState.visible) return;
+    if (!this.state.visible) {
+      i.renderCtx.loop.remove(this.renderKey);
+      return;
+    }
     i.viewportScale = scale.XY.magnify(xy.construct(this.state.zoom))
       .translate(box.topLeft(this.state.region))
       .translate(this.state.position);
-    this.requestRender("high");
+    this.requestRender("layout");
   }
 
   override afterDelete(): void {
     this.internal.stopListeningRestore?.();
-    this.requestRender("high");
+    this.internal.renderCtx.loop.remove(this.renderKey);
   }
 
-  render(): render.Cleanup | undefined {
-    if (this.deleted) return undefined;
+  private get renderKey(): string {
+    return `${Diagram.TYPE}-${this.key}`;
+  }
+
+  render(): void {
+    if (this.deleted || !this.state.visible) return;
     const { renderCtx, handleError, viewportScale } = this.internal;
     const region = box.construct(this.state.region);
-    if (!this.state.visible)
-      return () => renderCtx.erase(region, this.state.clearOverScan, ...CANVASES);
     const clearScissor = renderCtx.scissor(region, xy.ZERO, CANVASES);
     try {
-      this.children.forEach((child) => child.render?.({ viewportScale }));
-    } catch (e) {
-      handleError(e, "Failed to render diagram");
+      const ctx: LayoutContext = {
+        region,
+        canvases: CANVASES,
+        pointer: null,
+        viewportScale,
+      };
+      const elements = this.children.filter(
+        render.isElement<LayoutContext, aether.Component>,
+      );
+      const errors = render.drawElements(PASSES, elements, ctx, renderCtx);
+      if (errors.length > 0) handleError(errors[0], "Failed to render diagram");
     } finally {
       clearScissor();
     }
-    const eraseRegion = box.copy(this.state.region);
-    return () => {
-      renderCtx.lower2d.fillStyle = "#000000";
-      renderCtx.lower2d.fillRect(
-        ...xy.couple(box.topLeft(eraseRegion)),
-        box.width(eraseRegion),
-        box.height(eraseRegion),
-      );
-      renderCtx.erase(eraseRegion, this.state.clearOverScan, ...CANVASES);
-    };
   }
 
-  private requestRender(priority: render.Priority): void {
+  private requestRender(
+    reason: render.RenderReason,
+    priority: render.Priority = render.priorityOf(reason),
+  ): void {
     const { renderCtx } = this.internal;
     renderCtx.loop.set({
-      key: `${Diagram.TYPE}-${this.key}`,
+      key: this.renderKey,
       render: this.render.bind(this),
       priority,
       canvases: CANVASES,
+      region: box.construct(this.state.region),
+      overscan: xy.construct(this.state.clearOverScan),
+      reason,
     });
   }
 }
