@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v4 holds the version 4 format of the Modbus task configs, which is the
+// current format. It migrates version 3 configs to it.
 package v4
 
 import (

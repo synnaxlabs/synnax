@@ -12,12 +12,14 @@ import type { Input } from "@synnaxlabs/lyra/input";
 export const DIMENSIONS_INPUT_PROPS: Partial<Input.NumericProps> = {
   dragScale: { y: 2, x: 0.25 },
   bounds: { lower: 0, upper: 2000 },
+  integer: true,
   endContent: "px",
 };
 
 export const PERCENT_BORDER_RADIUS_INPUT_PROPS: Partial<Input.NumericProps> = {
   dragScale: { y: 0.25, x: 0.05 },
   bounds: { lower: 0, upper: 51 },
+  integer: true,
   endContent: "%",
 };
 

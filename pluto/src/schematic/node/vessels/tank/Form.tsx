@@ -34,7 +34,6 @@ const BoxBorderRadiusNumeric = ({
     value={value ?? Border.DEFAULT_BOX_RADIUS}
     onChange={onChange}
     {...Form.DIMENSIONS_INPUT_PROPS}
-    integer
   />
 );
 
