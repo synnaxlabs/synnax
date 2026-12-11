@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -263,7 +264,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			context.WithValue(ctx, loopMarker{}, true),
 			key,
 			testRack.Key,
-		)).Error().To(MatchError(channel.ErrLookupsChanged))
+		)).Error().To(MatchError(resolver.ErrLookupsChanged))
 		Expect(time.Since(start)).To(BeNumerically("<", 5*time.Second))
 		Expect(compiles.Load()).To(BeEquivalentTo(15))
 		after, _ := deployed(ctx, key)
