@@ -133,11 +133,11 @@ class DevicesClient(ResourceClient):
         return sy.Rack.model_validate_json(self.layout.read_clipboard())
 
     def _ensure_device_visible(self, name: str) -> Locator | None:
-        """Expand ancestor nodes so a device or a Modbus server becomes visible in the
-        tree.
+        """Return a device or a Modbus server that is visible in the tree.
 
-        Uses the Python client to look up the item's rack, then expands nodes in
-        order: rack → groups → parent chassis → groups.
+        A visible item returns at once. For a Modbus server that is not visible, the
+        Python client looks up its rack, and the tree expands in order: rack → groups
+        → parent chassis → groups. Other hidden items return None.
 
         :param name: Name of the device or Modbus server.
         :returns: The Locator if the item is now visible, None otherwise.
