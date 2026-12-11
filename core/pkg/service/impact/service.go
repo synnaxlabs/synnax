@@ -336,9 +336,9 @@ type resolution struct {
 
 // resolve plans the delete of records in snap with chosen, then plans again with each
 // record that picks add to it. The plan holds the entries of the last plan and, for the
-// records that picks added, the entries that earlier plans gave them, sorted by record.
-// listed reports whether the caller returns, checks, or picks from the entries, as
-// planDelete takes it.
+// records that picks added, the entries that earlier plans gave them with no notes,
+// sorted by record. listed reports whether the caller returns, checks, or picks from
+// the entries, as planDelete takes it.
 func (s *Service) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -387,7 +387,8 @@ func (s *Service) resolve(
 }
 
 // withEarlier returns entries and each entry of earlier for a record that entries do
-// not hold, sorted by record.
+// not hold, with no notes, sorted by record. The last plan removes each such record,
+// and a note tells only of a record that the delete keeps.
 func withEarlier(entries, earlier []Entry) []Entry {
 	held := set.New[resource.ID]()
 	for _, e := range entries {
@@ -397,6 +398,7 @@ func withEarlier(entries, earlier []Entry) []Entry {
 	for _, e := range earlier {
 		if !held.Contains(e.Record) {
 			held.Add(e.Record)
+			e.Notes = nil
 			merged = append(merged, e)
 		}
 	}
