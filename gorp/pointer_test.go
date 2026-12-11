@@ -386,6 +386,48 @@ var _ = Describe("Pointer entries", func() {
 		})
 	})
 
+	It(
+		"Should read the links of a stored value entry before a delete",
+		func(ctx SpecContext) {
+			kvs := DeferClose(memkv.New())
+			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+			Expect(gorp.NewCreate[string, refDevice]().
+				Entry(&refDevice{Key: "d", Rack: 1}).
+				Exec(ctx, pre)).To(Succeed())
+			store := &failOnceDB{DB: kvs, err: errors.New("populate failed")}
+			db := gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
+			StartRun(db.Run)
+			rack := gorp.NewKeyReference(
+				gorp.KeyReferenceConfig[string, refDevice, uint32]{
+					Name:     "rack",
+					Table:    "rack",
+					OnDelete: gorp.Restrict,
+					Kind:     gorp.Place,
+					Targets:  func(d *refDevice) []uint32 { return []uint32{d.Rack} },
+				},
+			)
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refDevice]{
+				DB:         db,
+				Name:       "device",
+				References: []gorp.Reference[string, refDevice]{rack},
+			}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
+				DB:   db,
+				Name: "rack",
+			}))
+			Expect(rack.Get(ctx, nil, 1)).Error().To(MatchError(gorp.ErrIndexInvalid))
+			tx := DeferClose(db.OpenTx())
+			Expect(gorp.WrapWriter[string, refDevice](tx).Delete(ctx, "d")).
+				To(Succeed())
+			Expect(gorp.ChangesOf(tx)).To(HaveExactElements(gorp.Change{
+				Record:  gorp.NewTarget("device", "d"),
+				Kind:    gorp.ChangeDelete,
+				Removed: []gorp.Link{rackLink(1)},
+				Links:   []gorp.Link{rackLink(1)},
+			}))
+		},
+	)
+
 	Describe("Mixed forms", func() {
 		var db *gorp.DB
 		BeforeEach(func() {

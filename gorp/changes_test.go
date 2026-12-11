@@ -83,7 +83,7 @@ var errUndecodable = errors.New("undecodable")
 type deviceRefusingCodec struct{ encoding.Codec }
 
 func (c deviceRefusingCodec) Decode(data []byte, value any) error {
-	if _, ok := value.(**refDevice); ok {
+	if _, ok := value.(*refDevice); ok {
 		return errUndecodable
 	}
 	return c.Codec.Decode(data, value)
