@@ -16,6 +16,8 @@ import path from "path";
 import { defineConfig } from "vite";
 import { copyFileSync, mkdirSync } from "fs";
 
+const TEST_TIME_ZONE = "America/Los_Angeles";
+
 export default defineConfig({
   base: "/lyra/",
   plugins: [
@@ -41,6 +43,8 @@ export default defineConfig({
   test: {
     globals: true,
     testTimeout: 15_000,
+    // A zone apart from UTC, so specs can tell a local reading from a UTC one.
+    env: { TZ: TEST_TIME_ZONE },
     coverage: {
       include: ["src/**/*.ts", "src/**/*.tsx"],
       exclude: ["src/**/*.spec.ts", "src/**/*.spec.tsx"],
@@ -71,7 +75,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright(),
+            provider: playwright({ contextOptions: { timezoneId: TEST_TIME_ZONE } }),
             // V8 coverage reads only Chromium, so `cov` leaves out WebKit.
             instances: [
               { browser: "chromium", name: "chromium" },
