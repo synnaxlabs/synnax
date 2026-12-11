@@ -4159,4 +4159,31 @@ TEST_F(ForwarderSpoolTest, OpensAtTheAuthorityItLoweredToDuringAnOutage) {
         sent.insert(sent.end(), auth.authorities.begin(), auth.authorities.end());
     ASSERT_EQ(sent, (std::vector<x::control::Authority>{50, 150}));
 }
+
+/// @brief it should open at the authority that its queued frames were written with,
+/// and not at a lower authority that is still in the queue, so the Core takes those
+/// frames before the change.
+TEST(ForwarderTest, OpensAtTheAuthorityOfItsQueuedFrames) {
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{freighter::UNREACHABLE}
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .authorities = {200}},
+        {.breaker = {.base_interval = x::telem::HOUR}}
+    );
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.set_authority({.authorities = {50}}));
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 2);
+    ASSERT_EQ(server->config.authorities, (std::vector<x::control::Authority>{200}));
+    ASSERT_EVENTUALLY_EQ(server->authority_changes->size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->size(), 1);
+    ASSERT_EQ(
+        server->authority_changes->at(0).authorities,
+        (std::vector<x::control::Authority>{50})
+    );
+}
 }

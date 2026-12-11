@@ -940,10 +940,10 @@ class Forwarder {
         auto *last = this->outage.empty()
                        ? nullptr
                        : std::get_if<std::shared_ptr<Spill>>(&this->outage.back());
-        if (last == nullptr)
-            last = &std::get<std::shared_ptr<Spill>>(
-                this->outage.emplace_back(std::make_shared<Spill>())
-            );
+        if (last == nullptr) {
+            this->outage.emplace_back(std::make_shared<Spill>());
+            last = std::get_if<std::shared_ptr<Spill>>(&this->outage.back());
+        }
         (*last)->keys.insert((*last)->keys.end(), keys.begin(), keys.end());
     }
 
@@ -960,18 +960,13 @@ class Forwarder {
         );
     }
 
-    /// @returns the authority of each channel after every change that the Core has
-    /// not taken: those of the outage, then those of the queue.
+    /// @returns the authority of each channel after the changes of the outage. The
+    /// changes in the queue stay out, so the frames before them go to the Core at the
+    /// authority that they were written with.
     std::vector<x::control::Authority> newest_authorities() {
         auto config = this->config;
         for (const auto &op: this->outage)
             if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op))
-                auth->apply(config);
-        std::lock_guard lock(this->mu);
-        for (const auto &entry: this->queue)
-            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(
-                    &entry.op
-                ))
                 auth->apply(config);
         return per_channel(config);
     }
