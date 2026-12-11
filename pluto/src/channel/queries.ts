@@ -238,6 +238,24 @@ const getCachedFormValues = ({
 /** A channel that the Core has not created has the zero key. */
 const isNew = ({ key }: { key: channel.Key }): boolean => primitive.isZero(key);
 
+interface ChannelFields {
+  name: string;
+  description: string;
+}
+
+/** @returns the actions that save the name and the description of values. */
+const createChannelEdits = (
+  stored: ChannelFields | undefined,
+  values: ChannelFields,
+): channel.Action[] => {
+  const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
+    "description",
+  ]);
+  if (stored?.name !== values.name)
+    edits.unshift(channel.rename({ name: values.name }));
+  return edits;
+};
+
 const updateForm = async ({
   client,
   set,
@@ -252,11 +270,7 @@ const updateForm = async ({
     set(formPath.key, ch.key);
     return;
   }
-  const edits: channel.Action[] = actions.diffFields(channel.payloadZ, stored, values, [
-    "description",
-  ]);
-  if (stored?.name !== values.name)
-    edits.unshift(channel.rename({ name: values.name }));
+  const edits = createChannelEdits(stored, values);
   if (edits.length > 0) await client.channels.dispatch(values.key, edits);
 };
 
@@ -320,7 +334,7 @@ const toCalculatedFormValues = (
   calculation: calc.key,
   name: ch.name,
   group: ch.group,
-  description: ch.payload.description ?? "",
+  description: ch.description,
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
 });
@@ -400,27 +414,16 @@ const updateCalculatedForm = async ({
     const calc = await client.calculations.create({
       name: values.name,
       group: values.group,
+      description: values.description,
       expression: values.expression,
       operations: fromFormOperations(values.operations),
     });
     set(calculatedFormPath.calculation, calc.key);
     set(calculatedFormPath.key, calc.output);
-    if (values.description !== "")
-      await client.channels.dispatch(
-        calc.output,
-        channel.set({ path: ["description"], value: values.description }),
-      );
     return;
   }
   const edits = calculationEdits(stored, base, values);
-  const channelEdits: channel.Action[] = actions.diffFields(
-    channel.payloadZ,
-    stored,
-    values,
-    ["description"],
-  );
-  if (stored?.name !== values.name)
-    channelEdits.unshift(channel.rename({ name: values.name }));
+  const channelEdits = createChannelEdits(stored, values);
   // The channel edits carry no base, so when the calculation edit after them fails, no
   // base that the Core no longer holds stays in the form.
   if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);

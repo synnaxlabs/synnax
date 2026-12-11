@@ -307,6 +307,20 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitFor(async () => expect(await folderOf(name)).toEqual(folder.key));
     });
 
+    it("should create the channel with its description", async () => {
+      await openModal({ group: (await createFolder()).key });
+      const name = uniqueName("calc_description");
+      await fill(name);
+      fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
+        target: { value: "  Twice the source\n" },
+      });
+      await clickCreate();
+      await waitFor(async () => {
+        const [ch] = await client.channels.retrieve({ where: { name: { eq: name } } });
+        expect(ch.description).toBe("Twice the source");
+      });
+    });
+
     it("should put each field one field gap below the field above it", async () => {
       await openModal({ group: (await createFolder()).key });
       const folder = getInputItem("Folder").getBoundingClientRect();

@@ -98,6 +98,17 @@ describe("calculation", () => {
       expect(output.path).toEqual(`${folder.name}.${name}`);
     });
 
+    it("should give the output it makes a description", async () => {
+      const c = await client.calculations.create({
+        name: id.create(),
+        description: "Twice one",
+        expression: "return 2",
+      });
+      expect((await client.channels.retrieve(c.output)).description).toEqual(
+        "Twice one",
+      );
+    });
+
     it("should create several calculations in one request", async () => {
       const names = [id.create(), id.create()];
       const created = await client.calculations.create(

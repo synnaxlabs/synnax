@@ -933,6 +933,23 @@ describe("queries", () => {
       expect((await client.channels.retrieve(calc.output)).name).toEqual(name);
     });
 
+    it("should create a calculated channel with its description", async () => {
+      const source = await createSource();
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, `return ${source.name}`);
+        result.current.form.set(cpath.description, "  Twice the source \n");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const { key } = result.current.form.value();
+      expect((await client.channels.retrieve(key)).description).toEqual(
+        "Twice the source",
+      );
+    });
+
     it("should save an edited description of a calculated channel", async () => {
       const source = await createSource();
       const calc = await client.calculations.create({
