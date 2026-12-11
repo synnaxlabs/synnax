@@ -448,6 +448,8 @@ func sliceBounds(
 	expressions []parser.IExpressionContext,
 ) (start, end parser.IExpressionContext, err error) {
 	switch {
+	case len(expressions) == 0:
+		return nil, nil, nil
 	case len(expressions) == 1:
 		if indexOrSlice.GetChild(1) == expressions[0] {
 			return expressions[0], nil, nil
