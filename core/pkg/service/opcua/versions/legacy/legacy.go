@@ -45,8 +45,9 @@ var Read = legacy.Rewrite{
 		switch v2.SamplingType(t) {
 		case v2.UnarySamplingType, v2.ArraySamplingType:
 			return nil
+		default:
+			return errors.Newf("sampling: unknown type %q", t)
 		}
-		return errors.Newf("sampling: unknown type %q", t)
 	},
 	Post: func(config msgpack.EncodedJSON) {
 		legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {

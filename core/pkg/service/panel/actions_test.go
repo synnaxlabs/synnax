@@ -130,7 +130,9 @@ var _ = Describe("Actions", func() {
 			Expect(panel.SetPayload{Path: []string{"icon"}, Value: "valve"}.Handle(p)).
 				Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(`unknown object member name "icon"`)),
+				MatchError(
+					ContainSubstring(`[icon]: the path names no editable field`),
+				),
 			))
 		})
 	})
