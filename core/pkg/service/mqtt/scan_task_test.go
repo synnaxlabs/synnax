@@ -228,8 +228,7 @@ var _ = Describe("Scan task", func() {
 				stat := brokerStatus(ctx, dev)
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 				g.Expect(stat.Message).To(Equal("Failed to reach broker"))
-				g.Expect(stat.Description).
-					To(HavePrefix("Broker not available: "))
+				g.Expect(stat.Description).To(HavePrefix("Failed to connect: "))
 			}).Should(Succeed())
 			broker.refusing.Store(false)
 			Eventually(func() status.Variant { return brokerStatus(ctx, dev).Variant }).
