@@ -395,22 +395,27 @@ TEST(ForwarderTest, GivesBackSentFramesOnAMoveWrite) {
     ASSERT_NIL(forwarder.write(fr));
     ASSERT_EQ(fr.size(), 0);
     ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
-    for (int i = 1; i < 4; i++) {
-        fr.emplace(1, x::telem::Series(static_cast<float>(i)));
-        fr.emplace(2, x::telem::Series(static_cast<float>(10 * i)));
-        ASSERT_NIL(forwarder.write(fr));
-        ASSERT_EQ(fr.size(), 0);
-        ASSERT_EVENTUALLY_EQ(server->writes->size(), static_cast<size_t>(i + 1));
-    }
-    ASSERT_NE(fr.channels, nullptr);
+    // The forwarder thread gives back a sent frame after the Core takes it, so a
+    // write can come before that and get an empty frame.
+    int written = 1;
+    const auto write = [&] {
+        fr.emplace(1, x::telem::Series(static_cast<float>(written)));
+        fr.emplace(2, x::telem::Series(static_cast<float>(10 * written)));
+        written++;
+        EXPECT_NIL(forwarder.write(fr));
+        EXPECT_EQ(fr.size(), 0);
+        return fr.channels != nullptr;
+    };
+    ASSERT_EVENTUALLY_TRUE(write());
     ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writes->size(), static_cast<size_t>(written));
     ASSERT_EQ(server->writes->at(0).size(), 1);
     EXPECT_EQ(server->writes->at(0).at<float>(1, 0), 0.0f);
-    for (size_t i = 1; i < 4; i++) {
-        const auto &written = server->writes->at(i);
-        ASSERT_EQ(written.size(), 2);
-        EXPECT_EQ(written.at<float>(1, 0), static_cast<float>(i));
-        EXPECT_EQ(written.at<float>(2, 0), static_cast<float>(10 * i));
+    for (size_t i = 1; i < server->writes->size(); i++) {
+        const auto &sent = server->writes->at(i);
+        ASSERT_EQ(sent.size(), 2);
+        EXPECT_EQ(sent.at<float>(1, 0), static_cast<float>(i));
+        EXPECT_EQ(sent.at<float>(2, 0), static_cast<float>(10 * i));
     }
 }
 
