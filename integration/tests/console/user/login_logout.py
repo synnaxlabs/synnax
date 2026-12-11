@@ -44,7 +44,6 @@ class UserLoginLogout(ConsoleCase):
         self.log(f"Logging in as {username}...")
         self.console.access.log_in(username=username, password=password)
 
-        # Verify we're logged in by checking for the name in the user badge
         user_badge = self.page.get_by_text(name, exact=True)
         user_badge.wait_for(state="visible", timeout=10000)
         self.log(f"Logged in successfully - user badge shows: {name}")
