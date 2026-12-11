@@ -26,8 +26,8 @@ namespace {
 /// trigger activates main, which runs worker_a in step a, then moves to step b, which
 /// runs worker_b, when the output of latch fires.
 ir::IR latched_steps_program() {
-    auto a = parallel_scope("a", {stratum_of({ir::node_member("worker_a")})});
-    auto b = parallel_scope("b", {stratum_of({ir::node_member("worker_b")})});
+    auto a = node_scope("a", "worker_a");
+    auto b = node_scope("b", "worker_b");
     ir::Transition t_ab;
     t_ab.on = ir::Handle{"latch", "output"};
     t_ab.target = step_key_target("b");
@@ -62,14 +62,8 @@ TEST_F(SchedulerTest, AdvancesOnTransitionFire) {
     first.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
     auto &second = mock("second_node");
 
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto second_scope = parallel_scope(
-        "second",
-        {stratum_of({ir::node_member("second_node")})}
-    );
+    auto first_scope = node_scope("first", "first_node");
+    auto second_scope = node_scope("second", "second_node");
     ir::Transition t;
     t.on = ir::Handle{"first_node", "output"};
     t.target = step_key_target("second");
@@ -106,10 +100,7 @@ TEST_F(SchedulerTest, ExitTargetDeactivatesSequence) {
     auto &first = mock("first_node");
     first.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
 
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
+    auto first_scope = node_scope("first", "first_node");
     ir::Transition t;
     t.on = ir::Handle{"first_node", "output"};
     t.target = exit_target();
@@ -143,12 +134,9 @@ TEST_F(SchedulerTest, FirstMatchWinsWhenMultipleTransitionsTruthy) {
     auto &a = mock("a_node");
     auto &b = mock("b_node");
 
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto a_scope = parallel_scope("a", {stratum_of({ir::node_member("a_node")})});
-    auto b_scope = parallel_scope("b", {stratum_of({ir::node_member("b_node")})});
+    auto first_scope = node_scope("first", "first_node");
+    auto a_scope = node_scope("a", "a_node");
+    auto b_scope = node_scope("b", "b_node");
     ir::Transition t1;
     t1.on = ir::Handle{"first_node", "output"};
     t1.target = step_key_target("a");
@@ -229,24 +217,7 @@ TEST_F(SchedulerTest, AdvancesTheStepInTheCycleItsNodeWithoutOutputsRuns) {
     auto &first = mock("first_node");
     auto &second = mock("second_node");
     second.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto second_scope = parallel_scope(
-        "second",
-        {stratum_of({ir::node_member("second_node")})}
-    );
-    auto main = sequential_scope(
-        "main",
-        {ir::scope_member(std::move(first_scope)),
-         ir::scope_member(std::move(second_scope))},
-        {done_transition("first_node", step_key_target("second"))}
-    );
-    const auto s = build(triggered_program(
-        {ir_node("first_node"), ir_node("second_node")},
-        std::move(main)
-    ));
+    const auto s = build(two_step_program());
     s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 1);
@@ -259,18 +230,7 @@ TEST_F(SchedulerTest, AdvancesTheStepInTheCycleItsNodeWithoutOutputsRuns) {
 TEST_F(SchedulerTest, ExitsTheSequenceWhenItsTerminalNodeWithoutOutputsRuns) {
     mock("trigger", {true});
     auto &only = mock("only_node");
-    auto only_scope = parallel_scope(
-        "only",
-        {stratum_of({ir::node_member("only_node")})}
-    );
-    auto main = sequential_scope(
-        "main",
-        {ir::scope_member(std::move(only_scope))},
-        {done_transition("only_node", exit_target())}
-    );
-    const auto s = build(
-        triggered_program({reader_node("only_node")}, std::move(main))
-    );
+    const auto s = build(terminal_step_program());
     s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 1);
     s->next(tick(2 * x::telem::MICROSECOND));
@@ -281,12 +241,9 @@ TEST_F(SchedulerTest, AdvancesTheParentWhenANestedSequenceEndsInANodeWithoutOutp
     mock("trigger", {true});
     auto &sink = mock("sink");
     auto &after = mock("after_node");
-    auto body = parallel_scope("body", {stratum_of({ir::node_member("sink")})});
+    auto body = node_scope("body", "sink");
     auto inner = sequential_scope("inner", {ir::scope_member(std::move(body))});
-    auto after_scope = parallel_scope(
-        "after",
-        {stratum_of({ir::node_member("after_node")})}
-    );
+    auto after_scope = node_scope("after", "after_node");
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(inner)), ir::scope_member(std::move(after_scope))},
@@ -307,9 +264,9 @@ TEST_F(SchedulerTest, CascadesThroughConsecutiveNodesWithoutOutputsInOneCycle) {
     auto &a = mock("a_node");
     auto &b = mock("b_node");
     auto &c = mock("c_node");
-    auto a_scope = parallel_scope("a", {stratum_of({ir::node_member("a_node")})});
-    auto b_scope = parallel_scope("b", {stratum_of({ir::node_member("b_node")})});
-    auto c_scope = parallel_scope("c", {stratum_of({ir::node_member("c_node")})});
+    auto a_scope = node_scope("a", "a_node");
+    auto b_scope = node_scope("b", "b_node");
+    auto c_scope = node_scope("c", "c_node");
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(a_scope)),
@@ -340,24 +297,7 @@ TEST_F(SchedulerTest, HoldsTheStepUntilItsNodeWithoutOutputsMarksDone) {
         if (first.next_called == 2) ctx.mark_done();
     };
     auto &second = mock("second_node");
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto second_scope = parallel_scope(
-        "second",
-        {stratum_of({ir::node_member("second_node")})}
-    );
-    auto main = sequential_scope(
-        "main",
-        {ir::scope_member(std::move(first_scope)),
-         ir::scope_member(std::move(second_scope))},
-        {done_transition("first_node", step_key_target("second"))}
-    );
-    const auto s = build(triggered_program(
-        {ir_node("first_node"), ir_node("second_node")},
-        std::move(main)
-    ));
+    const auto s = build(two_step_program());
     s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 0);
@@ -376,15 +316,9 @@ TEST_F(SchedulerTest, InterleavesDoneAndOutputTransitions) {
         ctx.mark_changed(0);
     };
     auto &last = mock("last_node");
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto wait_scope = parallel_scope("wait", {stratum_of({ir::node_member("waiter")})});
-    auto last_scope = parallel_scope(
-        "last",
-        {stratum_of({ir::node_member("last_node")})}
-    );
+    auto first_scope = node_scope("first", "first_node");
+    auto wait_scope = node_scope("wait", "waiter");
+    auto last_scope = node_scope("last", "last_node");
     ir::Transition t_wait;
     t_wait.on = ir::Handle{"waiter", "output"};
     t_wait.kind = ir::EdgeKind::Conditional;
@@ -432,7 +366,7 @@ TEST_F(
     auto &worker = mock("worker");
     worker.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
 
-    auto body = parallel_scope("body", {stratum_of({ir::node_member("worker")})});
+    auto body = node_scope("body", "worker");
     ir::Transition t_exit;
     t_exit.on = ir::Handle{"latch", "output"};
     t_exit.target = exit_target();
@@ -520,7 +454,7 @@ TEST_F(SchedulerTest, ResetsASequentialScopesStrataMembersOnActivation) {
     mock("trigger", {true});
     auto &v = mock("V");
     auto &stage_node = mock("M");
-    auto stage = parallel_scope("stage", {stratum_of({ir::node_member("M")})});
+    auto stage = node_scope("stage", "M");
     auto main = sequential_scope("main", {ir::scope_member(std::move(stage))});
     main.strata.push_back(stratum_of({ir::node_member("V")}));
     const auto s = build(
@@ -582,7 +516,7 @@ TEST_F(SchedulerTest, ClearsAPendingSelfChangeAndReResetsOnScopeReEntry) {
 TEST_F(SchedulerTest, IgnoresAStrataVariableMemberWithNoMatchingNode) {
     mock("trigger", {true});
     auto &m = mock("M");
-    auto stage = parallel_scope("stage", {stratum_of({ir::node_member("M")})});
+    auto stage = node_scope("stage", "M");
     auto main = sequential_scope("main", {ir::scope_member(std::move(stage))});
     main.strata.push_back(stratum_of({ir::node_member("ghost")}));
     const auto s = build(triggered_program({ir_node("M")}, std::move(main)));
