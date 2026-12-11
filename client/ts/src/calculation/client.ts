@@ -55,18 +55,17 @@ export class Client {
    * @throws {ValidationError} if an action or the result is not valid.
    * @throws {AccessDeniedError} if the caller cannot retrieve the calculation or a
    * channel it reads after the actions.
-   * @throws {Error} the error of the read of the cached output channel. The Core
-   * applied the actions, so a send of the same actions again is safe.
+   * @throws {Error} if the read of the cached output channel fails. The Core applied
+   * the actions, so a send of the same actions again is safe.
    */
   async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
     await this.send(key, array.toArray(actions), "");
     const { store } = this.channels;
     const outputs = store.get((ch) => ch.payload.calculation === key);
-    if (outputs.length > 0)
-      await store.retrieve(
-        outputs.map((ch) => ch.key),
-        { refresh: true },
-      );
+    await store.retrieve(
+      outputs.map((ch) => ch.key),
+      { refresh: true },
+    );
   }
 
   /**
@@ -84,8 +83,8 @@ export class Client {
    * @throws {ValidationError} if the expression is empty or does not compile.
    * @throws {AccessDeniedError} if the caller cannot retrieve the calculation, or a
    * channel the new expression reads.
-   * @throws {Error} the error of the read of the cached output channel. The Core set
-   * the expression, so a set of the same expression again is safe.
+   * @throws {Error} if the read of the cached output channel fails. The Core set the
+   * expression, so a set of the same expression again is safe.
    */
   async setExpression(key: Key, expression: string, base?: string): Promise<void> {
     await this.dispatch(key, setExpression({ expression, base }));
