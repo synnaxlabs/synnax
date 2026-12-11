@@ -859,6 +859,7 @@ x::errors::Error Writer::remove_segment() {
 Reader::Reader(Spool &spool, const std::uint64_t key): spool(spool), key(key) {}
 
 Reader::~Reader() {
+    if (!this->counted) return;
     std::lock_guard lock(this->spool.mu);
     const auto it = this->spool.readers.find(this->key);
     if (--it->second == 0) this->spool.readers.erase(it);
@@ -1219,7 +1220,12 @@ Spool::open_shared_reader(const std::uint64_t key) {
 }
 
 std::pair<std::unique_ptr<Reader>, x::errors::Error>
-Spool::open_reader(const std::uint64_t key, const bool shared) {
+Spool::open_peek_reader(const std::uint64_t key) {
+    return this->open_reader(key, true, false);
+}
+
+std::pair<std::unique_ptr<Reader>, x::errors::Error>
+Spool::open_reader(const std::uint64_t key, const bool shared, const bool counted) {
     // A remove between the open of the segment and the read of its offset would send
     // committed frames again.
     std::unique_lock offset_lock(this->offset_mu);
@@ -1250,9 +1256,10 @@ Spool::open_reader(const std::uint64_t key, const bool shared) {
                 nullptr,
                 x::errors::Error(HELD, "segment " + std::to_string(key) + " is held")
             };
-        this->readers[key]++;
+        if (counted) this->readers[key]++;
     }
     auto reader = std::unique_ptr<Reader>(new Reader(*this, key));
+    reader->counted = counted;
     reader->types = types_of(*header);
     reader->header = std::move(*header);
     reader->pos = file->pos();

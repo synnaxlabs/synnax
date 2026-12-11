@@ -167,7 +167,10 @@ The spool's own drainer thread sends segments whenever the Core is reachable, so
 segment survives its task stopping, a config change, a second outage, and a restart. For
 each segment it opens a `PersistOnly` writer at the segment's first timestamp with auto
 commit off (`client/cpp/framer/framer.h:282-325`), and moves its read offset only after
-a commit succeeds (RFC 0095 §4.0 and §4.4).
+a commit succeeds (RFC 0095 §4.0 and §4.4). When segments share a channel, the drainer
+sends their frames in time order. It reads the next frame of each segment from disk, and
+where their times cross, it commits, closes the writer, and opens the writer of the
+other segment.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim. The
   drainer retries with backoff.
