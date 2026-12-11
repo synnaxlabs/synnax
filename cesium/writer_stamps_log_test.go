@@ -383,24 +383,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
-	It("Should commit an unstored writer at its start when the clock holds no "+
-		"stamps", func(ctx SpecContext) {
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{data},
-			Start:    10 * telem.SecondTS,
-			Unstored: true,
-		}))
-		for range 2 {
-			written, _ := MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
-			Expect(written.Get(data).Series).To(HaveLen(1))
-			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10 * telem.SecondTS))
-		}
-		Expect(w.Close()).To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
-			To(BeZero())
-	})
-
 	It("Should stream samples with no stored stamp at rising alignments past 2^32 "+
 		"samples", func(ctx SpecContext) {
 		bytes := GenerateChannelKey()
@@ -475,6 +457,20 @@ var _ = DescribeTableSubtree("An unstored writer of data against stored stamps",
 		w := openData(ctx, 11*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, values(1, 2), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
+		Expect(w.Close()).To(Succeed())
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
+			To(BeZero())
+	})
+
+	It("Should commit at its start when the clock holds no stamps", func(
+		ctx SpecContext,
+	) {
+		w := openData(ctx, 10*telem.SecondTS)
+		for range 2 {
+			written, _ := MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
+			Expect(written.Get(data).Series).To(HaveLen(1))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(10 * telem.SecondTS))
+		}
 		Expect(w.Close()).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
 			To(BeZero())
