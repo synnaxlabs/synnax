@@ -262,6 +262,37 @@ var _ = Describe("Refused writes across index groups", func() {
 		Expect(w.Close()).To(MatchError(validate.ErrValidation))
 	})
 
+	It("Should read each sample of a data channel at its own stamp after a refused "+
+		"write of the channel", func(ctx SpecContext) {
+		// valuesAt returns the samples of data1 that a read of the second that starts
+		// at second s returns.
+		valuesAt := func(s int) []int64 {
+			GinkgoHelper()
+			series := MustSucceed(
+				db.Read(ctx, telem.NewRangeSeconds(s, s+1), uint32(data1)),
+			).Get(uint32(data1))
+			out := make([]int64, 0, series.Len())
+			for _, sr := range series.Series {
+				out = append(out, sr.Unmarshal[int64]()...)
+			}
+			return out
+		}
+		w := open(ctx, "w", group1, 5)
+		Expect(w.Write(write(10, group1))).To(BeTrue())
+		y := open(ctx, "y", channel.Keys{data1}, 6)
+		Expect(w.Write(write(11, group1))).To(BeFalse())
+		Expect(y.Close()).To(Succeed())
+		commit(w)
+		commit(w)
+		Expect(w.Write(write(12, group1))).To(BeTrue())
+		end, authorized := commit(w)
+		Expect(end).To(Equal(at(12) + 1))
+		Expect(authorized).To(BeTrue())
+		Expect(valuesAt(10)).To(Equal([]int64{10}))
+		Expect(valuesAt(11)).To(BeEmpty())
+		Expect(valuesAt(12)).To(Equal([]int64{12}))
+	})
+
 	It("Should keep a writer that held data before a refused write usable after "+
 		"another writer commits later samples of the channel", func(ctx SpecContext) {
 		a := open(ctx, "a", group1, 5)
@@ -377,19 +408,23 @@ var _ = Describe("Refused writes across index groups", func() {
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(3))
 		})
 
-		// The end of the domain drops the held sample, as in v0.62.0.
-		It("Should keep a writer usable after another holder ends the domain that "+
-			"holds its held data, with no data of its own", func(ctx SpecContext) {
-			a, b := hold(ctx, group1, group1)
-			Expect(b.EndDomain(channel.Keys{idx1})).To(BeTrue())
-			regain(a)
-			Expect(stored(ctx, data1)).To(BeZero())
-			Expect(a.Write(write(13, group1))).To(BeTrue())
-			end, authorized := commit(a)
-			Expect(end).To(Equal(at(13) + 1))
-			Expect(authorized).To(BeTrue())
-			Expect(stored(ctx, idx1)).To(BeEquivalentTo(1))
-			Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
-		})
+		// The end of the domain commits the held sample, which the writer's own index
+		// write stamps, before it ends the domain.
+		It("Should keep the held data that its index stamps, and the writer usable, "+
+			"after another holder with no data of its own ends the domain",
+			func(ctx SpecContext) {
+				a, b := hold(ctx, group1, group1)
+				Expect(b.EndDomain(channel.Keys{idx1})).To(BeTrue())
+				Expect(stored(ctx, idx1)).To(BeEquivalentTo(1))
+				Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
+				regain(a)
+				Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
+				Expect(a.Write(write(13, group1))).To(BeTrue())
+				end, authorized := commit(a)
+				Expect(end).To(Equal(at(13) + 1))
+				Expect(authorized).To(BeTrue())
+				Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
+				Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
+			})
 	})
 })

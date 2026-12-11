@@ -171,8 +171,8 @@ void drain(Sequence &h, const std::string &name, std::vector<T> &got) {
     );
 }
 
-// A reassignment takes effect when its stage runs, even reached out of source order or
-// after a skipped stage; guards against the old source-order chain.
+// A reassignment takes effect when its stage runs, also when the stage runs out of
+// source order or after a skipped stage.
 namespace reactive_re_expression {
 const std::string SRC = R"(
     sequence main {

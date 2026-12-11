@@ -367,6 +367,22 @@ describe("Enumeration.Settings", () => {
       .toMatchObject({ variant: "select", enumeration: to.key });
   });
 
+  it("should order the numbers in the names of the users by value on delete", async () => {
+    const from = await createEnumeration();
+    const base = uniqueName("user");
+    for (const n of ["10", "2", "1"]) await createSelectUser(from.key, `${base}-${n}`);
+    await renderEnumerations();
+    const dialog = await openDelete(from.name);
+    const users = within(await dialog.findByLabelText("Users"));
+    await users.findByText(`${base}-10`);
+    const listed = users.getAllByText((text) => text.startsWith(base));
+    expect(listed.map((el) => el.textContent)).toEqual([
+      `${base}-1`,
+      `${base}-2`,
+      `${base}-10`,
+    ]);
+  });
+
   it("should show a missing replacement at its field and keep the dialog open", async () => {
     const [from, to] = await Promise.all([createEnumeration(), createEnumeration()]);
     await createSelectUser(from.key);

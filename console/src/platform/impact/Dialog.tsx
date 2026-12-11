@@ -267,7 +267,7 @@ const nameOf = (r: Pick<ResolvedEntry, "entry" | "resource">): string =>
 
 /** Orders entries by name, then by record, so equal names keep one order. */
 const ENTRY_ORDER = compare.chain<ResolvedEntry>(
-  compare.by(nameOf),
+  compare.by(nameOf, compare.natural),
   compare.by((r) => r.key),
 );
 

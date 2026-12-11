@@ -55,7 +55,6 @@ cc_library(
         ":store",
         "//client/cpp:synnax",
         "//client/cpp/channel",
-        "//client/cpp/device",
         "//client/cpp/ni",
         "//client/cpp/ni/chassis",
         "//client/cpp/ni/device",

@@ -105,9 +105,9 @@ func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 // group, the commit commits nothing in that group, unless a later write landed in it.
 // The other groups commit as usual. The end is the latest across the groups, and a
 // group that commits nothing counts the end of its last commit. When the refused write
-// lacked control of the index, the next commit commits the writes before it, unless
-// another writer already stored them. The writer stays open so that it can regain
-// control.
+// lacked control of the index, or of every channel that it wrote in the group, the next
+// commit commits the writes before it, unless another writer already stored them. The
+// writer stays open so that it can regain control.
 func (w *Writer) Commit() (end telem.TimeStamp, authorized bool, err error) {
 	res, err := w.exec(Request{Command: CommandCommit}, true)
 	if err != nil {
