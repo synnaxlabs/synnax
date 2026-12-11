@@ -448,7 +448,6 @@ class Synnax(framer.Client):
             client=self._transport.unary,
             frame_client=self,
             rack_client=self.racks,
-            device_client=self.devices,
         )
 
     @_Lazy

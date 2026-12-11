@@ -449,6 +449,48 @@ describe("queries", () => {
     });
   });
 
+  describe("useSetDescription", () => {
+    const createVirtual = async () =>
+      await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        description: "Old text",
+      });
+
+    it("should store the description without its outer white space", async () => {
+      const ch = await createVirtual();
+      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ key: ch.key, description: " Inlet \n" });
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await client.channels.retrieve(ch.key)).description).toEqual("Inlet");
+    });
+
+    it("should remove the description when it is empty", async () => {
+      const ch = await createVirtual();
+      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ key: ch.key, description: "   " });
+      });
+      expect((await client.channels.retrieve(ch.key)).description).toEqual("");
+    });
+
+    it("should refuse a description past the cap and keep the stored one", async () => {
+      const ch = await createVirtual();
+      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({
+          key: ch.key,
+          description: "a".repeat(1025),
+        });
+      });
+      expect(result.current.variant).toEqual("error");
+      expect((await client.channels.retrieve(ch.key)).description).toEqual("Old text");
+    });
+  });
+
   describe("useResultKind", () => {
     it("should read the icon and flags of a channel and keep them across a rename", async () => {
       const ch = await client.channels.create({
@@ -889,6 +931,64 @@ describe("queries", () => {
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       expect((await storedOf(calc.key)).expression).toEqual(edited);
       expect((await client.channels.retrieve(calc.output)).name).toEqual(name);
+    });
+
+    it("should save an edited description of a calculated channel", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(cpath.description, "  Twice the source \n"));
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await client.channels.retrieve(calc.output)).description).toEqual(
+        "Twice the source",
+      );
+    });
+
+    it("should save a description and an expression edited together", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const edited = `return ${source.name} * 3`;
+      act(() => {
+        result.current.form.set(cpath.description, "Three times the source");
+        result.current.form.set(cpath.expression, edited);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const stored = await createTestClient().channels.retrieve(calc.output);
+      expect(stored.description).toEqual("Three times the source");
+      expect((await storedOf(calc.key)).expression).toEqual(edited);
+    });
+
+    it("should refuse a description past the cap at its field", async () => {
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, "return 1");
+        result.current.form.set(cpath.description, "a".repeat(1025));
+      });
+      expect(result.current.form.validate()).toBe(false);
+      expect(result.current.form.get(cpath.description).status.message).toEqual(
+        "Description must be at most 1024 characters long",
+      );
     });
 
     it("should validate that expression is not empty", async () => {

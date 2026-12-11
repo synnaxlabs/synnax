@@ -314,6 +314,10 @@ export class InternalError extends /* @__PURE__ */ SynnaxError.sub("internal") {
 /** Raised when an edit targets a document that is not in the client's cache. */
 export class NotCachedError extends /* @__PURE__ */ SynnaxError.sub("not_cached") {}
 
+/** Raised when the client is constructed in a runtime that it does not support. */
+export class UnsupportedRuntimeError
+  extends /* @__PURE__ */ SynnaxError.sub("unsupported_runtime") {}
+
 /** Raised when time-series data is not contiguous. */
 export class ContiguityError extends /* @__PURE__ */ SynnaxError.sub("contiguity") {}
 
