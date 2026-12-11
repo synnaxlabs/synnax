@@ -713,8 +713,7 @@ func (w *Writer) stampedCount(
 
 // heldEnd returns the end and the count of a commit of the first samples of the session
 // of dw that the index stamps. It returns a zero end when the index stamps none of
-// them.
-// The caller holds the claim's lock.
+// them. The caller holds the claim's lock.
 func (w *Writer) heldEnd(
 	ctx context.Context,
 	dw *sharedWriter,
