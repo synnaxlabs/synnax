@@ -129,18 +129,27 @@ export const usePointer = (
     // A browser may hold a pointermove until the next frame, often after the worker's
     // frame starts. A pointerrawupdate comes as soon as the input arrives, and the
     // pointermove after it repeats it. Where no raw update comes (WebKit, insecure
-    // origins, dispatched events), the pointermove is the move.
+    // origins, dispatched events), the pointermove is the move. A raw update counts
+    // only after a pointermove reaches the element: the leave follows the pointermove
+    // targets, so an element that a fast move crosses inside one frame gets no leave.
+    let inside = false;
     let raw = false;
     const handleRawUpdate = (e: Event): void => {
+      if (!inside) return;
       raw = true;
       // lib.dom types pointerrawupdate as an Event; every browser sends a MouseEvent.
       if (enabledRef.current) move(target, xy.construct(e as MouseEvent));
     };
     const handleMove = (e: PointerEvent): void => {
+      inside = true;
       if (raw) raw = false;
       else if (enabledRef.current) move(target, xy.construct(e));
     };
-    const handleLeave = (): void => leave(target);
+    const handleLeave = (): void => {
+      inside = false;
+      raw = false;
+      leave(target);
+    };
     el.addEventListener("pointerrawupdate", handleRawUpdate);
     el.addEventListener("pointermove", handleMove);
     el.addEventListener("pointerleave", handleLeave);
