@@ -46,7 +46,7 @@ const stubLineStateZ = z.object({
   /** The reason the line asks the plot to draw again on each update, if any. */
   request: render.renderReasonZ.optional(),
   /** The priority the line asks for with its reason, if any. */
-  priority: z.enum(["high", "low"]).optional(),
+  priority: render.priorityZ.optional(),
 });
 
 // Line needs a live GL context, so a stub with its TYPE stands in for the walk.
