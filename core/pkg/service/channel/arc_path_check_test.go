@@ -150,6 +150,24 @@ var _ = Describe(
 			)))
 		})
 
+		DescribeTable(
+			"Should keep the folder rename for a path that opens a later line through "+
+				"a folder that starts with a digit",
+			func(ctx SpecContext, folderName, separator string) {
+				ch, _ := inUnreadableFolder(ctx, folderName)
+				Expect(analyze(
+					ctx,
+					"x := 1.0"+separator+folderName+"."+ch.Name+" * x",
+				)).To(MatchError(ContainSubstring(
+					"folder %q cannot be read in Arc yet. rename the folder",
+					folderName,
+				)))
+			},
+			Entry("a line feed", "3rd_g", "\n"),
+			Entry("a carriage return and a line feed", "3rd_h", "\r\n"),
+			Entry("a carriage return alone", "3rd_i", "\r"),
+		)
+
 		It("Should name no channel for a misspelled name in a child scope",
 			func(ctx SpecContext) {
 				near, path := inUnreadableFolder(ctx, "stand_e")
