@@ -420,6 +420,24 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							telem.NewSeriesSecondsTSV(5, 12),
 						),
 					)
+					It(
+						"Should reject an index series behind the last sample of an "+
+							"ended domain",
+						func(ctx SpecContext) {
+							w := open(ctx, config(10*telem.SecondTS))
+							MustSucceed2(
+								w.WriteUnless(ctx, telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							MustSucceed(w.Commit(ctx))
+							Expect(w.EndDomainUnless(ctx, nil)).To(BeFalse())
+							w.SetDomainStart(5 * telem.SecondTS)
+							Expect(
+								w.WriteUnless(ctx, telem.NewSeriesSecondsTSV(5), nil),
+							).Error().To(outOfOrder)
+							Expect(w.Close()).To(Succeed())
+							expectStored(ctx, telem.NewSeriesSecondsTSV(10, 11))
+						},
+					)
 					It("Should allow equal timestamps", func(ctx SpecContext) {
 						w := open(ctx, config(10*telem.SecondTS))
 						MustSucceed2(
