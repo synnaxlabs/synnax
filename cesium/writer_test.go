@@ -3329,6 +3329,34 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(series[2]).To(MatchSeriesDataV[int64](20, 21, 22))
 					},
 				)
+				DescribeTable(
+					"Should end a domain whose samples a later commit of a "+
+						"stream-only writer stored",
+					func(ctx SpecContext, committed bool) {
+						live := openLive(ctx)
+						mustWrite(ctx, live, frame(10))
+						if committed {
+							Expect(mustCommit(ctx, live)).
+								To(Equal(10*telem.SecondTS + 1))
+						}
+						cfg := config(keys, 10*telem.SecondTS)
+						cfg.Unstored = true
+						stream := MustSucceed(db.OpenWriter(ctx, cfg))
+						mustWrite(ctx, stream, frame(11))
+						Expect(mustCommit(ctx, stream)).To(Equal(11*telem.SecondTS + 1))
+						Expect(stream.Close()).To(Succeed())
+						Expect(live.EndDomain(ctx, nil)).To(BeFalse())
+						mustWrite(ctx, live, frame(20))
+						Expect(mustCommit(ctx, live)).To(Equal(20*telem.SecondTS + 1))
+						Expect(live.Close()).To(Succeed())
+						series := read(ctx, data).Series
+						Expect(series).To(HaveLen(2))
+						Expect(series[0]).To(MatchSeriesDataV[int64](10))
+						Expect(series[1]).To(MatchSeriesDataV[int64](20))
+					},
+					Entry("with no commit of its own", false),
+					Entry("after a commit of its own", true),
+				)
 				It(
 					"Should keep a data channel aligned with its index",
 					func(ctx SpecContext) {

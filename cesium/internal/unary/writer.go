@@ -840,14 +840,15 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. The commit ends past the stamp of the last sample
 // of the domain when that is after end. A zero end commits every written sample of the
-// domain through the last one. It leaves the commit when the series of the writer's
-// last write is stored through a non-zero end: the end of the domain of the write
-// committed it, or a commit after the write stored the domain that the writer shares
-// with the other holders of its claim, and the domain reaches end or starts at or after
-// it. It checks whether to leave the commit before it calls skip, and calls skip under
-// the claim's lock, so the decision holds for the commit. When g is not nil, readers
-// see the commit only once g publishes. It returns true for left when it leaves the
-// commit, and true for skipped when it skips the commit for skip.
+// domain through the last one, and for an index the leave check uses that end. It
+// leaves the commit when the series of the writer's last write is stored through a
+// non-zero end: the end of the domain of the write committed it, or a commit after the
+// write stored the domain that the writer shares with the other holders of its claim,
+// and the domain reaches end or starts at or after it. It checks whether to leave the
+// commit before it calls skip, and calls skip under the claim's lock, so the decision
+// holds for the commit. When g is not nil, readers see the commit only once g
+// publishes. It returns true for left when it leaves the commit, and true for skipped
+// when it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -876,6 +877,12 @@ func (w *Writer) CommitIndexHeldUnless(
 	}
 	var thenErr error
 	err = w.claim.Use(func(dw *sharedWriter) error {
+		if end.IsZero() && w.Channel.IsIndex {
+			var err error
+			if end, err = w.commitEnd(ctx, dw, end); err != nil {
+				return err
+			}
+		}
 		if left = w.stored(dw, end); !left {
 			if skipped = skip != nil && skip(w.Channel.Key); skipped {
 				return nil
