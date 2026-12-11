@@ -82,8 +82,8 @@ var _ = Describe("Service", func() {
 						gorp.Snapshot,
 						[]resource.ID,
 						func(resource.ID) bool,
-					) (resource.DeniedError, bool, error) {
-						return resource.DeniedError{}, false, nil
+					) error {
+						return nil
 					},
 				},
 			})).Error().To(MatchError(
@@ -362,19 +362,16 @@ var _ = Describe("Service", func() {
 				_ gorp.Snapshot,
 				ids []resource.ID,
 				allowed func(resource.ID) bool,
-			) (resource.DeniedError, bool, error) {
+			) error {
 				for _, id := range ids {
 					if !allowed(id) {
-						return resource.DeniedError{ID: id, Refused: id}, true, nil
+						return resource.DeniedError{ID: id, Refused: id}
 					}
 					if id == racks.id("1") && !allowed(channels.id("1")) {
-						return resource.DeniedError{
-							ID:      id,
-							Refused: channels.id("1"),
-						}, true, nil
+						return resource.DeniedError{ID: id, Refused: channels.id("1")}
 					}
 				}
-				return resource.DeniedError{}, false, nil
+				return nil
 			}
 			var denied *resource.Service
 			BeforeEach(func() {
@@ -424,10 +421,8 @@ var _ = Describe("Service", func() {
 							gorp.Snapshot,
 							[]resource.ID,
 							func(resource.ID) bool,
-						) (resource.DeniedError, bool, error) {
-							return resource.DeniedError{}, false, errors.New(
-								"read failed",
-							)
+						) error {
+							return errors.New("read failed")
 						},
 					},
 				}))

@@ -95,7 +95,8 @@ func typedObjects(
 				func(t resource.Type, _ int) resource.ID {
 					return resource.ID{Type: t, Key: key}
 				},
-			)...)
+			)...,
+		)
 		if err != nil {
 			return nil, false, err
 		}

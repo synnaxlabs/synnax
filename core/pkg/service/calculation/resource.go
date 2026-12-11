@@ -92,25 +92,28 @@ func (s *Service) Denial(
 	snap gorp.Snapshot,
 	ids []resource.ID,
 	allowed func(resource.ID) bool,
-) (resource.DeniedError, bool, error) {
+) error {
 	calcs, err := s.calculationsOf(ctx, snap, ids)
 	if err != nil {
-		return resource.DeniedError{}, false, err
+		return err
 	}
 	byID := lo.KeyBy(
 		calcs,
 		func(c Calculation) resource.ID { return ResourceID(c.Key) },
 	)
 	for _, id := range ids {
-		refused, denied := id, !allowed(id)
-		if c, ok := byID[id]; ok {
-			refused, denied = s.Denied(c, allowed)
+		c, ok := byID[id]
+		if !ok {
+			if !allowed(id) {
+				return resource.DeniedError{ID: id, Refused: id}
+			}
+			continue
 		}
-		if denied {
-			return resource.DeniedError{ID: id, Refused: refused}, true, nil
+		if refused, denied := s.Denied(c, allowed); denied {
+			return resource.DeniedError{ID: id, Refused: refused}
 		}
 	}
-	return resource.DeniedError{}, false, nil
+	return nil
 }
 
 // calculationsOf returns the calculations that ids name, and leaves out each ID that

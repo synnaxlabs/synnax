@@ -36,16 +36,16 @@ type ServiceConfig struct {
 	Denied map[Type]Denial
 }
 
-// Denial returns the first of ids that a subject cannot read, with the resource that
-// allowed refuses for it: the record itself, or another resource that the read of the
-// record needs. It returns false when allowed admits each of ids. Each ID has the type
-// of the entry. Denial reads through snap.
+// Denial returns a DeniedError for the first of ids that a subject cannot read: allowed
+// refuses the record itself, or another resource that the read of the record needs. It
+// returns nil when allowed admits each of ids. Each ID has the type of the entry.
+// Denial reads through snap.
 type Denial func(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	ids []ID,
 	allowed func(ID) bool,
-) (DeniedError, bool, error)
+) error
 
 // DeniedError is the error of Service.Retrieve for a record that a subject cannot read.
 type DeniedError struct {
@@ -249,12 +249,8 @@ func (s *Service) deny(
 		if !ok {
 			continue
 		}
-		denial, denied, err := s.cfg.Denied[t](ctx, snap, typeIDs, allowed)
-		if err != nil {
+		if err := s.cfg.Denied[t](ctx, snap, typeIDs, allowed); err != nil {
 			return err
-		}
-		if denied {
-			return denial
 		}
 	}
 	return nil

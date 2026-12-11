@@ -71,7 +71,8 @@ var _ = Describe("Legacy project bundles", func() {
 				ctx,
 				db,
 				func(resource.ID) bool { return true },
-				ids...),
+				ids...,
+			),
 		)
 	}
 

@@ -171,7 +171,7 @@ var _ = Describe("Access", func() {
 			"channel that it cannot retrieve", func(ctx SpecContext) {
 			open, secret := virtual(ctx, "denial_open"), virtual(ctx, "denial_secret")
 			first, second := calculate(ctx, open), calculate(ctx, secret)
-			denial, denied := MustSucceed2(svc.Denial(
+			Expect(svc.Denial(
 				ctx,
 				node.DB,
 				[]resource.ID{
@@ -179,9 +179,7 @@ var _ = Describe("Access", func() {
 					calculation.ResourceID(second.Key),
 				},
 				except(channel.ResourceID(secret.Key())),
-			))
-			Expect(denied).To(BeTrue())
-			Expect(denial).To(Equal(resource.DeniedError{
+			)).To(MatchError(resource.DeniedError{
 				ID:      calculation.ResourceID(second.Key),
 				Refused: channel.ResourceID(secret.Key()),
 			}))
@@ -189,13 +187,12 @@ var _ = Describe("Access", func() {
 
 		It("Should admit a subject that reads each calculation", func(ctx SpecContext) {
 			c := calculate(ctx, virtual(ctx, "denial_admitted"))
-			_, denied := MustSucceed2(svc.Denial(
+			Expect(svc.Denial(
 				ctx,
 				node.DB,
 				[]resource.ID{calculation.ResourceID(c.Key)},
 				except(),
-			))
-			Expect(denied).To(BeFalse())
+			)).To(Succeed())
 		})
 
 		It("Should check only the ID of a calculation that does not exist", func(
@@ -203,15 +200,10 @@ var _ = Describe("Access", func() {
 		) {
 			missing := calculation.ResourceID(uuid.New())
 			ids := []resource.ID{missing}
-			_, admitted := MustSucceed2(svc.Denial(ctx, node.DB, ids, except()))
-			Expect(admitted).To(BeFalse())
-			denial, denied := MustSucceed2(
-				svc.Denial(ctx, node.DB, ids, except(missing)),
-			)
-			Expect(denied).To(BeTrue())
-			Expect(
-				denial,
-			).To(Equal(resource.DeniedError{ID: missing, Refused: missing}))
+			Expect(svc.Denial(ctx, node.DB, ids, except())).To(Succeed())
+			Expect(svc.Denial(ctx, node.DB, ids, except(missing))).To(MatchError(
+				resource.DeniedError{ID: missing, Refused: missing},
+			))
 		})
 	})
 
