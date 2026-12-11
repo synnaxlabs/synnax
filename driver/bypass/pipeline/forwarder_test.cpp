@@ -2947,6 +2947,37 @@ TEST_F(ForwarderSpoolTest, SpoolsTheFramesAfterARefusedSpillWhileItsSubjectIsTak
     ASSERT_EQ(forwarder.dropped().unspooled, 0);
 }
 
+/// @brief it should start no more spills once the spool refuses one while the Core is
+/// unreachable, and count each later write to a full queue as dropped.
+TEST_F(ForwarderSpoolTest, DropsInPlaceOfNewSpillsOnceTheSpoolRefusesDuringAnOutage) {
+    const auto server = std::make_shared<GatedFactory>();
+    // The Core refuses the subject, so the queue stays full for the Core.
+    server->lose(x::errors::SUBJECT_TAKEN);
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = budget,
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+         }}
+    );
+    // Frames 0 to 3 fill the queue, and frame 4 starts a spill that the spool refuses.
+    for (int i = 0; i < 5; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_EVENTUALLY_EQ(forwarder.dropped().unspooled, 1);
+    for (int i = 5; i < 50; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_EQ(forwarder.dropped().full, 45);
+    ASSERT_LE(budget->used(), 4 * FRAME_SIZE + SPILL_OVERHEAD);
+    static_cast<void>(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().unspooled, 1);
+    ASSERT_EQ(forwarder.dropped().total(), 50);
+}
+
 /// @brief it should spool the frames of a spill that the spool refused once the Core
 /// is lost, and count none of them as dropped.
 TEST_F(ForwarderSpoolTest, SpoolsTheRefusedFramesOfASpillOnceTheCoreIsLost) {
