@@ -759,6 +759,31 @@ describe("folder impact dialog", () => {
       );
     });
 
+    it("should name a moved channel and its destination as another viewer renamed them", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(from);
+      const program = await createProgram(pathOf(top.name, from.name, ch.name));
+      await renderChannelTree(top);
+      await openRow(from.name, ch.name);
+      dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
+      await findEnabled("Move");
+      const name = uniqueName("ch");
+      const rename = impact.renameChannel(ch.key, name);
+      const { token } = await client.impact.plan(rename);
+      await client.impact.apply(rename, { token });
+      const other = uniqueName("folder");
+      await renameElsewhere(to, other);
+      fireEvent.click(findLastButton("Move"));
+      await screen.findByText(CHANGED);
+      await findDialog(`Move channel ${name} to ${pathOf(top.name, other)}`);
+      fireEvent.click(await findEnabled("Move"));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(programText(pathOf(top.name, other, name))),
+      );
+    });
+
     it("should leave the folder where it was when the user cancels the move", async () => {
       const top = await createFolder();
       const folder = await createFolder(top);
