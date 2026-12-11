@@ -846,11 +846,13 @@ func (w *Writer) endStored() bool {
 // uses that end. It leaves the commit when the series of the writer's last write is
 // stored through a non-zero end: the end of the domain of the write committed it, or a
 // commit after the write stored the domain that the writer shares with the other
-// holders of its claim, and the domain reaches end or starts at or after it. It checks
-// whether to leave the commit before it calls skip, and calls skip under the claim's
-// lock, so the decision holds for the commit. When g is not nil, readers see the commit
-// only once g publishes. It returns true for left when it leaves the commit, and true
-// for skipped when it skips the commit for skip.
+// holders of its claim, and the domain reaches end or starts at or after it. A data
+// channel whose index stamps no sample of the domain also leaves when the end of the
+// domain of the write committed it. It checks whether to leave the commit before it
+// calls skip, and calls skip under the claim's lock, so the decision holds for the
+// commit. When g is not nil, readers see the commit only once g publishes. It returns
+// true for left when it leaves the commit, and true for skipped when it skips the
+// commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
