@@ -208,8 +208,8 @@ func deleted(c Change) ([]resource.ID, error) {
 // refuse returns a denial that names no record when p, the plan of c, holds an entry
 // whose record the subject of ctx cannot read by allowed (resource.Service.Refuse), or
 // a folder that it cannot retrieve on the path of a tombstone entry or, when c changes
-// the channel tree, on the current path of a record of p. Else it returns nil. It
-// reads the records, channels, tombstones, and folders from snap.
+// the channel tree, on the current path of a record of p. Else it returns nil. It reads
+// the records, channels, tombstones, and folders from snap.
 func (s *Service) refuse(
 	ctx context.Context,
 	snap gorp.Snapshot,

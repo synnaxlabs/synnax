@@ -251,9 +251,9 @@ func (s *Service) Names(
 
 // Refuse returns the DeniedError of the first record of ids that a subject cannot read:
 // allowed refuses the record, or another resource that the read of the record needs
-// (ServiceConfig.Denied). It returns nil when allowed admits each of ids. It checks the
-// types with no Denial in the order of ids, then the others in the order of their
-// types. Refuse reads through snap.
+// (ServiceConfig.Denied). It returns nil when the subject can read each of ids. It
+// checks the types with no Denial in the order of ids, then the others in the order of
+// their types. Refuse reads through snap.
 func (s *Service) Refuse(
 	ctx context.Context,
 	snap gorp.Snapshot,
