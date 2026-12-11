@@ -1831,11 +1831,16 @@ TEST_F(ForwarderSpoolTest, ShowsASyncThatFailsInAWrite) {
 /// @brief it should clear a failed spool sync from the task status once
 /// drop_report_interval passes, so the status does not keep it for good.
 TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncAfterTheReportInterval) {
+    // Each record syncs, so the sync of the header passes and the sync of the frame
+    // fails, whatever the time between them.
+    auto syncs = std::make_shared<std::atomic<int>>(0);
     const std::shared_ptr<spool::Spool> failing = ASSERT_NIL_P(
         spool::Spool::open({
             .dir = this->dir / "failing",
-            .sync_interval = x::telem::MILLISECOND,
-            .on_sync = [](const x::errors::Error &) {
+            .sync_interval = x::telem::HOUR,
+            .sync_bytes = 1,
+            .on_sync = [syncs](const x::errors::Error &err) {
+                if ((*syncs)++ == 0) return err;
                 return x::errors::Error("test.disk", "disk failed");
             },
         })
