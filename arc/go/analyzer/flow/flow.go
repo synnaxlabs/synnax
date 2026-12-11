@@ -151,7 +151,7 @@ func isBody[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	node parser.IFlowNodeContext,
 ) bool {
-	if isBodyInPlace(node) {
+	if IsBodyInPlace(node) {
 		return true
 	}
 	var name parser.Name
@@ -196,7 +196,7 @@ func analyzeNode(
 	isLastNode bool,
 ) {
 	if id := ctx.AST.Identifier(); id != nil {
-		analyzeIdentifier(ctx.Child(id), prevNode, isLastNode)
+		analyzeIdentifier(ctx.Child(id), prevNode, ir.DefaultOutputParam, isLastNode)
 		return
 	}
 	if fn := ctx.AST.Function(); fn != nil {
@@ -468,9 +468,11 @@ func constantType[T antlr.ParserRuleContext](
 	return t
 }
 
+// analyzeIdentifier analyzes a name that output prevOutput of prevNode feeds.
 func analyzeIdentifier(
 	ctx context.Context[parser.IIdentifierContext],
 	prevNode parser.IFlowNodeContext,
+	prevOutput string,
 	isLastNode bool,
 ) {
 	name := parser.IdentifierName(ctx.AST).String()
@@ -530,7 +532,7 @@ func analyzeIdentifier(
 	if isLastNode && prevNode != nil &&
 		(sym.Kind == symbol.KindChannel || sym.IsValueVariable() ||
 			sym.IsSequenceInput()) {
-		checkFlowSink(ctx, prevNode, sym, name)
+		checkFlowSink(ctx, prevNode, prevOutput, sym, name)
 	}
 }
 
@@ -539,10 +541,11 @@ func analyzeIdentifier(
 func checkFlowSink(
 	ctx context.Context[parser.IIdentifierContext],
 	prevNode parser.IFlowNodeContext,
+	prevOutput string,
 	sym *symbol.Symbol,
 	name string,
 ) {
-	srcType, srcDesc := flowSourceType(ctx, prevNode)
+	srcType, srcDesc := flowSourceType(ctx, prevNode, prevOutput)
 	chanValueType := sym.Type.Unwrap()
 	converts := false
 	if sym.IsValueVariable() {
@@ -595,9 +598,10 @@ func checkFlowSink(
 
 // flowSourceType returns the value type flowing out of prevNode into a channel
 // sink, with a source descriptor for diagnostics; invalid type if unresolvable.
-func flowSourceType(
-	ctx context.Context[parser.IIdentifierContext],
+func flowSourceType[T antlr.ParserRuleContext](
+	ctx context.Context[T],
 	prevNode parser.IFlowNodeContext,
+	output string,
 ) (types.Type, string) {
 	if prevExpr := prevNode.Expression(); prevExpr != nil {
 		exprType := expressionType(ctx, prevExpr)
@@ -627,7 +631,7 @@ func flowSourceType(
 		}
 		// Same key as parseFunction, so the sink check binds this call's own variable.
 		fresh := types.Freshen(fnSym.Type, freshenKey(prevFn, fnName))
-		if out, ok := fresh.Outputs.Get(ir.DefaultOutputParam); ok {
+		if out, ok := fresh.Outputs.Get(output); ok {
 			return out.Type, fmt.Sprintf(
 				"func %s output type %s",
 				fnName,
@@ -817,14 +821,14 @@ func analyzeOutputRoutingTable(
 	nodesBefore []parser.IFlowNodeContext,
 	nodesAfter []parser.IFlowNodeContext,
 ) {
-	var prevFunc parser.IFunctionContext
+	var prevNode parser.IFlowNodeContext
 	for _, n := range slices.Backward(nodesBefore) {
-		if fn := n.Function(); fn != nil {
-			prevFunc = fn
+		if n.Function() != nil {
+			prevNode = n
 			break
 		}
 	}
-	if prevFunc == nil {
+	if prevNode == nil {
 		ctx.Diagnostics.Add(
 			codes.RoutingTable.Atf(
 				ctx.AST,
@@ -833,7 +837,7 @@ func analyzeOutputRoutingTable(
 		)
 		return
 	}
-	fnType, fnName := lookupFunc(ctx, prevFunc)
+	fnType, fnName := lookupFunc(ctx, prevNode.Function())
 	if fnType == nil {
 		return
 	}
@@ -849,7 +853,9 @@ func analyzeOutputRoutingTable(
 	}
 	nextFunc, nextFuncType := resolveNextFunc(ctx, nodesAfter)
 	for _, entry := range ctx.AST.AllRoutingEntry() {
-		analyzeOutputRoutingEntry(ctx, entry, fnType, fnName, nextFunc, nextFuncType)
+		analyzeOutputRoutingEntry(
+			ctx, entry, prevNode, fnType, fnName, nextFunc, nextFuncType,
+		)
 	}
 }
 
@@ -882,6 +888,7 @@ func resolveNextFunc(
 func analyzeOutputRoutingEntry(
 	ctx context.Context[parser.IRoutingTableContext],
 	entry parser.IRoutingEntryContext,
+	prevNode parser.IFlowNodeContext,
 	fnType *symbol.Symbol,
 	fnName string,
 	nextFunc parser.IFunctionContext,
@@ -904,10 +911,12 @@ func analyzeOutputRoutingEntry(
 	if len(flowNodes) == 0 {
 		return
 	}
-	// A routing key only gates its entry, so a bare target would never
-	// receive a value. The entry must define its own source.
-	if len(flowNodes) == 1 && targetParamName == "" &&
-		!isBodyInPlace(flowNodes[0]) {
+	if len(flowNodes) != 1 || targetParamName != "" || IsBodyInPlace(flowNodes[0]) {
+		analyzeRoutingEntryChain(ctx, flowNodes, nextFuncType, targetParamName)
+		return
+	}
+	// A bare value has no target to receive it.
+	if flowNodes[0].Expression() != nil {
 		ctx.Diagnostics.Add(
 			codes.RoutingTable.Atf(
 				entry,
@@ -919,7 +928,21 @@ func analyzeOutputRoutingEntry(
 		)
 		return
 	}
-	analyzeRoutingEntryChain(ctx, flowNodes, nextFuncType, targetParamName)
+	analyzeBareRoutingTarget(ctx.Child(flowNodes[0]), prevNode, outputName)
+}
+
+// analyzeBareRoutingTarget analyzes a routing entry that is only a target.
+func analyzeBareRoutingTarget(
+	ctx context.Context[parser.IFlowNodeContext],
+	prevNode parser.IFlowNodeContext,
+	output string,
+) {
+	if id := ctx.AST.Identifier(); id != nil {
+		analyzeIdentifier(ctx.Child(id), prevNode, output, true)
+		return
+	}
+	sourceType, _ := flowSourceType(ctx, prevNode, output)
+	analyzeRoutingTargetWithParam(ctx, prevNode, true, sourceType, types.Type{}, nil)
 }
 
 // entryTargetParam returns the entry's `: param` target, or "" if it has none. It
@@ -1000,9 +1023,9 @@ func analyzeRoutingEntryChain(
 	}
 }
 
-// isBodyInPlace reports whether the flow node is a stage or sequence that runs in
+// IsBodyInPlace reports whether the flow node is a stage or sequence that runs in
 // place, which is a self-contained routing target.
-func isBodyInPlace(node parser.IFlowNodeContext) bool {
+func IsBodyInPlace(node parser.IFlowNodeContext) bool {
 	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil ||
 		node.InlineBody() != nil
 }
@@ -1188,7 +1211,12 @@ func analyzeRoutingTargetWithParam(
 			)
 		}
 	} else if idNode := ctx.AST.Identifier(); idNode != nil {
-		analyzeIdentifier(ctx.Child(idNode), prevNode, isLastNode)
+		analyzeIdentifier(
+			ctx.Child(idNode),
+			prevNode,
+			ir.DefaultOutputParam,
+			isLastNode,
+		)
 	} else if expr := ctx.AST.Expression(); expr != nil {
 		AnalyzeSingleExpression(ctx.Child(expr))
 	}

@@ -6189,36 +6189,81 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
-			It("Should reject a bare routing entry target", func(ctx SpecContext) {
-				resolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.Bool()),
-						ID:   10107,
-					},
-					{
-						Name: "vlv_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.Bool()),
-						ID:   10108,
-					},
-				}
-				source := `
+			It(
+				"Should feed the routed output into a bare channel",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "flag",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.Bool()),
+							ID:   10107,
+						},
+						{
+							Name: "vlv_cmd",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10108,
+						},
+					}
+					source := `
 				flag -> select() -> {
 				    false: vlv_cmd
 				}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
-				)
-				Expect(diagnostics.Ok()).To(BeFalse())
-				Expect(diagnostics.String()).To(
-					ContainSubstring("must be a full statement"),
-				)
-			})
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diagnostics := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+
+					selectNode := findNodeByType(inter.Nodes, "select")
+					falseEdge := findEdgeBySourceParam(inter.Edges, "false")
+					Expect(falseEdge.Source.Node).To(Equal(selectNode.Key))
+					Expect(falseEdge.Kind).To(Equal(ir.EdgeKindContinuous))
+					Expect(
+						findNodeByKey(inter.Nodes, falseEdge.Target.Node).Type,
+					).To(Equal("write"))
+				},
+			)
+
+			It(
+				"Should start a bare sequence only on a true routed output",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "flag",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.Bool()),
+							ID:   10107,
+						},
+					}
+					source := `
+				sequence alarm {
+				    stage active {}
+				}
+
+				flag -> select() -> {
+				    true: alarm
+				}`
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diagnostics := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+
+					selectNode := findNodeByType(inter.Nodes, "select")
+					alarm := findTopLevelScope(inter, "alarm")
+					Expect(alarm.Activations).To(HaveLen(1))
+					Expect(alarm.Activations[0].On).To(Equal(
+						ir.Handle{Node: selectNode.Key, Param: "true"},
+					))
+					Expect(alarm.Activations[0].Kind).To(Equal(ir.EdgeKindConditional))
+				},
+			)
 
 			It(
 				"Should gate a select branch transition on the entry's constant",
