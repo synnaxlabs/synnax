@@ -233,17 +233,15 @@ mod tests {
         remover.join().unwrap();
     }
 
-    /// Keeps a file of the log directory pending removal while the archive is written.
+    /// Marks the file or empty directory at `path` for removal and returns the handle
+    /// that keeps the removal pending until it is dropped.
     #[cfg(windows)]
-    #[test]
-    fn archives_the_logs_while_a_file_in_them_is_pending_removal() {
+    fn hold_pending_removal(path: &Path) -> File {
         use std::os::windows::fs::OpenOptionsExt;
         use std::os::windows::io::AsRawHandle;
 
-        #[repr(C)]
-        struct DispositionInfo {
-            delete_file: u8,
-        }
+        const DELETE: u32 = 0x0001_0000;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
         const FILE_DISPOSITION_INFO: i32 = 4;
         #[link(name = "kernel32")]
         unsafe extern "system" {
@@ -255,33 +253,37 @@ mod tests {
             ) -> i32;
         }
 
+        let handle = std::fs::OpenOptions::new()
+            .access_mode(DELETE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+            .unwrap();
+        let delete_file = 1u8;
+        // SAFETY: the handle has delete access, and the flag outlives the call.
+        let set = unsafe {
+            SetFileInformationByHandle(
+                handle.as_raw_handle(),
+                FILE_DISPOSITION_INFO,
+                std::ptr::from_ref(&delete_file).cast(),
+                1,
+            )
+        };
+        assert_ne!(set, 0, "{}", io::Error::last_os_error());
+        let err = std::fs::metadata(path).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        handle
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn archives_the_logs_without_a_file_pending_removal() {
         let dir = tempfile::tempdir().unwrap();
         let logs = dir.path().join("logs");
         std::fs::create_dir_all(&logs).unwrap();
         std::fs::write(logs.join(LOG), "a log line\n").unwrap();
         let pending = logs.join("pending.log");
         std::fs::write(&pending, "removed\n").unwrap();
-        const DELETE: u32 = 0x0001_0000;
-        let handle = std::fs::OpenOptions::new()
-            .access_mode(DELETE)
-            .open(&pending)
-            .unwrap();
-        let info = DispositionInfo { delete_file: 1 };
-        // SAFETY: the handle is open with delete access, and info outlives the call.
-        let set = unsafe {
-            SetFileInformationByHandle(
-                handle.as_raw_handle(),
-                FILE_DISPOSITION_INFO,
-                std::ptr::from_ref(&info).cast(),
-                size_of::<DispositionInfo>() as u32,
-            )
-        };
-        assert_ne!(set, 0, "{}", io::Error::last_os_error());
-        assert_eq!(
-            File::open(&pending).unwrap_err().kind(),
-            io::ErrorKind::PermissionDenied
-        );
-
+        let _held = hold_pending_removal(&pending);
         let dest = dir.path().join("out.zip");
         let history = History::default();
         export(
@@ -294,12 +296,28 @@ mod tests {
             &logs,
         )
         .unwrap();
-        drop(handle);
+        let mut archive = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
+        assert!(archive.by_name("logs/core.log").is_ok());
+        assert!(archive.by_name("logs/pending.log").is_err());
+    }
 
-        let archive = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
-        let names: Vec<_> = archive.file_names().collect();
-        assert!(names.contains(&"logs/core.log"), "{names:?}");
-        assert!(!names.contains(&"logs/pending.log"), "{names:?}");
+    #[cfg(windows)]
+    #[test]
+    fn returns_a_log_pending_removal_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(LOG), "removed\n").unwrap();
+        let _held = hold_pending_removal(&dir.path().join(LOG));
+        assert_eq!(log_tail(dir.path()).unwrap(), "");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sums_a_tree_without_a_directory_pending_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("one"), [0; 10]).unwrap();
+        std::fs::create_dir(dir.path().join("pending")).unwrap();
+        let _held = hold_pending_removal(&dir.path().join("pending"));
+        assert_eq!(dir_size(dir.path()).unwrap(), 10);
     }
 
     #[test]
