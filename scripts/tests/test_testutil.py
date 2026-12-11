@@ -33,3 +33,26 @@ class TestFakeGH:
         assert gh_exit_code(gh, "api", "first") == 0
         assert gh_exit_code(gh, "api", "second") == 1
         assert gh_exit_code(gh, "api", "second") == 0
+
+    def test_answers_a_sequence_in_order_and_repeats_the_last(
+        self, tmp_path: Path
+    ) -> None:
+        """Should give each call the next answer, fail on a failure answer, and repeat
+        the last answer."""
+        gh = FakeGH(tmp_path)
+        gh.serve("api graphql", {"n": 0})
+        gh.serve_each("api graphql", {"n": 1}, FakeGH.failure("boom"), {"n": 2})
+
+        def call() -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [str(gh.bin_dir / "gh"), "api", "graphql", "--jq", ".n"],
+                capture_output=True,
+                text=True,
+            )
+
+        assert call().stdout == "1\n"
+        failed = call()
+        assert failed.returncode == 1
+        assert "boom" in failed.stderr
+        assert call().stdout == "2\n"
+        assert call().stdout == "2\n"

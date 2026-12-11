@@ -66,9 +66,7 @@ protected:
     /// @brief runs the scan after count earlier scans.
     void scan(const std::size_t count = 0) {
         common::Scanner &base = *this->scanner;
-        ASSERT_TRUE(
-            ASSERT_NIL_P(base.scan(common::ScannerContext{.count = count})).empty()
-        );
+        ASSERT_NIL(base.scan(common::ScannerContext{.count = count}));
     }
 
     /// @brief returns the devices on the rack of the scanner.
@@ -221,10 +219,7 @@ TEST_F(ScannerTest, ReportsAFailedWriteAsPartial) {
         std::make_unique<Store>(this->client)
     );
     common::Scanner &base = *this->scanner;
-    ASSERT_OCCURRED_AS_P(
-        base.scan(common::ScannerContext{}),
-        common::PARTIAL_SCAN_ERROR
-    );
+    ASSERT_OCCURRED_AS(base.scan(common::ScannerContext{}), common::PARTIAL_SCAN_ERROR);
 }
 
 /// @brief it should map only the LJM connection types that a scan reports.

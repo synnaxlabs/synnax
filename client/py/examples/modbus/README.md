@@ -202,7 +202,7 @@ Common configurations:
 - **Fast devices**: Up to 1 kHz for high-speed Modbus
 - **Slow devices**: 0.1-1 Hz for slow-updating sensors
 
-**Stream Rate**: Can match sample rate or be lower to buffer samples. For example, 10 Hz
+**Stream rate**: Can match sample rate or be lower to buffer samples. For example, 10 Hz
 sampling with 10 Hz streaming sends every sample immediately.
 
 ## Troubleshooting

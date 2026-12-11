@@ -143,6 +143,7 @@ var _ = Describe("Codec", func() {
 		)
 		It("should keep the stored name", func() {
 			Expect(xtypes.Name[v0.Arc]()).To(Equal("Arc"))
+			Expect(xtypes.Name[*v0.Arc]()).To(Equal("Arc"))
 		})
 	})
 })
