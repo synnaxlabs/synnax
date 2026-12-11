@@ -7,16 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
-import * as z from "zod";
-
-import { v0, v1, v2 } from "@/feature/opcua/device/types/versions";
+import { v0 } from "@/feature/opcua/device/types/versions";
 
 export const MAKE = v0.MAKE;
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
 export const INTEGRATION_KEY = "opc";
-const makeZ = v0.makeZ;
 
 export const BASIC128_RSA15_SECURITY_POLICY = v0.BASIC128_RSA15_SECURITY_POLICY;
 export const BASIC256_SECURITY_POLICY = v0.BASIC256_SECURITY_POLICY;
@@ -26,16 +22,3 @@ export const AES128_SHA256_RSAOAEP_SECURITY_POLICY =
 export const AES256_SHA256_RSAPSS_SECURITY_POLICY =
   v0.AES256_SHA256_RSAPSS_SECURITY_POLICY;
 export type SecurityPolicy = v0.SecurityPolicy;
-
-const propertiesZ: z.ZodType<v2.Properties> = v2.propertiesZ
-  .or(v1.propertiesZ.transform(v2.propertiesMigration))
-  .or(
-    v0.propertiesZ.transform(v1.propertiesMigration).transform(v2.propertiesMigration),
-  );
-export const ZERO_PROPERTIES = v2.ZERO_PROPERTIES;
-
-export const SCHEMAS = {
-  properties: propertiesZ,
-  make: makeZ,
-  model: z.string(),
-} as const satisfies device.DeviceSchemas<typeof propertiesZ, typeof makeZ>;
