@@ -26,6 +26,7 @@ import { primitive } from "@synnaxlabs/x";
 import { useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
+import { DescriptionField } from "@/platform/channel/DescriptionField";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
@@ -160,6 +161,7 @@ const Calculated = ({
               </>
             )}
           </Flex.Box>
+          <DescriptionField />
         </Form.Form>
       </Modal.Body>
       <Modal.Footer>

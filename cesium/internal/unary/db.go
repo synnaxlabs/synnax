@@ -86,6 +86,13 @@ func (db *DB) WriteCursor(ts telem.TimeStamp) (telem.Alignment, error) {
 	return db.leadingAlignment.Next()
 }
 
+// NewAlignment returns the first alignment of a new alignment domain of the channel. No
+// writer of the channel takes an alignment in that domain, so a caller stamps samples
+// that it does not store with it. It returns an error when no domain is left.
+func (db *DB) NewAlignment() (telem.Alignment, error) {
+	return db.leadingAlignment.Next()
+}
+
 // OpenHold holds tr so that writers that open on it wait until the caller calls
 // release. It returns whether db has data in tr, or true if a writer claims part of tr.
 // Close refuses until release.
