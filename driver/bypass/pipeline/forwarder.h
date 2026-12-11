@@ -192,7 +192,7 @@ struct ForwarderConfig {
     /// @brief the most frames between two commits of a spill replay. After a lost Core
     /// writer, the Core can hold the frames since the last commit, and the next writer
     /// learns this with one open for each of them.
-    size_t commit_frames = 256;
+    size_t commit_frames = 65536;
     /// @brief warns while the queue lags, as report() says. Once a frame drops, it
     /// reports the drop count instead, and leaves the final count when the forwarder
     /// closes. Called from the forwarder thread only.
