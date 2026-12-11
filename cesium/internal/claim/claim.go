@@ -404,9 +404,10 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 
 // Release releases the claim, which the caller must do once. When the claim is the last
 // of its region, Release calls closeLast with the resource of the region and returns
-// its error: a Set closes no resource itself. Until closeLast returns, opens, holds,
-// and ResourceAt on the time range of the region wait, as they wait for a region that
-// is opening.
+// its error: a Set closes no resource itself. closeLast runs with no lock held, and may
+// grow the region with Reach on the claim. Until closeLast returns, opens, holds, and
+// ResourceAt on the time range of the region wait, as they wait for a region that is
+// opening.
 func (c *Claim[R]) Release(closeLast func(R) error) error {
 	r := c.region
 	r.set.mu.Lock()

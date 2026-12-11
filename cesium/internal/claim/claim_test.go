@@ -626,6 +626,37 @@ var _ = Describe("Claim", func() {
 				Expect(s.ResourceAt(tr)).To(BeNil())
 			}),
 		)
+
+		It("Should keep a caller off the time range that the last claim reaches while "+
+			"it closes the resource", func() {
+			c := MustSucceed(s.Open(bounded(10 * telem.SecondTS)))
+			var (
+				grown   = make(chan struct{})
+				release = make(chan struct{})
+				closed  = make(chan struct{})
+				held    = make(chan struct{})
+			)
+			go func() {
+				defer GinkgoRecover()
+				Expect(c.Release(func(*int) error {
+					Expect(c.Reach(20 * telem.SecondTS)).To(Succeed())
+					close(grown)
+					<-release
+					return nil
+				})).To(Succeed())
+				close(closed)
+			}()
+			Eventually(grown).Should(BeClosed())
+			go func() {
+				defer GinkgoRecover()
+				MustSucceed(s.Hold((15 * telem.SecondTS).SpanRange(1)))()
+				close(held)
+			}()
+			Consistently(held).ShouldNot(BeClosed())
+			close(release)
+			Eventually(closed).Should(BeClosed())
+			Eventually(held).Should(BeClosed())
+		})
 	})
 
 	Describe("Use", func() {
