@@ -314,6 +314,28 @@ var _ = Describe("Paths", func() {
 			})
 		})
 
+		Describe("BodyMember", func() {
+			DescribeTable("Should return the stage or sequence at the path",
+				func(ctx SpecContext, path, name string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					Expect(fill.BodyMember(path)).To(HaveField("Name", name))
+				},
+				Entry("a member", "open", "open"),
+				Entry("a member of a member", "open.inner", "inner"),
+				Entry("a member two levels down", "open.inner.low", "low"),
+			)
+
+			DescribeTable("Should return nil for a path with no stage or sequence",
+				func(ctx SpecContext, path string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					Expect(fill.BodyMember(path)).To(BeNil())
+				},
+				Entry("a missing member", "nope"),
+				Entry("a missing member of a member", "open.nope"),
+				Entry("a variable of the body", "count"),
+			)
+		})
+
 		Describe("StageHolder", func() {
 			DescribeTable("Should return the first stage that the path goes into",
 				func(ctx SpecContext, path string) {

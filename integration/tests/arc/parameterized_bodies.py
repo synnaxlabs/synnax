@@ -731,7 +731,7 @@ sequence arg_main {
 }
 pb_start => arg_main
 
-// ──── a call of a sequence as an argument ────
+// ──── a variable for each of two calls ────
 sequence arg_cycle(at chan f32, level chan f32, echo chan f32) {
     stage low {
         1 -> at
@@ -746,23 +746,17 @@ stage arg_skip(go chan bool, alive chan f32, run sequence) {
     pb_arg_probe -> alive
     go => run.high
 }
-pb_start => arg_skip(
-    pb_arg_own_go_a,
-    pb_arg_own_alive_a,
-    arg_cycle(pb_arg_own_at_a, pb_arg_own_level, pb_arg_own_echo_a)
-)
-pb_start => arg_skip(
-    pb_arg_own_go_b,
-    pb_arg_own_alive_b,
-    arg_cycle(pb_arg_own_at_b, pb_arg_own_level, pb_arg_own_echo_b)
-)
+arg_own_a := arg_cycle(pb_arg_own_at_a, pb_arg_own_level, pb_arg_own_echo_a)
+arg_own_b := arg_cycle(pb_arg_own_at_b, pb_arg_own_level, pb_arg_own_echo_b)
+pb_start => arg_skip(pb_arg_own_go_a, pb_arg_own_alive_a, arg_own_a)
+pb_start => arg_skip(pb_arg_own_go_b, pb_arg_own_alive_b, arg_own_b)
 
-// ──── a variable as an argument ────
+// ──── a variable that a line starts as an argument ────
 arg_var := arg_cycle(pb_arg_var_at, pb_arg_var_level, pb_arg_var_echo)
 pb_start => arg_var
 pb_start => arg_skip(pb_arg_var_go, pb_arg_var_alive, arg_var)
 
-// ──── a sequence by its name as an argument ────
+// ──── a variable of a sequence with no parameters as an argument ────
 sequence arg_named {
     stage low {
         1 -> pb_arg_named_at
@@ -775,7 +769,8 @@ sequence arg_named {
 stage arg_start(go chan bool, run sequence) {
     go => run
 }
-pb_start => arg_start(pb_arg_named_go, arg_named)
+arg_named_var := arg_named
+pb_start => arg_start(pb_arg_named_go, arg_named_var)
 
 // ──── inline of a parameter ────
 stage arg_inline(run sequence) {
@@ -786,18 +781,15 @@ stage arg_inline_high(run sequence) {
 }
 arg_inl := arg_cycle(pb_arg_inl_top_at, pb_arg_inl_level, pb_arg_inl_top_echo)
 pb_arg_inl_go => arg_inline(arg_inl)
-pb_arg_inl_go => arg_inline_high(
-    arg_cycle(pb_arg_inl_end_at, pb_arg_inl_level, pb_arg_inl_end_echo)
-)
+arg_inl_end := arg_cycle(pb_arg_inl_end_at, pb_arg_inl_level, pb_arg_inl_end_echo)
+pb_arg_inl_go => arg_inline_high(arg_inl_end)
 
 // ──── a parameter as an argument ────
 stage arg_outer(go chan bool, run sequence) {
     inline arg_start(go, run)
 }
-pb_start => arg_outer(
-    pb_arg_pass_go,
-    arg_cycle(pb_arg_pass_at, pb_arg_pass_level, pb_arg_pass_echo)
-)
+arg_pass := arg_cycle(pb_arg_pass_at, pb_arg_pass_level, pb_arg_pass_echo)
+pb_start => arg_outer(pb_arg_pass_go, arg_pass)
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -1103,14 +1095,14 @@ class ParameterizedBodies(ArcCase):
     35. An inline call passes a stage of its sequence to a stage parameter. A line
         of the called stage names the parameter, and the sequence goes to that
         stage.
-    36. Two calls of one stage each pass a call of one sequence to a sequence
-        parameter. Each call has its own copy of the sequence. A line that names a
-        stage of the parameter starts that copy of the sequence at the stage, and
-        the stage that holds the line ends.
-    37. A call passes a variable to a sequence parameter. A line that names a stage
-        of the parameter moves the copy of the sequence of the variable to that
-        stage.
-    38. A call passes a sequence with no parameters by its name. A line that names
+    36. Two calls of one stage each pass a variable of one sequence to a sequence
+        parameter. A line that names a stage of the parameter starts the copy of
+        the sequence of that variable at the stage, and the stage that holds the
+        line ends. The copy of the other variable does not start.
+    37. A call passes a variable that a line starts to a sequence parameter. A line
+        that names a stage of the parameter moves the copy of the sequence of the
+        variable to that stage.
+    38. A call passes a variable of a sequence with no parameters. A line that names
         the parameter starts the copy of the sequence from its first stage.
     39. An inline names a sequence parameter. It runs a new copy of the sequence in
         place. With a stage after the parameter, the new copy of the sequence
@@ -1218,7 +1210,7 @@ class ParameterizedBodies(ArcCase):
         self._verify_two_variables_that_start_each_other()
         self._verify_folder_with_the_name_of_a_variable()
         self._verify_step_as_an_argument()
-        self._verify_call_as_an_argument()
+        self._verify_a_variable_for_each_call()
         self._verify_variable_as_an_argument()
         self._verify_name_as_an_argument()
         self._verify_inline_of_a_parameter()
@@ -1673,7 +1665,7 @@ class ParameterizedBodies(ArcCase):
         self.writer.write("pb_arg_step_level", 15.0)
         self.wait_for_eq("pb_arg_step_at", 2)
 
-    def _verify_call_as_an_argument(self) -> None:
+    def _verify_a_variable_for_each_call(self) -> None:
         self.log("Writing pb_arg_probe=1 for each copy of arg_skip to show it runs")
         self.writer.write("pb_arg_probe", 1.0)
         for call in ("a", "b"):

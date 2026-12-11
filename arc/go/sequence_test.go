@@ -12943,7 +12943,7 @@ var _ = Describe("Sequence", func() {
 				}`, `outer(s2)`),
 		)
 
-		Describe("A top-level stage or sequence as an argument", func() {
+		Describe("A variable of a stage or sequence as an argument", func() {
 			const monitor = `
 			stage monitor(hf sequence) {
 			    tank -> out_b
@@ -12979,8 +12979,6 @@ var _ = Describe("Sequence", func() {
 					out, _ = h.Flush()
 					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
 				},
-				Entry("a call of a sequence", `
-				start_a == 1 => monitor(hotfire(valve_a))`),
 				Entry("a variable", `
 				x := hotfire(valve_a)
 				start_a == 1 => monitor(x)`),
@@ -12988,45 +12986,39 @@ var _ = Describe("Sequence", func() {
 				stage outer(run sequence) {
 				    inline monitor(run)
 				}
-				start_a == 1 => outer(hotfire(valve_a))`),
-			)
-
-			DescribeTable(
-				"Should end the stage on the line that starts its parameter, and move "+
-					"the same copy on the next start",
-				func(ctx SpecContext, source string) {
-					h := open(ctx, monitor+source)
-					trigger(h, ctx, startA)
-					set(h, ctx, gate, 1)
-					h.Flush()
-
-					level(h, ctx, 6)
-					out, _ := h.Flush()
-					Expect(written(out, outB)).To(BeFalse())
-
-					set(h, ctx, gate, 2)
-					out, _ = h.Flush()
-					Expect(written(out, valveA)).To(BeFalse())
-
-					trigger(h, ctx, startA)
-					set(h, ctx, gate, 2)
-					out, _ = h.Flush()
-					Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
-				},
-				Entry("a call of a sequence", `
-				start_a == 1 => monitor(hotfire(valve_a))`),
-				Entry("a variable", `
 				x := hotfire(valve_a)
-				start_a == 1 => monitor(x)`),
+				start_a == 1 => outer(x)`),
 			)
 
-			It("Should give each call its own copy, and a variable its one copy", func(
-				ctx SpecContext,
-			) {
+			It("Should end the stage on the line that starts its parameter, and move "+
+				"the same copy on the next start", func(ctx SpecContext) {
 				h := open(ctx, monitor+`
-				x := hotfire(valve_b)
-				start_a == 1 => monitor(hotfire(valve_a))
-				start_b == 1 => monitor(x)`)
+				x := hotfire(valve_a)
+				start_a == 1 => monitor(x)`)
+				trigger(h, ctx, startA)
+				set(h, ctx, gate, 1)
+				h.Flush()
+
+				level(h, ctx, 6)
+				out, _ := h.Flush()
+				Expect(written(out, outB)).To(BeFalse())
+
+				set(h, ctx, gate, 2)
+				out, _ = h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+
+				trigger(h, ctx, startA)
+				set(h, ctx, gate, 2)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
+			})
+
+			It("Should give each variable its one copy", func(ctx SpecContext) {
+				h := open(ctx, monitor+`
+				a := hotfire(valve_a)
+				b := hotfire(valve_b)
+				start_a == 1 => monitor(a)
+				start_b == 1 => monitor(b)`)
 				trigger(h, ctx, startA)
 				set(h, ctx, gate, 1)
 				out, _ := h.Flush()
@@ -13047,7 +13039,8 @@ var _ = Describe("Sequence", func() {
 				stage begin(run sequence) {
 				    gate == 1 => run
 				}
-				start_a == 1 => begin(fill(10, valve_a))`)
+				f := fill(10, valve_a)
+				start_a == 1 => begin(f)`)
 				trigger(h, ctx, startA)
 				out, _ := h.Flush()
 				Expect(written(out, valveA)).To(BeFalse())
@@ -13068,7 +13061,8 @@ var _ = Describe("Sequence", func() {
 					stage again(run sequence) {
 					    `+line+`
 					}
-					start_a == 1 => again(fill(10, valve_a))`)
+					f := fill(10, valve_a)
+					start_a == 1 => again(f)`)
 					trigger(h, ctx, startA)
 					out, _ := h.Flush()
 					Expect(lastU8(out, valveA)).To(Equal(first))
@@ -13094,7 +13088,8 @@ var _ = Describe("Sequence", func() {
 				    0 -> valve_a
 				    tank -> out_a
 				}
-				start_a == 1 => watch(vent)`)
+				v := vent
+				start_a == 1 => watch(v)`)
 				trigger(h, ctx, startA)
 				trigger(h, ctx, gate)
 				out, _ := h.Flush()

@@ -848,38 +848,62 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				}
 			}
 		`),
-		Entry("the name of a top-level sequence", `start => monitor(hotfire)`),
 		Entry("a variable that names a copy of a sequence", `start => monitor(x)`),
 		Entry("a member of a variable", `start => watch(x.s2)`),
-		Entry("a call of a sequence with parameters", `start => monitor(fill(10.0))`),
+		Entry("a variable that names a copy of a sequence with parameters", `
+			f := fill(10.0)
+			start => monitor(f)
+		`),
 		Entry("the declaration of a variable", `
-			a := monitor(hotfire)
+			a := monitor(x)
 			start => a
 		`),
 		Entry("a member of the parameter after an arrow", `
 			stage jump(hf sequence) {
 				skip => hf.s1
 			}
-			start => jump(hotfire)
+			start => jump(x)
 		`),
 		Entry("a member of a parameter as an argument", `
 			stage outer(r sequence) {
 				inline watch(r.s2)
 			}
-			start => outer(hotfire)
+			start => outer(x)
 		`),
 		Entry("the parameter after inline", `
 			stage again(r sequence) {
 				inline r
 			}
-			start => again(hotfire)
+			start => again(x)
 		`),
 		Entry("a member of the parameter after inline", `
 			stage again(r sequence) {
 				inline r.s1
 			}
-			start => again(hotfire)
+			start => again(x)
 		`),
+	)
+
+	DescribeTable("Should tell the user to pass a variable for a top-level body",
+		func(bCtx SpecContext, source, note string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.FuncArgValue.Code))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(note))
+			Expect(d.Fixes).To(BeEmpty())
+		},
+		Entry(
+			"a name",
+			`start => monitor(hotfire)`,
+			"declare a variable, such as x := hotfire, and pass the variable",
+		),
+		Entry(
+			"a call",
+			`start => monitor(fill(10.0))`,
+			"declare a variable, such as x := fill(...), and pass the variable",
+		),
 	)
 
 	DescribeTable("Invalid",
@@ -963,15 +987,39 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				"must be a stage",
 		),
 		Entry(
-			"a sequence with parameters and no call",
-			`start => monitor(fill)`,
-			"invalid transition target: fill has parameters",
+			"the name of a top-level sequence",
+			`start => monitor(hotfire)`,
+			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+				"cannot be the top-level sequence 'hotfire'",
 		),
 		Entry(
-			"a call of a sequence with a missing argument",
-			`start => monitor(fill())`,
-			"missing required argument: parameter 'limit' of sequence 'fill'",
+			"a call of a top-level sequence",
+			`start => monitor(fill(10.0))`,
+			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+				"cannot be the top-level sequence 'fill'",
 		),
+		Entry(
+			"a top-level sequence with parameters and no call",
+			`start => monitor(fill)`,
+			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+				"cannot be the top-level sequence 'fill'",
+		),
+		Entry("a top-level stage in an inline call", `
+			stage vent {
+				0.0 -> valve
+			}
+			sequence main {
+				stage press {
+					inline watch(vent)
+				}
+			}
+		`, "invalid argument value: argument for parameter 'target' of stage 'watch' "+
+			"cannot be the top-level stage 'vent'"),
+		Entry("a top-level sequence in the declaration of a variable", `
+			a := monitor(hotfire)
+			start => a
+		`, "invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+			"cannot be the top-level sequence 'hotfire'"),
 		Entry("a call of the parameter", `
 			stage bad(r sequence) {
 				start => r(1.0)
