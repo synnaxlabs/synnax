@@ -325,12 +325,16 @@ func (e *engine) checkTails() {
 }
 
 // tailDamaged reports whether the tail of the open segment seg of key fails its check
-// against its durable length and tail checksum.
+// against its durable length and tail checksum. It returns the errors of the read and
+// of the close of the segment file.
 func (e *engine) tailDamaged(key ChannelKey, seg state.Segment) (bool, error) {
 	h := e.budget.Open(e.fs, segmentName(key, seg.ID))
 	c := e.committed(key, seg)
 	_, damaged, _, err := c.Damage(h)
-	return damaged, errors.Join(err, h.Close())
+	if err = errors.Join(err, h.Close()); err != nil {
+		return false, err
+	}
+	return damaged, nil
 }
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
