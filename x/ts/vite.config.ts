@@ -12,9 +12,13 @@
 import { lib } from "@synnaxlabs/vite-plugin";
 import { defineConfig } from "vite";
 
+import { DIRECTORIES } from "./scripts/directories";
+
 export default defineConfig({
   base: "/x/",
-  plugins: [lib({ name: "x", transpiled: true, namespaces: true })],
+  plugins: [
+    lib({ name: "x", transpiled: true, namespaces: true, directories: DIRECTORIES }),
+  ],
   test: {
     setupFiles: ["src/testutil/setup.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],

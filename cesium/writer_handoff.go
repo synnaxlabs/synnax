@@ -13,18 +13,22 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Handoff closes w and opens a writer of cfg on the clock of w in its place, in a new
-// stretch. It fails when w has uncommitted samples. On an error, Handoff closes w, and
-// its error names the clock and the time range of the samples it dropped. A handoff
-// fails on a start of cfg in stored data, as an open does. Handoff fails on the old
-// layout, where each writer of a clock stays open. An error that refuses w before the
-// open of the next writer is marked with ErrHandoffRefused.
+// Handoff hands w to the next holder of its clock as a writer of cfg, in a new stretch.
+// When cfg writes the keys of w with the same bound, from a start after the samples of
+// its open segments, w goes on in place with them, and with no file I/O or sync.
+// Otherwise, Handoff closes w and opens a writer of cfg. It fails when w has
+// uncommitted samples. On an error, Handoff closes w, and its error names the clock and
+// the time range of the samples it dropped. A handoff fails on a start of cfg in stored
+// data, as an open does. Handoff fails on the old layout, where each writer of a clock
+// stays open. An error that refuses w before the next writer opens or moves is marked
+// with ErrHandoffRefused.
 func (db *DB) Handoff(
 	ctx context.Context,
 	w *Writer,
@@ -88,8 +92,10 @@ func checkHandoff(w *Writer, cfg WriterConfig) error {
 	return nil
 }
 
-// handoffLog closes w and opens a writer of cfg. It fails when w has uncommitted
-// samples, which the pointer log layout does not move.
+// handoffLog breaks the stretch of w, then moves w in place to cfg, or closes w and
+// opens a writer of cfg. It fails when w has uncommitted samples, which the pointer log
+// layout does not move. It commits nothing, so at a close the samples of a key that the
+// last commit of w held drop.
 func (db *DB) handoffLog(
 	ctx context.Context,
 	w *Writer,
@@ -100,6 +106,24 @@ func (db *DB) handoffLog(
 			errors.ErrUnsupported,
 			"the pointer log layout does not move uncommitted samples",
 		), ErrHandoffRefused)
+	}
+	if err := w.log.breakStretch(); err != nil {
+		return nil, errors.Mark(err, ErrHandoffRefused)
+	}
+	cfg.Channels = lo.Uniq(cfg.Channels)
+	if cfg.Bounded == w.cfg.Bounded && w.log.writes(cfg.Channels) {
+		start := cfg.Start
+		if start.IsZero() {
+			start = telem.NewTimeStamp(db.clock.Now())
+		}
+		moved, err := w.log.handOn(ctx, start, cfg.Holder)
+		if err != nil {
+			return nil, err
+		}
+		if moved {
+			w.cfg, w.autoCommit = cfg, *cfg.EnableAutoCommit
+			return w, nil
+		}
 	}
 	if err := w.Close(); err != nil {
 		return nil, errors.Mark(err, ErrHandoffRefused)

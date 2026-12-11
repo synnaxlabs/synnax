@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { uuid } from "@synnaxlabs/x";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { addressedTo, linked, list, retrieve } from "@/server/invitation";
 import { NOW } from "@/server/license/testutil";
 import { createInvitation, createOrganization } from "@/testutil";
@@ -19,16 +19,11 @@ import { createInvitation, createOrganization } from "@/testutil";
 const at = (iso: string): Date => new Date(iso);
 
 describe("invitation", () => {
-  let store: Memory;
+  const store = useMemory();
   let acme: schema.Organization;
   let globex: schema.Organization;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     acme = await createOrganization(store, { kind: "team", clerkOrgID: "org_acme" });
     globex = await createOrganization(store, {
       kind: "team",

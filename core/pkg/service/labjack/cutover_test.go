@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -34,9 +33,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -371,7 +367,7 @@ var _ = Describe("Cutover", func() {
 		Entry("T8", "LJM_dtT8", device.ModelT8),
 	)
 
-	It("Should warn when a device leaves its group", func(ctx SpecContext) {
+	It("Should keep the group of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
 		g := group.Group{Name: "Pumps", Parent: new(rackKey.ResourceID())}
 		inTx(ctx, func(tx gorp.Tx) error {
@@ -380,20 +376,7 @@ var _ = Describe("Cutover", func() {
 		inTx(ctx, func(tx gorp.Tx) error {
 			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
 		})
-		core, logs := observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
-		MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-			DB:              node.DB,
-			Status:          stat,
-			Legacy:          devices,
-			Channel:         channels,
-			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
-		}))
-		Expect(logs.FilterMessageSnippet("left its group").
-			FilterField(zap.String("key", d.Key)).
-			Len()).To(Equal(1))
+		Expect(retrieve(ctx, openLabJack(ctx), d.Key).Group).To(Equal(&g.Key))
 	})
 
 	It("Should replace a typed device that already holds the serial", func(
@@ -423,7 +406,7 @@ var _ = Describe("Cutover", func() {
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
 	})
 
-	It("Should keep a typed device when its legacy row is quarantined", func(
+	It("Should keep a typed device when its legacy row is dropped", func(
 		ctx SpecContext,
 	) {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
@@ -524,15 +507,10 @@ var _ = Describe("Cutover", func() {
 	})
 
 	DescribeTable(
-		"Should quarantine a device that cannot move",
+		"Should drop a device that cannot move",
 		func(ctx SpecContext, d legacy.Device) {
-			d = createLegacy(ctx, d)
+			createLegacy(ctx, d)
 			svc := openLabJack(ctx)
-			b, closer := MustSucceed2(
-				node.DB.Get([]byte("sy_device_quarantine/" + d.Key)),
-			)
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(d.Key))
 			Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		},
@@ -545,11 +523,11 @@ var _ = Describe("Cutover", func() {
 		}),
 	)
 
-	It("Should quarantine a device with a port its model does not have", func(
+	It("Should drop a device with a port its model does not have", func(
 		ctx SpecContext,
 	) {
 		keys := createChannels(ctx, 1)
-		d := createLegacy(ctx, legacy.Device{
+		createLegacy(ctx, legacy.Device{
 			Key:   "440010001",
 			Model: "LJM_dtT4",
 			Properties: msgpack.EncodedJSON{
@@ -558,9 +536,6 @@ var _ = Describe("Cutover", func() {
 		})
 		svc := openLabJack(ctx)
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
-		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + d.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring("AIN48"))
 	})
 
 	DescribeTable("Should refuse to delete a moved device that a task config uses",

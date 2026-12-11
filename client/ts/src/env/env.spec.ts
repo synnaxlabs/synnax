@@ -333,6 +333,18 @@ describe("resolveInsecure", () => {
       env.resolveInsecure({ insecure: true, secure: true }, { warn: false }),
     ).toThrow("insecure and secure disagree");
   });
+
+  it("should reject insecure true with a TLS proxy", () => {
+    expect(() =>
+      env.resolveInsecure({ insecure: true, tlsProxy: "http://127.0.0.1:5000" }),
+    ).toThrow("tlsProxy requires TLS");
+  });
+
+  it("should allow insecure false with a TLS proxy", () => {
+    expect(
+      env.resolveInsecure({ insecure: false, tlsProxy: "http://127.0.0.1:5000" }),
+    ).toBe(false);
+  });
 });
 
 describe("resolveParams with Synnax Desktop", () => {
@@ -448,11 +460,15 @@ describe("resolveParams with Synnax Desktop", () => {
     expect(error).toHaveProperty("message", "give a host, or set SYNNAX_CLIENT_HOST");
   });
 
-  it("should not name Synnax Desktop when Deno cannot read the file", () => {
+  it("should name the Deno permission that hid Synnax Desktop", () => {
     const cause = notCapable();
     const error = thrown(reading(cause));
     expect(error).toBeInstanceOf(ValidationError);
-    expect(error).toHaveProperty("message", "give a host, or set SYNNAX_CLIENT_HOST");
+    expect(error).toHaveProperty(
+      "message",
+      "give a host, or set SYNNAX_CLIENT_HOST. Deno has no permission to look for " +
+        "Synnax Desktop: Requires env access",
+    );
     expect(error).toHaveProperty("cause", cause);
   });
 
@@ -1045,5 +1061,49 @@ describe("resolveParams with SYNNAX_CLIENT_CA_CERT", () => {
         env.nodeSystem()?.readFile(join(tmpdir(), "synnax-missing.pem")),
       ).toBeNull();
     });
+  });
+});
+
+describe("resolveParams with tlsProxy", () => {
+  const PROXY = "http://127.0.0.1:5000/secret";
+  const system = files({ "~/ca.pem": PEM });
+
+  it.each<[string, env.Env]>([
+    ["SYNNAX_CLIENT_CA_CERT", { SYNNAX_CLIENT_CA_CERT: "~/ca.pem" }],
+    ["SYNNAX_CA_CERT", { SYNNAX_CA_CERT: "~/ca.pem" }],
+    ["SYNNAX_CLIENT_INSECURE", { SYNNAX_CLIENT_INSECURE: "true" }],
+    ["SYNNAX_SECURE", { SYNNAX_SECURE: "false" }],
+  ])("should not read %s", (_, vars) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const resolved = env.resolveParams({ host: "rig", tlsProxy: PROXY }, vars, system);
+    expect(resolved.insecure).toBe(false);
+    expect(resolved.caCert).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("should not take insecure from Synnax Desktop", () => {
+    const system = desktop({ ...DESKTOP_FILE, insecure: true });
+    expect(env.resolveParams({ tlsProxy: PROXY }, {}, system).insecure).toBe(false);
+  });
+
+  it("should keep a caCert of the params", () => {
+    const resolved = env.resolveParams({ host: "rig", caCert: PEM, tlsProxy: PROXY });
+    expect(resolved.caCert).toBe(PEM);
+  });
+
+  it.each<[string, env.Given]>([
+    ["insecure true", { insecure: true }],
+    ["secure false", { secure: false }],
+  ])("should reject %s", (_, params) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() =>
+      env.resolveParams({ host: "rig", tlsProxy: PROXY, ...params }),
+    ).toThrow(
+      new ValidationError(
+        "tlsProxy requires TLS; leave insecure out or set it to false",
+      ),
+    );
+    warn.mockRestore();
   });
 });

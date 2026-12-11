@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -37,9 +36,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -143,11 +139,8 @@ var _ = Describe("Cutover", func() {
 		return d
 	}
 
-	expectQuarantined := func(ctx context.Context, svc *ni.Service, key legacy.Key) {
+	expectDropped := func(ctx context.Context, svc *ni.Service, key legacy.Key) {
 		GinkgoHelper()
-		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(key))
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(devices.NewRetrieve().
 			Where(legacy.MatchKeys(key)).
@@ -276,7 +269,7 @@ var _ = Describe("Cutover", func() {
 		Expect(got.Details.Device).To(Equal(typed.Key))
 	})
 
-	It("Should warn when a device leaves its group", func(ctx SpecContext) {
+	It("Should keep the group of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{
 			Key:        "01BB4F2A",
 			Name:       "Module",
@@ -290,19 +283,7 @@ var _ = Describe("Cutover", func() {
 		inTx(ctx, func(tx gorp.Tx) error {
 			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
 		})
-		core, logs := observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
-		MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
-			DB:              node.DB,
-			Status:          stat,
-			Legacy:          devices,
-			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
-		}))
-		Expect(logs.FilterMessageSnippet("left its group").
-			FilterField(zap.String("key", d.Key)).
-			Len()).To(Equal(1))
+		Expect(retrieveDevice(ctx, openNI(ctx), d.Key).Group).To(Equal(&g.Key))
 	})
 
 	It("Should take the alias from the location", func(ctx SpecContext) {
@@ -457,7 +438,7 @@ var _ = Describe("Cutover", func() {
 	})
 
 	DescribeTable(
-		"Should quarantine a device that cannot move",
+		"Should drop a device that cannot move",
 		func(ctx SpecContext, props msgpack.EncodedJSON) {
 			createLegacy(ctx, legacy.Device{
 				Key:        "01BB4F2A",
@@ -465,7 +446,7 @@ var _ = Describe("Cutover", func() {
 				Make:       "NI",
 				Properties: props,
 			})
-			expectQuarantined(ctx, openNI(ctx), "01BB4F2A")
+			expectDropped(ctx, openNI(ctx), "01BB4F2A")
 		},
 		Entry("properties that do not decode", msgpack.EncodedJSON{
 			"resource_name": "Dev1",
@@ -699,7 +680,7 @@ var _ = Describe("Cutover", func() {
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(2))
 	})
 
-	It("Should move a module of a quarantined chassis as a standalone device", func(
+	It("Should move a module of a dropped chassis as a standalone device", func(
 		ctx SpecContext,
 	) {
 		createLegacy(ctx, legacy.Device{
@@ -718,9 +699,6 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"resource_name": "cDAQ1Mod1"},
 		})
 		svc := openNI(ctx)
-		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + parent)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(parent))
 		Expect(svc.Chassis.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(retrieveDevice(ctx, svc, "01BB4F2A").Chassis).To(BeNil())
 	})
