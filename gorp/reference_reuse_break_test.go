@@ -31,7 +31,7 @@ type decodeHookCodec struct {
 }
 
 func (c *decodeHookCodec) Decode(data []byte, value any) error {
-	if _, ok := value.(**refDevice); ok {
+	if _, ok := value.(*refDevice); ok {
 		if h := c.hook.Swap(nil); h != nil {
 			(*h)()
 		}
@@ -52,7 +52,7 @@ var _ = Describe("Reused links", func() {
 	It(
 		"Should record the links of the written entry when the index loads mid-write",
 		func(ctx SpecContext) {
-			kvs := &blockingDB{DB: memkv.New(), release: make(chan struct{})}
+			kvs := newBlockingDB()
 			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
 			Expect(gorp.NewCreate[uint32, *refRack]().
 				Entries(&[]*refRack{{Key: 1}, {Key: 2}}).
@@ -62,6 +62,7 @@ var _ = Describe("Reused links", func() {
 				Exec(ctx, pre)).To(Succeed())
 			codec := &decodeHookCodec{Codec: msgpack.Codec}
 			db := DeferClose(gorp.Wrap(kvs, gorp.WithCodec(codec)))
+			DeferCleanup(kvs.unblock)
 			StartRun(db.Run)
 			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
 				DB:   db,
@@ -86,7 +87,7 @@ var _ = Describe("Reused links", func() {
 			Expect(tx.Set(ctx, bytes.Clone(keys.Encode("d")), raw)).To(Succeed())
 			// The index finishes its load while the write reads the stored record.
 			hook := func() {
-				close(kvs.release)
+				kvs.unblock()
 				Expect(refs.rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
 				Expect(refs.parent.Get(ctx, nil, "p")).To(BeEmpty())
 				Expect(refs.labels.Get(ctx, nil, "l")).To(BeEmpty())

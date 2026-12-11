@@ -12,6 +12,7 @@ package gorp_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
@@ -274,7 +275,9 @@ var _ = Describe("Planned delete breaker 4", func() {
 		Expect(pins.NewRetrieve().Entries(&pn).Exec(ctx, tx)).To(Succeed())
 		Expect(notes.NewRetrieve().Entries(&ns).Exec(ctx, tx)).To(Succeed())
 		Expect(locks.NewRetrieve().Entries(&ls).Exec(ctx, tx)).To(Succeed())
-		return fmt.Sprint(cs, ts, ps, ss, gs, fs, pn, ns, ls)
+		return string(
+			MustSucceed(json.Marshal([]any{cs, ts, ps, ss, gs, fs, pn, ns, ls})),
+		)
 	}
 	// outcome runs f in a transaction that it rolls back, and returns the error of f
 	// and the state f leaves.

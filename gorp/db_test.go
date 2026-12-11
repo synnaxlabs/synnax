@@ -226,8 +226,9 @@ var _ = Describe("DB", func() {
 		Describe("Populate", func() {
 			var kvs *blockingDB
 			BeforeEach(func(ctx SpecContext) {
-				kvs = &blockingDB{DB: memkv.New(), release: make(chan struct{})}
+				kvs = newBlockingDB()
 				runDB = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
+				DeferCleanup(kvs.unblock)
 				Expect(gorp.WrapWriter[int32, *indexedEntry](runDB).
 					Set(ctx, &indexedEntry{ID: 1, Name: "a"})).To(Succeed())
 			})
@@ -240,7 +241,7 @@ var _ = Describe("DB", func() {
 					DeferCleanup(stop)
 					MustOpen(openTable(ctx))
 					cancel()
-					close(kvs.release)
+					kvs.unblock()
 					Expect(stop()).To(Succeed())
 					Expect(nameIdx.Get(ctx, runDB, "a")).Error().
 						To(MatchError(gorp.ErrIndexInvalid))
@@ -255,7 +256,7 @@ var _ = Describe("DB", func() {
 				closed := make(chan error, 1)
 				go func() { closed <- table.Close() }()
 				Consistently(closed).ShouldNot(Receive())
-				close(kvs.release)
+				kvs.unblock()
 				Eventually(closed).Should(Receive(BeNil()))
 				Expect(nameIdx.Get(ctx, runDB, "a")).Error().
 					To(MatchError(gorp.ErrIndexInvalid))

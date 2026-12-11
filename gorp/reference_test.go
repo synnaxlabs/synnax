@@ -2157,7 +2157,7 @@ var _ = Describe("Reference", func() {
 		It(
 			"Should end a probe that waits for the index when its context ends",
 			func(ctx SpecContext) {
-				kvs := &blockingDB{DB: memkv.New(), release: make(chan struct{})}
+				kvs := newBlockingDB()
 				db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
 				StartRun(db.Run)
 				racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
@@ -2170,7 +2170,7 @@ var _ = Describe("Reference", func() {
 					Name:       "device",
 					References: deviceRef.all(),
 				}))
-				DeferCleanup(func() { close(kvs.release) })
+				DeferCleanup(kvs.unblock)
 				canceled, cancel := context.WithCancel(ctx)
 				cancel()
 				Expect(deviceRef.rack.Get(canceled, nil, 1)).Error().

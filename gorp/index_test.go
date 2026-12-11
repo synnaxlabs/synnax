@@ -112,11 +112,20 @@ func (f *failOnceDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) 
 	return f.DB.OpenIterator(opts)
 }
 
-// blockingDB is a kv.DB whose iterators open only once release is closed.
+// blockingDB is a kv.DB whose iterators open only once unblock runs. A spec that
+// uses it calls DeferCleanup(unblock) after it opens a DB on it, so a failed spec does
+// not leave Close waiting on an index load.
 type blockingDB struct {
 	kv.DB
 	release chan struct{}
+	once    sync.Once
 }
+
+func newBlockingDB() *blockingDB {
+	return &blockingDB{DB: memkv.New(), release: make(chan struct{})}
+}
+
+func (b *blockingDB) unblock() { b.once.Do(func() { close(b.release) }) }
 
 func (b *blockingDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 	<-b.release
