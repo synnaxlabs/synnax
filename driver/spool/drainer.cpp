@@ -161,11 +161,15 @@ Drainer::open(Header &header, const x::telem::Timestamp start) const {
 }
 
 bool Drainer::prune(Header &header) const {
-    std::set<std::uint32_t> missing;
-    for (const auto key: header.channels)
-        if (const auto [_, err] = this->cfg.client->channels.retrieve(key);
-            err.matches(x::errors::NOT_FOUND))
-            missing.insert(key);
+    const auto [found, err] = this->cfg.client->channels.retrieve(
+        synnax::channel::Where{.key = header.channels},
+        {},
+        this->canceler
+    );
+    if (err) return false;
+    std::set<std::uint32_t> missing(header.channels.begin(), header.channels.end());
+    for (const auto &ch: found)
+        missing.erase(ch.key);
     if (missing.empty()) return false;
     Header kept = header;
     kept.channels.clear();
