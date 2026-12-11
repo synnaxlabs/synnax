@@ -989,14 +989,21 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	bind.Create(l.binder, t.ChannelCreate, l.Channel.Create, l.Channel.Replay())
+	bind.CreateRetrievable(
+		l.binder,
+		t.ChannelCreate,
+		l.Channel.Create,
+		l.Channel.Replay(),
+	)
 	bind.Retrieve(l.binder, t.ChannelRetrieve, l.Channel.Retrieve)
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
 	bind.Retrieve(l.binder, t.ImpactPlan, l.Impact.Plan)
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
-	t.ChannelDispatch.BindHandler(bind.Write(l.binder, l.Channel.Dispatch))
+	t.ChannelDispatch.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
+	)
 
 	// FRAME
 	t.FrameWriter.BindHandler(l.Framer.Write)
@@ -1020,7 +1027,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.GroupRetrieve, l.Group.Retrieve)
 
 	// BATCH
-	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
+	t.Batch.BindHandler(bind.WriteRetrievable(l.binder, l.Batch.Exec))
 
 	// RANGE
 	bind.Retrieve(l.binder, t.RangeRetrieve, l.Range.Retrieve)
@@ -1460,6 +1467,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:              cfg.Distribution.DB,
 		Framer:          cfg.Service.Framer,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
 		Errors:          cfg.Errors,
@@ -1472,13 +1480,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Channel, err = channel.NewService(channel.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		RBAC:    cfg.Service.RBAC,
-		Channel: cfg.Service.Channel,
-		Status:  cfg.Service.Status,
-		Holders: cfg.Service.TaskHolders,
-		Impact:  cfg.Service.Impact,
-		Tree:    cfg.Service.Tree,
+		DB:          cfg.Distribution.DB,
+		RBAC:        cfg.Service.RBAC,
+		Channel:     cfg.Service.Channel,
+		Status:      cfg.Service.Status,
+		Calculation: cfg.Service.Calculation,
+		Holders:     cfg.Service.TaskHolders,
+		Impact:      cfg.Service.Impact,
+		Tree:        cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}
@@ -1711,8 +1720,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Arc:             cfg.Service.Arc,
 		Status:          cfg.Service.Status,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
-		DispatchChannel: bind.Write(l.binder, l.Channel.Dispatch),
+		DispatchChannel: bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
 		Stopper:         cfg.Service.TaskStopper,
 	}); err != nil {
 		return nil, err

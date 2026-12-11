@@ -118,6 +118,28 @@ describe("Card", () => {
     expect(text).not.toMatch(/\d+d/);
   });
 
+  it("should show no start for a range with no start", async () => {
+    const rng = await createTestRange(client, {
+      name: uniqueName("unscheduled"),
+      timeRange: new TimeRange(TimeStamp.MAX, TimeStamp.MAX),
+    });
+    const container = await renderCard(rng);
+    expect(await screen.findByText("To do")).toBeTruthy();
+    expect(container.textContent.replace(rng.name, "")).not.toContain("2262");
+  });
+
+  it("should show no total for a planned child with no end", async () => {
+    const rng = await createAgo(uniqueName("run"), TimeSpan.hours(1), null);
+    const child = await createTestRange(client, {
+      name: uniqueName("planned"),
+      parent: rng.key,
+      timeRange: new TimeRange(TimeStamp.now().add(TimeSpan.HOUR), TimeStamp.MAX),
+    });
+    await renderCard(rng);
+    const name = await screen.findByText(child.name);
+    expect(name.parentElement?.textContent.replace(child.name, "")).not.toMatch(/\d+d/);
+  });
+
   it("should list the first six children and count the rest", async () => {
     const rng = await createAgo(uniqueName("run"), TimeSpan.hours(1), null);
     const children = await createChildren(rng, 8);
