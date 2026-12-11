@@ -1141,7 +1141,7 @@ func demux() {value f64} (high f64, low f64) {
 some_var f64 := 0.0
 
 sensor_chan -> demux() -> {
-    high: true -> some_var
+    high: some_var
 }`))
 					ctx := context.NewRoot(bCtx, ast, NewRoot(nil, localResolver...))
 					analyzer.AnalyzeProgram(ctx)
@@ -1300,7 +1300,7 @@ func router() {value f64} (high u8, low u8) {
 sequence main {
     stage first {
         sensor_chan -> router() -> {
-            high: true => opt_1,
+            high: opt_1,
         }
     }
     stage opt_1 {}
@@ -1361,8 +1361,8 @@ sequence main {
 			func logger() {value f64} {}
 
 			sensor_chan -> demux(threshold=100.0) -> {
-			    high: 1.0 -> alarm(),
-			    low: 1.0 -> logger()
+			    high: alarm(),
+			    low: logger()
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -1405,8 +1405,8 @@ sequence main {
 			func target() {value f64} {}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> target(),
-			    medium: 1.0 -> target()
+			    high: target(),
+			    medium: target()
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -1430,7 +1430,7 @@ sequence main {
 			func u32_target() {value u32} {}
 
 			sensor_chan -> demux() -> {
-			    high: "nope" -> u32_target()
+			    high: u32_target()
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -1457,8 +1457,8 @@ sequence main {
 			func logger() {value f64} {}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> multiplier() -> alarm(),
-			    low: 1.0 -> logger()
+			    high: multiplier() -> alarm(),
+			    low: logger()
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -1485,8 +1485,8 @@ sequence main {
 			func logger() {value f64} {}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> multiplier() => alarm(),
-			    low: 1.0 -> logger()
+			    high: multiplier() => alarm(),
+			    low: logger()
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
@@ -1767,7 +1767,7 @@ sequence main {
 			}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> demux() -> log_num,
+			    high: demux() -> log_num,
 			    low: 1 -> log_num
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(customResolver))
@@ -2754,8 +2754,8 @@ sequence main {
 			}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> output_chan,
-			    low: 1.0 -> temp_sensor
+			    high: output_chan,
+			    low: temp_sensor
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -2796,8 +2796,8 @@ sequence main {
 			func configurable(threshold f64) {value f64} {}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> configurable(threshold=50.0),
-			    low: 1.0 -> configurable()
+			    high: configurable(threshold=50.0),
+			    low: configurable()
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
@@ -3448,8 +3448,8 @@ var _ = Describe("Trigger in select routing branches", func() {
 			ast := MustSucceed(parser.Parse(`
 		func setter(key_or_name str, message str, variant str) {}
 		start_cmd -> select() -> {
-			true: true -> setter(key_or_name="a", message="up", variant="info"),
-			false: true -> setter(key_or_name="b", message="down", variant="info")
+			true: setter(key_or_name="a", message="up", variant="info"),
+			false: setter(key_or_name="b", message="down", variant="info")
 		}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -3463,8 +3463,8 @@ var _ = Describe("Trigger in select routing branches", func() {
 			ast := MustSucceed(parser.Parse(`
 		func sink() {v str} {}
 		start_cmd -> select() -> {
-			true: true -> sink(),
-			false: true -> sink()
+			true: sink(),
+			false: sink()
 		}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)

@@ -5766,8 +5766,8 @@ time.wait(duration=500ms) -> output`
 				func logger() {value f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> alarm(),
-				    low: 1.0 -> logger()
+				    high: alarm(),
+				    low: logger()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -5777,8 +5777,8 @@ time.wait(duration=500ms) -> output`
 					)
 					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-					Expect(inter.Nodes).To(HaveLen(6))
-					Expect(inter.Edges).To(HaveLen(5))
+					Expect(inter.Nodes).To(HaveLen(4))
+					Expect(inter.Edges).To(HaveLen(3))
 
 					demuxNode := findNodeByKey(inter.Nodes, "demux_0")
 					alarmNode := findNodeByKey(inter.Nodes, "alarm_0")
@@ -5788,29 +5788,15 @@ time.wait(duration=500ms) -> output`
 					Expect(demuxNode.Outputs.Has("high")).To(BeTrue())
 					Expect(demuxNode.Outputs.Has("low")).To(BeTrue())
 
-					// The routed output only gates the entry's constant; the
-					// constant's own value feeds the target func.
 					highEdge := findEdgeBySourceParam(inter.Edges, "high")
 					Expect(highEdge.Source.Node).To(Equal("demux_0"))
-					highConst := findNodeByKey(inter.Nodes, highEdge.Target.Node)
-					Expect(highConst.Type).To(Equal("constant"))
-					alarmIn := MustBeOk(inter.Edges.FindByTarget(
-						ir.Handle{Node: alarmNode.Key, Param: "value"},
-					))
-					Expect(alarmIn.Source).To(Equal(
-						ir.Handle{Node: highConst.Key, Param: ir.DefaultOutputParam},
-					))
+					Expect(highEdge.Target.Node).To(Equal(alarmNode.Key))
+					Expect(highEdge.Target.Param).To(Equal("value"))
 
 					lowEdge := findEdgeBySourceParam(inter.Edges, "low")
 					Expect(lowEdge.Source.Node).To(Equal("demux_0"))
-					lowConst := findNodeByKey(inter.Nodes, lowEdge.Target.Node)
-					Expect(lowConst.Type).To(Equal("constant"))
-					loggerIn := MustBeOk(inter.Edges.FindByTarget(
-						ir.Handle{Node: loggerNode.Key, Param: "value"},
-					))
-					Expect(loggerIn.Source).To(Equal(
-						ir.Handle{Node: lowConst.Key, Param: ir.DefaultOutputParam},
-					))
+					Expect(lowEdge.Target.Node).To(Equal(loggerNode.Key))
+					Expect(lowEdge.Target.Param).To(Equal("value"))
 				},
 			)
 
@@ -5972,7 +5958,7 @@ time.wait(duration=500ms) -> output`
 				func display() {value f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> amplify() -> display()
+				    high: amplify() -> display()
 				}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(
@@ -5982,20 +5968,12 @@ time.wait(duration=500ms) -> output`
 				)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-				Expect(inter.Nodes).To(HaveLen(5))
-				Expect(inter.Edges).To(HaveLen(4))
+				Expect(inter.Nodes).To(HaveLen(4))
+				Expect(inter.Edges).To(HaveLen(3))
 
-				// The routed output gates the entry's constant, which feeds
-				// amplify.
-				highEdge := findEdgeBySourceParam(inter.Edges, "high")
-				Expect(highEdge.Source.Node).To(Equal("demux_0"))
-				highConst := findNodeByKey(inter.Nodes, highEdge.Target.Node)
-				Expect(highConst.Type).To(Equal("constant"))
-
-				constToAmplify := MustBeOk(inter.Edges.FindByTarget(
-					ir.Handle{Node: "amplify_0", Param: "signal"},
-				))
-				Expect(constToAmplify.Source.Node).To(Equal(highConst.Key))
+				demuxToAmplify := findEdgeBySourceParam(inter.Edges, "high")
+				Expect(demuxToAmplify.Source.Node).To(Equal("demux_0"))
+				Expect(demuxToAmplify.Target.Node).To(Equal("amplify_0"))
 
 				var amplifyToDisplay ir.Edge
 				for _, e := range inter.Edges {
@@ -6033,7 +6011,7 @@ time.wait(duration=500ms) -> output`
 				func display() {value f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> amplify() => display()
+				    high: amplify() => display()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6043,7 +6021,7 @@ time.wait(duration=500ms) -> output`
 					)
 					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-					// The routed output gates the entry's constant continuously...
+					// The routed output feeds the first node continuously...
 					Expect(findEdgeBySourceParam(inter.Edges, "high").Kind).
 						To(Equal(ir.EdgeKindContinuous))
 
@@ -6084,7 +6062,7 @@ time.wait(duration=500ms) -> output`
 				func sink() {value f64} {}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> filter() -> amplify() => sink()
+				    high: filter() -> amplify() => sink()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6103,7 +6081,7 @@ time.wait(duration=500ms) -> output`
 						return ir.Edge{}
 					}
 
-					// high gates the entry's constant: continuous.
+					// high -> filter: routed feed, continuous.
 					Expect(findEdgeBySourceParam(inter.Edges, "high").Kind).
 						To(Equal(ir.EdgeKindContinuous))
 					// filter -> amplify: continuous.
@@ -6480,8 +6458,8 @@ time.wait(duration=500ms) -> output`
 				func logger() {value f64} {}
 
 				signal => demux(threshold=100.0) -> {
-				    high: 1.0 -> alarm(),
-				    low: 1.0 -> logger()
+				    high: alarm(),
+				    low: logger()
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -6491,18 +6469,11 @@ time.wait(duration=500ms) -> output`
 					)
 					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-					Expect(inter.Root.Strata).To(HaveLen(4))
+					Expect(inter.Root.Strata).To(HaveLen(3))
 					Expect(inter.Root.Strata[0][0].Key()).To(Equal("on_signal_0"))
 					Expect(inter.Root.Strata[1][0].Key()).To(Equal("demux_0"))
-					// Stratum 2 holds the per-entry constants that gate the
-					// targets in stratum 3.
-					for _, m := range inter.Root.Strata[2] {
-						Expect(
-							findNodeByKey(inter.Nodes, m.Key()).Type,
-						).To(Equal("constant"))
-					}
 					keys := lo.Map(
-						inter.Root.Strata[3],
+						inter.Root.Strata[2],
 						func(m ir.Member, _ int) string {
 							return m.Key()
 						},
@@ -6623,8 +6594,8 @@ time.wait(duration=500ms) -> output`
 				}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: 1.0 -> high_chan,
-				    low: 1.0 -> low_chan
+				    high: high_chan,
+				    low: low_chan
 				}`
 				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 				inter, diagnostics := text.Analyze(
@@ -6634,7 +6605,7 @@ time.wait(duration=500ms) -> output`
 				)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-				Expect(inter.Nodes).To(HaveLen(6))
+				Expect(inter.Nodes).To(HaveLen(4))
 
 				writeCount := countNodesByType(inter.Nodes, "write")
 				Expect(writeCount).To(Equal(2))
@@ -7772,8 +7743,8 @@ time.wait(duration=500ms) -> output`
 				}
 
 				signal -> demux(threshold=100.0) -> {
-				    high: true => alarm,
-				    low: 1.0 -> high_chan
+				    high: alarm,
+				    low: high_chan
 				}`
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					inter, diagnostics := text.Analyze(
@@ -7783,27 +7754,21 @@ time.wait(duration=500ms) -> output`
 					)
 					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-					// on node for signal + demux node + a constant per entry +
-					// write node for the `low` branch. The `high` branch's
-					// constant gates alarm's scope activation.
-					Expect(inter.Nodes).To(HaveLen(5))
+					// on node for signal + demux node + write node for the `low`
+					// branch. The `high` branch is an activation of alarm.
+					Expect(inter.Nodes).To(HaveLen(3))
 
 					demuxNode := findNodeByType(inter.Nodes, "demux")
 					writeNode := findNodeByType(inter.Nodes, "write")
 					Expect(writeNode.Channels.Write).To(HaveKey(uint32(10071)))
 
-					Expect(inter.Edges).To(HaveLen(4))
-					highEdge := findEdgeBySourceParam(inter.Edges, "high")
-					Expect(highEdge.Source.Node).To(Equal(demuxNode.Key))
-					highConst := findNodeByKey(inter.Nodes, highEdge.Target.Node)
-					Expect(highConst.Type).To(Equal("constant"))
+					Expect(inter.Edges).To(HaveLen(2))
 
 					alarm := findTopLevelScope(inter, "alarm")
 					Expect(alarm.Activations).To(HaveLen(1))
-					Expect(alarm.Activations[0].On.Node).To(Equal(highConst.Key))
-					Expect(
-						alarm.Activations[0].On.Param,
-					).To(Equal(ir.DefaultOutputParam))
+					Expect(alarm.Activations[0].On).To(Equal(
+						ir.Handle{Node: demuxNode.Key, Param: "high"},
+					))
 				},
 			)
 			DescribeTable(

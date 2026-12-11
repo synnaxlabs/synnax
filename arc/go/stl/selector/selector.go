@@ -39,7 +39,7 @@ var (
 	symbolName = "select"
 	symbolDoc  = doc.New(
 		doc.Paragraph(
-			"Triggers the 'true' or 'false' routing entry for each boolean input.",
+			"Routes each boolean input to its 'true' or 'false' output.",
 		),
 		doc.Divider(),
 		doc.Code(
