@@ -85,8 +85,8 @@ func (provider) List(
 }
 
 // Denial implements resource.Denial for calculations. A subject reads a calculation
-// only when it can retrieve the calculation, its output, and each channel that it
-// reads (Denied). An ID that names no calculation needs only itself.
+// only when it can retrieve the calculation, its output, and each channel that it reads
+// (Denied). An ID that names no calculation needs only itself.
 func (s *Service) Denial(
 	ctx context.Context,
 	snap gorp.Snapshot,

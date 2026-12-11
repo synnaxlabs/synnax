@@ -178,12 +178,12 @@ func (s *Service) Export(
 	return files, w.members(), nil
 }
 
-// bundleWalk accumulates the bundle's members while directory recurses through the
-// project's groups.
 // everyRecord admits each resource. Export reads every record of the project, and its
 // caller enforces access on the members that Export returns.
 func everyRecord(resource.ID) bool { return true }
 
+// bundleWalk accumulates the bundle's members while directory recurses through the
+// project's groups.
 type bundleWalk struct {
 	svc *Service
 	// snap is the snapshot every read in the walk runs on, so the bundle reflects one

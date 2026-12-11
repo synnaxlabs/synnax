@@ -108,8 +108,8 @@ func describeRestrict(
 	return errors.Wrap(validate.ErrValidation, msg)
 }
 
-// visibleNames returns the names of target and holder that the subject of ctx can
-// read, and whether the subject cannot read holder (resource.Service.Retrieve).
+// visibleNames returns the names of target and holder that the subject of ctx can read,
+// and whether the subject cannot read holder (resource.Service.Retrieve).
 func visibleNames(
 	ctx context.Context,
 	db *gorp.DB,

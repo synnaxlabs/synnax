@@ -51,8 +51,8 @@ type Denial func(
 type DeniedError struct {
 	// ID is the record that the subject named.
 	ID ID
-	// Refused is the resource that the subject cannot retrieve: ID, or another
-	// resource that the read of ID needs.
+	// Refused is the resource that the subject cannot retrieve: ID, or another resource
+	// that the read of ID needs.
 	Refused ID
 }
 
@@ -206,8 +206,7 @@ func (s *Service) Provides(t Type) bool {
 // ID that names no resource, and returns each resource once. When allowed refuses a
 // record of ids, or another resource that the read of the record needs
 // (ServiceConfig.Denied), Retrieve returns a DeniedError and no resource. Retrieve
-// reads
-// through snap. An ID of a type with no Provider is a validation error.
+// reads through snap. An ID of a type with no Provider is a validation error.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap gorp.Snapshot,

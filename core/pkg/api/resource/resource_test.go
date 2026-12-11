@@ -11,7 +11,6 @@ package resource_test
 
 import (
 	"fmt"
-	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -224,7 +223,7 @@ var _ = Describe("Calculation", func() {
 		calc          calculation.Calculation
 	)
 	BeforeEach(func(ctx SpecContext) {
-		term := "calc_" + strings.ReplaceAll(uuid.New().String()[:8], "-", "")
+		term := "calc_" + uuid.New().String()[:8]
 		input = channel.Channel{
 			Name:     term + "_in",
 			DataType: telem.Float64T,
@@ -305,23 +304,27 @@ var _ = Describe("Calculation", func() {
 		Entry("when it cannot retrieve an input", false),
 	)
 
-	It("Should return no calculation from a search with or without a term", func(
-		ctx SpecContext,
-	) {
-		u := createUser(ctx)
-		grant(
-			ctx,
-			u.ResourceID(),
-			resource.ID{Type: resource.TypeCalculation},
-			resource.ID{Type: resource.TypeChannel},
-		)
-		for _, term := range []string{output.Name, ""} {
+	DescribeTable("Should return no calculation from a search",
+		func(ctx SpecContext, withTerm bool) {
+			u := createUser(ctx)
+			grant(
+				ctx,
+				u.ResourceID(),
+				resource.ID{Type: resource.TypeCalculation},
+				resource.ID{Type: resource.TypeChannel},
+			)
+			term := ""
+			if withTerm {
+				term = output.Name
+			}
 			Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
 				SearchTerm: term,
 				Types:      []resource.Type{resource.TypeCalculation},
 			})).To(Equal(apiresource.SearchResponse{Resources: []resource.Resource{}}))
-		}
-	})
+		},
+		Entry("with the name of its output as the term", true),
+		Entry("with no term", false),
+	)
 })
 
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
