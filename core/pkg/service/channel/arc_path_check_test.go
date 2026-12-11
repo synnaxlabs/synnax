@@ -168,6 +168,24 @@ var _ = Describe(
 			Entry("a carriage return alone", "3rd_i", "\r"),
 		)
 
+		DescribeTable(
+			"Should keep the folder rename, quoted as written, for a path in a "+
+				"placeholder of a format string",
+			func(ctx SpecContext, folderName, before string) {
+				ch, _ := inUnreadableFolder(ctx, folderName)
+				Expect(analyze(
+					ctx,
+					before+`return f"{`+folderName+"."+ch.Name+`}"`,
+				)).To(MatchError(ContainSubstring(
+					"folder %q cannot be read in Arc yet. rename the folder",
+					folderName,
+				)))
+			},
+			Entry("on the first line", "stand-p", ""),
+			Entry("on a later line", "stand-s", "x := 1.0\n"),
+			Entry("after a carriage return alone", "stand-t", "x := 1.0\r"),
+		)
+
 		It("Should name no channel for a misspelled name in a child scope",
 			func(ctx SpecContext) {
 				near, path := inUnreadableFolder(ctx, "stand_e")
