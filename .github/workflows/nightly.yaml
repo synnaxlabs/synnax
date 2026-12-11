@@ -104,6 +104,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      checks: read
       contents: read
     outputs:
       sha: ${{ steps.base.outputs.sha }}
