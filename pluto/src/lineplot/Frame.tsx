@@ -468,7 +468,9 @@ export const Frame = ({
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     onPointerDown?.(e);
-    if (e.button !== 0) return;
+    // Only the primary pointer makes a click, with any button: the viewport takes a
+    // middle click too.
+    if (!e.isPrimary) return;
     const picked = methods.pick(toCanvas(xy.construct(e)));
     // A press that no click takes, such as the start of a drag, leaves its answer
     // unread. A click reports a failure of its own.

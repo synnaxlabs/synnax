@@ -1031,10 +1031,18 @@ describe("LinePlot", () => {
         await waitFor(() => expect(pointer.value.position).toEqual(position));
         act(() => recorder.renderLast(lineplot.LinePlot.TYPE));
       };
-      // press presses el at position on the canvas. jsdom lays out no element, so the
-      // press can land there whatever el is.
-      const press = (el: Element, position: xy.XY): void => {
-        fireEvent.pointerDown(el, { clientX: position.x, clientY: position.y });
+      // press presses el at position on the canvas, by default with the left button of
+      // the primary pointer. jsdom lays out no element, so the press can land there
+      // whatever el is.
+      const press = (el: Element, position: xy.XY, init: PointerEventInit = {}) => {
+        fireEvent.pointerDown(el, {
+          pointerId: 1,
+          isPrimary: true,
+          button: 0,
+          clientX: position.x,
+          clientY: position.y,
+          ...init,
+        });
       };
       // pressSeam presses el at the closed break of x1 in the middle of the plot.
       const pressSeam = (el: Element): void => {
@@ -1166,6 +1174,35 @@ describe("LinePlot", () => {
       act(() => result.current.setViewport(CLICK));
       await waitFor(() => expect(onViewport).toHaveBeenCalledWith(CLICK));
       expect(actions()).toEqual([{ variant: "open", lower: GAP }]);
+    });
+
+    it("should act on the press of a middle click, not on an earlier press", async () => {
+      const { result, plot, press, pressSeam, seamX, onViewport, actions } =
+        await renderFrame({ extra: () => <LinePlot.Viewport /> });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      // A drag from the break takes no answer.
+      pressSeam(viewport);
+      const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+      press(viewport, { x: seamX() + 40, y: box.center(region).y }, { button: 1 });
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(onViewport).toHaveBeenCalledWith(CLICK));
+      expect(actions()).toEqual([]);
+    });
+
+    it("should act on the press of the primary pointer, not on a second touch", async () => {
+      const { result, plot, press, pressSeam, seamX, onViewport } = await renderFrame({
+        extra: () => <LinePlot.Viewport />,
+      });
+      const viewport = document.querySelector(".pluto-line-plot__viewport");
+      assert(viewport != null);
+      pressSeam(viewport);
+      const region = grid.visualizationBox(plot.state.tracks, plot.state.container);
+      const away = { x: seamX() + 40, y: box.center(region).y };
+      press(viewport, away, { pointerId: 2, isPrimary: false });
+      act(() => result.current.setViewport(CLICK));
+      await waitFor(() => expect(plot.state.openBreaks).toEqual([GAP]));
+      expect(onViewport).not.toHaveBeenCalledWith(CLICK);
     });
 
     it("should send no pointer over the plot with no pointer tool while a break is closed", async () => {
