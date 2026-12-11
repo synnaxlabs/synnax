@@ -15,6 +15,8 @@ import (
 	"math"
 	"runtime"
 	"strconv"
+	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -2771,6 +2774,291 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							)
 						})
 
+						Context("Of a data channel and its clock", func() {
+							var (
+								held *holdReadFS
+								// release ends the hold of held.
+								release func()
+							)
+							BeforeEach(func(ctx SpecContext) {
+								held = &holdReadFS{
+									FS:      MustSucceed(fs.Sub("collected")),
+									name:    "1.domain",
+									reached: make(chan struct{}),
+									release: make(chan struct{}),
+								}
+								release = sync.OnceFunc(func() { close(held.release) })
+								DeferCleanup(release)
+								// Each write of the clock fills a file of its own, and
+								// the clock collects any deleted bytes, so that garbage
+								// collection removes the old stamps.
+								indexDB = MustOpen(unary.Open(ctx, unary.Config{
+									FS: held,
+									Channel: channel.Channel{
+										Key:      index,
+										DataType: telem.TimestampT,
+										IsIndex:  true,
+										Index:    index,
+									},
+									FileSize:        80 * telem.Byte,
+									GCThreshold:     math.SmallestNonzeroFloat32,
+									Instrumentation: PanicLogger(),
+								}))
+								db.SetIndex(indexDB.Index())
+								Expect(unary.Write(
+									ctx,
+									indexDB,
+									10*telem.SecondTS,
+									telem.NewSeriesSecondsTSV(
+										10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+									),
+								)).To(Succeed())
+								Expect(unary.Write(
+									ctx,
+									db,
+									10*telem.SecondTS,
+									telem.NewSeriesV[int64](
+										0,
+										1,
+										2,
+										3,
+										4,
+										5,
+										6,
+										7,
+										8,
+										9,
+									),
+								)).To(Succeed())
+							})
+							// rewrite deletes the data and the clock from 10 s to 20 s,
+							// then writes ten stamps 2 s apart from start seconds, with
+							// the samples 100 to 109 when data is true.
+							rewrite := func(ctx context.Context, start int, data bool) {
+								GinkgoHelper()
+								tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
+								Expect(deleteRange(ctx, db, tr)).To(Succeed())
+								Expect(deleteRange(ctx, indexDB, tr)).To(Succeed())
+								stamps := make([]telem.TimeStamp, 10)
+								for k := range stamps {
+									stamps[k] = telem.TimeStamp(start + 2*k)
+								}
+								at := telem.TimeStamp(start) * telem.SecondTS
+								Expect(unary.Write(
+									ctx,
+									indexDB,
+									at,
+									telem.NewSeriesSecondsTSV(stamps...),
+								)).To(Succeed())
+								if data {
+									Expect(unary.Write(
+										ctx,
+										db,
+										at,
+										telem.NewSeriesV[int64](
+											100, 101, 102, 103, 104,
+											105, 106, 107, 108, 109,
+										),
+									)).To(Succeed())
+								}
+							}
+							// values returns the samples of the frame of i.
+							values := func(i *unary.Iterator) []int64 {
+								GinkgoHelper()
+								var v []int64
+								for s := range i.Value().Series() {
+									v = append(v, s.Unmarshal[int64]()...)
+								}
+								return v
+							}
+							open := func(chunk int64) *unary.Iterator {
+								GinkgoHelper()
+								cfg := unary.IterRange(telem.TimeRangeMax)
+								cfg.AutoChunkSize = chunk
+								return MustSucceed(db.OpenIterator(cfg))
+							}
+							DescribeTable(
+								"Should read the loaded domain with its own stamps after "+
+									"a rewrite of the data and the clock, then the new "+
+									"samples past it",
+								func(
+									ctx SpecContext,
+									prev bool,
+									chunk int64,
+									span telem.TimeSpan,
+									start int,
+									data bool,
+									want [][]int64,
+								) {
+									i := open(chunk)
+									seek, move := i.SeekFirst, i.Next
+									if prev {
+										seek, move = i.SeekLast, i.Prev
+									}
+									Expect(seek(ctx)).To(BeTrue())
+									for k, w := range want {
+										Expect(move(ctx, span)).To(BeTrue())
+										Expect(values(i)).To(Equal(w))
+										if k == 0 {
+											rewrite(ctx, start, data)
+										}
+									}
+									Expect(move(ctx, span)).To(BeFalse())
+									Expect(i.Error()).To(Succeed())
+									Expect(i.Close()).To(Succeed())
+								},
+								Entry(
+									"on Next by chunks that stop inside the domain",
+									false, int64(5), unary.AutoSpan, 10, true,
+									[][]int64{
+										{0, 1, 2, 3, 4},
+										{5, 6, 7, 8, 9},
+										{105, 106, 107, 108, 109},
+									},
+								),
+								Entry(
+									"on Next by a chunk that ends on the end of the domain",
+									false,
+									int64(10),
+									unary.AutoSpan,
+									10,
+									true,
+									[][]int64{
+										{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
+										{105, 106, 107, 108, 109},
+									},
+								),
+								Entry(
+									"on Next by spans",
+									false, int64(1e5), 5*telem.Second, 10, true,
+									[][]int64{
+										{0, 1, 2, 3, 4},
+										{5, 6, 7, 8, 9},
+										{105, 106, 107},
+										{108, 109},
+									},
+								),
+								Entry(
+									"on Prev by chunks that stop inside the domain",
+									true, int64(5), unary.AutoSpan, 1, true,
+									[][]int64{
+										{5, 6, 7, 8, 9},
+										{0, 1, 2, 3, 4},
+										{100, 101, 102, 103, 104},
+									},
+								),
+								Entry(
+									"on Prev by a chunk that ends on the start of the domain",
+									true,
+									int64(10),
+									unary.AutoSpan,
+									1,
+									true,
+									[][]int64{
+										{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
+										{100, 101, 102, 103, 104},
+									},
+								),
+								Entry(
+									"on Prev by spans",
+									true, int64(1e5), 5*telem.Second, 1, true,
+									[][]int64{
+										{5, 6, 7, 8, 9},
+										{0, 1, 2, 3, 4},
+										{102, 103, 104},
+										{100, 101},
+									},
+								),
+								Entry(
+									"on Next after a rewrite of the clock alone",
+									false, int64(5), unary.AutoSpan, 10, false,
+									[][]int64{{0, 1, 2, 3, 4}, {5, 6, 7, 8, 9}},
+								),
+								Entry(
+									"on Prev after a rewrite of the clock alone",
+									true, int64(5), unary.AutoSpan, 1, false,
+									[][]int64{{5, 6, 7, 8, 9}, {0, 1, 2, 3, 4}},
+								),
+							)
+							It(
+								"Should not give a reader that loaded after a rewrite the "+
+									"stamps that a shared cache holds from before it",
+								func(ctx SpecContext) {
+									cfg := unary.IterRange(telem.TimeRangeMax)
+									cfg.AutoChunkSize, cfg.Cache = 5, newCache()
+									a := MustSucceed(db.OpenIterator(cfg))
+									Expect(a.SeekFirst(ctx)).To(BeTrue())
+									Expect(a.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									Expect(values(a)).To(Equal([]int64{0, 1, 2, 3, 4}))
+									rewrite(ctx, 10, true)
+									b := MustSucceed(db.OpenIterator(cfg))
+									Expect(b.SeekFirst(ctx)).To(BeTrue())
+									Expect(b.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									Expect(values(b)).To(
+										Equal([]int64{100, 101, 102, 103, 104}),
+									)
+									Expect(b.View()).To(Equal(
+										(10 * telem.SecondTS).Range(
+											20 * telem.SecondTS,
+										),
+									))
+									Expect(a.Close()).To(Succeed())
+									Expect(b.Close()).To(Succeed())
+								},
+							)
+							It(
+								"Should read the loaded domain with its own stamps when a "+
+									"delete and a write of the data and the clock land "+
+									"during a lookup",
+								func(ctx SpecContext) {
+									i := open(5)
+									Expect(i.SeekFirst(ctx)).To(BeTrue())
+									Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									held.armed.Store(true)
+									moved := make(chan bool, 1)
+									go func() {
+										defer GinkgoRecover()
+										moved <- i.Next(ctx, unary.AutoSpan)
+									}()
+									Eventually(held.reached).Should(BeClosed())
+									rewrite(ctx, 10, true)
+									release()
+									Eventually(moved).Should(Receive(BeTrue()))
+									loaded := (15 * telem.SecondTS).Range(
+										19*telem.SecondTS + 1,
+									)
+									Expect(i.View()).To(Equal(loaded))
+									var stamps []telem.TimeRange
+									for s := range i.Value().Series() {
+										stamps = append(stamps, s.TimeRange)
+									}
+									Expect(stamps).To(Equal([]telem.TimeRange{loaded}))
+									Expect(values(i)).To(Equal([]int64{5, 6, 7, 8, 9}))
+									Expect(i.Close()).To(Succeed())
+								},
+							)
+							It(
+								"Should fail a read of the loaded domain once garbage "+
+									"collection removed the old stamps",
+								func(ctx SpecContext) {
+									i := open(5)
+									Expect(i.SeekFirst(ctx)).To(BeTrue())
+									Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+									rewrite(ctx, 10, true)
+									Expect(indexDB.GarbageCollect(ctx)).To(Succeed())
+									Expect(i.Next(ctx, unary.AutoSpan)).To(BeFalse())
+									Expect(i.Error()).To(SatisfyAll(
+										MatchError(domain.ErrDeletedDuringRead),
+										MatchError(ContainSubstring(
+											fmt.Sprintf("channel <%d>", index),
+										)),
+									))
+									Expect(i.Close()).
+										To(MatchError(domain.ErrDeletedDuringRead))
+								},
+							)
+						})
+
 						It(
 							"Should read on Next the old stamps of an index, then the new "+
 								"stamps after them",
@@ -3645,3 +3933,38 @@ var _ = Describe("Iterator cache", func() {
 		},
 	)
 })
+
+// newCache returns an empty index.Cache, for specs in which a channel key hides the
+// index package.
+func newCache() *index.Cache { return index.NewCache() }
+
+// holdReadFS holds the first read of the file name after armed turns true: the read
+// closes reached, then waits until release closes.
+type holdReadFS struct {
+	fs.FS
+	reached chan struct{}
+	release chan struct{}
+	name    string
+	armed   atomic.Bool
+}
+
+func (h *holdReadFS) Open(name string, flag int) (fs.File, error) {
+	f, err := h.FS.Open(name, flag)
+	if err != nil || name != h.name {
+		return f, err
+	}
+	return &holdReadFile{File: f, fs: h}, nil
+}
+
+type holdReadFile struct {
+	fs.File
+	fs *holdReadFS
+}
+
+func (f *holdReadFile) ReadAt(p []byte, off int64) (int, error) {
+	if f.fs.armed.CompareAndSwap(true, false) {
+		close(f.fs.reached)
+		<-f.fs.release
+	}
+	return f.File.ReadAt(p, off)
+}

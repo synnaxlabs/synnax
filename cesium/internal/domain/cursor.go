@@ -98,7 +98,7 @@ var (
 // OpenCursor implements Source.
 func (db *DB) OpenCursor(cfg IteratorConfig) Cursor {
 	db.resourceCount.Add(1)
-	c := Cursor{it: Iterator{db: db}}
+	c := Cursor{it: Iterator{db: db, idx: db.idx}}
 	c.it.SetBounds(cfg.Bounds)
 	return c
 }
@@ -232,7 +232,7 @@ func (c *Cursor) Close() error {
 // Alignment implements Ranges. On the old layout, the position of a domain in the index
 // is its alignment number.
 func (i *Iterator) Alignment() telem.Alignment {
-	return telem.NewAlignment(uint32(i.position), 0)
+	return telem.NewAlignment(uint32(i.base+i.position), 0)
 }
 
 // Location implements Ranges. A garbage collection of the old layout moves committed

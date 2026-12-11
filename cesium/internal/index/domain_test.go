@@ -1602,6 +1602,28 @@ var _ = Describe("Domain lookups across a change of the index", func() {
 					})
 				}
 
+				It(
+					"Should return a Cache lookup that the delete changed as stale",
+					func(
+						ctx SpecContext,
+					) {
+						deletes := idx.Deletes()
+						cache := index.NewCache()
+						var stale bool
+						rewrite(ctx, func() {
+							_, stale = MustSucceed2(cache.Stamp(
+								ctx,
+								idx,
+								deletes,
+								12*telem.SecondTS,
+								-5,
+								index.AllowDiscontinuous,
+							))
+						})
+						Expect(stale).To(BeTrue())
+					},
+				)
+
 				It("Should place a backward Stamp before the start of the domain it "+
 					"searched", func(ctx SpecContext) {
 					var approx index.TimeStampApproximation

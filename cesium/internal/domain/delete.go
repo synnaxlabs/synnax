@@ -115,6 +115,7 @@ func (db *DB) Delete(
 	start.ptr.offset = db.idx.mu.pointers[start.position].offset
 	end.ptr.offset = db.idx.mu.pointers[end.position].offset
 
+	db.idx.deletes.Add(1)
 	changes = db.idx.unprotectedSplice(start, end, tr)
 
 	write := db.idx.indexPersist.prepare(start.position)

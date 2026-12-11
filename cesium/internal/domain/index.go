@@ -42,6 +42,10 @@ type index struct {
 	persistHead int
 	deleteLock  sync.RWMutex
 	totalSize   *atomic.Int64
+	// deletes counts the deletes that changed the index. A delete adds to it under mu
+	// before it changes the pointers, so a read of the pointers under mu sees the count
+	// of the deletes that made them.
+	deletes atomic.Uint64
 }
 
 // unprotectedStage records the domain at p.Start as readers see it until g publishes,

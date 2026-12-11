@@ -44,6 +44,11 @@ func IterRange(tr telem.TimeRange) IteratorConfig { return IteratorConfig{Bounds
 type Iterator struct {
 	// db is the DB that the iterator is iterating over.
 	db *DB
+	// idx is the index that the iterator moves over: the index of db, or the copy of a
+	// Snapshot.
+	idx *index
+	// base is the position in the index of db of the first domain of idx.
+	base int
 	IteratorConfig
 	// position stores the current position of the iterator in the idx. NOTE: At the
 	// moment, this position may not hold a consistent reference to the same domain if
@@ -72,7 +77,7 @@ var _ io.Closer = (*Iterator)(nil)
 // seeking call is required before it can be used.
 func (db *DB) OpenIterator(cfg IteratorConfig) *Iterator {
 	db.resourceCount.Add(1)
-	i := &Iterator{db: db}
+	i := &Iterator{db: db, idx: db.idx}
 	i.SetBounds(cfg.Bounds)
 	return i
 }
@@ -100,7 +105,7 @@ func (i *Iterator) SeekLE(ctx context.Context, stamp telem.TimeStamp) bool {
 	if i.closed {
 		return false
 	}
-	return i.load(i.db.idx.searchLE(ctx, stamp))
+	return i.load(i.idx.searchLE(ctx, stamp))
 }
 
 // SeekGE seeks to the domain whose TimeRange contain the provided timestamp. If no such
@@ -110,7 +115,7 @@ func (i *Iterator) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
 	if i.closed {
 		return false
 	}
-	return i.load(i.db.idx.searchGE(ctx, stamp))
+	return i.load(i.idx.searchGE(ctx, stamp))
 }
 
 // Next advances the iterator to the first domain that ends after the end of ReadRange.
@@ -123,7 +128,7 @@ func (i *Iterator) Next() bool {
 		return false
 	}
 	from := i.readRange.End
-	position, ptr, rewrites, ok := i.db.idx.next(from)
+	position, ptr, rewrites, ok := i.idx.next(from)
 	read := telem.TimeRange{Start: max(ptr.Start, from), End: ptr.End}
 	return i.loadRange(position, ptr, rewrites, ok, read)
 }
@@ -136,7 +141,7 @@ func (i *Iterator) Prev() bool {
 		return false
 	}
 	to := i.readRange.Start
-	position, ptr, rewrites, ok := i.db.idx.prev(to)
+	position, ptr, rewrites, ok := i.idx.prev(to)
 	read := telem.TimeRange{Start: ptr.Start, End: min(ptr.End, to)}
 	return i.loadRange(position, ptr, rewrites, ok, read)
 }

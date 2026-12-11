@@ -80,7 +80,7 @@ var ErrIteratorClosed = resource.NewClosedError("unary.iterator")
 type Iterator struct {
 	alamos.Instrumentation
 	err      error
-	internal domain.Cursor
+	internal cursor
 	idx      *index.Domain
 	resolver *offsetResolver
 	Channel  channel.Channel
@@ -141,8 +141,11 @@ func newIterator(
 		idx:             idx,
 		Channel:         ch,
 		resolver:        resolver,
-		internal:        src.OpenCursor(cfg.domainIteratorConfig()),
-		IteratorConfig:  cfg,
+		internal: cursor{
+			Cursor: src.OpenCursor(cfg.domainIteratorConfig()),
+			idx:    idx,
+		},
+		IteratorConfig: cfg,
 	}
 	switch r := cfg.Reduction.Variant.(type) {
 	case telem.StrideReduction:
@@ -571,12 +574,7 @@ func (i *Iterator) position(
 	ctx context.Context,
 	domainStart, ts telem.TimeStamp,
 ) (int64, error) {
-	approx, err := i.Cache.Distance(
-		ctx,
-		i.idx,
-		domainStart.Range(ts),
-		index.MustBeContinuous,
-	)
+	approx, err := i.distance(ctx, domainStart.Range(ts), index.MustBeContinuous)
 	return pickSampleOffset(approx), err
 }
 
@@ -587,8 +585,93 @@ func (i *Iterator) stampSample(
 	start telem.TimeStamp,
 	offset int64,
 ) (telem.TimeStamp, error) {
-	approx, err := i.Cache.Stamp(ctx, i.idx, start, offset, index.AllowDiscontinuous)
+	approx, err := i.stamp(ctx, start, offset, index.AllowDiscontinuous)
 	return approx.Upper, err
+}
+
+// distance returns the distance of tr in the index as the move that loaded the current
+// domain found the index: through the cache while no delete changed the index since
+// then, and else from the snapshot of the move.
+func (i *Iterator) distance(
+	ctx context.Context,
+	tr telem.TimeRange,
+	continuous bool,
+) (index.DistanceApproximation, error) {
+	if i.internal.torn {
+		return index.DistanceApproximation{}, i.deleted()
+	}
+	approx, stale, err := i.Cache.Distance(
+		ctx,
+		i.idx,
+		i.internal.snap.Deletes(),
+		tr,
+		continuous,
+	)
+	if !stale {
+		return approx, err
+	}
+	approx, err = i.internal.snap.Domain().Distance(ctx, tr, continuous)
+	return approx, channel.Wrap(i.idx.Channel.Key, err)
+}
+
+// stamp returns the stamp at offset samples from ref in the index as the move that
+// loaded the current domain found the index, as distance does.
+func (i *Iterator) stamp(
+	ctx context.Context,
+	ref telem.TimeStamp,
+	offset int64,
+	continuous bool,
+) (index.TimeStampApproximation, error) {
+	if i.internal.torn {
+		return index.TimeStampApproximation{}, i.deleted()
+	}
+	approx, stale, err := i.Cache.Stamp(
+		ctx,
+		i.idx,
+		i.internal.snap.Deletes(),
+		ref,
+		offset,
+		continuous,
+	)
+	if !stale {
+		return approx, err
+	}
+	approx, err = i.internal.snap.Domain().Stamp(ctx, ref, offset, continuous)
+	return approx, channel.Wrap(i.idx.Channel.Key, err)
+}
+
+// appendSegments appends the index segments of samples [start, end) of the run from ts
+// to dst, from the index as the move that loaded the current domain found it, as
+// distance does.
+func (i *Iterator) appendSegments(
+	ctx context.Context,
+	dst []index.Segment,
+	ts telem.TimeStamp,
+	start, end int64,
+) ([]index.Segment, error) {
+	if i.internal.torn {
+		return dst, i.deleted()
+	}
+	dst, stale, err := i.Cache.AppendSegments(
+		ctx,
+		i.idx,
+		i.internal.snap.Deletes(),
+		dst,
+		ts,
+		start,
+		end,
+	)
+	if !stale {
+		return dst, err
+	}
+	dst, err = i.internal.snap.Domain().AppendSegments(ctx, dst, ts, start, end)
+	return dst, channel.Wrap(i.idx.Channel.Key, err)
+}
+
+// deleted returns the error of a read whose index a delete changed between the move
+// that loaded the current domain and its snapshot.
+func (i *Iterator) deleted() error {
+	return channel.Wrap(i.idx.Channel.Key, domain.ErrDeletedDuringRead)
 }
 
 // Prev moves the iterator backward by span. More specifically, if the current view is
@@ -688,9 +771,8 @@ func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err erro
 		})
 		return nil
 	}
-	i.segments, err = i.Cache.AppendSegments(
+	i.segments, err = i.appendSegments(
 		ctx,
-		i.idx,
 		i.segments[:0],
 		i.internal.TimeRange().Start,
 		start,
@@ -811,11 +893,11 @@ func (i *Iterator) readSegment(
 	start int64,
 	tr telem.TimeRange,
 ) (segmentRead, error) {
-	offset, err := i.resolver.byteOffset(ctx, &i.internal, start)
+	offset, err := i.resolver.byteOffset(ctx, &i.internal.Cursor, start)
 	if err != nil {
 		return segmentRead{}, err
 	}
-	endOffset, err := i.resolver.byteOffset(ctx, &i.internal, start+seg.Len)
+	endOffset, err := i.resolver.byteOffset(ctx, &i.internal.Cursor, start+seg.Len)
 	if err != nil {
 		return segmentRead{}, err
 	}
@@ -874,7 +956,22 @@ func (i *Iterator) resolveGroupSize(ctx context.Context) error {
 		i.groupSize = 1
 		return nil
 	}
-	approx, err := i.Cache.Distance(ctx, i.idx, i.bounds, index.AllowDiscontinuous)
+	// The group size spans the bounds, so it uses the index as it is now. A delete
+	// during the lookup can mix two versions, so the lookup runs again.
+	var (
+		approx index.DistanceApproximation
+		stale  = true
+		err    error
+	)
+	for stale {
+		approx, stale, err = i.Cache.Distance(
+			ctx,
+			i.idx,
+			i.idx.Deletes(),
+			i.bounds,
+			index.AllowDiscontinuous,
+		)
+	}
 	if errors.Is(err, index.ErrDiscontinuous) {
 		i.groupSize = 1
 		return nil
@@ -1316,7 +1413,7 @@ func (i *Iterator) approximateStart(
 	target := i.internal.TimeRange().Start.Range(
 		max(i.view.Start, i.internal.ReadRange().Start),
 	)
-	return i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
+	return i.distance(ctx, target, index.MustBeContinuous)
 }
 
 // approximateEnd approximates the number of samples between the start of the current
@@ -1325,7 +1422,7 @@ func (i *Iterator) approximateStart(
 func (i *Iterator) approximateEnd(
 	ctx context.Context,
 ) (endApprox index.DistanceApproximation, err error) {
-	total, err := i.resolver.domainSampleCount(ctx, &i.internal)
+	total, err := i.resolver.domainSampleCount(ctx, &i.internal.Cursor)
 	if err != nil {
 		return index.DistanceApproximation{}, err
 	}
@@ -1333,7 +1430,7 @@ func (i *Iterator) approximateEnd(
 	end := min(i.view.End, i.internal.ReadRange().End)
 	if i.internal.TimeRange().End.After(end) {
 		target := i.internal.TimeRange().Start.Range(end)
-		endApprox, err = i.Cache.Distance(ctx, i.idx, target, index.MustBeContinuous)
+		endApprox, err = i.distance(ctx, target, index.MustBeContinuous)
 	}
 	return endApprox, err
 }
