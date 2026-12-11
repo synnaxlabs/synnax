@@ -180,7 +180,7 @@ const ScanResult = ({ devices, name }: ScanResultProps): ReactElement => {
 
 interface DeviceItemProps extends Pick<Hardware, "modelNames"> {
   device: Found;
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 const DeviceItem = ({
@@ -228,7 +228,7 @@ interface RackCardProps {
   devices: Found[];
   /** Whether a Scan now of this rack finished. */
   scanned: boolean;
-  onConfigure: (key: device.Key) => void;
+  onConfigure: (key: string) => void;
 }
 
 const RackCard = ({
@@ -318,7 +318,7 @@ export interface FindProps {
   /** Returns to the view that opened this one. Adds a "Back" action. */
   onBack?: () => void;
   /** Runs when the user picks a found device to configure. */
-  onConfigure: (deviceKey: device.Key) => void;
+  onConfigure: (deviceKey: string) => void;
 }
 
 interface ViewProps extends Omit<FindProps, "filter"> {
@@ -456,8 +456,8 @@ const FindModal = ({
   hardware,
   filter,
   close,
-}: Session.Modals.ContentProps<FindModalParams, device.Key>): ReactElement => {
-  const [configuring, setConfiguring] = useState<device.Key | null>(null);
+}: Session.Modals.ContentProps<FindModalParams, string>): ReactElement => {
+  const [configuring, setConfiguring] = useState<string | null>(null);
   if (configuring == null)
     return (
       <Find
@@ -481,4 +481,4 @@ const FindModal = ({
  * Opens {@link Find} in a modal. Resolves with the device the user configures, or null
  * when the user closes the modal first.
  */
-export const useFindModal = Modals.createPrompt<device.Key, FindModalParams>(FindModal);
+export const useFindModal = Modals.createPrompt<string, FindModalParams>(FindModal);

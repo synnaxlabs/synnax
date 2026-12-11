@@ -56,6 +56,14 @@ export const Wire = ({
   className?: string;
 }): ReactElement => <path d={path(vertices)} className={className} fill="none" />;
 
+/** A pipe drawn over its shadow. */
+export const Pipe = ({ vertices }: { vertices: readonly Point[] }): ReactElement => (
+  <g>
+    <Wire vertices={vertices} className="scene-pipe-shadow" />
+    <Wire vertices={vertices} className="scene-pipe" />
+  </g>
+);
+
 export const Box = ({
   x,
   y,
