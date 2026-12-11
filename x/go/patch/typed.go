@@ -51,8 +51,8 @@ func Apply[T any, P patcher[T], A Action](doc T, a A) (T, error) {
 
 // Begin returns the cursor at the start of the action's path, for the Patch method of a
 // typed document. It returns an error wrapping validate.ErrValidation for an empty
-// path, an insert or move at the document, an insert of an entry without a key, a path
-// that names __proto__, or a guard without a path.
+// path, an insert or move at the document, a path that names __proto__, or a guard
+// without a path.
 func Begin[A Action](a A) (Cursor, error) {
 	c := a.cursor()
 	if err := checkPath(c.path); err != nil {
@@ -63,9 +63,6 @@ func Begin[A Action](a A) (Cursor, error) {
 			return Cursor{}, errors.Wrap(validate.ErrValidation, "the path is empty")
 		}
 		return Cursor{}, c.notList()
-	}
-	if c.kind == kindInsert && keyOf(c.value) == "" {
-		return Cursor{}, noKey(c.path)
 	}
 	if len(c.guards) > maxGuards {
 		return Cursor{}, errors.Wrapf(
@@ -206,6 +203,34 @@ func (c Cursor) unguarded() error {
 		}
 	}
 	return nil
+}
+
+// entryKey returns the key of the entry that an insert adds, from the JSON form of its
+// value.
+func (c Cursor) entryKey() (string, error) {
+	if key := keyOf(c.value); key != "" {
+		return key, nil
+	}
+	v, err := normalize(c.value)
+	if err != nil {
+		return "", err
+	}
+	if key := keyOf(v); key != "" {
+		return key, nil
+	}
+	return "", noKey(c.path)
+}
+
+// missing returns the error of an action whose path goes through a missing entry. The
+// JSON form checks the key of an insert before it walks the path, but only after its
+// guards hold. When a guard is not checked yet, the action does nothing, as the JSON
+// form does for a guard through the missing entry.
+func (c Cursor) missing() error {
+	if c.kind != kindInsert || c.unguarded() != nil {
+		return nil
+	}
+	_, err := c.entryKey()
+	return err
 }
 
 // fill records that the document no longer matches the JSON form that the action gives.

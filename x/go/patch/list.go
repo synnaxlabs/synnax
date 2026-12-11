@@ -51,7 +51,7 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	list := *dst
 	i := entryAt[T, P](list, key)
 	if i < 0 {
-		return nil
+		return c.missing()
 	}
 	if next.Done() {
 		switch c.kind {
@@ -132,7 +132,10 @@ func insertEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
 	}
-	key := keyOf(c.value)
+	key, err := c.entryKey()
+	if err != nil {
+		return err
+	}
 	list := *dst
 	if entryAt[T, P](list, key) >= 0 {
 		return nil
@@ -215,7 +218,7 @@ func Values[T any](dst *[]T, c Cursor) error {
 	i := slices.Index(keys, key)
 	if !c.Next().Done() {
 		if i < 0 {
-			return nil
+			return c.missing()
 		}
 		return notContainer(c.path[:c.depth+1])
 	}
