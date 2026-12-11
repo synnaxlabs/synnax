@@ -96,16 +96,9 @@ func (r *cachingResolver) Resolve(
 
 // newRoot returns the root that a calculation's expression resolves in: the channels
 // that symbols gives and the standard library with no module that a program can
-// import, since a calculation imports none. cfg is how the expression is lexed. Its
-// diagnostics name no channel that the expression does not, since a reader of them may
-// not see each channel that symbols gives.
+// import, since a calculation imports none. cfg is how the expression is lexed.
 func newRoot(symbols arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
-	return symbol.NewRoot(
-		symbols,
-		calculationSymbols(),
-		symbol.WithParserConfig(cfg),
-		symbol.WithChannelNamesHidden(true),
-	)
+	return symbol.NewRoot(symbols, calculationSymbols(), symbol.WithParserConfig(cfg))
 }
 
 func calculationSymbols() []*symbol.Symbol {
