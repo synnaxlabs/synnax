@@ -3580,6 +3580,12 @@ var _ = Describe("Routing entry strictness", func() {
 			func alarm() {value str} {}
 			flag -> select() -> { true: alarm() }`,
 			"does not match func 'alarm' trigger parameter 'value'"),
+		Entry("head func with a trigger of another type", `
+			func amplify() {value f64} f64 {
+			    return value * 2.0
+			}
+			flag -> select() -> { true: amplify() -> sensor_chan }`,
+			"does not match func 'amplify' trigger parameter 'value'"),
 		Entry("bare func that is not called", `
 			func alarm() {value u8} {}
 			flag -> select() -> { true: alarm }`,

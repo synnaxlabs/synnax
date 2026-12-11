@@ -10,6 +10,8 @@
 package arc_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl/channels"
@@ -1052,14 +1054,17 @@ var _ = Describe("Routing Table Runtime", func() {
 	})
 
 	Describe("Bare Targets", func() {
-		It("Should start a bare stage only on a true output", func(ctx SpecContext) {
+		DescribeTable("Should start a bare target only on a true output", func(
+			ctx SpecContext,
+			target string,
+		) {
 			resolver := channelSymbols(map[string]channelDef{
 				"trigger":   {types.U8(), 50},
 				"pressure":  {types.F64(), 100},
 				"press_cmd": {types.U8(), 200},
 				"vent_cmd":  {types.U8(), 300},
 			})
-			h := newRuntimeHarness(ctx, `
+			h := newRuntimeHarness(ctx, strings.ReplaceAll(`
 				func evaluate() {p f64} (low bool, high bool) {
 				    low = p < 10.0
 				    high = p > 100.0
@@ -1071,16 +1076,16 @@ var _ = Describe("Routing Table Runtime", func() {
 				    stage hold {
 				        pressure -> evaluate() -> {
 				            low: press,
-				            high: vent
+				            high: TARGET
 				        }
-				    }
-				    stage press {
-				        1 -> press_cmd
 				    }
 				    stage vent {
 				        1 -> vent_cmd
 				    }
-				}`, resolver,
+				    stage press {
+				        1 -> press_cmd
+				    }
+				}`, "TARGET", target), resolver,
 				channels.Digest{Key: 50, DataType: telem.Uint8T},
 				channels.Digest{Key: 100, DataType: telem.Float64T},
 				channels.Digest{Key: 200, DataType: telem.Uint8T},
@@ -1107,7 +1112,10 @@ var _ = Describe("Routing Table Runtime", func() {
 			Expect(out.Get(200).Series).To(BeEmpty())
 			Expect(out.Get(300).Series).To(HaveLen(1))
 			Expect(out.Get(300).Series[0].Unmarshal[uint8]()).To(Equal([]uint8{1}))
-		})
+		},
+			Entry("stage", "vent"),
+			Entry("next", "next"),
+		)
 
 		It("Should pass the value of an output to a bare func", func(ctx SpecContext) {
 			resolver := channelSymbols(map[string]channelDef{

@@ -151,7 +151,7 @@ func isBody[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	node parser.IFlowNodeContext,
 ) bool {
-	if IsBodyInPlace(node) {
+	if isBodyInPlace(node) {
 		return true
 	}
 	var name parser.Name
@@ -911,7 +911,7 @@ func analyzeOutputRoutingEntry(
 	if len(flowNodes) == 0 {
 		return
 	}
-	if len(flowNodes) != 1 || targetParamName != "" || IsBodyInPlace(flowNodes[0]) {
+	if len(flowNodes) != 1 || targetParamName != "" || isBodyInPlace(flowNodes[0]) {
 		analyzeRoutingEntryChain(
 			ctx, flowNodes, prevNode, outputName, nextFuncType, targetParamName,
 		)
@@ -1048,9 +1048,9 @@ func hasFreeTrigger(ctx context.Context[parser.IFlowNodeContext]) bool {
 	)
 }
 
-// IsBodyInPlace reports whether the flow node is a stage or sequence that runs in
+// isBodyInPlace reports whether the flow node is a stage or sequence that runs in
 // place, which is a self-contained routing target.
-func IsBodyInPlace(node parser.IFlowNodeContext) bool {
+func isBodyInPlace(node parser.IFlowNodeContext) bool {
 	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil ||
 		node.InlineBody() != nil
 }

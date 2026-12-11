@@ -180,9 +180,10 @@ tank_pt > 500.0 -> select() -> {
 
 ### Case bodies
 
-Each entry is a [sink](#sinks), a full flow, or an inline stage or sequence. A sink,
-such as `true: vent` or `true: vent_vlv_cmd`, receives the value of its output. A full
-flow, such as `true: 1 -> vent_vlv_cmd`, starts on its output and sends its own value.
+Each entry is a [sink](#sinks), a full flow, or an inline stage or sequence.
+`true: vent` starts `vent` only on a true value, and `true: vent_vlv_cmd` writes the
+value of the output. A full flow, such as `true: 1 -> vent_vlv_cmd`, starts on its
+output and sends its own value. A function at its head receives the value of the output.
 
 An anonymous stage or sequence has no name.
 

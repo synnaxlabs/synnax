@@ -613,9 +613,9 @@ InlineBody ::= 'inline' (StageDeclaration | SequenceDeclaration
                          | FunctionInvocation | Identifier)
 ```
 
-An output routing entry's case body is a sink, a full flow statement (at least two
-nodes), or an inline stage or sequence. The routed output feeds its value into a sink.
-For the other two, it only decides that the entry runs.
+An output routing entry's case body is a sink, a full flow statement, or an inline stage
+or sequence. The routed output feeds a sink or a func at the head of a flow, and starts
+a stage, sequence, or `next` only on a true value. Otherwise it only runs the entry.
 
 ### Simple pipelines
 
