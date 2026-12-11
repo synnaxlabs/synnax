@@ -256,3 +256,30 @@ var _ = Describe("Compile", func() {
 		})).Error().To(ContainSubstring("extraneous input '{'"))
 	})
 })
+
+var _ = Describe("PreProcess", func() {
+	It("Should read the channels of an expression whose last line ends in a comment",
+		func(ctx SpecContext) {
+			base := channel.Channel{
+				Name:     "pre_comment_base",
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &base)
+			})).To(Succeed())
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return pre_comment_base * 2 // doubled",
+			}))
+			prog := MustSucceed(compiler.PreProcess(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        calc,
+				Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+			}))
+			Expect(prog.Functions).To(HaveLen(1))
+			Expect(prog.Functions[0].Channels.Read).To(HaveKey(uint32(base.Key())))
+		},
+	)
+})
