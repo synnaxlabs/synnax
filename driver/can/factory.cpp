@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/can/json.gen.h"
 #include "client/cpp/can/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -24,13 +25,46 @@
 #include "driver/transport/errors.h"
 
 namespace driver::can {
-using Device = bus::Device<synnax::can::Properties>;
+using Device = bus::Device<synnax::can::bus::Bus>;
+
+namespace {
+/// @brief reads the legacy CAN device with key as a bus.
+std::pair<Device, x::errors::Error>
+retrieve_legacy(const synnax::Synnax &client, const std::string &key) {
+    auto [dev, err] = bus::retrieve_device<synnax::can::Properties>(
+        client.devices,
+        key
+    );
+    if (err) return {Device{}, err};
+    std::optional<synnax::can::bus::FD> fd;
+    if (dev.props.fd.has_value())
+        fd = synnax::can::bus::FD{.data_bitrate = dev.props.fd->data_bitrate};
+    return {
+        Device{
+            .key = dev.key,
+            .name = dev.name,
+            .props =
+                synnax::can::bus::Bus{
+                    .rack = dev.rack,
+                    .name = dev.name,
+                    .backend = dev.props.backend,
+                    .interface = dev.props.port,
+                    .bitrate = dev.props.bitrate,
+                    .fd = fd,
+                    .listen_only = dev.props.listen_only,
+                },
+            .rack = dev.rack,
+        },
+        x::errors::NIL,
+    };
+}
+}
 
 std::unique_ptr<task::Factory> create_factory(const Open &open) {
     return std::make_unique<bus::Factory<
         synnax::can::ReadConfig,
         synnax::can::WriteConfig,
-        synnax::can::Properties>>(bus::FactoryConfig<synnax::can::Properties>{
+        synnax::can::bus::Bus>>(bus::FactoryConfig<synnax::can::bus::Bus>{
         .name = INTEGRATION_NAME,
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
@@ -50,6 +84,7 @@ std::unique_ptr<task::Factory> create_factory(const Open &open) {
                 return {nullptr, err};
             return {std::move(conn), x::errors::NIL};
         },
+        .retrieve = retrieve_legacy,
         .datagram = true,
         .connectionless = true,
         .check_send =

@@ -60,7 +60,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
           persist-credentials: false
 
       # Picks the merge of the latest attempt. A run whose merge failed has no results,
@@ -82,12 +84,13 @@ jobs:
 
       - name: Download the results
         if: steps.find.outputs.name != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: ${{ steps.find.outputs.name }}
           run-id: ${{ inputs.run_id }}
-          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/results
+          # Below the 10 minute job timeout, so a long wait fails with its own error.
+          max-wait-seconds: 300
 
       - name: List the jobs of the run
         env:

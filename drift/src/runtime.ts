@@ -65,7 +65,7 @@ export interface Properties {
   getProps: () => Promise<Omit<WindowProps, "key">>;
 }
 
-/** Manager is used to manage the windows in the application. */
+/** Manager creates, closes, and changes the windows of the application. */
 export interface Manager {
   /**
    * Creates a new window with the given label and properties. props.visible sets

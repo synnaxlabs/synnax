@@ -20,6 +20,7 @@ import (
 	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	socket "github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -43,7 +44,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
+				Device:             new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				Entries: []bus.ReadEntry{
 					{
 						Key:      "test_6",
@@ -70,19 +71,20 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.Nil(),
 				AutoStart:          false,
 				DataSavingDisabled: false,
-				Device:             "",
+				Device:             nil,
 				Entries:            []bus.ReadEntry{},
 			}),
 			Entry("empty collections", v0.ReadConfig{
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
+				Device:             new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				Entries:            []bus.ReadEntry{},
 			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.ReadConfig]()).To(Equal("udp_read_config"))
+			Expect(types.Name[*v0.ReadConfig]()).To(Equal("udp_read_config"))
 		})
 	})
 	Describe("WriteConfig", func() {
@@ -99,7 +101,7 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v0.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
+				Device:    new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Targets: []bus.WriteTarget{
 					{
 						Key:      "test_5",
@@ -124,18 +126,19 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v0.WriteConfig{
 				Key:       uuid.Nil(),
 				AutoStart: false,
-				Device:    "",
+				Device:    nil,
 				Targets:   []bus.WriteTarget{},
 			}),
 			Entry("empty collections", v0.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
+				Device:    new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Targets:   []bus.WriteTarget{},
 			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.WriteConfig]()).To(Equal("udp_write_config"))
+			Expect(types.Name[*v0.WriteConfig]()).To(Equal("udp_write_config"))
 		})
 	})
 })
@@ -145,7 +148,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart:          false,
 		DataSavingDisabled: true,
-		Device:             "test_4",
+		Device:             new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		Entries: []bus.ReadEntry{
 			{
 				Key:      "test_6",
@@ -187,7 +190,7 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	seed := v0.WriteConfig{
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart: false,
-		Device:    "test_3",
+		Device:    new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Targets: []bus.WriteTarget{
 			{
 				Key:      "test_5",
@@ -230,7 +233,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
+			Device:             new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			Entries: []bus.ReadEntry{
 				{
 					Key:      "test_6",
@@ -264,7 +267,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.Nil(),
 			AutoStart:          false,
 			DataSavingDisabled: false,
-			Device:             "",
+			Device:             nil,
 			Entries:            []bus.ReadEntry{},
 		}
 		w := orc.NewWriter(0)
@@ -278,7 +281,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
+			Device:             new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			Entries:            []bus.ReadEntry{},
 		}
 		w := orc.NewWriter(0)
@@ -314,7 +317,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v0.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
+			Device:    new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Targets: []bus.WriteTarget{
 				{
 					Key:      "test_5",
@@ -346,7 +349,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v0.WriteConfig{
 			Key:       uuid.Nil(),
 			AutoStart: false,
-			Device:    "",
+			Device:    nil,
 			Targets:   []bus.WriteTarget{},
 		}
 		w := orc.NewWriter(0)
@@ -359,7 +362,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v0.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
+			Device:    new(socket.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Targets:   []bus.WriteTarget{},
 		}
 		w := orc.NewWriter(0)
