@@ -292,6 +292,7 @@ sequence main {
 			ImEx:             imex.NewService(),
 			TaskSyncDebounce: 5 * telem.Millisecond,
 		}))
+		StartRun(started.Run)
 		Consistently(lists(ctx, key)).
 			WithTimeout(100 * time.Millisecond).
 			Should(Equal([2][]channel.Key{nil, nil}))

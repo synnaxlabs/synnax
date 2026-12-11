@@ -188,6 +188,7 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 				return prog, err
 			},
 		}))
+		StartRun(racing.Run)
 		deployCtx := context.WithValue(ctx, deployMarker{}, true)
 		MustSucceed(racing.DeployProgram(deployCtx, key, testRack.Key))
 		// The Arc's text reads kb2_other, and no compile of that text is pending.

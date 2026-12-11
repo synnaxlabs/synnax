@@ -43,12 +43,12 @@ var _ = Describe("Keyed", func() {
 
 	Describe("NewKeyed", func() {
 		It("Should return a validation error for an invalid config", func() {
-			Expect(debounce.NewKeyed[string](GinkgoT().Context())).Error().
+			Expect(debounce.NewKeyed[string]()).Error().
 				To(MatchError(ContainSubstring("delay")))
 		})
 	})
 
-	Describe("Behavior", func() {
+	Describe("Run", func() {
 		var (
 			clk   *timetestutil.Clock
 			fired chan string
@@ -59,25 +59,43 @@ var _ = Describe("Keyed", func() {
 			fired = make(chan string, 16)
 		})
 
-		newKeyed := func(cfg debounce.KeyedConfig[string]) *debounce.Keyed[string] {
+		open := func(cfg debounce.KeyedConfig[string]) *debounce.Keyed[string] {
 			GinkgoHelper()
 			cfg.Clock = clk
-			cfg.Callback = func(_ context.Context, key string) { fired <- key }
-			return DeferClose(MustSucceed(debounce.NewKeyed(GinkgoT().Context(), cfg)))
+			if cfg.Callback == nil {
+				cfg.Callback = func(_ context.Context, key string) { fired <- key }
+			}
+			return MustSucceed(debounce.NewKeyed(cfg))
+		}
+
+		newKeyed := func(cfg debounce.KeyedConfig[string]) *debounce.Keyed[string] {
+			GinkgoHelper()
+			k := open(cfg)
+			StartRun(k.Run)
+			return k
 		}
 
 		It("Should fire the callback with the key after the delay", func() {
 			k := newKeyed(debounce.KeyedConfig[string]{Delay: 10 * time.Millisecond})
-			k.Trigger("a")
+			Expect(k.Trigger("a")).To(Succeed())
 			clk.Advance(10 * time.Millisecond)
+			Eventually(fired).Should(Receive(Equal("a")))
+		})
+
+		It("Should fire a trigger made before Run starts", func() {
+			k := open(debounce.KeyedConfig[string]{Delay: 10 * time.Millisecond})
+			Expect(k.Trigger("a")).To(Succeed())
+			clk.Advance(10 * time.Millisecond)
+			Consistently(fired, 20*time.Millisecond).ShouldNot(Receive())
+			StartRun(k.Run)
 			Eventually(fired).Should(Receive(Equal("a")))
 		})
 
 		It("Should coalesce rapid triggers into a single fire", func() {
 			k := newKeyed(debounce.KeyedConfig[string]{Delay: 10 * time.Millisecond})
-			k.Trigger("a")
+			Expect(k.Trigger("a")).To(Succeed())
 			clk.Advance(5 * time.Millisecond)
-			k.Trigger("a")
+			Expect(k.Trigger("a")).To(Succeed())
 			clk.Advance(10 * time.Millisecond)
 			Eventually(fired).Should(Receive(Equal("a")))
 			Consistently(fired, 50*time.Millisecond, 10*time.Millisecond).
@@ -86,9 +104,9 @@ var _ = Describe("Keyed", func() {
 
 		It("Should track deadlines for different keys independently", func() {
 			k := newKeyed(debounce.KeyedConfig[string]{Delay: 10 * time.Millisecond})
-			k.Trigger("a")
+			Expect(k.Trigger("a")).To(Succeed())
 			clk.Advance(4 * time.Millisecond)
-			k.Trigger("b")
+			Expect(k.Trigger("b")).To(Succeed())
 			clk.Advance(6 * time.Millisecond)
 			Eventually(fired).Should(Receive(Equal("a")))
 			clk.Advance(4 * time.Millisecond)
@@ -101,7 +119,7 @@ var _ = Describe("Keyed", func() {
 				MaxDelay: 25 * time.Millisecond,
 			})
 			for range 5 {
-				k.Trigger("a")
+				Expect(k.Trigger("a")).To(Succeed())
 				clk.Advance(5 * time.Millisecond)
 			}
 			Eventually(fired).Should(Receive(Equal("a")))
@@ -109,44 +127,75 @@ var _ = Describe("Keyed", func() {
 
 		It("Should discard a pending fire on Forget", func() {
 			k := newKeyed(debounce.KeyedConfig[string]{Delay: 10 * time.Millisecond})
-			k.Trigger("a")
+			Expect(k.Trigger("a")).To(Succeed())
 			k.Forget("a")
 			clk.Advance(20 * time.Millisecond)
 			Consistently(fired, 50*time.Millisecond, 10*time.Millisecond).
 				ShouldNot(Receive())
 		})
 
-		It("Should discard pending fires and ignore triggers after Close", func() {
-			k := newKeyed(debounce.KeyedConfig[string]{Delay: 10 * time.Millisecond})
-			k.Trigger("a")
-			Expect(k.Close()).To(Succeed())
-			k.Trigger("b")
-			clk.Advance(20 * time.Millisecond)
-			Consistently(fired, 50*time.Millisecond, 10*time.Millisecond).
-				ShouldNot(Receive())
+		It("Should run callbacks of different keys at the same time", func() {
+			release := make(chan struct{})
+			k := newKeyed(debounce.KeyedConfig[string]{
+				Delay: 10 * time.Millisecond,
+				Callback: func(_ context.Context, key string) {
+					fired <- key
+					<-release
+				},
+			})
+			DeferCleanup(func() { close(release) })
+			Expect(k.Trigger("a")).To(Succeed())
+			Expect(k.Trigger("b")).To(Succeed())
+			clk.Advance(10 * time.Millisecond)
+			Eventually(fired).Should(Receive())
+			Eventually(fired).Should(Receive())
 		})
 
-		It("Should cancel an in-flight callback when ctx ends", func(ctx SpecContext) {
+		It("Should cancel the running callback of a key on its next fire", func() {
+			causes := make(chan error, 2)
+			k := newKeyed(debounce.KeyedConfig[string]{
+				Delay: 10 * time.Millisecond,
+				Callback: func(ctx context.Context, key string) {
+					fired <- key
+					<-ctx.Done()
+					causes <- context.Cause(ctx)
+				},
+			})
+			Expect(k.Trigger("a")).To(Succeed())
+			clk.Advance(10 * time.Millisecond)
+			Eventually(fired).Should(Receive(Equal("a")))
+			Expect(k.Trigger("a")).To(Succeed())
+			clk.Advance(10 * time.Millisecond)
+			Eventually(causes).Should(Receive(MatchError(debounce.ErrSuperseded)))
+			Eventually(fired).Should(Receive(Equal("a")))
+		})
+
+		It("Should cancel running callbacks, wait for them, and fail later triggers "+
+			"when ctx ends", func(ctx SpecContext) {
 			var (
 				started   = make(chan struct{})
 				cancelled = make(chan struct{})
-				cfg       = debounce.KeyedConfig[string]{
-					Delay: 10 * time.Millisecond,
-					Clock: clk,
-					Callback: func(ctx context.Context, _ string) {
-						close(started)
-						<-ctx.Done()
-						close(cancelled)
-					},
-				}
 			)
-			parent, cancel := context.WithCancel(ctx)
-			k := DeferClose(MustSucceed(debounce.NewKeyed(parent, cfg)))
-			k.Trigger("a")
+			k := open(debounce.KeyedConfig[string]{
+				Delay: 10 * time.Millisecond,
+				Callback: func(ctx context.Context, _ string) {
+					close(started)
+					<-ctx.Done()
+					close(cancelled)
+				},
+			})
+			stop := StartRun(k.Run)
+			Expect(k.Trigger("a")).To(Succeed())
 			clk.Advance(10 * time.Millisecond)
 			Eventually(started).Should(BeClosed())
-			cancel()
-			Eventually(cancelled).Should(BeClosed())
+			stop()
+			Expect(cancelled).To(BeClosed())
+			Expect(k.Trigger("b")).To(MatchError(debounce.ErrStopped))
+		})
+
+		It("Should return an error from a second Run", func(ctx SpecContext) {
+			k := newKeyed(debounce.KeyedConfig[string]{Delay: 10 * time.Millisecond})
+			Expect(k.Run(ctx)).To(MatchError(ContainSubstring("twice")))
 		})
 	})
 })

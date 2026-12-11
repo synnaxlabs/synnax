@@ -105,6 +105,7 @@ var _ = Describe("Check: a module read during a compile", func() {
 				return prog, err
 			},
 		}))
+		StartRun(racing.Run)
 		MustSucceed(racing.CompileProgram(
 			context.WithValue(ctx, moduleReadMarker{}, true),
 			importer,

@@ -111,6 +111,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 			ImEx:             imex.NewService(),
 			TaskSyncDebounce: debounce,
 		}))
+		StartRun(started.Run)
 		Expect(started.FillLists(ctx)).To(Succeed())
 	}
 	graphBase := func(name string, source, sink channel.Key) arc.Base {

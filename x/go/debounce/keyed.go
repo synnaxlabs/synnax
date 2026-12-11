@@ -11,12 +11,13 @@ package debounce
 
 import (
 	"context"
-	"io"
 	"runtime/pprof"
 	"sync"
 	"time"
 
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -39,9 +40,9 @@ type KeyedConfig[K comparable] struct {
 	//
 	// [OPTIONAL] - defaults to xtime.Real.
 	Clock xtime.Clock
-	// Callback is invoked once per fired key on the Keyed's single worker goroutine,
-	// so a slow callback delays fires for every other key. Its context is cancelled
-	// when the Keyed closes or the context passed to NewKeyed ends.
+	// Callback is called once per fired key, on a child of the ctx of Run. Callbacks
+	// for different keys run at the same time. A new fire of a key cancels the ctx of
+	// its running callback with ErrSuperseded and waits for it to return.
 	//
 	// [REQUIRED]
 	Callback func(context.Context, K)
@@ -69,22 +70,25 @@ func (c KeyedConfig[K]) Validate() error {
 }
 
 // Keyed coalesces rapid per-key triggers into a single callback invocation per key.
-// All keys share one worker goroutine and one timer, so triggering allocates nothing
-// beyond the key's pending entry. Unlike Debouncer, a trigger does not cancel an
-// in-flight callback for the same key; it schedules another fire after it.
+// Its Run owns the timer and the callbacks. A trigger before Run starts fires once Run
+// starts.
 type Keyed[K comparable] struct {
-	cfg    KeyedConfig[K]
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	wake   chan struct{}
-	// mu guards closed, timer, and pending.
+	cfg   KeyedConfig[K]
+	guard lifetime.Guard
+	wake  chan struct{}
+	// mu guards stopped and pending.
 	mu      sync.Mutex
-	closed  bool
-	timer   xtime.Timer
+	stopped bool
 	pending map[K]window
 }
 
-var _ io.Closer = (*Keyed[int])(nil)
+var (
+	// ErrStopped is the error of a Trigger after Run stops.
+	ErrStopped = errors.New("debounce: stopped")
+	// ErrSuperseded is the cause of the ctx of a callback that a new fire of its key
+	// cancels.
+	ErrSuperseded = errors.New("debounce: superseded by a new trigger")
+)
 
 // window is a key's pending fire. fireAt slides forward with each trigger; capAt
 // bounds it, measured from the key's first unprocessed trigger.
@@ -93,38 +97,33 @@ type window struct {
 	capAt  time.Time
 }
 
-// NewKeyed creates a Keyed from the merged set of configs and starts its worker, which
-// runs until ctx ends or Close runs. It returns an error if the resulting KeyedConfig
-// fails validation. Close releases the worker.
-func NewKeyed[K comparable](
-	ctx context.Context,
-	configs ...KeyedConfig[K],
-) (*Keyed[K], error) {
+// running is a callback that Run started.
+type running struct {
+	cancel context.CancelCauseFunc
+	done   chan struct{}
+}
+
+// NewKeyed creates a Keyed from the merged set of configs. It starts nothing: the owner
+// calls Run. It returns an error if the resulting KeyedConfig fails validation.
+func NewKeyed[K comparable](configs ...KeyedConfig[K]) (*Keyed[K], error) {
 	cfg, err := config.New(KeyedConfig[K]{Clock: xtime.Real}, configs...)
 	if err != nil {
 		return nil, err
 	}
-	k := &Keyed[K]{
+	return &Keyed[K]{
 		cfg:     cfg,
 		wake:    make(chan struct{}, 1),
 		pending: make(map[K]window),
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	k.cancel = cancel
-	k.wg.Go(func() {
-		defer cancel()
-		pprof.Do(ctx, pprof.Labels("routine", "debounce.keyed"), k.run)
-	})
-	return k, nil
+	}, nil
 }
 
-// Trigger schedules key's callback after Delay, superseding key's pending fire. A
-// no-op after Close.
-func (k *Keyed[K]) Trigger(key K) {
+// Trigger schedules key's callback after Delay, superseding key's pending fire. It
+// returns ErrStopped after Run stops.
+func (k *Keyed[K]) Trigger(key K) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.closed {
-		return
+	if k.stopped {
+		return ErrStopped
 	}
 	now := k.cfg.Clock.Now()
 	w, ok := k.pending[key]
@@ -137,30 +136,30 @@ func (k *Keyed[K]) Trigger(key K) {
 	}
 	k.pending[key] = w
 	k.poke()
+	return nil
 }
 
-// Forget discards key's pending fire. It does not interrupt an in-flight callback.
+// Forget discards key's pending fire. It does not interrupt a running callback.
 func (k *Keyed[K]) Forget(key K) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	delete(k.pending, key)
 }
 
-// Close discards pending fires, cancels the context of an in-flight callback, and
-// waits for the worker to return. Triggers after Close are no-ops.
-func (k *Keyed[K]) Close() error {
-	k.mu.Lock()
-	k.closed = true
-	clear(k.pending)
-	k.stopTimerLocked()
-	k.mu.Unlock()
-	k.cancel()
-	k.wg.Wait()
+// Run fires the callbacks of triggered keys until ctx ends. It then discards pending
+// fires, cancels the running callbacks with the cause of ctx, waits for them, and
+// returns nil. A second Run returns an error.
+func (k *Keyed[K]) Run(ctx context.Context) error {
+	if err := k.guard.Begin(); err != nil {
+		return err
+	}
+	defer k.guard.End()
+	pprof.Do(ctx, pprof.Labels("routine", "debounce.keyed"), k.run)
 	return nil
 }
 
-// poke wakes the worker without blocking; a full wake channel already guarantees a
-// pending wakeup.
+// poke wakes Run without blocking; a full wake channel already guarantees a pending
+// wakeup.
 func (k *Keyed[K]) poke() {
 	select {
 	case k.wake <- struct{}{}:
@@ -169,37 +168,68 @@ func (k *Keyed[K]) poke() {
 }
 
 func (k *Keyed[K]) run(ctx context.Context) {
+	var (
+		timer     xtime.Timer
+		wg        sync.WaitGroup
+		callbacks = make(map[K]running)
+	)
+	defer func() {
+		k.mu.Lock()
+		k.stopped = true
+		clear(k.pending)
+		k.mu.Unlock()
+		if timer != nil {
+			timer.Stop()
+		}
+		wg.Wait()
+	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-k.wake:
 		}
-		for {
-			due := k.collect()
-			if len(due) == 0 {
-				break
+		due, next := k.collect()
+		if timer != nil {
+			timer.Stop()
+			timer = nil
+		}
+		if !next.IsZero() {
+			timer = k.cfg.Clock.RunAt(next, k.poke)
+		}
+		for key, r := range callbacks {
+			select {
+			case <-r.done:
+				delete(callbacks, key)
+			default:
 			}
-			for _, key := range due {
-				if ctx.Err() != nil {
-					return
+		}
+		for _, key := range due {
+			prev, ok := callbacks[key]
+			if ok {
+				prev.cancel(ErrSuperseded)
+			}
+			cbCtx, cancel := context.WithCancelCause(ctx)
+			r := running{cancel: cancel, done: make(chan struct{})}
+			callbacks[key] = r
+			wg.Go(func() {
+				defer close(r.done)
+				defer cancel(nil)
+				if ok {
+					<-prev.done
 				}
-				k.cfg.Callback(ctx, key)
-			}
+				k.cfg.Callback(cbCtx, key)
+			})
 		}
 	}
 }
 
-// collect pops the keys whose deadlines have passed and arms the timer for the
-// earliest remaining one.
-func (k *Keyed[K]) collect() []K {
+// collect pops the keys whose deadlines have passed and returns the earliest remaining
+// deadline, or zero when none remains.
+func (k *Keyed[K]) collect() (due []K, next time.Time) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := k.cfg.Clock.Now()
-	var (
-		due  []K
-		next time.Time
-	)
 	for key, w := range k.pending {
 		if !w.fireAt.After(now) {
 			due = append(due, key)
@@ -208,16 +238,5 @@ func (k *Keyed[K]) collect() []K {
 			next = w.fireAt
 		}
 	}
-	k.stopTimerLocked()
-	if !next.IsZero() {
-		k.timer = k.cfg.Clock.RunAt(next, k.poke)
-	}
-	return due
-}
-
-func (k *Keyed[K]) stopTimerLocked() {
-	if k.timer != nil {
-		k.timer.Stop()
-		k.timer = nil
-	}
+	return due, next
 }

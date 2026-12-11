@@ -116,13 +116,13 @@ func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
 // failed write changes neither.
 func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
 	for _, key := range s.resyncs.Of(c) {
-		s.taskSync.Trigger(syncKey{arc: key})
+		trigger(s.taskSync, syncKey{arc: key})
 	}
 	for _, key := range s.editedModules.Of(c) {
-		s.importerSync.Trigger(key)
+		trigger(s.importerSync, key)
 	}
 	if len(s.pathChanges.Of(c)) > 0 {
-		s.pathSync.Trigger(struct{}{})
+		trigger(s.pathSync, struct{}{})
 	}
 	for _, key := range s.deletes.Of(c) {
 		s.sweeper.forget(key)
@@ -146,7 +146,7 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
 		b, err := s.Build(ctx, k.arc)
 		if errors.Is(err, channel.ErrLookupsChanged) {
-			s.taskSync.Trigger(k)
+			trigger(s.taskSync, k)
 			return nil
 		}
 		if err != nil {
@@ -160,7 +160,7 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 			// A write committed after the compile. A channel change schedules no resync
 			// of its own, so skip the write and resync again.
 			if !same {
-				s.taskSync.Trigger(k)
+				trigger(s.taskSync, k)
 				return nil
 			}
 			if err = s.table.NewRetrieve().
@@ -185,7 +185,11 @@ func (s *Service) FillLists(ctx context.Context) error {
 		return err
 	}
 	for _, a := range arcs {
-		s.taskSync.Trigger(syncKey{arc: a.Base().Key, fill: true})
+		if err := s.taskSync.Trigger(
+			syncKey{arc: a.Base().Key, fill: true},
+		); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -200,7 +204,7 @@ func (s *Service) resyncImporters(ctx context.Context, key Key) {
 		}
 		keys, err := s.importersOf(ctx, s.cfg.DB, path)
 		for _, k := range keys {
-			s.taskSync.Trigger(syncKey{arc: k})
+			trigger(s.taskSync, syncKey{arc: k})
 		}
 		return err
 	})

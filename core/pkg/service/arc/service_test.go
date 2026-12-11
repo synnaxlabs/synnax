@@ -553,6 +553,7 @@ var _ = Describe("LocalChannelLimit", func() {
 			TaskSyncDebounce:  5 * telem.Millisecond,
 			LocalChannelLimit: 1,
 		}))
+		StartRun(limited.Run)
 		a := newAutomation(arc.Base{
 			Name: "local_channel_limit",
 			Source: arc.Source{Variant: arc.TextSource{
@@ -626,7 +627,7 @@ var _ = Describe("Build", func() {
 	// compile.
 	openService := func(ctx SpecContext, compile compileFunc) *arc.Service {
 		GinkgoHelper()
-		return MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
+		s := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 			DB:               db,
 			Table:            arcTable,
 			Channel:          channelSvc,
@@ -638,6 +639,8 @@ var _ = Describe("Build", func() {
 			TaskSyncDebounce: 5 * telem.Millisecond,
 			Compile:          compile,
 		}))
+		StartRun(s.Run)
+		return s
 	}
 	createAutomation := func(ctx SpecContext, s *arc.Service) arc.Arc {
 		GinkgoHelper()
