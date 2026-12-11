@@ -195,6 +195,40 @@ describe("password", () => {
       expect(sessions.map((s) => s.key)).not.toContain(replacement);
     });
 
+    it("should stay logged out when a password change answers after a logout", async () => {
+      const { username } = await createUser();
+      const { host, port } = testClientParams();
+      const transport = new Transport({
+        url: new url.URL({ host, port: Number(port) }),
+        insecure: true,
+      });
+      const self = new auth.Client(transport.unary, {
+        credentials: { username, password: "old" },
+      });
+      transport.use(self.middleware());
+      const responded = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      transport.use(async (ctx, next) => {
+        if (!ctx.target.endsWith("/auth/password/set")) return await next(ctx);
+        try {
+          return await next(ctx);
+        } finally {
+          responded.resolve();
+          await released.promise;
+        }
+      });
+      await self.sessions.retrieve();
+      const change = self.passwords.set({ password: "new", currentPassword: "old" });
+      await responded.promise;
+      await self.logOut();
+      released.resolve();
+      await change;
+      expect(self.authenticated).toBe(false);
+      await expect(self.sessions.retrieve()).rejects.toThrow(
+        "no credentials, API key, token, or cookie",
+      );
+    });
+
     it("should keep the owner's session when setting another's password", async () => {
       const { subject } = await createUser();
       const owner = createTestAuthClient({ credentials: TEST_CREDENTIALS });

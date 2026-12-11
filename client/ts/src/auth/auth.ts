@@ -470,6 +470,7 @@ export class Client {
   }
 
   private forget(): void {
+    this.generation += 1;
     this.credentials = undefined;
     this.apiKey = undefined;
     this.oidcCredentials = undefined;
