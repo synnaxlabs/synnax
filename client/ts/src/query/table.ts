@@ -730,8 +730,9 @@ export class Table<
     if (this.resetSeq > since) return true;
     const stamp = this.unsequencedStamps.get(key) ?? this.dropped.get(key) ?? 0;
     if (stamp > since) return true;
-    // A fetch from before the stream opened can hold the seq of an earlier Core boot.
-    if (seq == null || since < this.seqsClearedAt)
+    // A fetch from before the stream opened can hold the seq of an earlier Core boot. A
+    // Core that reports no seq sends 0.
+    if (seq == null || seq === 0 || since < this.seqsClearedAt)
       return (this.sequencedStamps.get(key) ?? 0) > since;
     const held = this.seqs.get(key);
     return held != null && seq <= held;

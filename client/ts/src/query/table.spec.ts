@@ -2167,6 +2167,13 @@ describe("a fetch against a write during it", () => {
       expect(table.get("k1")).toEqual(doc("frame"));
       expect(skipped).toHaveBeenCalledExactlyOnceWith(["k1"]);
     });
+
+    it("should show each read at seq 0 from a Core that reports no seq", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      ingest(table, doc("a"), { seq: 0 });
+      await table.track(async (since) => ingest(table, doc("read"), { since, seq: 0 }));
+      expect(table.get("k1")).toEqual(doc("read"));
+    });
   });
 
   describe("by a set with a seq", () => {
