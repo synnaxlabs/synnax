@@ -310,6 +310,23 @@ var _ = Describe("Writer CommitHeld", func() {
 				},
 			)
 
+			It(
+				"Should drop at Close the samples that wait for the uncommitted stamps "+
+					"of the writer's own clock, with the stamps",
+				func(ctx SpecContext) {
+					clock := openClock(ctx, data)
+					mustWrite(ctx, clock, clockFrame(10, data))
+					_, refused := MustSucceed2(clock.Commit(ctx, skipData))
+					Expect(refused).To(BeTrue())
+					mustWrite(ctx, clock, clockFrame(11, data))
+					Expect(clock.CommitHeld(ctx, []cesium.ChannelKey{data})).
+						To(Succeed())
+					Expect(clock.Close()).To(Succeed())
+					Expect(stored(ctx, data)).To(Equal([]int64{10}))
+					Expect(stamps(ctx)).To(Equal(int64(1)))
+				},
+			)
+
 			DescribeTable(
 				"Should fail, naming the start, when another writer's clock does not "+
 					"stamp the samples yet, and store none of them",
