@@ -246,6 +246,40 @@ var _ = Describe("Literal Parser", func() {
 				Expect(parsed.Value).To(Equal(telem.Microsecond))
 				Expect(parsed.Type.Kind).To(Equal(types.KindI64))
 			})
+
+			DescribeTable("Should keep each digit of an integer above 2^53",
+				func(text string, target types.Type, expected any) {
+					parsed := MustSucceed(literal.Parse(getLiteral(text), target))
+					Expect(parsed.Value).To(Equal(expected))
+				},
+				Entry("a duration in the same unit",
+					"1765432100123456789ns",
+					types.TimeSpan(),
+					telem.TimeSpan(1765432100123456789),
+				),
+				Entry("a duration that a whole factor scales",
+					"9007199254740993us",
+					types.TimeSpan(),
+					telem.TimeSpan(9007199254740993000),
+				),
+				Entry("a duration with no target",
+					"1765432100123456789ns",
+					types.Type{},
+					telem.TimeSpan(1765432100123456789),
+				),
+				Entry("an unsigned integer",
+					"9007199254740993khz",
+					types.U64(),
+					uint64(9007199254740993),
+				),
+			)
+
+			It("Should keep each digit of a negated integer above 2^53", func() {
+				expr := MustSucceed(parser.ParseExpression("-1765432100123456789ns"))
+				Expect(
+					MustSucceed(literal.ParseConst(expr, types.TimeSpan())).Value,
+				).To(Equal(telem.TimeSpan(-1765432100123456789)))
+			})
 		})
 
 		Context("With a type variable target", func() {

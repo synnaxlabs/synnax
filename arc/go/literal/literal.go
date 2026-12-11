@@ -234,15 +234,66 @@ func parseIntegerValue(
 	intValue int64,
 	targetType types.Type,
 ) (ParsedValue, error) {
-	if unitID := numLit.IDENTIFIER(); unitID != nil {
-		return parseNumericWithUnit(
-			float64(intValue),
-			true,
-			unitID.GetText(),
-			targetType,
-		)
+	unitID := numLit.IDENTIFIER()
+	if unitID == nil {
+		return parseIntegerLiteral(intValue, targetType)
 	}
-	return parseIntegerLiteral(intValue, targetType)
+	if parsed, ok, err := convertInteger(
+		intValue,
+		unitID.GetText(),
+		targetType,
+	); ok {
+		return parsed, err
+	}
+	return parseNumericWithUnit(float64(intValue), true, unitID.GetText(), targetType)
+}
+
+// convertInteger converts an integer literal in the unit unitName to the integer
+// targetType with integer math, so a value above 2^53 keeps each digit. It returns
+// false when the conversion needs floating point: a target that is not an integer, a
+// factor that is not whole, a rate to a period, or a product that overflows int64.
+func convertInteger(
+	value int64,
+	unitName string,
+	targetType types.Type,
+) (ParsedValue, bool, error) {
+	from, ok := units.Resolve(unitName)
+	if !ok {
+		return ParsedValue{}, false, nil
+	}
+	targetType = types.Concrete(targetType)
+	if !targetType.IsValid() {
+		targetType.Kind = types.KindI64
+	}
+	if !targetType.IsInteger() {
+		return ParsedValue{}, false, nil
+	}
+	to := targetType.Unit
+	if to == nil {
+		to = from
+	}
+	if types.UnitsReciprocal(from, to) {
+		return ParsedValue{}, false, nil
+	}
+	factor, err := units.ScaleFactor(from, to)
+	if err != nil {
+		return ParsedValue{}, true, err
+	}
+	if factor != math.Trunc(factor) || factor < 1 || factor >= math.MaxInt64 {
+		return ParsedValue{}, false, nil
+	}
+	scale := int64(factor)
+	scaled := value * scale
+	if scaled/scale != value {
+		return ParsedValue{}, false, nil
+	}
+	resultType := types.Type{Kind: targetType.Kind, Unit: to}
+	parsed, err := parseIntegerLiteral(scaled, resultType)
+	if err != nil {
+		return ParsedValue{}, true, err
+	}
+	parsed.Type = resultType
+	return parsed, true, nil
 }
 
 func parseFloatMagnitude(
