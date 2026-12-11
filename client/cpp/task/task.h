@@ -172,13 +172,9 @@ public:
 private:
     /// @brief Key of rack that this client belongs to.
     rack::Key rack{};
-    /// @brief Task creation transport.
     std::shared_ptr<CreateClient> task_create_client;
-    /// @brief Task retrieval transport.
     std::shared_ptr<RetrieveClient> task_retrieve_client;
-    /// @brief Task deletion transport.
     std::shared_ptr<DeleteClient> task_delete_client;
-    /// @brief Task dispatch transport.
     std::shared_ptr<DispatchClient> task_dispatch_client;
 };
 }
