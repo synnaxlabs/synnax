@@ -136,7 +136,6 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
           username: existing.username,
           password: existing.password,
           lastLogin: existing.lastLogin,
-          cnsa2: existing.cnsa2,
         }),
       );
     else dispatch(Session.Core.set({ ...data, username: "", password: "" }));

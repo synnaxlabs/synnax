@@ -249,5 +249,25 @@ describe("useConnectModal", () => {
         }),
       );
     });
+
+    it("should save the Security that the user picks for an edited Core", async () => {
+      mocks.tlsProxy = TLS_PROXY;
+      onTestFinished(() => {
+        mocks.tlsProxy = undefined;
+      });
+      const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      await pickSecurity("TLS (CNSA 2.0)", "TLS");
+      fireEvent.click(findButton("Save"));
+      await waitFor(() =>
+        expect(Session.Core.selectState(store.getState(), alpha.key)).toMatchObject({
+          insecure: false,
+          cnsa2: false,
+        }),
+      );
+    });
   });
 });
