@@ -66,9 +66,10 @@ A device's optional `parent` field holds the key of the device that holds it; wi
 parent the device sits directly on its rack
 (`core/pkg/service/legacy/device/writer.go`). The Core writes `parent` as sent, so the
 common scan task (`driver/common/scan_task.h`) keeps the stored parent of a device
-scanned with none, and updates the device when the parent changes. Console decides node
-expandability via make-based dispatch (`console/src/feature/device/make.tsx`). Typed
-resources replace `parent` with their own reference, such as `ni.Device.chassis`.
+scanned with none, and updates the device when the parent changes. Typed resources
+replace `parent` with their own reference, such as `ni.Device.chassis`. The Console's
+rack tree item lists the typed resources of its rack
+(`console/src/feature/rack/tree.tsx`).
 
 ## Tests
 
