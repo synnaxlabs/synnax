@@ -3296,6 +3296,46 @@ TEST_F(ForwarderSpoolTest, ResumesAReplayAfterItsLastCommit) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should commit a replay on the Core once commit_frames frames go out, so
+/// the rest of the replay starts after the confirmed frames before commit_interval
+/// passes.
+TEST_F(ForwarderSpoolTest, CommitsAReplayAfterCommitFramesFrames) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .commit_interval = x::telem::HOUR,
+         .commit_frames = 5,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 20;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(12);
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 12);
+    server->lose();
+    ASSERT_NIL(forwarder.close());
+    const auto written = server->written_values();
+    const auto committed = server->committed.load();
+    ASSERT_GE(committed, 5);
+    const std::set<float> confirmed(
+        written.begin(),
+        written.begin() + static_cast<std::ptrdiff_t>(committed)
+    );
+    std::set<float> delivered(written.begin(), written.end());
+    for (const auto v: this->spooled()) {
+        ASSERT_FALSE(confirmed.contains(v)) << v;
+        delivered.insert(v);
+    }
+    ASSERT_EQ(delivered.size(), frames);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
 /// @brief it should count the frames of a replay commit that lacks control as dropped,
 /// and go on with the replay.
 TEST_F(ForwarderSpoolTest, CountsAnUncontrolledReplayCommitAsDropped) {

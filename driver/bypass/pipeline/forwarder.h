@@ -186,6 +186,10 @@ struct ForwarderConfig {
     /// @brief the shortest time between two commits of a spill replay. Each commit
     /// syncs the read offset to the disk.
     x::telem::TimeSpan commit_interval = x::telem::SECOND;
+    /// @brief the most frames between two commits of a spill replay. After a lost Core
+    /// writer, the Core can hold the frames since the last commit, and the next writer
+    /// learns this with one open for each of them.
+    size_t commit_frames = 256;
     /// @brief warns while the queue lags, as report() says. Once a frame drops, it
     /// reports the drop count instead, and leaves the final count when the forwarder
     /// closes. Called from the forwarder thread only.
@@ -325,6 +329,7 @@ class Forwarder {
     const std::chrono::nanoseconds drop_report_interval;
     const std::chrono::nanoseconds drain_timeout;
     const std::chrono::nanoseconds commit_interval;
+    const size_t commit_frames;
     const Warn warn;
     /// @brief the description of the warning that the queue lags.
     const std::string lag_description;
@@ -901,11 +906,9 @@ class Forwarder {
         firsts.reserve(keys.size());
         for (const auto key: keys)
             firsts.emplace_back(this->first_time(key), key);
-        std::stable_sort(
-            firsts.begin(),
-            firsts.end(),
-            [](const auto &a, const auto &b) { return a.first < b.first; }
-        );
+        std::ranges::stable_sort(firsts, [](const auto &a, const auto &b) {
+            return a.first < b.first;
+        });
         for (size_t i = 0; i < keys.size(); i++)
             keys[i] = firsts[i].second;
         this->outage.insert(this->outage.begin(), keys.begin(), keys.end());
@@ -914,7 +917,7 @@ class Forwarder {
 
     /// @returns the first timestamp of the held segment key, or zero when it cannot
     /// be read or has no frame, so peek() handles it first.
-    x::telem::Timestamp first_time(const std::uint64_t key) const {
+    [[nodiscard]] x::telem::Timestamp first_time(const std::uint64_t key) const {
         auto [reader, err] = this->spool->open_reader(key);
         if (err) return x::telem::Timestamp(0);
         const auto [fr, r_err] = reader->read();
@@ -1323,13 +1326,13 @@ class Forwarder {
         return x::errors::Error(SPILL_STORED, message);
     }
 
-    /// @brief sends the frames of run to writer in order. Once commit_interval passes,
-    /// and at the end of each segment, it commits on the Core, then stores the read
-    /// offset, so a reader of the segment starts after the frames that the Core
-    /// confirmed. It removes each segment once the Core confirms all of
-    /// it, and gives what is left to the drainer once the drain timeout passes. When a
-    /// commit lacks control, it counts the frames of the commit as Drops::uncontrolled
-    /// and goes on.
+    /// @brief sends the frames of run to writer in order. Once commit_interval passes
+    /// or commit_frames frames go out, and at the end of each segment, it commits on
+    /// the Core, then stores the read offset, so a reader of the segment starts after
+    /// the frames that the Core confirmed. It removes each segment once the Core
+    /// confirms all of it, and gives what is left to the drainer once the drain timeout
+    /// passes. When a commit lacks control, it counts the frames of the commit as
+    /// Drops::uncontrolled and goes on.
     /// @returns the Core error, SPILL_UNREAD, SPILL_SHARED, or SPILL_STORED that
     /// stopped it. run keeps the unsent segments then. The spool marks the unconfirmed
     /// frames as sent, or, after an overlap at a marked frame, stores the read offset
@@ -1380,8 +1383,9 @@ class Forwarder {
                     }
                     unconfirmed += frame_bytes(*fr);
                     frames++;
-                    if (!marked && std::chrono::steady_clock::now() - committed_at <
-                                       this->commit_interval)
+                    if (!marked && frames < this->commit_frames &&
+                        std::chrono::steady_clock::now() - committed_at <
+                            this->commit_interval)
                         continue;
                 }
                 if (const auto c_err = writer.commit()) {
@@ -1808,6 +1812,7 @@ public:
         drop_report_interval(cfg.drop_report_interval.chrono()),
         drain_timeout(cfg.drain_timeout.chrono()),
         commit_interval(cfg.commit_interval.chrono()),
+        commit_frames(cfg.commit_frames),
         warn(cfg.warn),
         lag_description(
             "More than " + format_size(this->budget->size() / 2) +
