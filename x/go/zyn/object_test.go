@@ -91,7 +91,7 @@ var _ = Describe("Object", func() {
 			})
 			var dest Person
 			Expect(schema.Parse(map[string]any{"Address": "foo"}, &dest)).
-				ToNot(Succeed())
+				To(MatchError(zyn.ErrInvalidDestinationType))
 			Expect(dest.Address).To(BeNil())
 		})
 		Specify("nil data resets an optional pointer field", func() {
