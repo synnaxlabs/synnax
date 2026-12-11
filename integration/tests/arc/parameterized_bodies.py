@@ -1100,22 +1100,22 @@ class ParameterizedBodies(ArcCase):
     34. A variable of a sequence and a variable of a stage each have the name of a
         folder of channels. A line writes a channel of each folder by its path, and
         a line reads it. Each variable still starts its copy.
-    39. An inline call passes a stage of its sequence to a stage parameter. A line
+    35. An inline call passes a stage of its sequence to a stage parameter. A line
         of the called stage names the parameter, and the sequence goes to that
         stage.
-    40. Two calls of one stage each pass a call of one sequence to a sequence
+    36. Two calls of one stage each pass a call of one sequence to a sequence
         parameter. Each call has its own copy of the sequence. A line that names a
         stage of the parameter starts that copy of the sequence at the stage, and
         the stage that holds the line ends.
-    41. A call passes a variable to a sequence parameter. A line that names a stage
+    37. A call passes a variable to a sequence parameter. A line that names a stage
         of the parameter moves the copy of the sequence of the variable to that
         stage.
-    42. A call passes a sequence with no parameters by its name. A line that names
+    38. A call passes a sequence with no parameters by its name. A line that names
         the parameter starts the copy of the sequence from its first stage.
-    43. An inline names a sequence parameter. It runs a new copy of the sequence in
+    39. An inline names a sequence parameter. It runs a new copy of the sequence in
         place. With a stage after the parameter, the new copy of the sequence
         starts at that stage.
-    44. An inline call passes its sequence parameter to a second stage. A line of
+    40. An inline call passes its sequence parameter to a second stage. A line of
         the second stage starts the copy of the sequence that the first call got.
     """
 
