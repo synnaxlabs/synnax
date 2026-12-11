@@ -60,7 +60,8 @@ x::telem::Frame make_frame(const std::vector<synnax::channel::Key> &channels) {
 }
 
 /// @brief writers that the bypass WriterFactory opens on the same channels, the last
-/// with the most authority.
+/// with the most authority. A write does not wait for the forwarder thread to send the
+/// frame before it, so its time leaves out that round trip, which the scheduler sets.
 struct Writers {
     std::shared_ptr<driver::control::States> states;
     driver::bypass::pipeline::WriterFactory factory;
@@ -78,7 +79,8 @@ struct Writers {
             std::make_shared<driver::bypass::Bus>(),
             this->states,
             0,
-            retrieve
+            retrieve,
+            {.unpaced = true}
         ) {
         for (int64_t i = 0; i < count; i++) {
             const auto name = "w" + std::to_string(i);

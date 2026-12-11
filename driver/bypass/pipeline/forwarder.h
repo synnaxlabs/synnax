@@ -127,6 +127,10 @@ struct ForwarderConfig {
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
+    /// @brief true when a write does not wait for the Core to take the ops before it.
+    /// Benchmarks set it to time a write without the round trip to the forwarder
+    /// thread.
+    bool unpaced = false;
     /// @brief the clock that times each op the Core takes, the stall bound, and the
     /// waits of paced writes.
     std::function<std::chrono::steady_clock::time_point()>
@@ -185,6 +189,7 @@ class Forwarder {
     const x::telem::TimeSpan subject_wait;
     const std::chrono::nanoseconds stall_floor;
     const std::chrono::nanoseconds paced_lag;
+    const bool unpaced;
     const std::function<std::chrono::steady_clock::time_point()> clock;
 
     // Only the forwarder thread touches these.
@@ -675,7 +680,7 @@ class Forwarder {
     /// takes no op for stall(), loses the writer, or interrupt() runs. After stall() in
     /// all, it stops waiting and unpaces the queue, so no later write waits on it.
     void wait_for_pace() {
-        if (!this->late() || this->stalled()) return;
+        if (this->unpaced || !this->late() || this->stalled()) return;
         const auto began = this->clock();
         const auto spun = std::chrono::steady_clock::now();
         while (this->late() && std::chrono::steady_clock::now() - spun < SPIN)
@@ -887,6 +892,7 @@ public:
         subject_wait(cfg.subject_wait),
         stall_floor(cfg.stall_floor.chrono()),
         paced_lag(cfg.paced_lag.chrono()),
+        unpaced(cfg.unpaced),
         clock(cfg.clock),
         open_canceler(std::move(open_canceler)) {
         this->thread = std::thread([this] { this->run(); });
