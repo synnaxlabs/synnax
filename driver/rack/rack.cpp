@@ -20,6 +20,7 @@
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
 #include "driver/rack/state.h"
+#include "driver/version/version.h"
 #include "rack.h"
 
 namespace driver::rack {
@@ -99,6 +100,123 @@ status::Health outbox_stuck(
             "is running. The Driver keeps them in " +
             dir.string() + " and sends them once the Core takes them.",
     };
+}
+
+status::Health
+spool_failure(const std::filesystem::path &dir, const x::errors::Error &err) {
+    const auto path = dir.string();
+    std::string fix;
+    if (err.matches(x::fs::LOCKED))
+        fix = "Another Driver uses it. Stop the other Driver, or give each Driver its "
+              "own state directory.";
+    else if (err.matches(spool::INVALID_CONFIG))
+        fix = "Fix the spool settings of the Driver.";
+    else
+        fix = "Make sure that the Driver can write to " + path +
+              " and that the disk has free space. On Linux, run 'sudo synnax-driver "
+              "install' to update the service.";
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = SPOOL_FAILURE_MSG,
+        .description = "The Driver cannot open its spool in " + path + ": " +
+                       sentence(err) +
+                       " Until it opens, tasks drop the frames that the Core cannot "
+                       "take during an outage. " +
+                       fix + " Then restart the Driver.",
+    };
+}
+
+status::Health spool_lost(
+    const std::filesystem::path &dir,
+    const spool::Losses &lost,
+    const std::vector<spool::BadSegment> &bad,
+    const std::uint64_t cut
+) {
+    std::string description;
+    if (lost.frames > 0)
+        description += "The Core refused " + std::to_string(lost.frames) +
+                       " spooled frames, most often because it had stored data at "
+                       "their times.";
+    if (lost.segments > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver deleted " + std::to_string(lost.segments) +
+                       " spool segments of another cluster.";
+    if (!bad.empty()) {
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver kept the segments that failed their checks in " +
+                       dir.string() + ":";
+        for (const auto &segment: bad)
+            description += " " + segment.path.filename().string() + ": " +
+                           sentence(segment.cause);
+    }
+    if (cut > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       spool_cut(dir, cut).description;
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = bad.empty()
+                     ? "Dropped spooled frames"
+                     : "Set aside " + std::to_string(bad.size()) + " spool segments",
+        .description = description,
+    };
+}
+
+status::Health spool_cut(const std::filesystem::path &dir, const std::uint64_t bytes) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = "Lost damaged spool data",
+        .description = "A crash or a power loss damaged " + std::to_string(bytes) +
+                       " bytes at the end of spool segments in " + dir.string() +
+                       ". The Driver cut them, so the frames in them do not reach the "
+                       "Core.",
+    };
+}
+
+std::shared_ptr<spool::Spool> open_spool(const Config &cfg) {
+    const auto data = cfg.state_dir / DATA_DIR;
+    auto spool_cfg = cfg.spool;
+    spool_cfg.dir = data / SPOOL_DIR;
+    auto [spool, err] =
+        [&]() -> std::pair<std::unique_ptr<spool::Spool>, x::errors::Error> {
+        std::error_code ec;
+        std::filesystem::create_directories(data, ec);
+        if (ec)
+            return {
+                nullptr,
+                x::errors::Error(
+                    STATE_ERROR,
+                    "failed to create " + data.string() + ": " + ec.message()
+                )
+            };
+        auto [hook, hook_err] = state::owner_hook(data);
+        if (hook_err) return {nullptr, hook_err};
+        // The spool runs the hook only on its files, so the directory gets it here.
+        const bool created = std::filesystem::create_directory(spool_cfg.dir, ec);
+        if (ec)
+            return {
+                nullptr,
+                x::errors::Error(
+                    STATE_ERROR,
+                    "failed to create " + spool_cfg.dir.string() + ": " + ec.message()
+                )
+            };
+        if (created)
+            if (auto c_err = hook(spool_cfg.dir)) return {nullptr, c_err};
+        spool_cfg.on_create = std::move(hook);
+        return spool::Spool::open(spool_cfg);
+    }();
+    if (!err) {
+        if (const auto bytes = spool->cut(); bytes > 0) {
+            auto health = spool_cut(spool_cfg.dir, bytes);
+            LOG(WARNING) << health.message << ". " << health.description;
+            cfg.spool_alert->raise(std::move(health));
+        }
+        return std::move(spool);
+    }
+    auto health = spool_failure(spool_cfg.dir, err);
+    LOG(ERROR) << health.message << ". " << health.description;
+    cfg.spool_alert->raise(std::move(health));
+    return nullptr;
 }
 
 status::Health
@@ -270,6 +388,28 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
     const auto client = cfg.new_client();
     auto outbox = open_outbox(cfg, client);
+    const auto spool = open_spool(cfg);
+    // Destroyed after the task manager closes, which stops the forwarders that spool.
+    std::unique_ptr<spool::Drainer> drainer;
+    // A Core that this Driver cannot work with could refuse frames that the matching
+    // Driver would deliver, so the spool waits for that Driver.
+    if (spool != nullptr && !cfg.incompatible_core_version)
+        drainer = std::make_unique<spool::Drainer>(spool::DrainerConfig{
+            .spool = spool,
+            .client = client,
+            .cluster = cfg.remote_info.cluster_key,
+            .commit_bytes = cfg.spool_commit_size,
+            .on_loss = [alert = cfg.spool_alert,
+                        spool,
+                        dir = cfg.state_dir / DATA_DIR / SPOOL_DIR](
+                           const spool::Losses &lost,
+                           const std::vector<spool::BadSegment> &bad
+                       ) {
+                auto health = spool_lost(dir, lost, bad, spool->cut());
+                LOG(WARNING) << health.message << ". " << health.description;
+                alert->raise(std::move(health));
+            },
+        });
     {
         std::lock_guard lock{this->mu};
         // A stop that came first sees no task manager, so none starts.
@@ -285,7 +425,13 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                 cfg.outbox_err
             },
             cfg.manager,
-            cfg.outage
+            cfg.outage,
+            spool,
+            spool::Header{
+                .cluster = cfg.remote_info.cluster_key,
+                .rack = cfg.rack.key,
+                .version = driver::version::get(),
+            }
         );
     }
     this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);

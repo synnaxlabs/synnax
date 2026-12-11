@@ -102,8 +102,12 @@ cc_test(
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/control",
+        "//driver/spool",
         "//driver/task",
+        "//freighter/cpp:freighter",
+        "//x/cpp/defer",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

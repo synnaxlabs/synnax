@@ -35,6 +35,7 @@
 #include "driver/bypass/outage.h"
 #include "driver/control/state.h"
 #include "driver/outbox/outbox.h"
+#include "driver/spool/spool.h"
 #include "driver/task/operation.h"
 #include "driver/task/status_cache.h"
 
@@ -136,6 +137,14 @@ public:
     /// @brief returns how tasks hold frames for the Core while it is slow or
     /// unreachable.
     virtual bypass::OutageConfig outage() { return {}; }
+
+    /// @brief returns the spool that keeps the frames the Core could not take, or
+    /// nullptr when the Driver has none.
+    virtual std::shared_ptr<spool::Spool> spool() { return nullptr; }
+
+    /// @brief returns the cluster, rack, and Driver version of each segment that a
+    /// task starts in the spool.
+    virtual spool::Header segment_header() { return {}; }
 
     /// @brief returns the rack key for this driver, used as the group identity for
     /// Core-side deduplication filtering.
@@ -304,6 +313,8 @@ class SynnaxContext final : public Context {
     std::shared_ptr<control::States> states;
     std::shared_ptr<bypass::Budget> budget;
     bypass::OutageConfig outage_cfg;
+    std::shared_ptr<spool::Spool> frames;
+    spool::Header segment;
     synnax::rack::Key rack;
     std::shared_ptr<StatusCache> statuses;
     std::shared_ptr<DeviceStatusCache> device_statuses;
@@ -345,13 +356,17 @@ public:
         const std::shared_ptr<control::States> &control_states = nullptr,
         const synnax::rack::Key rack_key = 0,
         const bypass::OutageConfig &outage = {},
-        const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY
+        const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY,
+        std::shared_ptr<spool::Spool> spool = nullptr,
+        spool::Header segment_header = {}
     ):
         Context(client),
         bypass_bus(bus),
         states(control_states),
         budget(std::make_shared<bypass::Budget>(outage.queue_size)),
         outage_cfg(outage),
+        frames(std::move(spool)),
+        segment(std::move(segment_header)),
         rack(rack_key),
         statuses(std::move(statuses)),
         device_statuses(std::move(device_statuses)),
@@ -378,6 +393,10 @@ public:
     std::shared_ptr<bypass::Budget> queue_budget() override { return this->budget; }
 
     bypass::OutageConfig outage() override { return this->outage_cfg; }
+
+    std::shared_ptr<spool::Spool> spool() override { return this->frames; }
+
+    spool::Header segment_header() override { return this->segment; }
 
     synnax::rack::Key rack_key() override { return this->rack; }
 
@@ -663,7 +682,9 @@ public:
         std::unique_ptr<Factory> factory,
         std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
         const ManagerConfig &cfg = {},
-        const bypass::OutageConfig &outage = {}
+        const bypass::OutageConfig &outage = {},
+        std::shared_ptr<spool::Spool> spool = nullptr,
+        spool::Header segment_header = {}
     ):
         rack(std::move(rack)),
         control_states(std::make_shared<control::States>()),
@@ -678,7 +699,9 @@ public:
             this->control_states,
             this->rack.key,
             outage,
-            cfg.core_warning_delay
+            cfg.core_warning_delay,
+            std::move(spool),
+            std::move(segment_header)
         )),
         factory(std::move(factory)),
         op_timeout(cfg.op_timeout),
