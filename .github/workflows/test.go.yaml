@@ -531,9 +531,7 @@ jobs:
       # suite that imports it, so the warm cache serves none of them. That takes about
       # half of the Ubuntu Core build. The pull request already sent its coverage, so a
       # merge group builds and runs the same suites without it.
-      COVERED:
-        ${{ github.event_name != 'merge_group' && github.event_name !=
-        'workflow_dispatch' }}
+      COVERED: ${{ github.event_name != 'merge_group' }}
       # A filter leaves most suites with no specs, so a filtered run counts the specs
       # that ran, and the specs job fails it when no suite of an OS ran one.
       FILTERED:
