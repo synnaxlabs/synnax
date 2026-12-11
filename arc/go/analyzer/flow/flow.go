@@ -224,6 +224,9 @@ func parseFunction(
 	ctx context.Context[parser.IFunctionContext],
 	prevNode parser.IFlowNodeContext,
 ) {
+	if prevNode != nil && !checkGoToCall(ctx) {
+		return
+	}
 	if analyzeBodyCall(ctx) {
 		return
 	}
@@ -501,6 +504,10 @@ func analyzeIdentifier(
 	}
 	if sym.IsParameterized() {
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
+		return
+	}
+	if prevNode != nil &&
+		!checkGoTo(ctx, ctx.AST, parser.IdentifierName(ctx.AST), sym) {
 		return
 	}
 	// The flow starts the copy of a body that sym names. It writes no variable.
@@ -1194,7 +1201,7 @@ func analyzeRoutingTargetWithParam(
 	targetParam *string,
 ) {
 	if fn := ctx.AST.Function(); fn != nil {
-		if analyzeBodyCall(ctx.Child(fn)) {
+		if !checkGoToCall(ctx.Child(fn)) || analyzeBodyCall(ctx.Child(fn)) {
 			return
 		}
 		fnType, fnName := resolveFunc(ctx, fn)

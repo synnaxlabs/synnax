@@ -436,6 +436,66 @@ func BodyNoun(body *symbol.Symbol) string {
 	return "sequence"
 }
 
+// checkGoToCall reports a call after an arrow of a stage or sequence that is no member
+// of the stage or sequence that holds the line. It returns false after a report.
+func checkGoToCall(ctx context.Context[parser.IFunctionContext]) bool {
+	head, tail := parser.FunctionNameParts(ctx.AST)
+	body, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	if err != nil {
+		return true
+	}
+	return checkGoTo(ctx, ctx.AST, parser.Name{Head: head, Tail: tail}, body)
+}
+
+// checkGoTo reports sym, written as name after an arrow, if it is no member of the
+// stage or sequence that holds the line. It returns false after a report. A line at
+// the top level starts what it names.
+func checkGoTo[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node antlr.ParserRuleContext,
+	name parser.Name,
+	sym *symbol.Symbol,
+) bool {
+	holder := enclosingBody(ctx.Scope)
+	if holder == nil {
+		return true
+	}
+	noun := BodyNoun(holder)
+	where := "this " + noun
+	if holder.IsTemplate() {
+		where = noun + " '" + holder.Name + "'"
+	}
+	if sym.IsTemplate() {
+		d := codes.TransitionTarget.Atf(
+			node, "'%s' is not a member of %s", name, where,
+		)
+		switch {
+		case sym != holder:
+			start, stop := node.GetStart(), node.GetStop()
+			text := start.GetInputStream().GetText(start.GetStart(), stop.GetStop())
+			d = d.WithNote("declare a variable in the " + noun + ", such as 'x := " +
+				text + "', and go to 'x'")
+		case noun == "sequence":
+			d = d.WithNote("go to the first step of the sequence to run it again")
+		}
+		ctx.Diagnostics.Add(d)
+		return false
+	}
+	variable, tail, err := ctx.Scope.CopyVariable(
+		ctx, name, symbol.WithoutUsageTracking,
+	)
+	if err != nil || variable == nil || sym.Kind == symbol.KindChannel ||
+		enclosingBody(variable.Parent) != nil {
+		return true
+	}
+	written := strings.TrimSuffix(name.String(), "."+tail)
+	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+		node, "top-level variable '%s' is not a member of %s", written, where,
+	).WithNote("declare the variable in the " + noun +
+		", or pass it to a stage or sequence parameter"))
+	return false
+}
+
 // enclosingBody returns the top-level sequence or stage that holds scope, or nil.
 func enclosingBody(scope *symbol.Symbol) *symbol.Symbol {
 	root := scope.Root()

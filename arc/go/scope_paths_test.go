@@ -248,7 +248,7 @@ b == 1 => x.first`,
 				{{"main", "second"}},
 			},
 		),
-		Entry("a variable that a stage declares with no name", `sequence main {
+		Entry("a variable that a stage declares, under the stage", `sequence main {
     stage first {
         go == 1 => next
     }
@@ -262,9 +262,59 @@ stage arm {
 }
 a == 1 => arm`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{{{"arm"}}, {{"main", "first"}}, {{"main", "second"}}},
+			[][][]string{
+				{{"arm"}},
+				{{"arm", "main", "first"}},
+				{{"arm", "main", "second"}},
+			},
 		),
-		Entry("a variable that a stage declares with its name", `sequence main {
+		Entry("two variables of one body in a stage with the name of each",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm {
+    x := main
+    y := main
+    b == 1 => x
+    b == 2 => y
+}
+a == 1 => arm`,
+			[]write{{a, 1}, {b, 1}, {b, 2}},
+			[][][]string{
+				{{"arm"}},
+				{{"arm", "main[x]", "first"}},
+				{{"arm", "main[x]", "first"}, {"arm", "main[y]", "first"}},
+			},
+		),
+		Entry("a variable that a sequence declares, as a step", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+sequence holder {
+    x := main
+    stage idle {
+        b == 1 => x
+    }
+}
+a == 1 => holder`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"holder", "idle"}},
+				{{"holder", "main", "first"}},
+				{{"holder", "main", "second"}},
+			},
+		),
+		Entry("a variable that a stage declares, next to a top-level variable",
+			`sequence main {
     stage first {
         go == 1 => next
     }
@@ -281,9 +331,9 @@ a == 1 => arm
 a == 1 => y`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
-				{{"main[y]", "first"}, {"arm"}},
-				{{"main[y]", "first"}, {"main[x]", "first"}},
-				{{"main[y]", "second"}, {"main[x]", "second"}},
+				{{"main", "first"}, {"arm"}},
+				{{"main", "first"}, {"arm", "main", "first"}},
+				{{"main", "second"}, {"arm", "main", "second"}},
 			},
 		),
 		Entry("a variable in each of two copies of a stage with the line of each",
@@ -304,8 +354,8 @@ a == 1 => arm(go)`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"arm[13]"}, {"arm[14]"}},
-				{{"arm[14]"}, {"main[arm[13].x]", "first"}},
-				{{"main[arm[13].x]", "second"}, {"main[arm[14].x]", "first"}},
+				{{"arm[13]", "main", "first"}, {"arm[14]"}},
+				{{"arm[13]", "main", "second"}, {"arm[14]", "main", "first"}},
 			},
 		),
 		Entry("a variable in each of two copies of a stage with the variable of each",
@@ -328,11 +378,11 @@ a == 1 => z`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"arm[y]"}, {"arm[z]"}},
-				{{"arm[z]"}, {"main[arm[y].x]", "first"}},
-				{{"main[arm[y].x]", "second"}, {"main[arm[z].x]", "first"}},
+				{{"arm[y]", "main", "first"}, {"arm[z]"}},
+				{{"arm[y]", "main", "second"}, {"arm[z]", "main", "first"}},
 			},
 		),
-		Entry("a variable of one name in each of two stages with the stage of each",
+		Entry("a variable of one name in each of two stages, under its stage",
 			`sequence main {
     stage first {
         go == 1 => next
@@ -354,11 +404,11 @@ a == 1 => disarm`,
 			[]write{{a, 1}, {b, 1}},
 			[][][]string{
 				{{"arm"}, {"disarm"}},
-				{{"main[arm.x]", "first"}, {"main[disarm.x]", "first"}},
+				{{"arm", "main", "first"}, {"disarm", "main", "first"}},
 			},
 		),
 		Entry(
-			"a variable of one name in each of two stages of a sequence with its stage",
+			"a variable of one name in each of two stages of a sequence, under its stage",
 			`sequence main {
     stage first {
         go == 1 => next
@@ -383,7 +433,7 @@ a == 1 => holder`,
 			[][][]string{
 				{{"holder", "one"}},
 				{{"holder", "two"}},
-				{{"main[holder.two.x]", "first"}},
+				{{"holder", "two", "main", "first"}},
 			},
 		),
 		Entry("a sequence that a call passes with no name", `sequence main {
@@ -399,9 +449,13 @@ stage monitor(hf sequence) {
 }
 a == 1 => monitor(main)`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{{{"monitor"}}, {{"main", "first"}}, {{"main", "second"}}},
+			[][][]string{
+				{{"monitor"}},
+				{{"monitor"}, {"main", "first"}},
+				{{"monitor"}, {"main", "second"}},
+			},
 		),
-		Entry("a sequence that a call passes with the name of the parameter",
+		Entry("a sequence that a call passes with the line of the call",
 			`sequence main {
     stage first {
         go == 1 => next
@@ -419,8 +473,8 @@ a == 1 => y`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"main[y]", "first"}, {"monitor"}},
-				{{"main[y]", "first"}, {"main[hf]", "first"}},
-				{{"main[y]", "second"}, {"main[hf]", "second"}},
+				{{"main[y]", "first"}, {"monitor"}, {"main[13]", "first"}},
+				{{"main[y]", "second"}, {"monitor"}, {"main[13]", "second"}},
 			},
 		),
 		Entry("a sequence that each of two calls passes with the line of each call",
@@ -440,61 +494,14 @@ a == 1 => monitor(go, main)`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
 				{{"monitor[12]"}, {"monitor[13]"}},
-				{{"monitor[13]"}, {"main[monitor[12].hf]", "first"}},
+				{{"monitor[12]"}, {"monitor[13]"}, {"main[12]", "first"}},
 				{
-					{"main[monitor[12].hf]", "second"},
-					{"main[monitor[13].hf]", "first"},
+					{"monitor[12]"},
+					{"monitor[13]"},
+					{"main[12]", "second"},
+					{"main[13]", "first"},
 				},
 			},
-		),
-		Entry("one line that exits and comes back", `sequence main {
-    stage first {
-        go == 1 => abort
-    }
-}
-stage abort {
-    go == 2 => main
-}
-a == 1 => main`,
-			[]write{{a, 1}, {g, 1}, {g, 2}},
-			[][][]string{{{"main", "first"}}, {{"main", "abort"}}, {{"main", "first"}}},
-		),
-		Entry("one line that starts again after an exit", `sequence main {
-    stage first {
-        go == 1 => abort
-    }
-}
-stage abort {
-}
-a == 1 => main`,
-			[]write{{a, 1}, {g, 1}, {a, 1}},
-			[][][]string{{{"main", "first"}}, {{"main", "abort"}}, {{"main", "first"}}},
-		),
-		Entry("two lines that keep their line through an exit", `sequence main {
-    stage first {
-        go == 1 => abort
-    }
-}
-stage abort {
-    go == 2 => main
-}
-a == 1 => main
-b == 1 => main`,
-			[]write{{a, 1}, {b, 1}, {g, 1}},
-			[][][]string{
-				{{"main[9]", "first"}},
-				{{"main[9]", "first"}, {"main[10]", "first"}},
-				{{"main[9]", "abort"}, {"main[10]", "abort"}},
-			},
-		),
-		Entry("an anonymous stage that exits", `stage abort {
-    go == 2 => next
-}
-inline stage {
-    go == 1 => abort
-}`,
-			[]write{{g, 0}, {g, 1}},
-			[][][]string{{{"stage_0"}}, {{"abort"}}},
 		),
 		Entry("an inline copy as a step", `stage watch {
     go == 1 => next

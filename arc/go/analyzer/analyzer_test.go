@@ -1955,72 +1955,6 @@ var _ = Describe("Channel reads through later declarations", func() {
 })
 
 var _ = Describe("Stages and sequences that name each other", func() {
-	DescribeTable("Should accept a line that names the body that holds it",
-		func(bCtx SpecContext, source string) {
-			analyzeAndExpectWithResolver(bCtx, source, chResolver)
-		},
-		Entry("a sequence", `
-			sequence main {
-				stage run {
-					ch > 0 => main
-				}
-			}
-		`),
-		Entry("a sequence with parameters", `
-			sequence main(valve chan f32) {
-				stage press {
-					ch > 0 => main(valve)
-				}
-			}
-		`),
-		Entry("a stage", `
-			stage hold {
-				ch > 0 => hold
-			}
-		`),
-		Entry("a stage with parameters", `
-			stage hold(valve chan f32) {
-				ch > 0 => hold(valve)
-			}
-		`),
-		Entry("two sequences that name each other", `
-			sequence main {
-				stage run {
-					ch > 0 => abort
-				}
-			}
-			sequence abort {
-				stage safe {
-					ch > 0 => main
-				}
-			}
-		`),
-		Entry("two sequences with parameters that name each other", `
-			sequence fill(valve chan f32) {
-				stage open {
-					ch > 0 => drain(valve)
-				}
-			}
-			sequence drain(valve chan f32) {
-				stage open {
-					ch > 0 => fill(valve)
-				}
-			}
-		`),
-		Entry("a name and a call", `
-			sequence fill(valve chan f32) {
-				stage open {
-					ch > 0 => idle
-				}
-			}
-			sequence idle {
-				stage wait {
-					ch > 0 => fill(ch)
-				}
-			}
-		`),
-	)
-
 	DescribeTable("Should reject a body that holds an inline copy of itself",
 		func(bCtx SpecContext, source, message string) {
 			ctx := analyzeAndExpectErrorWithResolver(bCtx, source, chResolver)
@@ -2068,6 +2002,16 @@ var _ = Describe("Stages and sequences that name each other", func() {
 				}
 			}
 		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("two stages with variables that name each other", `
+			stage fill {
+				out := drain
+				ch > 0 => out
+			}
+			stage drain {
+				back := fill
+				ch > 0 => back
+			}
+		`, `^circular function call: stage '(fill|drain)' cannot hold an inline copy of itself$`),
 		Entry("a variable that names a copy of the sequence", `
 			sequence main {
 				a := main

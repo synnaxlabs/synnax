@@ -290,21 +290,20 @@ export a := fill(out8)
 		})
 
 		Describe("A variable of the module with a flow that starts the copy", func() {
-			waiter := func(target string) string {
+			// waiter is a variable whose stage starts target, which it takes as run.
+			waiter := func(target, argument string) string {
 				return `
-export sequence starter {
-    stage wait {
-        trig == 1 => ` + target + `
-    }
+export stage starter(run sequence) {
+    trig == 1 => ` + target + `
 }
 
-export waiter := starter
+export waiter := starter(` + argument + `)
 `
 			}
 			It("Should keep that flow beside the flows of the program", func(
 				ctx SpecContext,
 			) {
-				sources["m"] = module + waiter("a")
+				sources["m"] = module + waiter("run", "a")
 				i, diag := analyzeIR(ctx, "import m\n\ntrig == 1 => m.a.close")
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
 				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
@@ -316,7 +315,7 @@ export waiter := starter
 			It("Should bind that flow to the scope of a module it imports", func(
 				ctx SpecContext,
 			) {
-				sources["outer"] = "import m\n" + waiter("m.a.close")
+				sources["outer"] = "import m\n" + waiter("run.close", "m.a")
 				i, diag := analyzeIR(ctx, "import outer\n\ntrig == 1 => outer.waiter")
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
 				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
@@ -532,9 +531,9 @@ export waiter := starter
 			})
 
 			It(
-				"Should not move to a sibling stage of the same name",
+				"Should report a go to a module sequence from a stage, not a sibling stage",
 				func(ctx SpecContext) {
-					i, diag := analyzeIR(ctx, `
+					diag := analyze(ctx, `
 import m
 
 sequence main {
@@ -544,19 +543,10 @@ sequence main {
 
 trig > 0 => main
 `)
-					Expect(diag.Ok()).To(BeTrue(), diag.String())
-					main := findTopLevelScope(i, "main")
-					Expect(main.Transitions).To(BeEmpty())
-					run := findTopLevelScope(i, "run")
-					Expect(run.Transitions).To(ConsistOf(
-						HaveField(
-							"Target.Variant",
-							Equal(ir.StepTarget{Key: "$m.s_0"}),
-						),
-						HaveField(
-							"Target.Variant",
-							Equal(ir.StepTarget{Key: "$main_0"}),
-						),
+					Expect(diag.Errors()).To(HaveLen(1), diag.String())
+					Expect(diag.Errors()[0].Message).To(Equal(
+						"invalid transition target: 'm.s' is not a member of " +
+							"sequence 'main'",
 					))
 				},
 			)
@@ -641,7 +631,8 @@ trig > 0 => m.set(out8)
 			Context("With an error in the sequence", func() {
 				const source = "sequence empty {}\n" +
 					"export sequence set(target chan u8) {\n" +
-					"    stage a { trig > 0 => empty }\n}\n" +
+					"    e := empty\n" +
+					"    stage a { trig > 0 => e }\n}\n" +
 					"export stage ok { trig -> out8 }"
 				BeforeEach(func() { sources["m"] = source })
 
@@ -657,7 +648,7 @@ trig > 0 => m.set(out8)
 						diag := analyze(ctx, "import m\n\n"+flow)
 						Expect(*diag).To(HaveLen(1), diag.String())
 						Expect((*diag)[0].Message).To(Equal(
-							`import failed: module "m" does not compile: 3:26 empty ` +
+							`import failed: module "m" does not compile: 3:4 empty ` +
 								`sequence: sequence 'empty' has no steps`,
 						))
 						Expect((*diag)[0].Range.Start.Line).To(BeZero())

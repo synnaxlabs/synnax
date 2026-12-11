@@ -1816,22 +1816,6 @@ var _ = Describe("Sequence", func() {
 			    }
 			}
 			1 => main`
-			// A later cmd == 2 reaches hold only while main is still running.
-			named = `
-			sequence main {
-			    stage flight {
-			        "flight" -> log
-			        cmd == 1 ARROW abort
-			        cmd == 2 => hold
-			    }
-			    stage hold {
-			        "hold" -> log
-			    }
-			}
-			sequence abort {
-			    "abort" -> log
-			}
-			1 => main`
 			// The copy of abort runs inside flight, so a later cmd == 2 reaches hold.
 			copied = `
 			sequence main {
@@ -1894,14 +1878,6 @@ var _ = Describe("Sequence", func() {
 			Entry("sibling, =>, true", sibling, "=>", uint8(1), []string{"a", "b"}),
 			Entry("next, =>, false", next, "=>", uint8(0), []string{"a"}),
 			Entry("next, =>, true", next, "=>", uint8(1), []string{"a", "b"}),
-			Entry(
-				"named body, =>, false",
-				named, "=>", uint8(0), []string{"flight", "hold"},
-			),
-			Entry(
-				"named body, =>, true",
-				named, "=>", uint8(1), []string{"flight", "abort"},
-			),
 			Entry(
 				"inline copy, =>, false",
 				copied, "=>", uint8(0), []string{"flight", "hold"},
@@ -2014,52 +1990,6 @@ var _ = Describe("Sequence", func() {
 			}
 		}
 
-		const twoUsesOfAbort = `
-		sequence main {
-		    stage armed {
-		        "main" -> log
-		        a == 1 => abort
-		        b == 1 => abort
-		    }
-		}
-		sequence abort {
-		    stage safed { "abort" -> log }
-		}
-		start == 1 => main`
-
-		DescribeTable(
-			"Should start a copy from each line that names the body",
-			func(ctx SpecContext, line string) {
-				p := open(ctx, twoUsesOfAbort)
-				p.write("start")
-				p.write(line)
-				Expect(p.phase()).To(Equal(phase{log: []string{"main", "abort"}}))
-			},
-			Entry("first line", "a"),
-			Entry("second line", "b"),
-		)
-
-		It(
-			"Should start a copy from a stage and from the top level",
-			func(ctx SpecContext) {
-				p := open(ctx, `
-			sequence main {
-			    stage armed {
-			        "main" -> log
-			        b == 1 => abort
-			    }
-			}
-			sequence abort {
-			    stage safed { "abort" -> log }
-			}
-			start == 1 => main
-			a == 1 => abort`)
-				p.write("start")
-				p.write("b")
-				Expect(p.phase()).To(Equal(phase{log: []string{"main", "abort"}}))
-			},
-		)
-
 		DescribeTable(
 			"Should start a copy from each top-level flow",
 			func(ctx SpecContext, entry string) {
@@ -2139,7 +2069,7 @@ var _ = Describe("Sequence", func() {
 		})
 
 		DescribeTable(
-			"Should start a copy in the cycle of the flow that starts it",
+			"Should start a member in the cycle of the flow that names it",
 			func(ctx SpecContext, source string) {
 				p := open(ctx, source)
 				p.write("start")
@@ -2147,16 +2077,18 @@ var _ = Describe("Sequence", func() {
 				p.writeOnce("a")
 				Expect(p.phase()).To(Equal(phase{log: []string{"flight"}}))
 			},
-			Entry("a body declared after the flow", `
+			Entry("a member of a sequence", `
+			sequence flight { stage f { "flight" -> log } }
 			sequence main {
-			    stage armed { a == 1 => flight }
+			    f := flight
+			    stage armed { a == 1 => f }
 			}
-			sequence flight { stage f { "flight" -> log } }
 			start == 1 => main`),
-			Entry("a body declared before the flow", `
+			Entry("a member of a stage", `
 			sequence flight { stage f { "flight" -> log } }
-			sequence main {
-			    stage armed { a == 1 => flight }
+			stage main {
+			    f := flight
+			    a == 1 => f
 			}
 			start == 1 => main`),
 		)
@@ -2630,42 +2562,6 @@ var _ = Describe("Sequence", func() {
 					"inner's target must run and write to x_inner")
 				Expect(out.Get(102).Series).To(BeEmpty(),
 					"outer's target must be shadowed by inner's target and never run")
-			},
-		)
-
-		It(
-			"Preserves top-level activation for => other across sibling sequences",
-			func(ctx SpecContext) {
-				// Regression guard: `=> other` from inside main should still
-				// activate root-level `other` via the cross-scope activation
-				// path. `other` is not in any enclosing frame's memberKeys
-				// (main's memberKeys are [step_0], not [other]), so the stack
-				// walk misses and we fall through to root activation.
-				resolver := channelSymbols(map[string]channelDef{
-					"start_cmd": {types.U8(), 100},
-					"trigger":   {types.U8(), 101},
-					"x":         {types.U8(), 102},
-				})
-				h := newRuntimeHarness(ctx, `
-				sequence main {
-				    trigger => other
-				}
-				sequence other {
-				    1 -> x
-				}
-				start_cmd => main`, resolver,
-					channels.Digest{Key: 100, DataType: telem.Uint8T},
-					channels.Digest{Key: 101, DataType: telem.Uint8T},
-					channels.Digest{Key: 102, DataType: telem.Uint8T},
-				)
-				defer h.Close(ctx)
-
-				trigger(h, ctx, 100)
-				h.Ingest(101, telem.NewSeriesV[uint8](1))
-				advance(h, ctx, telem.Millisecond)
-				out, _ := h.Flush()
-				Expect(lastU8(out, 102)).To(Equal(uint8(1)),
-					"=> other must activate other and write 1 to x")
 			},
 		)
 	})
@@ -10808,86 +10704,6 @@ var _ = Describe("Sequence", func() {
 			},
 		)
 
-		It("Should start the copy of a body that a variable names again from a body "+
-			"that it exited to", func(ctx SpecContext) {
-			h := open(ctx, `
-			sequence main {
-			    stage press {
-			        1 -> valve_a
-			        gate == 1 => abort
-			    }
-			}
-			stage abort {
-			    0 -> valve_a
-			}
-			a := main
-			start_a == 1 => a
-			start_b == 1 => a`)
-			trigger(h, ctx, startA)
-			trigger(h, ctx, gate)
-			out, _ := h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-
-			trigger(h, ctx, startB)
-			out, _ = h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-			trigger(h, ctx, startA)
-			out, _ = h.Flush()
-			Expect(written(out, valveA)).To(BeFalse())
-		})
-
-		DescribeTable("Should leave the body of a flow that starts by a variable",
-			func(ctx SpecContext, source string) {
-				h := open(ctx, fill+source+`
-				start_a == 1 => main`)
-				trigger(h, ctx, startA)
-				level(h, ctx, 5)
-				out, _ := h.Flush()
-				Expect(written(out, outA)).To(BeTrue())
-
-				trigger(h, ctx, gate)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-				level(h, ctx, 6)
-				out, _ = h.Flush()
-				Expect(written(out, outA)).To(BeFalse())
-
-				level(h, ctx, 15)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-			},
-			Entry("a stage", `
-				a := fill(10, valve_a)
-				stage main {
-				    tank -> out_a
-				    gate == 1 => a
-				}`),
-			Entry("a stage of a sequence", `
-				a := fill(10, valve_a)
-				sequence main {
-				    stage idle {
-				        tank -> out_a
-				        gate == 1 => a
-				    }
-				}`),
-			Entry("a stage that declares the variable", `
-				stage main {
-				    a := fill(10, valve_a)
-				    tank -> out_a
-				    gate == 1 => a
-				}`),
-			Entry("a stage of a sequence that declares the variable", `
-				sequence main {
-				    a := fill(10, valve_a)
-				    stage idle {
-				        tank -> out_a
-				        gate == 1 => a
-				    }
-				}`),
-		)
-
 		It("Should give each copy of a stage its own copy of the body of its variable",
 			func(ctx SpecContext) {
 				h := open(ctx, fill+`
@@ -10915,154 +10731,21 @@ var _ = Describe("Sequence", func() {
 			},
 		)
 
-		It("Should exit from the copy of the body of a variable that a stage declares",
-			func(ctx SpecContext) {
-				h := open(ctx, `
-				stage abort {
-				    tank -> out_a
-				}
-				sequence run {
-				    stage open {
-				        1 -> valve_a
-				        start_b == 1 => abort
-				    }
-				}
-				stage main {
-				    a := run
-				    gate == 1 => a
-				}
-				start_a == 1 => main`)
-				trigger(h, ctx, startA)
-				trigger(h, ctx, gate)
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-				trigger(h, ctx, startB)
-				level(h, ctx, 5)
-				out, _ = h.Flush()
-				Expect(lastF32(out, outA)).To(Equal(float32(5)))
-			},
-		)
-
 		DescribeTable(
 			"Should start the copy of a body from a flow before the declaration",
-			func(ctx SpecContext, target string, valve uint8) {
-				h := open(ctx, fill+`
-				start_a == 1 => main
-				a := fill(10, valve_a)
-				stage main {
-				    gate == 1 => `+target+`
-				}`)
+			func(ctx SpecContext, source string, valve uint8) {
+				h := open(ctx, fill+source)
 				trigger(h, ctx, startA)
 				trigger(h, ctx, gate)
 				out, _ := h.Flush()
 				Expect(lastU8(out, valveA)).To(Equal(valve))
 			},
-			Entry("at the top", "a", uint8(1)),
-			Entry("at a stage", "a.close", uint8(0)),
-		)
-
-		DescribeTable(
-			"Should start a variable from the copy of the body of a variable before it",
-			func(ctx SpecContext, target string, valve uint8) {
-				h := open(ctx, fill+`
-				x := starter
-				a := fill(10, valve_a)
-				sequence starter {
-				    stage wait {
-				        gate == 1 => `+target+`
-				    }
-				}
-				start_a == 1 => x`)
-				trigger(h, ctx, startA)
-				trigger(h, ctx, gate)
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(valve))
-			},
-			Entry("at the top", "a", uint8(1)),
-			Entry("at a stage", "a.close", uint8(0)),
-		)
-
-		DescribeTable(
-			"Should start the copy of a body again from its own variable in one cycle",
-			func(ctx SpecContext, target string) {
-				h := open(ctx, `
-				a := cycle(valve_a)
-				sequence cycle(valve chan u8) {
-				    stage open {
-				        1 -> valve
-				        tank > 10 => next
-				    }
-				    stage close {
-				        0 -> valve
-				        gate == 1 => `+target+`
-				    }
-				}
-				start_a == 1 => a`)
-				trigger(h, ctx, startA)
-				level(h, ctx, 15)
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-
-				h.Ingest(gate, telem.NewSeriesV[uint8](1))
-				advance(h, ctx, telem.Millisecond)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-				level(h, ctx, 5)
-				level(h, ctx, 15)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-			},
-			Entry("at the top", "a"),
-			Entry("at a stage", "a.open"),
-		)
-
-		DescribeTable(
-			"Should start a part of the copy of a body in the cycle of a line in its run",
-			func(ctx SpecContext, source string) {
-				h := open(ctx, source)
-				trigger(h, ctx, startA)
-				trigger(h, ctx, startB)
-				h.Flush()
-
-				h.Ingest(gate, telem.NewSeriesV[uint8](1))
-				advance(h, ctx, telem.Millisecond)
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
-			},
-			Entry("at a stage from a body that the copy exits to", `
-			a := cycle
-			sequence cycle {
-			    stage open {
-			        start_b == 1 => other
-			    }
-			    stage close {
-			        1 -> valve_b
-			    }
-			}
-			sequence other {
-			    stage wait {
-			        gate == 1 => a.close
-			    }
-			}
-			start_a == 1 => a`),
-			Entry("at the top from the body of a second variable", `
-			a := ping
-			b := pong
-			sequence ping {
-			    stage wait {
-			        1 -> valve_b
-			        start_b == 1 => b
-			    }
-			}
-			sequence pong {
-			    stage wait {
-			        0 -> valve_b
-			        gate == 1 => a
-			    }
-			}
-			start_a == 1 => a`),
+			Entry("at the top", `
+				gate == 1 => a
+				a := fill(10, valve_a)`, uint8(1)),
+			Entry("at a stage", `
+				gate == 1 => a.close
+				a := fill(10, valve_a)`, uint8(0)),
 		)
 
 		It("Should keep apart two variables of one name that two stages declare", func(
@@ -11085,6 +10768,224 @@ var _ = Describe("Sequence", func() {
 			out, _ := h.Flush()
 			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
 			Expect(written(out, valveB)).To(BeFalse())
+		})
+
+		Describe("A member of a stage or sequence", func() {
+			It("Should start a member of a stage and keep the stage running", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				stage main {
+				    a := fill(10, valve_a)
+				    tank -> out_a
+				    gate == 1 => a
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(written(out, outA)).To(BeTrue())
+				Expect(written(out, valveA)).To(BeFalse())
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(15)))
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			})
+
+			It("Should stop a member when the stage that declares it stops", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				sequence main {
+				    stage one {
+				        a := fill(10, valve_a)
+				        gate == 1 => a
+				        start_b == 1 => next
+				    }
+				    stage two {
+				        tank -> out_a
+				    }
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startB)
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(15)))
+				Expect(written(out, valveA)).To(BeFalse())
+			})
+
+			It("Should not go to a member of a sequence from its last stage", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				sequence main {
+				    a := fill(10, valve_a)
+				    stage idle {
+				        tank -> out_a
+				        gate == 1 => next
+				    }
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+				Expect(written(out, valveA)).To(BeFalse())
+			})
+
+			It(
+				"Should go to a member of a sequence and end the stage of the line",
+				func(
+					ctx SpecContext,
+				) {
+					h := open(ctx, fill+`
+				sequence main {
+				    a := fill(10, valve_a)
+				    stage idle {
+				        tank -> out_a
+				        gate == 1 => a
+				    }
+				}
+				start_a == 1 => main`)
+					trigger(h, ctx, startA)
+					level(h, ctx, 5)
+					out, _ := h.Flush()
+					Expect(written(out, outA)).To(BeTrue())
+					Expect(written(out, valveA)).To(BeFalse())
+
+					trigger(h, ctx, gate)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+					level(h, ctx, 15)
+					out, _ = h.Flush()
+					Expect(written(out, outA)).To(BeFalse())
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				},
+			)
+
+			It("Should stop a member of a sequence when the sequence stops", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				sequence run {
+				    a := fill(10, valve_a)
+				    stage idle {
+				        gate == 1 => a
+				    }
+				}
+				sequence main {
+				    stage one {
+				        inline run
+				        start_b == 1 => next
+				    }
+				    stage two {
+				        tank -> out_a
+				    }
+				}
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				trigger(h, ctx, startB)
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(15)))
+				Expect(written(out, valveA)).To(BeFalse())
+			})
+
+			It("Should give each copy of a sequence its own member", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				sequence arm(l f32, v chan u8) {
+				    a := fill(l, v)
+				    stage idle {
+				        gate == 1 => a
+				    }
+				}
+				start_a == 1 => arm(10, valve_a)
+				start_b == 1 => arm(30, valve_b)`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, startB)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				Expect(written(out, valveB)).To(BeFalse())
+			})
+
+			It("Should keep a copy that starts at a member at the member it goes to",
+				func(ctx SpecContext) {
+					h := open(ctx, `
+					sequence run {
+					    stage open {
+					        1 -> valve_a
+					    }
+					    stage close {
+					        0 -> valve_a
+					        gate == 1 => hold
+					    }
+					    stage hold {
+					        2 -> valve_a
+					    }
+					}
+					a := run
+					start_b == 1 => a.close`)
+					trigger(h, ctx, startB)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+					trigger(h, ctx, gate)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
+
+					level(h, ctx, 5)
+					out, _ = h.Flush()
+					Expect(written(out, valveA)).To(BeFalse())
+				},
+			)
+
+			It(
+				"Should keep the stage of a line that starts its parameter running",
+				func(
+					ctx SpecContext,
+				) {
+					h := open(ctx, fill+`
+				stage watch(run sequence) {
+				    tank -> out_a
+				    gate == 1 => run
+				}
+				x := fill(10, valve_a)
+				start_a == 1 => watch(x)`)
+					trigger(h, ctx, startA)
+					trigger(h, ctx, gate)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+					level(h, ctx, 15)
+					out, _ = h.Flush()
+					Expect(lastF32(out, outA)).To(Equal(float32(15)))
+					Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+				},
+			)
 		})
 
 		Describe("A start at a member", func() {
@@ -11120,26 +11021,6 @@ var _ = Describe("Sequence", func() {
 				out, _ = h.Flush()
 				Expect(written(out, valveA)).To(BeFalse())
 			})
-
-			DescribeTable("Should start a copy from a stage above its variable",
-				func(ctx SpecContext, target string, value uint8) {
-					h := open(ctx, `
-					stage user {
-					    gate == 1 => `+target+`
-					}
-					a := fill(10, valve_a)`+fill+`
-					start_a == 1 => user`)
-					trigger(h, ctx, startA)
-					out, _ := h.Flush()
-					Expect(written(out, valveA)).To(BeFalse())
-
-					trigger(h, ctx, gate)
-					out, _ = h.Flush()
-					Expect(lastU8(out, valveA)).To(Equal(value))
-				},
-				Entry("at its first stage", "a", uint8(1)),
-				Entry("at a later stage", "a.close", uint8(0)),
-			)
 
 			It("Should use the copy of the variable that a second variable names", func(
 				ctx SpecContext,
@@ -11234,40 +11115,6 @@ var _ = Describe("Sequence", func() {
 				trigger(h, ctx, startB)
 				out, _ := h.Flush()
 				Expect(lastF32(out, outA)).To(Equal(float32(7)))
-			})
-
-			It("Should stop the body that the copy of a sequence exited to", func(
-				ctx SpecContext,
-			) {
-				h := open(ctx, `
-				stage abort {
-				    tank -> out_a
-				}
-				sequence run {
-				    stage open {
-				        1 -> valve_a
-				        gate == 1 => abort
-				    }
-				    stage close {
-				        0 -> valve_a
-				    }
-				}
-				a := run
-				start_a == 1 => a
-				start_b == 1 => a.close`)
-				trigger(h, ctx, startA)
-				trigger(h, ctx, gate)
-				level(h, ctx, 5)
-				out, _ := h.Flush()
-				Expect(written(out, outA)).To(BeTrue())
-
-				trigger(h, ctx, startB)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-
-				level(h, ctx, 6)
-				out, _ = h.Flush()
-				Expect(written(out, outA)).To(BeFalse())
 			})
 
 			It("Should start a stage in full through two sequences", func(
@@ -11597,8 +11444,9 @@ var _ = Describe("Sequence", func() {
 			),
 			Entry("in a callee of a sequence", "valve chan u8", set220, `
 			sequence arm(valve chan u8) {
+			    t := take(valve)
 			    stage wait {
-			        gate == 1 => take(valve)
+			        gate == 1 => t
 			    }
 			}
 			start_a == 1 => arm(valve_a)
@@ -11609,7 +11457,8 @@ var _ = Describe("Sequence", func() {
 			),
 			Entry("in a callee of a stage", "valve chan u8", set220, `
 			stage arm(valve chan u8) {
-			    gate == 1 => take(valve)
+			    t := take(valve)
+			    gate == 1 => t
 			}
 			start_a == 1 => arm(valve_a)
 			start_b == 1 => arm(valve_b)`,
@@ -11673,8 +11522,9 @@ var _ = Describe("Sequence", func() {
 		) {
 			h := open(ctx, fill+`
 			sequence arm(limit f32, valve chan u8) {
+			    f := fill(limit, valve)
 			    stage wait {
-			        gate == 1 => fill(limit, valve)
+			        gate == 1 => f
 			    }
 			}
 			start_a == 1 => arm(10, valve_a)
@@ -11914,7 +11764,8 @@ var _ = Describe("Sequence", func() {
 			    1 -> valve
 			}
 			stage hold(d i64 ms, valve chan u8) {
-			    time.wait(duration=d) => open(valve)
+			    o := open(valve)
+			    time.wait(duration=d) => o
 			}
 			start_a == 1 => hold(2s, valve_a)`),
 			Entry("in seconds, in a stage", `
@@ -11922,7 +11773,8 @@ var _ = Describe("Sequence", func() {
 			    1 -> valve
 			}
 			stage hold(d i64 s, valve chan u8) {
-			    time.wait(duration=d) => open(valve)
+			    o := open(valve)
+			    time.wait(duration=d) => o
 			}
 			start_a == 1 => hold(2s, valve_a)`),
 		)
@@ -12005,24 +11857,6 @@ var _ = Describe("Sequence", func() {
 		        0 -> valve
 		    }
 		}`
-
-		It("Should give a variable in a stage the value of its argument when its "+
-			"copy starts", func(ctx SpecContext) {
-			h := open(ctx, fill+arm("a := fill(l, valve_a)\n gate == 1 => a"))
-			trigger(h, ctx, startA)
-			raise(h, ctx)
-			trigger(h, ctx, gate)
-			out, _ := h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-			level(h, ctx, 15)
-			out, _ = h.Flush()
-			Expect(written(out, valveA)).To(BeFalse())
-
-			level(h, ctx, 25)
-			out, _ = h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-		})
 
 		DescribeTable(
 			"Should keep the value that a variable of the holder has when an inline "+
@@ -12170,9 +12004,11 @@ var _ = Describe("Sequence", func() {
 			Entry("in an expression argument", "fill(limit * 2, valve)", float32(2)),
 		)
 
-		DescribeTable("Should give an exit the value that its argument has at the exit",
+		DescribeTable(
+			"Should give a variable in a stage the value of its argument when its copy "+
+				"starts",
 			func(ctx SpecContext, call string, scale float32) {
-				h := open(ctx, fill+arm("gate == 1 => "+call))
+				h := open(ctx, fill+arm("a := "+call+"\n gate == 1 => a"))
 				trigger(h, ctx, startA)
 				raise(h, ctx)
 				trigger(h, ctx, gate)
@@ -12192,13 +12028,14 @@ var _ = Describe("Sequence", func() {
 		)
 
 		It(
-			"Should give an exit the value that a parameter of an inline copy holds",
+			"Should give a variable the value that a parameter of an inline copy holds",
 			func(
 				ctx SpecContext,
 			) {
 				h := open(ctx, fill+`
 			stage watch(limit f32) {
-			    gate == 1 => fill(limit, valve_a)
+			    f := fill(limit, valve_a)
+			    gate == 1 => f
 			}`+arm("inline watch(l)"))
 				trigger(h, ctx, startA)
 				raise(h, ctx)
@@ -12254,23 +12091,6 @@ var _ = Describe("Sequence", func() {
 					Entry(f.name+" with no trigger", f.declaration, use),
 					Entry(f.name+" on true", f.declaration, "true => "+use),
 					Entry(f.name+" on a trigger", f.declaration, "gate == 1 => "+use),
-				)
-			}
-			return entries
-		}
-		// exits returns an entry for each named form that a line of main names.
-		exits := func(forms []form) []TableEntry {
-			var entries []TableEntry
-			for _, f := range forms {
-				if f.declaration == "" {
-					continue
-				}
-				lines := "tank -> out_b\ngate == 1 => " + f.use
-				entries = append(entries,
-					Entry(f.name+" from a stage", f.declaration,
-						"stage main {\n"+lines+"\n}"),
-					Entry(f.name+" from a sequence", f.declaration,
-						"sequence main {\nstage run {\n"+lines+"\n}\n}"),
 				)
 			}
 			return entries
@@ -12538,279 +12358,7 @@ var _ = Describe("Sequence", func() {
 		)
 
 		DescribeTable(
-			"Should stop the body that holds a line and start the body it names",
-			func(ctx SpecContext, declaration, main string) {
-				h := open(ctx, declaration+"\n"+main+"\nstart_a == 1 => main")
-				trigger(h, ctx, startA)
-				level(h, ctx, 5)
-				out, _ := h.Flush()
-				Expect(lastF32(out, outB)).To(Equal(float32(5)))
-				Expect(written(out, outA)).To(BeFalse())
-
-				trigger(h, ctx, gate)
-				level(h, ctx, 5)
-				out, _ = h.Flush()
-				Expect(lastF32(out, outA)).To(Equal(float32(15)))
-				Expect(written(out, outB)).To(BeFalse())
-			},
-			exits(both(watch)),
-		)
-
-		DescribeTable("Should start a sequence again when a line in it names it",
-			func(ctx SpecContext, source string) {
-				h := open(ctx, source)
-				trigger(h, ctx, startA)
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-				trigger(h, ctx, gate)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-
-				trigger(h, ctx, startB)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-			},
-			Entry("a sequence", `
-			sequence main {
-			    stage open {
-			        1 -> valve_a
-			        gate == 1 => next
-			    }
-			    stage close {
-			        0 -> valve_a
-			        start_b == 1 => main
-			    }
-			}
-			start_a == 1 => main`),
-			Entry("a sequence with parameters", `
-			sequence main(valve chan u8) {
-			    stage open {
-			        1 -> valve
-			        gate == 1 => next
-			    }
-			    stage close {
-			        0 -> valve
-			        start_b == 1 => main(valve)
-			    }
-			}
-			start_a == 1 => main(valve_a)`),
-		)
-
-		DescribeTable("Should start a stage again when a line in it names it",
-			func(ctx SpecContext, source string) {
-				h := open(ctx, source)
-				trigger(h, ctx, startA)
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-				trigger(h, ctx, startB)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-			},
-			Entry("a stage", `
-			stage main {
-			    1 -> valve_a
-			    start_b == 1 => main
-			}
-			start_a == 1 => main`),
-			Entry("a stage with parameters", `
-			stage main(valve chan u8) {
-			    1 -> valve
-			    start_b == 1 => main(valve)
-			}
-			start_a == 1 => main(valve_a)`),
-		)
-
-		// loop is a main and an abort that name each other.
-		const loop = `
-		sequence main {
-		    stage press {
-		        1 -> valve_a
-		        gate == 1 => abort
-		    }
-		}
-		stage abort {
-		    0 -> valve_a
-		    start_b == 1 => main
-		}
-		start_a == 1 => main`
-
-		It("Should run two bodies that name each other", func(ctx SpecContext) {
-			h := open(ctx, loop)
-			trigger(h, ctx, startA)
-			for range 2 {
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-				trigger(h, ctx, gate)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-
-				trigger(h, ctx, startB)
-			}
-		})
-
-		It("Should run a loop with an argument that changes at run time", func(
-			ctx SpecContext,
-		) {
-			h := open(ctx, `
-			sequence main {
-			    limit f32 $= 5
-			    stage press {
-			        1 -> valve_a
-			        override -> limit
-			        gate == 1 => abort(limit * 2)
-			    }
-			}
-			sequence abort(x f32) {
-			    stage hold {
-			        0 -> valve_a
-			        tank > x => next
-			        start_b == 1 => main
-			    }
-			    stage over {
-			        2 -> valve_a
-			        start_b == 1 => main
-			    }
-			}
-			start_a == 1 => main`)
-			trigger(h, ctx, startA)
-			trigger(h, ctx, gate)
-			level(h, ctx, 9)
-			out, _ := h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-			level(h, ctx, 11)
-			out, _ = h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
-
-			trigger(h, ctx, startB)
-			h.Ingest(override, telem.NewSeriesV[float32](20))
-			for range 5 {
-				advance(h, ctx, telem.Millisecond)
-			}
-			trigger(h, ctx, gate)
-			level(h, ctx, 11)
-			out, _ = h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
-			level(h, ctx, 41)
-			out, _ = h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
-		})
-
-		It("Should not start a line again while a copy of its body runs", func(
-			ctx SpecContext,
-		) {
-			h := open(ctx, loop)
-			trigger(h, ctx, startA)
-			out, _ := h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-			trigger(h, ctx, startA)
-			out, _ = h.Flush()
-			Expect(written(out, valveA)).To(BeFalse())
-
-			trigger(h, ctx, gate)
-			trigger(h, ctx, startB)
-			out, _ = h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-			trigger(h, ctx, startA)
-			out, _ = h.Flush()
-			Expect(written(out, valveA)).To(BeFalse())
-		})
-
-		// abortSequence is a main that exits to a sequence of two stages.
-		const abortSequence = `
-		sequence main {
-		    stage press {
-		        1 -> valve_a
-		        gate == 1 => abort
-		    }
-		}
-		sequence abort {
-		    stage vent {
-		        0 -> valve_a
-		        start_b == 1 => next
-		    }
-		    stage hold {
-		        2 -> valve_a
-		        start_b == 1 => vent
-		    }
-		}
-		start_a == 1 => main`
-
-		DescribeTable(
-			"Should start a line again from a body that it exited to",
-			func(ctx SpecContext, source string, steps []uint32, exited uint8) {
-				h := open(ctx, source)
-				trigger(h, ctx, startA)
-				for _, step := range steps {
-					trigger(h, ctx, step)
-				}
-				out, _ := h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(exited))
-
-				trigger(h, ctx, startA)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
-
-				// The body that the line exited to no longer runs.
-				trigger(h, ctx, startB)
-				out, _ = h.Flush()
-				Expect(written(out, valveA)).To(BeFalse())
-			},
-			Entry("a stage", loop, []uint32{gate}, uint8(0)),
-			Entry(
-				"the first stage of a sequence",
-				abortSequence,
-				[]uint32{gate},
-				uint8(0),
-			),
-			Entry(
-				"the last stage of a sequence",
-				abortSequence,
-				[]uint32{gate, startB},
-				uint8(2),
-			),
-		)
-
-		It(
-			"Should stop the top-level body when an inline copy in it names a body",
-			func(
-				ctx SpecContext,
-			) {
-				h := open(ctx, `
-			stage abort {
-			    1 -> valve_b
-			}
-			stage watch(limit f32) {
-			    tank > limit => abort
-			}
-			sequence main {
-			    stage run {
-			        tank -> out_b
-			        inline watch(10)
-			    }
-			}
-			start_a == 1 => main`)
-				trigger(h, ctx, startA)
-				level(h, ctx, 5)
-				out, _ := h.Flush()
-				Expect(lastF32(out, outB)).To(Equal(float32(5)))
-				Expect(written(out, valveB)).To(BeFalse())
-
-				level(h, ctx, 15)
-				out, _ = h.Flush()
-				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
-
-				level(h, ctx, 5)
-				out, _ = h.Flush()
-				Expect(written(out, outB)).To(BeFalse())
-			},
-		)
-
-		DescribeTable("Should take a variable that its sequence writes before the call",
+			"Should take a variable that its sequence writes before the copy starts",
 			func(ctx SpecContext, argument string, expected float32) {
 				h := open(ctx, `
 				sequence lift(base f32, src chan f32, out chan f32) {
@@ -12820,9 +12368,10 @@ var _ = Describe("Sequence", func() {
 				}
 				sequence caller {
 				    amount f32 := 1
+				    a := lift(`+argument+`, tank, out_a)
 				    stage set {
 				        10 -> amount
-				        gate == 1 => lift(`+argument+`, tank, out_a)
+				        gate == 1 => a
 				    }
 				}
 				start_a == 1 => caller`)
@@ -12850,9 +12399,10 @@ var _ = Describe("Sequence", func() {
 			}
 			sequence caller {
 			    amount f32 $= 1
+			    s := shift(amount, out_a)
 			    stage set {
 			        10 -> amount
-			        gate == 1 => shift(amount, out_a)
+			        gate == 1 => s
 			    }
 			}
 			start_a == 1 => caller`)
@@ -12863,14 +12413,15 @@ var _ = Describe("Sequence", func() {
 			Expect(lastF32(out, outA)).To(Equal(float32(15)))
 		})
 
-		// timed makes call on gate from a sequence that writes its variable t.
-		timed := func(call string) string {
+		// timed starts target on gate from a sequence that writes its variable t.
+		timed := func(declaration, target string) string {
 			return `
 			sequence timed {
 			    t $= 2s
+			    ` + declaration + `
 			    stage wait {
 			        start_b == 1 => later
-			        gate == 1 => ` + call + `
+			        gate == 1 => ` + target + `
 			    }
 			    stage later {
 			        3s -> t
@@ -12897,12 +12448,12 @@ var _ = Describe("Sequence", func() {
 			Entry("a variable that does not change", `
 			t := 2s
 			start_a == 1 => report(t)`, "d 2000"),
-			Entry("a variable that changes", timed("report(t)"), "d 2000"),
-			Entry("an expression", timed("report(t * 2)"), "d 4000"),
+			Entry("a variable that changes", timed("r := report(t)", "r"), "d 2000"),
+			Entry("an expression", timed("r := report(t * 2)", "r"), "d 4000"),
 			Entry("a variable that changes, for an inline copy",
-				timed("inline report(t)"), "d 2000"),
+				timed("", "inline report(t)"), "d 2000"),
 			Entry("an expression, for an inline copy",
-				timed("inline report(t * 2)"), "d 4000"),
+				timed("", "inline report(t * 2)"), "d 4000"),
 		)
 
 		DescribeTable("Should go to the step that an inline call passes",
@@ -12991,35 +12542,6 @@ var _ = Describe("Sequence", func() {
 				start_a == 1 => outer(hotfire(valve_a))`),
 			)
 
-			DescribeTable(
-				"Should end the stage on the line that starts its parameter, and move "+
-					"the same copy on the next start",
-				func(ctx SpecContext, source string) {
-					h := open(ctx, monitor+source)
-					trigger(h, ctx, startA)
-					set(h, ctx, gate, 1)
-					h.Flush()
-
-					level(h, ctx, 6)
-					out, _ := h.Flush()
-					Expect(written(out, outB)).To(BeFalse())
-
-					set(h, ctx, gate, 2)
-					out, _ = h.Flush()
-					Expect(written(out, valveA)).To(BeFalse())
-
-					trigger(h, ctx, startA)
-					set(h, ctx, gate, 2)
-					out, _ = h.Flush()
-					Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
-				},
-				Entry("a call of a sequence", `
-				start_a == 1 => monitor(hotfire(valve_a))`),
-				Entry("a variable", `
-				x := hotfire(valve_a)
-				start_a == 1 => monitor(x)`),
-			)
-
 			It("Should give each call its own copy, and a variable its one copy", func(
 				ctx SpecContext,
 			) {
@@ -13037,7 +12559,7 @@ var _ = Describe("Sequence", func() {
 				set(h, ctx, gate, 2)
 				out, _ = h.Flush()
 				Expect(lastU8(out, valveB)).To(Equal(uint8(2)))
-				Expect(written(out, valveA)).To(BeFalse())
+				Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
 			})
 
 			It("Should start the whole copy for the name of the parameter", func(

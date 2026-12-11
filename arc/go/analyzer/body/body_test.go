@@ -139,17 +139,6 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`),
-			Entry("cross-sequence transitions", `
-				sequence main {
-					stage step1 {
-						1 => abort
-					}
-				}
-				sequence abort {
-					stage safed {
-					}
-				}
-			`),
 		)
 
 		DescribeTable("Invalid Transitions",

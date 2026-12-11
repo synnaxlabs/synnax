@@ -921,66 +921,6 @@ stage abort {
 				Expect(abort.Activations).To(HaveLen(1))
 			},
 		)
-
-		It(
-			"Should leave a sequence for a copy of the top-level stage that a line names",
-			func(ctx SpecContext) {
-				mod := compile(
-					ctx,
-					`
-start_cmd => main
-
-sequence main {
-    stage fire {
-        1 -> engine_cmd
-        abort_btn => abort
-    }
-}
-
-stage abort {
-    0 -> engine_cmd
-    1 -> vent_cmd
-}
-`,
-					symbol.Symbol{
-						Name: "start_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   1,
-					},
-					symbol.Symbol{
-						Name: "engine_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F64()),
-						ID:   2,
-					},
-					symbol.Symbol{
-						Name: "abort_btn",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   3,
-					},
-					symbol.Symbol{
-						Name: "vent_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F64()),
-						ID:   4,
-					},
-				)
-
-				run := findTopLevelScope(mod, "run")
-				Expect(run.Mode).To(Equal(ir.ScopeModeSequential))
-				Expect(run.Activations).To(HaveLen(1))
-				Expect(run.Steps).To(HaveLen(2))
-				Expect(run.Steps[0].Key()).To(Equal("$main_0"))
-				Expect(run.Steps[1].Key()).To(Equal("$abort_0"))
-				Expect(run.Transitions).To(ConsistOf(
-					HaveField("Target.Variant", Equal(ir.StepTarget{Key: "$abort_0"})),
-					HaveField("Target.Variant", Equal(ir.StepTarget{Key: "$main_0"})),
-				))
-				Expect(run.Steps[0].Scope.Transitions).To(BeEmpty())
-			},
-		)
 	})
 
 	Describe("Proto Round-Trip", func() {
