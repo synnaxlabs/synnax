@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type device,
   DisconnectedError,
   type panel,
   type rack,
@@ -23,9 +22,9 @@ import { Panel } from "@/platform/panel";
 import type { GetInitialValues } from "@/platform/task/Form";
 
 export interface CreateParams {
-  deviceKey?: device.Key;
+  deviceKey?: string;
   /** The devices of a task that uses several, in place of deviceKey. */
-  deviceKeys?: device.Key[];
+  deviceKeys?: string[];
   rackKey?: rack.Key;
   config?: unknown;
 }
@@ -41,7 +40,7 @@ export interface CreateUseCreateParams<S extends task.Schemas = task.Schemas> {
   retrieveDevices?: (
     client: Synnax,
     params: { rack?: rack.Key; limit: number },
-  ) => Promise<Array<{ key: device.Key; configured: boolean }>>;
+  ) => Promise<Array<{ key: string; configured: boolean }>>;
 }
 
 export interface UseCreateProps {

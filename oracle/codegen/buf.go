@@ -128,8 +128,8 @@ func bufOutputStamp(ctx context.Context, repoRoot string) (string, error) {
 
 // bufInputStamp returns a content-derived stamp covering every input `buf generate`
 // consults: the buf.yaml / buf.gen.yaml configs and every committed `.proto` file under
-// repoRoot. We hash the file contents (not just mtimes) so a `git checkout` of
-// identical bytes doesn't trigger an unnecessary regeneration.
+// repoRoot. It hashes the contents, not the mtimes, so a `git checkout` of the same
+// bytes does not start a new generation.
 func bufInputStamp(ctx context.Context, repoRoot string) (string, error) {
 	configs, err := readIfExists(repoRoot, "buf.yaml", "buf.gen.yaml", "buf.lock")
 	if err != nil {

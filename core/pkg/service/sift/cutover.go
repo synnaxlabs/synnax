@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -110,19 +111,17 @@ func (s *Service) move(
 	if isLocal(next.Address.Host) {
 		next.Transport.Variant = environment.PlaintextTransport{}
 	}
+	if next.Group, err = device.KeepGroup(
+		ctx, tx, ins, d, resource.TypeSiftEnvironment, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if err = s.Environments.NewWriter(tx).Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
 		device.Drop(ins, d, err.Error())
 		return nil
-	}
-	if d.Group != nil {
-		ins.L.Warn(
-			"a Sift device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
 	}
 	return device.CarryStatus[environment.StatusDetails](
 		ctx, tx, s.cfg.Status, d.Key, next.ResourceID(),
