@@ -671,8 +671,8 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			DB:     db,
 			Status: statusSvc,
 		}))
-		// NI configs key each device by its typed key, so the NI fixtures need the NI
-		// devices that the device cutover makes.
+		// The configs of each integration key a device by its typed key, so each
+		// fixture below needs the records that the device cutover makes.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := niSvc.Devices.NewWriter(tx)
 			for d := range devices {
@@ -693,8 +693,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			DB:     db,
 			Status: statusSvc,
 		}))
-		// EtherCAT configs key each slave by its typed key, so the EtherCAT fixtures
-		// need the slaves that the device cutover makes.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			m := master.Master{
 				Rack:      rackSvc.EmbeddedKey,
@@ -724,8 +722,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Secret:      secretSvc,
 			Certificate: certSvc,
 		}))
-		// OPC UA configs key each server by its typed key, so the OPC UA fixtures need
-		// the servers that the device cutover makes.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := opcuaSvc.Servers.NewWriter(tx)
 			for d := range devices {
@@ -748,8 +744,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			DB:     db,
 			Status: statusSvc,
 		}))
-		// Modbus configs key each server by its typed key, so the Modbus fixtures need
-		// the servers that the device cutover makes.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := modbusSvc.Servers.NewWriter(tx)
 			for d := range devices {
@@ -776,8 +770,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			DB:     db,
 			Status: statusSvc,
 		}))
-		// LabJack configs key each device by its typed key, so the LabJack fixtures
-		// need the LabJack devices that the device cutover makes.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := ljSvc.Devices.NewWriter(tx)
 			serial := uint32(470010000)
@@ -808,8 +800,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Certificate: certSvc,
 			Rack:        rackSvc,
 		}))
-		// Kafka configs key each cluster by its typed key, so the Kafka fixtures need
-		// the clusters that the device cutover makes.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			r := rack.Rack{Name: "Kafka", Integrations: []string{cluster.Integration}}
 			if err := rackSvc.NewWriter(tx).Create(ctx, &r); err != nil {
@@ -839,8 +829,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Secret:      secretSvc,
 			Certificate: certSvc,
 		}))
-		// HTTP configs key each server by its typed key, so the HTTP fixtures need the
-		// servers that the device cutover makes.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := httpSvc.Servers.NewWriter(tx)
 			for d := range devices {
