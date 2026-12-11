@@ -12,7 +12,6 @@ package api
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
@@ -110,7 +109,7 @@ func describeRestrict(
 }
 
 // visibleNames returns the names of target and holder that the subject of ctx can
-// retrieve, and whether the subject cannot retrieve holder.
+// read, and whether the subject cannot read holder (resource.Service.Retrieve).
 func visibleNames(
 	ctx context.Context,
 	db *gorp.DB,
@@ -131,12 +130,18 @@ func visibleNames(
 		if err != nil {
 			return err
 		}
-		hidden = !allowed(holder)
-		found, err = res.Retrieve(ctx, snap, lo.Filter(
-			[]resource.ID{target, holder},
-			func(id resource.ID, _ int) bool { return allowed(id) },
-		)...)
-		return err
+		for _, id := range []resource.ID{target, holder} {
+			named, err := res.Retrieve(ctx, snap, allowed, id)
+			if _, denied := errors.AsType[resource.DeniedError](err); denied {
+				hidden = hidden || id == holder
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			found = append(found, named...)
+		}
+		return nil
 	}); err != nil {
 		return nil, false, err
 	}

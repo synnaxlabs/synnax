@@ -49,28 +49,8 @@ func (p provider) Retrieve(
 	snap gorp.Snapshot,
 	ids []resource.ID,
 ) ([]resource.Resource, error) {
-	keys, err := lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
-		k, err := resource.ParseUUIDKey(id)
-		if err != nil {
-			return Key{}, err
-		}
-		if ResourceID(k) != id {
-			return Key{}, errors.Wrapf(
-				validate.ErrValidation,
-				"invalid calculation key %q",
-				id.Key,
-			)
-		}
-		return k, nil
-	})
+	calcs, err := p.svc.calculationsOf(ctx, snap, ids)
 	if err != nil {
-		return nil, err
-	}
-	var calcs []Calculation
-	if err = p.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Calculation](keys...)).
-		Entries(&calcs).
-		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
 		return nil, err
 	}
 	if len(calcs) == 0 {
@@ -102,4 +82,67 @@ func (provider) List(
 	func(resource.ID) bool,
 ) ([]resource.Resource, error) {
 	return []resource.Resource{}, nil
+}
+
+// Denial implements resource.Denial for calculations. A subject reads a calculation
+// only when it can retrieve the calculation, its output, and each channel that it
+// reads (Denied). An ID that names no calculation needs only itself.
+func (s *Service) Denial(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	ids []resource.ID,
+	allowed func(resource.ID) bool,
+) (resource.DeniedError, bool, error) {
+	calcs, err := s.calculationsOf(ctx, snap, ids)
+	if err != nil {
+		return resource.DeniedError{}, false, err
+	}
+	byID := lo.KeyBy(
+		calcs,
+		func(c Calculation) resource.ID { return ResourceID(c.Key) },
+	)
+	for _, id := range ids {
+		refused, denied := id, !allowed(id)
+		if c, ok := byID[id]; ok {
+			refused, denied = s.Denied(c, allowed)
+		}
+		if denied {
+			return resource.DeniedError{ID: id, Refused: refused}, true, nil
+		}
+	}
+	return resource.DeniedError{}, false, nil
+}
+
+// calculationsOf returns the calculations that ids name, and leaves out each ID that
+// names none. An ID with a key that is not a calculation key is a validation error.
+func (s *Service) calculationsOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	ids []resource.ID,
+) ([]Calculation, error) {
+	keys, err := lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
+		k, err := resource.ParseUUIDKey(id)
+		if err != nil {
+			return Key{}, err
+		}
+		if ResourceID(k) != id {
+			return Key{}, errors.Wrapf(
+				validate.ErrValidation,
+				"invalid calculation key %q",
+				id.Key,
+			)
+		}
+		return k, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var calcs []Calculation
+	if err = s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Calculation](keys...)).
+		Entries(&calcs).
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+		return nil, err
+	}
+	return calcs, nil
 }

@@ -85,12 +85,17 @@ func typedObjects(
 			continue
 		}
 		key := TypedKey(o.Key).String()
-		found, err := resources.Retrieve(ctx, tx, lo.Map(
-			types,
-			func(t resource.Type, _ int) resource.ID {
-				return resource.ID{Type: t, Key: key}
-			},
-		)...)
+		// A migration has no subject, so it reads every record.
+		found, err := resources.Retrieve(
+			ctx,
+			tx,
+			func(resource.ID) bool { return true },
+			lo.Map(
+				types,
+				func(t resource.Type, _ int) resource.ID {
+					return resource.ID{Type: t, Key: key}
+				},
+			)...)
 		if err != nil {
 			return nil, false, err
 		}

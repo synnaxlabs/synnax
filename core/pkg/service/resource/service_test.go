@@ -10,11 +10,14 @@
 package resource_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -26,6 +29,7 @@ var _ = Describe("Service", func() {
 		racks    fixture[rackEntry]
 		svc      *resource.Service
 	)
+	all := func(resource.ID) bool { return true }
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
@@ -65,6 +69,35 @@ var _ = Describe("Service", func() {
 				},
 			})).Error().
 				To(MatchError(ContainSubstring("providers.channel: must be non-nil")))
+		})
+
+		It("Should refuse a Denial of a type with no Provider", func() {
+			Expect(resource.NewService(resource.ServiceConfig{
+				Providers: map[resource.Type]resource.Provider{
+					resource.TypeChannel: channels.provider,
+				},
+				Denied: map[resource.Type]resource.Denial{
+					resource.TypeRack: func(
+						context.Context,
+						gorp.Snapshot,
+						[]resource.ID,
+						func(resource.ID) bool,
+					) (resource.DeniedError, bool, error) {
+						return resource.DeniedError{}, false, nil
+					},
+				},
+			})).Error().To(MatchError(
+				ContainSubstring(`denied.rack: no provider for type "rack"`),
+			))
+		})
+
+		It("Should refuse a nil Denial", func() {
+			Expect(resource.NewService(resource.ServiceConfig{
+				Providers: map[resource.Type]resource.Provider{
+					resource.TypeChannel: channels.provider,
+				},
+				Denied: map[resource.Type]resource.Denial{resource.TypeChannel: nil},
+			})).Error().To(MatchError(ContainSubstring("denied.channel: must be non-nil")))
 		})
 	})
 
@@ -242,6 +275,7 @@ var _ = Describe("Service", func() {
 				Expect(MustSucceed(svc.Retrieve(
 					ctx,
 					db,
+					all,
 					racks.id("2"),
 					channels.id("3"),
 					racks.id("1"),
@@ -258,7 +292,12 @@ var _ = Describe("Service", func() {
 		) {
 			var retrieved, found []resource.Resource
 			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-				if retrieved, err = svc.Retrieve(ctx, snap, racks.id("1")); err != nil {
+				if retrieved, err = svc.Retrieve(
+					ctx,
+					snap,
+					all,
+					racks.id("1"),
+				); err != nil {
 					return err
 				}
 				found, err = svc.Search(ctx, snap, resource.SearchQuery{
@@ -280,6 +319,7 @@ var _ = Describe("Service", func() {
 			Expect(MustSucceed(svc.Retrieve(
 				ctx,
 				db,
+				all,
 				channels.id("3"),
 				channels.id("3"),
 			))).To(Equal([]resource.Resource{{ID: channels.id("3"), Name: "valve"}}))
@@ -289,15 +329,118 @@ var _ = Describe("Service", func() {
 			Expect(MustSucceed(svc.Retrieve(
 				ctx,
 				db,
+				all,
 				channels.id("99"),
 				racks.id("1"),
 			))).To(Equal([]resource.Resource{{ID: racks.id("1"), Name: "pump"}}))
+		})
+
+		It("Should refuse an ID that allowed refuses", func(ctx SpecContext) {
+			Expect(svc.Retrieve(
+				ctx,
+				db,
+				func(id resource.ID) bool { return id != racks.id("1") },
+				channels.id("3"),
+				racks.id("1"),
+			)).Error().To(MatchError(
+				resource.DeniedError{ID: racks.id("1"), Refused: racks.id("1")},
+			))
+		})
+
+		It("Should name the record and the resource that a subject cannot retrieve",
+			func() {
+				Expect(resource.DeniedError{
+					ID:      racks.id("1"),
+					Refused: channels.id("1"),
+				}.Error()).To(Equal("cannot read rack:1: cannot retrieve channel:1"))
+			})
+
+		Context("With a Denial", func() {
+			// readsChannel is a Denial in which rack "1" reads channel "1".
+			readsChannel := func(
+				_ context.Context,
+				_ gorp.Snapshot,
+				ids []resource.ID,
+				allowed func(resource.ID) bool,
+			) (resource.DeniedError, bool, error) {
+				for _, id := range ids {
+					if !allowed(id) {
+						return resource.DeniedError{ID: id, Refused: id}, true, nil
+					}
+					if id == racks.id("1") && !allowed(channels.id("1")) {
+						return resource.DeniedError{
+							ID:      id,
+							Refused: channels.id("1"),
+						}, true, nil
+					}
+				}
+				return resource.DeniedError{}, false, nil
+			}
+			var denied *resource.Service
+			BeforeEach(func() {
+				denied = MustSucceed(resource.NewService(resource.ServiceConfig{
+					Providers: map[resource.Type]resource.Provider{
+						resource.TypeChannel: channels.provider,
+						resource.TypeRack:    racks.provider,
+					},
+					Denied: map[resource.Type]resource.Denial{
+						resource.TypeRack: readsChannel,
+					},
+				}))
+			})
+
+			It("Should refuse a record whose Denial refuses another resource", func(
+				ctx SpecContext,
+			) {
+				Expect(denied.Retrieve(
+					ctx,
+					db,
+					func(id resource.ID) bool { return id != channels.id("1") },
+					racks.id("1"),
+				)).Error().To(MatchError(
+					resource.DeniedError{ID: racks.id("1"), Refused: channels.id("1")},
+				))
+			})
+
+			It("Should return a record that its Denial admits", func(ctx SpecContext) {
+				Expect(MustSucceed(denied.Retrieve(
+					ctx,
+					db,
+					func(id resource.ID) bool { return id != channels.id("1") },
+					racks.id("2"),
+				))).To(Equal([]resource.Resource{
+					{ID: racks.id("2"), Name: "pump station rack"},
+				}))
+			})
+
+			It("Should return the error of a Denial", func(ctx SpecContext) {
+				failing := MustSucceed(resource.NewService(resource.ServiceConfig{
+					Providers: map[resource.Type]resource.Provider{
+						resource.TypeRack: racks.provider,
+					},
+					Denied: map[resource.Type]resource.Denial{
+						resource.TypeRack: func(
+							context.Context,
+							gorp.Snapshot,
+							[]resource.ID,
+							func(resource.ID) bool,
+						) (resource.DeniedError, bool, error) {
+							return resource.DeniedError{}, false, errors.New(
+								"read failed",
+							)
+						},
+					},
+				}))
+				Expect(failing.Retrieve(ctx, db, all, racks.id("1"))).Error().
+					To(MatchError("read failed"))
+			})
 		})
 
 		It("Should refuse an ID of a type with no Provider", func(ctx SpecContext) {
 			Expect(svc.Retrieve(
 				ctx,
 				db,
+				all,
 				channels.id("1"),
 				resource.ID{Type: resource.TypeUser, Key: "1"},
 			)).Error().To(MatchError(`ids: unknown resource type "user"`))

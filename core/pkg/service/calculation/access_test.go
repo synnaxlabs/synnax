@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -162,6 +163,55 @@ var _ = Describe("Access", func() {
 			check := svc.Readable(calculate(ctx, input))
 			Expect(check(except())).To(BeTrue())
 			Expect(check(except(channel.ResourceID(input.Key())))).To(BeFalse())
+		})
+	})
+
+	Describe("Denial", func() {
+		It("Should return the first calculation that a subject cannot read, with the "+
+			"channel that it cannot retrieve", func(ctx SpecContext) {
+			open, secret := virtual(ctx, "denial_open"), virtual(ctx, "denial_secret")
+			first, second := calculate(ctx, open), calculate(ctx, secret)
+			denial, denied := MustSucceed2(svc.Denial(
+				ctx,
+				node.DB,
+				[]resource.ID{
+					calculation.ResourceID(first.Key),
+					calculation.ResourceID(second.Key),
+				},
+				except(channel.ResourceID(secret.Key())),
+			))
+			Expect(denied).To(BeTrue())
+			Expect(denial).To(Equal(resource.DeniedError{
+				ID:      calculation.ResourceID(second.Key),
+				Refused: channel.ResourceID(secret.Key()),
+			}))
+		})
+
+		It("Should admit a subject that reads each calculation", func(ctx SpecContext) {
+			c := calculate(ctx, virtual(ctx, "denial_admitted"))
+			_, denied := MustSucceed2(svc.Denial(
+				ctx,
+				node.DB,
+				[]resource.ID{calculation.ResourceID(c.Key)},
+				except(),
+			))
+			Expect(denied).To(BeFalse())
+		})
+
+		It("Should check only the ID of a calculation that does not exist", func(
+			ctx SpecContext,
+		) {
+			missing := calculation.ResourceID(uuid.New())
+			ids := []resource.ID{missing}
+			_, admitted := MustSucceed2(svc.Denial(ctx, node.DB, ids, except()))
+			Expect(admitted).To(BeFalse())
+			denial, denied := MustSucceed2(
+				svc.Denial(ctx, node.DB, ids, except(missing)),
+			)
+			Expect(denied).To(BeTrue())
+			Expect(
+				denial,
+			).To(Equal(resource.DeniedError{ID: missing, Refused: missing}))
 		})
 	})
 
