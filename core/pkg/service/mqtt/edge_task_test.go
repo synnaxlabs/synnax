@@ -923,8 +923,7 @@ var _ = Describe("Edge task", func() {
 		It("Should start while the broker is down and be born once it is up",
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx, telem.Float64T)
-				port := broker.port
-				broker.stop()
+				broker.refusing.Store(true)
 				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
 					dev, edgeTag("temp", ch, "double"),
 				))
@@ -932,8 +931,7 @@ var _ = Describe("Edge task", func() {
 				Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 					To(Succeed())
 				Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
-				broker = startBroker(port)
-				host = startHost(broker)
+				broker.refusing.Store(false)
 				Eventually(host.births, 10*time.Second).Should(HaveLen(1))
 				Expect(host.births()[0].bdSeq()).To(Equal(uint64(0)))
 				expectStatus(ctx, t, status.VariantSuccess, "")
@@ -942,8 +940,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should warn while the broker is down at start", func(ctx SpecContext) {
 			ch := createVirtual(ctx, telem.Float64T)
-			port := broker.port
-			broker.stop()
+			broker.refusing.Store(true)
 			t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
 				dev, edgeTag("temp", ch, "double"),
 			))
@@ -951,8 +948,7 @@ var _ = Describe("Edge task", func() {
 			Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 				To(Succeed())
 			expectStatus(ctx, t, status.VariantWarning, "broker is not connected")
-			broker = startBroker(port)
-			host = startHost(broker)
+			broker.refusing.Store(false)
 			Eventually(host.births, 10*time.Second).Should(HaveLen(1))
 			expectStatus(ctx, t, status.VariantSuccess, "")
 		})
