@@ -1241,6 +1241,222 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("Kept stretch", func() {
+		kept := state.Stretch{Number: 2, Next: 3, Last: 120, Step: 10}
+		BeforeEach(func() { start(head(5, 3)) })
+
+		// store opens a bounded writer of clock 5 that commits the samples of st
+		// durably in a new segment, and returns it open. A session goes on with a kept
+		// stretch only when it takes over the segment whose last pointer ends the
+		// stretch.
+		store := func(st state.Stretch) *state.Writer {
+			GinkgoHelper()
+			first := int64(st.Last) - int64(st.Next-1)*int64(st.Step)
+			w := open(clockWriter(first, true, 5))
+			id := MustSucceed(w.NewSegment(5))
+			c := commit(
+				st.Next,
+				st.Number,
+				0,
+				first,
+				int64(st.Last),
+				slot(id, 8*st.Next),
+			)
+			Expect(w.Commit(c)).To(Succeed())
+			durable(create(id, 5, 5), c)
+			return w
+		}
+
+		// keep stores st and closes its writer keeping st.
+		keep := func(st state.Stretch) {
+			GinkgoHelper()
+			Expect(store(st).CloseKeeping(st)).To(Succeed())
+		}
+
+		// nextFrom opens a writer of clock 5 at start, closes it, and returns what its
+		// Continue at first gave.
+		nextFrom := func(start, first int64) (state.Stretch, bool) {
+			GinkgoHelper()
+			cfg := clockWriter(start, false, 5)
+			cfg.Drops = s.Drops()
+			w := open(cfg)
+			st, ok := MustSucceed2(w.Continue(telem.TimeStamp(first)))
+			Expect(w.Close()).To(Succeed())
+			return st, ok
+		}
+
+		// next is nextFrom for a writer that starts at first.
+		next := func(first int64) (state.Stretch, bool) {
+			GinkgoHelper()
+			return nextFrom(first, first)
+		}
+
+		It("Should give no stretch to the first session of a clock", func() {
+			st, ok := next(100)
+			Expect(st).To(BeZero())
+			Expect(ok).To(BeFalse())
+		})
+
+		DescribeTable("Should go on with the kept stretch only when the first stamp "+
+			"comes after its last stamp by at most 3 steps", func(
+			start, first int64,
+			continues bool,
+		) {
+			keep(kept)
+			st, ok := nextFrom(start, first)
+			Expect(st).To(Equal(kept))
+			Expect(ok).To(Equal(continues))
+		},
+			Entry("one step after", int64(130), int64(130), true),
+			Entry("3 steps after", int64(150), int64(150), true),
+			Entry("more than 3 steps after", int64(151), int64(151), false),
+			Entry("at the last stamp", int64(125), int64(120), false),
+			Entry("before the last stamp", int64(125), int64(110), false),
+		)
+
+		It("Should never go on with a kept stretch whose end no stored pointer holds",
+			func() {
+				Expect(
+					open(clockWriter(1000, true, 5)).CloseKeeping(kept),
+				).To(Succeed())
+				st, ok := next(130)
+				Expect(st).To(Equal(kept))
+				Expect(ok).To(BeFalse())
+			})
+
+		It("Should give the next session the open segment whose last pointer ends the "+
+			"kept stretch, before one created earlier", func() {
+			earlier := store(state.Stretch{Number: 1, Next: 2, Last: 60, Step: 10})
+			w := store(kept)
+			seg, ok := MustSucceed2(w.Held(5))
+			Expect(ok).To(BeTrue())
+			Expect(earlier.Close()).To(Succeed())
+			Expect(w.CloseKeeping(kept)).To(Succeed())
+			later := open(clockWriter(130, false, 5))
+			held, ok := MustSucceed2(later.Held(5))
+			Expect(ok).To(BeTrue())
+			Expect(held.ID).To(Equal(seg.ID))
+			_, ok = MustSucceed2(later.Continue(130))
+			Expect(ok).To(BeTrue())
+			Expect(later.Close()).To(Succeed())
+		})
+
+		It("Should never go on with a stretch of one stamp", func() {
+			one := state.Stretch{Number: 2, Next: 1, Last: 120}
+			keep(one)
+			st, ok := next(121)
+			Expect(st).To(Equal(one))
+			Expect(ok).To(BeFalse())
+		})
+
+		It("Should give the kept stretch to the next session only", func() {
+			keep(kept)
+			st, ok := next(130)
+			Expect(st).To(Equal(kept))
+			Expect(ok).To(BeTrue())
+			st, ok = next(140)
+			Expect(st).To(BeZero())
+			Expect(ok).To(BeFalse())
+		})
+
+		It("Should leave the kept stretch at the close of a session that did not ask "+
+			"for it", func() {
+			keep(kept)
+			Expect(open(clockWriter(125, false, 5)).Close()).To(Succeed())
+			st, ok := next(130)
+			Expect(st).To(Equal(kept))
+			Expect(ok).To(BeTrue())
+		})
+
+		DescribeTable("Should clear the kept stretch of a clock only at a Drop of the "+
+			"clock", func(key uint32, want state.Stretch, continues bool) {
+			keep(kept)
+			durable(&log.Drop{Key: key})
+			st, ok := next(130)
+			Expect(st).To(Equal(want))
+			Expect(ok).To(Equal(continues))
+		},
+			Entry("of the clock", uint32(5), state.Stretch{}, false),
+			Entry("of another key", uint32(6), kept, true),
+		)
+
+		DescribeTable("Should keep the stretch of a close only when its last stamp is "+
+			"after that of the kept one", func(
+			other state.Stretch,
+			first int64,
+			want state.Stretch,
+			continues bool,
+		) {
+			keep(kept)
+			Expect(open(clockWriter(1000, true, 5)).CloseKeeping(other)).To(Succeed())
+			st, ok := next(first)
+			Expect(st).To(Equal(want))
+			Expect(ok).To(Equal(continues), "only the stored kept stretch goes on")
+		},
+			Entry(
+				"after it",
+				state.Stretch{Number: 3, Next: 2, Last: 130, Step: 10},
+				int64(140),
+				state.Stretch{Number: 3, Next: 2, Last: 130, Step: 10},
+				false,
+			),
+			Entry(
+				"at it",
+				state.Stretch{Number: 3, Next: 2, Last: 120, Step: 10},
+				int64(130),
+				kept,
+				true,
+			),
+			Entry(
+				"before it",
+				state.Stretch{Number: 3, Next: 2, Last: 110, Step: 10},
+				int64(130),
+				kept,
+				true,
+			),
+		)
+
+		DescribeTable("Should take a new number when the gap since the last stamp of "+
+			"the kept stretch holds", func(hold func()) {
+			w := store(kept)
+			hold()
+			Expect(w.CloseKeeping(kept)).To(Succeed())
+			st, ok := next(150)
+			Expect(st).To(Equal(kept))
+			Expect(ok).To(BeFalse())
+		},
+			Entry("the claim of another writer", func() {
+				DeferCleanup(open(clockWriter(135, true, 5)).Close)
+			}),
+			Entry("the claim of a delete", func() {
+				DeferCleanup(
+					MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 135, 136)).
+						Release,
+				)
+			}),
+			Entry("a stored pointer", func() {
+				w := open(clockWriter(135, true, 5))
+				id := MustSucceed(w.NewSegment(5))
+				c := commit(1, MustSucceed(w.NewAlignment()), 0, 135, 135, slot(id, 8))
+				Expect(w.Commit(c)).To(Succeed())
+				durable(create(id, 5, 5), c)
+				Expect(w.Close()).To(Succeed())
+			}),
+		)
+
+		It("Should move the claims of a writer that goes on back to right after the "+
+			"last stamp of the kept stretch", func() {
+			keep(kept)
+			w := open(clockWriter(150, false, 5))
+			_, ok := MustSucceed2(w.Continue(150))
+			Expect(ok).To(BeTrue())
+			Expect(s.OpenWriter(context.Background(), clockWriter(135, true, 5))).
+				Error().
+				To(MatchError(ContainSubstring("reaches the claim of another writer")))
+			Expect(w.Close()).To(Succeed())
+		})
+	})
+
 	Describe("Takeover", func() {
 		BeforeEach(func() { start(head(5, 3)) })
 
@@ -1466,6 +1682,8 @@ var _ = Describe("Writer", func() {
 			Eventually(s.Err).Should(MatchError(ContainSubstring("follows entry")))
 			Expect(s.Snapshot()).Error().To(MatchError(s.Err()))
 			Expect(w.Held(5)).Error().To(MatchError(s.Err()))
+			Expect(w.Continue(0)).Error().To(MatchError(s.Err()))
+			Expect(w.CloseKeeping(state.Stretch{})).To(MatchError(s.Err()))
 		})
 	})
 

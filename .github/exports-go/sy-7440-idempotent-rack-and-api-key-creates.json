@@ -1,0 +1,14 @@
+[
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/api/bind",
+    "name": "Create",
+    "caller": "sy-7440-idempotent-rack-and-api-key-creates"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/api/bind",
+    "name": "Replay",
+    "caller": "sy-7440-idempotent-rack-and-api-key-creates"
+  }
+]

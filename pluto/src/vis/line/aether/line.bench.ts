@@ -7,7 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import inspector from "node:inspector";
+
 import {
+  type bounds,
   box,
   color,
   DataType,
@@ -306,4 +309,293 @@ test("render 1M samples", async ({ bench }) => {
   // 5000 NaN bursts of 50 samples each.
   const bursts = mountLine((i) => (i % 200 >= 150 ? NaN : Math.sin(i / 100)));
   await bench.compare(bench("all finite", finite), bench("NaN bursts", bursts));
+});
+
+// About the most raw samples the cache keeps of a live channel (client framer/cache
+// store), so the size of the series that grows as samples arrive.
+const LIVE_SAMPLES = 2 ** 17;
+// The y samples that arrive between two frames, as at 1 kHz and 60 frames a second.
+const LIVE_STEP = 16;
+const LIVE_OPTS: BenchRunOptions = {
+  time: 0,
+  iterations: 200,
+  warmupTime: 0,
+  warmupIterations: 20,
+};
+// Leaves room for the samples that the bench's frames add.
+const LIVE_PREFILL = LIVE_SAMPLES - 4096;
+const LIVE_RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(1e6));
+
+// A live channel: its series and the time of each. The last series grows in place.
+interface LiveChannel {
+  series: Series[];
+  times: Series[];
+  // period is the time between two samples in milliseconds.
+  period: number;
+  written: number;
+  source: telemTest.TestSource<[bounds.Bounds, MultiSeries]>;
+}
+
+const allocLive = (dataType: DataType, clock: number, alignment: bigint): Series =>
+  Series.alloc({
+    capacity: LIVE_SAMPLES,
+    dataType,
+    timeRange: LIVE_RANGE,
+    alignment,
+    clock,
+  });
+
+const publish = (ch: LiveChannel): void => {
+  const data = new MultiSeries(ch.series);
+  ch.source.time = new MultiSeries(ch.times);
+  ch.source.setValue([data.bounds, data]);
+};
+
+const createLive = (clock: number, period: number, count: number): LiveChannel => {
+  const data = new MultiSeries([]);
+  const ch: LiveChannel = {
+    series: [allocLive(DataType.FLOAT32, clock, 0n)],
+    times: [allocLive(DataType.TIMESTAMP, clock, 0n)],
+    period,
+    written: 0,
+    source: telemTest.source<[bounds.Bounds, MultiSeries]>([data.bounds, data]),
+  };
+  append(ch, count);
+  return ch;
+};
+
+// Writes count samples to the live series, as the cache does when they arrive. With no
+// samples, the source keeps its value, as the cache keeps its snapshot.
+const append = (ch: LiveChannel, count: number): void => {
+  if (count === 0) return;
+  const start = ch.written;
+  ch.series
+    .at(-1)
+    ?.write(
+      new Series(
+        Float32Array.from({ length: count }, (_, i) => Math.sin((start + i) / 100)),
+      ),
+    );
+  ch.times.at(-1)?.write(
+    new Series({
+      data: BigInt64Array.from({ length: count }, (_, i) =>
+        TimeStamp.milliseconds((start + i) * ch.period).valueOf(),
+      ),
+      dataType: DataType.TIMESTAMP,
+    }),
+  );
+  ch.written += count;
+  publish(ch);
+};
+
+// Replaces the live series with a full copy, as the cache compacts a buffer it flushes,
+// and starts a new live series after it.
+const flush = (ch: LiveChannel): void => {
+  const compact = (s: Series): Series =>
+    new Series({
+      data: s.data.slice(),
+      dataType: s.dataType,
+      timeRange: s.timeRange,
+      alignment: s.alignment,
+      clock: s.clock,
+    });
+  const last = ch.series.length - 1;
+  const { clock } = ch.series[last];
+  const next = ch.series[last].alignment + BigInt(ch.series[last].length);
+  ch.series[last] = compact(ch.series[last]);
+  ch.times[last] = compact(ch.times[last]);
+  ch.series.push(allocLive(DataType.FLOAT32, clock, next));
+  ch.times.push(allocLive(DataType.TIMESTAMP, clock, next));
+  publish(ch);
+};
+
+const liveSpec = (ch: LiveChannel): telem.SeriesSourceSpec => ({
+  type: telemTest.TestSource.TYPE,
+  props: { testId: ch.source.id },
+  variant: "source",
+  valueType: "series",
+});
+
+// Returns the bytes that the calls send to the GPU.
+const uploaded = (calls: canvasTest.Call[]): number =>
+  calls.reduce((sum, { op, args }) => {
+    const data =
+      op === "bufferData" ? args[1] : op === "bufferSubData" ? args[2] : undefined;
+    return ArrayBuffer.isView(data) ? sum + data.byteLength : sum;
+  }, 0);
+
+interface LiveCase {
+  // Adds the samples of the next frame, outside the time of the frame.
+  prep: () => void;
+  // Reads the line's y bounds, renders it, and finds the point under a target, as a
+  // plot does in a frame.
+  frame: () => void;
+  // Returns the mean bytes uploaded and draw calls of the frames since the mount.
+  perFrame: () => { bytes: number; draws: number };
+  // Unmounts the line, so the case's series and buffers can be freed.
+  release: () => void;
+}
+
+interface LiveOptions {
+  // The frames between two flushes of the live series, or 0 for none.
+  flushEvery?: number;
+  // The samples that each frame adds to y.
+  step?: number;
+  // The samples that each frame adds to x. It defaults to those x takes in the time of
+  // y's step.
+  xStep?: number;
+}
+
+// The window of x that the plot bounds y in, and the x value that it finds a point at.
+const LIVE_WINDOW = { lower: 0, upper: 1 };
+const LIVE_TARGET = 0.5;
+
+/**
+ * @param clocks - the clocks of x and y. On two clocks, x samples at half y's rate.
+ * @returns the frames of a plot that draws the line while y gets step samples a frame,
+ * and x gets xStep.
+ */
+const mountLive = (
+  clocks: 1 | 2,
+  { flushEvery = 0, step = LIVE_STEP, xStep }: LiveOptions = {},
+): LiveCase => {
+  const y = createLive(1, 1, LIVE_PREFILL);
+  const xPeriod = clocks === 1 ? 1 : 2;
+  const x = createLive(clocks, xPeriod, LIVE_PREFILL / xPeriod);
+  const { gl, calls } = canvasTest.createGL();
+  const recorder = canvasTest.record();
+  (recorder as { gl: unknown }).gl = gl;
+  recorder.resize(RENDER_PROPS.region, 1);
+  const h = renderAether(lineTest.Host, {
+    state: {},
+    render: recorder,
+    registry: { [line.Line.TYPE]: line.Line },
+    children: {
+      line: {
+        type: line.Line.TYPE,
+        state: { x: liveSpec(x), y: liveSpec(y), color: color.construct("#ff0000") },
+      },
+    },
+  });
+  const component = h.child<line.Line>("line");
+  let bytes = 0;
+  let draws = 0;
+  let frames = 0;
+  // Counts the GL calls of the frames since the last count.
+  const count = (): void => {
+    bytes += uploaded(calls);
+    draws += calls.filter((c) => c.op === "drawArraysInstanced").length;
+    calls.length = 0;
+  };
+  const prep = (): void => {
+    count();
+    if (flushEvery > 0 && frames > 0 && frames % flushEvery === 0) {
+      flush(y);
+      flush(x);
+    }
+    append(y, step);
+    append(x, xStep ?? step / xPeriod);
+  };
+  const frame = (): void => {
+    component.yBounds(LIVE_WINDOW);
+    component.render(RENDER_PROPS);
+    component.findByXValue(RENDER_PROPS, LIVE_TARGET);
+    frames++;
+  };
+  prep();
+  frame();
+  count();
+  [bytes, draws, frames] = [0, 0, 0];
+  const perFrame = () => {
+    count();
+    return {
+      bytes: Math.round(bytes / Math.max(frames, 1)),
+      draws: draws / Math.max(frames, 1),
+    };
+  };
+  return { prep, frame, perFrame, release: () => h.unmount() };
+};
+
+interface ProfileNode {
+  id: number;
+  callFrame: { url: string };
+  children: ProfileNode[];
+}
+
+interface HeapProfile {
+  head: ProfileNode;
+  samples: Array<{ size: number; nodeId: number }>;
+}
+
+// Code that is not the line's: the inspector, the bench, and the test sources and GL.
+const harness = (url: string): boolean =>
+  url.startsWith("node:") || url.includes("/testutil/") || url.endsWith(".bench.ts");
+
+// The frames whose heap the bench samples for each case.
+const HEAP_FRAMES = 50;
+
+/**
+ * @returns the mean heap bytes that the line allocates in a frame. A V8 built-in counts
+ * as the code that calls it.
+ */
+const heapPerFrame = ({ prep, frame }: LiveCase): number => {
+  const session = new inspector.Session();
+  session.connect();
+  // The inspector answers a session in the same thread before post returns.
+  const post = (method: string, params: object = {}): unknown => {
+    const answer: { error: Error | null; result: unknown } = {
+      error: null,
+      result: undefined,
+    };
+    session.post(method, params, (error, result) => {
+      [answer.error, answer.result] = [error, result];
+    });
+    if (answer.error != null) throw answer.error;
+    return answer.result;
+  };
+  post("HeapProfiler.enable");
+  let bytes = 0;
+  for (let f = 0; f < HEAP_FRAMES; f++) {
+    prep();
+    post("HeapProfiler.startSampling", {
+      samplingInterval: 1,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    });
+    frame();
+    const { profile } = post("HeapProfiler.stopSampling") as { profile: HeapProfile };
+    const urls = new Map<number, string>();
+    const walk = (n: ProfileNode, caller: string): void => {
+      const url = n.callFrame.url === "" ? caller : n.callFrame.url;
+      urls.set(n.id, url);
+      n.children.forEach((child) => walk(child, url));
+    };
+    walk(profile.head, "");
+    for (const { size, nodeId } of profile.samples)
+      if (!harness(urls.get(nodeId) ?? "")) bytes += size;
+  }
+  session.disconnect();
+  return Math.round(bytes / HEAP_FRAMES);
+};
+
+// The cases run in order, and each unmounts before the next mounts, so the garbage of
+// one case is not collected in the frames of another.
+test("render a live XY line", async ({ bench }) => {
+  const cases: Record<string, () => LiveCase> = {
+    "one clock": () => mountLive(1),
+    "one clock, flush every 50 frames": () => mountLive(1, { flushEvery: 50 }),
+    "two clocks": () => mountLive(2),
+    "two clocks, new y samples only": () => mountLive(2, { xStep: 0 }),
+    "two clocks, no new samples": () => mountLive(2, { step: 0 }),
+  };
+  for (const [name, mount] of Object.entries(cases)) {
+    const c = mount();
+    await bench(name, { beforeEach: c.prep }, c.frame).run(LIVE_OPTS);
+    const { bytes, draws } = c.perFrame();
+    const heap = heapPerFrame(c);
+    console.log(
+      `${name}: ${bytes} bytes uploaded, ${draws} draw calls, and ${heap} heap bytes per frame`,
+    );
+    c.release();
+  }
 });
