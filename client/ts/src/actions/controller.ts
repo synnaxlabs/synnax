@@ -796,7 +796,6 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     origin: query.SetOrigin = "local",
     seq?: number,
   ): void {
-    this.markFetch(key);
     this.writing = true;
     try {
       if (origin === "stream") this.docs.mirrorSet(key, doc, seq);
@@ -859,7 +858,6 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (applied != null) r.base = applied.next;
     if (i !== -1) this.leave(...r.pending.splice(i, 1));
     if (held) {
-      this.markFetch(key);
       this.docs.stampWrite(key, seq);
       // A list that the Core answered before it applied the entry places the key again.
       this.docs.renotify(key);
