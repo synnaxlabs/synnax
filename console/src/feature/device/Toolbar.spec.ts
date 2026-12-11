@@ -16,7 +16,6 @@ import { describe, expect, it } from "vitest";
 import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
-import { Device as PlatformDevice } from "@/platform/device";
 import {
   findTreeRow,
   itemName,
@@ -115,7 +114,7 @@ describe("device toolbar permissions", () => {
   });
 
   const READS = [
-    PlatformDevice.SCOPE_RESOURCE_ID,
+    Device.SCOPE_RESOURCE_ID,
     rackClient.TYPE_RESOURCE_ID,
     group.TYPE_RESOURCE_ID,
   ];

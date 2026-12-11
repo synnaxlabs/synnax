@@ -23,7 +23,6 @@ import { Arc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
 import { Credential } from "@/platform/credential";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
@@ -119,9 +118,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const resourceIDs = ids.map((id) => rack.resourceID(Number(id.key)));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
-  const hasDeviceCreatePermission = Access.useCreateGranted(
-    PlatformDevice.SCOPE_RESOURCE_ID,
-  );
+  const hasDeviceCreatePermission = Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
   const handleDelete = useDelete(props);
   const resources = Tree.useResources(state, ids);
   const first = resources[0];
