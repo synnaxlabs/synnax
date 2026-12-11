@@ -159,4 +159,31 @@ var _ = Describe("Dispatch", func() {
 			Actions: []group.Action{setName("missing")},
 		})).Error().To(MatchError(query.ErrNotFound))
 	})
+
+	DescribeTable(
+		"Should refuse a folder that the subject cannot update as it refuses a key "+
+			"that names no folder, before it prepares the text",
+		func(ctx SpecContext, acts func() []group.Action) {
+			g := newGroup(ctx, resource.TypeChannel, nil)
+			u := newUser(ctx)
+			missing := uuid.New()
+			Expect(dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
+				Key:     g.Key,
+				Actions: acts(),
+			})).Error().To(Denied(u, access.ActionUpdate, g.ResourceID()))
+			Expect(dispatch(AuthedCtx(ctx, u), apigroup.DispatchRequest{
+				Key:     missing,
+				Actions: acts(),
+			})).Error().To(Denied(u, access.ActionUpdate, group.ResourceID(missing)))
+			stored := retrieve(ctx, g.Key)
+			Expect(stored.Name).To(Equal(g.Name))
+			Expect(stored.Parent).To(BeNil())
+		},
+		Entry("a rename", func() []group.Action {
+			return []group.Action{setName(UniqueChannelName())}
+		}),
+		Entry("a move under a folder that does not exist", func() []group.Action {
+			return []group.Action{setParent(group.Group{Key: uuid.New()})}
+		}),
+	)
 })
