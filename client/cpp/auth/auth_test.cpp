@@ -419,3 +419,87 @@ TEST(TestAuth, AuthenticateRejectsNonUUIDCredential) {
     ASSERT_EQ(create->requests.size(), 2);
 }
 }
+
+namespace synnax::auth {
+namespace {
+using MockRotateClient = freighter::testutil::
+    UnaryClient<grpc::auth::APIKeyRotateRequest, grpc::auth::APIKeyCreateResponse>;
+
+std::shared_ptr<Middleware>
+rotating_middleware(std::unique_ptr<MockRotateClient> rotate) {
+    return std::make_shared<Middleware>(
+        login_client(),
+        nullptr,
+        api_key_proof("syk_old"),
+        std::move(rotate)
+    );
+}
+}
+
+/// @brief it should log in, send the API key it logs in with, keep its session, and
+/// use the new key from then on.
+TEST(TestAuth, RotateAPIKey) {
+    grpc::auth::APIKeyCreateResponse res;
+    res.set_token("syk_new");
+    res.mutable_key()->set_key(CREDENTIAL);
+    auto rotate = std::make_unique<MockRotateClient>(
+        std::vector{res, res},
+        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
+    );
+    const auto *sent = rotate.get();
+    const auto mw = rotating_middleware(std::move(rotate));
+    const auto rotated = ASSERT_NIL_P(mw->rotate_api_key());
+    ASSERT_EQ(rotated.token, "syk_new");
+    ASSERT_EQ(rotated.key.key.to_string(), CREDENTIAL);
+    ASSERT_EQ(sent->requests[0].token(), "syk_old");
+    ASSERT_EQ(sent->params[0].at(HEADER_KEY), HEADER_VALUE_PREFIX + "abc");
+    const auto session = mw->current_session().key;
+    ASSERT_FALSE(session.is_nil());
+    ASSERT_NIL_P(mw->rotate_api_key());
+    ASSERT_EQ(sent->requests[1].token(), "syk_new");
+    ASSERT_EQ(mw->current_session().key, session);
+}
+
+/// @brief it should run save with the new key before it uses the key, and keep the old
+/// key when save fails.
+TEST(TestAuth, RotateAPIKeySave) {
+    grpc::auth::APIKeyCreateResponse res;
+    res.set_token("syk_new");
+    res.mutable_key()->set_key(CREDENTIAL);
+    auto rotate = std::make_unique<MockRotateClient>(
+        std::vector{res, res, res},
+        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL, x::errors::NIL}
+    );
+    const auto *sent = rotate.get();
+    const auto mw = rotating_middleware(std::move(rotate));
+    std::vector<std::string> saved;
+    const auto rotated = ASSERT_OCCURRED_AS_P(
+        mw->rotate_api_key([&](const std::string &token) {
+            saved.push_back(token);
+            return x::errors::Error(x::errors::VALIDATION, "disk full");
+        }),
+        x::errors::VALIDATION
+    );
+    ASSERT_EQ(rotated.token, "syk_new");
+    ASSERT_NIL_P(mw->rotate_api_key([&](const std::string &token) {
+        saved.push_back(token);
+        return x::errors::NIL;
+    }));
+    ASSERT_EQ(sent->requests[1].token(), "syk_old");
+    ASSERT_EQ(saved, (std::vector<std::string>{"syk_new", "syk_new"}));
+    ASSERT_NIL_P(mw->rotate_api_key());
+    ASSERT_EQ(sent->requests[2].token(), "syk_new");
+}
+
+/// @brief it should forget its session when the Core no longer holds it.
+TEST(TestAuth, RotateAPIKeyEndedSession) {
+    const auto mw = rotating_middleware(
+        std::make_unique<MockRotateClient>(
+            grpc::auth::APIKeyCreateResponse(),
+            ERR_INVALID_TOKEN
+        )
+    );
+    ASSERT_OCCURRED_AS_P(mw->rotate_api_key(), ERR_INVALID_TOKEN);
+    ASSERT_TRUE(mw->current_session().key.is_nil());
+}
+}

@@ -90,7 +90,8 @@ void configure_state(const Config &config, FactoryList &factories) {
                 std::vector{
                     config.outbox_alert,
                     config.outbox_write_alert,
-                    config.keys_alert
+                    config.keys_alert,
+                    config.api_key_alert
                 }
             )
         );

@@ -27,7 +27,7 @@ from freighter import (
 )
 from synnax import resource
 from synnax.auth import apikey, password, session
-from synnax.auth.types_gen import PasswordProof, Proof, Session
+from synnax.auth.types_gen import APIKeyProof, PasswordProof, Proof, Session
 from synnax.exceptions import ExpiredToken, InvalidToken, SessionEnded
 from synnax.user.types_gen import User
 
@@ -70,9 +70,19 @@ class _SessionRenewResponse(BaseModel):
     user: User | None = None
 
 
+class _APIKeyRotateRequest(BaseModel):
+    token: str
+
+
+class _APIKeyRotateResponse(BaseModel):
+    token: str
+    key: apikey.APIKey
+
+
 _METHODS_ENDPOINT = "/auth/methods"
 _SESSION_CREATE_ENDPOINT = "/auth/session/create"
 _SESSION_RENEW_ENDPOINT = "/auth/session/renew"
+_API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate"
 
 _AUTHORIZATION_HEADER = "Authorization"
 _RETRY_ON_ERRORS = (InvalidToken, ExpiredToken, SessionEnded)
@@ -142,6 +152,26 @@ class Client:
         self.session = res.session
         self.user = res.user
         return res.session
+
+    def rotate_api_key(self) -> tuple[str, apikey.APIKey]:
+        """Gives the API key that the client logged in with a new secret. The session
+        stays open, and later logins use the new token. The old token logs in until the
+        new token does. The key lasts as long as it did before, at most the Core's
+        lifetime limit.
+
+        :returns: the new token, the only copy of the new secret, and the key.
+        :raises ValidationError: if the client did not log in with an API key.
+        :raises AuthError: if the key has expired.
+        """
+        token = self.proof.key if isinstance(self.proof, APIKeyProof) else ""
+        res = self.client.send(
+            _API_KEY_ROTATE_ENDPOINT,
+            _APIKeyRotateRequest(token=token),
+            _APIKeyRotateResponse,
+        )
+        with self._login_lock:
+            self.proof = APIKeyProof(key=res.token)
+        return res.token, res.key
 
     def _on_username(self, key: password.Key, username: str) -> None:
         own = self.session is not None and self.session.credential == key

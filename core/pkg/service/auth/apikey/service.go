@@ -128,10 +128,7 @@ func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
 	v := validate.New("api_key")
 	switch e := expiry.Variant.(type) {
 	case nil, LongestExpiry:
-		if !capped {
-			return telem.TimeStampMax, nil
-		}
-		return now.Add(maxLifetime), nil
+		return s.longest(now), nil
 	case LifetimeExpiry:
 		v.Ternary("expiry.value", e.Value <= 0, "must be positive")
 		v.Ternaryf(
@@ -165,8 +162,27 @@ func (s *Service) expired(k APIKey) bool {
 	return s.now() >= k.Expires
 }
 
-// Authenticate implements [auth.Authenticator]. A malformed key, an unknown key, a
-// wrong secret, and an expired key all return [auth.ErrInvalidCredentials].
+func (s *Service) longest(now telem.TimeStamp) telem.TimeStamp {
+	if s.cfg.MaxLifetime == 0 {
+		return telem.TimeStampMax
+	}
+	return now.Add(s.cfg.MaxLifetime)
+}
+
+// renewedExpiry returns the expiry of k after a rotation at now: as far from now as
+// k's expiry was from its creation, at most the maximum lifetime.
+func (s *Service) renewedExpiry(k APIKey, now telem.TimeStamp) telem.TimeStamp {
+	lifetime := k.Created.Span(k.Expires)
+	if k.Expires == telem.TimeStampMax ||
+		(s.cfg.MaxLifetime != 0 && lifetime > s.cfg.MaxLifetime) {
+		return s.longest(now)
+	}
+	return now.Add(lifetime)
+}
+
+// Authenticate implements [auth.Authenticator]. It accepts the key's current secret,
+// and its previous secret until the current secret logs in. A malformed key, an unknown
+// key, a wrong secret, and an expired key all return [auth.ErrInvalidCredentials].
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -182,27 +198,22 @@ func (s *Service) Authenticate(
 	if err := creds.Validate(); err != nil {
 		return auth.Identity{}, err
 	}
-	key, hash, err := auth.ParseToken(prefix, creds.Key)
-	if err != nil {
-		return auth.Identity{}, auth.ErrInvalidCredentials
-	}
-	var k APIKey
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.NewRetrieve().Where(MatchKeys(key)).Entry(&k).Exec(ctx, snap)
+	var (
+		k        APIKey
+		previous bool
+	)
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		k, previous, err = s.verify(ctx, snap, creds.Key)
+		return err
 	}); err != nil {
-		if errors.Is(err, query.ErrNotFound) {
-			return auth.Identity{}, auth.ErrInvalidCredentials
-		}
 		return auth.Identity{}, err
 	}
-	if subtle.ConstantTimeCompare(k.Hash, hash) != 1 {
-		return auth.Identity{}, auth.ErrInvalidCredentials
-	}
-	if s.expired(k) {
-		return auth.Identity{}, errors.Wrap(
-			auth.ErrInvalidCredentials,
-			"API key expired",
-		)
+	if !previous && len(k.PreviousHash) > 0 {
+		if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return s.NewWriter(tx).dropPrevious(ctx, creds.Key)
+		}); err != nil {
+			return auth.Identity{}, err
+		}
 	}
 	return auth.Identity{
 		Subject:    k.Subject,
@@ -211,8 +222,43 @@ func (s *Service) Authenticate(
 	}, nil
 }
 
-// Version implements [auth.Authenticator]. An API key keeps one version for life. An
-// expired key returns [auth.ErrInvalidCredentials], so its sessions end.
+// verify returns the key that token proves, and true when token holds the key's
+// previous secret.
+func (s *Service) verify(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	token string,
+) (APIKey, bool, error) {
+	key, hash, err := auth.ParseToken(prefix, token)
+	if err != nil {
+		return APIKey{}, false, auth.ErrInvalidCredentials
+	}
+	var k APIKey
+	if err = s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&k).
+		Exec(ctx, snap); err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return APIKey{}, false, auth.ErrInvalidCredentials
+		}
+		return APIKey{}, false, err
+	}
+	current := subtle.ConstantTimeCompare(k.Hash, hash) == 1
+	previous := subtle.ConstantTimeCompare(k.PreviousHash, hash) == 1
+	if !current && !previous {
+		return APIKey{}, false, auth.ErrInvalidCredentials
+	}
+	if s.expired(k) {
+		return APIKey{}, false, errors.Wrap(
+			auth.ErrInvalidCredentials,
+			"API key expired",
+		)
+	}
+	return k, previous, nil
+}
+
+// Version implements [auth.Authenticator]. An API key gets a new version at each
+// rotation. An expired key returns [auth.ErrInvalidCredentials], so its sessions end.
 func (s *Service) Version(
 	ctx context.Context,
 	snap gorp.Snapshot,

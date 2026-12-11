@@ -252,7 +252,10 @@ exist keep their expiry. A request for a new key asks for one of three expiries:
 - A lifetime: the Core refuses one longer than this limit.
 - A time: the Core refuses one later than this limit from now.
 
-Driver and rack keys expire at this limit, and you must then enroll the Driver again.
+A Driver renews a key that it saved in its state file before the key expires, and the
+embedded Driver does too. A Driver that reads its key from its configuration file,
+environment, or `--api-key` cannot renew it. See
+[API key renewal](/reference/enterprise/driver/configuration#api-key-renewal).
 
 </Field.Item>
 

@@ -16,13 +16,14 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Writer creates and deletes API keys in one transaction. It makes no identity check
-// and ends no sessions: the caller authorizes the change and revokes the sessions of
-// deleted keys.
+// Writer creates, rotates, and deletes API keys in one transaction. It makes no
+// identity check and ends no sessions: the caller authorizes the change and revokes the
+// sessions of deleted keys.
 type Writer struct {
 	svc *Service
 	tx  gorp.Tx
@@ -71,6 +72,57 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 		return err
 	}
 	return w.svc.table.NewCreate().Entry(k).Exec(ctx, w.tx)
+}
+
+// Rotate gives the API key a new secret and expiry, sets Created to now, and returns
+// the key with its new token. token must hold the key's current or previous secret. The
+// secret before the rotation logs in until a newer secret logs in, so a caller that
+// loses the new token can rotate again. A second rotation before that login keeps the
+// oldest secret. The key keeps its key, subject, and name, so a delete of the key still
+// ends it. The key lasts as long as before, at most
+// the maximum lifetime, so a key that never expires lasts the maximum lifetime or still
+// never expires. Rotate returns [auth.ErrInvalidCredentials] when token does not hold a
+// secret of the key or the key has expired.
+func (w Writer) Rotate(
+	ctx context.Context,
+	key Key,
+	token string,
+) (APIKey, string, error) {
+	k, _, err := w.svc.verify(ctx, w.tx, token)
+	if err != nil {
+		return APIKey{}, "", err
+	}
+	if k.Key != key {
+		return APIKey{}, "", errors.Wrap(
+			auth.ErrInvalidCredentials,
+			"the token is not a token of the API key",
+		)
+	}
+	newToken, hash, err := auth.NewToken(prefix, k.Key)
+	if err != nil {
+		return APIKey{}, "", err
+	}
+	if len(k.PreviousHash) == 0 {
+		k.PreviousHash = k.Hash
+	}
+	now := w.svc.now()
+	k.Expires = w.svc.renewedExpiry(k, now)
+	k.Hash, k.Created = hash, now
+	if err = w.write(ctx, &k); err != nil {
+		return APIKey{}, "", err
+	}
+	return k, newToken, nil
+}
+
+// dropPrevious clears the previous secret of the key when token holds its current
+// secret.
+func (w Writer) dropPrevious(ctx context.Context, token string) error {
+	k, previous, err := w.svc.verify(ctx, w.tx, token)
+	if err != nil || previous || len(k.PreviousHash) == 0 {
+		return err
+	}
+	k.PreviousHash = nil
+	return w.write(ctx, &k)
 }
 
 // Delete removes the API keys with the given keys. Unknown keys are ignored.

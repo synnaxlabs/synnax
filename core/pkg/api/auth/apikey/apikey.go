@@ -55,7 +55,7 @@ func (c ServiceConfig) Validate() error {
 	return v.Error()
 }
 
-// Service creates, lists, and deletes API keys.
+// Service creates, lists, rotates, and deletes API keys.
 type Service struct {
 	auth   *auth.Service
 	apiKey *apikey.Service
@@ -117,6 +117,47 @@ func (s *Service) Create(
 	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
 	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name, expires)
 	if err != nil {
+		return CreateResponse{}, err
+	}
+	return CreateResponse{Token: token, Key: apiKey(k)}, nil
+}
+
+// RotateRequest proves that the caller holds the API key it rotates, so a session token
+// alone cannot mint a secret that outlives the key.
+type RotateRequest struct {
+	// Token is the current or previous token of the API key that the caller's session
+	// logged in with.
+	Token string `json:"token"`
+}
+
+// Rotate gives the API key that the caller's session logged in with a new secret, and
+// returns the key with its new token. The key's sessions stay open. The secret from
+// before the rotation logs in until a newer secret logs in, so a caller that loses the
+// response can rotate again with it. The key then lasts as long as it did before, at
+// most the maximum key lifetime. Rotate returns a validation error when the API key
+// method is off or the token is empty, and [auth.ErrInvalidCredentials] when the key
+// has expired or the token is not the current or previous token of the session's key.
+func (s *Service) Rotate(
+	ctx context.Context,
+	tx gorp.Tx,
+	req RotateRequest,
+) (CreateResponse, error) {
+	if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
+		return CreateResponse{}, err
+	}
+	if req.Token == "" {
+		return CreateResponse{}, errors.Wrap(
+			validate.ErrValidation,
+			"the session did not log in with an API key",
+		)
+	}
+	k, token, err := s.apiKey.NewWriter(tx).
+		Rotate(ctx, apiauth.GetSession(ctx).Credential, req.Token)
+	if err != nil {
+		return CreateResponse{}, err
+	}
+	if err = s.auth.NewWriter(tx).
+		SetCredentialVersion(ctx, k.Key, k.Created); err != nil {
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Token: token, Key: apiKey(k)}, nil

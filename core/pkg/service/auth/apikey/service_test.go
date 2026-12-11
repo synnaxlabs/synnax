@@ -368,4 +368,189 @@ var _ = Describe("Service", func() {
 			Expect(keys[0].Subject).To(Equal(kept))
 		})
 	})
+	Describe("Rotate", func() {
+		rotate := func(
+			ctx context.Context,
+			key apikey.Key,
+			token string,
+		) (apikey.APIKey, string, error) {
+			var (
+				k       apikey.APIKey
+				rotated string
+			)
+			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				k, rotated, err = svc.NewWriter(tx).Rotate(ctx, key, token)
+				return err
+			})
+			return k, rotated, err
+		}
+		createExpiring := func(
+			ctx context.Context,
+			lifetime time.Duration,
+		) (apikey.APIKey, string) {
+			GinkgoHelper()
+			sub, expires := subject(), telem.NewTimeStamp(clock.Now().Add(lifetime))
+			var (
+				k     apikey.APIKey
+				token string
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				k, token, err = svc.NewWriter(tx).Create(ctx, sub, "rotated", expires)
+				return err
+			})).To(Succeed())
+			return k, token
+		}
+		It("Should give the key a new secret and keep its key, subject, and name", func(
+			ctx SpecContext,
+		) {
+			old, oldToken := create(ctx, svc, subject(), "rotated")
+			clock.Advance(time.Hour)
+			k, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
+			Expect(k.Key).To(Equal(old.Key))
+			Expect(k.Created).To(Equal(old.Created.Add(telem.Hour)))
+			Expect(k.Subject).To(Equal(old.Subject))
+			Expect(k.Name).To(Equal("rotated"))
+			Expect(k.Expires).To(Equal(telem.TimeStampMax))
+			Expect(MustSucceed(svc.Authenticate(ctx, proof(token))).Credential).
+				To(Equal(k.Key))
+		})
+		It("Should accept the old token until the new token logs in", func(
+			ctx SpecContext,
+		) {
+			old, oldToken := create(ctx, svc, subject(), "rotated")
+			k, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
+			Expect(MustSucceed(svc.Authenticate(ctx, proof(oldToken)))).
+				To(Equal(auth.Identity{
+					Subject:    k.Subject,
+					Credential: k.Key,
+					Version:    k.Created,
+				}))
+			MustSucceed(svc.Authenticate(ctx, proof(token)))
+			Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should rotate again with the old token after a lost response", func(
+			ctx SpecContext,
+		) {
+			old, oldToken := create(ctx, svc, subject(), "rotated")
+			_, lost := MustSucceed2(rotate(ctx, old.Key, oldToken))
+			_, token := MustSucceed2(rotate(ctx, old.Key, oldToken))
+			Expect(svc.Authenticate(ctx, proof(lost))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			MustSucceed(svc.Authenticate(ctx, proof(token)))
+			Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should keep the oldest secret over two rotations before a login", func(
+			ctx SpecContext,
+		) {
+			old, first := create(ctx, svc, subject(), "rotated")
+			_, second := MustSucceed2(rotate(ctx, old.Key, first))
+			_, third := MustSucceed2(rotate(ctx, old.Key, second))
+			Expect(svc.Authenticate(ctx, proof(second))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			MustSucceed(svc.Authenticate(ctx, proof(first)))
+			MustSucceed(svc.Authenticate(ctx, proof(third)))
+			Expect(svc.Authenticate(ctx, proof(first))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It(
+			"Should give the new key the lifetime of the old key",
+			func(ctx SpecContext) {
+				old, token := createExpiring(ctx, 30*24*time.Hour)
+				clock.Advance(20 * 24 * time.Hour)
+				k, _ := MustSucceed2(rotate(ctx, old.Key, token))
+				Expect(k.Created).To(Equal(telem.NewTimeStamp(clock.Now())))
+				lifetime := old.Created.Span(old.Expires)
+				Expect(k.Expires).To(Equal(k.Created.Add(lifetime)))
+			},
+		)
+		It("Should refuse an expired key", func(ctx SpecContext) {
+			old, token := createExpiring(ctx, time.Hour)
+			clock.Advance(time.Hour)
+			Expect(rotate(ctx, old.Key, token)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(svc.NewRetrieve().Where(apikey.MatchKeys(old.Key)).Exists(ctx, db)).
+				To(BeTrue())
+		})
+		It("Should refuse an unknown key", func(ctx SpecContext) {
+			key := uuid.New()
+			token, _ := MustSucceed2(auth.NewToken("syk_", key))
+			Expect(rotate(ctx, key, token)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a malformed token", func(ctx SpecContext) {
+			old, _ := create(ctx, svc, subject(), "rotated")
+			Expect(rotate(ctx, old.Key, "not-a-token")).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a wrong secret", func(ctx SpecContext) {
+			old, _ := create(ctx, svc, subject(), "rotated")
+			wrong, _ := MustSucceed2(auth.NewToken("syk_", old.Key))
+			Expect(rotate(ctx, old.Key, wrong)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse the token of another key", func(ctx SpecContext) {
+			old, _ := create(ctx, svc, subject(), "rotated")
+			_, other := create(ctx, svc, subject(), "other")
+			Expect(rotate(ctx, old.Key, other)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should check the rotated key before it stores it", func(ctx SpecContext) {
+			// A raw write skips the checks, so only the rotation can refuse this key.
+			key := uuid.New()
+			token, hash := MustSucceed2(auth.NewToken("syk_", key))
+			stored := apikey.APIKey{
+				Key:     key,
+				Hash:    hash,
+				Name:    "unchecked",
+				Created: telem.NewTimeStamp(clock.Now()),
+				Expires: telem.TimeStampMax,
+			}
+			Expect(gorp.NewCreate[apikey.Key, apikey.APIKey]().
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(rotate(ctx, stored.Key, token)).Error().
+				To(MatchError(ContainSubstring("subject")))
+		})
+	})
+})
+
+var _ = Describe("Service with a maximum lifetime", func() {
+	var (
+		svc   *apikey.Service
+		clock *timetestutil.Clock
+	)
+	BeforeEach(func(ctx SpecContext) {
+		clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
+		svc = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+			DB:          db,
+			Clock:       clock,
+			MaxLifetime: telem.Day,
+		}))
+	})
+	DescribeTable(
+		"Should keep a rotated key's lifetime under the maximum",
+		func(ctx SpecContext, lifetime, renewed telem.TimeSpan) {
+			expires := telem.TimeStampMax
+			if lifetime != 0 {
+				expires = telem.NewTimeStamp(clock.Now()).Add(lifetime)
+			}
+			sub := subject()
+			var k apikey.APIKey
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				old, token, err := w.Create(ctx, sub, "rotated", expires)
+				if err != nil {
+					return err
+				}
+				k, _, err = w.Rotate(ctx, old.Key, token)
+				return err
+			})).To(Succeed())
+			Expect(k.Expires).To(Equal(k.Created.Add(renewed)))
+		},
+		Entry("for a key with a shorter lifetime", telem.Hour, telem.Hour),
+		Entry("for a key with a longer lifetime", 2*telem.Day, telem.Day),
+		Entry("for a key that never expires", telem.TimeSpan(0), telem.Day),
+	)
 })

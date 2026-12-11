@@ -26,7 +26,7 @@ type APIKey struct {
 	Subject resource.ID `json:"subject" msgpack:"subject"`
 	// Name is a label that tells the subject's keys apart.
 	Name string `json:"name" msgpack:"name"`
-	// Created is when the key was created.
+	// Created is when the key's current secret was created.
 	Created telem.TimeStamp `json:"created" msgpack:"created"`
 	// Expires is when the key stops logging in. TimeStamp max means never.
 	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
