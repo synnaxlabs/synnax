@@ -48,7 +48,9 @@ for floor in "${floors[@]}"; do
     pnpm --package="node@runtime:$floor" dlx node --eval "$require"
 done
 deno --version | head -1
-allow_env=SYNNAX_TEST_HOST,SYNNAX_TEST_PORT,SYNNAX_TEST_SECURE,SYNNAX_TEST_CA_CERT
+# Immer reads NODE_ENV when it loads.
+allow_env=NODE_ENV,SYNNAX_TEST_HOST,SYNNAX_TEST_PORT,SYNNAX_TEST_SECURE
+allow_env+=,SYNNAX_TEST_CA_CERT
 deno run --allow-net --allow-env="$allow_env" smoke.mjs
 echo "Bun $(bun --version)"
 bun smoke.mjs

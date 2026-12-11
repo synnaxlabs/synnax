@@ -10,13 +10,14 @@
 # included in the file licenses/APL.txt.
 
 # Decides the Review gate commit status for a pull request. Usage: check_review.sh
-# <pr_number>. Prints "<state>\t<description>" where state is pending, failure, or
-# success. A pull request with the hold label stays pending. A pull request needs one
-# tier label and a Sedosaur 5/5 of the head. A pull request Dependabot opened and wrote
-# every commit of passes without a review. A fork also needs a signed contributor
-# license agreement and a maintainer's approval of the head. Exits non-zero only when
-# the GitHub API fails.
+# <pr_number>. Prints "<state>\t<description>\t<head>" where state is pending, failure,
+# or success, and head is the commit it judged. A pull request with the hold label stays
+# pending. A pull request needs one tier label and a Sedosaur 5/5 of the head. A pull
+# request Dependabot opened and wrote every commit of passes without a review. A fork
+# also needs a signed contributor license agreement and a maintainer's approval of the
+# head. Exits non-zero only when the GitHub API fails.
 
+# shellcheck disable=SC2016 # The GraphQL queries and jq programs use their variables.
 set -euo pipefail
 
 PR=${1:?usage: check_review.sh <pr_number>}
@@ -24,14 +25,23 @@ REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 GH_API="$(dirname "$0")/gh_api.sh"
 
 report() {
-    printf '%s\t%s\n' "$1" "$2"
+    printf '%s\t%s\t%s\n' "$1" "$2" "$HEAD"
     exit 0
 }
 
-PULL=$("$GH_API" "repos/${REPO}/pulls/${PR}" --jq '"\(.head.sha) \(.base.ref) \(
-    .head.repo.full_name != .base.repo.full_name) \(.user.login) \(
-    any(.labels[]; .name == "hold")) \(
-    [.labels[].name | select(startswith("review/"))] | join(","))"')
+# GraphQL reads the pull request, since its limit is apart from the REST limit. The
+# check runs stay on REST: with the workflow token, GraphQL shows no Sedosaur suites.
+PULL_QUERY='query($owner: String!, $name: String!, $pr: Int!) {
+    repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+        headRefOid baseRefName isCrossRepository
+        author { __typename login }
+        labels(first: 100) { nodes { name } } } } }'
+PULL=$("$GH_API" graphql -f query="$PULL_QUERY" -f owner="${REPO%%/*}" \
+    -f name="${REPO#*/}" -F pr="$PR" --jq '.data.repository.pullRequest
+        | "\(.headRefOid) \(.baseRefName) \(.isCrossRepository) \(
+            (.author.login // "ghost") + (if .author.__typename == "Bot"
+            then "[bot]" else "" end)) \(any(.labels.nodes[]; .name == "hold")) \(
+            [.labels.nodes[].name | select(startswith("review/"))] | join(","))"')
 read -r HEAD BASE FORK AUTHOR HOLD TIER <<< "$PULL"
 
 # No path can merge or queue a held pull request.
