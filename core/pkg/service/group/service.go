@@ -454,7 +454,8 @@ func (w Writer) parentScope(
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
-		resource.TypeCANBus:
+		resource.TypeCANBus,
+		resource.TypeCalculation:
 		fallthrough
 	default:
 		return "", validate.PathedError(errors.Wrapf(
