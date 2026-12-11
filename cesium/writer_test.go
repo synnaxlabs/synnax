@@ -3358,6 +3358,25 @@ var _ = Describe("Writer Behavior", func() {
 					Entry("after a commit of its own", true),
 				)
 				It(
+					"Should keep the samples of a domain that another writer started "+
+						"after it ended the domain of the writer",
+					func(ctx SpecContext) {
+						first := openLive(ctx)
+						mustWrite(ctx, first, frame(10))
+						second := openLive(ctx)
+						Expect(second.EndDomain(ctx, nil)).To(BeFalse())
+						mustWrite(ctx, second, frame(20))
+						Expect(first.EndDomain(ctx, nil)).To(BeFalse())
+						Expect(first.Close()).To(Succeed())
+						mustCommit(ctx, second)
+						Expect(second.Close()).To(Succeed())
+						series := read(ctx, data).Series
+						Expect(series).To(HaveLen(2))
+						Expect(series[0]).To(MatchSeriesDataV[int64](10))
+						Expect(series[1]).To(MatchSeriesDataV[int64](20))
+					},
+				)
+				It(
 					"Should keep a data channel aligned with its index",
 					func(ctx SpecContext) {
 						live := openLive(ctx)
@@ -5364,6 +5383,25 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 				values = append(values, series.Unmarshal[int64]()...)
 			}
 			Expect(values).To(Equal([]int64{10, 11, 12, 16, 17, 18}))
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable(
+		"Should commit the samples of a writer that stores behind the end of a commit "+
+			"of a stream-only writer",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10)
+			write(ctx, u, 12)
+			Expect(mustCommit(ctx, u)).To(Equal(12*telem.SecondTS + 1))
+			write(ctx, s, 11)
+			mustCommit(ctx, s)
+			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			Expect(stored.Series).To(HaveLen(1))
+			Expect(stored.Series[0]).To(MatchSeriesDataV[int64](10, 11))
 		},
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
