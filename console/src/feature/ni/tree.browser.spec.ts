@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni } from "@synnaxlabs/client";
+import { device, ni } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id, uuid } from "@synnaxlabs/x";
-import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
@@ -208,5 +208,61 @@ describe("NI device tree item", async () => {
     );
     expect(screen.getByText("Device A")).toBeTruthy();
     expect(screen.getByText("NI device")).toBeTruthy();
+  });
+
+  describe("group selection", () => {
+    const renderGroupMenu = async (d: ni.device.Device): Promise<void> => {
+      const { ContextMenu } = NI.TREE_ITEMS.ni_device;
+      assertDefined(ContextMenu);
+      await renderTreeContextMenu(ContextMenu, {
+        client,
+        resources: [createResource(ni.device.resourceID(d.key), d.name)],
+        rootID: device.TYPE_RESOURCE_ID,
+        parentID: { type: "rack", key: String(rack.key) },
+      });
+    };
+
+    it("should offer to group a device that no chassis holds", async () => {
+      await renderGroupMenu(await createDevice(rack.key));
+      expect(await screen.findByText("Group selection")).toBeTruthy();
+    });
+
+    it("should not offer to group a module that a chassis holds", async () => {
+      const chassis = await client.ni.chassis.create({
+        rack: rack.key,
+        name: uniqueName("ni_chassis"),
+        resourceName: id.create(),
+        model: "cDAQ-9178",
+      });
+      const module = await client.ni.devices.create({
+        rack: rack.key,
+        chassis: chassis.key,
+        name: uniqueName("ni_mod"),
+        resourceName: id.create(),
+        model: "NI 9205",
+      });
+      await renderGroupMenu(module);
+      await screen.findByText("Rename");
+      await expectAlways(() =>
+        expect(screen.queryByText("Group selection")).toBeNull(),
+      );
+    });
+  });
+
+  it("should list a device in its group", async () => {
+    const g = await client.groups.create({
+      parent: { type: "rack", key: String(rack.key) },
+      name: uniqueName("group"),
+    });
+    const dev = await client.ni.devices.create({
+      rack: rack.key,
+      name: uniqueName("ni_dev"),
+      resourceName: id.create(),
+      model: "PXIe-4300",
+      group: g.key,
+    });
+    const children = NI.GROUP_MEMBER.children(client, g.key);
+    const { resources } = await children.retrieve();
+    expect(resources.map(({ name }) => name)).toEqual([dev.name]);
   });
 });

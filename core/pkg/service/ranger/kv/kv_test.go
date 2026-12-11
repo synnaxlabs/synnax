@@ -342,6 +342,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         p.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[i].Seq,
+				ID:          frames[i].ID,
 				Actions:     []kv.Action{kv.NewCreateAction(kv.CreatePayload{Pair: p})},
 			}))
 		}
@@ -364,6 +365,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created[0].GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []kv.Action{
 					kv.NewCreateAction(kv.CreatePayload{Pair: created[0]}),
 				},
@@ -372,6 +374,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         created[1].GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
+				ID:          frames[1].ID,
 				Actions: []kv.Action{
 					kv.NewCreateAction(kv.CreatePayload{Pair: created[1]}),
 				},
@@ -380,6 +383,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         pair.GorpKey(),
 				DispatchKey: "dk",
 				Seq:         frames[2].Seq,
+				ID:          frames[2].ID,
 				Actions:     []kv.Action{set("value", "after")},
 			},
 		}))
