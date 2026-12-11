@@ -205,23 +205,31 @@ func (s *sink[K, E]) pointee() E {
 	if s.slot.IsValid() {
 		s.slot.SetZero()
 	} else {
-		if !s.block.IsValid() || s.used == s.block.Len() {
-			n := 1
-			if s.entries != nil && s.entries.isMultiple {
-				n = blockSize
-				if s.left > 0 {
-					n = min(n, s.left)
-				}
-			}
-			s.block = reflect.MakeSlice(
-				reflect.SliceOf(reflect.TypeFor[E]().Elem()), n, n,
-			)
-			s.used = 0
-		}
-		s.slot = s.block.Index(s.used)
-		s.used++
+		s.slot = s.nextSlot()
 	}
-	return s.slot.Addr().Interface().(E)
+	e, ok := reflect.TypeAssert[E](s.slot.Addr())
+	if !ok {
+		panic("gorp: a block holds values of a type that E does not point to")
+	}
+	return e
+}
+
+// nextSlot returns the next element of the block, and makes a new block when the block
+// is full.
+func (s *sink[K, E]) nextSlot() reflect.Value {
+	if !s.block.IsValid() || s.used == s.block.Len() {
+		n := 1
+		if s.entries != nil && s.entries.isMultiple {
+			n = blockSize
+			if s.left > 0 {
+				n = min(n, s.left)
+			}
+		}
+		s.block = reflect.MakeSlice(reflect.SliceOf(reflect.TypeFor[E]().Elem()), n, n)
+		s.used = 0
+	}
+	s.used++
+	return s.block.Index(s.used - 1)
 }
 
 // keep keeps the last candidate in entries.
