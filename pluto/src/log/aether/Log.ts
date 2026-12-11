@@ -336,8 +336,6 @@ export class Log
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    // Read before any setState below, which overwrites prevState.
-    const wasVisible = this.prevState.visible;
     i.render = render.Context.use(ctx);
     i.stopListeningRestore?.();
     i.stopListeningRestore = i.render.on2DRestore(() => {
@@ -470,7 +468,10 @@ export class Log
     if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();
     this.syncNewLines();
     this.loadNearEdges();
-    if (!this.state.visible && !wasVisible) return;
+    if (!this.state.visible) {
+      i.render.loop.remove(this.renderKey);
+      return;
+    }
     this.requestRender();
   }
 
@@ -510,7 +511,7 @@ export class Log
     const { telem, stopListeningRestore } = this.internal;
     stopListeningRestore?.();
     telem.cleanup?.();
-    this.requestRender();
+    this.internal.render.loop.remove(this.renderKey);
   }
 
   private requestRender(): void {
@@ -519,6 +520,8 @@ export class Log
       render: () => this.render(),
       priority: "high",
       canvases: [CANVAS],
+      region: this.state.region,
+      overscan: this.state.overshoot,
     });
   }
 
@@ -685,12 +688,11 @@ export class Log
     return [this.dayRow(pinned[0].entry), ...pinned];
   }
 
-  render(): render.Cleanup | undefined {
+  render(): void {
     const { render: renderCtx, lineHeight: lh } = this.internal;
     const canvas = renderCtx[CANVAS];
-    const region = this.state.region;
-    if (this.deleted || box.areaIsZero(region)) return undefined;
-    if (!this.state.visible) return () => renderCtx.erase(region, xy.ZERO, CANVAS);
+    if (this.deleted || !this.state.visible || box.areaIsZero(this.state.region))
+      return;
 
     const end = this.state.scrolling ? this.scrollState.offset : this.entries.length;
     const tail = this.state.scrolling ? this.scrollState.tail : 0;
@@ -725,9 +727,6 @@ export class Log
     this.renderElements(canvas, rows, lh);
     this.renderScrollbar(canvas, rows);
     clearScissor();
-    const eraseRegion = box.copy(this.state.region);
-    return ({ canvases }) =>
-      renderCtx.erase(eraseRegion, this.state.overshoot, ...canvases);
   }
 
   // Returns the selection end, with a row of the view turned into its entry.

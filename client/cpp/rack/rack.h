@@ -141,13 +141,9 @@ public:
     x::errors::Error del(std::uint32_t key) const;
 
 private:
-    /// @brief Rack creation transport.
     std::unique_ptr<CreateClient> rack_create_client;
-    /// @brief Rack retrieval transport.
     std::unique_ptr<RetrieveClient> rack_retrieve_client;
-    /// @brief Rack deletion transport.
     std::unique_ptr<DeleteClient> rack_delete_client;
-    /// @brief Rack dispatch transport.
     std::unique_ptr<DispatchClient> rack_dispatch_client;
     task::Client tasks;
 };

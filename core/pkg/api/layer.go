@@ -15,6 +15,7 @@ package api
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/samber/lo"
@@ -81,6 +82,7 @@ import (
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 )
 
 // LayerConfig is the configuration for opening the API layer.
@@ -561,7 +563,7 @@ func (l *Layer) BindTo(t Transport) {
 		instrumentation = lo.Must(
 			alamos.Middleware(alamos.Config{Instrumentation: l.config.Instrumentation}),
 		)
-		rec      = recovery.Middleware(l.config.Instrumentation)
+		rec      = recovery.Middleware(l.config.Instrumentation, fault.Guard{})
 		gate     = license.Middleware(l.config.Service.License)
 		restrict = restrictMiddleware(
 			l.config.Distribution.DB,
@@ -924,7 +926,7 @@ func (l *Layer) BindTo(t Transport) {
 		return l.Session.Retrieve(ctx, snap, req)
 	}))
 	t.AuthSessionDelete.BindHandler(bind.Write(l.binder, l.Session.Delete))
-	t.AuthAPIKeyCreate.BindHandler(bind.Write(l.binder, l.APIKey.Create))
+	bind.Create(l.binder, t.AuthAPIKeyCreate, l.APIKey.Create, l.APIKey.Replay())
 	t.AuthAPIKeyRetrieve.BindHandler(bind.Read(l.binder, func(
 		ctx context.Context,
 		snap bind.Snapshot,
@@ -989,14 +991,16 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
+	t.ChannelCreate.BindHandler(bind.WriteRetrievable(l.binder, l.Channel.Create))
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
 	t.ImpactPlan.BindHandler(bind.Read(l.binder, l.Impact.Plan))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	t.ChannelCountLimited.BindHandler(bind.Read(l.binder, l.Channel.CountLimited))
-	t.ChannelDispatch.BindHandler(bind.Write(l.binder, l.Channel.Dispatch))
+	t.ChannelDispatch.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
+	)
 
 	// FRAME
 	t.FrameWriter.BindHandler(l.Framer.Write)
@@ -1014,13 +1018,13 @@ func (l *Layer) BindTo(t Transport) {
 	t.ResourceRetrieve.BindHandler(bind.Read(l.binder, l.Resource.Retrieve))
 
 	// GROUP
-	t.GroupCreate.BindHandler(bind.Write(l.binder, l.Group.Create))
+	bind.Create(l.binder, t.GroupCreate, l.Group.Create, l.Group.Replay())
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
 	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
 	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
 
 	// BATCH
-	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
+	t.Batch.BindHandler(bind.WriteRetrievable(l.binder, l.Batch.Exec))
 
 	// RANGE
 	t.RangeRetrieve.BindHandler(bind.Read(l.binder, l.Range.Retrieve))
@@ -1100,13 +1104,13 @@ func (l *Layer) BindTo(t Transport) {
 	t.TableDispatch.BindHandler(bind.Write(l.binder, l.Table.Dispatch))
 
 	// LABEL
-	t.LabelCreate.BindHandler(bind.Write(l.binder, l.Label.Create))
+	bind.Create(l.binder, t.LabelCreate, l.Label.Create, l.Label.Replay())
 	t.LabelRetrieve.BindHandler(bind.Read(l.binder, l.Label.Retrieve))
 	t.LabelDelete.BindHandler(bind.Write(l.binder, l.Label.Delete))
 	t.LabelDispatch.BindHandler(bind.Write(l.binder, l.Label.Dispatch))
 
 	// COLOR
-	t.ColorCreate.BindHandler(bind.Write(l.binder, l.Color.Create))
+	bind.Create(l.binder, t.ColorCreate, l.Color.Create, l.Color.Replay())
 	t.ColorRetrieve.BindHandler(bind.Read(l.binder, l.Color.Retrieve))
 	t.ColorDelete.BindHandler(bind.Write(l.binder, l.Color.Delete))
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
@@ -1121,7 +1125,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.EnumerationRetrieveBuiltins.BindHandler(l.Enumeration.RetrieveBuiltins)
 
 	// RACK
-	t.RackCreate.BindHandler(bind.Write(l.binder, l.Rack.Create))
+	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
 	t.RackRetrieve.BindHandler(bind.Read(l.binder, l.Rack.Retrieve))
 	t.RackDelete.BindHandler(bind.Write(l.binder, l.Rack.Delete))
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
@@ -1301,6 +1305,19 @@ func (l *Layer) BindTo(t Transport) {
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
 	t.ImExExport.BindHandler(bind.Read(l.binder, l.ImEx.Export))
+	l.binder.RejectKeys(t.all()...)
+}
+
+// all returns every server of t.
+func (t Transport) all() []freighter.Transport {
+	v := reflect.ValueOf(t)
+	servers := make([]freighter.Transport, 0, v.NumField())
+	for _, field := range v.Fields() {
+		if s, ok := reflect.TypeAssert[freighter.Transport](field); ok && s != nil {
+			servers = append(servers, s)
+		}
+	}
+	return servers
 }
 
 // NewLayer instantiates the server API layer using the provided Configs. This should
@@ -1342,6 +1359,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.APIKey, err = apikey.NewService(apikey.ServiceConfig{
 		Auth:   cfg.Service.Auth,
 		APIKey: cfg.Service.APIKey,
+		Seal:   cfg.Service.IdempotencySeal,
 	}); err != nil {
 		return nil, err
 	}
@@ -1392,6 +1410,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:              cfg.Distribution.DB,
 		Framer:          cfg.Service.Framer,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
 		Errors:          cfg.Errors,
@@ -1404,13 +1423,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Channel, err = channel.NewService(channel.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		RBAC:    cfg.Service.RBAC,
-		Channel: cfg.Service.Channel,
-		Status:  cfg.Service.Status,
-		Holders: cfg.Service.TaskHolders,
-		Impact:  cfg.Service.Impact,
-		Tree:    cfg.Service.Tree,
+		DB:          cfg.Distribution.DB,
+		RBAC:        cfg.Service.RBAC,
+		Channel:     cfg.Service.Channel,
+		Status:      cfg.Service.Status,
+		Calculation: cfg.Service.Calculation,
+		Holders:     cfg.Service.TaskHolders,
+		Impact:      cfg.Service.Impact,
+		Tree:        cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}
@@ -1643,8 +1663,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Arc:             cfg.Service.Arc,
 		Status:          cfg.Service.Status,
 		Channel:         cfg.Service.Channel,
+		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
-		DispatchChannel: bind.Write(l.binder, l.Channel.Dispatch),
+		DispatchChannel: bind.WriteRetrievable(l.binder, l.Channel.Dispatch),
 		Stopper:         cfg.Service.TaskStopper,
 	}); err != nil {
 		return nil, err

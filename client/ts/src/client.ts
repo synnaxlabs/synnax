@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { defaultConnector, type Middleware, trustCA } from "@synnaxlabs/freighter";
+import {
+  defaultConnector,
+  type Middleware,
+  trustCA,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
 import {
   breaker,
   type CrudeTimeSpan,
@@ -36,7 +41,11 @@ import { control } from "@/control";
 import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
-import { createErrorsMiddleware, isConnectionError } from "@/errors";
+import {
+  createErrorsMiddleware,
+  isConnectionError,
+  UnsupportedRuntimeError,
+} from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
 import { group } from "@/group";
@@ -114,6 +123,14 @@ export const synnaxParamsZ = z.object({
       message: "The CA certificate must be PEM text, not a file path",
     })
     .optional(),
+  /**
+   * The base URL of a TLS proxy that opens the TLS connection to the Core and checks
+   * its certificate, such as the CNSA 2.0 proxy of the Console. The client sends each
+   * request to <tlsProxy>/<host>/<port>/<path>. It requires TLS, and caCert does not
+   * apply. With it, the client reads no TLS setting from the environment or Synnax
+   * Desktop.
+   */
+  tlsProxy: z.url({ protocol: /^https?$/ }).optional(),
   name: z.string().optional(),
   retry: breaker.configZ.optional(),
   /**
@@ -188,6 +205,10 @@ const constructorParamsZ = synnaxParamsZ
   .refine((p) => p.caCert == null || !p.insecure, {
     message: "caCert requires TLS; leave insecure out or set it to false",
     path: ["insecure"],
+  })
+  .refine((p) => p.tlsProxy == null || p.caCert == null, {
+    message: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
+    path: ["caCert"],
   });
 
 export interface SynnaxParams extends z.input<typeof synnaxParamsZ> {}
@@ -212,6 +233,28 @@ export interface ConstructorParams extends Omit<SynnaxParams, "host" | "port"> {
   host?: string;
   port?: number | string;
 }
+
+const SUPPORT_DOCS =
+  "https://docs.synnaxlabs.com/reference/client#typescript-client-support";
+
+// Cloudflare's nodejs_compat sets process.versions.node, so the check comes before the
+// client picks a connector.
+const edgeRuntime = (): string | undefined => {
+  if ("EdgeRuntime" in globalThis) return "The Vercel Edge runtime";
+  if (typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers")
+    return "Cloudflare Workers";
+  return undefined;
+};
+
+const checkRuntime = (): void => {
+  const edge = edgeRuntime();
+  if (edge == null) return;
+  throw new UnsupportedRuntimeError(
+    `${edge} cannot run the Synnax client. The client keeps a connection open after ` +
+      "a request ends, and this runtime stops that work. Run the client in Node.js, " +
+      `Bun, Deno, or a browser. See ${SUPPORT_DOCS}`,
+  );
+};
 
 /**
  * The authority a client logs in with: its credentials when both are given, its API
@@ -246,6 +289,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     arc.directory.DELETE_CHANNEL_NAME,
   ),
   builtin: null,
+  calculation: null,
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
   certificate: changes(
     certificate.ACTION_CHANNEL_NAME,
@@ -425,18 +469,27 @@ export default class Synnax extends framer.Client {
    * DENO_CERT fills. The key helper of Synnax Desktop runs before the first login. If
    * it is gone or fails, that login rejects with an APIKeyUnavailableError, and the
    * connection status gives the reason "auth".
+   * @param props.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
+   * to the Core and checks its certificate. The client sends each request to
+   * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
+   * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
+   * Desktop do not set insecure or the CA.
+   * @throws {UnsupportedRuntimeError} In Cloudflare Workers or the Vercel Edge runtime.
    * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
    * SYNNAX_CLIENT_PORT, SYNNAX_CLIENT_INSECURE, or a deprecated name it reads is not
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
-   * read, or if Synnax Desktop is too old.
-   * @throws {Error} if props.caCert is set with props.insecure true, in a browser, or
-   * in Deno.
+   * read, if Synnax Desktop is too old, or if props.tlsProxy is set with
+   * props.insecure true or props.secure false.
+   * @throws {Error} if props.caCert is set with props.insecure true or with
+   * props.tlsProxy, in a browser, or in Deno, or if props.tlsProxy is not an http or
+   * https URL.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */
   constructor(params: ConstructorParams = {}) {
+    checkRuntime();
     const system = env.nodeSystem();
     const { loadAPIKey, ...resolved } = env.resolveParams(
       params,
@@ -459,7 +512,9 @@ export default class Synnax extends framer.Client {
       throw new Error(
         "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
       );
-    const connector = caCert == null ? defaultConnector() : trustCA(caCert);
+    const { tlsProxy } = parsedParams;
+    let connector = caCert == null ? defaultConnector() : trustCA(caCert);
+    if (tlsProxy != null) connector = viaTLSProxy(tlsProxy, connector);
     const transport = new Transport({
       url: address,
       retry,
@@ -577,15 +632,29 @@ export default class Synnax extends framer.Client {
         channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
         device: (keys, to) => this.devices.setGroupRequest(keys, to),
+        ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
+        http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
+        kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
+        labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
         lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
+        mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
+        ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
+        ni_device: (keys, to) => this.ni.devices.setGroupRequest(keys, to),
+        opcua_server: (keys, to) => this.opcua.servers.setGroupRequest(keys, to),
         panel: (keys, to) => this.panels.setGroupRequest(keys, to),
         project: (keys, to) => this.projects.setGroupRequest(keys, to),
         rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
         schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
         schematic_symbol: (keys, to) =>
           this.schematics.symbols.setGroupRequest(keys, to),
+        serial_port: (keys, to) => this.serial.ports.setGroupRequest(keys, to),
+        sift_environment: (keys, to) =>
+          this.sift.environments.setGroupRequest(keys, to),
         table: (keys, to) => this.tables.setGroupRequest(keys, to),
+        tcp_server: (keys, to) => this.tcp.servers.setGroupRequest(keys, to),
+        udp_socket: (keys, to) => this.udp.sockets.setGroupRequest(keys, to),
       },
     });
     this.channels = new channel.Client({

@@ -120,8 +120,8 @@ class Where(BaseModel):
         data_type: Selects by data_type.
         is_index: Matches the index channels, or every other channel when false.
         builtin: Matches the built-in channels, or every other channel when false.
-        virtual: Matches virtual channels that are not calculated, or every other
-            channel when false.
+        virtual: Matches virtual channels, or every other channel when false. The
+            channel API counts the output of a calculation as not virtual.
         path: Matches the channels at full paths: the names of the folders from the top,
             then the channel's name, joined by '.'.
         groups: Matches the channels in any of the given groups.
@@ -237,6 +237,8 @@ class Payload(BaseModel):
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
         description: Is free text that says what the channel holds.
+        calculated: Is true if a calculation writes the channel, whether or not the
+            caller can retrieve the calculation.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -255,6 +257,7 @@ class Payload(BaseModel):
     uses: list[Use] | None = None
     path: str | None = None
     description: str = Field(max_length=1024, default="")
+    calculated: bool = False
 
     @_override
     def __hash__(self) -> int:
@@ -327,6 +330,8 @@ class New(BaseModel):
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
         description: Is free text that says what the channel holds.
+        calculated: Is true if a calculation writes the channel, whether or not the
+            caller can retrieve the calculation.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -345,6 +350,7 @@ class New(BaseModel):
     uses: list[Use] | None = Field(default=None, exclude=True)
     path: str | None = Field(default=None, exclude=True)
     description: str = Field(max_length=1024, default="")
+    calculated: bool = False
 
     @_override
     def __hash__(self) -> int:

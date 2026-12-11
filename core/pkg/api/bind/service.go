@@ -13,13 +13,16 @@ package bind
 
 import (
 	"context"
+	"sync"
 
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -108,7 +111,15 @@ func (c ServiceConfig) Validate() error {
 }
 
 // Service holds what Write needs to run a write.
-type Service struct{ cfg ServiceConfig }
+type Service struct {
+	cfg ServiceConfig
+	mu  sync.Mutex
+	// accepting holds the servers that Create bound, which accept an idempotency key.
+	accepting set.Set[freighter.Transport]
+	// running holds the subject, request type, and key of each keyed create that is
+	// running.
+	running set.Set[string]
+}
 
 // NewService creates a Service. It returns an error when a required field of the
 // configuration is missing.
@@ -117,5 +128,9 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg}, nil
+	return &Service{
+		cfg:       cfg,
+		accepting: make(set.Set[freighter.Transport]),
+		running:   make(set.Set[string]),
+	}, nil
 }

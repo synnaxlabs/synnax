@@ -255,6 +255,7 @@ interface ResolvedEntry {
 const TYPE_ICONS: Partial<Record<resource.Type, Icon.FC>> = {
   status: Icon.Status,
   channel: Icon.Channel,
+  calculation: Icon.Calculation,
 };
 
 /** Returns the name of the record of r, or the path of the deleted channel. */
@@ -263,7 +264,7 @@ const nameOf = (r: Pick<ResolvedEntry, "entry" | "resource">): string =>
 
 /** Orders entries by name, then by record, so equal names keep one order. */
 const ENTRY_ORDER = compare.chain<ResolvedEntry>(
-  compare.by(nameOf),
+  compare.by(nameOf, compare.natural),
   compare.by((r) => r.key),
 );
 
