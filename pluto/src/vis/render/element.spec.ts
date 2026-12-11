@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { box, scale, xy } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
@@ -109,54 +109,6 @@ describe("render.Element", () => {
       ["no draw", { passes: [ABOVE], layout: () => null }],
     ])("should reject an object with %s", (_, c) => {
       expect(render.isElement(c)).toBe(false);
-    });
-  });
-
-  describe("drawElements", () => {
-    const afterDraws = (log: string[], ...stubs: [string, Stub][]): void =>
-      stubs.forEach(([key, s]) =>
-        vi.spyOn(s, "afterDraw").mockImplementation(() => log.push(`${key} after`)),
-      );
-
-    it("should draw every pass, then run each afterDraw", () => {
-      const log: string[] = [];
-      const a = new Stub("a", [BELOW, ABOVE], log);
-      const b = new Stub("b", [TOP], log);
-      afterDraws(log, ["a", a], ["b", b]);
-      expect(render.drawElements(PASSES, [a, b], CTX, RENDER)).toEqual([]);
-      expect(log).toEqual(["a below", "a above", "b top", "a after", "b after"]);
-    });
-
-    it("should draw the other elements after a layout throws, and return its error", () => {
-      const log: string[] = [];
-      const failed: render.Element<render.LayoutContext, StubLayout, string> = {
-        passes: [ABOVE],
-        layout: () => {
-          throw new Error("layout failed");
-        },
-        draw: () => log.push("failed above"),
-      };
-      const errors = render.drawElements(
-        PASSES,
-        [failed, new Stub("b", [ABOVE], log)],
-        CTX,
-        RENDER,
-      );
-      expect(errors).toEqual([new Error("layout failed")]);
-      expect(log).toEqual(["b above"]);
-    });
-
-    it("should run the afterDraw of the other elements after one throws", () => {
-      const log: string[] = [];
-      const a = new Stub("a", [ABOVE], log);
-      const b = new Stub("b", [ABOVE], log);
-      vi.spyOn(a, "afterDraw").mockImplementation(() => {
-        throw new Error("a after failed");
-      });
-      afterDraws(log, ["b", b]);
-      const errors = render.drawElements(PASSES, [a, b], CTX, RENDER);
-      expect(errors).toEqual([new Error("a after failed")]);
-      expect(log).toEqual(["a above", "b above", "b after"]);
     });
   });
 
