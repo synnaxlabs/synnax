@@ -302,6 +302,16 @@ describe("range/Toolbar", () => {
       expect(screen.queryByText("Star a range to add it here")).toBeNull();
     });
 
+    it("should show no start for a favorite with no start", async () => {
+      const rng = await createRange(
+        uniqueName("unscheduled"),
+        new TimeRange(TimeStamp.MAX, TimeStamp.MAX),
+      );
+      await renderToolbar({ favorites: [rng] });
+      const line = await findLine("Favorites", rng.name);
+      expect(line.textContent.replace(rng.name, "")).not.toContain("2262");
+    });
+
     it("should show a finished phase of a running run in Recent, then nest it once the run ends", async () => {
       const run = await createRunning(uniqueName("run"), {
         since: TimeSpan.seconds(10),

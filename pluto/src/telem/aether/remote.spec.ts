@@ -96,11 +96,13 @@ describe("remote", () => {
       client: telem.Client | null,
       ch: channel.Key,
       options?: telem.CreateOptions,
+      breakerConfig: breaker.Config = BREAKER,
     ): telem.NumberSource => {
       const spec = telem.streamChannelValue({ channel: ch });
-      const source = telem
-        .createFactory(client)
-        .create(spec, options) as telem.NumberSource;
+      const source = new telem.RemoteFactory(client, breakerConfig).create(
+        spec,
+        options,
+      ) as telem.NumberSource;
       closers.push(() => source.cleanup?.());
       return source;
     };
@@ -110,7 +112,9 @@ describe("remote", () => {
       ch: channel.Key,
     ): telem.StringSource => {
       const spec = telem.streamChannelStringValue({ channel: ch });
-      const source = telem.createFactory(client).create(spec) as telem.StringSource;
+      const source = new telem.RemoteFactory(client, BREAKER).create(
+        spec,
+      ) as telem.StringSource;
       closers.push(() => source.cleanup?.());
       return source;
     };
@@ -361,6 +365,122 @@ describe("remote", () => {
       expect(statuses).toEqual([]);
     });
 
+    it("should retry a channel retrieval that fails to connect", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const client = connect(core);
+      let failures = 1;
+      const flaky: telem.Client = {
+        ...client,
+        channels: {
+          ...client.channels,
+          retrieve: async (ch) => {
+            if (failures-- > 0) throw new Error("connection refused");
+            return await client.channels.retrieve(ch);
+          },
+        },
+      };
+      const statuses: cstatus.Crude[] = [];
+      const source = createNumber(flaky, key, {
+        onStatusChange: (s) => statuses.push(s),
+      });
+      // A consumer reads only when the source notifies.
+      const heard: number[] = [];
+      source.onChange(() => heard.push(source.value().data));
+      source.value();
+      await expect.poll(() => heard.at(-1), POLL).toBe(newest(core, key).at(-1));
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0]).toMatchObject({
+        variant: "error",
+        message: "Failed to stream channel value",
+        description: "connection refused",
+      });
+    });
+
+    it("should notify when a retry recovers a channel with no samples", async () => {
+      const core = createCore({ derived: true });
+      const { key } = core.virtual!;
+      const client = connect(core);
+      let failures = 1;
+      const flaky: telem.Client = {
+        ...client,
+        channels: {
+          ...client.channels,
+          retrieve: async (ch) => {
+            if (failures-- > 0) throw new Error("connection refused");
+            return await client.channels.retrieve(ch);
+          },
+        },
+      };
+      const source = createNumber(flaky, key);
+      // A consumer reads only when the source notifies.
+      const heard: string[] = [];
+      source.onChange(() => heard.push(source.value().status.variant));
+      source.value();
+      await expect.poll(() => heard.at(-1), POLL).not.toBe("error");
+      expect(heard[0]).toBe("error");
+    });
+
+    it("should stop retrieving a channel the Core rejects", async () => {
+      const client = connect(createCore());
+      const retrieve = vi.fn(async () => {
+        throw new ValidationError("bad channel");
+      });
+      const rejecting: telem.Client = {
+        ...client,
+        channels: { ...client.channels, retrieve },
+      };
+      const statuses: cstatus.Crude[] = [];
+      const source = createNumber(rejecting, 1, {
+        onStatusChange: (s) => statuses.push(s),
+      });
+      source.value();
+      await expect.poll(() => source.value().status.variant, POLL).toBe("error");
+      // A retry would come within the breaker's longest interval.
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      source.value();
+      expect(retrieve).toHaveBeenCalledTimes(1);
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0]).toMatchObject({
+        variant: "error",
+        message: "Failed to stream channel value",
+        description: "bad channel",
+      });
+    });
+
+    it("should end a retry wait on cleanup without subscribing", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const client = connect(core);
+      const subscribe = vi.spyOn(client.feed, "subscribe");
+      let failures = 1;
+      const retrieve = vi.fn(async (ch: channel.Key) => {
+        if (failures-- > 0) throw new Error("connection refused");
+        return await client.channels.retrieve(ch);
+      });
+      const flaky: telem.Client = {
+        ...client,
+        channels: { ...client.channels, retrieve } as telem.Client["channels"],
+      };
+      const statuses: cstatus.Crude[] = [];
+      // A wait this long ends only when cleanup wakes it.
+      const source = createNumber(
+        flaky,
+        key,
+        { onStatusChange: (s) => statuses.push(s) },
+        { baseInterval: TimeSpan.hours(1) },
+      );
+      source.value();
+      await expect.poll(() => statuses.length, POLL).toBe(1);
+      const notified = vi.fn();
+      source.onChange(notified);
+      source.cleanup?.();
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(retrieve).toHaveBeenCalledTimes(1);
+      expect(subscribe).not.toHaveBeenCalled();
+      expect(notified).not.toHaveBeenCalled();
+    });
+
     it("should post the error of a channel the Core denies", async () => {
       const core = createCore();
       const { key } = core.data[0];
@@ -559,6 +679,23 @@ describe("remote", () => {
       expect(y.value(zoomed).data[1].series.every((s) => s.refCount === 1)).toBe(true);
     });
 
+    it("should hold the time of the series it draws until a new view replaces it", async () => {
+      const core = createCore();
+      const y = create(connect(core), { channel: core.data[0].key });
+      await settle(y);
+      const home = y.value().time!.series;
+      expect(home.every((s) => s.refCount === 1)).toBe(true);
+      const zoomed = view(TimeSpan.seconds(60), TimeSpan.seconds(65));
+      await expect
+        .poll(() => y.value(zoomed).time!.series.some((s) => home.includes(s)), POLL)
+        .toBe(false);
+      expect(home.every((s) => s.refCount === 0)).toBe(true);
+      const drawn = y.value(zoomed).time!.series;
+      expect(drawn.every((s) => s.refCount === 1)).toBe(true);
+      y.cleanup();
+      expect(drawn.every((s) => s.refCount === 0)).toBe(true);
+    });
+
     it("should bound an average line by min_max samples of its home view", async () => {
       const core = createCore();
       const y = create(connect(core), {
@@ -678,7 +815,121 @@ describe("remote", () => {
       });
     });
 
-    it("should report only time and the samples of an index as sorted", async () => {
+    describe("look-back", () => {
+      const at = (seconds: number): TimeStamp => START.add(TimeSpan.seconds(seconds));
+      const DRAW = { points: 100, lookBack: 17 };
+
+      // Returns the stamp of the source's first served sample.
+      const firstOf = (source: telem.ChannelData): bigint =>
+        source.value().time!.series[0].data[0] as bigint;
+
+      // Returns the source's look-back once it serves the one for its settled draw.
+      const lookBackOf = async (source: telem.ChannelData): Promise<telem.LookBack> => {
+        await settle(source, DRAW);
+        await expect
+          .poll(
+            () => source.value(DRAW).lookBack?.end.valueOf() === firstOf(source),
+            POLL,
+          )
+          .toBe(true);
+        return source.value(DRAW).lookBack!;
+      };
+
+      // Returns the values the Core stores of the key's count samples before stamp.
+      const storedBefore = (core: SyntheticCore, stamp: bigint): number[] => {
+        const key = core.data[0].key;
+        const tr = new TimeRange(TimeStamp.MIN, new TimeStamp(stamp));
+        return Array.from(core.readLatest([key], 17, tr).get(key), Number);
+      };
+
+      it("should serve the samples before the draw's first sample", async () => {
+        const core = createCore();
+        const source = create(connect(core), {
+          channel: core.data[0].key,
+          window: staticWindow(new TimeRange(at(5), at(10))),
+        });
+        const { data, time, end } = await lookBackOf(source);
+        const first = firstOf(source);
+        expect(Array.from(data, Number)).toEqual(storedBefore(core, first));
+        expect(time.length).toBe(17);
+        expect(time.at(-1, true)).toBeLessThan(first);
+        expect(end.valueOf()).toBe(first);
+      });
+
+      it("should read the look-back again when the draw's first sample moves", async () => {
+        const core = createCore();
+        const props = { channel: core.data[0].key };
+        const source = create(connect(core), {
+          ...props,
+          window: staticWindow(new TimeRange(at(5), at(10))),
+        });
+        const before = await lookBackOf(source);
+        source.update({
+          ...props,
+          window: staticWindow(new TimeRange(at(20), at(25))),
+        });
+        await expect
+          .poll(() => source.value(DRAW).lookBack?.time.at(-1, true), POLL)
+          .not.toBe(before.time.at(-1, true));
+        const { data } = await lookBackOf(source);
+        expect(Array.from(data, Number)).toEqual(storedBefore(core, firstOf(source)));
+      });
+
+      it("should keep the last look-back until the read for a moved first sample lands", async () => {
+        const core = createCore();
+        let held = false;
+        const { promise: released, resolve: release } = Promise.withResolvers<void>();
+        const client = connect(core, {
+          readLatest: async (keys, count, tr) => {
+            if (held) await released;
+            return core.readLatest(keys, count, tr);
+          },
+        });
+        const props = { channel: core.data[0].key };
+        const source = create(client, {
+          ...props,
+          window: staticWindow(new TimeRange(at(5), at(10))),
+        });
+        const before = await lookBackOf(source);
+        const beforeSeries = [...before.data.series, ...before.time.series];
+        held = true;
+        source.update({
+          ...props,
+          window: staticWindow(new TimeRange(at(20), at(25))),
+        });
+        await settle(source, DRAW);
+        expect(firstOf(source)).toBeGreaterThanOrEqual(at(20).valueOf());
+        expect(source.value(DRAW).lookBack).toBe(before);
+        release();
+        const { data } = await lookBackOf(source);
+        expect(Array.from(data, Number)).toEqual(storedBefore(core, firstOf(source)));
+        expect(beforeSeries.every((s) => s.refCount === 0)).toBe(true);
+      });
+
+      it("should close the look-back at a draw that does not ask for it", async () => {
+        const core = createCore();
+        const client = connect(core);
+        const subscribe = vi.spyOn(client.feed, "subscribe");
+        const source = create(client, {
+          channel: core.data[0].key,
+          window: staticWindow(new TimeRange(at(5), at(10))),
+        });
+        const { data, time } = await lookBackOf(source);
+        const held = [...data.series, ...time.series];
+        const index = subscribe.mock.calls.findIndex(
+          ([request]) => request.limit.variant === "latest",
+        );
+        const close = vi.spyOn(subscribe.mock.results[index].value, "close");
+        source.value(DRAW);
+        expect(close).not.toHaveBeenCalled();
+        expect(held.every((s) => s.refCount === 1)).toBe(true);
+        source.value({ points: 100 });
+        expect(close).toHaveBeenCalledOnce();
+        expect(held.every((s) => s.refCount === 0)).toBe(true);
+      });
+    });
+
+    it("should report only time and the samples of an index as stamps", async () => {
       const core = createCore({ channels: 2 });
       const client = connect(core);
       const [a, b] = core.data.map((c) => c.key);
@@ -686,7 +937,7 @@ describe("remote", () => {
       const data = create(client, { channel: a });
       const xy = create(client, { channel: b, xChannel: a });
       await Promise.all([settle(time), settle(data), settle(xy)]);
-      expect([time, data, xy].map((s) => s.value().sorted)).toEqual([
+      expect([time, data, xy].map((s) => s.value().stamps)).toEqual([
         true,
         false,
         false,

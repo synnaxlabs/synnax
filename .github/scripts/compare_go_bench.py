@@ -10,15 +10,22 @@
 """Runs the Go benchmarks of two checkouts and fails on a regression.
 
     python3 compare_go_bench.py <base dir> <head dir> <out dir> --manifest FILE
-        [--rounds N] [--benchtime T] [--only FILE] [--flagged FILE] [--advisory]
+        [--rounds N] [--benchtime T] [--seed S] [--only FILE] [--flagged FILE]
+        [--advisory]
 
 The manifest lists the module, package, and -bench pattern of each benchmarked package.
-The script builds a test binary of each package in each checkout. In each round, every
-binary runs once per checkout with -count 1, and the checkout that runs first
-alternates. The output of each package and checkout goes to <out dir>, and benchstat
+In each round, the script links a test binary of each package in each checkout with a
+new random function layout, and runs each binary once with -count 1. It builds with
+-trimpath, so the two checkouts share the build cache, and the same source with the same
+layout gives the same binary. A package whose first two binaries are the same can not
+change, and the script skips it, after it checks that its -bench pattern matches a
+benchmark. The checkout that runs first alternates. A change of code moves the functions
+of a binary, and that alone can change a time by 5%. A new layout in each round makes
+that effect part of the noise that the test measures, so it does not show as a
+regression. The output of each package and checkout goes to <out dir>, and benchstat
 compares the two. A benchmark regresses when a median grows with p < 0.05: any rise in
-allocations, or a rise in time or bytes per operation of more than 2% and more than
-20 ns or 16 B. --flagged writes the regressed benchmarks to a file, and the script then
+allocations, or a rise in time or bytes per operation of more than 2% and more than 20
+ns or 16 B. --flagged writes the regressed benchmarks to a file, and the script then
 exits 0, so that a new job can run them again with --only. Without --flagged, the script
 exits 1 on a regression, unless advisory. It exits 1 when a head binary fails to build
 or run, or measures no benchmark of a package. A base that fails is a warning, and its
@@ -27,9 +34,11 @@ benchmarks show as new.
 
 import argparse
 import csv
+import filecmp
 import io
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -114,11 +123,22 @@ def pattern(name: str) -> str:
     return "/".join(f"^{re.escape(part)}$" for part in f"Benchmark{name}".split("/"))
 
 
-def build(root: Path, pkg: Package, binary: Path) -> str | None:
-    """Builds the test binary of pkg in the checkout at root. Returns the error."""
+def build(root: Path, pkg: Package, binary: Path, seed: int) -> str | None:
+    """Builds the test binary of pkg in the checkout at root, with the function layout
+    of seed. Returns the error."""
     binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.unlink(missing_ok=True)
     result = subprocess.run(
-        ["go", "test", "-c", "-o", str(binary), pkg.package],
+        [
+            "go",
+            "test",
+            "-c",
+            "-trimpath",
+            "-o",
+            str(binary),
+            f"-ldflags=-randlayout={seed}",
+            pkg.package,
+        ],
         cwd=root / pkg.module,
         capture_output=True,
         text=True,
@@ -128,6 +148,18 @@ def build(root: Path, pkg: Package, binary: Path) -> str | None:
     if not binary.exists():
         return "the package has no test files"
     return None
+
+
+def lists(binary: Path, cwd: Path, bench: str) -> bool:
+    """Returns True when binary has a benchmark whose top-level name matches the first
+    part of the -bench pattern bench."""
+    result = subprocess.run(
+        [str(binary), f"-test.list={bench.split('/')[0]}"],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+    )
+    return any(line.startswith("Benchmark") for line in result.stdout.splitlines())
 
 
 def run(binary: Path, cwd: Path, bench: str, benchtime: str, out: Path) -> str | None:
@@ -161,15 +193,36 @@ def measure(
     only: dict[str, list[str]] | None,
     rounds: int,
     benchtime: str,
-) -> dict[tuple[str, str], str]:
-    """Builds and runs the packages of both checkouts, interleaved. Returns the error of
-    each failed binary keyed by checkout and package id."""
+    seed: int,
+) -> tuple[dict[tuple[str, str], str], list[Package]]:
+    """Builds and runs the packages of both checkouts, interleaved, with the layout seed
+    + r in round r. Skips each package whose two binaries of round 1 are the same.
+    Returns the error of each failed binary keyed by checkout and package id, and the
+    skipped packages."""
     failures: dict[tuple[str, str], str] = {}
     for build_name, root in roots.items():
         for pkg in packages:
             binary = out / "bin" / build_name / f"{pkg.id}.test"
-            if err := build(root, pkg, binary):
+            if err := build(root, pkg, binary, seed):
                 failures[(build_name, pkg.id)] = err
+    bins = out / "bin"
+    skipped = [
+        pkg
+        for pkg in packages
+        if not any((b, pkg.id) in failures for b in roots)
+        and filecmp.cmp(
+            bins / "base" / f"{pkg.id}.test",
+            bins / "head" / f"{pkg.id}.test",
+            shallow=False,
+        )
+    ]
+    for pkg in skipped:
+        benches = only[pkg.id] if only is not None else [pkg.bench]
+        binary = bins / "head" / f"{pkg.id}.test"
+        cwd = roots["head"] / pkg.module / pkg.package
+        if not any(lists(binary, cwd, b) for b in benches):
+            failures[("head", pkg.id)] = "the -bench pattern matches no benchmark"
+    packages = [pkg for pkg in packages if pkg not in skipped]
     for r in range(rounds):
         order = list(roots.items())
         if r % 2:
@@ -179,10 +232,17 @@ def measure(
             for build_name, root in order:
                 if (build_name, pkg.id) in failures:
                     continue
-                print(f"Round {r + 1}/{rounds}: {build_name} {pkg.id}", flush=True)
+                binary = out / "bin" / build_name / f"{pkg.id}.test"
+                if r > 0 and (err := build(root, pkg, binary, seed + r)):
+                    failures[(build_name, pkg.id)] = err
+                    continue
+                print(
+                    f"Round {r + 1}/{rounds}: {build_name} {pkg.id}, layout {seed + r}",
+                    flush=True,
+                )
                 for bench in benches:
                     err = run(
-                        out / "bin" / build_name / f"{pkg.id}.test",
+                        binary,
                         root / pkg.module / pkg.package,
                         bench,
                         benchtime,
@@ -191,7 +251,7 @@ def measure(
                     if err:
                         failures[(build_name, pkg.id)] = err
                         break
-    return failures
+    return failures, skipped
 
 
 def compare(out: Path, pkg: Package) -> dict[str, dict[str, Measure]]:
@@ -245,16 +305,24 @@ def cell(unit: str, m: Measure | None) -> str:
     return text
 
 
-def table(results: dict[str, dict[str, dict[str, Measure]]]) -> str:
-    """Returns a Markdown table of every benchmark, regressions first."""
+def table(
+    results: dict[str, dict[str, dict[str, Measure]]], skipped: list[Package]
+) -> str:
+    """Returns a Markdown table of every benchmark, regressions first, and the skipped
+    packages."""
     rows = []
     for pkg_id, found in results.items():
         for name, measures in found.items():
             bad = any(regressed(u, m) for u, m in measures.items())
             cells = " | ".join(cell(u, measures.get(u)) for u in UNITS)
             rows.append((not bad, pkg_id, name, f"| `{pkg_id}` | `{name}` | {cells} |"))
+    lines = []
+    if skipped:
+        names = ", ".join(f"`{p.id}`" for p in skipped)
+        lines += [f"Skipped, with the same test binary in base and head: {names}.", ""]
     return "\n".join(
         [
+            *lines,
             "Medians of base → head. Bold regresses with p < 0.05: more allocations, "
             "or time or bytes over 2% and 20 ns or 16 B.",
             "",
@@ -273,10 +341,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--benchtime", default="1s")
+    parser.add_argument("--seed", type=int, default=random.randrange(1, 1 << 31))
     parser.add_argument("--only", type=Path)
     parser.add_argument("--flagged", type=Path)
     parser.add_argument("--advisory", action="store_true")
     args = parser.parse_args(argv)
+    if args.seed < 1:
+        parser.error("--seed must be at least 1, as 0 turns the random layout off")
     packages = [Package(**p) for p in json.loads(args.manifest.read_text())]
     only = None
     if args.only:
@@ -284,11 +355,13 @@ def main(argv: list[str]) -> int:
         packages = [p for p in packages if p.id in only]
         only = {k: [pattern(n) for n in v] for k, v in only.items()}
     roots = {"base": args.base.resolve(), "head": args.head.resolve()}
-    failures = measure(roots, args.out, packages, only, args.rounds, args.benchtime)
-    results = {p.id: compare(args.out, p) for p in packages}
+    failures, skipped = measure(
+        roots, args.out, packages, only, args.rounds, args.benchtime, args.seed
+    )
+    results = {p.id: compare(args.out, p) for p in packages if p not in skipped}
     for pkg_id in unmeasured(results):
         failures.setdefault(("head", pkg_id), "the head measured no benchmark")
-    report = table(results)
+    report = table(results, skipped)
     print(report)
     title = "Go benchmarks, rerun" if args.only else "Go benchmarks"
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
