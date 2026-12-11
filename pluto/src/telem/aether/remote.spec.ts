@@ -361,6 +361,38 @@ describe("remote", () => {
       expect(statuses).toEqual([]);
     });
 
+    it("should retry a channel retrieval that fails to connect", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const client = connect(core);
+      let failures = 1;
+      const flaky: telem.Client = {
+        ...client,
+        channels: {
+          ...client.channels,
+          retrieve: async (ch) => {
+            if (failures-- > 0) throw new Error("connection refused");
+            return await client.channels.retrieve(ch);
+          },
+        },
+      };
+      const statuses: cstatus.Crude[] = [];
+      const source = createNumber(flaky, key, {
+        onStatusChange: (s) => statuses.push(s),
+      });
+      // A consumer reads only when the source notifies.
+      const heard: number[] = [];
+      source.onChange(() => heard.push(source.value().data));
+      source.value();
+      await expect.poll(() => heard.at(-1), POLL).toBe(newest(core, key).at(-1));
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0]).toMatchObject({
+        variant: "error",
+        message: "Failed to stream channel value",
+        description: "connection refused",
+      });
+    });
+
     it("should post the error of a channel the Core denies", async () => {
       const core = createCore();
       const { key } = core.data[0];

@@ -165,6 +165,8 @@ class ChannelValue<V>
   private readonly conversion: Conversion<V>;
   private readonly onStatusChange?: status.Adder;
   private readonly failures: FailureReporter;
+  private readonly retryNotifier = new sync.Notifier();
+  private readonly breaker: breaker.Breaker;
   private subscription: framer.Subscription | null = null;
   private unwatch: destructor.Destructor | null = null;
   private key: channel.Key | null = null;
@@ -187,6 +189,7 @@ class ChannelValue<V>
     this.conversion = conversion;
     this.onStatusChange = options?.onStatusChange;
     this.failures = new FailureReporter(this.onStatusChange);
+    this.breaker = framer.retry.createBreaker(this.retryNotifier);
   }
 
   value(): Result<V> {
@@ -204,6 +207,7 @@ class ChannelValue<V>
 
   override cleanup(): void {
     this.generation++;
+    this.retryNotifier.notify();
     this.subscription?.close();
     this.subscription = null;
     this.unwatch?.();
@@ -247,8 +251,9 @@ class ChannelValue<V>
   }
 
   /**
-   * Never rejects. A failure invalidates the source and reaches onStatusChange. A
-   * deleted channel leaves the source valid and posts nothing.
+   * Never rejects. A connectivity failure retries under the breaker, and a definitive
+   * rejection parks the source. Every distinct failure reaches onStatusChange, except
+   * a deleted channel, which posts nothing.
    */
   private async resolve(): Promise<void> {
     const generation = this.generation;
@@ -259,33 +264,43 @@ class ChannelValue<V>
       this.onStatusChange?.(DISCONNECTED_STATUS);
       return;
     }
-    try {
-      const { key } = await client.channels.retrieve(this.props.channel);
-      if (generation !== this.generation) return;
-      const subscription = client.feed.subscribe({
-        keys: [key],
-        limit: { variant: "latest", count: 1 },
-      });
-      [this.subscription, this.key] = [subscription, key];
-      this.unwatch = client.channels.watch(key).onChange((r) => {
-        if (query.Deleted.matches(r)) this.delete();
-      });
-      subscription.onChange(() => {
-        const snapshot = subscription.value(key);
-        this.failures.observe(snapshot.status);
-        this.convert(snapshot);
-        // A history change that rewrites the newest sample notifies too, so the value
-        // redraws. Consumers that count arrivals compare its appended count.
-        if (this.converted === this.notified) return;
-        this.notified = this.converted;
-        this.observer.notify();
-      });
-    } catch (e) {
-      if (generation !== this.generation) return;
-      this.loading = false;
-      this.valid = this.failures.report(e, "Failed to stream channel value");
-      if (this.valid) this.observer.notify();
-    }
+    let key: channel.Key | undefined;
+    while (key == null)
+      try {
+        ({ key } = await client.channels.retrieve(this.props.channel));
+      } catch (e) {
+        if (generation !== this.generation) return;
+        const deleted = this.failures.report(e, "Failed to stream channel value");
+        // Retries never hold loading, so a failure wakes observers of the status.
+        if (this.loading || deleted) {
+          this.loading = false;
+          this.observer.notify();
+        }
+        if (deleted || framer.retry.isDefinitive(e) || !(await this.breaker.wait()))
+          return;
+        if (generation !== this.generation) return;
+      }
+    if (generation !== this.generation) return;
+    this.breaker.reset();
+    this.failures.reset();
+    const subscription = client.feed.subscribe({
+      keys: [key],
+      limit: { variant: "latest", count: 1 },
+    });
+    [this.subscription, this.key] = [subscription, key];
+    this.unwatch = client.channels.watch(key).onChange((r) => {
+      if (query.Deleted.matches(r)) this.delete();
+    });
+    subscription.onChange(() => {
+      const snapshot = subscription.value(key);
+      this.failures.observe(snapshot.status);
+      this.convert(snapshot);
+      // A history change that rewrites the newest sample notifies too, so the value
+      // redraws. Consumers that count arrivals compare its appended count.
+      if (this.converted === this.notified) return;
+      this.notified = this.converted;
+      this.observer.notify();
+    });
   }
 }
 
