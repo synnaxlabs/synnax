@@ -87,6 +87,35 @@ protected:
         mock_factory = std::make_shared<driver::pipeline::testutil::WriterFactory>();
     }
 
+    /// @brief returns a read task named name that reads the channels of cfg through
+    /// devs and writes to factory, and sets task to its metadata.
+    std::pair<std::unique_ptr<common::ReadTask>, x::errors::Error> create_read_task(
+        const std::string &name,
+        const x::json::json &cfg,
+        const std::shared_ptr<pipeline::testutil::WriterFactory> &factory,
+        const std::shared_ptr<device::Manager> &devs =
+            std::make_shared<device::Manager>()
+    ) {
+        auto p = x::json::Parser(cfg);
+        ReadTaskConfig task_cfg(client, p);
+        if (!p.ok()) return {nullptr, p.error()};
+        task = synnax::task::Task{
+            .rack = rack.key,
+            .name = name,
+            .type = "modbus_read"
+        };
+        return {
+            std::make_unique<common::ReadTask>(
+                task,
+                ctx,
+                x::breaker::default_config(name),
+                std::make_unique<ReadTaskSource>(devs, std::move(task_cfg)),
+                factory
+            ),
+            x::errors::NIL,
+        };
+    }
+
     /// @brief runs a read task built from cfg until it has written at least
     /// min_writes frames to mock_factory, then stops it.
     void run_until_writes(
@@ -94,23 +123,11 @@ protected:
         const x::json::json &cfg,
         const size_t min_writes
     ) {
-        auto p = x::json::Parser(cfg);
-        auto task_cfg = std::make_unique<ReadTaskConfig>(client, p);
-        ASSERT_NIL(p.error());
-        auto task = common::ReadTask(
-            synnax::task::Task{.rack = rack.key, .name = name, .type = "modbus_read"},
-            ctx,
-            x::breaker::default_config(name),
-            std::make_unique<ReadTaskSource>(
-                std::make_shared<device::Manager>(),
-                std::move(*task_cfg)
-            ),
-            mock_factory
-        );
-        task.start("start_cmd", this->cancel);
-        x::defer::defer stop([&] { task.stop("stop_cmd", true); });
+        auto read_task = ASSERT_NIL_P(this->create_read_task(name, cfg, mock_factory));
+        read_task->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
         ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), min_writes);
-        task.stop("stop_cmd", true);
+        read_task->stop("stop_cmd", true);
     }
 
     // Helper to create a basic task configuration
@@ -342,40 +359,8 @@ TEST_F(ModbusReadTest, testNoEnabledChannels) {
     EXPECT_NE(err.data().find("at least one enabled channel"), std::string::npos);
 }
 
-/// @brief creates a Modbus server on the rack that connects to the slave at port on
-/// localhost, and returns the config of a 25 Hz read task that reads its coil at
-/// address 0 into channel.
-x::json::json create_coil_read_config(
-    const std::shared_ptr<synnax::Synnax> &client,
-    const synnax::rack::Key rack,
-    const uint16_t port,
-    const synnax::channel::Key channel
-) {
-    const auto server = ASSERT_NIL_P(
-        testutil::create_server(
-            *client,
-            rack,
-            device::ConnectionConfig{"127.0.0.1", port}
-        )
-    );
-    return {
-        {"data_saving_disabled", true},
-        {"sample_rate", 25},
-        {"stream_rate", 25},
-        {"device", server.key.to_string()},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"disabled", false},
-               {"channel", channel},
-               {"address", 0}}}
-         )}
-    };
-}
-
 /// @brief it should read coil values from Modbus device.
-TEST(ReadTask, testBasicReadTask) {
-    x::breaker::Breaker cancel;
+TEST_F(ModbusReadTest, testBasicReadTask) {
     testutil::SlaveConfig slave_cfg;
     // Set up coil at address 0 with value 1 and ensure we have at least 1 coil mapped
     slave_cfg.coils[0] = 1;
@@ -387,73 +372,34 @@ TEST(ReadTask, testBasicReadTask) {
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    auto index_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("time_channel"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
+    auto data_channel = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("data_channel"),
+        x::telem::UINT8_T,
+        index_channel.key
+    ));
+    auto cfg = create_base_config();
+    cfg["channels"].push_back(create_channel_config("coil", data_channel, 0));
+    auto read_task = ASSERT_NIL_P(this->create_read_task("my_task", cfg, mock_factory));
 
-    auto data_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("data_channel"),
-        .data_type = x::telem::UINT8_T,
-        .is_index = false,
-        .index = index_channel.key
-    };
-
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-
-    ASSERT_NIL(client->channels.create(index_channel));
-    data_channel.index = index_channel.key;
-    ASSERT_NIL(client->channels.create(data_channel));
-
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-
-    auto tsk = synnax::task::Task{
-        .rack = rack.key,
-        .name = "my_task",
-        .type = "modbus_read",
-    };
-    const auto j = create_coil_read_config(client, rack.key, 1502, data_channel.key);
-    auto p = x::json::Parser(j);
-    auto cfg = std::make_unique<ReadTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
-
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        client,
-        ::driver::outbox::testutil::open(client->statuses)
-    );
-    auto factory = std::make_shared<driver::pipeline::testutil::WriterFactory>();
-
-    auto devs = std::make_shared<device::Manager>();
-
-    auto task = common::ReadTask(
-        tsk,
-        ctx,
-        x::breaker::default_config(tsk.name),
-        std::make_unique<ReadTaskSource>(devs, std::move(*cfg)),
-        factory
-    );
-
-    task.start("start_cmd", cancel);
-    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
+    read_task->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
-    EXPECT_EQ(first_state.owner, synnax::task::resource_id(tsk.key));
+    EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(first_state.message, "Started task");
-    ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
-    task.stop("stop_cmd", true);
+    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
+    read_task->stop("stop_cmd", true);
     ASSERT_EQ(ctx->statuses.size(), 2);
     const auto second_state = ctx->statuses[1];
-    EXPECT_EQ(second_state.owner, synnax::task::resource_id(tsk.key));
+    EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(second_state.message, "Stopped task");
 
-    ASSERT_GE(factory->writes->size(), 1);
-    const auto &fr = factory->writes->at(0);
+    ASSERT_GE(mock_factory->writes->size(), 1);
+    const auto &fr = mock_factory->writes->at(0);
     ASSERT_EQ(fr.size(), 2);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_EQ(fr.contains(data_channel.key), true);
@@ -464,8 +410,7 @@ TEST(ReadTask, testBasicReadTask) {
 
 /// @brief it should stop at once when a read waits for its turn behind a slow request
 /// from another device on the connection.
-TEST(ReadTask, testStopInterruptsReadWaitingForTurn) {
-    x::breaker::Breaker cancel;
+TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.host = "127.0.0.1";
@@ -474,47 +419,33 @@ TEST(ReadTask, testStopInterruptsReadWaitingForTurn) {
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto index_channel = ASSERT_NIL_P(
-        client->channels
-            .create(make_unique_channel_name("time"), x::telem::TIMESTAMP_T, 0, true)
-    );
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("data"),
         x::telem::UINT8_T,
         index_channel.key
     ));
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto tsk = synnax::task::Task{
-        .rack = rack.key,
-        .name = "my_task",
-        .type = "modbus_read",
-    };
-    const auto j = create_coil_read_config(client, rack.key, 1685, data_channel.key);
-    auto p = x::json::Parser(j);
-    auto cfg = std::make_unique<ReadTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        client,
-        ::driver::outbox::testutil::open(client->statuses)
+    const auto dev = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            rack.key,
+            device::ConnectionConfig{"127.0.0.1", 1685}
+        )
     );
-    auto factory = std::make_shared<driver::pipeline::testutil::WriterFactory>();
+    auto cfg = create_base_config();
+    cfg["device"] = dev.key.to_string();
+    cfg["channels"].push_back(create_channel_config("coil", data_channel, 0));
     auto devs = std::make_shared<device::Manager>();
-    auto task = common::ReadTask(
-        tsk,
-        ctx,
-        x::breaker::default_config(tsk.name),
-        std::make_unique<ReadTaskSource>(devs, std::move(*cfg)),
-        factory
+    auto read_task = ASSERT_NIL_P(
+        this->create_read_task("my_task", cfg, mock_factory, devs)
     );
     device::ConnectionConfig busy_cfg{"127.0.0.1", 1685};
     busy_cfg.unit_id = 2;
     busy_cfg.timeout = x::telem::SECOND * 5;
     auto busy = ASSERT_NIL_P(devs->acquire(busy_cfg));
 
-    task.start("start_cmd", cancel);
-    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(factory->writer_opens.load(std::memory_order_acquire), 1);
+    read_task->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
     slave.stall_next(2, std::chrono::milliseconds(3000));
     std::jthread slow([&] {
         uint16_t r = 0;
@@ -522,7 +453,7 @@ TEST(ReadTask, testStopInterruptsReadWaitingForTurn) {
     });
     ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
     const auto stopping = std::chrono::steady_clock::now();
-    task.stop("stop_cmd", true);
+    read_task->stop("stop_cmd", true);
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
     ASSERT_EQ(ctx->statuses.size(), 2);
     const auto stop_state = ctx->statuses[1];
@@ -533,8 +464,7 @@ TEST(ReadTask, testStopInterruptsReadWaitingForTurn) {
 
 /// @brief it should stop at once with no error when the read that holds the turn waits
 /// for its reply, at the largest timeout.
-TEST(ReadTask, testStopEndsReadThatHoldsTurn) {
-    x::breaker::Breaker cancel;
+TEST_F(ModbusReadTest, testStopEndsReadThatHoldsTurn) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.host = "127.0.0.1";
@@ -543,65 +473,27 @@ TEST(ReadTask, testStopEndsReadThatHoldsTurn) {
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto index_channel = ASSERT_NIL_P(
-        client->channels
-            .create(make_unique_channel_name("time"), x::telem::TIMESTAMP_T, 0, true)
-    );
     auto data_channel = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("data"),
         x::telem::UINT8_T,
         index_channel.key
     ));
-    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
     device::ConnectionConfig conn{"127.0.0.1", 1688};
     conn.timeout = x::telem::SECOND * 60;
     conn.retries = 3;
     const auto dev = ASSERT_NIL_P(testutil::create_server(*client, rack.key, conn));
-    auto tsk = synnax::task::Task{
-        .rack = rack.key,
-        .name = "my_task",
-        .type = "modbus_read",
-    };
-    x::json::json j{
-        {"data_saving_disabled", true},
-        {"sample_rate", 25},
-        {"stream_rate", 25},
-        {"device", dev.key.to_string()},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"disabled", false},
-               {"channel", data_channel.key},
-               {"address", 0}}}
-         )}
-    };
-    auto p = x::json::Parser(j);
-    auto cfg = std::make_unique<ReadTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        client,
-        ::driver::outbox::testutil::open(client->statuses)
-    );
-    auto factory = std::make_shared<driver::pipeline::testutil::WriterFactory>();
-    auto task = common::ReadTask(
-        tsk,
-        ctx,
-        x::breaker::default_config(tsk.name),
-        std::make_unique<ReadTaskSource>(
-            std::make_shared<device::Manager>(),
-            std::move(*cfg)
-        ),
-        factory
-    );
+    auto cfg = create_base_config();
+    cfg["device"] = dev.key.to_string();
+    cfg["channels"].push_back(create_channel_config("coil", data_channel, 0));
+    auto read_task = ASSERT_NIL_P(this->create_read_task("my_task", cfg, mock_factory));
 
-    task.start("start_cmd", cancel);
-    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
+    read_task->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(3000));
     ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
     const auto stopping = std::chrono::steady_clock::now();
-    task.stop("stop_cmd", true);
+    read_task->stop("stop_cmd", true);
     EXPECT_LT(std::chrono::steady_clock::now() - stopping, std::chrono::seconds(1));
     ASSERT_EQ(ctx->statuses.size(), 2);
     const auto stop_state = ctx->statuses[1];
@@ -611,8 +503,7 @@ TEST(ReadTask, testStopEndsReadThatHoldsTurn) {
 }
 
 /// @brief it should reconnect to a restarted server on the next start.
-TEST(ReadTask, testReconnectAfterServerRestart) {
-    x::breaker::Breaker cancel;
+TEST_F(ModbusReadTest, testReconnectAfterServerRestart) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0;
@@ -622,57 +513,23 @@ TEST(ReadTask, testReconnectAfterServerRestart) {
     auto slave = std::make_unique<testutil::Slave>(slave_cfg);
     ASSERT_NIL(slave->start());
 
-    auto index_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("time_channel"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    auto data_channel = synnax::channel::Channel{
-        .name = make_unique_channel_name("data_channel"),
-        .data_type = x::telem::UINT8_T,
-        .is_index = false,
-        .index = index_channel.key
-    };
-
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    ASSERT_NIL(client->channels.create(index_channel));
-    data_channel.index = index_channel.key;
-    ASSERT_NIL(client->channels.create(data_channel));
-
-    auto rack = ASSERT_NIL_P(client->racks.create("reconnect_rack"));
-
-    auto tsk = synnax::task::Task{
-        .rack = rack.key,
-        .name = "reconnect_task",
-        .type = "modbus_read",
-    };
-    const auto j = create_coil_read_config(client, rack.key, 1502, data_channel.key);
-    auto p = x::json::Parser(j);
-    auto cfg = std::make_unique<ReadTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
-
-    auto ctx = std::make_shared<driver::task::MockContext>(
-        client,
-        ::driver::outbox::testutil::open(client->statuses)
-    );
-    auto factory = std::make_shared<driver::pipeline::testutil::WriterFactory>();
-    auto devs = std::make_shared<device::Manager>();
-
-    auto task = common::ReadTask(
-        tsk,
-        ctx,
-        x::breaker::default_config(tsk.name),
-        std::make_unique<ReadTaskSource>(devs, std::move(*cfg)),
-        factory
+    auto data_channel = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("data_channel"),
+        x::telem::UINT8_T,
+        index_channel.key
+    ));
+    auto cfg = create_base_config();
+    cfg["channels"].push_back(create_channel_config("coil", data_channel, 0));
+    auto read_task = ASSERT_NIL_P(
+        this->create_read_task("reconnect_task", cfg, mock_factory)
     );
 
-    task.start("start_cmd", cancel);
-    x::defer::defer stop([&] { task.stop("stop_cmd", true); });
+    read_task->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    ASSERT_EVENTUALLY_GE(factory->writer_opens.load(std::memory_order_acquire), 1);
-    task.stop("stop_cmd", true);
+    ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
+    read_task->stop("stop_cmd", true);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
 
     slave->stop();
@@ -680,12 +537,12 @@ TEST(ReadTask, testReconnectAfterServerRestart) {
     ASSERT_NIL(slave->start());
     x::defer::defer stop_slave([&slave] { slave->stop(); });
 
-    task.start("start_cmd_2", cancel);
+    read_task->start("start_cmd_2", this->cancel);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
     EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(ctx->statuses[2].message, "Started task");
-    ASSERT_EVENTUALLY_GE(factory->writer_opens.load(std::memory_order_acquire), 2);
-    task.stop("stop_cmd_2", true);
+    ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 2);
+    read_task->stop("stop_cmd_2", true);
 }
 
 /// @brief it should read discrete input values from Modbus device.
@@ -1198,29 +1055,16 @@ TEST_F(ModbusReadTest, testHoldsSampleRate) {
         cfg["channels"].push_back(
             create_channel_config("input_register", data_channel, 0)
         );
-        auto p = x::json::Parser(cfg);
-        auto task_cfg = std::make_unique<ReadTaskConfig>(client, p);
-        ASSERT_NIL(p.error());
-
         auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
-        auto devs = std::make_shared<device::Manager>();
-        auto task = common::ReadTask(
-            synnax::task::Task{
-                .rack = rack.key,
-                .name = "rate_test",
-                .type = "modbus_read",
-            },
-            ctx,
-            x::breaker::default_config("rate_test"),
-            std::make_unique<ReadTaskSource>(devs, std::move(*task_cfg)),
-            factory
+        auto read_task = ASSERT_NIL_P(
+            this->create_read_task("rate_test", cfg, factory)
         );
 
-        task.start("start_cmd", this->cancel);
-        x::defer::defer stop([&] { task.stop("stop_cmd", true); });
+        read_task->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { read_task->stop("stop_cmd", true); });
         ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
         std::this_thread::sleep_for(RATE_SPAN.chrono());
-        task.stop("stop_cmd", true);
+        read_task->stop("stop_cmd", true);
 
         expect_rate(
             pipeline::testutil::measured_rate(*factory->writes, index_channel.key),

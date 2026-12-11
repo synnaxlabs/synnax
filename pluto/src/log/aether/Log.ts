@@ -339,7 +339,7 @@ export class Log
     i.render = render.Context.use(ctx);
     i.stopListeningRestore?.();
     i.stopListeningRestore = i.render.on2DRestore(() => {
-      if (this.state.visible) this.requestRender();
+      if (this.state.visible) this.requestRender("layout");
     });
     i.theme = theming.use(ctx);
     i.font = theme.fontString(i.theme, { level: this.state.font, variant: "code" });
@@ -463,7 +463,7 @@ export class Log
       this.syncStatus(status);
       this.syncNewLines();
       this.loadNearEdges();
-      if (this.state.visible) this.requestRender();
+      if (this.state.visible) this.requestRender("data");
     });
     if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();
     this.syncNewLines();
@@ -472,7 +472,7 @@ export class Log
       i.render.loop.remove(this.renderKey);
       return;
     }
-    this.requestRender();
+    this.requestRender("layout");
   }
 
   private loadNearEdges(): void {
@@ -514,14 +514,15 @@ export class Log
     this.internal.render.loop.remove(this.renderKey);
   }
 
-  private requestRender(): void {
+  private requestRender(reason: render.RenderReason): void {
     this.internal.render.loop.set({
       key: this.renderKey,
       render: () => this.render(),
-      priority: "high",
+      priority: render.priorityOf(reason),
       canvases: [CANVAS],
       region: this.state.region,
       overscan: this.state.overshoot,
+      reason,
     });
   }
 

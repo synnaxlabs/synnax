@@ -57,17 +57,17 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     i.handleError = status.useErrorHandler(ctx);
     i.stopListeningRestore?.();
     i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
-      if (this.state.visible) this.requestRender("high");
+      if (this.state.visible) this.requestRender("layout");
     });
-    render.control(ctx, () => {
+    render.control(ctx, (reason, priority) => {
       if (!this.state.visible) return;
-      this.requestRender("low");
+      this.requestRender(reason, priority);
     });
     if (!this.state.visible) {
       i.renderCtx.loop.remove(this.renderKey);
       return;
     }
-    this.requestRender("high");
+    this.requestRender("layout");
   }
 
   override afterDelete(): void {
@@ -116,7 +116,10 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     }
   }
 
-  private requestRender(priority: render.Priority): void {
+  private requestRender(
+    reason: render.RenderReason,
+    priority: render.Priority = render.priorityOf(reason),
+  ): void {
     const { renderCtx } = this.internal;
     renderCtx.loop.set({
       key: this.renderKey,
@@ -125,6 +128,7 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
       canvases: CANVASES,
       region: box.construct(this.state.region),
       overscan: xy.construct(this.state.clearOverScan),
+      reason,
     });
   }
 }
