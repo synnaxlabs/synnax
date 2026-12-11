@@ -669,8 +669,8 @@ func (i *Iterator) appendSegments(
 	return dst, channel.Wrap(i.idx.Channel.Key, err)
 }
 
-// deleted returns the error of a read whose index a delete changed between the move
-// that loaded the current domain and its snapshot.
+// deleted returns the error of a read that deletes raced on each try of a move, or of
+// the lookup of its group size.
 func (i *Iterator) deleted() error {
 	return channel.Wrap(i.idx.Channel.Key, domain.ErrDeletedDuringRead)
 }
@@ -974,7 +974,7 @@ func (i *Iterator) resolveGroupSize(ctx context.Context) error {
 		stale  = true
 		err    error
 	)
-	for stale {
+	for tries := 0; stale && tries <= maxReloads; tries++ {
 		approx, stale, err = i.Cache.Distance(
 			ctx,
 			i.idx,
@@ -982,6 +982,9 @@ func (i *Iterator) resolveGroupSize(ctx context.Context) error {
 			i.bounds,
 			index.AllowDiscontinuous,
 		)
+	}
+	if stale {
+		return i.deleted()
 	}
 	if errors.Is(err, index.ErrDiscontinuous) {
 		i.groupSize = 1

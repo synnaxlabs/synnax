@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// maxReloads is the count of times that a move loads its domain again when deletes race
-// it.
+// maxReloads is the count of times that a move loads its domain again, or that the
+// lookup of the group size of a read runs again, when deletes race it.
 const maxReloads = 3
 
 // cursor moves over the domains of the channel. Each move that loads a domain takes a
