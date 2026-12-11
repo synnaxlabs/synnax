@@ -5781,6 +5781,21 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 		Entry("with the index stamped after the writes", false),
 	)
 
+	It("Should store at an end of the domain the samples that another holder of the "+
+		"claim wrote and did not commit",
+		func(ctx SpecContext) {
+			b := MustSucceed(db.OpenWriter(ctx, config(10*telem.SecondTS)))
+			a := MustSucceed(db.OpenWriter(ctx, config(10*telem.SecondTS)))
+			mustWrite(ctx, b, frameAt(10))
+			Expect(mustCommit(ctx, b)).To(Equal(10*telem.SecondTS + 1))
+			mustWrite(ctx, a, frameAt(11))
+			Expect(b.EndDomain(ctx, nil)).To(BeFalse())
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{10, 11}))
+			Expect(a.Close()).To(Succeed())
+			Expect(b.Close()).To(Succeed())
+			Expect(reports).ToNot(Receive())
+		})
+
 	It("Should store the samples before a join that the index stamps as other samples "+
 		"once it can tell, and drop the samples past it with one report for each "+
 		"writer that wrote them",

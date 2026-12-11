@@ -4982,6 +4982,60 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Entry("when skip holds the channel", true),
 					)
 					Specify(
+						"Index held commit with a zero end that stores the later "+
+							"samples of another writer of the claim, for an end of "+
+							"the domain after it",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(ctx, telem.NewSeriesSecondsTSV(10), nil),
+							)
+							MustSucceed2(
+								w2.WriteUnless(ctx, telem.NewSeriesSecondsTSV(11), nil),
+							)
+							stored := func() []telem.TimeStamp {
+								GinkgoHelper()
+								stamps := []telem.TimeStamp{}
+								for s := range MustSucceed(ReadUnary(
+									ctx,
+									db,
+									telem.TimeRangeMax,
+								)).Series() {
+									stamps = append(
+										stamps,
+										s.Unmarshal[telem.TimeStamp]()...)
+								}
+								return stamps
+							}
+							Expect(MustSucceed(w1.Commit(ctx))).
+								To(Equal(10*telem.SecondTS + 1))
+							Expect(
+								stored(),
+							).To(Equal([]telem.TimeStamp{10 * telem.SecondTS}))
+							left, skipped := MustSucceed2(w1.CommitIndexHeldUnless(
+								ctx,
+								0,
+								nil,
+								nil,
+								func() error { return nil },
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(stored()).To(Equal([]telem.TimeStamp{
+								10 * telem.SecondTS,
+								11 * telem.SecondTS,
+							}))
+							Expect(w1.EndDomainUnless(ctx, nil)).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					Specify(
 						"Index held commit that holds the claim until then returns",
 						func(ctx SpecContext) {
 							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
