@@ -1155,6 +1155,37 @@ var _ = Describe("C++ JSON Plugin", func() {
 				ExpectContent(resp, "json.gen.h").
 					ToContain(`.lower = parser.required_field<double>("lower"),`)
 			})
+			It("Should skip an absent optional list of unions or of lists", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Plain struct { port uint16 }
+					Tls struct { host string }
+					Row = Plain[]
+
+					Transport union on type {
+						plain Plain
+						tls   Tls
+					}
+
+					Cluster struct {
+						transports Transport[]?
+						grid       Row[]?
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(
+						`.transports = [&]() -> std::optional<std::vector<Transport>> {
+        if (!parser.has("transports")) return std::nullopt;`,
+						`if (this->transports.has_value()) {
+        auto arr = x::json::json::array();
+        for (const auto& item : *this->transports)`,
+						`if (this->grid.has_value()) {
+        auto arr = x::json::json::array();
+        for (const auto& inner : *this->grid)`,
+					)
+			})
 			It("Should refuse an empty required list", func() {
 				source := `
 					@cpp output "client/cpp/task"
