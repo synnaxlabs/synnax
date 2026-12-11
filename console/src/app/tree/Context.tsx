@@ -10,6 +10,7 @@
 import type { PropsWithChildren, ReactElement } from "react";
 
 import { Arc } from "@/feature/arc";
+import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
@@ -34,6 +35,7 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { FLAGS } from "@/flags";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
@@ -68,6 +70,7 @@ const TREE_ITEMS: Tree.Items = {
   ...TCP.TREE_ITEMS,
   ...Serial.TREE_ITEMS,
   ...UDP.TREE_ITEMS,
+  ...(FLAGS.typedCANBuses ? CAN.Bus.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,
