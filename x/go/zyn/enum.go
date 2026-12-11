@@ -74,7 +74,9 @@ func (e EnumZ) Dump(data any) (any, error) {
 		val = val.Elem()
 	}
 	for _, v := range e.values {
-		if reflect.DeepEqual(v, val.Interface()) {
+		enumVal := reflect.ValueOf(v)
+		converted, ok := convertLossless(val, enumVal.Type())
+		if ok && reflect.DeepEqual(converted.Interface(), v) {
 			return val.Interface(), nil
 		}
 	}

@@ -354,7 +354,6 @@ class LayoutClient:
         nav_drawer.wait_for(state="hidden", timeout=5000)
 
     def fill_input_field(self, input_label: str, value: str) -> None:
-        """Fill an input field by label."""
         input_field = (
             self.page.locator(f"text={input_label}")
             .locator("..")
@@ -397,7 +396,6 @@ class LayoutClient:
         click_past(button)
 
     def click_checkbox(self, checkbox_label: str) -> None:
-        """Click a checkbox by label."""
         checkbox = (
             self.page.locator(f"text={checkbox_label}")
             .locator("..")
@@ -863,7 +861,6 @@ class LayoutClient:
         bottom_drawer.wait_for(state="hidden", timeout=5000)
 
     def get_visualization_toolbar_title(self) -> str:
-        """Get the title from the visualization toolbar header."""
         bottom_drawer = self.page.locator(
             ".console-nav__drawer.lyra--location-bottom.lyra--visible"
         )
@@ -896,15 +893,12 @@ class LayoutClient:
         self.page.keyboard.press(key)
 
     def press_escape(self) -> None:
-        """Press the Escape key."""
         self.page.keyboard.press("Escape")
 
     def press_enter(self) -> None:
-        """Press the Enter key."""
         self.page.keyboard.press("Enter")
 
     def press_delete(self) -> None:
-        """Press the Delete key."""
         self.page.keyboard.press("Delete")
 
     def select_all(self) -> None:

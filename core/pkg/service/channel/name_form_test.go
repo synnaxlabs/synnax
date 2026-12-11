@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -262,16 +263,45 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 			taken := virtual("brk_calc_time")
 			Expect(create(ctx, &taken)).To(Succeed())
 			calc := channel.Channel{
-				Name:       "brk_calc",
-				DataType:   telem.Float64T,
-				Expression: "return 1.0",
+				Name:        "brk_calc",
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
 			}
-			Expect(create(ctx, &calc)).To(MatchError(ContainSubstring(
+			Expect(
+				create(ctx, &calc, channel.FreeIndex()),
+			).To(MatchError(ContainSubstring(
 				"cannot serve as the index for a calculated channel",
 			)))
 			Expect(bsvc.NewRetrieve().
 				Where(channel.MatchNames("brk_calc")).
 				Exists(ctx, db)).To(BeFalse())
+		})
+
+	It("Should refuse a taken index name with the text that main gives it",
+		func(ctx SpecContext) {
+			taken := virtual("brk_text_time")
+			Expect(create(ctx, &taken)).To(Succeed())
+			calc := channel.Channel{
+				Name:        "brk_text",
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Leaseholder: node.KeyFree,
+			}
+			Expect(create(ctx, &calc, channel.FreeIndex())).To(SatisfyAll(
+				MatchError(
+					func(err error) bool {
+						return errors.Is(err, channel.ErrIndexTaken)
+					},
+					"channel.ErrIndexTaken",
+				),
+				MatchError(fmt.Sprintf(
+					"channel %q already exists and cannot serve as the index for a "+
+						"calculated channel: %s",
+					taken.Name,
+					validate.ErrValidation,
+				)),
+			))
 		})
 
 	It("Should keep leading and trailing spaces as a distinct name",

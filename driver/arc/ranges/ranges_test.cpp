@@ -32,24 +32,8 @@
 namespace driver::arc::ranges {
 namespace {
 
-::arc::runtime::node::Context make_context() {
-    return ::arc::runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = ::arc::runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .mark_self_changed = [] {},
-        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
-
-::arc::types::Param str_input(const std::string &name) {
-    ::arc::types::Param p;
-    p.name = name;
-    p.type = ::arc::types::Type{.kind = ::arc::types::Kind::String};
-    return p;
-}
+using ::arc::stl::testutil::make_context;
+using ::arc::stl::testutil::str_input;
 
 ::arc::stl::testutil::NodeSpec
 spec_of(const std::string &type, const std::vector<std::string> &inputs) {

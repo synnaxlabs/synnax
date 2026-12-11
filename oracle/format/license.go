@@ -184,15 +184,9 @@ func renderBlockComment(body string) string {
 	return b.String()
 }
 
-// stripExistingLicenseHeader removes a previously-applied (possibly
-// stale-year) Synnax license header from the start of content, if one
-// is present, returning the remainder. If no header is detected, the
-// content is returned unchanged.
-//
-// Detection is conservative: we only strip when the first line is a
-// comment of the appropriate style and contains "Copyright" and
-// "Synnax Labs". This avoids ever stripping a non-header comment from
-// the top of a file.
+// stripExistingLicenseHeader returns content without its Synnax license header, or
+// content unchanged when it has none. It strips only when the first line is a comment
+// that holds "Copyright" and "Synnax Labs", so it never strips a different comment.
 func stripExistingLicenseHeader(content []byte, ext string) []byte {
 	switch ext {
 	case ".css":
