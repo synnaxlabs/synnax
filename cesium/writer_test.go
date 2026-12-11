@@ -1375,9 +1375,6 @@ var _ = Describe("Writer Behavior", func() {
 						return data, iw, dw
 					}
 
-					// openPairBehindClock opens a writer of an index that writes the
-					// stamps 10s to 13s with no commit, and a writer of two of its data
-					// channels, a and b, that each hold the samples 1 to 3.
 					// openTriple creates an index and two of its data channels a and b,
 					// and opens a writer of the index and a writer of a and b at 10 s.
 					openTriple := func(ctx SpecContext) (
@@ -1438,6 +1435,9 @@ var _ = Describe("Writer Behavior", func() {
 						)
 						Expect(skipped).To(BeTrue())
 					}
+					// openPairBehindClock opens a writer of an index that writes the
+					// stamps 10s to 13s with no commit, and a writer of two of its data
+					// channels, a and b, that each hold the samples 1 to 3.
 					openPairBehindClock := func(
 						ctx SpecContext,
 					) (a, b cesium.ChannelKey, iw, dw *cesium.Writer) {
@@ -1912,6 +1912,38 @@ var _ = Describe("Writer Behavior", func() {
 						Entry("at a prompt commit", false, true),
 						Entry("at a later commit after a held commit", true, true),
 						Entry("at Close after a held commit", true, false),
+					)
+
+					It(
+						"Should store at Close a held channel that a held commit "+
+							"promised once the clock stamps its own samples, before it "+
+							"stamps a later sample of the writer",
+						func(ctx SpecContext) {
+							idx, a, b, iw, dw := openTriple(ctx)
+							mustStamp(ctx, iw, idx, 10, 11, 12)
+							mustWrite(ctx, dw, telem.MultiFrame(
+								[]cesium.ChannelKey{a, b},
+								[]telem.Series{
+									telem.NewSeriesV[int64](1, 2, 3),
+									telem.NewSeriesV[int64](1, 2, 3),
+								},
+							))
+							mustSkipB(ctx, dw, a, b, 4)
+							end, skipped := MustSucceed2(
+								dw.Commit(ctx, set.New(a).Contains),
+							)
+							Expect(skipped).To(BeTrue())
+							Expect(end).To(BeZero())
+							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							expectNoData(ctx, a)
+							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, b))
+							Expect(f.Get(b).Series).To(HaveLen(1))
+							Expect(f.SeriesAt(0)).To(MatchSeriesDataV[int64](1, 2, 3))
+							Expect(f.SeriesAt(0).TimeRange.End).
+								To(Equal(12*telem.SecondTS + 1))
+						},
 					)
 
 					It(
