@@ -94,33 +94,42 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # The pull request gate leaves out the Gorp benchmarks, so this run compares them on
-  # main against the commit of the last green nightly run. A regression fails the run,
-  # and the relay reports it.
+  # main against the commit of the previous scheduled run, whatever its result. A
+  # regression fails one run, and the relay reports it. The next run compares against
+  # the regressed commit, so an accepted slowdown needs no action. With no new commit
+  # since the previous run, the bench does not run.
   go-bench-base:
     name: Find the Go benchmark base
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      contents: read
     outputs:
       sha: ${{ steps.base.outputs.sha }}
     timeout-minutes: 10
     steps:
-      - name: Find the commit of the last green nightly run
+      - name: Find the commit of the previous scheduled run
         id: base
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha=$(gh run list -R "$GITHUB_REPOSITORY" -w nightly.yaml -b main \
-            -s success -L 1 --json headSha --jq '.[0].headSha // empty')
-          if [ -z "$sha" ] || [ "$sha" = "$GITHUB_SHA" ]; then
+            -e schedule -L 20 --json databaseId,headSha \
+            --jq "[.[] | select(.databaseId < $GITHUB_RUN_ID)][0].headSha // empty")
+          if [ -z "$sha" ]; then
             sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" \
               --jq '.parents[0].sha')
+          else
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$GITHUB_SHA" \
+              --jq .status)
+            if [ "$status" != ahead ]; then sha=""; fi
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   go-bench:
     name: Go benchmarks
     needs: go-bench-base
+    if: needs.go-bench-base.outputs.sha != ''
     permissions:
       contents: read
       pull-requests: read
