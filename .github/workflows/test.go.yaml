@@ -745,6 +745,12 @@ jobs:
             go list -export -race -deps -test -f '{{.ImportPath}}' "${suites[@]}" \
               > /dev/null
             echo "prebuild seconds: $SECONDS"
+            go tool ginkgo build --compilers=2 --race '--ldflags=-s -w' "${suites[@]}" \
+              > /dev/null
+            echo "no-cover build seconds: $SECONDS"
+            go tool ginkgo build --compilers=2 --race '--ldflags=-s -w' "${suites[@]}" \
+              > /dev/null
+            echo "no-cover relink seconds: $SECONDS"
           fi
           go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
           echo "build seconds: $SECONDS"
