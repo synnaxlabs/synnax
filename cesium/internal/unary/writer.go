@@ -1648,14 +1648,17 @@ func (w *Writer) lastStamp(
 // target returns the count of the first samples of the session of dw that a commit of
 // the writer stores. That is through the writer's own last sample, or through the
 // samples of the domain at its last drop, and through the samples that closed holders
-// handed to the domain when that is later. A commit that ends the session, a writer
-// that did not write in the session, and a writer that writes unstored target every
-// sample of the session. The caller holds the claim's lock.
+// handed to the domain when that is later. A writer whose last write was in a domain
+// that another holder ended targets only the handed samples. A commit before an end or
+// a restart of a domain, a writer that never wrote, and a writer that writes unstored
+// target every sample of the session. The caller holds the claim's lock.
 func (w *Writer) target(dw *sharedWriter, ending bool) int64 {
 	all := dw.tracker.count(dw.Writer)
 	switch {
 	case ending:
 		return all
+	case w.ended(dw):
+		return min(all, dw.session.handedTo())
 	case w.dropped:
 		return min(all, max(w.dropTo, dw.session.handedTo()))
 	case w.wrote == dw.session && !*w.cfg.Unstored:

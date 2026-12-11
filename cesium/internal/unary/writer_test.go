@@ -4074,6 +4074,43 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							[]int64{100, 120, 130},
 						),
 					)
+					DescribeTable(
+						"Undecided of a writer whose domain another holder ended, while "+
+							"an open holder holds samples of the later domain that no "+
+							"commit stored",
+						func(ctx SpecContext, last func(SpecContext) *unary.Writer) {
+							w := last(ctx)
+							write(ctx, open(ctx, 30*telem.SecondTS), 300)
+							Expect(MustSucceed(w.Undecided())).To(BeFalse())
+						},
+						Entry(
+							"after a stored write",
+							func(ctx SpecContext) *unary.Writer {
+								Expect(unary.Write(
+									ctx,
+									indexDB,
+									10*telem.SecondTS,
+									telem.NewSeriesSecondsTSV(10, 11),
+								)).To(Succeed())
+								w := open(ctx, 10*telem.SecondTS)
+								write(ctx, w, 100, 110)
+								Expect(MustSucceed(w.Commit(ctx))).
+									To(Equal(11*telem.SecondTS + 1))
+								x := open(ctx, 15*telem.SecondTS)
+								Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+								return w
+							},
+						),
+						Entry(
+							"after a dropped write",
+							func(ctx SpecContext) *unary.Writer {
+								w := dropAfter(ctx, 120)
+								x := open(ctx, 25*telem.SecondTS)
+								Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+								return w
+							},
+						),
+					)
 					// held matches the report of the third sample of a domain that
 					// another holder ended, which no commit stored.
 					held := SatisfyAll(
