@@ -138,6 +138,8 @@ type Writer struct {
 	// len is the number of bytes written by all internal writers of the domain writer
 	// since it last ended a domain.
 	len int64
+	// committed is the number of bytes of the current file that the last commit holds.
+	committed int64
 	// lastIndexPersist is the clock reading when changes to the index were last flushed
 	// to disk.
 	lastIndexPersist time.Time
@@ -269,6 +271,7 @@ func (w *Writer) switchFile(ctx context.Context) error {
 	w.fileKey = key
 	w.internal = internal
 	w.fileSize = telem.Size(size)
+	w.committed = 0
 	return nil
 }
 
@@ -288,21 +291,30 @@ func (w *Writer) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Commit commits the domain to the DB, making it available for reading by other
-// processes. If the WriterConfig.End parameter was set, Commit will ignore the provided
-// timestamp and use the WriterConfig.End parameter instead. If the WriterConfig.End
-// parameter was not set, Commit will validate that the provided timestamp is strictly
-// greater than the previous commit. If the provided timestamp is not strictly greater
-// than the previous commit, Commit will return an error. If the domain formed by the
-// WriterConfig.Start and the provided timestamp overlaps with any other domains within
-// the DB, Commit will return an ErrWriteConflict. If
-// WriterConfig.AutoIndexPersistInterval is greater than 0, then the changes committed
-// would only be persisted to disk after the set interval.
+// CommitPrefix commits the first size bytes that the writer wrote to its domain to the
+// DB, so readers see them. size counts as Len does, so Len commits every written byte.
+// The bytes past size stay written for a later commit. The writer moves to a new file
+// only at a commit of every byte, so a file grows past its size limit while bytes past
+// size wait.
+//
+// When WriterConfig.End is set, end must not be after it, and the commit ends at
+// WriterConfig.End in place of end, unless it moves the writer to a new file.
+// CommitPrefix returns an error that wraps validate.ErrValidation when the end of the
+// commit is before the previous commit or not after WriterConfig.Start, when size is
+// past Len, or when size is before the bytes that an earlier commit or file of the
+// domain holds. It returns ErrWriteConflict when the domain overlaps another domain of
+// the DB. When WriterConfig.AutoIndexPersistInterval is positive, the commit reaches
+// disk only once the interval passes.
 //
 // When g is not nil, the commit is in g: readers see the domain as it was before the
 // commit until g publishes. A writer holds one such domain at a time, so readers also
 // see it once the writer commits to another domain or closes.
-func (w *Writer) Commit(ctx context.Context, end telem.TimeStamp, g *Group) error {
+func (w *Writer) CommitPrefix(
+	ctx context.Context,
+	end telem.TimeStamp,
+	size int64,
+	g *Group,
+) error {
 	var (
 		now = w.clock.Now()
 		// the only time we do not shouldPersist is when EnableAutoCommit and the
@@ -315,7 +327,7 @@ func (w *Writer) Commit(ctx context.Context, end telem.TimeStamp, g *Group) erro
 		w.lastIndexPersist = now
 	}
 
-	return w.commit(ctx, end, shouldPersist, g)
+	return w.commit(ctx, end, size, shouldPersist, g)
 }
 
 // Persist writes the index of the DB to disk, so that a reopen of the DB sees every
@@ -326,6 +338,7 @@ func (w *Writer) Persist() error { return w.idx.persist() }
 func (w *Writer) commit(
 	ctx context.Context,
 	end telem.TimeStamp,
+	size int64,
 	shouldPersist bool,
 	g *Group,
 ) error {
@@ -344,12 +357,21 @@ func (w *Writer) commit(
 		))
 	}
 
-	length := w.internal.Len()
+	length := w.internal.Len() - (w.len - size)
+	if size > w.len || length < w.committed {
+		return span.Error(errors.Wrapf(
+			validate.ErrValidation,
+			"commit size %d must be from %d to %d bytes",
+			size,
+			w.len-w.internal.Len()+w.committed,
+			w.len,
+		))
+	}
 	if length == 0 {
 		return nil
 	}
 
-	commitEnd, switchingFile := w.resolveCommitEnd(end)
+	commitEnd, switchingFile := w.resolveCommitEnd(end, length == w.internal.Len())
 	if err := w.validateCommitRange(commitEnd); err != nil {
 		return span.Error(err)
 	}
@@ -367,6 +389,7 @@ func (w *Writer) commit(
 	if err := w.index(ctx, ptr, shouldPersist, g); err != nil {
 		return span.Error(err)
 	}
+	w.committed = length
 
 	if switchingFile {
 		if err := w.rollover(ctx, commitEnd); err != nil {
@@ -415,13 +438,16 @@ func (w *Writer) rollover(ctx context.Context, end telem.TimeStamp) error {
 	return nil
 }
 
-// resolveCommitEnd returns whether a file change is needed, the resolved commit end,
-// and any errors.
-func (w *Writer) resolveCommitEnd(end telem.TimeStamp) (telem.TimeStamp, bool) {
+// resolveCommitEnd returns the resolved commit end, and whether a file change is
+// needed. A commit that leaves bytes of the file uncommitted never changes the file.
+func (w *Writer) resolveCommitEnd(
+	end telem.TimeStamp,
+	full bool,
+) (telem.TimeStamp, bool) {
 	// fc.Config.FileSize is the nominal file size to not exceed, in reality, this value
 	// is set to 0.8 * the actual file size cap. Therefore, we only need to switch files
 	// once we write to over 1.25 * that nominal value.
-	if w.fileSize >= w.fc.realFileSizeCap() {
+	if full && w.fileSize >= w.fc.realFileSizeCap() {
 		return end, true
 	}
 
