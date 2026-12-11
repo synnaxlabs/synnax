@@ -39,7 +39,7 @@ export interface YAxisLayout {
   /** The ticks of the axis, or null when the frame does not draw them. */
   axis: axis.Layout | null;
   /** The lines and the rules of the axis, in that order. */
-  children: render.Entry[];
+  children: render.Entry<never>[];
   /** The first error that the bounds of the axis or a child met. */
   error: Error | null;
 }

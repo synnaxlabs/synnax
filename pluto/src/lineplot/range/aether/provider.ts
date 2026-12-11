@@ -37,6 +37,10 @@ export const selectedStateZ = ranger.payloadZ.extend({
 
 export type SelectedState = z.infer<typeof selectedStateZ>;
 
+/** The range under a press. */
+export const pickedZ = z.object({ variant: z.literal("range"), range: selectedStateZ });
+export type Picked = z.infer<typeof pickedZ>;
+
 export const providerStateZ = z.object({
   visible: z.boolean().optional().default(true),
   /** The menu of the hovered range is open, so its tooltip hides. */
@@ -99,6 +103,29 @@ export interface Hit {
   cursor: xy.XY;
 }
 
+// selected returns the range of bar, with the decimal span of the x axis that a zoom
+// to it shows.
+const selected = ({ props }: Layout, { range: r, running }: Bar): SelectedState => {
+  const { coordinates, timeRange, newest } = props;
+  // A running range zooms to its newest sample, or to the axis end when not live.
+  const end = running
+    ? TimeStamp.min(r.timeRange.end, newest ?? timeRange.end)
+    : r.timeRange.end;
+  return {
+    key: r.key,
+    parent: r.parent,
+    name: r.name,
+    color: r.color,
+    labels: r.labels,
+    timeRange: r.timeRange,
+    hasChildren: r.hasChildren,
+    viewport: {
+      lower: coordinates.home(Number(r.timeRange.start.valueOf())),
+      upper: coordinates.home(Number(end.valueOf())),
+    },
+  };
+};
+
 /** The pass of the range strip and its fills. */
 export const STRIPS: render.Pass = { key: "strips", canvas: "upper2d" };
 /** The pass of the range tooltip, which draws over the bands of the breaks. */
@@ -141,7 +168,7 @@ const MAX_DELAY = 2 ** 31 - 1;
 
 export class Provider
   extends aether.Leaf<typeof providerStateZ, InternalState>
-  implements render.Element<LayoutContext, Layout, Hit>
+  implements render.Element<LayoutContext, Layout, Hit, Picked>
 {
   static readonly TYPE = "range-provider";
   static readonly stateZ = providerStateZ;
@@ -294,8 +321,7 @@ export class Provider
 
   afterDraw(layout: Layout, hit: Hit | null): void {
     const { internal: i } = this;
-    const { props, windows, count } = layout;
-    const { coordinates, timeRange, newest } = props;
+    const { windows, count } = layout;
     i.windows = windows;
     if (i.client != null) {
       i.retrieve.update(i.client, {
@@ -310,31 +336,15 @@ export class Provider
     this.redrawIn(layout.delay);
     const hovered = this.hovered(layout, hit);
     const { menuOpen, hovered: shown } = this.state;
-    let hoveredState: SelectedState | null = null;
-    if (hovered != null) {
-      const r = hovered.range;
-      // A running range zooms to its newest sample, or to the axis end when not live.
-      const end = hovered.running
-        ? TimeStamp.min(r.timeRange.end, newest ?? timeRange.end)
-        : r.timeRange.end;
-      hoveredState = {
-        key: r.key,
-        parent: r.parent,
-        name: r.name,
-        color: r.color,
-        labels: r.labels,
-        timeRange: r.timeRange,
-        hasChildren: r.hasChildren,
-        viewport: {
-          lower: coordinates.home(Number(r.timeRange.start.valueOf())),
-          upper: coordinates.home(Number(end.valueOf())),
-        },
-      };
-    }
-    if (hoveredState != null) this.setState((s) => ({ ...s, hovered: hoveredState }));
+    if (hovered != null)
+      this.setState((s) => ({ ...s, hovered: selected(layout, hovered) }));
     else if (shown != null && !menuOpen)
       this.setState((s) => ({ ...s, hovered: null }));
     if (this.state.count !== count) this.setState((s) => ({ ...s, count }));
+  }
+
+  pick(layout: Layout, { bar }: Hit): Picked {
+    return { variant: "range", range: selected(layout, bar) };
   }
 
   // hovered returns the bar that the strip draws as hovered: the held bar while the

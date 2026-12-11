@@ -73,6 +73,13 @@ export const breaksChangeZ = breaksRequestZ
   .extend({ openBreaks: z.array(z.number()) });
 export type BreaksChange = z.infer<typeof breaksChangeZ>;
 
+/** The break under a press, by the lower bound of its gap. */
+export const pickedBreakZ = z.object({
+  variant: z.literal("break"),
+  lower: z.number(),
+});
+export type PickedBreak = z.infer<typeof pickedBreakZ>;
+
 // A click opens or closes a break within this many pixels of its mark.
 const BREAK_HIT_DISTANCE = axis.BREAK_WIDTH / 2 + 2;
 
@@ -101,7 +108,7 @@ export interface XAxisLayout {
    * Each y axis followed by its lines and rules, then the range strips, of the
    * children that draw in the frame.
    */
-  children: render.Entry[];
+  children: render.Entry<range.Picked>[];
   /** The first error that the axis or a child met. */
   error: Error | null;
 }
@@ -110,12 +117,11 @@ const PASSES = [AXES, BREAKS];
 
 export class XAxis
   extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provider>
-  implements render.Element<AxisLayoutContext, XAxisLayout, Gap>
+  implements render.Element<AxisLayoutContext, XAxisLayout, Gap, PickedBreak>
 {
   static readonly TYPE = "XAxis";
   override schema = baseAxisStateZ;
   readonly passes = PASSES;
-  private hovered: number | null = null;
 
   /**
    * Lays out the axis and each y axis, line, rule, and range strip that draws in the
@@ -201,13 +207,8 @@ export class XAxis
     else this.drawBreaks(layout);
   }
 
-  afterDraw(_: XAxisLayout, hit: Gap | null): void {
-    this.hovered = hit?.bounds.lower ?? null;
-  }
-
-  /** The lower bound of the gap whose break was under the pointer, or null. */
-  get hoveredBreak(): number | null {
-    return this.hovered;
+  pick(_: XAxisLayout, hit: Gap): PickedBreak {
+    return { variant: "break", lower: hit.bounds.lower };
   }
 
   /**
