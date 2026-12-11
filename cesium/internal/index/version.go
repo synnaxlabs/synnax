@@ -36,7 +36,11 @@ func (i *Domain) Snapshot(prev uint64, held bool) (deletes uint64, ok bool) {
 // ReleaseSnapshot releases a count of deletes that Snapshot returned with ok true. It
 // panics when the caller does not hold deletes.
 func (i *Domain) ReleaseSnapshot(deletes uint64) {
-	i.DB.(*domain.DB).ReleaseSnapshot(deletes)
+	db, ok := i.DB.(*domain.DB)
+	if !ok {
+		panic("index: ReleaseSnapshot of an index that no reader holds")
+	}
+	db.ReleaseSnapshot(deletes)
 }
 
 // Version returns the index as it was at deletes, a count that the caller holds from

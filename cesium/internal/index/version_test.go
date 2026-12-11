@@ -103,6 +103,12 @@ var _ = Describe("Version", func() {
 					Expect(func() { idx.ReleaseSnapshot(3) }).
 						To(PanicWith(ContainSubstring("no reader holds")))
 				})
+
+				It("Should panic for an index whose DB is another source", func() {
+					other := &index.Domain{DB: iteratorSource{db: db}}
+					Expect(func() { other.ReleaseSnapshot(0) }).
+						To(PanicWith(ContainSubstring("no reader holds")))
+				})
 			})
 
 			Describe("Version", func() {
