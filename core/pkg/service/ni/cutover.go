@@ -34,7 +34,7 @@ import (
 // legacyMigration moves each NI device of the legacy device table into the chassis or
 // device table, by its is_chassis property, under legacy.TypedKey of its key. Each
 // moved device keeps its status. A device whose properties do not decode or whose typed
-// row is invalid is quarantined. Every NI device leaves the legacy table.
+// row is invalid is dropped. Every NI device leaves the legacy table.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
@@ -119,9 +119,7 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	for i, d := range rows {
 		var err error
 		if props[i], err = decode(d.Properties); err != nil {
-			if err = legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error()); err != nil {
-				return err
-			}
+			legacy.Drop(c.ins, d, err.Error())
 			continue
 		}
 		decoded[i] = true
@@ -181,7 +179,8 @@ func (c cutover) moveChassis(
 		Model:        d.Model,
 	}
 	if err := next.Validate(); err != nil {
-		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
+		legacy.Drop(c.ins, d, err.Error())
+		return nil
 	}
 	// Simulated hardware matches by resource name only on its own rack.
 	match := chassis.MatchSerials(next.Serial)
@@ -295,7 +294,8 @@ func (c cutover) moveDevice(
 ) error {
 	next, err := typedDevice(d, p)
 	if err != nil {
-		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
+		legacy.Drop(c.ins, d, err.Error())
+		return nil
 	}
 	next.Hardware = c.hardware(d, p.Hardware)
 	if d.Parent != nil {
@@ -315,7 +315,8 @@ func (c cutover) moveDevice(
 		)
 	}
 	if err = next.Validate(); err != nil {
-		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
+		legacy.Drop(c.ins, d, err.Error())
+		return nil
 	}
 	var found []device.Device
 	if err = c.svc.Devices.NewRetrieve().

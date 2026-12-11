@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
+import type { rack, Synnax, task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -19,6 +19,15 @@ export const nodeIdentity = (ch: { nodeId: string; field?: string }) =>
   JSON.stringify([ch.nodeId, ch.field ?? ""]);
 
 export const SCAN_TYPE = "opc_scan";
+
+/** The OPC UA scanner for the task notification rule. A rack has a configured
+ * server once it holds one. */
+export const SCANNER = {
+  scanType: SCAN_TYPE,
+  hasConfiguredDevice: async (client: Synnax, rack: rack.Key): Promise<boolean> =>
+    (await client.opcua.servers.retrieve({ where: { rack: { eq: rack } }, limit: 1 }))
+      .length > 0,
+};
 
 const scannedNodeFieldsZ = z.object({
   key: z.string().optional(),

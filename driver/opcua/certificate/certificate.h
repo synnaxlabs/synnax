@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -52,7 +53,11 @@ struct Identity {
     parse(const std::string &certificate, const std::string &private_key);
 };
 
-/// @brief makes a self-signed RSA 2048 identity for an OPC UA application.
+/// @brief the RSA key size of the identities that create makes, which CNSA 1.0 sets
+/// as the minimum.
+constexpr uint16_t KEY_BITS = 3072;
+
+/// @brief makes a self-signed RSA identity of KEY_BITS for an OPC UA application.
 /// @param application_uri the URI for the subject alternative name.
 /// @param common_name the common name of the subject.
 /// @param host the DNS name for the subject alternative name. Empty omits it.
