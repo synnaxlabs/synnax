@@ -26,9 +26,9 @@ type Cache struct {
 	stamps    map[stampKey]TimeStampApproximation
 	segments  map[segmentsKey][]Segment
 	// counts holds the count of deletes of each index at which the Cache holds its
-	// results. It starts on first, so that a read of one index allocates nothing.
-	counts []indexCount
-	first  [1]indexCount
+	// results. countArr backs it for a read of one index.
+	counts   []indexCount
+	countArr [1]indexCount
 }
 
 type indexCount struct {
@@ -62,7 +62,7 @@ func NewCache() *Cache {
 		stamps:    make(map[stampKey]TimeStampApproximation),
 		segments:  make(map[segmentsKey][]Segment),
 	}
-	c.counts = c.first[:0]
+	c.counts = c.countArr[:0]
 	return c
 }
 

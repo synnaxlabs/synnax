@@ -208,22 +208,56 @@ var _ = Describe("Cache", func() {
 		),
 	)
 
-	It("Should not serve a result that it holds from an earlier count of deletes", func(
-		ctx SpecContext,
-	) {
-		before, stale := MustSucceed2(
-			cache.Distance(ctx, idx, idx.Deletes(), tr, index.MustBeContinuous),
-		)
-		Expect(stale).To(BeFalse())
-		rewrite(ctx)
-		after, stale := MustSucceed2(
-			cache.Distance(ctx, idx, idx.Deletes(), tr, index.MustBeContinuous),
-		)
-		Expect(stale).To(BeFalse())
-		Expect(reads()).To(BeNumerically(">", 0))
-		Expect(before.Approximation).To(Equal(index.Exactly[int64](3)))
-		Expect(after.Approximation).To(Equal(index.Exactly[int64](5)))
-	})
+	DescribeTable(
+		"Should not serve a result that it holds from an earlier count of deletes",
+		func(
+			ctx SpecContext,
+			lookup func(SpecContext, *index.Cache) (any, bool, error),
+		) {
+			before, stale := MustSucceed2(lookup(ctx, cache))
+			Expect(stale).To(BeFalse())
+			rewrite(ctx)
+			after, stale := MustSucceed2(lookup(ctx, cache))
+			Expect(stale).To(BeFalse())
+			Expect(reads()).To(BeNumerically(">", 0))
+			Expect(after).ToNot(Equal(before))
+			Expect(lookup(ctx, nil)).To(Equal(after))
+		},
+		Entry(
+			"Distance",
+			func(ctx SpecContext, c *index.Cache) (any, bool, error) {
+				return c.Distance(ctx, idx, idx.Deletes(), tr, index.MustBeContinuous)
+			},
+		),
+		Entry(
+			"Stamp",
+			func(ctx SpecContext, c *index.Cache) (any, bool, error) {
+				return c.Stamp(
+					ctx,
+					idx,
+					idx.Deletes(),
+					1*telem.SecondTS,
+					3,
+					index.AllowDiscontinuous,
+				)
+			},
+		),
+		Entry(
+			"AppendSegments",
+			func(ctx SpecContext, c *index.Cache) (any, bool, error) {
+				segments, stale, err := c.AppendSegments(
+					ctx,
+					idx,
+					idx.Deletes(),
+					nil,
+					2*telem.SecondTS,
+					0,
+					3,
+				)
+				return segments, stale, err
+			},
+		),
+	)
 
 	Describe("Reset", func() {
 		It("Should read the index again after a reset", func(ctx SpecContext) {

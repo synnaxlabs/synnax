@@ -613,7 +613,7 @@ func (i *Iterator) distance(
 	}
 	v, err := i.idx.Version(i.internal.snap)
 	if err != nil {
-		return approx, channel.Wrap(i.idx.Channel.Key, err)
+		return index.DistanceApproximation{}, channel.Wrap(i.idx.Channel.Key, err)
 	}
 	approx, err = v.Distance(ctx, tr, continuous)
 	return approx, channel.Wrap(i.idx.Channel.Key, err)
@@ -643,7 +643,7 @@ func (i *Iterator) stamp(
 	}
 	v, err := i.idx.Version(i.internal.snap)
 	if err != nil {
-		return approx, channel.Wrap(i.idx.Channel.Key, err)
+		return index.TimeStampApproximation{}, channel.Wrap(i.idx.Channel.Key, err)
 	}
 	approx, err = v.Stamp(ctx, ref, offset, continuous)
 	return approx, channel.Wrap(i.idx.Channel.Key, err)
