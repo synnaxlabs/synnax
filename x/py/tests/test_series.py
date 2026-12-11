@@ -95,6 +95,13 @@ class TestSeries:
         assert s[2] == 3
         assert s.data_type == telem.DataType.INT64
 
+    @pytest.mark.parametrize("data", [[1, 2**40], 2**40, [telem.Timestamp(2**40)]])
+    def test_python_ints_to_int64(self, data: telem.CrudeSeries) -> None:
+        """Should hold Python ints as 64-bit samples on every platform"""
+        arr = telem.Series(data).to_numpy()
+        assert arr.dtype == np.int64
+        assert arr[-1] == 2**40
+
     def test_construction_from_series(self) -> None:
         """Should correctly construct the telem.Series from another telem.Series"""
         d = telem.Series([1, 2, 3], data_type=telem.DataType.INT8, alignment=12)
@@ -1305,18 +1312,6 @@ def _multi_series() -> telem.MultiSeries:
     )
 
 
-class _UFuncOperand:
-    """An array-like operand that answers every ufunc with itself."""
-
-    def __array__(
-        self, dtype: np.dtype | None = None, copy: bool | None = None
-    ) -> np.ndarray:
-        return np.array([3, 2, 1])
-
-    def __array_ufunc__(self, *args: Any, **kwargs: Any) -> Any:
-        return self
-
-
 @pytest.mark.telem
 @pytest.mark.series
 @pytest.mark.parametrize("create", [_series, _multi_series])
@@ -1375,13 +1370,6 @@ class TestArrayOperators:
         assert np.array_equal(op(a, other), op(arr, np.array(other)))
         assert np.array_equal(op(other, a), op(np.array(other), arr))
 
-    def test_matmul_ufunc_operand(self, create: Callable[[], ArrayOperators]) -> None:
-        """Should give a NumPy value from @ with an operand that has __array_ufunc__"""
-        a: Any = create()
-        other = _UFuncOperand()
-        assert a @ other == 10
-        assert other @ a == 10
-
     @pytest.mark.parametrize(
         "op", [operator.neg, operator.pos, operator.abs, operator.invert]
     )
@@ -1403,6 +1391,47 @@ class TestArrayOperators:
         """Should not be hashable, like a NumPy array"""
         with pytest.raises(TypeError):
             hash(create())
+
+
+class _Deferring:
+    """An operand that takes over every NumPy ufunc it is part of."""
+
+    def __array_ufunc__(self, ufunc: np.ufunc, method: str, *args: Any) -> Any:
+        return ("deferred", ufunc.__name__)
+
+
+@pytest.mark.telem
+@pytest.mark.series
+class TestArrayOperatorOperands:
+    @pytest.mark.parametrize(
+        "data",
+        [
+            np.array([2**63 + 1, 2**64 - 1], dtype=np.uint64),
+            np.array([0.7, 2.5], dtype=np.float32),
+            np.array([7, 9], dtype=np.int8),
+        ],
+    )
+    def test_divmod_python_scalar(self, data: np.ndarray) -> None:
+        """Should keep the dtype and exact values of NumPy when the other operand of
+        divmod is a Python scalar
+        """
+        s = telem.Series(data)
+        for got, want in (
+            (divmod(s, 3), np.divmod(data, 3)),
+            (divmod(3, s), np.divmod(3, data)),
+        ):
+            for g, w in zip(got, want, strict=True):
+                assert g.dtype == w.dtype
+                assert np.array_equal(g, w)
+
+    def test_defers_to_operand(self) -> None:
+        """Should let an operand that overrides NumPy ufuncs handle divmod and @"""
+        s = _series()
+        d: Any = _Deferring()
+        assert divmod(s, d) == ("deferred", "divmod")
+        assert divmod(d, s) == ("deferred", "divmod")
+        assert s @ d == ("deferred", "matmul")
+        assert d @ s == ("deferred", "matmul")
 
 
 @pytest.mark.telem

@@ -88,7 +88,7 @@ def _exact_float(value: float | np.floating) -> float | Fraction:
     """
     if isinstance(value, float) or not np.isfinite(value):
         return float(value)
-    # Each NumPy float widens to longdouble without loss.
+    # A long double holds every NumPy float exactly.
     return Fraction(*np.longdouble(value).as_integer_ratio())
 
 
