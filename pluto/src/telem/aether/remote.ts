@@ -183,13 +183,14 @@ class ChannelValue<V>
     props: unknown,
     conversion: Conversion<V>,
     options?: CreateOptions,
+    breakerConfig?: breaker.Config,
   ) {
     super(props);
     this.client = client;
     this.conversion = conversion;
     this.onStatusChange = options?.onStatusChange;
     this.failures = new FailureReporter(this.onStatusChange);
-    this.breaker = framer.retry.createBreaker(this.retryNotifier);
+    this.breaker = framer.retry.createBreaker(this.retryNotifier, breakerConfig);
   }
 
   value(): Result<V> {
@@ -282,12 +283,15 @@ class ChannelValue<V>
       }
     if (generation !== this.generation) return;
     this.breaker.reset();
+    const failed = this.failures.status != null;
     this.failures.reset();
     const subscription = client.feed.subscribe({
       keys: [key],
       limit: { variant: "latest", count: 1 },
     });
     [this.subscription, this.key] = [subscription, key];
+    // Listeners heard of the failure, and a channel with no samples never notifies.
+    if (failed) this.observer.notify();
     this.unwatch = client.channels.watch(key).onChange((r) => {
       if (query.Deleted.matches(r)) this.delete();
     });
@@ -773,26 +777,36 @@ export class ChannelData
   }
 }
 
-type Create = (client: Client | null, props: unknown, options?: CreateOptions) => Telem;
+type Create = (
+  client: Client | null,
+  props: unknown,
+  options?: CreateOptions,
+  breakerConfig?: breaker.Config,
+) => Telem;
 
 const REGISTRY: Record<string, Create> = {
-  [ChannelData.TYPE]: (client, props, options) =>
-    new ChannelData(client, props, options),
-  [ChannelValue.NUMBER_TYPE]: (client, props, options) =>
-    new ChannelValue(client, props, NUMBER, options),
-  [ChannelValue.STRING_TYPE]: (client, props, options) =>
-    new ChannelValue(client, props, STRING, options),
+  [ChannelData.TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelData(client, props, options, breakerConfig),
+  [ChannelValue.NUMBER_TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelValue(client, props, NUMBER, options, breakerConfig),
+  [ChannelValue.STRING_TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelValue(client, props, STRING, options, breakerConfig),
 };
 
 export class RemoteFactory {
   type = "remote";
   private readonly client: Client | null;
-  constructor(client: Client | null) {
+  private readonly breakerConfig?: breaker.Config;
+  constructor(client: Client | null, breakerConfig?: breaker.Config) {
     this.client = client;
+    this.breakerConfig = breakerConfig;
   }
 
   create(spec: Spec, options?: CreateOptions): Telem | null {
-    return REGISTRY[spec.type]?.(this.client, spec.props, options) ?? null;
+    return (
+      REGISTRY[spec.type]?.(this.client, spec.props, options, this.breakerConfig) ??
+      null
+    );
   }
 }
 
