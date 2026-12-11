@@ -102,9 +102,12 @@ struct Spill {
     x::errors::Error close_err;
     /// @brief the held segments of the closed writer that are not yet sent.
     std::deque<std::uint64_t> keys;
-    /// @brief the frames after keys that the spool refused while the Core was
-    /// reachable. They go to the Core after keys.
+    /// @brief the frames after keys that the spool refused. They go to the Core after
+    /// keys.
     std::deque<x::telem::Frame> unstored;
+    /// @brief true once the spool refuses a frame of the spill. Later writes then go
+    /// to the queue, or to a new spill.
+    std::atomic<bool> refused = false;
     /// @brief encodes and stores pending in the spool.
     std::thread thread;
 };
@@ -175,7 +178,8 @@ struct ForwarderConfig {
     /// @brief the bytes that queued frames and authority changes hold, overhead
     /// included. Forwarders that share it share one cap. A write past it goes to the
     /// spool. Without a spool, it waits for space while the Core writer is open, and
-    /// otherwise drops its frame, the newest one, and counts it.
+    /// otherwise drops its frame, the newest one, and counts it. While the spool
+    /// refuses frames, it also waits while the Core writer is open.
     std::shared_ptr<Budget> budget = std::make_shared<Budget>(
         OutageConfig{}.queue_size
     );
@@ -257,10 +261,10 @@ struct ForwarderConfig {
 /// not take in held spool segments, and the next Core writer sends them before newer
 /// frames. When it stops, the drainer gets those segments. While the queue is full,
 /// writes go to the spool, and the forwarder sends them to the Core in their place in
-/// the queue. Without a spool, a task also waits on the Core while the queue is full
-/// and the Core writer is open. Any other Core error stops it, drops and counts what it
-/// holds, and its next write returns that error. All methods are safe to call from one
-/// task thread.
+/// the queue. Without a spool, or while the spool refuses frames, a task also waits on
+/// the Core while the queue is full and the Core writer is open. Any other Core error
+/// stops it, drops and counts what it holds, and its next write returns that error.
+/// All methods are safe to call from one task thread.
 class Forwarder {
     using Op = std::variant<
         x::telem::Frame,
@@ -850,6 +854,11 @@ class Forwarder {
                 this->end_spill(**run);
                 this->hold((*run)->keys);
                 (*run)->keys.clear();
+                // The frames that the spool refused for the Core go after the keys.
+                for (const auto &fr: (*run)->unstored)
+                    if (this->store(fr)) unspooled++;
+                (*run)->unstored.clear();
+                this->spill_refused = false;
             } else {
                 // The next writer sends the change after the frames before it.
                 this->close_segment();
@@ -1176,12 +1185,10 @@ class Forwarder {
                     out = &kept;
                 }
                 if (out->empty()) continue;
-                // The frames after a refused one stay in memory, in order.
+                // The frames after a refused one stay in memory, in order. Only the
+                // frames handed to the spill before the refusal come here.
                 if (!run.unstored.empty()) {
-                    if (this->reachable)
-                        run.unstored.push_back(out->shallow_copy());
-                    else
-                        refused++;
+                    run.unstored.push_back(out->shallow_copy());
                     continue;
                 }
                 x::errors::Error err;
@@ -1193,7 +1200,9 @@ class Forwarder {
                     continue;
                 }
                 // A reachable Core can take the frame, so the spill keeps it for the
-                // Core, and later writes wait for the Core.
+                // Core, and later writes wait for the Core. Later writes go to a new
+                // spill otherwise, which tries the spool again.
+                run.refused = true;
                 if (this->reachable) {
                     run.unstored.push_back(out->shallow_copy());
                     this->spill_refused = true;
@@ -1423,13 +1432,15 @@ class Forwarder {
     };
 
     /// @returns true when the Core refuses a writer that starts at start as an overlap,
-    /// so it holds a frame at start. Any other open error stops the search.
+    /// so it holds a frame at start, and any other open error.
     std::pair<bool, x::errors::Error> held_at(const x::telem::Timestamp start) {
         auto config = this->config;
         config.start = start;
-        // The check must not take a channel from another writer.
+        // The check must not take a channel from another writer, or clash with the
+        // subject of the writer that the Core still closes.
         config.authorities = {0};
         config.err_on_unauthorized = false;
+        config.subject.key += ".check";
         auto [writer, err] = this->server->open_writer(
             config,
             std::make_shared<freighter::Canceler>()
@@ -1450,11 +1461,11 @@ class Forwarder {
     /// marked frames after them, such as after a lost writer or a Driver restart. A
     /// binary search over writer opens finds the first frame that it does not hold,
     /// and the read offset moves before it, so the next writer starts there. Without
-    /// timestamps, past the drain deadline, or when the search finds no held frame, the
-    /// next writer opens at the open time and commits each marked frame alone.
+    /// timestamps, past the drain deadline, after an open error, or when the search
+    /// finds no held frame, the next writer opens at the open time and commits each
+    /// marked frame alone.
     /// @param marked true when sent is one frame that an earlier writer sent.
-    /// @returns SPILL_STORED, SPILL_UNREAD when the read offset fails to store, or the
-    /// error of an open in the search.
+    /// @returns SPILL_STORED, or SPILL_UNREAD when the read offset fails to store.
     x::errors::Error skip_held(
         spool::Reader &reader,
         std::vector<Sent> &sent,
@@ -1500,7 +1511,9 @@ class Forwarder {
             const auto start = sent[mid].start;
             if (!start) return fallback();
             const auto [held, open_err] = this->held_at(*start);
-            if (open_err) return open_err;
+            // The next open reports the error, and the reopen goes on as without the
+            // search.
+            if (open_err) return fallback();
             if (held)
                 lo = mid + 1;
             else
@@ -2072,7 +2085,8 @@ public:
     /// the spool until the forwarder thread reaches them. The spill thread writes them
     /// to disk, and the task waits only while spill_size bytes of them wait for the
     /// disk. Without a spool, it waits for space while a Core writer is open, and
-    /// drops and counts fr while none is. interrupt() ends either wait. A frame larger
+    /// drops and counts fr while none is. While the spool refuses frames, it also waits
+    /// while a Core writer is open. interrupt() ends either wait. A frame larger
     /// than the whole budget goes through when the queue of this forwarder is empty.
     /// @param routed tells which channels of fr the task held at the write, when the
     /// control state could tell. The spool then keeps those instead of filtering fr.
@@ -2099,8 +2113,8 @@ private:
                 if (this->err) return this->err;
                 run = this->spill;
             }
-            // While the spool refuses the spill, a reachable Core takes the frame.
-            if (run == nullptr || (this->spill_refused && this->reachable)) {
+            // A spill that the spool refused takes no more frames.
+            if (run == nullptr || run->refused) {
                 auto [started, err] = this->queue_frame(fr, bytes, filtered, held);
                 if (err || started == nullptr) return err;
                 run = std::move(started);
