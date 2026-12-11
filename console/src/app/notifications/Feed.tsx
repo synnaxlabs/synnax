@@ -44,6 +44,7 @@ const HARDWARE_RULE: Notifications.Rule = {
 const RULES: Notifications.Rules = {
   ethercat_master: HARDWARE_RULE,
   ethercat_slave: EtherCAT.Slave.NOTIFICATION_RULE,
+  can_bus: HARDWARE_RULE,
   http_server: HARDWARE_RULE,
   kafka_cluster: HARDWARE_RULE,
   labjack_device: LabJack.Device.NOTIFICATION_RULE,
@@ -55,7 +56,7 @@ const RULES: Notifications.Rules = {
   sift_environment: HARDWARE_RULE,
   udp_socket: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
-  channel: Channel.NOTIFICATION_RULE,
+  calculation: Channel.CALCULATION_NOTIFICATION_RULE,
   device: Device.NOTIFICATION_RULE,
   ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,

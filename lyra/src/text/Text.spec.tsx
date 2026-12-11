@@ -298,6 +298,18 @@ describe("Text", () => {
       expect(marks(c.getByText((_, node) => node?.tagName === "P"))).toEqual(["pres"]);
     });
 
+    it("should tint a whole word within one edit of a token", () => {
+      const c = render(<Text.Text highlight="presure">inlet pressure</Text.Text>);
+      const el = c.getByText((_, node) => node?.tagName === "P");
+      expect(marks(el)).toEqual(["pressure"]);
+      expect(el.textContent).toBe("inlet pressure");
+    });
+
+    it("should tint a word after a slash", () => {
+      const c = render(<Text.Text highlight="close">open/close state</Text.Text>);
+      expect(marks(c.getByText((_, node) => node?.tagName === "P"))).toEqual(["close"]);
+    });
+
     it("should not tint a token inside a word", () => {
       const c = render(<Text.Text highlight="sure">pressure</Text.Text>);
       const el = c.getByText("pressure");
@@ -316,6 +328,22 @@ describe("Text", () => {
         </Text.Text>,
       );
       expect(c.getByText("pressure").querySelector("mark")).toBeNull();
+    });
+
+    describe("firstMatch", () => {
+      it("should return 0 when the first word matches", () => {
+        expect(Text.firstMatch("Pressure at the inlet", "press")).toBe(0);
+      });
+
+      it("should find a word after a separator", () => {
+        expect(Text.firstMatch("inlet_pressure", "pre")).toBe(6);
+        expect(Text.firstMatch("tank.oxygen", "OX")).toBe(5);
+      });
+
+      it("should return -1 when no word matches", () => {
+        expect(Text.firstMatch("pressure", "sure")).toBe(-1);
+        expect(Text.firstMatch("pressure", "")).toBe(-1);
+      });
     });
 
     describe("Editable", () => {

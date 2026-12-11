@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, labjack, type rack, serial, task, udp } from "@synnaxlabs/client";
+import { can, device, labjack, type rack, serial, task, udp } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -16,6 +16,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Notifications } from "@/app/notifications";
+import { createCalculation } from "@/feature/channel/testutil";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -186,6 +187,18 @@ describe("Notifications.useForward", () => {
     expect(screen.queryByText(scannerMessage)).toBeNull();
   });
 
+  // The Core writes "Calculation running" when a calculation recovers.
+  it("should notify a calculation status only when it is a problem", async () => {
+    const owner = await createCalculation(client);
+    await renderForward();
+    const running = await writeStatus(client, owner, "success");
+    await settleWrites(client);
+    expect(screen.queryByText(running)).toBeNull();
+    expect(
+      await screen.findByText(await writeStatus(client, owner, "error")),
+    ).toBeTruthy();
+  });
+
   it("should notify a device warning only after 5 s", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout"],
@@ -215,6 +228,26 @@ describe("Notifications.useForward", () => {
     await settleWrites(client);
     expect(screen.queryByText("Connection not monitored")).toBeNull();
     const message = await writeStatus(client, udp.socket.resourceID(s.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a CAN bus warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const b = await client.can.buses.create({
+      rack: r.key,
+      name: uniqueName("bus"),
+      interface: "can0",
+    });
+    await settleWrites(client);
+    const message = await writeStatus(client, can.bus.resourceID(b.key), "warning");
     await settleWrites(client);
     expect(screen.queryByText(message)).toBeNull();
     act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));

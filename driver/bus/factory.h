@@ -112,12 +112,8 @@ struct FactoryConfig {
     std::string kind;
     /// @brief connect acquires the connection to a device.
     Connect<Properties> connect;
-    /// @brief retrieve reads the device of a task. Defaults to the legacy device with
-    /// the key.
-    Retrieve<Properties> retrieve = [](const synnax::Synnax &client,
-                                       const std::string &key) {
-        return retrieve_device<Properties>(client.devices, key);
-    };
+    /// @brief retrieve reads the device of a task.
+    Retrieve<Properties> retrieve;
     /// @brief report_status returns the report that sets the status of a device.
     /// Defaults to the status of the legacy device.
     ReportStatus<Properties> report_status = bus::report_status<Properties>;
