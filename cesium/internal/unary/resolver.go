@@ -71,8 +71,8 @@ type tableKey struct {
 }
 
 // deleteCount is the count of deletes of a DB at which a cursor loaded its domain.
-// known is false when a delete changed the count during the load, so no count names
-// the domain.
+// known is false when a delete changed the count during the load, so no count names the
+// domain.
 type deleteCount struct {
 	n     uint64
 	known bool
