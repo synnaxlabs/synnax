@@ -187,8 +187,6 @@ Synnax does not yet meet these points. Each has a plan, but no date:
 - **FIPS 140-3** -> no build uses a validated cryptographic module. `--fips` changes
   only the password hash. The plan is a build of the Core and the Driver with validated
   modules.
-- **OPC UA Driver certificate** -> RSA-2048. The plan is RSA-3072.
-- **License keys** -> signed with ML-DSA-44. The plan is ML-DSA-87.
 - **Token hashes** -> the Core stores SHA-256 hashes of session tokens and API keys. The
   plan is SHA-384.
 
@@ -218,13 +216,13 @@ Synnax does not yet meet these points. Each has a plan, but no date:
 
 ### Triage
 
-| Question                                                         | Answer                                                                                                                                                                                                             |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Which products will be PQC-ready before the end of 2030?         | The Core supports ML-KEM key exchange and ML-DSA certificates now. The [known gaps](#known-gaps) remain open.                                                                                                      |
-| Which components need hardware replacement or re-architecture?   | None. Each change ships as software.                                                                                                                                                                               |
-| Do you support hybrid modes, and when will you move to PQC-only? | Yes. `--key-exchange=hybrid` accepts only hybrid and ML-KEM groups. `--key-exchange=cnsa2` accepts MLKEM1024, which is PQC-only. ML-DSA certificates are PQC-only. Synnax has no date to remove the hybrid groups. |
-| How do you consider customer risk when you order PQC work?       | We do work that blocks a customer deadline first, such as CNSA 2.0 from 2027-01-01. Then we do the work that reaches the most customers.                                                                           |
-| What governance oversees your PQC transition?                    | The Synnax engineering team owns it. Each gap is a tracked issue. Each change to the cryptography also updates this page.                                                                                          |
+| Question                                                         | Answer                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Which products will be PQC-ready before the end of 2030?         | The Core supports ML-KEM key exchange and ML-DSA certificates now. The [known gaps](#known-gaps) remain open.                                                                                                                                                                                                          |
+| Which components need hardware replacement or re-architecture?   | None. Each change ships as software.                                                                                                                                                                                                                                                                                   |
+| Do you support hybrid modes, and when will you move to PQC-only? | Yes. `--key-exchange=hybrid` accepts only hybrid and ML-KEM groups. `--key-exchange=cnsa2` accepts only SecP384r1MLKEM1024, a hybrid of ECDH P-384 and ML-KEM-1024, and MLKEM1024. No mode accepts only PQC groups for key exchange. ML-DSA certificates are PQC-only. Synnax has no date to remove the hybrid groups. |
+| How do you consider customer risk when you order PQC work?       | We do work that blocks a customer deadline first, such as CNSA 2.0 from 2027-01-01. Then we do the work that reaches the most customers.                                                                                                                                                                               |
+| What governance oversees your PQC transition?                    | The Synnax engineering team owns it. Each gap is a tracked issue. Each change to the cryptography also updates this page.                                                                                                                                                                                              |
 
 ### Implement
 
