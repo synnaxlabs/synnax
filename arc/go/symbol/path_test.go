@@ -266,6 +266,16 @@ var _ = Describe("Paths", func() {
 			Expect(root.ResolvedChannels()).To(BeEmpty())
 		})
 
+		It("Should record nothing for a declaration that takes the name of a channel",
+			func(ctx SpecContext) {
+				MustSucceed(root.Add(ctx, symbol.Symbol{
+					Name: "other",
+					Kind: symbol.KindConstant,
+					Type: types.F64(),
+				}))
+				Expect(root.ResolvedChannels()).To(BeEmpty())
+			})
+
 		It("Should record nothing for a lookup by key", func(ctx SpecContext) {
 			MustSucceed(root.ResolveChannelKey(ctx, 2024))
 			Expect(root.ResolvedChannels()).To(BeEmpty())
