@@ -701,8 +701,8 @@ var _ = Describe("Read task", func() {
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/line7", field("v", data[0], ""),
 				)))
-				port := broker.port
-				broker.stop()
+				broker.refusing.Store(true)
+				broker.dropClients()
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -710,7 +710,7 @@ var _ = Describe("Read task", func() {
 					g.Expect(stat.Description).To(Equal("broker is not connected"))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}, 5*time.Second).Should(Succeed())
-				broker = startBroker(port)
+				broker.refusing.Store(false)
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
 					10*time.Second,
@@ -731,8 +731,7 @@ var _ = Describe("Read task", func() {
 			"Should start with a warning when the broker is down",
 			func(ctx SpecContext) {
 				_, data := createIndexed(ctx, telem.Float64T)
-				port := broker.port
-				broker.stop()
+				broker.refusing.Store(true)
 				t := newTask(
 					ctx,
 					rackKey,
@@ -751,7 +750,7 @@ var _ = Describe("Read task", func() {
 					g.Expect(stat.Description).To(Equal("broker is not connected"))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).Should(Succeed())
-				broker = startBroker(port)
+				broker.refusing.Store(false)
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
 					10*time.Second,
