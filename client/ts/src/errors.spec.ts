@@ -72,13 +72,21 @@ const isTypedClass = (value: unknown): value is errors.TypedClass =>
   typeof value.TYPE === "string" &&
   "matchExact" in value;
 
-const payloadData = (type: string): string =>
-  type === PathError.TYPE
-    ? JSON.stringify({
-        path: ["a"],
-        error: errors.encode(new ValidationError("message")),
-      })
-    : "message";
+const PAYLOAD_DATA = new Map([
+  [
+    PathError.TYPE,
+    JSON.stringify({
+      path: ["a"],
+      error: errors.encode(new ValidationError("message")),
+    }),
+  ],
+  [
+    ExpressionChangedError.TYPE,
+    JSON.stringify({ key: uuid.create(), expression: "return 1" }),
+  ],
+]);
+
+const payloadData = (type: string): string => PAYLOAD_DATA.get(type) ?? "message";
 
 describe("decode", () => {
   test("decodes every error type the Core sends to its own class", async () => {
