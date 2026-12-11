@@ -172,10 +172,11 @@ func (e *clockEntry) handOver(ctx context.Context, ts *cesium.DB) {
 }
 
 // handTo hands the writer of e to leader through a writer of cfg. A handoff that closes
-// the writer syncs it, so it clears the marks of every member as sync does. A handoff
-// that fails drops the samples of an owner that left with uncommitted samples, and logs
-// a warning. When the handoff refused the writer, leader then opens a writer of its
-// own. Otherwise, leader keeps the error of the handoff. The caller holds e.mu.
+// the writer syncs it, so it clears the marks of every member as sync does, and a close
+// that fails records its error as the loss of each marked member. A handoff that fails
+// drops the samples of an owner that left with uncommitted samples, and logs a warning.
+// When the handoff refused the writer, leader then opens a writer of its own.
+// Otherwise, leader keeps the error of the handoff. The caller holds e.mu.
 func (e *clockEntry) handTo(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -185,9 +186,10 @@ func (e *clockEntry) handTo(
 	owner, old := e.owner, e.w
 	w, err := ts.Handoff(ctx, e.w, cfg)
 	if w != old {
-		// A refused handoff closed the old writer, whose sync may have failed.
-		if errors.Is(err, cesium.ErrHandoffRefused) {
-			e.loseMarked(nil, err)
+		// The handoff closed the old writer, and a second Close returns the error of
+		// that close, which the error of the handoff does not tell apart.
+		if closeErr := old.Close(); closeErr != nil {
+			e.loseMarked(nil, closeErr)
 		}
 		e.syncs.Add(1)
 	}
