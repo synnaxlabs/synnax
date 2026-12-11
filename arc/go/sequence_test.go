@@ -10772,6 +10772,21 @@ var _ = Describe("Sequence", func() {
 			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
 		})
 
+		It("Should bind the named arguments of a variable that names a copy", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			a := fill(valve=valve_a, limit=10)
+			start_a == 1 => a`)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+		})
+
 		It("Should start one copy of a body from two flows that name a variable", func(
 			ctx SpecContext,
 		) {

@@ -203,6 +203,29 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			}
 			a := hold(valve_a)
 		`),
+		Entry("a variable that a call of a sequence by name declares", `
+			a := main(valve=valve_a, limit=50.0)
+			start => a
+		`),
+		Entry("a variable that a call by name on many lines declares", `
+			a := main(
+				valve=valve_a,
+				limit=50.0,
+			)
+			start => a
+		`),
+		Entry("a variable that a call of a stage by name declares", `
+			stage hold(out chan f64) {
+				0.0 -> out
+			}
+			a := hold(out=valve_a)
+		`),
+		Entry("a variable in a stage that a call by name declares", `
+			stage holder {
+				a := main(valve=valve_a, limit=50.0)
+				start => a
+			}
+		`),
 		Entry("a variable that the name of a sequence declares", `
 			sequence plain {
 				1.0 -> valve_a
@@ -516,6 +539,18 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			"a value for a channel parameter in a declaration",
 			`a := main(50.0, 1.0)`,
 			"channel expected: argument for parameter 'valve' of sequence 'main' must be a channel",
+		),
+		Entry("a missing argument by name in a declaration", `a := main(limit=50.0)`,
+			"missing required argument: parameter 'valve' of sequence 'main'"),
+		Entry(
+			"an unknown parameter name in a declaration",
+			`a := main(gain=50.0, valve=valve_a)`,
+			"unknown parameter: 'gain' for sequence 'main'",
+		),
+		Entry(
+			"a parameter bound two times in a declaration",
+			`a := main(limit=1.0, limit=2.0)`,
+			"duplicate argument: parameter 'limit' of sequence 'main'",
 		),
 		Entry("an extra argument", `start => main(50.0, valve_a, valve_b)`,
 			"too many arguments: sequence 'main' takes at most 2"),

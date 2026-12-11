@@ -716,6 +716,23 @@ pb_fold_src -> $seq_folder.pb_fold_seq_relay
 $seq_folder.pb_fold_seq_relay -> $stage_folder.pb_fold_stage_relay
 $stage_folder.pb_fold_stage_relay -> pb_fold_out
 
+// ──── named arguments in the declaration of a variable ────
+sequence named_seq(at chan f32, value f32) {
+    stage run {
+        value -> at
+    }
+}
+stage named_stage(at chan f32, value f32) {
+    value -> at
+}
+named_seq_var := named_seq(
+    value=5,
+    at=pb_named_seq_at,
+)
+named_stage_var := named_stage(value=6, at=pb_named_stage_at)
+pb_start => named_seq_var
+pb_start => named_stage_var
+
 // ──── a stage of the caller as an argument ────
 stage arg_watch(level chan f32, target stage) {
     level > 10 => target
@@ -971,6 +988,8 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_fold_seq_at": F32,
     "pb_fold_stage_at": F32,
     "pb_fold_out": F32,
+    "pb_named_seq_at": F32,
+    "pb_named_stage_at": F32,
     "pb_arg_step_at": F32,
     "pb_arg_own_alive_a": F32,
     "pb_arg_own_alive_b": F32,
@@ -1092,22 +1111,25 @@ class ParameterizedBodies(ArcCase):
     34. A variable of a sequence and a variable of a stage each have the name of a
         folder of channels. A line writes a channel of each folder by its path, and
         a line reads it. Each variable still starts its copy.
-    35. An inline call passes a stage of its sequence to a stage parameter. A line
+    35. A variable of a sequence and a variable of a stage each name a copy that a
+        call with named arguments declares, in an order that is not the order of
+        the parameters. Each copy gets the value of the argument with its name.
+    36. An inline call passes a stage of its sequence to a stage parameter. A line
         of the called stage names the parameter, and the sequence goes to that
         stage.
-    36. Two calls of one stage each pass a variable of one sequence to a sequence
+    37. Two calls of one stage each pass a variable of one sequence to a sequence
         parameter. A line that names a stage of the parameter starts the copy of
         the sequence of that variable at the stage, and the stage that holds the
         line ends. The copy of the other variable does not start.
-    37. A call passes a variable that a line starts to a sequence parameter. A line
+    38. A call passes a variable that a line starts to a sequence parameter. A line
         that names a stage of the parameter moves the copy of the sequence of the
         variable to that stage.
-    38. A call passes a variable of a sequence with no parameters. A line that names
+    39. A call passes a variable of a sequence with no parameters. A line that names
         the parameter starts the copy of the sequence from its first stage.
-    39. An inline names a sequence parameter. It runs a new copy of the sequence in
+    40. An inline names a sequence parameter. It runs a new copy of the sequence in
         place. With a stage after the parameter, the new copy of the sequence
         starts at that stage.
-    40. An inline call passes its sequence parameter to a second stage. A line of
+    41. An inline call passes its sequence parameter to a second stage. A line of
         the second stage starts the copy of the sequence that the first call got.
     """
 
@@ -1209,6 +1231,7 @@ class ParameterizedBodies(ArcCase):
         self._verify_start_from_an_exit()
         self._verify_two_variables_that_start_each_other()
         self._verify_folder_with_the_name_of_a_variable()
+        self._verify_named_arguments_of_a_variable()
         self._verify_step_as_an_argument()
         self._verify_a_variable_for_each_call()
         self._verify_variable_as_an_argument()
@@ -1658,6 +1681,11 @@ class ParameterizedBodies(ArcCase):
         self.log("Writing pb_fold_src=7 to go through the channel of each folder")
         self.writer.write("pb_fold_src", 7.0)
         self.wait_for_eq("pb_fold_out", 7)
+
+    def _verify_named_arguments_of_a_variable(self) -> None:
+        self.log("Each copy must write the value of the argument named value")
+        self.wait_for_eq("pb_named_seq_at", 5)
+        self.wait_for_eq("pb_named_stage_at", 6)
 
     def _verify_step_as_an_argument(self) -> None:
         self.wait_for_eq("pb_arg_step_at", 1)
