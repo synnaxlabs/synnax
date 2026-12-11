@@ -49,7 +49,7 @@ import {
   type ReactElement,
   useImperativeHandle,
 } from "react";
-import { beforeAll, expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
+import { expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -111,9 +111,15 @@ export const createChannelReadOnlyClient = async (
 /**
  * Creates a client that may read but not update tasks, so a task form stays in
  * preview mode.
+ * @param reads - Further types the client may read, such as the servers of the task.
  */
-export const createTaskReadOnlyClient = async (client: Client): Promise<Client> =>
-  await createTestClientWithGrants(client, { retrieve: TASK_FORM_READS });
+export const createTaskReadOnlyClient = async (
+  client: Client,
+  reads: resource.ID[] = [],
+): Promise<Client> =>
+  await createTestClientWithGrants(client, {
+    retrieve: [...TASK_FORM_READS, ...reads],
+  });
 
 export type TaskFormValues = Record<string, unknown>;
 
@@ -586,13 +592,12 @@ const renderTaskFormTabSteps = async (
 };
 
 /**
- * Loads the modules of a domain's lazy task forms before the specs of a file run, so a
- * cold load counts against the hook timeout and not the first spec that renders a form.
+ * Loads the modules of a domain's lazy task forms. Await it at the top level of a spec
+ * file, so the cold load runs while the file imports, which no timeout bounds.
  */
-export const preloadForms = (forms: Forms): void =>
-  beforeAll(async () => {
-    await Promise.all(Object.values(forms).map(async (Form) => await Form.preload()));
-  });
+export const preloadForms = async (forms: Forms): Promise<void> => {
+  await Promise.all(Object.values(forms).map(async (Form) => await Form.preload()));
+};
 
 /**
  * Waits for a wrapForm task form to leave preview mode. The form renders read-only
