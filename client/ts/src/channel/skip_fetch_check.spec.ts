@@ -16,34 +16,43 @@ import { countRequests, createTestClient } from "@/testutil";
 
 const RETRIEVE = "/channel/retrieve";
 
-/** Holds each response of a target from hold() until release(). */
+/** Holds each response of a target that comes between hold() and close(). */
 class ResponseHold {
   readonly middleware: Middleware;
-  held = 0;
-  private gate: Promise<void> | null = null;
-  private open: () => void = () => {};
+  private holding = false;
+  private readonly waiting: Array<() => void> = [];
 
   constructor(target: RegExp) {
     this.middleware = async (ctx, next) => {
       const out = await next(ctx);
-      const { gate } = this;
-      if (gate != null && target.test(ctx.target)) {
-        this.held++;
-        await gate;
-      }
+      if (this.holding && target.test(ctx.target))
+        await new Promise<void>((resolve) => this.waiting.push(resolve));
       return out;
     };
   }
 
+  /** The number of responses held now. */
+  get held(): number {
+    return this.waiting.length;
+  }
+
   hold(): void {
-    this.gate = new Promise((resolve) => {
-      this.open = resolve;
-    });
+    this.holding = true;
+  }
+
+  /** Stops holding later responses, and keeps the held ones. */
+  close(): void {
+    this.holding = false;
+  }
+
+  /** Releases the oldest held response. */
+  releaseNext(): void {
+    this.waiting.shift()?.();
   }
 
   release(): void {
-    this.gate = null;
-    this.open();
+    this.close();
+    this.waiting.splice(0).forEach((resolve) => resolve());
   }
 }
 
@@ -87,5 +96,34 @@ describe("Check: the fetch after reads that a write kept out", () => {
     await sleep.sleep(TimeSpan.milliseconds(300));
     // The held read, then one fetch that starts after the write.
     expect(reads()).toHaveLength(2);
+  });
+
+  it("Should fetch a channel once when a kept-out read lands late", async () => {
+    const { store } = client.channels;
+    const requests = await countRequests(client);
+    const reads = (): unknown[] =>
+      requests.to(RETRIEVE).filter((req) => JSON.stringify(req).includes(`${ch.key}`));
+    retrieves.hold();
+    const first = store.retrieve([ch.key], { refresh: true });
+    await expect.poll(() => retrieves.held).toBe(1);
+    const second = store.retrieve([ch.key], { refresh: true });
+    try {
+      await expect.poll(() => retrieves.held).toBe(2);
+      retrieves.close();
+      // A write with no seq while nothing is pending, as after a create.
+      store.set(ch);
+      retrieves.releaseNext();
+      await first;
+      // The first skip starts a fetch that reads after the write.
+      await expect.poll(() => reads().length).toBe(3);
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      retrieves.releaseNext();
+      await second;
+      await sleep.sleep(TimeSpan.milliseconds(300));
+    } finally {
+      retrieves.release();
+      await Promise.allSettled([first, second]);
+    }
+    expect(reads()).toHaveLength(3);
   });
 });
