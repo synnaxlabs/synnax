@@ -198,7 +198,7 @@ vent_cmd == 1 => lib.tank_a.vent
 				Line:      line,
 				StartChar: char,
 				Length:    4,
-				TokenType: lsp.SemanticTokenTypeFunction,
+				TokenType: tokenTypeStage,
 			}))
 		},
 		Entry("after a flow", local, uint32(10), uint32(24)),

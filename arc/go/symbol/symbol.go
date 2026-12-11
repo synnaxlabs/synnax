@@ -329,6 +329,9 @@ type Symbol struct {
 	// localChannelLimit bounds the IDs of the root counter, which key the
 	// program-local channels. Set on the root only.
 	localChannelLimit int
+	// channelNamesHidden makes the diagnostics of the root omit each channel, path, and
+	// folder that its programs do not write. Set on the root only.
+	channelNamesHidden bool
 }
 
 // RootOption configures a root built by NewRoot.
@@ -343,6 +346,13 @@ func WithModules(r ModuleResolver) RootOption {
 // channel only by a path that Arc can read. The default is the zero parser.Config.
 func WithParserConfig(cfg parser.Config) RootOption {
 	return func(root *Symbol) { root.parserConfig = cfg }
+}
+
+// WithChannelNamesHidden sets whether the diagnostics of the root omit each channel,
+// path, and folder that its programs do not write. Hide them when the resolver of the
+// root finds channels that a reader of the diagnostics may not see.
+func WithChannelNamesHidden(hidden bool) RootOption {
+	return func(root *Symbol) { root.channelNamesHidden = hidden }
 }
 
 // DefaultLocalChannelLimit is the default and the largest limit on the program-local
@@ -899,6 +909,7 @@ func (s *Symbol) resolvePath(
 		scope:   s,
 		channel: true,
 		keyword: keyword,
+		before:  n.Before,
 	})
 }
 
@@ -1001,7 +1012,7 @@ func (s *Symbol) BodyMember(path string) *Symbol {
 
 // StageHolder returns the first stage that path goes into under s and the path to it.
 func (s *Symbol) StageHolder(path string) (*Symbol, string) {
-	if path == "" {
+	if path == "" || s.BodyMember(path) == nil {
 		return nil, ""
 	}
 	var to []string
@@ -1009,9 +1020,7 @@ func (s *Symbol) StageHolder(path string) (*Symbol, string) {
 		if s.Kind == KindStage {
 			return s, strings.Join(to, ".")
 		}
-		if s = s.namedBody(segment); s == nil {
-			return nil, ""
-		}
+		s = s.namedBody(segment)
 		to = append(to, segment)
 	}
 	return nil, ""
@@ -1189,6 +1198,10 @@ func (s *Symbol) Search(ctx context.Context, term string) ([]*Symbol, error) {
 }
 
 func keepAll(*Symbol) bool { return true }
+
+func isChannel(s *Symbol) bool { return s.Kind == KindChannel }
+
+func isNotChannel(s *Symbol) bool { return s.Kind != KindChannel }
 
 // search is Search over the symbols that keep accepts, so a symbol that keep refuses
 // never hides another of its name.

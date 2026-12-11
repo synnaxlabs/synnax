@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	gomegatypes "github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
@@ -65,26 +66,29 @@ var _ = Describe("Loader", func() {
 				Type: types.Chan(types.String()),
 				ID:   103,
 			},
+			{
+				Name: "m.a.cmd8",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.U8()),
+				ID:   104,
+			},
 		}
 	)
 	BeforeEach(func() {
 		sources = map[string]string{}
 		loads = map[string]int{}
 	})
+	source := func(_ context.Context, path string) (text.Text, error) {
+		loads[path]++
+		src, ok := sources[path]
+		if !ok {
+			return text.Text{}, errors.Wrapf(symbol.ErrModuleNotFound, "%q", path)
+		}
+		return text.Text{Raw: src}, nil
+	}
 	newRoot := func() *symbol.Symbol {
 		loader := text.NewLoader(text.LoaderConfig{
-			Source: func(_ context.Context, path string) (text.Text, error) {
-				loads[path]++
-				src, ok := sources[path]
-				if !ok {
-					return text.Text{}, errors.Wrapf(
-						symbol.ErrModuleNotFound,
-						"%q",
-						path,
-					)
-				}
-				return text.Text{Raw: src}, nil
-			},
+			Source:   source,
 			Channels: chans,
 			Ambient:  stl.NewSymbols,
 		})
@@ -147,6 +151,8 @@ hidden := fill(out8)
 			),
 			Entry("a flow that names it by the alias of the module",
 				"import m as mm\n\ntrig == 1 => mm.a.close"),
+			Entry("a write to a channel path that starts with its name",
+				"import m\n\ntrig == 1 => m.a\ntrig -> m.a.cmd8"),
 			Entry("a variable that names it", "import m\n\nu := m.a\ntrig == 1 => u"),
 			Entry("a stage of a variable that names it",
 				"import m\n\nu := m.a\ntrig == 1 => u.close"),
@@ -189,6 +195,16 @@ hidden := fill(out8)
 				"[E3000]: not callable: 'm.a' names a variable of a sequence and takes "+
 					"no arguments",
 			),
+			Entry(
+				"a call of a stage of the variable in a flow",
+				"import m\n\ntrig == 1 => m.a.close(out8)",
+				"[E3000]: not callable: 'm.a' names a variable of a sequence and "+
+					"takes no arguments",
+			),
+			Entry("a variable that names a stage of the variable",
+				"import m\n\nb := m.a.close",
+				"3:0 error [E3010]: invalid assignment: 'b' cannot name the member "+
+					"'m.a.close'"),
 			Entry("an arrow in front of the variable",
 				"import m\n\ntrig -> m.a",
 				"'->' cannot start a stage or sequence, use '=>'"),
@@ -309,6 +325,38 @@ export waiter := starter
 			})
 		})
 	})
+
+	DescribeTable("Should give the hint of a member that a module does not hold",
+		func(ctx SpecContext, hidden bool, hint gomegatypes.GomegaMatcher) {
+			sources["pumps"] = `export func f() i64 { return 1 }`
+			loader := text.NewLoader(text.LoaderConfig{
+				Source:             source,
+				Channels:           chans,
+				Ambient:            stl.NewSymbols,
+				ChannelNamesHidden: hidden,
+			})
+			root := symbol.NewRoot(
+				chans,
+				stl.NewSymbols(),
+				symbol.WithModules(loader),
+				symbol.WithChannelNamesHidden(hidden),
+			)
+			_, diag := text.Analyze(
+				ctx,
+				parse("import pumps\nfunc g() u8 { return pumps.trog }"),
+				root,
+			)
+			Expect(diag.String()).To(SatisfyAll(ContainSubstring("trog"), hint))
+		},
+		Entry("with the similar channel on a root that shows channel names",
+			false,
+			ContainSubstring("trig"),
+		),
+		Entry("with no channel on a root that hides channel names",
+			true,
+			Not(ContainSubstring("trig")),
+		),
+	)
 
 	Describe("Resolution", func() {
 		It(

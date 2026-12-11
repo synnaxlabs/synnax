@@ -105,6 +105,11 @@ func (h *MockErrorHandler) HandleError(_ context.Context, nodeKey string, err er
 	}{err, nodeKey})
 }
 
+// tickAt runs the timer tick cycle of s at elapsed.
+func tickAt(ctx context.Context, s *scheduler.Scheduler, elapsed telem.TimeSpan) {
+	s.Next(ctx, node.Cycle{Elapsed: elapsed, Reason: node.ReasonTimerTick})
+}
+
 // stratum builds a Members slice from the given member list, representing
 // one execution stratum within a parallel scope.
 func stratum(members ...ir.Member) ir.Members { return members }
@@ -291,13 +296,7 @@ var _ = Describe("Scheduler", func() {
 			"Should run Next on an empty program without panicking",
 			func(ctx SpecContext) {
 				s := build(ir.IR{})
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 			},
 		)
 
@@ -317,13 +316,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(mocks["A"].NextCalled).To(Equal(1))
 				Expect(mocks["B"].NextCalled).To(Equal(1))
 				Expect(mocks["C"].NextCalled).To(Equal(1))
@@ -342,27 +335,9 @@ var _ = Describe("Scheduler", func() {
 					rootScope(ir.Member{NodeKey: new("A")}),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 2 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 3 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
+				tickAt(ctx, s, 2*telem.Microsecond)
+				tickAt(ctx, s, 3*telem.Microsecond)
 				// A has no inputs, so it is an entry node: one run per activation.
 				Expect(nodeA.NextCalled).To(Equal(1))
 			},
@@ -382,13 +357,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeA.NextCalled).To(Equal(1))
 				Expect(nodeB.NextCalled).To(Equal(0))
 			},
@@ -409,13 +378,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeA.NextCalled).To(Equal(1))
 				Expect(nodeB.NextCalled).To(Equal(1))
 			},
@@ -440,25 +403,13 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeA.NextCalled).To(Equal(1))
 				Expect(nodeB.NextCalled).To(Equal(0))
 
 				// Flip A's output truthy; now the conditional edge fires.
 				nodeA.SetTruthy(0)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 2 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, 2*telem.Microsecond)
 				Expect(nodeB.NextCalled).To(Equal(1))
 			},
 		)
@@ -491,31 +442,13 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				// Trigger ran but didn't mark; A is in phase 1 with no
 				// change pending, so it shouldn't have executed.
 				Expect(nodeA.NextCalled).To(Equal(0))
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 2 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, 2*telem.Microsecond)
 				Expect(nodeA.NextCalled).To(Equal(1))
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 3 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, 3*telem.Microsecond)
 				Expect(nodeA.NextCalled).To(Equal(2))
 			},
 		)
@@ -531,20 +464,8 @@ var _ = Describe("Scheduler", func() {
 				rootScope(ir.Member{NodeKey: new("A")}),
 			)
 			s := build(prog)
-			s.Next(
-				ctx,
-				node.Cycle{
-					Elapsed: 5 * telem.Microsecond,
-					Reason:  node.ReasonTimerTick,
-				},
-			)
-			s.Next(
-				ctx,
-				node.Cycle{
-					Elapsed: 10 * telem.Microsecond,
-					Reason:  node.ReasonTimerTick,
-				},
-			)
+			tickAt(ctx, s, 5*telem.Microsecond)
+			tickAt(ctx, s, 10*telem.Microsecond)
 			Expect(nodeA.ElapsedValues).To(Equal([]telem.TimeSpan{
 				5 * telem.Microsecond, 10 * telem.Microsecond,
 			}))
@@ -613,13 +534,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(trigger.NextCalled).To(Equal(1))
 				Expect(stage.NextCalled).To(Equal(0))
 			},
@@ -647,24 +562,12 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(stage.NextCalled).To(Equal(1))
 				// Reset called once on activation.
 				Expect(stage.ResetCalled).To(Equal(1))
 				// Stays active without re-activating; the entry member fired once.
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 2 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, 2*telem.Microsecond)
 				Expect(stage.NextCalled).To(Equal(1))
 				Expect(stage.ResetCalled).To(Equal(1))
 			},
@@ -684,26 +587,14 @@ var _ = Describe("Scheduler", func() {
 
 				// Cycle 1: trigger fires, main activates at `first`; first_node
 				// runs. first_node's output is not yet truthy, so no transition.
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(firstNode.NextCalled).To(Equal(1))
 				Expect(secondNode.NextCalled).To(Equal(0))
 
 				// Cycle 2: first_node becomes truthy, the transition fires; the
 				// sequence advances to `second` in the same cycle.
 				firstNode.SetTruthy(0)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 2 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, 2*telem.Microsecond)
 				Expect(firstNode.NextCalled).To(Equal(2))
 				Expect(secondNode.NextCalled).To(Equal(1))
 				// The transition cascaded within the same cycle: second_node
@@ -749,21 +640,9 @@ var _ = Describe("Scheduler", func() {
 
 			// The exit trips on cycle 2; the one-shot trigger cannot re-activate main.
 			firstNode.SetTruthy(0)
-			s.Next(
-				ctx,
-				node.Cycle{
-					Elapsed: 2 * telem.Microsecond,
-					Reason:  node.ReasonTimerTick,
-				},
-			)
+			tickAt(ctx, s, 2*telem.Microsecond)
 			countAtExit := firstNode.NextCalled
-			s.Next(
-				ctx,
-				node.Cycle{
-					Elapsed: 3 * telem.Microsecond,
-					Reason:  node.ReasonTimerTick,
-				},
-			)
+			tickAt(ctx, s, 3*telem.Microsecond)
 			Expect(firstNode.NextCalled).To(Equal(countAtExit))
 		})
 
@@ -819,21 +698,9 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				firstNode.SetTruthy(0)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 2 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, 2*telem.Microsecond)
 				// First-match-wins: `a` activated, `b` did not.
 				Expect(mocks["a_node"].NextCalled).To(Equal(1))
 				Expect(mocks["b_node"].NextCalled).To(Equal(0))
@@ -893,13 +760,7 @@ var _ = Describe("Scheduler", func() {
 				// Cycle 1 activates s1 and runs it. In that same cycle the
 				// transition fires (because s1's output is truthy already),
 				// s2 runs and triggers, s3 runs.
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(s1.NextCalled).To(Equal(1))
 				Expect(s2.NextCalled).To(Equal(1))
 				Expect(s3.NextCalled).To(Equal(1))
@@ -1286,13 +1147,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(inner.ResetCalled).To(Equal(1))
 				Expect(inner.NextCalled).To(Equal(1))
 			},
@@ -1313,13 +1168,7 @@ var _ = Describe("Scheduler", func() {
 					rootScope(ir.Member{Scope: new(stage)}),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(inner.ResetCalled).To(Equal(1))
 				Expect(inner.NextCalled).To(Equal(1))
 			},
@@ -1340,13 +1189,7 @@ var _ = Describe("Scheduler", func() {
 					rootScope(ir.Member{Scope: new(stage)}),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(inner.ResetCalled).To(Equal(0))
 				Expect(inner.NextCalled).To(Equal(0))
 			},
@@ -1368,13 +1211,7 @@ var _ = Describe("Scheduler", func() {
 					rootScope(ir.Member{Scope: new(outer)}),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(leaf.ResetCalled).To(Equal(1))
 				Expect(leaf.NextCalled).To(Equal(1))
 			},
@@ -1405,13 +1242,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeB.NextCalled).To(Equal(1))
 				Expect(nodeC.NextCalled).To(Equal(0))
 			},
@@ -1439,13 +1270,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeB.NextCalled).To(Equal(1))
 				Expect(nodeC.NextCalled).To(Equal(1))
 			},
@@ -1478,13 +1303,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeA.NextCalled).To(Equal(1))
 				Expect(nodeB.NextCalled).To(Equal(1))
 				Expect(nodeC.NextCalled).To(Equal(1))
@@ -1516,13 +1335,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeA.NextCalled).To(Equal(1))
 				Expect(nodeB.NextCalled).To(Equal(1))
 				Expect(nodeC.NextCalled).To(Equal(1))
@@ -1576,13 +1389,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeA.NextCalled).To(Equal(1))
 				Expect(nodeB.NextCalled).To(Equal(0))
 			},
@@ -1605,27 +1412,9 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 2 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 3 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
+				tickAt(ctx, s, 2*telem.Microsecond)
+				tickAt(ctx, s, 3*telem.Microsecond)
 				Expect(nodeB.NextCalled).To(Equal(3))
 			},
 		)
@@ -1645,23 +1434,11 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeB.NextCalled).To(Equal(1))
 
 				nodeA.OutputTruthy[0] = false
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 2 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, 2*telem.Microsecond)
 				Expect(nodeB.NextCalled).To(Equal(1))
 			},
 		)
@@ -1683,13 +1460,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeB.NextCalled).To(Equal(1))
 			},
 		)
@@ -1722,13 +1493,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeB.NextCalled).To(Equal(1))
 				Expect(nodeC.NextCalled).To(Equal(0))
 			},
@@ -1861,13 +1626,7 @@ var _ = Describe("Scheduler", func() {
 			// deactivated, stage_node's selfChanged should have been
 			// cleared, so it should not re-run.
 			prior := stageNode.NextCalled
-			s.Next(
-				ctx,
-				node.Cycle{
-					Elapsed: 2 * telem.Microsecond,
-					Reason:  node.ReasonTimerTick,
-				},
-			)
+			tickAt(ctx, s, 2*telem.Microsecond)
 			Expect(stageNode.NextCalled).To(Equal(prior))
 		})
 	})
@@ -1883,13 +1642,7 @@ var _ = Describe("Scheduler", func() {
 					rootScope(ir.Member{NodeKey: new("A")}),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(s.NextDeadline()).To(Equal(telem.TimeSpanMax))
 			},
 		)
@@ -1912,21 +1665,9 @@ var _ = Describe("Scheduler", func() {
 					rootScope(ir.Member{NodeKey: new("A")}),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(s.NextDeadline()).To(Equal(telem.Second))
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: 2 * telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, 2*telem.Microsecond)
 				Expect(s.NextDeadline()).To(Equal(telem.TimeSpanMax))
 			},
 		)
@@ -1954,13 +1695,7 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(s.NextDeadline()).To(Equal(2 * telem.Second))
 			},
 		)
@@ -1989,13 +1724,7 @@ var _ = Describe("Scheduler", func() {
 				s := build(prog)
 				h := &MockErrorHandler{}
 				s.SetErrorHandler(h)
-				s.Next(
-					ctx,
-					node.Cycle{
-						Elapsed: telem.Microsecond,
-						Reason:  node.ReasonTimerTick,
-					},
-				)
+				tickAt(ctx, s, telem.Microsecond)
 				Expect(nodeB.NextCalled).To(Equal(1))
 				Expect(nodeC.NextCalled).To(Equal(1))
 				Expect(h.Errors).To(HaveLen(1))
@@ -2035,13 +1764,7 @@ var _ = Describe("Scheduler", func() {
 				)
 				s := build(prog)
 				Expect(func() {
-					s.Next(
-						ctx,
-						node.Cycle{
-							Elapsed: telem.Microsecond,
-							Reason:  node.ReasonTimerTick,
-						},
-					)
+					tickAt(ctx, s, telem.Microsecond)
 				}).ToNot(Panic())
 				Expect(nodeA.NextCalled).To(Equal(1))
 			},

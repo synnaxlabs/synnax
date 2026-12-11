@@ -28,7 +28,7 @@ import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(PagerDuty.Task.FORMS);
+await preloadForms(PagerDuty.Task.FORMS);
 
 const secrets: secret.Key[] = [];
 

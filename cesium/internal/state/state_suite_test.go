@@ -18,6 +18,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -26,6 +27,7 @@ import (
 
 func TestState(t *testing.T) {
 	RegisterFailHandler(Fail)
+	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
 	RunSpecs(t, "State Suite", SuiteConfig())
 }
 

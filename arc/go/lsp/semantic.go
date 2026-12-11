@@ -120,6 +120,10 @@ func extractSemanticTokens(
 		if isRoutingKey(allTokens, i) {
 			continue
 		}
+		if isArgumentName(allTokens, i) {
+			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeParameter)
+			continue
+		}
 		if channels.Contains(i) {
 			tokens = appendTokenPerLine(tokens, t, SemanticTokenTypeChannel)
 			continue
@@ -227,6 +231,45 @@ func isRoutingKey(tokens []antlr.Token, i int) bool {
 			continue
 		}
 		return tokens[j].GetTokenType() == parser.ArcLexerCOLON
+	}
+	return false
+}
+
+// isArgumentName reports whether the token at i names an argument of a call, as
+// `period` in `interval(period=1s)`.
+func isArgumentName(tokens []antlr.Token, i int) bool {
+	if tokens[i].GetTokenType() != parser.ArcLexerIDENTIFIER {
+		return false
+	}
+	next := -1
+	for j := i + 1; j < len(tokens) && next < 0; j++ {
+		if tokens[j].GetChannel() == antlr.TokenDefaultChannel {
+			next = tokens[j].GetTokenType()
+		}
+	}
+	if next != parser.ArcLexerASSIGN {
+		return false
+	}
+	// A comma also separates stage items, so require the parentheses of a call.
+	depth, first := 0, true
+	for j := i - 1; j >= 0; j-- {
+		if tokens[j].GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		tt := tokens[j].GetTokenType()
+		if first && tt != parser.ArcLexerLPAREN && tt != parser.ArcLexerCOMMA {
+			return false
+		}
+		first = false
+		switch tt {
+		case parser.ArcLexerRPAREN, parser.ArcLexerRBRACE, parser.ArcLexerRBRACKET:
+			depth++
+		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACE, parser.ArcLexerLBRACKET:
+			if depth == 0 {
+				return tt == parser.ArcLexerLPAREN
+			}
+			depth--
+		}
 	}
 	return false
 }
@@ -542,11 +585,10 @@ func mapSymbolKind(kind symbol.Kind) *uint32 {
 		tokenType = semanticTokenTypeOutput
 	case symbol.KindChannel:
 		tokenType = SemanticTokenTypeChannel
-	case symbol.KindSequence, symbol.KindStage:
-		// Sequence and stage names share the function highlight: they are
-		// declarations of named, callable scopes, and using the function
-		// color keeps them visually consistent with `func` declarations.
-		tokenType = SemanticTokenTypeFunction
+	case symbol.KindSequence:
+		tokenType = semanticTokenTypeSequence
+	case symbol.KindStage:
+		tokenType = semanticTokenTypeStage
 	case symbol.KindBlock, symbol.KindLoop:
 		tokenType = semanticTokenTypeBlock
 	case symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,

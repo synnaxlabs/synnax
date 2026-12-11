@@ -229,8 +229,10 @@ var _ = Describe("Paths", func() {
 					AST:  item.SequenceDeclaration(),
 				}
 			}
+			inner := body("inner", "sequence inner {}")
+			inner.AddChild(body("low", "stage low {}"))
 			open := body("open", "stage open {}")
-			open.AddChild(body("inner", "sequence inner {}"))
+			open.AddChild(inner)
 			fill := body("fill", "sequence fill {}")
 			fill.AddChild(
 				open,
@@ -322,7 +324,6 @@ var _ = Describe("Paths", func() {
 				},
 				Entry("a member of a stage", "open.inner"),
 				Entry("a member two levels into a stage", "open.inner.low"),
-				Entry("a member that the stage does not hold", "open.nope"),
 			)
 
 			It("Should return a body that is a stage with an empty path", func(
@@ -334,7 +335,8 @@ var _ = Describe("Paths", func() {
 				Expect(to).To(BeEmpty())
 			})
 
-			DescribeTable("Should return no stage",
+			DescribeTable(
+				"Should return no stage",
 				func(ctx SpecContext, path string) {
 					fill := MustSucceed(root.Resolve(ctx, "a")).Target
 					stage, to := fill.StageHolder(path)
@@ -343,7 +345,22 @@ var _ = Describe("Paths", func() {
 				},
 				Entry("a step of a sequence", "open"),
 				Entry("a missing step of a sequence", "nope.inner"),
+				Entry("a name that the stage does not hold", "open.nope"),
+				Entry(
+					"a name that a member of the stage does not hold",
+					"open.inner.nope",
+				),
 				Entry("no path", ""),
+			)
+
+			It(
+				"Should return no stage for a name that a stage body does not hold",
+				func(ctx SpecContext) {
+					open := MustSucceed(root.Resolve(ctx, "a")).Target.FindChild("open")
+					stage, to := open.StageHolder("nope")
+					Expect(stage).To(BeNil())
+					Expect(to).To(BeEmpty())
+				},
 			)
 		})
 

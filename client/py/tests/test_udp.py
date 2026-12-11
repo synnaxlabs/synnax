@@ -13,6 +13,8 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
+from tests.bus import create_read_entry, create_write_target, new_socket
+from tests.task_targets import TaskTargets
 
 SOCKET = {
     "key": "22222222-2222-4222-8222-222222222222",
@@ -62,3 +64,44 @@ class TestUDPSocket:
     def test_resource_id(self) -> None:
         """Should name the UDP socket type in its resource ID."""
         assert sy.udp.socket.resource_id(uuid4()).type == "udp_socket"
+
+
+@pytest.mark.udp
+class TestUDPTasks:
+    """Tests for the UDP task configs, which name a typed socket."""
+
+    def test_payload_type(self) -> None:
+        """Should create tasks of the UDP read and write types."""
+        key = uuid4()
+        assert sy.udp.ReadTask(name="Read", device=key).to_payload().type == "udp_read"
+        assert (
+            sy.udp.WriteTask(name="Write", device=key).to_payload().type == "udp_write"
+        )
+
+    def test_read_task(
+        self, client: sy.Synnax, rack: sy.Rack, task_targets: TaskTargets
+    ) -> None:
+        """Should store a read config that names a socket and parse it again."""
+        socket = client.udp.sockets.create(new_socket(rack))
+        task = sy.udp.ReadTask(name="Read", entries=[create_read_entry(client, None)])
+        task_targets.attach(task.config)
+        task.config.device = socket.key
+        client.tasks.configure(task)
+        parsed = sy.udp.ReadTask(client.tasks.retrieve(key=task.key))
+        assert parsed.config.device == socket.key
+        assert parsed.config.entries == task.config.entries
+
+    def test_write_task(
+        self, client: sy.Synnax, rack: sy.Rack, task_targets: TaskTargets
+    ) -> None:
+        """Should store a write config that names a socket and parse it again."""
+        socket = client.udp.sockets.create(new_socket(rack))
+        task = sy.udp.WriteTask(
+            name="Write", targets=[create_write_target(client, None)]
+        )
+        task_targets.attach(task.config)
+        task.config.device = socket.key
+        client.tasks.configure(task)
+        parsed = sy.udp.WriteTask(client.tasks.retrieve(key=task.key))
+        assert parsed.config.device == socket.key
+        assert parsed.config.targets == task.config.targets

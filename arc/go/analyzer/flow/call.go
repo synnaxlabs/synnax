@@ -154,7 +154,8 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	// SY-7475 makes a bare name legal. Until then it needs a trigger or inline.
 	variable, _, err := ctx.Scope.CopyVariable(ctx, n)
 	if err == nil && variable != nil {
-		if _, err := ctx.Scope.ResolveName(ctx, n); err != nil {
+		sym, err := ctx.Scope.ResolveName(ctx, n)
+		if err != nil || sym.Kind == symbol.KindChannel {
 			return false
 		}
 		d, partial := partialStart(ctx, ctx.AST, n)
@@ -355,6 +356,21 @@ func PartialStart(
 		"sequence steps can be reached at any depth, but a stage must start as a " +
 			"whole. Use " + use,
 	), true
+}
+
+// reportMemberCall reports a call of a member of a variable of a copy of a body.
+func reportMemberCall[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node antlr.ParserRuleContext,
+	name parser.Name,
+) bool {
+	variable, member, err := ctx.Scope.CopyVariable(ctx, name)
+	if err != nil || variable == nil || member == "" {
+		return false
+	}
+	written := strings.TrimSuffix(name.String(), "."+member)
+	ctx.Diagnostics.Add(notCallable(node, variable, written))
+	return true
 }
 
 // notCallable returns the diagnostic for a call of name, which names sym.

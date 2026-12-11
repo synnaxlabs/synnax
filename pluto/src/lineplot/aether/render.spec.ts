@@ -30,11 +30,12 @@ const CONTAINER = box.construct(0, 0, 1000, 500);
 const KEY = `${lineplot.LinePlot.TYPE}-plot`;
 const LINE_COUNTS = [1, 10, 50];
 const PAN_LINES = 10;
-// A day of 1 kHz data draws as seven strips per line, and one draw of the segments
-// that join them.
-const DRAWS = 8;
-// Each frame uploads the segments that join the strips of a line.
-const SEGMENT_BYTES = 96;
+// A day of 1 kHz data draws as six strips per line and a tail of its newest samples.
+// One more draw holds the 6 segments that join the strips and the tail, and the 1
+// segment of the tail.
+const DRAWS = 7;
+// Each frame uploads the 7 segments that the CPU places for a line.
+const SEGMENT_BYTES = 112;
 const SAMPLE = TimeSpan.milliseconds(1);
 // The frames a live sample has to land in, one stream yield before each.
 const LIVE_FRAMES = 20;
@@ -88,8 +89,26 @@ describe("line plot render counts", () => {
     },
   );
 
+  it("should settle after a track changes, then draw no frame over 60 idle frames", async () => {
+    const m = await mount(1);
+    const plot = m.stack.driver.find<lineplot.LinePlot>(m.plot.path);
+    const before = plot.state.tracks;
+    m.stack.driver.update([...m.plot.path, "x1", "y1"], lineplot.YAxis.TYPE, {
+      location: "left",
+      label: "Pressure",
+    });
+    m.frame(5);
+    expect(plot.state.tracks).not.toEqual(before);
+    m.stats();
+    m.frame(60);
+    const { frames, idleFrames } = m.stats();
+    expect(frames).toHaveLength(0);
+    expect(idleFrames).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each(LINE_COUNTS)(
-    "should upload only the joining segments in a static frame with %i lines",
+    "should upload only the segments the CPU places in a static frame with %i lines",
     async (lines) => {
       const m = await mount(lines);
       m.plot.setViewport(box.DECIMAL);
@@ -120,17 +139,18 @@ describe("line plot render counts", () => {
       const { frames, idleFrames, requests } = m.stats();
       expect(frames).toHaveLength(1);
       expect(idleFrames).toBe(0);
-      // The tail of x and of y each go to a new buffer, beside the joining segments.
+      // The new tail of each line draws with the segments that join its strips, so it
+      // needs no buffer.
       expect(requests[KEY]).toMatchObject({
         renders: 1,
-        uploads: 3 * lines,
-        created: 2 * lines,
-        deleted: 2 * lines,
+        uploads: lines,
+        created: 0,
+        deleted: 0,
       });
     },
   );
 
-  it("should upload only the joining segments when it pans over cached data", async () => {
+  it("should upload only the segments the CPU places when it pans over cached data", async () => {
     const m = await mount(PAN_LINES);
     const step = box.translate(box.DECIMAL, xy.construct(0.01, 0));
     m.plot.setViewport(step);
@@ -160,8 +180,7 @@ describe("line plot render counts", () => {
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);
     expect(Object.keys(requests)).toEqual([KEY]);
-    // The new aspect needs its own stroke translation buffer.
-    expect(requests[KEY]).toMatchObject({ renders: 1, created: 1 });
+    expect(requests[KEY]).toMatchObject({ renders: 1, created: 0 });
   });
 
   it("should draw only the upper 2D canvas when the tooltip moves", async () => {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, isCalculated } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
@@ -62,6 +62,7 @@ export const ContextMenu = ({
   const { rename } = Tree.useMenuCommands();
   const handleLink = Core.useCopyLinkToClipboard();
   const openCalculated = Channel.useCalculatedModal();
+  const openDescription = Channel.useDescriptionModal();
   const openDelete = Impact.useDialog();
   // A click on empty space, or channels that still load, leave nothing to act on.
   if (channels.length === 0)
@@ -77,7 +78,7 @@ export const ContextMenu = ({
       <Menu.Divider />
       {canUpdate &&
         single != null &&
-        isCalculated(single.payload) &&
+        channel.isCalculationReadable(single.payload) &&
         !replacedItems.includes("openCalculated") && (
           <Menu.Item
             itemKey="openCalculated"
@@ -92,6 +93,21 @@ export const ContextMenu = ({
         <>
           {single != null && onRename != null && !single.builtin && (
             <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+          )}
+          {single != null && !single.builtin && (
+            <Menu.Item
+              itemKey="editDescription"
+              onClick={() =>
+                openDescription({
+                  channelKey: single.key,
+                  name: single.name,
+                  initialValue: single.description,
+                })
+              }
+            >
+              <Icon.Text />
+              Edit description
+            </Menu.Item>
           )}
           {editMenuItems}
         </>

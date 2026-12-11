@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/serial/port/Connect";
@@ -61,7 +61,7 @@ const DIALOG_PROPS = { className: CSS.BE("serial-port-select", "dialog") };
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = serial.port.portZ.safeParse(entry);
   return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
+    <Status.ConnectionBadge status={parsed.data.status} />
   ) : undefined;
 };
 
@@ -132,7 +132,6 @@ const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
 
 /** @returns what a task form with no serial port offers. */
 export const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: NETWORK.make,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
   source: NONE_SELECTED_SOURCE,
@@ -148,7 +147,6 @@ export const Select = () => {
       onConfigure={(key) => void openConnect({ deviceKey: key })}
       emptyContent={EMPTY_CONTENT}
       label={NETWORK.title}
-      make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}
     />

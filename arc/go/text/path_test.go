@@ -10,6 +10,9 @@
 package text_test
 
 import (
+	"context"
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -22,6 +25,19 @@ import (
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// searchAll is a StaticResolver whose search finds each of its symbols, whatever the
+// term.
+type searchAll struct{ StaticResolver }
+
+// Search implements symbol.Resolver.
+func (r searchAll) Search(context.Context, string) ([]*symbol.Symbol, error) {
+	found := make([]*symbol.Symbol, len(r.StaticResolver))
+	for i := range r.StaticResolver {
+		found[i] = &r.StaticResolver[i]
+	}
+	return found, nil
+}
 
 var _ = Describe("Bare channel paths", func() {
 	channel := func(name string, t types.Type, id int) symbol.Symbol {
@@ -173,5 +189,84 @@ stand.trig -> f()
 			"import math as m\n\nstand.sensors.pt_01 * m.inf -> stand.valve_cmd",
 		)
 		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+	})
+
+	Describe("A root that hides channel names", func() {
+		// kelvin is the Kelvin sign, whose NFC form is the letter K.
+		kelvin := string(rune(0x212A))
+		hint := func(ctx SpecContext, path, source string) string {
+			GinkgoHelper()
+			root := symbol.NewRoot(
+				searchAll{StaticResolver{channel(path, types.Chan(types.F64()), 50)}},
+				nil,
+				symbol.WithChannelNamesHidden(true),
+			)
+			_, diagnostics := text.Analyze(
+				ctx,
+				MustSucceed(text.Parse(text.Text{Raw: source})),
+				root,
+			)
+			return diagnostics.String()
+		}
+
+		DescribeTable("Should offer the rename of a folder as the text spells it",
+			func(ctx SpecContext, path, written, folder, stored string) {
+				source := "func f() f64 {\n    return " + written + "\n}"
+				Expect(hint(ctx, path, source)).To(SatisfyAll(
+					ContainSubstring(`note: folder "`+folder+`" cannot be read in `+
+						`Arc yet. rename the folder`),
+					Not(ContainSubstring(stored)),
+					Not(ContainSubstring(`no channel has the name "q.pt_01"`)),
+				))
+			},
+			Entry(
+				"as the folder is stored",
+				"W q.pt_01",
+				"W q.pt_01",
+				"W q",
+				"W q.pt_01",
+			),
+			Entry(
+				"at the end of a long line",
+				"W q.pt_01",
+				strings.Repeat("1.0 + ", 50)+"W q.pt_01",
+				"W q",
+				"W q.pt_01",
+			),
+			Entry(
+				"in the normal form of a stored path that is not in NFC",
+				kelvin+" q.pt_01",
+				"K q.pt_01",
+				"K q",
+				kelvin,
+			),
+		)
+
+		DescribeTable(
+			"Should point to the editor when the text does not spell the path",
+			func(ctx SpecContext, path, written, stored string) {
+				source := "func f() f64 {\n    return " + written + "\n}"
+				Expect(hint(ctx, path, source)).To(SatisfyAll(
+					ContainSubstring(`no channel has the name "q.pt_01". open it in `+
+						`the editor to see similar names`),
+					Not(ContainSubstring(stored)),
+					Not(ContainSubstring("folder")),
+				))
+			},
+			Entry("in another folder", "W q.pt_01", "v q.pt_01", "W q"),
+			Entry(
+				"in a placeholder of a format string",
+				"W q.pt_01",
+				`f"{q.pt_01}"`,
+				"W q",
+			),
+			Entry("in another case", "W q.pt_01", "w q.pt_01", "W q"),
+			Entry(
+				"in a case that only a full case fold matches",
+				"Straße q.pt_01",
+				"STRASSE q.pt_01",
+				"Straße",
+			),
+		)
 	})
 })

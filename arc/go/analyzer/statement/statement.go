@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // AnalyzeBlock validates a block of statements in a new scope.
@@ -89,9 +88,20 @@ func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bo
 		return false
 	}
 	body := flow.AnalyzeBodyCopy(ctx.Child(local.Expression()))
-	origin := copyOrigin(ctx, local.Expression(), body)
+	origin, member := copyOrigin(ctx, local.Expression(), body)
 	if body == nil && origin == nil {
 		return false
+	}
+	if member != "" {
+		name := parser.ExpressionName(local.Expression()).String()
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			local,
+			"'%s' cannot name the member '%s'",
+			local.IDENTIFIER().GetText(),
+			name,
+		).WithNote(
+			"a variable names a whole stage or sequence. Use " + name + " in the line",
+		))
 	}
 	// CollectBodyCopies declares a variable at the top level.
 	if ctx.Scope != ctx.Scope.Root() {
@@ -119,7 +129,7 @@ func CollectBodyCopies(ctx context.Context[parser.IProgramContext]) {
 			locals,
 			func(local parser.ILocalVariableContext) bool {
 				body, _, _ := flow.CopiedBody(ctx, local.Expression())
-				origin := copyOrigin(ctx, local.Expression(), body)
+				origin, _ := copyOrigin(ctx, local.Expression(), body)
 				if body == nil && origin == nil {
 					return false
 				}
@@ -152,21 +162,29 @@ func addBodyCopy[T antlr.ParserRuleContext](
 	}
 }
 
-// copyOrigin returns the variable of a copy of a body that expr names, or nil.
+// copyOrigin returns the variable of a copy of a body that starts expr, and the rest.
 func copyOrigin[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	expr parser.IExpressionContext,
 	body *symbol.Symbol,
-) *symbol.Symbol {
+) (*symbol.Symbol, string) {
 	name := parser.ExpressionName(expr)
 	if body != nil || name.Head == "" {
-		return nil
+		return nil, ""
 	}
 	variable, member, err := ctx.Scope.CopyVariable(ctx, name)
-	if err != nil || member != "" {
-		return nil
+	if err != nil {
+		return nil, ""
 	}
-	return variable
+	if member == "" {
+		return variable, ""
+	}
+	// A rest that is no stage or sequence of the body can be a channel path.
+	sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil || (sym.Kind != symbol.KindStage && sym.Kind != symbol.KindSequence) {
+		return nil, ""
+	}
+	return variable, member
 }
 
 // reportShadowers reports each nested declaration that reuses the name ctx declares.
@@ -536,7 +554,7 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 	}
 	if types.WriteConverts(castType.Unit, t.Unit) {
 		parsed, err = literal.Convert(
-			telem.CastNumeric[float64](parsed.Value), castType.Unit, t,
+			parsed.Value, castType.Unit, t,
 		)
 		if err != nil {
 			return nil

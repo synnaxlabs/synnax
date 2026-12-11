@@ -77,6 +77,7 @@ export const Search = ({
     e.stopPropagation();
     if (e.key === "Escape") {
       onRecordingChange(false);
+      onKeysChange(null);
       return;
     }
     const pressed = pressedKeys(e.nativeEvent, os);

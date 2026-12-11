@@ -36,18 +36,18 @@ var _ = Describe("Enum", func() {
 			Expect(dest).To(Equal(1.0))
 		})
 	})
-	Describe("Validate", func() {
+	Describe("Parse checks", func() {
 		It("Should return nil if the value is a valid enum", func() {
-			Expect(zyn.Enum("a", "b", "c").Validate("a")).To(Succeed())
+			Expect(zyn.Enum("a", "b", "c").Parse("a", new(string))).To(Succeed())
 		})
 		It("Should return nil if the value is not a valid enum", func() {
 			Expect(
-				zyn.Enum("a", "b", "c").Validate("d"),
+				zyn.Enum("a", "b", "c").Parse("d", new(string)),
 			).To(MatchError(ContainSubstring("invalid enum value d")))
 		})
 		It("Should fail when a required enum receives nil", func() {
 			Expect(
-				zyn.Enum("a", "b", "c").Validate(nil),
+				zyn.Enum("a", "b", "c").Parse(nil, new(string)),
 			).To(MatchError(validate.ErrRequired))
 		})
 	})
@@ -135,6 +135,17 @@ var _ = Describe("Enum", func() {
 		})
 		Specify("invalid value", func() {
 			Expect(zyn.Enum("a", "b", "c").Dump("d")).Error().
+				To(MatchError(ContainSubstring("invalid enum value")))
+		})
+		Specify("value of a custom type", func() {
+			type MyEnum string
+			Expect(zyn.Enum("a", "b").Dump(MyEnum("a"))).To(Equal(MyEnum("a")))
+		})
+		Specify("value of another numeric type", func() {
+			Expect(zyn.Enum(1, 2, 3).Dump(int64(2))).To(Equal(int64(2)))
+		})
+		Specify("number of a different kind family", func() {
+			Expect(zyn.Enum("1").Dump(1)).Error().
 				To(MatchError(ContainSubstring("invalid enum value")))
 		})
 		Specify("nil value", func() {

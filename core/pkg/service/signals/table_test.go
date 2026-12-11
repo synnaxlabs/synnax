@@ -45,6 +45,7 @@ import (
 	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
 	rangerversions "github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	secretversions "github.com/synnaxlabs/synnax/pkg/service/secret/versions"
 	serialportversions "github.com/synnaxlabs/synnax/pkg/service/serial/port/versions"
@@ -75,10 +76,23 @@ func receiveSamples(responses confluence.Outlet[framer.StreamerResponse]) [][]by
 }
 
 // defaultChannelNames returns the default set and delete channel names of the table of
-// E.
-func defaultChannelNames[K gorp.Key, E gorp.Entry[K]]() []string {
-	cfg := signals.DefaultTableConfig[K, E]()
-	return []string{cfg.SetName, cfg.DeleteName}
+// E, then those of the table of *E.
+func defaultChannelNames[
+	K gorp.Key,
+	E gorp.Entry[K],
+	P interface {
+		*E
+		gorp.Entry[K]
+	},
+]() []string {
+	value := signals.DefaultTableConfig[K, E]()
+	pointer := signals.DefaultTableConfig[K, P]()
+	return []string{
+		value.SetName,
+		value.DeleteName,
+		pointer.SetName,
+		pointer.DeleteName,
+	}
 }
 
 var _ = Describe("Table", func() {
@@ -150,7 +164,7 @@ var _ = Describe("Table", func() {
 
 		DescribeTable("Should keep the stored channel names of each table",
 			func(names []string, set, del string) {
-				Expect(names).To(Equal([]string{set, del}))
+				Expect(names).To(Equal([]string{set, del, set, del}))
 			},
 			Entry(
 				"arc.Arc",
@@ -412,6 +426,43 @@ var _ = Describe("Table", func() {
 				Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(receiveSamples(deletes)).To(Equal([][]byte{e.Key[:]}))
+		})
+
+		It("Should check a set once by the check that its commit made", func(
+			ctx SpecContext,
+		) {
+			setName := nextName()
+			marker := resource.ID{Type: "marker", Key: "set"}
+			checks := 0
+			Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+				Changes:    uuidTable.Changes,
+				Resource:   testResource[uuid.UUID],
+				SetName:    setName,
+				DeleteName: nextName(),
+				SetCheck: func(e testUUIDEntry) func(func(resource.ID) bool) bool {
+					checks++
+					return func(allowed func(resource.ID) bool) bool {
+						return allowed(marker) && e.Name == "published"
+					}
+				},
+			})).To(Succeed())
+			StartRun(sigs.Run)
+			set := retrieveChannel(ctx, setName)
+			sets := openStreamer(ctx, set.Key())
+			e := testUUIDEntry{Key: uuid.New(), Name: "published"}
+			Expect(uuidTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
+			sample := receiveSamples(sets)[0]
+			record := sigs.Records()[set.Key()]
+			admit := func(id resource.ID) bool { return id == marker }
+			Expect(MustBeOk(record.Check(sample))(admit)).To(BeTrue())
+			Expect(MustBeOk(record.Check(sample))(
+				func(resource.ID) bool { return false },
+			)).To(BeFalse())
+			Expect(checks).To(Equal(1))
+			unpublished := []byte(`{"key":"` + uuid.New().String() + `"}`)
+			check, found := record.Check(unpublished)
+			Expect(found).To(BeFalse())
+			Expect(check).To(BeNil())
 		})
 
 		It("Should write a numeric key as its raw bytes", func(ctx SpecContext) {

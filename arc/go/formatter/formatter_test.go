@@ -151,6 +151,16 @@ var _ = Describe("Formatter", func() {
 			"sequence main {\n    stage s {\n        true => next\n    }\n    a := 1 }",
 		),
 		Entry(
+			"moves a declaration with a multi-line string as a block",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` // note\n}",
+			"sequence main {\n    a := `one\ntwo` // note\n    stage s {\n        true => next\n    }\n}",
+		),
+		Entry(
+			"leaves a multi-line string that ends on the closing brace's line alone",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` }",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` }",
+		),
+		Entry(
 			"hoists below a parameter list on several lines",
 			"sequence main(\n    x f32,\n) {\n    stage s {\n        true => next\n    }\n    a := 1\n}",
 			"sequence main(\n    x f32,\n) {\n    a := 1\n    stage s {\n        true => next\n    }\n}",
@@ -513,6 +523,66 @@ var _ = Describe("Formatter", func() {
 			"preserve multi-line comments",
 			"/* multi\nline */ x := 1",
 			"/* multi\nline */\nx := 1\n",
+		),
+		Entry(
+			"keep a comment after the brace of a function on its line",
+			"func f() { // note\n    x := 1\n}",
+			"func f() { // note\n    x := 1\n}\n",
+		),
+		Entry(
+			"keep a comment after the brace of an if on its line",
+			"func f() {\n    if x > 1 { // note\n        y = 1\n    }\n}",
+			"func f() {\n    if x > 1 { // note\n        y = 1\n    }\n}\n",
+		),
+		Entry(
+			"keep a comment after the brace of a sequence on its line",
+			"sequence main { // note\n    stage a {\n        1 -> x\n    }\n}",
+			"sequence main { // note\n    stage a {\n        1 -> x\n    }\n}\n",
+		),
+		Entry(
+			"keep a comment after the brace of a body of only comments",
+			"stage a { // note\n}",
+			"stage a { // note\n}\n",
+		),
+		Entry(
+			"keep a comment in an empty block apart from its closing brace",
+			"func f() { // note\n}",
+			"func f() { // note\n}\n",
+		),
+		Entry(
+			"keep a comment after the paren of an input list on its line",
+			"func f( // note\n    a i32,\n) {\n    x := a\n}",
+			"func f( // note\n    a i32,\n) {\n    x := a\n}\n",
+		),
+		Entry(
+			"keep a comment after the paren of an authority block on its line",
+			"authority ( // note\n    valve 100\n)",
+			"authority ( // note\n    valve 100\n)\n",
+		),
+		Entry(
+			"keep a comment after the paren of an import block on its line",
+			"import ( // note\n    math\n    time\n)",
+			"import ( // note\n    math\n    time\n)\n",
+		),
+		Entry(
+			"keep a comment in an empty authority block apart from its paren",
+			"authority ( // note\n)",
+			"authority ( // note\n)\n",
+		),
+		Entry(
+			"keep a comment in an empty input list apart from its paren",
+			"func f( // note\n) {\n    x := 1\n}",
+			"func f( // note\n) {\n    x := 1\n}\n",
+		),
+		Entry(
+			"keep the parens of a one-item import block with a comment",
+			"import ( // note\n    math\n)",
+			"import ( // note\n    math\n)\n",
+		),
+		Entry(
+			"keep the parens of a one-item import block with a leading comment",
+			"import (\n    // note\n    math\n)",
+			"import (\n    // note\n    math\n)\n",
 		),
 	)
 
@@ -1014,6 +1084,16 @@ var _ = Describe("Formatter", func() {
 			"default at end moves to top",
 			"authority (valve 100 vent 150 200)",
 			"authority (\n    200\n    valve 100\n    vent 150\n)\n",
+		),
+		Entry(
+			"keeps the dots of a channel path",
+			"authority (sensors.valve 100 200)",
+			"authority (\n    200\n    sensors.valve 100\n)\n",
+		),
+		Entry(
+			"keeps the dots of a path on its own line",
+			"authority (\n    sensors.valve 100\n    vent 150\n)",
+			"authority (\n    sensors.valve 100\n    vent 150\n)\n",
 		),
 	)
 

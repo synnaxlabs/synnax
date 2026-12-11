@@ -14,7 +14,7 @@ import { canvas } from "@synnaxlabs/pluto/ether";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { Suspense } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Editor } from "@/feature/arc/editor";
 import { createResourceTab } from "@/platform/panel/testutil";
@@ -30,7 +30,7 @@ const client = createTestClient();
 
 const { Content } = Editor.TABS[arc.TYPE_RESOURCE_ID.type];
 
-beforeAll(Content.preload);
+await Content.preload();
 
 describe("Arc editor graph", () => {
   describe("when the canvas has no GPU", () => {
