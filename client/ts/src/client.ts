@@ -592,11 +592,6 @@ export default class Synnax extends framer.Client {
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
     this.statuses = new status.Client({ unary, cache });
-    this.calculations = new calculation.Client({
-      unary,
-      cache,
-      statuses: this.statuses,
-    });
     this.ranges = new ranger.Client({
       framer: this,
       unary,
@@ -629,6 +624,12 @@ export default class Synnax extends framer.Client {
       cache,
       batch: this.batch,
       groups: this.groups,
+    });
+    this.calculations = new calculation.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      channels: this.channels,
     });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
