@@ -1708,6 +1708,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         }
       } while (this.fetching.get(key) === true);
     } catch (exc) {
+      // A failed fetch repairs nothing.
+      this.fetchedAt.delete(key);
       // A deleted or denied doc joins no list. The connection status reports a lost
       // session, and the reconcile after a reconnect or login fetches every doc again.
       if (
@@ -1721,6 +1723,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       );
     } finally {
       this.fetching.delete(key);
+      // The table reports no skip of a key that it does not hold.
+      if (!this.docs.has(key)) this.fetchedAt.delete(key);
     }
   }
 

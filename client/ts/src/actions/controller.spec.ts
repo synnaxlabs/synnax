@@ -147,12 +147,19 @@ const set = (key: string, value: number): Action => ({ type: "set", key, value }
 
 type Fetched = Doc & { key: string };
 
-/** A fetch that answers only when the spec says, to hold a read in flight. */
+/**
+ * A fetch that answers or fails only when the spec says, to hold a read in flight. The
+ * nth fetch resolves through calls[n] and rejects through fails[n].
+ */
 const createHeldFetch = () => {
   const calls: Array<(answer: query.Answer<Fetched>) => void> = [];
+  const fails: Array<(error: Error) => void> = [];
   const fetch = async (): Promise<query.Answer<Fetched>> =>
-    await new Promise((resolve) => calls.push(resolve));
-  return { fetch, calls };
+    await new Promise((resolve, reject) => {
+      calls.push(resolve);
+      fails.push(reject);
+    });
+  return { fetch, calls, fails };
 };
 
 /** A read of doc "k" at the seq. */
@@ -2455,6 +2462,27 @@ describe("actions.Controller", () => {
       await sleep.sleep(TimeSpan.milliseconds(20));
       expect(held.calls).toHaveLength(3);
       expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 });
+    });
+
+    it("fetches the doc again when a read that a write kept out lands after a failed fetch", async () => {
+      const held = createHeldFetch();
+      const { docs, errors } = setupStore({ fetch: held.fetch });
+      docs.ingest("k", { values: { a: 0, b: 0 } }, { seq: 1 });
+      const first = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(1));
+      const second = docs.retrieve(["k"], { refresh: true });
+      await vi.waitFor(() => expect(held.calls).toHaveLength(2));
+      docs.set("k", { values: { a: 0, b: 1 } });
+      held.calls[0](readOf(1, { a: 0, b: 0 }));
+      await first;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(3));
+      held.fails[2](new Error("fetch failed"));
+      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      held.calls[1](readOf(1, { a: 0, b: 0 }));
+      await second;
+      await vi.waitFor(() => expect(held.calls).toHaveLength(4));
+      held.calls[3](readOf(2, { a: 5, b: 1 }));
+      await vi.waitFor(() => expect(docs.get("k")?.values).toEqual({ a: 5, b: 1 }));
     });
 
     it("fetches the doc again when a write keeps out the read of its fetch", async () => {
