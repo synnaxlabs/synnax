@@ -545,8 +545,6 @@ jobs:
       runtimes: true
       ubuntu_arm: *full
       webkit: *full
-      # A page keeps each file it runs (microsoft/playwright#44290); 60 stay under 4 GB.
-      webkit_files_per_page: 60
       windows: *full
       windows_arm: *full
     secrets:
@@ -570,8 +568,6 @@ jobs:
       package: console
       shards: 5
       webkit: *full
-      # A page keeps each file it runs (microsoft/playwright#44290); 4 stay under 2 GB.
-      webkit_files_per_page: 4
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
