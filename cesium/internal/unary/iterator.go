@@ -968,23 +968,13 @@ func (i *Iterator) readTime(
 		}
 		series.Alignment = cursor.Alignment().AddSamples(uint32(start))
 	}
-	if res, err = i.readSamples(
-		r,
-		series,
-		density.Size(start),
-		density.Size(end-start),
-	); err != nil {
+	res, err = i.readSamples(r, series, density.Size(start), density.Size(end-start))
+	if err != nil {
 		return segmentRead{}, err
 	}
-	if res, err = i.joinEdges(
-		ctx,
-		idx,
-		res,
-		cursor.TimeRange(),
-		start == 0,
-		end == size,
-		window,
-	); err != nil {
+	first, last := start == 0, end == size
+	res, err = i.joinEdges(ctx, idx, res, cursor.TimeRange(), first, last, window)
+	if err != nil {
 		return segmentRead{}, err
 	}
 	i.Stamps.put(key, res)
