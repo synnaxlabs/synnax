@@ -43,6 +43,16 @@ const FAMILIES = {
   light: { enumeration: "ed3c515d-10eb-468a-95bf-15b6204bb5f2" },
 } as const satisfies Record<string, Family>;
 
+/**
+ * MUTED maps the enumeration of each family of driven valves to the value of its shut
+ * entry. A shut valve draws muted, in the theme's line gray, unless its entry has a
+ * color of its own.
+ */
+export const MUTED: ReadonlyMap<string, number> = new Map([
+  [FAMILIES.valve.enumeration, 0],
+  [FAMILIES.normallyOpenValve.enumeration, 1],
+]);
+
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
 

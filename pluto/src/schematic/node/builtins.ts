@@ -40,6 +40,14 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
 export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec> =
   new Map(Object.entries({ ...Fittings.PARTS, ...Process.PARTS, ...Safety.PARTS }));
 
+/**
+ * FRAMED maps the name of each valve that draws for the width of its pipe, inside a box
+ * of a fixed size, to how it draws.
+ */
+export const FRAMED: ReadonlyMap<string, Valves.Sized> = new Map(
+  Object.entries(Valves.SIZED),
+);
+
 /** Names holds the name that the symbols toolbar shows and the label of a new node. */
 export interface Names {
   name: string;

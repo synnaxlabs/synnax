@@ -13,7 +13,8 @@ import type { Names } from "@/schematic/node/builtins";
 import {
   type ActuatorKind,
   type BodyKind,
-  draw,
+  type Sized,
+  sized,
   type Valve,
 } from "@/schematic/node/valves/drawing";
 import { SYMBOL as ISO_CHECK } from "@/schematic/node/valves/IsoCheck";
@@ -139,9 +140,16 @@ const VALVES: Record<string, Valve> = {
   mass_flow_controller: { body: "mfc", actuator: "head", behavior: "static" },
 };
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** SIZED maps the name of each valve that draws for the width of its pipe to how it
+ * draws. */
+export const SIZED: Record<string, Sized> = Object.fromEntries(
+  Object.entries(VALVES).map(([name, v]) => [name, sized(v)]),
+);
+
+/** BUILTINS maps the name of each built-in symbol to its spec, drawn for a pipe of the
+ * default width. */
 export const BUILTINS: Record<string, schematic.symbol.Spec> = {
-  ...Object.fromEntries(Object.entries(VALVES).map(([name, v]) => [name, draw(v)])),
+  ...Object.fromEntries(Object.entries(SIZED).map(([name, s]) => [name, s.draw()])),
   iso_check_valve: ISO_CHECK,
 };
 

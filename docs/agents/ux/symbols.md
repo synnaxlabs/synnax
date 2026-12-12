@@ -53,6 +53,13 @@
   flange itself, in its own color, clear of the fillets.
 - A tee or cross draws its ends look on every arm, past the fillets. An olet tee flares
   its branch out of the run's wall, and a block tee draws a block over the joint.
+- A valve is a body, a mark, and an actuator. It sizes to its pipe: each line port
+  stands 1.75 pipe widths from the body's center. It keeps the box valves had before, so
+  a stored position keeps its meaning, and its body's center stays put as its pipe
+  changes width.
+- An open valve fills its body and its actuator at 40% of its color. A shut valve draws
+  in the theme's line gray with an empty body, unless its shut state has a color of its
+  own.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
   the level, or darker where the level is already light.
 - A flange draws two rings 2.5 px thick, with a 1.5 px seam between them, that stand 3

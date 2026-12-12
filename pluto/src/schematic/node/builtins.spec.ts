@@ -9,6 +9,7 @@
 
 import type { enumeration } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { color } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
@@ -251,6 +252,51 @@ describe("Schematic.Node.BUILTINS", () => {
       "t_junction",
     ];
     const ACTIVE_SOLID = ["breather_valve", "globe_valve", "needle_valve"];
+
+    describe("brightness", () => {
+      const VALVE = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
+
+      const paintsOf = async (name: string, value: number, nodeColor?: color.Color) => {
+        const spec = Node.BUILTINS.get(name);
+        if (spec == null) throw new Error(`expected a spec for ${name}`);
+        const { result } = renderHook(
+          () => ({
+            paints: Custom.usePaints(spec, value, { builtin: true, nodeColor }),
+            gray: Theming.use().colors.gray.l8,
+          }),
+          { wrapper },
+        );
+        await waitFor(() => expect(result.current.paints.length).toBeGreaterThan(0));
+        return result.current;
+      };
+
+      it("should keep the built-in valve enumeration's entries uncolored", async () => {
+        const spec = Node.BUILTINS.get("solenoid_valve");
+        expect(spec?.states[0]).toMatchObject({ enumeration: VALVE });
+      });
+
+      it("should draw a shut valve in the theme's line gray, with no fill", async () => {
+        const { paints, gray } = await paintsOf("solenoid_valve", 0, RED);
+        expect(paints).toEqual([{ stroke: gray }]);
+      });
+
+      it("should draw an open valve in its color, with its body filled", async () => {
+        const { paints } = await paintsOf("solenoid_valve", 1, RED);
+        expect(paints).toEqual([
+          { stroke: RED },
+          { selectors: [VALVE_BODY], fill: RED },
+          { selectors: [VALVE_ACTUATOR], fill: RED },
+        ]);
+      });
+
+      it("should mute a normally open valve when it is shut", async () => {
+        const { paints, gray } = await paintsOf("normally_open_solenoid_valve", 1, RED);
+        expect(paints).toEqual([
+          { stroke: gray },
+          { selectors: [VALVE_ACTUATOR], fill: gray },
+        ]);
+      });
+    });
 
     it.each(STATIC_SOLID)(
       "should stroke %s and fill its solid shapes with the node color",

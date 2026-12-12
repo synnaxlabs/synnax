@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { location } from "@synnaxlabs/x";
+import type { dimensions, location, xy } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
+import { Primitive } from "@/schematic/node/common/primitive";
 
 /** L is the half length of a valve body, from its center to a line port. */
 const L = 41.5;
@@ -102,8 +103,14 @@ const ACTUATOR = "pluto-valve__actuator";
 const SOLID = "pluto--solid";
 
 /** Markup builds the shapes of a valve by their role. */
-const body = (d: string): string => `<path class="${BODY}" d="${d}" />`;
-const actuated = (d: string): string => `<path class="${ACTUATOR}" d="${d}" />`;
+/** OPEN is how strong a valve's fill draws while it is open: 1.35 times the tint of a
+ * liquid's bore, so a driven part stands out from the line it sits on. */
+const OPEN = 0.4;
+
+const body = (d: string): string =>
+  `<path class="${BODY}" d="${d}" fill-opacity="${OPEN}" />`;
+const actuated = (d: string): string =>
+  `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
 const ink = (d: string): string =>
   `<path class="${SOLID}" d="${d}" fill="${COLOR}" stroke="none" />`;
@@ -507,17 +514,23 @@ const looksOf = (
 /** MARGIN is the room around a drawing for half its stroke. */
 const MARGIN = 1.5;
 
+/** Drawn is a valve drawn at one size. */
+interface Drawn {
+  spec: schematic.symbol.Spec;
+  dimensions: dimensions.Dimensions;
+  /** anchor is the center of the body, as a share of the drawing's size. */
+  anchor: xy.XY;
+}
+
 /**
- * draw returns the spec of a built-in valve: its body's arms, its mark, and its
- * actuator, with a handle at the end of each arm and on each side of the actuator.
+ * layout draws a valve's body's arms, its mark, and its actuator, k times their size,
+ * with a handle at the end of each arm and on each side of the actuator. Strokes keep
+ * their width at any size.
  */
-export const draw = ({
-  body: kind,
-  actuator,
-  behavior,
-  keys = {},
-  extra = {},
-}: Valve): schematic.symbol.Spec => {
+const layout = (
+  { body: kind, actuator, behavior, keys = {}, extra = {} }: Valve,
+  k: number,
+): Drawn => {
   const b: Body = BODIES[kind];
   const l = L * (b.scale ?? 1);
   const angles = [...b.ports.map(([a]) => a), ...(b.arms ?? [])];
@@ -541,12 +554,15 @@ export const draw = ({
     shapes += mark.markup;
     if (mark.box != null) box = union(box, mark.box);
   }
-  const x0 = box.x0 - MARGIN;
-  const y0 = box.y0 - MARGIN;
-  const [w, h] = [box.x1 - box.x0 + 2 * MARGIN, box.y1 - box.y0 + 2 * MARGIN];
+  const x0 = box.x0 * k - MARGIN;
+  const y0 = box.y0 * k - MARGIN;
+  const [w, h] = [
+    (box.x1 - box.x0) * k + 2 * MARGIN,
+    (box.y1 - box.y0) * k + 2 * MARGIN,
+  ];
   const at = (x: number, y: number) => ({
-    x: n(((x - x0) / w) * 1e6) / 1e6,
-    y: n(((y - y0) / h) * 1e6) / 1e6,
+    x: n(((x * k - x0) / w) * 1e6) / 1e6,
+    y: n(((y * k - y0) / h) * 1e6) / 1e6,
   });
   const handles: schematic.symbol.Handle[] = b.ports.map(([a, key]) => {
     const rad = (a * Math.PI) / 180;
@@ -581,13 +597,56 @@ export const draw = ({
         });
     }
   }
+  const scaled = k === 1 ? "" : ` scale(${n(k * 1e4) / 1e4})`;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(h)}">` +
-    `<g transform="translate(${n(-x0)} ${n(-y0)})">${shapes}</g></svg>`;
-  return Custom.createBuiltin({
-    svg,
-    handles,
-    ...(behavior === "static" ? {} : { family: behavior }),
-    ...looksOf(behavior, shapes),
-  });
+    `<g transform="translate(${n(-x0)} ${n(-y0)})${scaled}">${shapes}</g></svg>`;
+  return {
+    spec: Custom.createBuiltin({
+      svg,
+      handles,
+      ...(behavior === "static" ? {} : { family: behavior }),
+      ...looksOf(behavior, shapes),
+    }),
+    dimensions: { width: n(w), height: n(h) },
+    anchor: at(0, 0),
+  };
+};
+
+/** PIPE is the outer width of the pipe a valve draws for when no pipe holds it. */
+const PIPE_WIDTH = 10;
+/** REACH is a valve's half length over the outer width of its pipe, as the D20 board
+ * draws them. */
+const REACH = 1.75;
+
+/** scaleFor returns the size a valve draws at on a pipe of outer width tube. Built-in
+ * drawings show at BASE_SCALE of their units. */
+const scaleFor = (tube: number): number => (REACH * tube) / (L * Primitive.BASE_SCALE);
+
+/**
+ * Sized is a valve that draws for the width of its pipe, inside a box that keeps the
+ * size valves had before they sized to their pipes, so the positions schematics stored
+ * keep their meaning. The body's center stays at the same point of the box.
+ */
+export interface Sized {
+  frame: Custom.Frame;
+  draw: (tube?: number) => schematic.symbol.Spec;
+}
+
+/** sized returns a valve that draws for the width of its pipe. */
+export const sized = (valve: Valve): Sized => {
+  const full = layout(valve, 1);
+  // A valve draws for few widths, so each drawing is made once.
+  const drawn = new Map<number, schematic.symbol.Spec>();
+  return {
+    frame: { dimensions: full.dimensions, anchor: full.anchor },
+    draw: (tube = PIPE_WIDTH) => {
+      let spec = drawn.get(tube);
+      if (spec == null) {
+        spec = layout(valve, scaleFor(tube)).spec;
+        drawn.set(tube, spec);
+      }
+      return spec;
+    },
+  };
 };

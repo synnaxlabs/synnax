@@ -79,14 +79,20 @@
 
 /* The band class on the root of a custom drawing only derives the display color. Each
    shape keeps its own stroke, so a shape without one stays without one. */
-/* A drawing larger or smaller than its frame centers on it and spills over its edges. */
+
+/* A drawing larger or smaller than its frame sits at its anchor and spills over the
+   frame's edges. */
 .pluto-custom-drawing__frame {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    position: relative;
     width: var(--pluto-custom-drawing-frame-width);
     height: var(--pluto-custom-drawing-frame-height);
     overflow: visible;
+
+    & > svg {
+        position: absolute;
+        left: var(--pluto-custom-drawing-frame-x);
+        top: var(--pluto-custom-drawing-frame-y);
+    }
 }
 
 .pluto-custom-drawing {

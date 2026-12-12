@@ -204,4 +204,91 @@ describe("Valve symbols", () => {
     expect(Math.abs(end.x - center.x)).toBeLessThan(EDGE);
     expect(Math.abs(end.y - center.y)).toBeLessThan(TOLERANCE);
   });
+
+  describe("on a pipe", () => {
+    /** ports returns the centers of a valve's line ports on a pipe of outer width
+     * tube, from the top left of its node. */
+    const ports = async (name: string, tube: number) => {
+      const SymbolNode = Node.REGISTRY.symbol.Node;
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name },
+      });
+      const nodeTypes: NodeTypes = {
+        symbol: ({ id }) => (
+          <SymbolNode
+            nodeKey={id}
+            selected={false}
+            config={config}
+            onConfigChange={NOOP}
+          />
+        ),
+      };
+      const occupied = Node.Handle.occupiedOf([
+        {
+          key: "p",
+          source: { node: "v", param: "1" },
+          target: { node: "x", param: "1" },
+          tube: { width: tube, wall: 1.5 },
+        },
+      ]);
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 800, height: 800 }}>
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <Node.Handle.OccupiedProvider value={occupied}>
+                  <ReactFlow
+                    className={CSS.B("schematic")}
+                    nodes={[
+                      {
+                        id: "v",
+                        type: "symbol",
+                        position: { x: 100, y: 100 },
+                        data: {},
+                      },
+                    ]}
+                    nodeTypes={nodeTypes}
+                    defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                  />
+                </Node.Handle.OccupiedProvider>
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      const node = await vi.waitUntil(() =>
+        container.querySelector<HTMLElement>(".react-flow__node"),
+      );
+      const center = (key: string): xy.XY => {
+        const r = node
+          .querySelector(`.${CSS.BE("handle", key)}`)!
+          .getBoundingClientRect();
+        const n = node.getBoundingClientRect();
+        return { x: r.x + r.width / 2 - n.x, y: r.y + r.height / 2 - n.y };
+      };
+      return { left: center("1"), right: center("2") };
+    };
+
+    it.each([6, 10, 20])(
+      "should reach 1.75 pipe widths each side of its body on a pipe %i wide",
+      async (tube) => {
+        const { left, right } = await ports("solenoid_valve", tube);
+        expect(right.x - left.x).toBeCloseTo(2 * 1.75 * tube, 0);
+      },
+    );
+
+    it("should keep its body's center where it was at every width", async () => {
+      const at = async (tube: number) => {
+        const { left, right } = await ports("solenoid_valve", tube);
+        return { x: (left.x + right.x) / 2, y: left.y };
+      };
+      const rest = await at(10);
+      for (const tube of [6, 20]) {
+        const p = await at(tube);
+        expect(p.x).toBeCloseTo(rest.x, 0);
+        expect(p.y).toBeCloseTo(rest.y, 0);
+      }
+    });
+  });
 });

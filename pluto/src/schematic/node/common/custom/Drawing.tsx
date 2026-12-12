@@ -9,7 +9,13 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
-import { type CrudeTimeSpan, dimensions, direction, location } from "@synnaxlabs/x";
+import {
+  type CrudeTimeSpan,
+  dimensions,
+  direction,
+  location,
+  type xy,
+} from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -57,16 +63,29 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
    */
   mirrored?: boolean;
   /**
-   * frame is the size, in the units of the drawing, of the box the symbol keeps. A
-   * drawing of another size centers on it, so the points where pipes meet the symbol
-   * stay where they were. Absent, the box is the drawing's.
+   * frame is the box the symbol keeps when its drawing changes size, so the points
+   * where pipes meet the symbol stay where they were. Absent, the box is the drawing's.
    */
-  frame?: dimensions.Dimensions;
+  frame?: Frame;
 }
 
-// The size of a drawing's frame, in pixels.
+/** Frame is the box a symbol keeps, in the units of its drawing. */
+export interface Frame {
+  dimensions: dimensions.Dimensions;
+  /**
+   * anchor is the point of the drawing, as a share of its size, that stays at the same
+   * share of the frame. Absent, the drawing centers on the frame.
+   */
+  anchor?: xy.XY;
+}
+
+const CENTER: xy.XY = { x: 0.5, y: 0.5 };
+
+// The size of a drawing's frame, and where the drawing sits in it, in pixels.
 const FRAME_WIDTH = CSS.variable("custom-drawing-frame-width");
 const FRAME_HEIGHT = CSS.variable("custom-drawing-frame-height");
+const FRAME_X = CSS.variable("custom-drawing-frame-x");
+const FRAME_Y = CSS.variable("custom-drawing-frame-y");
 
 const NO_READINGS: Record<string, Reading> = {};
 const NO_CLICKS: Record<string, () => void> = {};
@@ -115,12 +134,13 @@ export const Drawing = ({
   const svgScale =
     (Primitive.resolveScale(spec.scale) * Primitive.resolveScale(scale)) /
     Primitive.BASE_SCALE;
-  const box = frame ?? dims;
+  const box = frame?.dimensions ?? dims;
+  const anchor = frame?.anchor ?? CENTER;
   const framed = !dimensions.equals(box, dims);
   // A handle sits at the same point of the drawing, measured from the frame.
-  const place = ({ x, y }: { x: number; y: number }) => ({
-    x: (x * dims.width - (dims.width - box.width) / 2) / box.width,
-    y: (y * dims.height - (dims.height - box.height) / 2) / box.height,
+  const place = ({ x, y }: xy.XY): xy.XY => ({
+    x: (x * dims.width + anchor.x * (box.width - dims.width)) / box.width,
+    y: (y * dims.height + anchor.y * (box.height - dims.height)) / box.height,
   });
   const svg = (
     <Primitive.SVG
@@ -135,16 +155,27 @@ export const Drawing = ({
       </g>
     </Primitive.SVG>
   );
-  const px = dimensions.scale(
-    direction.construct(orientation) === "y" ? dimensions.swap(box) : box,
-    svgScale * Primitive.BASE_SCALE,
+  const turned = direction.construct(orientation) === "y";
+  const toPx = (d: dimensions.Dimensions): dimensions.Dimensions =>
+    dimensions.scale(turned ? dimensions.swap(d) : d, svgScale * Primitive.BASE_SCALE);
+  const [framePx, drawingPx] = [toPx(box), toPx(dims)];
+  // The anchor turns with the drawing, as each handle does.
+  const at = Handle.adjust(
+    anchor.y * 100,
+    (mirrored ? 1 - anchor.x : anchor.x) * 100,
+    orientation,
   );
   return (
     <>
       {framed ? (
         <div
           className={CSS.BE("custom-drawing", "frame")}
-          style={{ [FRAME_WIDTH]: `${px.width}px`, [FRAME_HEIGHT]: `${px.height}px` }}
+          style={{
+            [FRAME_WIDTH]: `${framePx.width}px`,
+            [FRAME_HEIGHT]: `${framePx.height}px`,
+            [FRAME_X]: `${(at.left / 100) * (framePx.width - drawingPx.width)}px`,
+            [FRAME_Y]: `${(at.top / 100) * (framePx.height - drawingPx.height)}px`,
+          }}
         >
           {svg}
         </div>
