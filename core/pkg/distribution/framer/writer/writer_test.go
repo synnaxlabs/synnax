@@ -2420,6 +2420,70 @@ var _ = Describe("Writer", func() {
 		)
 
 		It(
+			"Should keep the alignments that an aligned writer sets on free channels",
+			func(ctx SpecContext) {
+				s := DeferClose(storageScenario(ctx))
+				idxCh := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
+					Name:        "aligned_time",
+					IsIndex:     true,
+					DataType:    telem.TimestampT,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				}}))[0]
+				dataCh := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
+					Name:        "aligned",
+					DataType:    telem.Float32T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+					LocalIndex:  idxCh.LocalKey,
+				}}))[0]
+				keys := []channel.Key{idxCh.Key(), dataCh.Key()}
+				streamer := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        keys,
+					SendOpenAck: new(true),
+				}))
+				_, out := confluencetestutil.Attach(streamer, 10)
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				streamer.Flow(sCtx)
+				var res framer.StreamerResponse
+				Eventually(out.Outlet()).Should(Receive(&res))
+				s.dist.Framer.SetChannelResolver(indexResolver{
+					idxCh.Key():  idxCh.Key(),
+					dataCh.Key(): idxCh.Key(),
+				})
+				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
+					Aligned:        new(true),
+				}))
+				for _, at := range []telem.Alignment{
+					telem.NewAlignment(7, 3),
+					telem.NewAlignment(7, 9),
+				} {
+					data := telem.NewSeriesV[float32](1, 2)
+					data.Alignment = at
+					idx := telem.NewSeriesSecondsTSV(
+						10*telem.SecondTS,
+						11*telem.SecondTS,
+					)
+					idx.Alignment = at
+					Expect(writer.Write(frame.NewMulti(
+						keys,
+						[]telem.Series{idx, data},
+					))).To(BeTrue())
+					Eventually(out.Outlet()).Should(Receive(&res))
+					Expect(
+						res.Frame.Get(dataCh.Key()).Series[0].Alignment,
+					).To(Equal(at))
+					Expect(res.Frame.Get(idxCh.Key()).Series[0].Alignment).To(Equal(at))
+				}
+			},
+		)
+
+		It(
 			"Should stamp index-less free channels with the host's clock",
 			func(ctx SpecContext) {
 				s := DeferClose(storageScenario(ctx))

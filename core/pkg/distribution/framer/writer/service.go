@@ -112,6 +112,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	AutoIndex *bool
+	// Aligned marks a writer whose caller sets the alignment of each series of a free
+	// channel. The writer keeps those alignments, where it otherwise numbers each
+	// series in a domain of its own.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Aligned *bool
 }
 
 var _ config.Config[Config] = Config{}
@@ -129,6 +135,7 @@ func DefaultConfig() Config {
 		AutoIndexPersistInterval: 1 * telem.Second,
 		Sync:                     new(false),
 		AutoIndex:                new(false),
+		Aligned:                  new(false),
 	}
 }
 
@@ -176,6 +183,7 @@ func (c Config) Validate() error {
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)
 	v.NotNil("auto_index", c.AutoIndex)
+	v.NotNil("aligned", c.Aligned)
 	v.Ternaryf(
 		"mode",
 		c.Mode < ModePersistStream || c.Mode > ModeStreamOnly,
@@ -216,6 +224,7 @@ func (c Config) Override(other Config) Config {
 	)
 	c.Sync = override.Nil(c.Sync, other.Sync)
 	c.AutoIndex = override.Nil(c.AutoIndex, other.AutoIndex)
+	c.Aligned = override.Nil(c.Aligned, other.Aligned)
 	return c
 }
 
@@ -473,10 +482,12 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			}
 			s.controls.notify(transfers)
 		}
+		a := newAligner(keys, freeIndexes, alignments)
+		a.kept = *cfg.Aligned
 		w := s.newFree(
 			cfg.Mode,
 			*cfg.Sync,
-			newAligner(keys, freeIndexes, alignments),
+			a,
 			cfg.ControlSubject.Group,
 			g,
 			lo.Ternary(freeLeased, releaseLeased, nil),

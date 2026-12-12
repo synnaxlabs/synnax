@@ -765,6 +765,61 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(MatchSeriesDataV[float32](2, 8))
 			})
 
+			Specify("Output keeps the alignment of its stored primary", func(
+				ctx SpecContext,
+			) {
+				indexes := []channel.Channel{{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}}
+				bases := []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+				}
+				w, sOutlet, calcs, cancel := open(
+					ctx,
+					&indexes,
+					&bases,
+					[]calctestutil.Calculation{{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s * %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}},
+					func(calcs []channel.Channel) channel.Keys {
+						return channel.Keys{
+							calcs[0].Key(),
+							calcs[0].Index(),
+							indexes[0].Key(),
+						}
+					},
+				)
+				defer cancel()
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 2),
+						telem.NewSeriesV[float32](1, 2),
+						telem.NewSeriesV[float32](2, 4),
+					},
+				))).To(BeTrue())
+				got := make(map[channel.Key]telem.Series)
+				for len(got) < 3 {
+					var res framer.StreamerResponse
+					Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
+					for k, s := range res.Frame.Entries() {
+						got[k] = s
+					}
+				}
+				primary := got[indexes[0].Key()].Alignment
+				Expect(got[calcs[0].Key()].Alignment).To(Equal(primary))
+				Expect(got[calcs[0].Index()].Alignment).To(Equal(primary))
+			})
+
 			Specify("Unique Indexes", func(ctx SpecContext) {
 				var (
 					indexes = []channel.Channel{
