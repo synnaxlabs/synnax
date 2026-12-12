@@ -3416,7 +3416,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									End:   25 * telem.SecondTS,
 								}))
 								MustSucceed2(
-									w.WriteUnless(telem.NewSeriesV[int64](20, 21), nil),
+									w.WriteUnless(
+										ctx,
+										telem.NewSeriesV[int64](20, 21),
+										nil,
+									),
 								)
 								MustSucceed(w.Commit(ctx))
 								Expect(w.Close()).To(Succeed())
@@ -3481,6 +3485,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									)
 									MustSucceed2(
 										w.WriteUnless(
+											ctx,
 											telem.NewSeriesV[int64](100),
 											nil,
 										),
