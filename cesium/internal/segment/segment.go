@@ -423,6 +423,75 @@ func (w *Writer) Commit() (length, tailCRC uint32) {
 	return w.Pending()
 }
 
+// Point is a sample boundary in the written stream of a Writer, where CommitTo ends a
+// commit.
+type Point struct {
+	// Length is the stream length at the point, and TailCRC the running checksum of the
+	// unfinished last block there.
+	Length, TailCRC uint32
+	at              cursor
+}
+
+// PointAt returns the point at stream length length, a sample boundary from the last
+// commit to the end of the written bytes. It reads the unfinished block at length back
+// for its checksum, and for a variable-density segment walks its samples. It returns an
+// error that wraps validate.ErrValidation when length lies outside those bytes.
+func (w *Writer) PointAt(length int64) (Point, error) {
+	if length < w.committed.length || length > w.at.length {
+		return Point{}, errors.Wrapf(
+			validate.ErrValidation,
+			"stream length %d lies outside the uncommitted bytes from %d to %d",
+			length,
+			w.committed.length,
+			w.at.length,
+		)
+	}
+	at := w.at
+	if length != at.length {
+		s := Committed{Config: w.cfg, Length: length}
+		tail := length - length%BlockSize
+		buf := make([]byte, length-tail)
+		if err := s.ReadStored(w.handle, buf, tail); err != nil {
+			return Point{}, err
+		}
+		s.TailCRC = place.Update(w.cfg.place(w.cfg.FileOffset(tail)).Start(), buf)
+		at = cursor{length: length, crc: s.TailCRC, blockOff: noStart}
+		if w.cfg.Variable {
+			if err := resumeStarts(w.handle, &s, &at); err != nil {
+				return Point{}, err
+			}
+		}
+	}
+	return Point{Length: uint32(at.length), TailCRC: at.crc, at: at}, nil
+}
+
+// After returns the stream length after the n samples of a variable-density segment
+// that start at stream length from. It reads their length prefixes back from the
+// written bytes.
+func (w *Writer) After(from int64, n uint32) (int64, error) {
+	s := Committed{Config: w.cfg, Length: w.at.length}
+	// buf holds the stream bytes [start, end), read a block at a time, so that the
+	// length prefixes of short samples cost one read per block.
+	buf := make([]byte, BlockSize)
+	var start, end int64
+	for range n {
+		if from+lengthSize > end {
+			k := max(min(int64(len(buf)), w.at.length-from), lengthSize)
+			if err := s.ReadStored(w.handle, buf[:k], from); err != nil {
+				return 0, err
+			}
+			start, end = from, from+k
+		}
+		from += lengthSize + int64(binary.LittleEndian.Uint32(buf[from-start:]))
+	}
+	return from, nil
+}
+
+// CommitTo marks the written bytes up to p as committed. The bytes past p stay written
+// for a later Commit or CommitTo. p must come from PointAt, with no PutBack or
+// commit past it since.
+func (w *Writer) CommitTo(p Point) { w.committed = p.at }
+
 // PutBack puts the writer back to its last commit. Later writes overwrite the bytes
 // past it.
 func (w *Writer) PutBack() { w.at = w.committed }
