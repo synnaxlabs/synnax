@@ -12,9 +12,9 @@ import type { xy } from "@synnaxlabs/x";
 import { render } from "@/vis/render";
 
 /**
- * Runs one frame of element: lays it out with ctx, asks it for a hit at point, draws
- * each of its passes on the canvases of ctx, and runs its side effects. An error that a
- * draw throws stops the frame.
+ * Runs one frame of element: lays it out with ctx, asks it for a hit at point from its
+ * top pass down, draws each of its passes on the canvases of ctx, and runs its side
+ * effects. An error that a draw throws stops the frame.
  * @returns the layout of the frame.
  */
 export const frame = <C extends render.LayoutContext, L, H>(
@@ -24,7 +24,7 @@ export const frame = <C extends render.LayoutContext, L, H>(
 ): L => {
   const layout = element.layout(ctx);
   const en = render.entry(element, layout);
-  if (point != null) en.hit(point);
+  if (point != null) render.findHit(element.passes, [en], point);
   element.passes.forEach((pass) => {
     if (ctx.canvases.includes(pass.canvas)) en.draw(pass);
   });

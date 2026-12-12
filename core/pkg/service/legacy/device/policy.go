@@ -98,7 +98,13 @@ func typedObjects(
 				ids = append(ids, resource.ID{Type: t, Key: key})
 			}
 		}
-		found, err := resources.Retrieve(ctx, tx, ids...)
+		// A migration has no subject, so it reads every record.
+		found, err := resources.Retrieve(
+			ctx,
+			tx,
+			func(resource.ID) bool { return true },
+			ids...,
+		)
 		if err != nil {
 			return nil, false, err
 		}
