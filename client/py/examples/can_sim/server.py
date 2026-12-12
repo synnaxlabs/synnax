@@ -178,5 +178,5 @@ class CANSim(DeviceSim):
         return can.bus.Bus(
             rack=rack_key,
             name=CANSim.device_name,
-            interface=CANSim.interface,
+            adapter=can.bus.SocketcanAdapter(interface=CANSim.interface),
         )

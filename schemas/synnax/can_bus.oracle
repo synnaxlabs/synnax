@@ -28,7 +28,7 @@ Backend enum {
         @doc value "reaches the bus through a Linux SocketCAN network interface."
     }
 
-    @doc value "is the driver library that the Driver reaches a CAN bus through."
+    @doc value "is the driver library that the Driver opens a CAN adapter through."
 }
 
 FD struct {
@@ -87,7 +87,7 @@ StatusDetails struct {
         @doc value "is the key of the bus."
     }
     connected bool = false {
-        @doc value "is true when a task on the bus holds its interface open."
+        @doc value "is true when a task on the bus holds its adapter open."
     }
 
     @doc value "identifies the bus and rack that a status pertains to."
@@ -118,17 +118,9 @@ Bus struct {
         @search
         @validate required
     }
-    backend     Backend = socketcan {
-        @doc value "is the driver library that the Driver reaches the bus through."
+    adapter     Adapter                   {
+        @doc value "is the CAN adapter that the Driver opens to reach the bus."
         @patch
-    }
-    interface   string                    {
-        @doc value           """
-            is the name of the network interface that the Driver opens to reach the bus,
-            such as can0.
-        """
-        @patch
-        @validate min_length 1
     }
     bitrate     uint32 = 500000 {
         @doc value   "is the nominal bitrate of the bus, in bits/s."
@@ -192,9 +184,7 @@ Bus struct {
     action Move = patch.Move
 
     @create
-    @doc value     """
-        is a CAN bus that a rack's Driver reaches through a network interface.
-    """
+    @doc value     "is a CAN bus that a rack's Driver reaches through a CAN adapter."
     @go entry      "can_bus"
     @go marshal
     @go migrate
@@ -209,4 +199,20 @@ Where filter Bus {
 
     @doc value         "is a filter that selects CAN buses."
     @go request_output "core/pkg/api/can/bus"
+}
+
+Adapter union on backend Backend {
+    socketcan {
+        interface string {
+            @doc value """
+                is the name of the network interface that the Driver opens, such as
+                can0.
+            """
+        }
+
+        @doc value "reaches the bus through a Linux SocketCAN network interface."
+    }
+
+    @doc value  "is the CAN adapter that the Driver opens to reach a bus."
+    @go marshal
 }

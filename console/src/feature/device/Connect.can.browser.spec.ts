@@ -38,7 +38,7 @@ describe("Device.useConnectModal", () => {
       const buses = await client.can.buses.retrieve({
         where: { rack: { eq: rack.key } },
       });
-      expect(buses.map(({ interface: iface }) => iface)).toEqual(["can1"]);
+      expect(buses.map(({ adapter }) => adapter.interface)).toEqual(["can1"]);
     });
   });
 });

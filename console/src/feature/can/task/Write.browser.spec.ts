@@ -43,7 +43,7 @@ describe("CAN write task form", () => {
   it("should keep the device and show why the Core refuses a listen-only one", async () => {
     const dev = await createBus(client, (await createBusRack(client)).key);
     const listening = await createBus(client, dev.rack, {
-      interface: "can1",
+      adapter: { backend: "socketcan", interface: "can1" },
       listenOnly: true,
     });
     const draft = await client.tasks.create(

@@ -45,7 +45,7 @@ const auto QUIET = 100 * x::telem::MILLISECOND;
 /// @returns a classic CAN device on port.
 synnax::can::bus::Bus props(const std::string &port = VCAN) {
     synnax::can::bus::Bus p;
-    p.interface = port;
+    p.adapter = synnax::can::bus::SocketcanAdapter{.interface = port};
     return p;
 }
 

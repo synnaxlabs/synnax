@@ -154,7 +154,7 @@ class Socket final : public transport::Transport {
 
     /// @returns the error of the interface after a read or a write failed with code.
     [[nodiscard]] x::errors::Error failed(const std::string &op, const int code) const {
-        const auto &port = this->props.interface;
+        const auto &port = interface_name(this->props);
         if (code == ENETDOWN)
             return x::errors::Error(transport::UNREACHABLE_ERROR, port + " went down");
         if (code == ENODEV || code == ENXIO) return check(std::nullopt, this->props);
@@ -231,7 +231,7 @@ public:
             if (left <= std::chrono::nanoseconds::zero())
                 return x::errors::Error(
                     transport::UNREACHABLE_ERROR,
-                    this->props.interface +
+                    interface_name(this->props) +
                         " cannot queue more frames. Check that another node on the "
                         "bus acknowledges frames, and that its bitrate matches the "
                         "device."
@@ -345,7 +345,7 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
     const std::vector<Filter> &filters,
     const Calls &calls
 ) {
-    const auto [l, link_err] = link(props.interface);
+    const auto [l, link_err] = link(interface_name(props));
     if (link_err) return {nullptr, link_err};
     if (!l.has_value()) return {nullptr, check(std::nullopt, props)};
     if (const auto err = check(l, props)) return {nullptr, err};
@@ -368,7 +368,7 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
                 calls,
                 SOL_CAN_RAW,
                 CAN_RAW_FD_FRAMES,
-                props.interface + ": failed to turn on CAN FD frames"
+                interface_name(props) + ": failed to turn on CAN FD frames"
             ))
             return {nullptr, err};
     if (filters.size() <= CAN_RAW_FILTER_MAX) {
@@ -386,7 +386,7 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
             return {
                 nullptr,
                 os(transport::CONFIG_ERROR,
-                   props.interface + ": failed to set the filters"),
+                   interface_name(props) + ": failed to set the filters"),
             };
     }
     const can_err_mask_t errors = filters.empty() ? 0 : CAN_ERR_BUSOFF;
@@ -400,14 +400,14 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
         return {
             nullptr,
             os(transport::CONFIG_ERROR,
-               props.interface + ": failed to set the error filter"),
+               interface_name(props) + ": failed to set the error filter"),
         };
     if (const auto err = enable(
             fd,
             calls,
             SOL_SOCKET,
             SO_TIMESTAMPNS,
-            props.interface + ": failed to turn on receive times"
+            interface_name(props) + ": failed to turn on receive times"
         ))
         return {nullptr, err};
     if (const auto err = enable(
@@ -415,7 +415,7 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
             calls,
             SOL_SOCKET,
             SO_RXQ_OVFL,
-            props.interface + ": failed to turn on the count of dropped frames"
+            interface_name(props) + ": failed to turn on the count of dropped frames"
         ))
         return {nullptr, err};
     sockaddr_can addr{};
@@ -426,7 +426,7 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
         if (errno == ENODEV) return {nullptr, check(std::nullopt, props)};
         return {
             nullptr,
-            os(transport::CRITICAL_ERROR, props.interface + ": failed to bind")
+            os(transport::CRITICAL_ERROR, interface_name(props) + ": failed to bind")
         };
     }
     return {std::make_unique<Socket>(std::move(fd), props, calls), x::errors::NIL};

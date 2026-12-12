@@ -99,7 +99,9 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> tcp.server.Server:
 
 
 def new_bus(rack: sy.Rack, name: str = "Engine bus") -> can.bus.Bus:
-    return can.bus.Bus(rack=rack.key, name=name, interface="can0")
+    return can.bus.Bus(
+        rack=rack.key, name=name, adapter=can.bus.SocketcanAdapter(interface="can0")
+    )
 
 
 def new_port(rack: sy.Rack, name: str = "Scale") -> serial.port.Port:

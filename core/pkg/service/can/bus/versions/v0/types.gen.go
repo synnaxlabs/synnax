@@ -21,6 +21,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -30,7 +31,7 @@ var validatePattern0 = regexp.MustCompile("[^[:space:]]")
 // Key uniquely identifies a CAN bus.
 type Key = uuid.UUID
 
-// Backend is the driver library that the Driver reaches a CAN bus through.
+// Backend is the driver library that the Driver opens a CAN adapter through.
 type Backend string
 
 // BackendSocketcan reaches the bus through a Linux SocketCAN network interface.
@@ -45,6 +46,109 @@ func (b Backend) IsValid() bool {
 	default:
 		return false
 	}
+}
+
+// AdapterVariant is implemented by every Adapter variant.
+type AdapterVariant interface {
+	isAdapterVariant()
+}
+
+// SocketcanAdapter reaches the bus through a Linux SocketCAN network interface.
+type SocketcanAdapter struct {
+	// Interface is the name of the network interface that the Driver opens, such as
+	// can0.
+	Interface string `json:"interface" msgpack:"interface"`
+}
+
+func (SocketcanAdapter) isAdapterVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s SocketcanAdapter) Validate() error {
+	v := validate.New("SocketcanAdapter")
+	v.NotEmptyString("interface", s.Interface)
+	return v.Error()
+}
+
+// Adapter is the CAN adapter that the Driver opens to reach a bus.
+type Adapter struct {
+	Variant AdapterVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "backend" tag injected.
+func (u Adapter) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case SocketcanAdapter:
+		return json.MarshalEncode(enc, struct {
+			Type Backend `json:"backend"`
+			SocketcanAdapter
+		}{Type: BackendSocketcan, SocketcanAdapter: v})
+	default:
+		return errors.Newf("Adapter: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "backend" field.
+func (u *Adapter) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type Backend `json:"backend"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case BackendSocketcan:
+		var v struct {
+			Type Backend `json:"backend"`
+			SocketcanAdapter
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.SocketcanAdapter
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Adapter: unknown backend %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Backend returns the backend of the active variant, or an empty backend when there is
+// none.
+func (u Adapter) Backend() Backend {
+	switch u.Variant.(type) {
+	case SocketcanAdapter:
+		return BackendSocketcan
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Adapter) Validate() error {
+	v := validate.New("Adapter")
+	v.Ternary("backend", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case SocketcanAdapter:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
 }
 
 // FD configures the CAN FD data phase of a bus.
@@ -106,14 +210,14 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Bus is the key of the bus.
 	Bus Key `json:"bus" msgpack:"bus"`
-	// Connected is true when a task on the bus holds its interface open.
+	// Connected is true when a task on the bus holds its adapter open.
 	Connected bool `json:"connected" msgpack:"connected"`
 }
 
 // Status is the status of a bus.
 type Status = status.Status[StatusDetails]
 
-// Bus is a CAN bus that a rack's Driver reaches through a network interface.
+// Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
 type Bus struct {
 	// Key uniquely identifies the bus.
 	Key Key `json:"key" msgpack:"key"`
@@ -121,11 +225,8 @@ type Bus struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the bus.
 	Name string `json:"name" msgpack:"name"`
-	// Backend is the driver library that the Driver reaches the bus through.
-	Backend Backend `json:"backend" msgpack:"backend"`
-	// Interface is the name of the network interface that the Driver opens to reach the
-	// bus, such as can0.
-	Interface string `json:"interface" msgpack:"interface"`
+	// Adapter is the CAN adapter that the Driver opens to reach the bus.
+	Adapter Adapter `json:"adapter" msgpack:"adapter"`
 	// Bitrate is the nominal bitrate of the bus, in bits/s.
 	Bitrate uint32 `json:"bitrate" msgpack:"bitrate"`
 	// Fd configures CAN FD. Absent when the bus carries only classic frames.
@@ -147,7 +248,6 @@ type Bus struct {
 
 // SetDefaults sets every field that has a schema default to that default.
 func (b *Bus) SetDefaults() {
-	b.Backend = BackendSocketcan
 	b.Bitrate = 500000
 }
 
@@ -174,14 +274,13 @@ func (b *Bus) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (b Bus) Validate() error {
 	v := validate.New("Bus")
-	v.Ternaryf("backend", !b.Backend.IsValid(), "invalid backend: %v", b.Backend)
 	v.NonZero("rack", b.Rack)
 	v.NotEmptyString("name", b.Name)
 	if b.Name != "" {
 		v.Ternary("name", !validatePattern0.MatchString(string(b.Name)), "Name must contain a character that is not a space")
 	}
-	v.NotEmptyString("interface", b.Interface)
 	v.GreaterThan("bitrate", b.Bitrate, 0)
+	v.Exec(func() error { return validate.PathedError(b.Adapter.Validate(), "adapter") })
 	if b.Fd != nil {
 		v.Exec(func() error { return validate.PathedError(b.Fd.Validate(), "fd") })
 	}

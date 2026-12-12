@@ -28,6 +28,6 @@ export const createBus = async (
   await client.can.buses.create({
     rack,
     name: uniqueName("can_bus"),
-    interface: "can0",
+    adapter: { backend: "socketcan", interface: "can0" },
     ...props,
   });

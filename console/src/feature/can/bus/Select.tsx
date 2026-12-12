@@ -30,7 +30,10 @@ const ListItem = (props: List.ItemRenderProps<can.bus.Key>) => {
   const { itemKey } = props;
   const item = List.useItem<can.bus.Key, can.bus.Bus>(itemKey);
   if (item == null) return null;
-  const { name, interface: iface } = item;
+  const {
+    name,
+    adapter: { interface: iface },
+  } = item;
   return (
     <LSelect.Item
       {...props}

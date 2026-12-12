@@ -25,7 +25,7 @@ describe("CAN bus", async () => {
   const createNew = (name = "Engine bus"): can.bus.New => ({
     rack: rack.key,
     name,
-    interface: "can0",
+    adapter: { backend: "socketcan", interface: "can0" },
   });
   const create = async (name?: string): Promise<can.bus.Bus> =>
     await client.can.buses.create(createNew(name));
@@ -276,8 +276,20 @@ describe("CAN bus", async () => {
       const retrieved = await client.can.buses.retrieve({ key: s.key });
       expect(retrieved.name).toBe("Renamed");
       expect(retrieved.bitrate).toBe(250000);
-      expect(retrieved.interface).toBe("can0");
+      expect(retrieved.adapter).toEqual({ backend: "socketcan", interface: "can0" });
       expect(retrieved.rack).toBe(rack.key);
+    });
+
+    it("should set the interface of the adapter", async () => {
+      const s = await create();
+      await client.can.buses.dispatch(
+        s.key,
+        can.bus.set({ path: ["adapter", "interface"], value: "vcan1" }),
+      );
+      expect((await client.can.buses.retrieve({ key: s.key })).adapter).toEqual({
+        backend: "socketcan",
+        interface: "vcan1",
+      });
     });
 
     it("should clear CAN FD from the cached bus and the Core", async () => {
