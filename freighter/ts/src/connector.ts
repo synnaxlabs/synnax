@@ -107,12 +107,10 @@ export const subprotocols = (authorization?: string): string[] => {
 const globalConnector = (): Connector => ({
   proxied: runtimeProxied(),
   fetch: async (target, init) => await fetch(target, init),
-  // An Electron renderer or jsdom page sets process.versions.node but has a DOM
-  // WebSocket.
   dial: async (url, headers) =>
-    runtime.RUNTIME === "node" && typeof document === "undefined"
-      ? openWithOptions(url, { headers })
-      : new WebSocket(url, subprotocols(headers.Authorization)),
+    runtime.usesBrowserNetwork()
+      ? new WebSocket(url, subprotocols(headers.Authorization))
+      : openWithOptions(url, { headers }),
 });
 
 // A CA list replaces Node's defaults, so the list without a CA holds them.
@@ -268,10 +266,7 @@ const denoConnector = (deno: object, ca: string): Connector => {
 // Node's global fetch reads neither the proxy variables nor the system certificates.
 // Bun and Deno read the proxy variables themselves.
 const isNode = (): boolean =>
-  runtime.RUNTIME === "node" &&
-  typeof document === "undefined" &&
-  !("Bun" in globalThis) &&
-  !("Deno" in globalThis);
+  !runtime.usesBrowserNetwork() && !("Bun" in globalThis) && !("Deno" in globalThis);
 
 /**
  * Returns the connector a client uses when it is given none. Outside Node, the
