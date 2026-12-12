@@ -228,7 +228,8 @@ When you save a calculated channel and do not name a primary input, Synnax picks
 
 A virtual channel has no stored timestamps. A calculated channel and its `<name>_time`
 index have them only when its expression reads a stored channel, directly or through
-other calculated channels.
+other calculated channels. The index of a calculated channel does not count as a stored
+channel.
 
 Synnax keeps the primary input when you change the expression, if the expression still
 reads it. If the new expression does not read it, or the primary input has no stored
