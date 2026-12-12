@@ -200,4 +200,8 @@ type Where struct {
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the channels in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Calculated matches the channels that calculations write, or every other channel
+	// when false. It counts every calculation, also one that the subject cannot
+	// retrieve.
+	Calculated *bool `json:"calculated,omitzero" msgpack:"calculated,omitempty"`
 }

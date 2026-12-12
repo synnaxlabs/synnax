@@ -488,6 +488,14 @@ Where filter Channel {
         @cpp omit
         @doc value "matches the channels in a group, or in no group when false."
     }
+    calculated  bool               {
+        @cpp omit
+        @doc value """
+            matches the channels that calculations write, or every other channel when
+            false. It counts every calculation, also one that the subject cannot
+            retrieve.
+        """
+    }
 
     @doc value         "is a filter that selects channels."
     @go output         "core/pkg/service/channel"

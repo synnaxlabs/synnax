@@ -543,6 +543,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	if r.Grouped != nil {
 		pb.Grouped = r.Grouped
 	}
+	if r.Calculated != nil {
+		pb.Calculated = r.Calculated
+	}
 	return pb, nil
 }
 
@@ -644,6 +647,9 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 	}
 	if pb.Grouped != nil {
 		r.Grouped = pb.Grouped
+	}
+	if pb.Calculated != nil {
+		r.Calculated = pb.Calculated
 	}
 	return r, nil
 }

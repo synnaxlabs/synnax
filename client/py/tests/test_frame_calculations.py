@@ -19,6 +19,27 @@ from x.strings import random_name
 from x.telem import seconds_linspace
 from x.testutil import assert_eventually
 
+_WINDOWED = {
+    "min": sy.calculation.MinOperation,
+    "max": sy.calculation.MaxOperation,
+    "avg": sy.calculation.AvgOperation,
+}
+
+
+def _create_calculated(
+    client: sy.Synnax,
+    *,
+    name: str,
+    expression: str,
+    operations: list[sy.calculation.Operation] | None = None,
+) -> sy.Channel:
+    """Creates a calculation and returns the channel that it writes."""
+    calc = client.calculations.create(
+        name=name, expression=expression, operations=operations
+    )
+    return client.channels.retrieve(calc.output)
+
+
 # Seconds to wait for a written sample to come back through the calculation pipeline.
 READ_TIMEOUT = 5
 
@@ -64,7 +85,8 @@ def _create_and_read_conditional(
     otherwise, writes three source samples, and checks the values it reads back.
     Returns the source and the calculated channel."""
     timestamp_channel, src_channel = _create_indexed_float32(client)
-    calc_channel = client.channels.create(
+    calc_channel = _create_calculated(
+        client,
         name=random_name(),
         expression=f"""
         if ({src_channel.name} > 15) {{
@@ -120,7 +142,8 @@ class TestCalculatedChannelStreaming:
                 ),
             ]
         )
-        calc_channel = client.channels.create(
+        calc_channel = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {src_channels[0].name} + {src_channels[1].name}",
         )
@@ -173,7 +196,8 @@ class TestCalculatedChannelStreaming:
             data_type=sy.DataType.FLOAT32,
             virtual=True,
         )
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {virt.name} * 2",
         )
@@ -202,7 +226,8 @@ class TestCalculatedChannelStreaming:
             data_type=sy.DataType.UINT8,
             virtual=True,
         )
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {virt.name} * 2",
         )
@@ -234,7 +259,8 @@ class TestCalculatedChannelIteration:
         iteration
         """
         timestamp_channel, src_channel = _create_indexed_float32(client)
-        calc_channel = client.channels.create(
+        calc_channel = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {src_channel.name}",
         )
@@ -338,13 +364,15 @@ class TestCalculatedChannelIteration:
         timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create B: calculated channel that depends on concrete channel A (sensor_1)
-        calc_b = client.channels.create(
+        calc_b = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} * 2",
         )
 
         # Create C: calculated channel that depends on calculated channel B
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_b.name} + 10",
         )
@@ -385,19 +413,22 @@ class TestCalculatedChannelIteration:
         timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create B: depends on sensor_1 (concrete)
-        calc_b = client.channels.create(
+        calc_b = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} * 2",
         )
 
         # Create C: depends on B (calculated)
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_b.name} + 5",
         )
 
         # Create D: depends on C (calculated)
-        calc_d = client.channels.create(
+        calc_d = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_c.name} * 3",
         )
@@ -437,19 +468,22 @@ class TestCalculatedChannelIteration:
         timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create C: depends on sensor_1 (concrete)
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} + 10",
         )
 
         # Create D: also depends on sensor_1 (concrete)
-        calc_d = client.channels.create(
+        calc_d = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} * 5",
         )
 
         # Create E: depends on both C and D (calculated)
-        calc_e = client.channels.create(
+        calc_e = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_c.name} + {calc_d.name}",
         )
@@ -492,7 +526,8 @@ class TestCalculatedChannelIteration:
 
         # Trying to create a channel that references a non-existent channel fails
         with pytest.raises(Exception, match="undefined symbol"):
-            client.channels.create(
+            _create_calculated(
+                client,
                 name="calc_circ_invalid",
                 expression="return nonexistent_channel + 1",
             )
@@ -511,12 +546,14 @@ class TestCalculatedChannelIteration:
         )
 
         # Create calculated channel that depends on both sensors
-        calc_mixed = client.channels.create(
+        calc_mixed = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} + {sensor_2.name}",
         )
 
-        calc_mixed_nested = client.channels.create(
+        calc_mixed_nested = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_mixed.name} * 2",
         )
@@ -584,14 +621,14 @@ class _OperationRig:
             self.reset = client.channels.create(
                 name=random_name(), data_type=sy.DataType.BOOLEAN, virtual=True
             )
-        self.calc = client.channels.create(
+        self.calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {self.data.name}",
             operations=[
-                sy.channel.Operation(
-                    type=type,
+                _WINDOWED[type](
                     duration=duration or sy.TimeSpan(0),
-                    reset_channel=self.reset.key if self.reset else 0,
+                    reset=self.reset.key if self.reset else None,
                 )
             ],
         )
@@ -721,10 +758,11 @@ class TestCalculationOperations:
         """Should give the one distinct value as the min, max, and average."""
         idx, data = _create_indexed_float32(client)
         calcs = [
-            client.channels.create(
+            _create_calculated(
+                client,
                 name=random_name(),
                 expression=f"return {data.name}",
-                operations=[sy.channel.Operation(type=op)],
+                operations=[_WINDOWED[op]()],
             )
             for op in ("min", "max", "avg")
         ]
@@ -781,10 +819,11 @@ class TestCalculationOperations:
     def test_derivative_computes_rate_of_change(self, client: sy.Synnax) -> None:
         """Should compute pointwise derivative in units per second."""
         idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="derivative")],
+            operations=[sy.calculation.DerivativeOperation()],
         )
         start = sy.Timestamp.now()
         with client.open_streamer(calc.key) as streamer:
@@ -813,10 +852,11 @@ class TestCalculationOperations:
     def test_derivative_maintains_state_across_batches(self, client: sy.Synnax) -> None:
         """Should use previous batch state for derivative computation."""
         idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="derivative")],
+            operations=[sy.calculation.DerivativeOperation()],
         )
         start = sy.Timestamp.now()
         with client.open_streamer(calc.key) as streamer:
@@ -854,10 +894,11 @@ class TestCalculationOperations:
     def test_derivative_negative_rate_of_change(self, client: sy.Synnax) -> None:
         """Should correctly compute negative derivatives for decreasing signals."""
         idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="derivative")],
+            operations=[sy.calculation.DerivativeOperation()],
         )
         start = sy.Timestamp.now()
         with client.open_streamer(calc.key) as streamer:
@@ -898,7 +939,8 @@ class TestCalculationsAcrossDomains:
         """Should correctly calculate values across two separate write domains
         with correct alignment for each domain."""
         idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name} * 2",
         )
@@ -974,12 +1016,14 @@ class TestCalculationsAcrossDomains:
         with proper alignment preservation."""
         idx, sensor = _create_indexed_float32(client)
         # B depends on sensor (concrete)
-        calc_b = client.channels.create(
+        calc_b = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * 2",
         )
         # C depends on B (calculated)
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_b.name} + 10",
         )
@@ -1018,17 +1062,20 @@ class TestCalculationsAcrossDomains:
         with proper alignment preservation."""
         idx, sensor = _create_indexed_float32(client)
         # B depends on sensor (concrete)
-        calc_b = client.channels.create(
+        calc_b = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * 2",
         )
         # C depends on B (calculated)
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_b.name} + 5",
         )
         # D depends on C (calculated)
-        calc_d = client.channels.create(
+        calc_d = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_c.name} * 3",
         )
@@ -1079,17 +1126,20 @@ class TestCalculationsAcrossDomains:
         """
         idx, sensor = _create_indexed_float32(client)
         # C depends on sensor
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} + 10",
         )
         # D also depends on sensor
-        calc_d = client.channels.create(
+        calc_d = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * 5",
         )
         # E depends on both C and D
-        calc_e = client.channels.create(
+        calc_e = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_c.name} + {calc_d.name}",
         )
@@ -1141,12 +1191,14 @@ class TestCalculationsAcrossDomains:
             index=idx.key,
         )
         # Calculated channel that depends on both sensors
-        calc_mixed = client.channels.create(
+        calc_mixed = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} + {sensor_2.name}",
         )
         # Nested calculated channel
-        calc_nested = client.channels.create(
+        calc_nested = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_mixed.name} * 2",
         )
@@ -1267,7 +1319,8 @@ class TestCalculationsAcrossDomains:
         """Should correctly calculate values across three separate write domains
         with correct alignment for each."""
         idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name} * 2",
         )
@@ -1349,7 +1402,8 @@ class TestCalculationsAcrossDomains:
         """Should correctly handle calculations when there's a large gap between domains
         while preserving proper alignment."""
         idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name} + 100",
         )
@@ -1418,15 +1472,18 @@ class TestCalculationsAcrossDomains:
         with consistent alignments across all calculated channels."""
         idx, sensor = _create_indexed_float32(client)
         # Multiple calculations on the same source
-        calc_double = client.channels.create(
+        calc_double = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * 2",
         )
-        calc_square = client.channels.create(
+        calc_square = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * {sensor.name}",
         )
-        calc_plus_ten = client.channels.create(
+        calc_plus_ten = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} + 10",
         )
@@ -1508,7 +1565,8 @@ class TestCalculationsAcrossDomains:
         """Should correctly handle conditional calculations across domains
         with proper alignment."""
         idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"""
             if ({data.name} > 5) {{
@@ -1597,7 +1655,8 @@ class TestCalculationsAcrossDomains:
             data_type=sy.DataType.FLOAT32,
             index=idx.key,
         )
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_a.name} + {sensor_b.name}",
         )
@@ -1695,10 +1754,11 @@ class TestStatOperationsAlignment:
     ) -> None:
         """Should correctly calculate the operation with proper alignment per domain."""
         idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type=op)],
+            operations=[_WINDOWED[op]()],
         )
 
         for first, values in ((1, domain_one), (6, domain_two)):
@@ -1751,7 +1811,8 @@ class TestStatOperationsAlignment:
                 data_type=sy.DataType.FLOAT32,
             ),
         )
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return 1000 - {src.name}",
         )
@@ -1786,7 +1847,8 @@ class TestStatOperationsAlignment:
                 data_type=sy.DataType.FLOAT32,
             ),
         )
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return 1000.0 / {src.name}",
         )
@@ -1832,7 +1894,8 @@ class TestStatOperationsAlignment:
             ),
         )
         with pytest.raises(Exception, match="type mismatch"):
-            client.channels.create(
+            _create_calculated(
+                client,
                 name=random_name(),
                 expression=f"return 1000.0 - {f32_ch.name} + {f64_ch.name}",
             )
@@ -1879,65 +1942,78 @@ class TestCalcChannelStress:
 
         # ── CALC CHAIN (4 levels deep) ────────────────────────────────────
         # Level 1: direct operations on source channels
-        c_offset = client.channels.create(
+        c_offset = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {alpha.name} + 10",
         )
-        c_lit_left = client.channels.create(
+        c_lit_left = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return 1000 - {alpha.name}",
         )
-        c_scaled = client.channels.create(
+        c_scaled = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return 2.5 * {alpha.name}",
         )
-        c_product = client.channels.create(
+        c_product = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {alpha.name} * {beta.name}",
         )
-        c_power = client.channels.create(
+        c_power = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {alpha.name} ^ 2",
         )
-        c_temp_conv = client.channels.create(
+        c_temp_conv = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return ({alpha.name} - 32) * 5 / 9",
         )
-        c_inverse = client.channels.create(
+        c_inverse = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return 10000.0 / {alpha.name}",
         )
 
         # Calc on the separate index B
-        c_gamma_offset = client.channels.create(
+        c_gamma_offset = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {gamma.name} * 3 + 7",
         )
 
         # Level 2: calcs referencing calcs
-        c_chain2 = client.channels.create(
+        c_chain2 = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {c_offset.name} * 3",
         )
-        c_combo2 = client.channels.create(
+        c_combo2 = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {c_scaled.name} + {c_product.name}",
         )
 
         # Level 3: deeper chain
-        c_deep3 = client.channels.create(
+        c_deep3 = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {c_chain2.name} - {c_lit_left.name}",
         )
 
         # Level 4: deepest - references L3 and L1
-        c_mega4 = client.channels.create(
+        c_mega4 = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return ({c_deep3.name} + {c_inverse.name}) / 10",
         )
 
         # Calc referencing the L2 gamma calc (on index B)
-        c_gamma_chain = client.channels.create(
+        c_gamma_chain = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {c_gamma_offset.name} ^ 2",
         )

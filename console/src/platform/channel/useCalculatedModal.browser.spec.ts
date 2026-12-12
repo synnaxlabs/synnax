@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, type group } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { type channel, DataType, type group, type Synnax } from "@synnaxlabs/client";
+import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -26,6 +26,16 @@ import {
 import { getInputItem, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
+
+/** @returns the expression of the calculation that writes the channel. */
+const expressionOf = async (
+  from: Synnax,
+  ch: channel.Key | string,
+): Promise<string> => {
+  const { payload } = await from.channels.retrieve(ch);
+  if (payload.calculation == null) throw new Error("the channel has no calculation");
+  return (await from.calculations.retrieve({ key: payload.calculation })).expression;
+};
 
 const openModal = async (
   params?: Channel.CalculatedModalParams,
@@ -138,8 +148,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         fireEvent.click(findButton("Create"));
       });
       await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.expression).toBe("return 1");
+        expect(await expressionOf(client, name)).toBe("return 1");
       });
       await waitFor(() => expectCleared());
     });
@@ -159,8 +168,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         fireEvent.click(findButton("Create"));
       });
       await waitFor(async () => {
-        const created = await client.channels.retrieve(name);
-        expect(created.expression).toBe("return 1");
+        expect(await expressionOf(client, name)).toBe("return 1");
       });
       await waitFor(() =>
         expect(document.activeElement).toBe(
@@ -170,12 +178,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should not offer create more when editing a channel", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("calc"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 2",
-      });
+      const ch = await newCalculatedChannel(client, "return 2", uniqueName("calc"));
       await openModal({ channelKey: ch.key });
       await waitFor(() =>
         expect(
@@ -189,12 +192,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
   describe("edit mode", () => {
     it("should prefill the form from the existing channel and persist edits on save", async () => {
       const name = uniqueName("calc");
-      const ch = await client.channels.create({
-        name,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 2",
-      });
+      const ch = await newCalculatedChannel(client, "return 2", name);
       await openModal({ channelKey: ch.key });
       await waitFor(() =>
         expect(
@@ -211,7 +209,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await waitFor(async () => {
         const updated = await client.channels.retrieve(ch.key);
         expect(updated.name).toBe(next);
-        expect(updated.expression).toBe("return 2");
+        expect(await expressionOf(client, ch.key)).toBe("return 2");
       });
       await waitFor(() =>
         expect(screen.queryByPlaceholderText("Channel name")).toBeNull(),
@@ -219,12 +217,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should show the stored expression when the Core changed it during the edit", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("calc"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 2",
-      });
+      const ch = await newCalculatedChannel(client, "return 2", uniqueName("calc"));
       const key = ch.payload.calculation;
       if (key == null) throw new Error("the test user cannot retrieve the calculation");
       await openModal({ channelKey: ch.key });
@@ -240,17 +233,11 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
       await waitFor(() => expect(text()).toBe("return 5"));
       expect(screen.getByPlaceholderText("Channel name")).not.toBeNull();
-      const stored = await createTestClient().channels.retrieve(ch.key);
-      expect(stored.expression).toBe("return 5");
+      expect(await expressionOf(createTestClient(), ch.key)).toBe("return 5");
     });
 
     it("should show a Core change to an untouched expression in the editor", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("calc"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 2",
-      });
+      const ch = await newCalculatedChannel(client, "return 2", uniqueName("calc"));
       const key = ch.payload.calculation;
       if (key == null) throw new Error("the test user cannot retrieve the calculation");
       await openModal({ channelKey: ch.key });
@@ -263,12 +250,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should not report an edited channel as created", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("calc"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 2",
-      });
+      const ch = await newCalculatedChannel(client, "return 2", uniqueName("calc"));
       const analytics = createTestSink();
       await openModal({ channelKey: ch.key }, analytics);
       await waitFor(() =>
@@ -352,12 +334,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should not offer a folder when editing a channel", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("calc"),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 2",
-      });
+      const ch = await newCalculatedChannel(client, "return 2", uniqueName("calc"));
       await openModal({ channelKey: ch.key });
       expect(await screen.findByDisplayValue(ch.name)).toBeTruthy();
       expect(screen.queryByText("Folder")).toBeNull();

@@ -1620,6 +1620,50 @@
         "expected": ["a", "b", "c", "e"]
       },
       {
+        "name": "calculated keeps only the outputs of calculations",
+        "where": {
+          "calculated": true
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "not calculated keeps every other channel",
+        "where": {
+          "calculated": false
+        },
+        "expected": ["a", "b", "d", "e"]
+      },
+      {
+        "name": "or of not virtual and calculated keeps the channels with data",
+        "where": {
+          "or": [
+            {
+              "virtual": false
+            },
+            {
+              "calculated": true
+            }
+          ]
+        },
+        "expected": ["a", "b", "c", "e"]
+      },
+      {
+        "name": "virtual and not calculated keeps the plain virtual channels",
+        "where": {
+          "and": [
+            {
+              "virtual": true
+            },
+            {
+              "not": {
+                "calculated": true
+              }
+            }
+          ]
+        },
+        "expected": ["d"]
+      },
+      {
         "name": "and of data_type and virtual",
         "where": {
           "and": [

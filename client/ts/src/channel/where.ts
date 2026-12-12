@@ -27,5 +27,6 @@ export const createLines = (builtins: () => Set<Key> | null): Lines => ({
       filter.matchesSet(value, keys.has(ch.key));
   },
   virtual: (ch, value) => (ch.virtual && !ch.calculated) === value,
+  calculated: (ch, value) => ch.calculated === value,
   path: null,
 });

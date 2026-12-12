@@ -22,6 +22,7 @@ import {
   expectLive,
   FAST_RETRY,
   holdRequests,
+  newCalculatedChannel,
   RECONCILE_RETRY,
   requestsTo,
   retrievesOf,
@@ -448,12 +449,7 @@ describe("Channel", () => {
       expect((await client.channels.retrieve({ where })).map((ch) => ch.key)).toEqual([
         virtual.key,
       ]);
-      await client.channels.create({
-        name: `${prefix}_calculated`,
-        virtual: true,
-        dataType: DataType.FLOAT32,
-        expression: "return 1",
-      });
+      await newCalculatedChannel(client, "return 1", `${prefix}_calculated`);
       expect((await client.channels.retrieve({ where })).map((ch) => ch.key)).toEqual([
         virtual.key,
       ]);
@@ -795,18 +791,8 @@ describe("cached reads", () => {
       async () => {
         const source = await createVirtual();
         const created = await Promise.all([
-          client.channels.create({
-            name: `qry_${id.create()}`,
-            dataType: DataType.FLOAT32,
-            virtual: true,
-            expression: `return ${source.name} * 2`,
-          }),
-          client.channels.create({
-            name: `qry_${id.create()}`,
-            dataType: DataType.FLOAT32,
-            virtual: true,
-            expression: `return ${source.name} + 1`,
-          }),
+          newCalculatedChannel(client, `return ${source.name} * 2`),
+          newCalculatedChannel(client, `return ${source.name} + 1`),
         ]);
         const keys = created.map(({ key }) => key);
         const local = createTestClient();
@@ -901,12 +887,7 @@ describe("cached reads", () => {
     });
 
     it("should drop the unused index of a deleted calculated channel from the store", async () => {
-      const calc = await client.channels.create({
-        name: `qry_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: "return 1",
-      });
+      const calc = await newCalculatedChannel(client, "return 1");
       expect(calc.index).not.toEqual(0);
       await client.channels.retrieve(calc.index);
       await client.channels.delete(calc.key);
