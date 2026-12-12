@@ -24,7 +24,7 @@ import { SYMBOL as STRAINER_CONE } from "@/schematic/node/fittings/StrainerCone"
 import { SYMBOL as THRUSTER } from "@/schematic/node/fittings/Thruster";
 import { SYMBOL as VENT } from "@/schematic/node/fittings/Vent";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in fitting symbol to its spec. */
 export const BUILTINS = {
   cap: CAP,
   filter: FILTER,

@@ -20,7 +20,7 @@ export const REGISTRY = {
   tank: Tank.spec,
 } as const satisfies Partial<Record<schematic.NodeConfigType, unknown>>;
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in vessel symbol to its spec. */
 export const BUILTINS = {
   cross_junction: CrossJunction.SYMBOL,
   t_junction: TJunction.SYMBOL,

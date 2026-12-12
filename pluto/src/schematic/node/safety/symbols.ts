@@ -18,7 +18,7 @@ import { SYMBOL as FLAME_ARRESTOR_FIRE_RES } from "@/schematic/node/safety/Flame
 import { SYMBOL as FLAME_ARRESTOR_FIRE_RES_DETONATION } from "@/schematic/node/safety/FlameArrestorFireResDetonation";
 import { SYMBOL as ISO_BURST_DISC } from "@/schematic/node/safety/IsoBurstDisc";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in safety symbol to its spec. */
 export const BUILTINS = {
   burst_disc: BURST_DISC,
   flame_arrestor: FLAME_ARRESTOR,

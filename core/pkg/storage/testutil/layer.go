@@ -25,9 +25,8 @@ type Layer struct {
 	close func() error
 }
 
-// OpenLayer opens an in-memory storage layer with overrides, and runs it until Close or
-// until ctx ends. ctx must outlive the Layer, and Close closes it under ctx. The caller
-// closes it.
+// OpenLayer opens an in-memory storage layer with overrides and runs it until Close or
+// until ctx ends. ctx must outlive the Layer. The caller must call Close.
 func OpenLayer(ctx context.Context, overrides ...storage.LayerConfig) Layer {
 	cfgs := append(
 		[]storage.LayerConfig{{InMemory: new(true), LogFileSize: 8 << 20}},

@@ -23,7 +23,7 @@ import { SYMBOL as TURBINE } from "@/schematic/node/flowmeters/Turbine";
 import { SYMBOL as VARIABLE_AREA } from "@/schematic/node/flowmeters/VariableArea";
 import { SYMBOL as VENTURI } from "@/schematic/node/flowmeters/Venturi";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in flowmeter symbol to its spec. */
 export const BUILTINS = {
   flowmeter_coriolis: CORIOLIS,
   flowmeter_electromagnetic: ELECTROMAGNETIC,
