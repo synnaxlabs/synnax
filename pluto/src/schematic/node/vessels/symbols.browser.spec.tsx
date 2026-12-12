@@ -206,6 +206,7 @@ describe("Vessel symbols", () => {
     const renderTank = async (
       radius: xy.XY,
       input: Omit<Node.Input<"tank">, "variant"> = {},
+      selected = false,
     ): Promise<Element> => {
       const Tank = Node.REGISTRY.tank.Node;
       const config = Node.createConfig({
@@ -220,7 +221,7 @@ describe("Vessel symbols", () => {
         ),
       };
       const nodes: RFNode[] = [
-        { id: "tank", type: "tank", position: SYMBOL_POSITION, data: {} },
+        { id: "tank", type: "tank", position: SYMBOL_POSITION, data: {}, selected },
       ];
       const { container } = await renderThemed(
         <SynnaxWrapper>
@@ -243,6 +244,82 @@ describe("Vessel symbols", () => {
       );
       return container;
     };
+
+    const renderBox = async (
+      input: Omit<Node.Input<"box">, "variant">,
+    ): Promise<Element> => {
+      const Box = Node.REGISTRY.box.Node;
+      const config = Node.createConfig({ variant: "box", dimensions: SIZE, ...input });
+      const nodeTypes: NodeTypes = {
+        box: ({ id }) => (
+          <Box nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        ),
+      };
+      const nodes: RFNode[] = [
+        { id: "box", type: "box", position: SYMBOL_POSITION, data: {} },
+      ];
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 800, height: 800 }}>
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <ReactFlow
+                  className={CSS.B("schematic")}
+                  nodes={nodes}
+                  nodeTypes={nodeTypes}
+                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                />
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      await vi.waitFor(() =>
+        expect(container.querySelector(`.${CSS.BE("tank", "ring")}`)).not.toBeNull(),
+      );
+      return container;
+    };
+
+    /** ringOf returns a symbol's wall ring, hit tested on its fill alone, once React
+     * Flow has measured the node and shows it to hit testing. */
+    const ringOf = async (container: Element): Promise<[HTMLElement, Element]> => {
+      const tank = container.querySelector<HTMLElement>(`.${CSS.B("tank")}`);
+      const ring = container.querySelector<SVGPathElement>(
+        `.${CSS.BE("tank", "ring")}`,
+      );
+      const node = container.querySelector(".react-flow__node");
+      if (tank == null || ring == null || node == null) throw new Error("no wall");
+      ring.style.pointerEvents = "visibleFill";
+      await vi.waitFor(() => expect(getComputedStyle(node).visibility).toBe("visible"));
+      return [tank, ring];
+    };
+
+    it("should leave its fill under the selection tint", async () => {
+      const container = await renderTank(
+        { x: 50, y: 10 },
+        { fillColor: { type: "fixed", value: "#ff0000" } },
+        true,
+      );
+      const [tank, ring] = await ringOf(container);
+      // The tint is an inset shadow: it paints over a background, under any content.
+      const style = getComputedStyle(tank);
+      expect(style.backgroundColor).toBe("rgb(255, 0, 0)");
+      expect(style.boxShadow).toContain("inset");
+      const { x, y, width, height } = tank.getBoundingClientRect();
+      expect(document.elementsFromPoint(x + width / 2, y + height / 2)).not.toContain(
+        ring,
+      );
+      expect(document.elementsFromPoint(x + width / 2, y + 0.5)).toContain(ring);
+    });
+
+    it("should keep the outer corners of a box round under a wide stroke", async () => {
+      const container = await renderBox({ strokeWidth: 10, borderRadius: 3 });
+      const [box, ring] = await ringOf(container);
+      const { x, y } = box.getBoundingClientRect();
+      expect(document.elementsFromPoint(x + 0.4, y + 0.4)).not.toContain(ring);
+      expect(document.elementsFromPoint(x + 5, y + 0.5)).toContain(ring);
+      expect(document.elementsFromPoint(x + 0.5, y + 5)).toContain(ring);
+    });
 
     const nozzle = (container: Element, id: string): xy.XY => {
       const el = container.querySelector<HTMLElement>(`.${CSS.BE("handle", id)}`);
@@ -277,7 +354,7 @@ describe("Vessel symbols", () => {
       tank.appendChild(probe);
       const symbolColor = getComputedStyle(probe).color;
       probe.remove();
-      expect(getComputedStyle(path).stroke).toBe(symbolColor);
+      expect(getComputedStyle(path).fill).toBe(symbolColor);
       expect(getComputedStyle(tank).borderTopWidth).toBe("0px");
     });
 
@@ -458,7 +535,7 @@ describe("Vessel symbols", () => {
       );
     };
 
-    /** gap returns how far p sits from the middle of the path's stroke, in pixels. */
+    /** gap returns how far p sits from the path, in pixels. */
     const gap = (path: SVGPathElement, p: DOMPoint): number => {
       const ctm = path.getScreenCTM();
       if (ctm == null) throw new Error("no screen transform");
@@ -489,10 +566,12 @@ describe("Vessel symbols", () => {
         const port = container.querySelector(`.${CSS.BE("handle", handle)}`);
         if (curves == null || wall == null || port == null)
           throw new Error("no opening");
-        // Each curve leaves a pipe wall along the pipe and ends on the vessel wall.
+        // Each curve leaves a pipe wall along the pipe and ends on the middle of the
+        // vessel wall. A tank's wall is a ring whose edges sit half a stroke from it.
         const [start, control, end, otherStart, , otherEnd] = onScreen(curves);
-        expect(gap(wall, end)).toBeLessThan(1);
-        expect(gap(wall, otherEnd)).toBeLessThan(1);
+        const middle = variant === "tank" ? 1 : 0;
+        expect(Math.abs(gap(wall, end) - middle)).toBeLessThan(0.5);
+        expect(Math.abs(gap(wall, otherEnd) - middle)).toBeLessThan(0.5);
         // The handle sits as far from one pipe wall as from the other.
         const rect = port.getBoundingClientRect();
         const at = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };

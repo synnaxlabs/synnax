@@ -93,7 +93,7 @@ const drew =
     drawn.get(field);
 
 const tankFill: Painted = (root) =>
-  root.querySelector(".pluto-tank__wall path")?.getAttribute("fill");
+  root.querySelector<HTMLElement>(".pluto-tank")?.style.backgroundColor;
 
 // A fill that has not resolved is a theme variable, not a hex color.
 const svgFill: Painted = (root) =>
