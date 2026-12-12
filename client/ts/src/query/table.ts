@@ -665,7 +665,7 @@ export class Table<
   private writtenByCore(key: Key, since?: number): boolean {
     const meta = this.meta.get(key);
     if (meta == null) return this.tombstones.has(key) && !this.pendingDeletes.has(key);
-    return meta.coreWrite !== since;
+    return meta.coreWrite != null && meta.coreWrite !== since;
   }
 
   /**

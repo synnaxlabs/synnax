@@ -2094,6 +2094,16 @@ describe("set rollback", () => {
     expect(table.get("k1")).toEqual(doc("c"));
   });
 
+  it("should roll back a set after a delete on the key rolls back", () => {
+    const table = newTable(async () => [doc("a")]);
+    table.ingest(doc("a"));
+    const set = table.set("k1", doc("b"));
+    const del = table.delete("k1");
+    del();
+    set();
+    expect(table.get("k1")).toEqual(doc("a"));
+  });
+
   it("should not fetch a key that the stream deleted", async () => {
     const fetch = vi.fn(async () => [doc("c")]);
     const table = newTable(fetch);
