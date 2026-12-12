@@ -56,4 +56,13 @@ describe("Nozzle.opening", () => {
     const { fillets } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 2);
     expect(fillets).toBe("M47.88,-2.5Q47.88,0 45.38,0M52.13,-2.5Q52.13,0 54.63,0");
   });
+
+  it("should open a jacketed pipe's way only across its inner tube's bore", () => {
+    const jacketed = { width: 19, wall: 1.5, inner: 10 };
+    const { covers } = Nozzle.opening(Nozzle.frame(AT, "top"), jacketed, 2);
+    const xs = points(covers[0]).map(({ x }) => x - AT.x);
+    // The inner tube is 10 wide with walls of 1.5, so its bore spans 3.5 each side.
+    expect(Math.max(...xs)).toBe(3.5);
+    expect(Math.min(...xs)).toBe(-3.5);
+  });
 });
