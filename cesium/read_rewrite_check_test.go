@@ -80,12 +80,20 @@ func (f *holdReadFile) ReadAt(p []byte, off int64) (int, error) {
 var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 	for fsName, makeFS := range FileSystems {
 		Context("FS: "+fsName, func() {
+			timed := func(channels []cesium.ChannelKey) cesium.IteratorConfig {
+				return cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: channels,
+					Timed:    channels,
+				}
+			}
 			DescribeTable(
 				"Should give each channel its old samples up to an instant and then only "+
 					"new samples after it, and store the rewrite",
 				func(
 					ctx SpecContext,
 					config func(channels []cesium.ChannelKey) cesium.IteratorConfig,
+					holdClock bool,
 				) {
 					h := &readHold{
 						entered: make(chan struct{}),
@@ -146,15 +154,19 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						Eventually(done).Should(BeClosed())
 						Expect(iter.Close()).To(Succeed())
 					})
+					held := a
+					if holdClock {
+						held = idx
+					}
 					h.mu.Lock()
-					h.prefix, h.armed = strconv.FormatUint(uint64(a), 10)+"/", true
+					h.prefix, h.armed = strconv.FormatUint(uint64(held), 10)+"/", true
 					h.mu.Unlock()
 					go func() {
 						defer close(done)
 						next <- iter.Next(telem.TimeSpanMax)
 					}()
 					By(
-						"Holding the read inside the first file read of the first channel",
+						"Holding the read inside its first file read of the held channel",
 					)
 					Eventually(h.entered).Should(BeClosed())
 					Expect(db.DeleteTimeRange(
@@ -263,16 +275,14 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						Bounds:   telem.TimeRangeMax,
 						Channels: channels,
 					}
-				}),
-				Entry("a read that holds the stamps of each channel", func(
-					channels []cesium.ChannelKey,
-				) cesium.IteratorConfig {
-					return cesium.IteratorConfig{
-						Bounds:   telem.TimeRangeMax,
-						Channels: channels,
-						Timed:    channels,
-					}
-				}),
+				}, false),
+				Entry("a read that holds the stamps of each channel", timed, false),
+				Entry(
+					"a read that holds the stamps of each channel, held in its first "+
+						"read of the clock",
+					timed,
+					true,
+				),
 			)
 
 			DescribeTable(
