@@ -32,7 +32,9 @@ type WriterConfig struct {
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
 	// clock times, or both. The writer takes a key listed twice once. A writer of
-	// channels without their clock writes against the stored stamps of the clock.
+	// channels without their clock writes against the stored stamps of the clock. On
+	// the pointer log layout, it also writes the clock from its first write that holds
+	// a series of the clock, and each later write must hold one.
 	//
 	// [REQUIRED]
 	Channels []channel.Key
@@ -72,9 +74,9 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Holder any
-	// SyncClock makes the stamps of the clock durable. On the pointer log layout, a
-	// writer of channels without their clock calls it once when the stamps of its
-	// commits are not durable, with no lock of the database held: in Sync and in a
+	// SyncClock makes the stamps of the clock durable. On the pointer log layout, the
+	// writer calls it once when the stamps of its commits against the stored stamps of
+	// the clock are not durable, with no lock of the database held: in Sync and in a
 	// Commit that syncs before it waits for them, and in Close on a background context.
 	// Close does not wait: when the stamps are still not durable, it takes back the
 	// commits that no sync made durable, and its error keeps the error of SyncClock.

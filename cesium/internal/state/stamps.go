@@ -20,8 +20,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// stampNeed is the samples of one commit of a writer that does not write its clock,
-// whose stamps the clock must hold.
+// stampNeed is the samples of one commit against the stored stamps of a clock, whose
+// stamps the clock must hold.
 type stampNeed struct {
 	alignment   telem.Alignment
 	samples     uint32
@@ -109,11 +109,12 @@ func (s *State) checkStampWaits() {
 	s.stampWaits = waits
 }
 
-// WaitStamps waits until the durable pointers of the clock of w, which w does not
-// write, hold the stamps of the samples of each of commits. It returns an error that
-// wraps ctx.Err() when ctx ends first, and the commits then stay visible. It returns an
-// error when the clock took back a stamp that commits need, after the owner took back
-// in the same step the visible data of w that needed it.
+// WaitStamps waits until the durable pointers of the clock of w hold the stamps of the
+// samples of each of commits. Each is a commit of w against the stored stamps of the
+// clock, before TakeClock or with no TakeClock. It returns an error that wraps
+// ctx.Err() when ctx ends first, and the commits then stay visible. It returns an error
+// when the clock took back a stamp that commits need, after the owner took back in the
+// same step the visible data of w that needed it.
 func (w *Writer) WaitStamps(ctx context.Context, commits ...*log.Commit) error {
 	return w.waitStamps(ctx, true, commits)
 }
