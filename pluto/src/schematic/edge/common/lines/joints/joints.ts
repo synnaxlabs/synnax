@@ -60,6 +60,8 @@ export interface End {
   /** stop is how far from its point the end's tint starts: at the edge of the bore of
    * the main it joins, so its medium never tints the main. */
   stop: number;
+  /** reach is how far from its point the end's own taper reaches. */
+  reach: number;
 }
 
 /** Shape is a piece a line draws where it meets other lines: the fillet of an inside
@@ -107,10 +109,9 @@ const pt = (p: xy.XY): string => `${round(p.x)},${round(p.y)}`;
 
 const cross = (a: xy.XY, b: xy.XY): number => a.x * b.y - a.y * b.x;
 
-/** jacketed is true when either arm has a jacket. Where one does, the outer sizes meet
- * as jackets, and the tubes inside meet as tubes. */
-const jacketed = (a: Arm, b: Arm): boolean =>
-  a.tube.inner < a.tube.width || b.tube.inner < b.tube.width;
+/** jacketed is true when either arm has a jacket at the point. Where one does, the
+ * outer sizes meet as jackets, and the tubes inside meet as tubes. */
+const jacketed = (a: Arm, b: Arm): boolean => a.inner < a.half || b.inner < b.half;
 
 /** away returns the direction from the end of points into the line, the length of the
  * segment it starts, and how much of that segment runs straight before a corner of the
@@ -169,6 +170,16 @@ const fillet = (
 };
 
 /**
+ * span returns where a taper on arm starts and ends, out from the point it leaves: it
+ * holds the wide size out to hold, then narrows over TAPER. Past a corner the arm turns
+ * away, so the taper ends where the corner curves.
+ */
+const span = (arm: Arm, hold: number): [number, number] => {
+  const from = Math.min(hold, arm.room);
+  return [from, Math.max(from, Math.min(from + TAPER, arm.room))];
+};
+
+/**
  * taper keeps arm at the half width wide out to hold, past the fillets of any branch
  * at the point, then narrows it to the half width thin over TAPER.
  */
@@ -180,9 +191,7 @@ const taper = (
   hold: number,
   jacket: boolean,
 ): Shape => {
-  // Past a corner the arm turns away, so the taper ends where the corner curves.
-  const from = Math.min(hold, arm.room);
-  const to = Math.max(from, Math.min(from + TAPER, arm.room));
+  const [from, to] = span(arm, hold);
   const n = { x: -arm.u.y, y: arm.u.x };
   const poly = (corners: Array<[number, number]>): string =>
     `M${corners
@@ -221,19 +230,22 @@ const bySize = (a: Arm, b: Arm): [Arm, Arm] =>
   a.half > b.half || (a.half === b.half && a.inner > b.inner) ? [a, b] : [b, a];
 
 /** step tapers the thin arm from the wide arm's size. The taper starts from out along
- * the arm from at. */
+ * the arm from at, which sits offset out from the arm's point. */
 const step = (
   at: xy.XY,
   wide: Arm,
   thin: Arm,
   from: number,
   jointOf: JointOf,
+  offset: number = 0,
 ): void => {
   const jacket = jacketed(wide, thin);
   const { shapes } = jointOf(thin.tube.key);
   shapes.push(taper(at, thin, wide.half, thin.half, from, jacket));
   if (jacket && wide.inner !== thin.inner)
     shapes.push(taper(at, thin, wide.inner, thin.inner, from, false));
+  const end = endOf(jointOf, thin);
+  end.reach = Math.max(end.reach, offset + span(thin, from)[1]);
 };
 
 /**
@@ -279,6 +291,7 @@ const bend = (at: xy.XY, a: Arm, b: Arm, jointOf: JointOf): void => {
     { ...thin, len: thin.len - radius, room: thin.room - radius },
     0,
     jointOf,
+    radius,
   );
 };
 
@@ -377,8 +390,8 @@ export const meet = (tubes: Tube[]): Map<string, Joint> => {
     if (joint == null) {
       joint = {
         ends: [
-          { overlap: 0, stop: 0 },
-          { overlap: 0, stop: 0 },
+          { overlap: 0, stop: 0, reach: 0 },
+          { overlap: 0, stop: 0, reach: 0 },
         ],
         shapes: [],
       };

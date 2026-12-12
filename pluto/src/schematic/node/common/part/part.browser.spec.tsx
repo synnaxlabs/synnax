@@ -129,12 +129,12 @@ describe("Line parts", () => {
     expect(spec?.handles.map(({ key }) => key)).toEqual(HANDLES[name]);
   });
 
-  it.each(PART_NAMES)("should take its pipe to the center of the %s", (name) => {
+  it.each(PART_NAMES)("should run its pipe on under the %s", (name) => {
     const config = Node.createConfig({
       variant: "symbol",
       spec: { type: "builtin", name },
     });
-    expect(Node.routingOf(config)).toBe("center");
+    expect(Node.routingOf(config)).toBe("under");
   });
 
   it.each(PART_NAMES)("should center the drawing of the %s on its pipe", (name) => {
@@ -190,5 +190,18 @@ describe("Line parts", () => {
     const thinHeight = thin.viewBox.baseVal.height;
     const wide = await renderPart("filter", 20);
     expect(wide.viewBox.baseVal.height - thinHeight).toBe(14);
+  });
+
+  it("should keep its ports on the pipe's center line at every width", async () => {
+    const portY = async (tube?: number): Promise<number> => {
+      const svg = await renderPart("flange", tube);
+      const node = svg.closest(".react-flow__node");
+      const port = node?.querySelector(".pluto-handle__1");
+      if (node == null || port == null) throw new Error("no port");
+      const r = port.getBoundingClientRect();
+      return r.top + r.height / 2 - node.getBoundingClientRect().top;
+    };
+    const rest = await portY();
+    for (const tube of [6, 14, 20]) expect(await portY(tube)).toBeCloseTo(rest, 0);
   });
 });

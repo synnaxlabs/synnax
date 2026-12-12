@@ -16,7 +16,7 @@ import { Tank } from "@/schematic/node/vessels/tank";
 
 const SIZE = { width: 40, height: 80 };
 
-const wall = (props: Parameters<typeof Tank.Primitive>[0]): SVGPathElement => {
+const renderTank = (props: Parameters<typeof Tank.Primitive>[0]): HTMLElement => {
   const { container } = render(
     <ReactFlowProvider>
       <div data-id="t1">
@@ -24,53 +24,72 @@ const wall = (props: Parameters<typeof Tank.Primitive>[0]): SVGPathElement => {
       </div>
     </ReactFlowProvider>,
   );
-  const path = container.querySelector<SVGPathElement>(".pluto-tank__wall path");
+  const tank = container.querySelector<HTMLElement>(".pluto-tank");
+  if (tank == null) throw new Error("expected a tank");
+  return tank;
+};
+
+/** ring returns the path of the wall's ring: its outer edge, then its inner edge. */
+const ring = (props: Parameters<typeof Tank.Primitive>[0]): string => {
+  const path = renderTank(props).querySelector(".pluto-tank__wall path");
   if (path == null) throw new Error("expected a wall path");
-  return path;
+  expect(path.getAttribute("fill-rule")).toBe("evenodd");
+  return path.getAttribute("d") ?? "";
 };
 
 describe("Tank.Primitive", () => {
   describe("wall", () => {
-    it("should draw the wall through the middle of its stroke", () => {
-      expect(wall({}).getAttribute("d")).toBe(
-        "M20,1H20A19,7 0 0 1 39,8V72A19,7 0 0 1 20,79H20A19,7 0 0 1 1,72V8A19,7 0 0 1 20,1Z",
+    it("should draw the wall as a ring from its outer edge to a stroke inside it", () => {
+      expect(ring({})).toBe(
+        "M20,0H20A20,8 0 0 1 40,8V72A20,8 0 0 1 20,80H20A20,8 0 0 1 0,72V8A20,8 0 0 1 20,0Z" +
+          "M20,2H20A18,6 0 0 1 38,8V72A18,6 0 0 1 20,78H20A18,6 0 0 1 2,72V8A18,6 0 0 1 20,2Z",
       );
     });
 
     it("should draw square corners for a zero radius", () => {
-      const d = wall({ borderRadius: border.constructRadius(0) }).getAttribute("d");
-      expect(d).toBe("M1,1H39V79H1V1Z");
+      expect(ring({ borderRadius: border.constructRadius(0) })).toBe(
+        "M0,0H40V80H0V0ZM2,2H38V78H2V2Z",
+      );
     });
 
     it("should scale corners down where they overlap, as CSS does", () => {
-      const radius = border.constructRadius({ x: 80, y: 40 });
-      expect(wall({ borderRadius: radius }).getAttribute("d")).toBe(
-        "M20,1H20A19,19 0 0 1 39,20V60A19,19 0 0 1 20,79H20A19,19 0 0 1 1,60V20A19,19 0 0 1 20,1Z",
-      );
+      const d = ring({ borderRadius: border.constructRadius({ x: 80, y: 40 }) });
+      expect(d).toContain("A20,20 0 0 1 40,20");
+      expect(d).toContain("A18,18 0 0 1 38,20");
     });
 
     it("should run the wall along a straight side when only one radius is set", () => {
-      const radius = border.constructRadius({ x: 50, y: 0 });
-      expect(wall({ borderRadius: radius }).getAttribute("d")).toBe(
-        "M20,1H20L39,1V79L20,79H20L1,79V1L20,1Z",
+      expect(ring({ borderRadius: border.constructRadius({ x: 50, y: 0 }) })).toBe(
+        "M20,0H20L40,0V80L20,80H20L0,80V0L20,0Z" +
+          "M20,2H20L38,2V78L20,78H20L2,78V2L20,2Z",
       );
     });
 
-    it("should inset the wall by half of a wider stroke", () => {
-      const d = wall({ borderRadius: border.constructRadius(0), strokeWidth: 4 });
-      expect(d.getAttribute("d")).toBe("M2,2H38V78H2V2Z");
-      expect(d.getAttribute("stroke-width")).toBe("4");
+    it("should thicken the ring inward for a wider stroke", () => {
+      expect(ring({ borderRadius: border.constructRadius(0), strokeWidth: 4 })).toBe(
+        "M0,0H40V80H0V0ZM4,4H36V76H4V4Z",
+      );
     });
 
     it("should round a box by its radius in pixels", () => {
-      expect(wall({ boxBorderRadius: 3 }).getAttribute("d")).toBe(
-        "M3,1H37A2,2 0 0 1 39,3V77A2,2 0 0 1 37,79H3A2,2 0 0 1 1,77V3A2,2 0 0 1 3,1Z",
+      expect(ring({ boxBorderRadius: 3 })).toBe(
+        "M3,0H37A3,3 0 0 1 40,3V77A3,3 0 0 1 37,80H3A3,3 0 0 1 0,77V3A3,3 0 0 1 3,0Z" +
+          "M3,2H37A1,1 0 0 1 38,3V77A1,1 0 0 1 37,78H3A1,1 0 0 1 2,77V3A1,1 0 0 1 3,2Z",
       );
     });
 
-    it("should fill the wall with the fill color, and leave it empty without one", () => {
-      expect(wall({ fillColor: "#ff0000" }).getAttribute("fill")).toBe("#ff0000");
-      expect(wall({}).getAttribute("fill")).toBe("none");
+    it("should keep the outer corners of a box round under a stroke wider than them", () => {
+      expect(ring({ boxBorderRadius: 3, strokeWidth: 10 })).toBe(
+        "M3,0H37A3,3 0 0 1 40,3V77A3,3 0 0 1 37,80H3A3,3 0 0 1 0,77V3A3,3 0 0 1 3,0Z" +
+          "M10,10H30V70H10V10Z",
+      );
+    });
+
+    it("should fill the tank with the fill color, and leave it empty without one", () => {
+      expect(renderTank({ fillColor: "#ff0000" }).style.backgroundColor).toBe(
+        "rgb(255, 0, 0)",
+      );
+      expect(renderTank({}).style.backgroundColor).toBe("");
     });
   });
 });
