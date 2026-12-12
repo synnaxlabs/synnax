@@ -213,8 +213,10 @@ describe("Symbol node", () => {
     });
     const widthOf = async (spec: Config["spec"]) => {
       const { container } = await renderNode(Wrapper, { spec });
-      const circle = await vi.waitUntil(() => container.querySelector("circle"));
-      return getComputedStyle(circle).strokeWidth;
+      const body = await vi.waitUntil(() =>
+        container.querySelector(".pluto-valve__body"),
+      );
+      return getComputedStyle(body).strokeWidth;
     };
     expect([
       await widthOf({ type: "custom", key: copy.key }),

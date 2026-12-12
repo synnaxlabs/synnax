@@ -62,6 +62,45 @@ func toggle(name string, f family) Builtin {
 	}
 }
 
+var (
+	// gridBodies are the valve bodies that take every actuator, by the name of the
+	// body with no actuator.
+	gridBodies = []string{
+		"gate_valve", "ball_valve", "globe_valve", "butterfly_valve", "plug_valve",
+		"diaphragm_valve", "needle_valve", "angled_valve", "three_way_valve",
+		"three_way_ball_valve",
+	}
+	// gridActuators are the actuators that every grid body takes.
+	gridActuators = []string{
+		"solenoid", "pneumatic", "motor", "proportional", "cryogenic", "manual",
+	}
+	// gridNamed are the body and actuator pairs that kept the name of the valve they
+	// draw for.
+	gridNamed = map[string]string{
+		"butterfly_valve":     "butterfly_valve_one",
+		"gate_valve_solenoid": "solenoid_valve",
+		"gate_valve_manual":   "manual_valve",
+	}
+)
+
+// gridValves returns the name of each valve that a grid body and an actuator draw.
+func gridValves() []string {
+	named := func(name string) string {
+		if kept, ok := gridNamed[name]; ok {
+			return kept
+		}
+		return name
+	}
+	out := make([]string, 0, len(gridBodies)*(len(gridActuators)+1))
+	for _, body := range gridBodies {
+		out = append(out, named(body))
+		for _, actuator := range gridActuators {
+			out = append(out, named(body+"_"+actuator))
+		}
+	}
+	return out
+}
+
 // Builtins returns the symbols that the Core ships, by name, with their states and
 // commands. Pluto holds their drawings.
 func Builtins() []Builtin {
@@ -87,7 +126,8 @@ func Builtins() []Builtin {
 		"flame_arrestor_explosion", "flame_arrestor_fire_res",
 		"flame_arrestor_fire_res_detonation", "iso_burst_disc", "check_valve",
 		"check_valve_with_arrow", "electric_regulator", "electric_regulator_motorized",
-		"iso_check_valve", "regulator", "regulator_manual", "cross_junction",
+		"iso_check_valve", "regulator", "regulator_manual", "back_pressure_regulator",
+		"mass_flow_controller", "cross_junction",
 		"t_junction", "olet_tee", "block_tee",
 	} {
 		out = append(out, static(name))
@@ -96,13 +136,11 @@ func Builtins() []Builtin {
 		family
 		names []string
 	}{
-		{valve, []string{
-			"valve", "angled_valve", "ball_valve", "butterfly_valve_one",
-			"butterfly_valve_two", "four_way_valve", "gate_valve", "three_way_valve",
-			"three_way_ball_valve", "solenoid_valve", "angled_relief_valve",
-			"angled_spring_loaded_relief_valve", "breather_valve", "manual_valve",
-			"needle_valve", "relief_valve", "spring_loaded_relief_valve",
-		}},
+		{valve, append([]string{
+			"valve", "butterfly_valve_two", "four_way_valve", "angled_relief_valve",
+			"angled_spring_loaded_relief_valve", "breather_valve", "relief_valve",
+			"spring_loaded_relief_valve",
+		}, gridValves()...)},
 		{normallyOpenValve, []string{"normally_open_solenoid_valve"}},
 		{pump, []string{
 			"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
