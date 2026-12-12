@@ -60,15 +60,7 @@ var _ = Describe("Service helpers", func() {
 			DB:        node.DB,
 			NameRules: NameRules(),
 		}))
-		svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
+		svc = OpenService(ctx, node, statusSvc, groupSvc)
 	})
 
 	Describe("CreateVirtual", func() {

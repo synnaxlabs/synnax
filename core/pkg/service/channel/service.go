@@ -212,7 +212,22 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); !ok(err, s.pendingDrops) {
 		return nil, err
 	}
-	if err = s.checkStorage(ctx); !ok(err, nil) {
+	// The channel limit counts each non-virtual channel, and checkStorage raises the
+	// key counters above each key. Declare takes the built-ins out after the scan. This
+	// is the only walk of the table: no index holds Virtual.
+	var channels []Channel
+	if err = s.table.NewRetrieve().Entries(&channels).Exec(ctx, cfg.DB); !ok(err, nil) {
+		return nil, err
+	}
+	keys := KeysFromChannels(channels)
+	nonVirtual := make(Keys, 0, len(keys))
+	for i, c := range channels {
+		if !c.Virtual {
+			nonVirtual = append(nonVirtual, keys[i])
+		}
+	}
+	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
 	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
@@ -224,18 +239,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); err != nil || !ok(nil, s.tombstones.table) {
 		return nil, err
 	}
-	// The channel limit counts each non-virtual channel. Declare takes the built-ins
-	// out after the scan. This is the only walk of the table: no index holds Virtual.
-	var externalNonVirtualChannels []Channel
-	if err = s.table.NewRetrieve().
-		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
-			return !c.Virtual, nil
-		})).
-		Entries(&externalNonVirtualChannels).
-		Exec(ctx, cfg.DB); !ok(err, nil) {
-		return nil, err
-	}
-	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	return s, nil
 }
@@ -258,6 +261,9 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], err
 		Instrumentation: s.cfg.Instrumentation,
 	})
 }
+
+// Idempotency returns the idempotency index of channels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a retrieve query for channels.
 func (s *Service) NewRetrieve() Retrieve {

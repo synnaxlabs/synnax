@@ -26,6 +26,7 @@ import (
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/vmihailenco/msgpack/v5"
@@ -57,10 +58,11 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 // idempotency key. A request with no key runs create as Write runs it. A request with a
 // key runs create once, and records what it made in replay.Index, in the same
 // transaction. A later request from the same subject with the same key and request
-// replays the create: it returns what replay.Retrieve reads, and needs create and
-// retrieve on each record that the response returns, and create on each owner that
-// replay.Owners returns other than the caller. The response must implement Returns. A
-// request with the same key and another request returns idempotency.ErrMismatch, and
+// replays the create: it returns what replay.Retrieve reads, and needs retrieve on each
+// record that the response returns, create on each of them that the create made, and
+// create on each owner that replay.Owners returns other than the caller. A record of an
+// owned table that the subject owns needs neither. The response must implement Returns.
+// A request with the same key and another request returns idempotency.ErrMismatch, and
 // one whose key is still running returns idempotency.ErrInProgress.
 func Create[RQ freighter.Payload, RS interface {
 	freighter.Payload
@@ -100,6 +102,20 @@ func requestKey(ctx context.Context) (string, bool, error) {
 		return "", false, nil
 	}
 	return idempotency.Key(md.Params)
+}
+
+// CreateRetrievable binds apply to server as Create does, for an apply that takes the
+// records the subject may retrieve, as WriteRetrievable passes them.
+func CreateRetrievable[RQ freighter.Payload, RS interface {
+	freighter.Payload
+	Returns
+}, K gorp.Key](
+	s *Service,
+	server freighter.UnaryServer[RQ, RS],
+	apply func(context.Context, gorp.Tx, Retrievable, RQ) (RS, error),
+	replay Replay[RS, K],
+) {
+	Create(s, server, withRetrievable(s, apply), replay)
 }
 
 // keyedCreate runs one create request that carries an idempotency key.
@@ -170,7 +186,8 @@ func (c keyedCreate[RQ, RS, K]) run(
 		if c.replay.Owners != nil {
 			owners = c.replay.Owners(res)
 		}
-		if err = c.s.checkReplay(ctx, tx, sources, res, owners); err != nil {
+		found := foundRecords(c.replay.Index, rec.Found)
+		if err = c.s.checkReplay(ctx, tx, sources, res, found, owners); err != nil {
 			return zero, err
 		}
 		return res, nil
@@ -185,8 +202,10 @@ func (c keyedCreate[RQ, RS, K]) run(
 	if c.replay.Seal != nil {
 		data = c.replay.Seal(res)
 	}
+	keys := c.replay.Keys(res)
 	if err = c.replay.Index.Set(ctx, tx, scope, c.key, gorp.IdempotencyRecord[K]{
-		Keys:      c.replay.Keys(res),
+		Keys:      keys,
+		Found:     foundKeys(tx, c.replay.Index, keys),
 		Hash:      hash,
 		CreatedAt: c.s.cfg.Now(),
 		Data:      data,
@@ -200,25 +219,82 @@ func (c keyedCreate[RQ, RS, K]) run(
 	return res, nil
 }
 
+// foundKeys returns the keys among keys of the records that tx did not create: the
+// records that the create found.
+func foundKeys[K gorp.Key](tx gorp.Tx, index gorp.IdempotencyIndex[K], keys []K) []K {
+	created := make(set.Set[gorp.Target])
+	for _, c := range gorp.ChangesOf(tx) {
+		if c.Kind == gorp.ChangeCreate {
+			created.Add(c.Record)
+		}
+	}
+	var found []K
+	for _, k := range keys {
+		if !created.Contains(index.Target(k)) {
+			found = append(found, k)
+		}
+	}
+	return found
+}
+
+// foundRecords returns the records of found, the keys of index that a create found.
+func foundRecords[K gorp.Key](
+	index gorp.IdempotencyIndex[K],
+	found []K,
+) set.Set[resource.ID] {
+	records := make(set.Set[resource.ID], len(found))
+	for _, k := range found {
+		if id, ok := resourceOf(index.Target(k)); ok {
+			records.Add(id)
+		}
+	}
+	return records
+}
+
 // checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
-// retrieve a source of the request, create or retrieve a record that res returns, or
-// create on an owner other than itself, by committed policies.
+// retrieve a source of the request or a record that res returns, create a record that
+// res returns and that is not among found, or create on an owner other than itself, by
+// committed policies. A record of an owned table that the subject owns needs nothing,
+// as on the first create.
 func (s *Service) checkReplay(
 	ctx context.Context,
 	tx gorp.Tx,
 	sources []resource.ID,
 	res Returns,
+	found set.Set[resource.ID],
 	owners []resource.ID,
 ) error {
-	if err := s.check(
-		ctx,
-		tx,
-		append(slices.Clip(sources), unchanged(tx, res)...),
-	); err != nil {
+	subject := auth.GetSubject(ctx)
+	notOwned := func(ids []resource.ID) ([]resource.ID, error) {
+		kept := make([]resource.ID, 0, len(ids))
+		for _, id := range ids {
+			own, err := s.owns(ctx, tx, subject, gorp.Target{
+				Table: string(id.Type),
+				Key:   id.Key,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if !own {
+				kept = append(kept, id)
+			}
+		}
+		return kept, nil
+	}
+	retrieved, err := notOwned(unchanged(tx, res))
+	if err != nil {
 		return err
 	}
-	subject := auth.GetSubject(ctx)
-	objects := slices.Clone(res.Returned())
+	if err = s.check(ctx, tx, append(slices.Clip(sources), retrieved...)); err != nil {
+		return err
+	}
+	objects, err := notOwned(res.Returned())
+	if err != nil {
+		return err
+	}
+	objects = lo.Reject(objects, func(id resource.ID, _ int) bool {
+		return found.Contains(id)
+	})
 	for _, o := range owners {
 		if o != subject {
 			objects = append(objects, o)

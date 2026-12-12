@@ -9,15 +9,14 @@
 
 // @vitest-environment node
 
-import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { Element, Properties, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import DownloadButton from "@/components/desktop/DownloadButton.astro";
 import { elements, text } from "@/testutil/hast";
-import { type Release, Releases } from "@/util/releases";
+import { renderWithReleases } from "@/testutil/releases";
+import type { Release } from "@/util/releases";
 
 const RELEASES: Release[] = [
   {
@@ -45,18 +44,10 @@ interface Installer {
   caption: string;
 }
 
-const renderTree = async (props: { location?: string } = {}): Promise<Root> => {
-  const container = await AstroContainer.create();
-  container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
-  const releases = new Releases({
-    fetch: async () => new Response(JSON.stringify(RELEASES)),
+const renderTree = async (props: { location?: string } = {}): Promise<Root> =>
+  fromHtml(await renderWithReleases(DownloadButton, RELEASES, props), {
+    fragment: true,
   });
-  const html = await container.renderToString(DownloadButton, {
-    locals: { releases },
-    props,
-  });
-  return fromHtml(html, { fragment: true });
-};
 
 const render = async (): Promise<Installer[]> =>
   elements(await renderTree())

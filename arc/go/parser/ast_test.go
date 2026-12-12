@@ -565,6 +565,19 @@ var _ = Describe("AST Utilities", func() {
 			Entry("on a later line", "x := 1\n  stand.pt_01", "  "),
 		)
 
+		DescribeTable(
+			"Should return the source of ParseExpressionAt before a qualified name",
+			func(code, before string) {
+				at := func(i int) (int, int) { return 3, 7 + i }
+				expr := MustSucceed(parser.ParseExpressionAt(code, at))
+				primaries := parser.CollectNamedPrimaries(expr, nil)
+				last := primaries[len(primaries)-1]
+				Expect(parser.PrimaryName(last).Before()).To(Equal(before))
+			},
+			Entry("first in the expression", "stand.pt_01", ""),
+			Entry("after an operator", "x + stand.pt_01", "x + "),
+		)
+
 		It(
 			"Should return no source before a bare name or a name with no source",
 			func() {
