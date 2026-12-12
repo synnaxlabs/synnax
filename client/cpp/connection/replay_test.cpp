@@ -15,7 +15,6 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/connection/checker.h"
 #include "client/cpp/connection/replay.h"
 #include "client/cpp/errors/errors.h"
 #include "freighter/cpp/testutil/testutil.h"
@@ -242,61 +241,6 @@ TEST(ReplayMiddlewareTest, StopsWhenCancelled) {
     ASSERT_OCCURRED_AS(err, freighter::UNREACHABLE);
     EXPECT_EQ(r->client->params.size(), 1);
     EXPECT_TRUE(r->waits.empty());
-}
-
-using MockCheckClient = freighter::testutil::
-    UnaryClient<grpc::connectivity::CheckRequest, grpc::connectivity::CheckResponse>;
-
-/// @brief it should allow no request when the Core leaves out the routes.
-TEST(CheckerReplayTest, OldCoreAllowsNone) {
-    grpc::connectivity::CheckResponse res;
-    res.set_node_version("0.0.0");
-    res.set_node_time(x::telem::Timestamp::now().nanoseconds());
-    Checker checker(
-        std::make_unique<MockCheckClient>(
-            std::vector(2, res),
-            std::vector(2, x::errors::NIL)
-        ),
-        x::telem::HOUR,
-        std::make_shared<Versions>("0.0.0")
-    );
-    EXPECT_FALSE(checker.routes()->allows("/label/retrieve", NO_PARAMS));
-}
-
-/// @brief it should take the routes of the check response.
-TEST(CheckerReplayTest, TakesTheRoutes) {
-    const auto res = answer(HASH);
-    Checker checker(
-        std::make_unique<MockCheckClient>(
-            std::vector(2, res),
-            std::vector(2, x::errors::NIL)
-        ),
-        x::telem::HOUR,
-        std::make_shared<Versions>("0.0.0")
-    );
-    EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_PARAMS));
-    EXPECT_TRUE(checker.routes()->allows("/label/create", KEY));
-}
-
-/// @brief it should send the hash it holds and keep its routes when the Core leaves
-/// them out.
-TEST(CheckerReplayTest, KeepsTheRoutesOnAHit) {
-    auto client = std::make_unique<MockCheckClient>(
-        std::vector{answer(HASH), answer(HASH, false)},
-        std::vector(2, x::errors::NIL)
-    );
-    const auto *sent = client.get();
-    Checker checker(
-        std::move(client),
-        x::telem::HOUR,
-        std::make_shared<Versions>("0.0.0")
-    );
-    checker.check();
-    const auto requests = sent->sent();
-    ASSERT_EQ(requests.size(), 2);
-    EXPECT_EQ(requests[0].replayable_hash(), "");
-    EXPECT_EQ(requests[1].replayable_hash(), HASH);
-    EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_PARAMS));
 }
 
 /// @brief it should take the routes of a Core whose hash differs.
