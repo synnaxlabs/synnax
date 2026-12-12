@@ -91,6 +91,15 @@ describe("stringValue.StringValue", () => {
       expect(fillTexts(recorder)).toEqual(["IDLE"]);
     });
 
+    it("should ask for a low frame when the source sends a new value", () => {
+      const { source, recorder } = setup({ value: "IDLE" });
+      recorder.clear();
+      source.setValue("ARMED");
+      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
+        expect.objectContaining({ priority: "low", reason: "data" }),
+      ]);
+    });
+
     it("should redraw when the source sends a new value", () => {
       const { source, recorder } = setup({ value: "IDLE" });
       recorder.clear();

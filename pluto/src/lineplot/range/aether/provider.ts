@@ -43,8 +43,6 @@ export const providerStateZ = z.object({
   menuOpen: z.boolean().default(false),
   hovered: selectedStateZ.or(z.null()),
   count: z.number(),
-  /** The strip's height in pixels, or 0 when no range is in view. */
-  height: z.number().default(0),
 });
 export type ProviderState = z.infer<typeof providerStateZ>;
 
@@ -159,7 +157,7 @@ export class Provider
     i.runAsync = status.useErrorHandler(ctx);
     i.retrieve ??= new flux.Retrieve({
       definition: aetherRanger.listDefinition,
-      onChange: () => i.requestRender("tool"),
+      onChange: () => i.requestRender("tool", "low"),
       onError: (error) => i.runAsync(error, "Failed to retrieve ranges"),
     });
     i.named ??= new Map();
@@ -167,7 +165,7 @@ export class Provider
       definition: aetherColor.listDefinition,
       onChange: () => {
         i.named = new Map((i.colors.value ?? []).map((c) => [c.key, c]));
-        i.requestRender("tool");
+        i.requestRender("tool", "low");
       },
       onError: (error) => i.runAsync(error, "Failed to retrieve colors"),
     });
@@ -183,14 +181,16 @@ export class Provider
   }
 
   // Draws the strip again after delay milliseconds, or never when delay is undefined.
-  // Each frame sets it again, so the timer stops when the plot stops drawing.
+  // Each frame sets it again, so the timer stops when the plot stops drawing. Like the
+  // loads above, the timer asks for low priority: no input made the change, so the
+  // strip waits for the budget with the plot's data.
   private redrawIn(delay: number | undefined): void {
     const { internal: i } = this;
     clearTimeout(i.timer);
     i.timer =
       delay == null
         ? undefined
-        : setTimeout(() => i.requestRender("tool"), Math.min(delay, MAX_DELAY));
+        : setTimeout(() => i.requestRender("tool", "low"), Math.min(delay, MAX_DELAY));
   }
 
   layout(props: LayoutContext): Layout {
@@ -293,11 +293,9 @@ export class Provider
 
   afterDraw(layout: Layout, hit: Hit | null): void {
     const { internal: i } = this;
-    const { props, windows, count, height } = layout;
+    const { props, windows, count } = layout;
     const { coordinates, timeRange, newest } = props;
     i.windows = windows;
-    const ranges = i.retrieve.value;
-    const colors = i.colors.value;
     if (i.client != null) {
       i.retrieve.update(i.client, {
         where:
@@ -308,10 +306,7 @@ export class Provider
       });
       i.colors.update(i.client, {});
     }
-    // The cache can answer an update before it returns. The render loop drops a frame
-    // that a frame asks for, so the strip asks for the next one with its timer.
-    const cached = i.retrieve.value !== ranges || i.colors.value !== colors;
-    this.redrawIn(cached ? 0 : layout.delay);
+    this.redrawIn(layout.delay);
     const hovered = this.hovered(layout, hit);
     const { menuOpen, hovered: shown } = this.state;
     let hoveredState: SelectedState | null = null;
@@ -338,8 +333,7 @@ export class Provider
     if (hoveredState != null) this.setState((s) => ({ ...s, hovered: hoveredState }));
     else if (shown != null && !menuOpen)
       this.setState((s) => ({ ...s, hovered: null }));
-    if (this.state.count !== count || this.state.height !== height)
-      this.setState((s) => ({ ...s, count, height }));
+    if (this.state.count !== count) this.setState((s) => ({ ...s, count }));
   }
 
   // hovered returns the bar that the strip draws as hovered: the held bar while the

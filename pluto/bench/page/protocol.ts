@@ -35,6 +35,11 @@ export const VALUES = 100;
 export const VALUE_COLUMNS = 10;
 export const TABLE_ROWS = 10;
 export const TABLE_COLUMNS = 5;
+/** The number of live plots that the contend case shows. The first has a tooltip. */
+export const CONTEND_PLOTS = 8;
+export const CONTEND_COLUMNS = 4;
+/** The number of lines of each plot of the contend case. */
+export const CONTEND_LINES = 10;
 
 /** The name of the BroadcastChannel that the worker sends its renderer on. */
 export const BROADCAST = "pluto-bench";
@@ -42,6 +47,7 @@ export const BROADCAST = "pluto-bench";
 const channelCount = ({ name, lines }: Case): number => {
   if (name === "values") return 1;
   if (name === "table") return TABLE_ROWS * TABLE_COLUMNS;
+  if (name === "contend") return CONTEND_PLOTS * CONTEND_LINES;
   return lines;
 };
 
