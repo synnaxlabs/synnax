@@ -286,6 +286,8 @@ interface Meta {
   discovered: boolean;
   /** The origin of the last write. */
   origin: SetOrigin;
+  /** The stamp of the last stream or fetch write, also one that left the value. */
+  coreWrite?: number;
 }
 
 /**
@@ -366,6 +368,7 @@ export class Table<
   private readonly holders = new Set<Holder<Key>>();
   private readonly meta = new Map<Key, Meta>();
   private touchSeq = 0;
+  private coreWriteSeq = 0;
   // The touch sequence when the last trim ran. A trim keeps every entry touched since,
   // since a fetch in flight may not yet hold the records it just wrote.
   private trimmedAt = 0;
@@ -625,13 +628,24 @@ export class Table<
     const forced =
       (!fetched && meta?.discovered === true) ||
       (origin === "stream" && meta?.origin === "fetch");
-    if (prev != null && !forced && this.equal(next, prev, key)) return undefined;
+    if (prev != null && !forced && this.equal(next, prev, key)) {
+      if (origin !== "local") this.markCoreWrite(key);
+      return undefined;
+    }
     const prevTombstone = this.tombstones.get(key);
     const prevStamp = this.unsequencedStamps.get(key);
     this.tombstones.delete(key);
     this.show(key, next, origin, discovered, forced);
+    if (origin !== "local") this.markCoreWrite(key);
+    const coreWrite = this.meta.get(key)?.coreWrite;
 
     return () => {
+      // A set or a delete from the Core after this write is newer than both, so the
+      // rollback keeps it, and fetches the key again in case it lacks a change.
+      if (this.writtenByCore(key, coreWrite)) {
+        if (this.entries.has(key)) this.refetch([key]);
+        return;
+      }
       if (prev === undefined) {
         this.applyDelete(key);
         if (prevTombstone != null) this.tombstones.set(key, prevTombstone);
@@ -641,12 +655,26 @@ export class Table<
     };
   }
 
+  private markCoreWrite(key: Key): void {
+    const meta = this.meta.get(key);
+    if (meta != null) meta.coreWrite = ++this.coreWriteSeq;
+  }
+
+  // Returns whether a stream or fetch wrote the key after the given stamp, even with an
+  // equal value, or the stream deleted it.
+  private writtenByCore(key: Key, since?: number): boolean {
+    const meta = this.meta.get(key);
+    if (meta == null) return this.tombstones.has(key) && !this.pendingDeletes.has(key);
+    return meta.coreWrite != null && meta.coreWrite !== since;
+  }
+
   /**
    * Sets the value for the given key, or applies a setter to the previous value. A
    * setter producing null/undefined, or a value equal to the current one, is a no-op.
    * @param seq - The seq of the change stream frame that carries the write, as in
    * {@link stampWrite}.
-   * @returns A rollback that undoes the set.
+   * @returns A rollback that undoes the set. It keeps a later set or delete from the
+   * Core, and fetches a key that such a set replaced again.
    */
   set(
     key: Key,
@@ -655,7 +683,8 @@ export class Table<
   ): destructor.Destructor;
   /**
    * Sets every given keyed value, keying each entry by its key property.
-   * @returns A rollback that undoes the inserted values in reverse order.
+   * @returns A rollback that undoes the inserted values in reverse order, as the
+   * rollback of a single set does.
    */
   set(values: Keyed<Key, Value> | Array<Keyed<Key, Value>>): destructor.Destructor;
   set(

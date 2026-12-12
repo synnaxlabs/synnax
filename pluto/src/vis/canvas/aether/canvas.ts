@@ -12,7 +12,7 @@ import { box, runtime } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
-import { Pointer, PointerContext } from "@/vis/canvas/aether/pointer";
+import { Pointer } from "@/vis/canvas/aether/pointer";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
@@ -70,7 +70,7 @@ export class Canvas
   override schema = canvasStateZ;
   override methods = canvasMethodsZ;
   renderCtx: render.Context | null = null;
-  private pointer: PointerContext | null = null;
+  private pointer: render.PointerContext | null = null;
 
   renderStats({
     enabled,
@@ -94,7 +94,7 @@ export class Canvas
   override afterUpdate(ctx: aether.Context): void {
     // A store that attaches again builds the canvas with bootstrapped set, so the
     // pointer must not wait for the bootstrap.
-    if (this.pointer == null) this.pointer = PointerContext.create(ctx);
+    if (this.pointer == null) this.pointer = render.PointerContext.create(ctx);
     if (!this.state.bootstrapped) {
       if (!this.state.bootstrap) return;
       const { os, framePort } = this.state;

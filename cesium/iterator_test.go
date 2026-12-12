@@ -428,7 +428,7 @@ var _ = Describe("Iterator Behavior", func() {
 						}))
 						Expect(i.SeekFirst()).To(BeTrue())
 						Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
-						s := i.Value().SeriesAt(0)
+						s := SeriesAt(i.Value(), 0)
 						Expect(s).To(MatchSeriesData(telem.NewSeries(expected)))
 						Expect(s.Alignment).To(Equal(telem.NewAlignment(0, alignment)))
 						Expect(i.Close()).To(Succeed())
@@ -584,14 +584,14 @@ var _ = Describe("Iterator Behavior", func() {
 						if fwd {
 							Expect(i.SeekFirst()).To(BeTrue())
 							for i.Next(cesium.AutoSpan) {
-								got = append(got, i.Value().SeriesAt(0).TimeRange)
+								got = append(got, SeriesAt(i.Value(), 0).TimeRange)
 							}
 						} else {
 							Expect(i.SeekLast()).To(BeTrue())
 							for i.Prev(cesium.AutoSpan) {
 								got = append(
 									[]telem.TimeRange{
-										i.Value().SeriesAt(0).TimeRange,
+										SeriesAt(i.Value(), 0).TimeRange,
 									},
 									got...,
 								)
@@ -1306,7 +1306,7 @@ var _ = Describe("Iterator Behavior", func() {
 						(2 * telem.SecondTS).Range(3*telem.SecondTS),
 						data,
 					))
-					Expect(f.SeriesAt(0)).To(MatchSeriesData(
+					Expect(SeriesAt(f, 0)).To(MatchSeriesData(
 						telem.NewSeriesV[int64](20, 30, 40),
 					))
 				})
@@ -1341,7 +1341,7 @@ var _ = Describe("Iterator Behavior", func() {
 						(1 * telem.SecondTS).Range(2*telem.SecondTS),
 						data,
 					))
-					Expect(f.SeriesAt(0)).To(MatchSeriesData(
+					Expect(SeriesAt(f, 0)).To(MatchSeriesData(
 						telem.NewSeriesV[int64](10),
 					))
 				})
@@ -2055,10 +2055,14 @@ var _ = Describe("Iterator Behavior", func() {
 })
 
 var _ = Describe("Iterator index lookups", func() {
-	DescribeTable("Should read the index once for every channel on it", func(
+	tr := (100 * telem.SecondTS).Range(900 * telem.SecondTS)
+	// open writes 1000 stamps a second apart to an index, and zeros to four data
+	// channels on it. It returns the keys with the index first.
+	open := func(
 		ctx SpecContext,
 		opts ...cesium.Option,
-	) {
+	) (*cesium.DB, *Recorder, []cesium.ChannelKey) {
+		GinkgoHelper()
 		rec := NewRecorder(fs.NewMem())
 		db := mustOpenDBOnFS(ctx, rec, opts...)
 		idxKey := GenerateChannelKey()
@@ -2084,18 +2088,47 @@ var _ = Describe("Iterator index lookups", func() {
 			series = append(series, telem.NewSeries(make([]float32, len(stamps))))
 		}
 		Expect(write(ctx, db, 0, telem.MultiFrame(keys, series))).To(Succeed())
-		tr := (100 * telem.SecondTS).Range(900 * telem.SecondTS)
-		// Index probes are the only 8-byte reads, since data reads span many samples.
+		return db, rec, keys
+	}
+	// Index probes are the only 8-byte reads, since data reads span many samples.
+	probes := func(rec *Recorder) int {
+		return rec.Count(MatchOp(OpReadAt), MatchLength(8))
+	}
+
+	DescribeTable("Should read the index once for every channel on it", func(
+		ctx SpecContext,
+		opts ...cesium.Option,
+	) {
+		db, rec, keys := open(ctx, opts...)
 		indexReads := func(keys ...cesium.ChannelKey) int {
 			GinkgoHelper()
 			rec.Reset()
 			fr := MustSucceed(db.Read(ctx, tr, keys...))
 			Expect(fr.Count()).To(Equal(len(keys)))
-			return rec.Count(MatchOp(OpReadAt), MatchLength(8))
+			return probes(rec)
 		}
 		// 48 is main's count for one channel.
 		Expect(indexReads(keys[1])).To(Equal(48))
 		Expect(indexReads(keys[1:]...)).To(Equal(48))
+	},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
+
+	DescribeTable("Should read the index once for a seek and the read after it", func(
+		ctx SpecContext,
+		opts ...cesium.Option,
+	) {
+		db, rec, keys := open(ctx, opts...)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Channels: keys[1:],
+			Bounds:   tr,
+		}))
+		rec.Reset()
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		// 38 is main's count, where a seek read no index.
+		Expect(probes(rec)).To(Equal(38))
 	},
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
@@ -2133,7 +2166,7 @@ var _ = Describe("Iterator index lookups", func() {
 			GinkgoHelper()
 			Expect(i.SeekGE(7 * telem.SecondTS)).To(BeTrue())
 			Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
-			return i.Value().SeriesAt(0)
+			return SeriesAt(i.Value(), 0)
 		}
 		Expect(read()).To(MatchSeriesDataV[int64](
 			int64(7*telem.SecondTS),
@@ -2149,17 +2182,32 @@ var _ = Describe("Iterator index lookups", func() {
 			int64(7*telem.SecondTS),
 			int64(7*telem.SecondTS+telem.SecondTS/2),
 		))
+		Expect(i.SeekGE(7 * telem.SecondTS)).To(BeTrue())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{idxKey, dataKey},
+			telem.TimeRangeMax,
+		)).To(Succeed())
+		write(telem.Second / 4)
+		Expect(i.Next(telem.Second)).To(BeTrue())
+		Expect(SeriesAt(i.Value(), 0)).To(MatchSeriesDataV[int64](
+			int64(7*telem.SecondTS),
+			int64(7*telem.SecondTS+telem.SecondTS/4),
+			int64(7*telem.SecondTS+telem.SecondTS/2),
+			int64(7*telem.SecondTS+3*telem.SecondTS/4),
+		))
 	})
 })
 
 var _ = Describe("Iterator read failures", func() {
 	var (
 		db             *cesium.DB
+		mem            *fs.MemFS
 		logs           *observer.ObservedLogs
 		idx, good, bad cesium.ChannelKey
 	)
 	BeforeEach(func(ctx SpecContext) {
-		mem := fs.NewMem()
+		mem = fs.NewMem()
 		ins, observed := ObservedInstrumentation(zapcore.ErrorLevel)
 		logs = observed
 		db = mustOpenDBOnFS(ctx, mem, cesium.WithInstrumentation(ins))
@@ -2219,6 +2267,22 @@ var _ = Describe("Iterator read failures", func() {
 		Entry("of an automatic span", cesium.AutoSpan),
 		Entry("of a fixed span", 10*telem.Second),
 	)
+	It("Should log the failed index lookup of a seek once for each channel", func() {
+		Expect(mem.Remove(channelKeyToPath(idx) + "/1.domain")).To(Succeed())
+		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{good, bad},
+			Bounds:   telem.TimeRangeMax,
+		}))
+		gone := "open " + channelKeyToPath(idx) + "/1.domain: file does not exist"
+		failures := func() []observer.LoggedEntry {
+			return logs.FilterMessage("read of a channel failed").All()
+		}
+		Expect(i.SeekGE(11 * telem.SecondTS)).To(BeFalse())
+		Expect(failures()).To(HaveLen(2))
+		Expect(i.Next(cesium.AutoSpan)).To(BeFalse())
+		Expect(failures()).To(HaveLen(2))
+		Expect(i.Close()).To(MatchError(ContainSubstring(gone)))
+	})
 })
 
 // readCountFS counts the reads of the files that it opens.

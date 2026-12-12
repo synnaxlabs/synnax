@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/alamos"
 	"github.com/synnaxlabs/freighter/recovery"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
@@ -149,7 +150,7 @@ type Transport struct {
 	// ChannelDispatch applies actions to a channel.
 	ChannelDispatch freighter.UnaryServer[channel.DispatchRequest, channel.DispatchResponse]
 	// CONNECTIVITY
-	ConnectivityCheck freighter.UnaryServer[struct{}, connectivity.CheckResponse]
+	ConnectivityCheck freighter.UnaryServer[connectivity.CheckRequest, connectivity.CheckResponse]
 	// LICENSE
 	LicenseRetrieve   freighter.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
@@ -1021,7 +1022,7 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.ChannelRetrieve, l.Channel.Retrieve)
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
-	bind.Retrieve(l.binder, t.ImpactPlan, l.Impact.Plan)
+	bind.RetrieveHandler(l.binder, t.ImpactPlan, l.Impact.PlanHandler(l.binder))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
 	t.ChannelDispatch.BindHandler(
@@ -1046,11 +1047,29 @@ func (l *Layer) BindTo(t Transport) {
 	// GROUP
 	bind.Create(l.binder, t.GroupCreate, l.Group.Create, l.Group.Replay())
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
-	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
+	t.GroupDispatch.BindHandler(
+		bind.WritePrepared(l.binder, l.Group.PrepareDispatch, l.Group.DispatchPrepared),
+	)
 	bind.Retrieve(l.binder, t.GroupRetrieve, l.Group.Retrieve)
 
 	// BATCH
-	t.Batch.BindHandler(bind.WriteRetrievable(l.binder, l.Batch.Exec))
+	// A group dispatch in a batch runs the text pass with no prepared pass, so every
+	// batch first brings the text index up to date, outside the transaction.
+	t.Batch.BindHandler(bind.WritePreparedRetrievable(
+		l.binder,
+		func(ctx context.Context, _ batch.ExecRequest) (struct{}, error) {
+			return struct{}{}, l.config.Service.Tree.Refresh(ctx)
+		},
+		func(
+			ctx context.Context,
+			tx gorp.Tx,
+			allowed bind.Retrievable,
+			req batch.ExecRequest,
+			_ struct{},
+		) (batch.ExecResponse, error) {
+			return l.Batch.Exec(ctx, tx, allowed, req)
+		},
+	))
 
 	// RANGE
 	bind.Retrieve(l.binder, t.RangeRetrieve, l.Range.Retrieve)
@@ -1540,8 +1559,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Connectivity, err = connectivity.NewService(connectivity.ServiceConfig{
-		Identity: cfg.Distribution.Identity,
-		License:  cfg.Service.License,
+		Identity:   cfg.Distribution.Identity,
+		License:    cfg.Service.License,
+		Replayable: l.binder.Replayable,
 	}); err != nil {
 		return nil, err
 	}
@@ -1568,6 +1588,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Group, err = group.NewService(group.ServiceConfig{
+		DB:    cfg.Distribution.DB,
+		RBAC:  cfg.Service.RBAC,
 		Group: cfg.Service.Group,
 		Tree:  cfg.Service.Tree,
 	}); err != nil {

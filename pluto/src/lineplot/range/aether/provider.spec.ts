@@ -18,7 +18,7 @@ import {
   TimeStamp,
   type xy,
 } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -243,6 +243,28 @@ describe("Provider", () => {
     provider.setState((s) => ({ ...s, menuOpen: false }));
     draw(provider, props);
     expect(provider.state.hovered?.key).toEqual(ranges[1].key);
+  });
+
+  it("picks the bar under a press while the menu holds another", async () => {
+    const start = createAnchor();
+    const ranges = await createRanges(start, [
+      [0, 4],
+      [6, 10],
+    ]);
+    const { provider, point } = mount();
+    const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
+    await pollRendered(provider, props).toEqual(2);
+    point({ x: 200, y: -14 });
+    draw(provider, props);
+    provider.setState((s) => ({ ...s, menuOpen: true }));
+    const press = { x: 800, y: -14 };
+    const layout = provider.layout({ ...props, canvases: UPPER, pointer: press });
+    const hit = provider.hit(layout, press, range.STRIPS);
+    assert(hit != null);
+    expect(provider.pick(layout, hit).range.key).toEqual(ranges[1].key);
+    // The menu still holds the hovered range.
+    draw(provider, props);
+    expect(provider.state.hovered?.key).toEqual(ranges[0].key);
   });
 
   it("hides the tooltip while the menu is open", async () => {

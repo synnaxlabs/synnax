@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { sleep } from "@/sleep";
 import { TimeSpan } from "@/telem";
@@ -32,6 +32,21 @@ describe("timer", () => {
       t.cancel();
       await sleep.sleep(TimeSpan.milliseconds(30));
       expect(expired).toBe(false);
+    });
+
+    it("should wait out a span longer than setTimeout can hold", async () => {
+      vi.useFakeTimers();
+      try {
+        const span = TimeSpan.days(30);
+        let expired = false;
+        void timer.start(span).expired.then(() => (expired = true));
+        await vi.advanceTimersByTimeAsync(TimeSpan.days(29).milliseconds);
+        expect(expired).toBe(false);
+        await vi.advanceTimersByTimeAsync(TimeSpan.days(1).milliseconds);
+        expect(expired).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("should allow cancel more than once", () => {

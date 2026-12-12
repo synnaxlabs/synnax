@@ -19,6 +19,7 @@ import {
   baseAxisStateZ,
   BREAKS,
   newestSample,
+  type SegmentSnapshot,
 } from "@/lineplot/aether/axis";
 import {
   Coordinates,
@@ -73,6 +74,13 @@ export const breaksChangeZ = breaksRequestZ
   .extend({ openBreaks: z.array(z.number()) });
 export type BreaksChange = z.infer<typeof breaksChangeZ>;
 
+/** The break under a press, by the lower bound of its gap. */
+export const pickedBreakZ = z.object({
+  variant: z.literal("break"),
+  lower: z.number(),
+});
+export type PickedBreak = z.infer<typeof pickedBreakZ>;
+
 // A click opens or closes a break within this many pixels of its mark.
 const BREAK_HIT_DISTANCE = axis.BREAK_WIDTH / 2 + 2;
 
@@ -101,21 +109,25 @@ export interface XAxisLayout {
    * Each y axis followed by its lines and rules, then the range strips, of the
    * children that draw in the frame.
    */
-  children: render.Entry[];
+  children: render.Entry<range.Picked>[];
   /** The first error that the axis or a child met. */
   error: Error | null;
+  /**
+   * The segments for a hold, or null to keep the last. `afterDraw` keeps them only
+   * when the frame drew the ticks.
+   */
+  segmentSnapshot: SegmentSnapshot | null;
 }
 
 const PASSES = [AXES, BREAKS];
 
 export class XAxis
   extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provider>
-  implements render.Element<AxisLayoutContext, XAxisLayout, Gap>
+  implements render.Element<AxisLayoutContext, XAxisLayout, Gap, PickedBreak>
 {
   static readonly TYPE = "XAxis";
   override schema = baseAxisStateZ;
   readonly passes = PASSES;
-  private hovered: number | null = null;
 
   /**
    * Lays out the axis and each y axis, line, rule, and range strip that draws in the
@@ -123,7 +135,7 @@ export class XAxis
    */
   layout(ctx: AxisLayoutContext): XAxisLayout {
     const { plot, canvases } = ctx;
-    const [coordinates, traces, err] = this.iCoordinates(ctx);
+    const { coordinates, traces, error, segmentSnapshot } = this.iCoordinates(ctx);
     const segments = coordinates.segments.map(({ position, scale }) => ({
       position,
       decimalToDataScale: scale.reverse(),
@@ -141,7 +153,8 @@ export class XAxis
       strips: [],
       yAxes: [],
       children: [],
-      error: err,
+      error,
+      segmentSnapshot,
     };
     const yCtx = { ...ctx, coordinates };
     this.yAxes.forEach((element) => {
@@ -201,13 +214,8 @@ export class XAxis
     else this.drawBreaks(layout);
   }
 
-  afterDraw(_: XAxisLayout, hit: Gap | null): void {
-    this.hovered = hit?.bounds.lower ?? null;
-  }
-
-  /** The lower bound of the gap whose break was under the pointer, or null. */
-  get hoveredBreak(): number | null {
-    return this.hovered;
+  pick(_: XAxisLayout, hit: Gap): PickedBreak {
+    return { variant: "break", lower: hit.bounds.lower };
   }
 
   /**
@@ -290,8 +298,8 @@ export class XAxis
    * @throws {Error} if reading the traces or the bounds of the axis fails.
    */
   coordinates(props: CoordinatesProps): Coordinates {
-    const [coordinates, , err] = this.iCoordinates(props);
-    if (err != null) throw err;
+    const { coordinates, error } = this.iCoordinates(props);
+    if (error != null) throw error;
     return coordinates;
   }
 
@@ -302,14 +310,28 @@ export class XAxis
     viewport,
     breaksHidden,
     openBreaks,
-  }: CoordinatesProps): [Coordinates, Trace[], Error | null] {
+  }: CoordinatesProps): {
+    coordinates: Coordinates;
+    traces: Trace[];
+    error: Error | null;
+    segmentSnapshot: SegmentSnapshot | null;
+  } {
     const { type } = this.state;
     const [traces, err] = this.iTraces();
     const collapsed = !breaksHidden && type === "time";
-    const [pieces, boundsErr] = this.iSegments(hold, () => traces, collapsed);
+    const [pieces, boundsErr, segmentSnapshot] = this.iSegments(
+      hold,
+      () => traces,
+      collapsed,
+    );
     const { segments, gaps } = join(pieces, openBreaks);
     const s = spans(align(traces), type, segments);
-    return [new Coordinates(segments, viewport, s, gaps), traces, err ?? boundsErr];
+    return {
+      coordinates: new Coordinates(segments, viewport, s, gaps),
+      traces,
+      error: err ?? boundsErr,
+      segmentSnapshot,
+    };
   }
 
   // iTraces returns the traces, or none with the error that reading them met.

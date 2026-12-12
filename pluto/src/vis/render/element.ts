@@ -54,7 +54,7 @@ export interface DrawContext<H> {
  * reaches a requestor with the element's key. Else the view keeps the old layout, and
  * stale pixels stay on screen.
  */
-export interface Element<C extends LayoutContext, L, H = never> {
+export interface Element<C extends LayoutContext, L, H = never, P = never> {
   /** The passes that the element draws in. */
   readonly passes: readonly Pass[];
   /** @returns what the element draws until it lays out again. */
@@ -68,6 +68,8 @@ export interface Element<C extends LayoutContext, L, H = never> {
   draw: (layout: L, ctx: DrawContext<H>) => void;
   /** Sets state for main, starts queries, and asks for later frames. */
   afterDraw?: (layout: L, hit: H | null) => void;
+  /** @returns what main acts on when a press lands on hit, or null. */
+  pick?: (layout: L, hit: H) => P | null;
 }
 
 /**
@@ -89,7 +91,7 @@ export const isElement = <
   typeof c.draw === "function";
 
 /** An element and the layout that it made for this frame. */
-export interface Entry {
+export interface Entry<P = unknown> {
   readonly passes: readonly Pass[];
   /**
    * Asks the element what it drew at point in pass.
@@ -98,13 +100,15 @@ export interface Entry {
   hit: (point: xy.XY, pass: Pass) => boolean;
   draw: (pass: Pass) => void;
   afterDraw: () => void;
+  /** @returns what main acts on for a press on the last hit, or null. */
+  pick: () => P | null;
 }
 
 /** @returns the entry of element with its layout for this frame. */
-export const entry = <C extends LayoutContext, L, H>(
-  element: Element<C, L, H>,
+export const entry = <C extends LayoutContext, L, H, P = never>(
+  element: Element<C, L, H, P>,
   layout: L,
-): Entry => {
+): Entry<P> => {
   let hit: H | null = null;
   return {
     passes: element.passes,
@@ -114,6 +118,7 @@ export const entry = <C extends LayoutContext, L, H>(
     },
     draw: (pass) => element.draw(layout, { pass, hit }),
     afterDraw: () => element.afterDraw?.(layout, hit),
+    pick: () => (hit == null ? null : (element.pick?.(layout, hit) ?? null)),
   };
 };
 
@@ -130,11 +135,11 @@ export const drawsOn = (
  * the first element that drew something at point keeps its hit.
  * @returns the entry that took the hit, or null.
  */
-export const findHit = (
+export const findHit = <P>(
   passes: readonly Pass[],
-  entries: readonly Entry[],
+  entries: readonly Entry<P>[],
   point: xy.XY,
-): Entry | null => {
+): Entry<P> | null => {
   for (let p = passes.length - 1; p >= 0; p--)
     for (let e = entries.length - 1; e >= 0; e--) {
       const en = entries[e];

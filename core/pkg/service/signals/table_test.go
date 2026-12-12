@@ -60,6 +60,7 @@ import (
 	viewversions "github.com/synnaxlabs/synnax/pkg/service/view/versions"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -69,7 +70,7 @@ func receiveSamples(responses confluence.Outlet[framer.StreamerResponse]) [][]by
 	var res framer.StreamerResponse
 	Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 	var samples [][]byte
-	for s := range res.Frame.SeriesAt(0).Samples() {
+	for s := range SeriesAt(res.Frame, 0).Samples() {
 		samples = append(samples, s)
 	}
 	return samples

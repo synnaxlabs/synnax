@@ -315,6 +315,7 @@ var _ = Describe("Delete", Ordered, func() {
 		Entry("cascade", impact.EffectCascade),
 		Entry("detach", impact.EffectDetach),
 		Entry("rename", impact.EffectRename),
+		Entry("update_text", impact.EffectUpdateText),
 	)
 
 	It("Should refuse a pick that its entry does not allow", func(ctx SpecContext) {
