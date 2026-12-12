@@ -2595,7 +2595,11 @@ var _ = Describe("Writer Behavior", func() {
 					)
 					DescribeTable(
 						"Multi-sample commit without index whose start is not an index sample",
-						func(ctx SpecContext, start telem.TimeStamp, message string) {
+						func(
+							ctx SpecContext,
+							start telem.TimeStamp,
+							message, logMessage string,
+						) {
 							var (
 								idx  = GenerateChannelKey()
 								data = GenerateChannelKey()
@@ -2615,7 +2619,9 @@ var _ = Describe("Writer Behavior", func() {
 							discontinuous := SatisfyAll(
 								MatchError(index.ErrDiscontinuous),
 								MatchError(validate.ErrValidation),
-								MatchError(ContainSubstring(message)),
+								MatchError(ContainSubstring(
+									lo.Ternary(pointerLog, logMessage, message),
+								)),
 							)
 							mustWrite(ctx, w, telem.MultiFrame(
 								[]cesium.ChannelKey{data},
@@ -2629,11 +2635,14 @@ var _ = Describe("Writer Behavior", func() {
 							"inside the index",
 							80*telem.SecondTS+500*telem.MillisecondTS,
 							"does not exist in the index",
+							"does not exist in the index",
 						),
+						// The pointer log first finds that no stamp equals the start.
 						Entry(
 							"with samples past the end of the index",
 							82*telem.SecondTS+500*telem.MillisecondTS,
 							"failed to resolve position",
+							"does not exist in the index",
 						),
 					)
 				}, Entry("old layout", false), Entry("pointer log", true))
