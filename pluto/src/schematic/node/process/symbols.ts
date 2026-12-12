@@ -22,7 +22,7 @@ import { SYMBOL as PROPELLER_AGITATOR } from "@/schematic/node/process/Propeller
 import { SYMBOL as ROTARY_MIXER } from "@/schematic/node/process/RotaryMixer";
 import { SYMBOL as STATIC_MIXER } from "@/schematic/node/process/StaticMixer";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in process symbol to its spec. */
 export const BUILTINS = {
   agitator: AGITATOR,
   cross_beam_agitator: CROSS_BEAM_AGITATOR,
@@ -37,7 +37,7 @@ export const BUILTINS = {
   static_mixer: STATIC_MIXER,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in process symbol to its names. */
 export const NAMES = {
   agitator: { name: "Agitator", label: "Agitator" },
   cross_beam_agitator: { name: "Cross beam agitator", label: "Cross beam agitator" },

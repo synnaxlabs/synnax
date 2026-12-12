@@ -105,7 +105,6 @@ func (l *Log) advance() error {
 		l.fail(err)
 		return l.failure()
 	}
-	l.fencedFull = false
 	l.mu.Lock()
 	l.mu.switchAsked = false
 	l.mu.Unlock()

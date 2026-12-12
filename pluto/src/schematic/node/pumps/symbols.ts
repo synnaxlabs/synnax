@@ -24,7 +24,7 @@ import { SYMBOL as SCREW } from "@/schematic/node/pumps/Screw";
 import { SYMBOL as TURBO } from "@/schematic/node/pumps/Turbo";
 import { SYMBOL as VACUUM } from "@/schematic/node/pumps/Vacuum";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in pump symbol to its spec. */
 export const BUILTINS = {
   cavity_pump: CAVITY,
   centrifugal_compressor: CENTRIFUGAL,
@@ -41,7 +41,7 @@ export const BUILTINS = {
   vacuum_pump: VACUUM,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in pump symbol to its names. */
 export const NAMES = {
   cavity_pump: { name: "Cavity", label: "Cavity pump" },
   centrifugal_compressor: {

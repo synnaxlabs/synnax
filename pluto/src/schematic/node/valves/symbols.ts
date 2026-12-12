@@ -38,7 +38,7 @@ import { SYMBOL as THREE_WAY } from "@/schematic/node/valves/ThreeWay";
 import { SYMBOL as THREE_WAY_BALL } from "@/schematic/node/valves/ThreeWayBall";
 import { SYMBOL as VALVE } from "@/schematic/node/valves/Valve";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in valve symbol to its spec. */
 export const BUILTINS = {
   angled_relief_valve: ANGLED_RELIEF,
   angled_spring_loaded_relief_valve: ANGLED_SPRING_LOADED_RELIEF,
@@ -67,7 +67,7 @@ export const BUILTINS = {
   valve: VALVE,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in valve symbol to its names. */
 export const NAMES = {
   angled_relief_valve: { name: "Angled relief", label: "Angled relief valve" },
   angled_spring_loaded_relief_valve: {

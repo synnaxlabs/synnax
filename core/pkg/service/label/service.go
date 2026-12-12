@@ -102,7 +102,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// Close releases the resources of the service. Call it when the service is done.
+// Close releases the resources of the service.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that c made to labels.

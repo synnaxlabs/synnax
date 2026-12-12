@@ -186,7 +186,7 @@ func renderBlockComment(body string) string {
 
 // stripExistingLicenseHeader returns content without its Synnax license header, or
 // content unchanged when it has none. It strips only when the first line is a comment
-// that holds "Copyright" and "Synnax Labs", so it never strips a different comment.
+// that holds "Copyright" and "Synnax Labs".
 func stripExistingLicenseHeader(content []byte, ext string) []byte {
 	switch ext {
 	case ".css":

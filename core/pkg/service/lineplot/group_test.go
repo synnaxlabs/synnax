@@ -168,7 +168,6 @@ var _ = Describe("Writer in concurrent transactions", func() {
 	)
 })
 
-// moves returns the parts of svc that the shared move specs use.
 func moves() svctestutil.Moves[lineplot.Key, lineplot.LinePlot, lineplot.Action, lineplot.Writer] {
 	return svctestutil.Moves[lineplot.Key, lineplot.LinePlot, lineplot.Action, lineplot.Writer]{
 		DB:        db,
