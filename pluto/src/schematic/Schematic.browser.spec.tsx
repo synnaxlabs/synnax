@@ -1010,6 +1010,40 @@ describe("Schematic", () => {
     });
   });
 
+  it("should open a tank wall where a pipe holds a port, but not where a wire does", async () => {
+    const { utils } = await renderSchematic(
+      [
+        { key: "a", position: { x: 0, y: 0 }, config: { variant: "tank" } },
+        { key: "b", position: { x: 300, y: 0 }, config: { variant: "tank" } },
+      ],
+      {
+        edges: [
+          {
+            key: "p",
+            source: { node: "a", param: "8" },
+            target: { node: "b", param: "7" },
+            config: { variant: "pipe" },
+          },
+          {
+            key: "w",
+            source: { node: "a", param: "1" },
+            target: { node: "b", param: "1" },
+            config: { variant: "electric" },
+          },
+        ],
+      },
+    );
+    const curves = (node: string): number | undefined =>
+      utils.container
+        .querySelector(`.react-flow__node[data-id="${node}"] .pluto-nozzle__fillets`)
+        ?.getAttribute("d")
+        ?.match(/M/g)?.length;
+    await waitFor(() => {
+      expect(curves("a")).toBe(2);
+      expect(curves("b")).toBe(2);
+    });
+  });
+
   it("should draw the label of a symbol node", async () => {
     const { utils } = await renderSchematic(
       [

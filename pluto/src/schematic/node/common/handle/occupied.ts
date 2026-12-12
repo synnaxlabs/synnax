@@ -16,6 +16,8 @@ export interface Tube {
   width: number;
   /** wall is the width of each of the tube's two walls. */
   wall: number;
+  /** inner is the outer width of the tube inside a jacket, absent with no jacket. */
+  inner?: number;
 }
 
 /** Held is the line that holds a handle. */
