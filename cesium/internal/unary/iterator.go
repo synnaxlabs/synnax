@@ -772,8 +772,9 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 		i.reset(i.bounds.Start.SpanRange(0))
 		return ok
 	}
+	// A Prev reads only before view.Start, so it places the cursor just before it.
 	if !i.internal.Valid() {
-		i.place(ctx, i.view.Start)
+		i.place(ctx, i.view.Start-1)
 	}
 
 	if span == AutoSpan {

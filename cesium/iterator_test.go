@@ -2326,9 +2326,10 @@ var _ = Describe("Reads from the view", func() {
 		{name: "the old layout"},
 		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
 	}
-	// open writes the domains 10 to 12 s, 20 to 22 s, and 30 to 32 s, each sample
-	// valued by its second, and opens an iterator on them with bounds 5 to 40 s. A
-	// limit reads the average of each domain.
+	// open writes the domains 10 to 12 s, 20 to 22 s, 30 to 32 s, and 40 to 42 s, each
+	// sample valued by its second, and opens an iterator on them with bounds 5 to 40 s,
+	// so the last domain starts at the end of the bounds. A limit reads the average of
+	// each domain.
 	open := func(
 		ctx SpecContext,
 		opts []cesium.Option,
@@ -2338,7 +2339,7 @@ var _ = Describe("Reads from the view", func() {
 		db := mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
 		index, data := GenerateChannelKey(), GenerateChannelKey()
 		createWithIndex(ctx, db, index, data, telem.Float64T)
-		for _, start := range []telem.TimeStamp{10, 20, 30} {
+		for _, start := range []telem.TimeStamp{10, 20, 30, 40} {
 			Expect(write(ctx, db, start*s, telem.MultiFrame(
 				[]cesium.ChannelKey{index, data},
 				[]telem.Series{
