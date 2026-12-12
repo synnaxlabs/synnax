@@ -110,7 +110,7 @@ The client does not test the connection.
 | Console label    | Python field       | Default | Notes                                                                           |
 | ---------------- | ------------------ | ------- | ------------------------------------------------------------------------------- |
 | Host, Port       | `address`          |         | No scheme. An empty port is 443 for TLS and 80 for plain text.                  |
-| Path             | `path`             | `/`     | The path of the URL, such as `/stream`.                                         |
+| Path             | `path`             | None    | The path of the URL, such as `/stream`. An empty path is `/`.                   |
 | Query parameters | `query`            | None    | The names and values that the URL holds after `?`.                              |
 | Transport        | `transport`        | TLS     | `wss://` over TLS, `ws://` in plain text. See [TLS](#tls).                      |
 | Connect from     | `rack`             |         | The key of the rack that runs the Driver.                                       |
