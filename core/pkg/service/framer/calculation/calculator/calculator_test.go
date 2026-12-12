@@ -362,14 +362,14 @@ var _ = Describe("Calculator", Ordered, func() {
 				frame.Frame{},
 			))
 			Expect(loaded).To(Equal([]channel.Key{bases[1].Key()}))
-			var got []float32
+			got := make([]float32, 0, of.Get(calc.Key()).Len())
 			for _, s := range of.Get(calc.Key()).Series {
 				got = append(got, s.Unmarshal[float32]()...)
 			}
 			Expect(got).To(Equal(expected))
 		},
 			Entry("within the limit", telem.TimeStamp(5), []float32{205}),
-			Entry("past the limit", telem.TimeStamp(6), []float32(nil)),
+			Entry("past the limit", telem.TimeStamp(6), []float32{}),
 		)
 	})
 
@@ -1294,10 +1294,8 @@ var _ = Describe("Calculator", Ordered, func() {
 		o, changed = MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 		Expect(changed).To(BeTrue())
 		// The window [0s, 6s) ends at 5s, and the window [6s, 12s) starts at 6s.
-		var (
-			stamps []telem.TimeStamp
-			values []int64
-		)
+		stamps := make([]telem.TimeStamp, 0, o.Get(calc.Index()).Len())
+		values := make([]int64, 0, o.Get(calc.Key()).Len())
 		for _, s := range o.Get(calc.Index()).Series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}

@@ -11,6 +11,7 @@ package framer_test
 
 import (
 	"fmt"
+	"maps"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -405,9 +406,7 @@ var _ = Describe("Service", func() {
 			for streamed[calc.Key()].Len() == 0 || streamed[fast.Key()].Len() == 0 {
 				var res framer.StreamerResponse
 				Eventually(outlet.Outlet()).Should(Receive(&res))
-				for k, series := range res.Frame.Entries() {
-					streamed[k] = series
-				}
+				maps.Insert(streamed, res.Frame.Entries())
 			}
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())

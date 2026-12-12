@@ -12,6 +12,7 @@ package calculation_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -822,9 +823,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					got[indexes[0].Key()].Len() == 0 {
 					var res framer.StreamerResponse
 					Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-					for k, s := range res.Frame.Entries() {
-						got[k] = s
-					}
+					maps.Insert(got, res.Frame.Entries())
 				}
 				// The output starts at the primary's second sample.
 				Expect(got[calcs[0].Key()]).To(MatchSeriesDataV[float32](4, 12))

@@ -552,9 +552,14 @@ func BenchmarkCalculator_Clocks(b *testing.B) {
 	}
 }
 
-func benchClocks(b *testing.B, rate int, twoClocks bool) {
-	env := newBenchEnv(b)
-	defer env.close(b)
+// createClockIndexes creates the index of the fast input, and a second index for the
+// slow input when twoClocks is true. It returns the indexes, and the inputs on them for
+// openCalculator to create.
+func (e *benchEnv) createClockIndexes(
+	b *testing.B,
+	twoClocks bool,
+) ([]channel.Channel, []channel.Channel) {
+	b.Helper()
 	indexes := []channel.Channel{{
 		Name: "fast_time", DataType: telem.TimestampT, IsIndex: true,
 	}}
@@ -563,16 +568,30 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 			Name: "slow_time", DataType: telem.TimestampT, IsIndex: true,
 		})
 	}
-	if err := env.node.DB.WithTx(env.ctx, func(tx gorp.Tx) error {
-		return env.channelSvc.NewWriter(tx).CreateMany(env.ctx, &indexes)
+	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).CreateMany(e.ctx, &indexes)
 	}); err != nil {
 		b.Fatalf("failed to create index channels: %v", err)
 	}
-	slowIndex := indexes[len(indexes)-1]
-	bases := []channel.Channel{
+	return indexes, []channel.Channel{
 		{Name: "fast", DataType: telem.Float32T, LocalIndex: indexes[0].LocalKey},
-		{Name: "slow", DataType: telem.Float32T, LocalIndex: slowIndex.LocalKey},
+		{
+			Name:       "slow",
+			DataType:   telem.Float32T,
+			LocalIndex: indexes[len(indexes)-1].LocalKey,
+		},
 	}
+}
+
+// clockFrameSpan is the span of the samples of each frame of
+// BenchmarkCalculator_Clocks.
+const clockFrameSpan = 100 * telem.Millisecond
+
+func benchClocks(b *testing.B, rate int, twoClocks bool) {
+	env := newBenchEnv(b)
+	defer env.close(b)
+	indexes, bases := env.createClockIndexes(b, twoClocks)
+	slowIndex := indexes[len(indexes)-1]
 	// Each frame arrives at the end of its 100 ms, as it would live.
 	var now telem.TimeStamp
 	c := env.openCalculator(b, bases, calctestutil.Calculation{
@@ -617,12 +636,8 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
-		start := telem.SecondTS + telem.TimeStamp(
-			i,
-		)*telem.TimeStamp(
-			100*telem.Millisecond,
-		)
-		now = start + telem.TimeStamp(100*telem.Millisecond)
+		start := telem.SecondTS + telem.TimeStamp(i)*telem.TimeStamp(clockFrameSpan)
+		now = start + telem.TimeStamp(clockFrameSpan)
 		for k := range fastStamp {
 			fastStamp[k] = start + telem.TimeStamp(k)*telem.TimeStamp(interval)
 		}

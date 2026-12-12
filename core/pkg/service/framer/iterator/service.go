@@ -310,24 +310,7 @@ func (s *Service) openCalculated(
 	for _, ch := range bases {
 		byKey[ch.Key()] = ch
 	}
-	var (
-		calculated = calcGraph.CalculatedKeys()
-		keep       = make(set.Set[channel.Key])
-		storedCfg  = cfg.distribution()
-	)
-	storedCfg.Keys, storedCfg.UntimedKeys, storedCfg.Reduction = nil, nil, telem.Reduction{}
-	for _, key := range cfg.Keys {
-		if calculated.Contains(key) || key.Free() {
-			keep.Add(key)
-		} else {
-			storedCfg.Keys = append(storedCfg.Keys, key)
-		}
-	}
-	for _, key := range cfg.UntimedKeys {
-		if !keep.Contains(key) {
-			storedCfg.UntimedKeys = append(storedCfg.UntimedKeys, key)
-		}
-	}
+	keep, storedCfg := splitStored(cfg, calcGraph.CalculatedKeys())
 	pc, err := openPacer(ctx, pacerConfig{
 		framer:  s.cfg.Framer,
 		modules: modules,
@@ -360,6 +343,31 @@ func (s *Service) openCalculated(
 		}
 	}
 	return pc, sizer, sizes, nil
+}
+
+// splitStored returns the channels of cfg that the pacer keeps: the calculated ones and
+// the free ones. It also returns the config of the stored read of the rest, with no
+// reduction.
+func splitStored(
+	cfg Config,
+	calculated set.Set[channel.Key],
+) (set.Set[channel.Key], framer.IteratorConfig) {
+	keep := make(set.Set[channel.Key])
+	stored := cfg.distribution()
+	stored.Keys, stored.UntimedKeys, stored.Reduction = nil, nil, telem.Reduction{}
+	for _, key := range cfg.Keys {
+		if calculated.Contains(key) || key.Free() {
+			keep.Add(key)
+		} else {
+			stored.Keys = append(stored.Keys, key)
+		}
+	}
+	for _, key := range cfg.UntimedKeys {
+		if !keep.Contains(key) {
+			stored.UntimedKeys = append(stored.UntimedKeys, key)
+		}
+	}
+	return keep, stored
 }
 
 func (s *Service) retrieveChannels(

@@ -164,6 +164,27 @@ type pacerConfig struct {
 	chunkSize     int64
 }
 
+// clockKeys groups the stored channels of a read by index: one group of keys per clock,
+// led by the index.
+type clockKeys struct {
+	byIndex map[channel.Key]int
+	keys    [][]channel.Key
+}
+
+// add adds ch to the group of its index, and returns the position of the group.
+func (c *clockKeys) add(ch channel.Channel) int {
+	i, ok := c.byIndex[ch.Index()]
+	if !ok {
+		i = len(c.keys)
+		c.byIndex[ch.Index()] = i
+		c.keys = append(c.keys, []channel.Key{ch.Index()})
+	}
+	if !slices.Contains(c.keys[i], ch.Key()) {
+		c.keys[i] = append(c.keys[i], ch.Key())
+	}
+	return i
+}
+
 // openPacer opens a pacer with the clocks of cfg's calculations.
 func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	p := &pacer{
@@ -184,10 +205,9 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		chunk = min(chunk, cfg.chunkSize)
 	}
 	var (
-		byIndex = make(map[channel.Key]int)
-		keys    [][]channel.Key
+		groups   = clockKeys{byIndex: make(map[channel.Key]int)}
+		byOutput = make(map[channel.Key]int, len(cfg.modules))
 	)
-	byOutput := make(map[channel.Key]int, len(cfg.modules))
 	for i, mod := range cfg.modules {
 		byOutput[mod.Channel.Key()] = i
 		m := pacedModule{Module: mod}
@@ -196,16 +216,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 			return nil, err
 		}
 		for _, ch := range bases {
-			c, ok := byIndex[ch.Index()]
-			if !ok {
-				c = len(keys)
-				byIndex[ch.Index()] = c
-				keys = append(keys, []channel.Key{ch.Index()})
-			}
-			if !slices.Contains(keys[c], ch.Key()) {
-				keys[c] = append(keys[c], ch.Key())
-			}
-			if !slices.Contains(m.clocks, c) {
+			if c := groups.add(ch); !slices.Contains(m.clocks, c) {
 				m.clocks = append(m.clocks, c)
 			}
 		}
@@ -219,7 +230,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		}
 		p.modules[i] = m
 	}
-	for _, k := range keys {
+	for _, k := range groups.keys {
 		it, err := cfg.framer.OpenIterator(ctx, framer.IteratorConfig{
 			Keys:      k,
 			Bounds:    cfg.bounds,
@@ -233,7 +244,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	leads := make(set.Set[int])
 	for i, m := range p.modules {
 		if cfg.keep.Contains(m.Channel.Key()) || cfg.keep.Contains(m.Channel.Index()) {
-			p.addLeads(leads, i, byOutput, byIndex)
+			p.addLeads(leads, i, byOutput, groups.byIndex)
 		}
 	}
 	p.leads = leads.Slice()
@@ -245,11 +256,11 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 func window(op calculation.Operation) telem.TimeSpan {
 	switch v := op.Variant.(type) {
 	case calculation.MinOperation:
-		return v.Window.Duration
+		return v.Duration
 	case calculation.MaxOperation:
-		return v.Window.Duration
+		return v.Duration
 	case calculation.AvgOperation:
-		return v.Window.Duration
+		return v.Duration
 	case calculation.DerivativeOperation:
 		return 0
 	default:
@@ -539,7 +550,7 @@ func (p *pacer) nextAuto(
 		stepped bool
 	)
 	p.pending = framer.Frame{}
-	for !p.pass.done && !(stepped && count > 0 && p.reached(through)) {
+	for !p.pass.done && (!stepped || count == 0 || !p.reached(through)) {
 		out, lead, err := p.step(ctx)
 		if err != nil {
 			return false, err
