@@ -65,4 +65,21 @@ describe("Nozzle.opening", () => {
     expect(Math.max(...xs)).toBe(3.5);
     expect(Math.min(...xs)).toBe(-3.5);
   });
+
+  it("should stand a nozzle's flange clear of the curves, 3 out of the pipe walls", () => {
+    const { rings, seam } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, true);
+    expect(rings).toHaveLength(2);
+    const ring = points(rings[0]);
+    // The curves end FILLET out of the wall, and the flange starts 2.5 past them.
+    expect(Math.max(...ring.map(({ y }) => -y))).toBe(FILLET + 2.5 + 2.5);
+    expect(Math.min(...ring.map(({ y }) => -y))).toBe(FILLET + 2.5);
+    expect(Math.max(...ring.map(({ x }) => x - AT.x))).toBe(5 + 3);
+    expect(seam).not.toBe("");
+  });
+
+  it("should draw no flange on a nozzle that is not flanged", () => {
+    const { rings, seam } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2);
+    expect(rings).toEqual([]);
+    expect(seam).toBe("");
+  });
 });

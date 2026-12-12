@@ -115,7 +115,7 @@ describe("Drawing", () => {
       const svg = draw([fitted(["flanged", undefined])]);
       const groups = svg.querySelectorAll("g[transform]");
       expect(groups).toHaveLength(1);
-      expect(groups[0].getAttribute("transform")).toBe("matrix(1 0 0 1 10 50)");
+      expect(groups[0].getAttribute("transform")).toBe("matrix(1 0 0 1 11 50)");
       const passes = Array.from(svg.querySelectorAll(":scope > g > g"));
       expect(passes.indexOf(groups[0].parentElement!)).toBe(passes.length - 1);
     });
@@ -123,7 +123,7 @@ describe("Drawing", () => {
     it("should draw a socket in the walls of the line", () => {
       const svg = draw([fitted([undefined, "socket_weld"])]);
       const socket = svg.querySelector("path[transform]");
-      expect(socket?.getAttribute("transform")).toBe("matrix(-1 0 0 -1 200 50)");
+      expect(socket?.getAttribute("transform")).toBe("matrix(-1 0 0 -1 199 50)");
       const passes = Array.from(svg.querySelectorAll(":scope > g > g"));
       expect(passes.indexOf(socket!.parentElement!)).toBe(2);
     });

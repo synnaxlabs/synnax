@@ -11,11 +11,13 @@ export * from "@/schematic/node/common/handle/Boundary";
 export * from "@/schematic/node/common/handle/Handle";
 export * from "@/schematic/node/common/handle/Linear";
 export {
+  EndsProvider,
   type Held,
   type HeldLine,
   occupiedOf,
   OccupiedProvider,
   type Tube,
+  useEnds,
   useHeld,
 } from "@/schematic/node/common/handle/occupied";
 export * from "@/schematic/node/common/handle/position";

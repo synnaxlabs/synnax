@@ -54,6 +54,15 @@ export const frame = (
   wall,
 });
 
+/** FACE is the thickness of one flange ring. */
+const FACE = 2.5;
+/** SEAM is the gap between the two rings of a flange pair. */
+const SEAM = 1.5;
+/** RIM is how far a flange ring stands out of the pipe's walls. */
+const RIM = 3;
+/** CLEAR is the length of pipe between the end of the fillets and a nozzle's flange. */
+const CLEAR = 2.5;
+
 /** Opening is what a vessel draws where a pipe enters it. */
 export interface Opening {
   /** covers hide the vessel wall across the pipe, and the pipe walls where the fillets
@@ -62,6 +71,12 @@ export interface Opening {
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */
   fillets: string;
+  /** rings are the two rings of the nozzle's flange, empty when it has none. Fill them
+   * in the vessel's color. */
+  rings: string[];
+  /** seam is the gap between the rings, empty when the nozzle has no flange. Fill it
+   * with the ground. */
+  seam: string;
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100;
@@ -76,14 +91,16 @@ const range = (a: number, b: number, n: number): number[] =>
 /**
  * opening opens a vessel wall of stroke width strokeWidth where a pipe of tube enters
  * it. The wall opens between the pipe walls, and each pipe wall turns into the vessel
- * wall through a curve that meets the vessel wall along its tangent. The frame is in
- * the units of the vessel's drawing, and scale is the screen pixels in one unit.
+ * wall through a curve that meets the vessel wall along its tangent. A flanged nozzle
+ * also draws a flange pair clear of the curves. The frame is in the units of the
+ * vessel's drawing, and scale is the screen pixels in one unit.
  */
 export const opening = (
   { at, out, across, wall }: Frame,
   tube: Handle.Tube,
   strokeWidth: number,
   scale: number = 1,
+  flanged: boolean = false,
 ): Opening => {
   const P = (s: number, v: number): xy.XY =>
     xy.translate(at, xy.scale(across, s), xy.scale(out, v));
@@ -141,5 +158,20 @@ export const opening = (
     );
     fillets += `M${pt(Q(sp, start))}Q${pt(Q(sp, vc))} ${pt(Q(se, ve))}`;
   }
-  return { covers, fillets };
+  if (!flanged) return { covers, fillets, rings: [], seam: "" };
+  // The flange stands clear of the fillets, as on a real nozzle.
+  const v0 = neck + CLEAR / scale;
+  const reach = half + RIM / scale;
+  const band = (v1: number, v2: number): string =>
+    poly([P(-reach, v1), P(reach, v1), P(reach, v2), P(-reach, v2)]);
+  const [face, seamWidth] = [FACE / scale, SEAM / scale];
+  return {
+    covers,
+    fillets,
+    rings: [
+      band(v0, v0 + face),
+      band(v0 + face + seamWidth, v0 + 2 * face + seamWidth),
+    ],
+    seam: band(v0 + face, v0 + face + seamWidth),
+  };
 };

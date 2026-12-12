@@ -109,8 +109,12 @@ export const shapes = (fitting: schematic.Ends, a: number): Shapes => {
   }
 };
 
+/** STANDOFF is half the width of a symbol's outline, so a fitting starts outside it. */
+const STANDOFF = 1;
+
 /** frame returns the SVG transform that draws shapes at the end of points, where first
- * is true for the end at points[0]. It returns null for a line with no length. */
+ * is true for the end at points[0], from just outside the part's outline. It returns
+ * null for a line with no length. */
 export const frame = (points: xy.XY[], first: boolean): string | null => {
   const at = first ? points[0] : points[points.length - 1];
   const step = first ? 1 : -1;
@@ -118,7 +122,8 @@ export const frame = (points: xy.XY[], first: boolean): string | null => {
     const len = xy.distance(at, points[i]);
     if (len === 0) continue;
     const u = xy.scale(xy.sub(points[i], at), 1 / len);
-    return `matrix(${n(u.x)} ${n(u.y)} ${n(-u.y)} ${n(u.x)} ${n(at.x)} ${n(at.y)})`;
+    const o = xy.translate(at, xy.scale(u, STANDOFF));
+    return `matrix(${n(u.x)} ${n(u.y)} ${n(-u.y)} ${n(u.x)} ${n(o.x)} ${n(o.y)})`;
   }
   return null;
 };

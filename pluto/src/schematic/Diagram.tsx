@@ -332,12 +332,13 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         deltas.set(node.id, xy.sub(node.position, at));
     }
     const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
-    // A pipe draws the ends look of the symbol or tank it meets at a handle. A line
-    // part or a junction takes the pipe to its center and draws its own look.
+    // A pipe draws the ends look of the symbol it meets at a handle. A line part or a
+    // junction takes the pipe to its center and draws its own look, and a tank draws
+    // the flange of its nozzle in its own color.
     const fittingOf = (node: string): schematic.Ends | undefined => {
       const config = nodeConfigs.get(node) as Node.Config | undefined;
-      if (config == null || bodies.get(node)?.routing !== "around") return undefined;
-      if (config.variant !== "symbol" && config.variant !== "tank") return undefined;
+      if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")
+        return undefined;
       return config.ends ?? ends;
     };
     const draft = lines.draft();
@@ -516,9 +517,11 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     <Keepout.Context value={keepouts}>
       <Edge.Lines.Context value={lines}>
         <Node.Handle.OccupiedProvider value={occupied}>
-          <Edge.Lines.Layer drawOf={drawOf} />
-          <FormingTees />
-          {children}
+          <Node.Handle.EndsProvider value={ends}>
+            <Edge.Lines.Layer drawOf={drawOf} />
+            <FormingTees />
+            {children}
+          </Node.Handle.EndsProvider>
         </Node.Handle.OccupiedProvider>
       </Edge.Lines.Context>
     </Keepout.Context>

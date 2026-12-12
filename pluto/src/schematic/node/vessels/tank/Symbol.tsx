@@ -48,6 +48,7 @@ const Body = ({
     strokeColor,
     dimensions = Border.DEFAULT_DIMENSIONS,
     borderRadius,
+    ends,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
   return (
@@ -66,6 +67,7 @@ const Body = ({
         dimensions={dimensions}
         borderRadius={borderRadius}
         fillColor={resolve(fillColor)}
+        ends={ends}
       />
     </Grid.Grid>
   );

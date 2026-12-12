@@ -22,7 +22,7 @@ import { Nozzle } from "@/schematic/node/vessels/nozzle";
 import { clamp, frame, path, radii } from "@/schematic/node/vessels/tank/wall";
 
 interface RenderProps extends Partial<
-  Pick<schematic.TankNodeConfig, "dimensions" | "borderRadius">
+  Pick<schematic.TankNodeConfig, "dimensions" | "borderRadius" | "ends">
 > {
   strokeColor?: color.Crude;
   fillColor?: color.Crude;
@@ -61,9 +61,11 @@ export const Tank = ({
   strokeColor,
   fillColor,
   strokeWidth = Border.DEFAULT_STROKE_WIDTH,
+  ends,
 }: RenderProps): ReactElement => {
   const node = useNodeId();
   const held = Handle.useHeld(node);
+  const flanged = Handle.useEnds(ends) === "flanged";
   const { width, height } = dimensions;
   const vessel = boxBorderRadius == null;
   const detailedRadius = vessel
@@ -117,7 +119,7 @@ export const Tank = ({
         const flat = side === "top" || side === "bottom";
         const along = flat ? (left / 100) * width : (top / 100) * height;
         const at = frame(dimensions, wallRadii, strokeWidth, side, along);
-        return [Nozzle.opening(at, tube, strokeWidth)];
+        return [Nozzle.opening(at, tube, strokeWidth, 1, flanged)];
       })
     : [];
   const fillCSS = color.cssString(fillColor);

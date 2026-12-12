@@ -76,12 +76,12 @@ describe("fittings", () => {
       { x: 50, y: 40 },
     ];
 
-    it("should run x from the first point into the line", () => {
-      expect(fittings.frame(points, true)).toBe("matrix(1 0 0 1 10 0)");
+    it("should run x from just past the first point into the line", () => {
+      expect(fittings.frame(points, true)).toBe("matrix(1 0 0 1 11 0)");
     });
 
-    it("should run x from the last point back into the line", () => {
-      expect(fittings.frame(points, false)).toBe("matrix(0 -1 1 0 50 40)");
+    it("should run x from just before the last point back into the line", () => {
+      expect(fittings.frame(points, false)).toBe("matrix(0 -1 1 0 50 39)");
     });
 
     it("should give no frame for a line with no length", () => {
