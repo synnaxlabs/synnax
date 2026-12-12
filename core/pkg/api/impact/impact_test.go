@@ -138,18 +138,30 @@ var _ = Describe("Routes", Ordered, func() {
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: UniqueChannelName(),
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: "func a() f64 {\n    return " + ch.Name + "\n}",
+				Raw: "func a() f32 {\n    return " + ch.Name + "\n}",
 			}}},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Group.NewWriter(tx).Create(ctx, &g); err != nil {
 				return err
 			}
-			ch.Group = &g.Key
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 				return err
 			}
 			return layer.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		// The bare name keeps the channel through the lists of a compile that read it
+		// at the top.
+		Eventually(func(gm Gomega) []channel.Key {
+			var stored arc.Arc
+			gm.Expect(layer.Arc.NewRetrieve().
+				Where(arc.MatchKeys(a.Base().Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			return stored.Base().Reads
+		}).Should(Equal([]channel.Key{ch.Key()}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).SetGroup(ctx, &g.Key, ch.Key())
 		})).To(Succeed())
 		u := CreateUser(ctx, db, layer)
 		grant(ctx, u, access.AllActions, channel.ResourceID(ch.Key()), g.ResourceID())

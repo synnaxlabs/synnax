@@ -140,9 +140,8 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						fixedOffset(6),
 					))
 					Expect(db.GarbageCollect(ctx)).To(Succeed())
-					Expect(i.OpenReader(ctx)).Error().To(
-						MatchError(ContainSubstring("domain changed")),
-					)
+					Expect(i.OpenReader(ctx)).Error().
+						To(MatchError(domain.ErrDeletedDuringRead))
 					Expect(i.SeekGE(ctx, second.Start)).To(BeTrue())
 					expectRead(ctx, data[:3])
 				})
