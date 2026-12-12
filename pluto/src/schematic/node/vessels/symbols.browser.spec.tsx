@@ -277,4 +277,115 @@ describe("Vessel symbols", () => {
       expect(getComputedStyle(tank).borderTopWidth).toBe("0px");
     });
   });
+  describe("openings", () => {
+    const TUBE = { width: 10, wall: 1.5 };
+
+    const SYMBOLS = {
+      tank: ({ id }: { id: string }): ReactElement => {
+        const Symbol = Node.REGISTRY.tank.Node;
+        const config = Node.createConfig({ variant: "tank" });
+        return (
+          <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        );
+      },
+      box: ({ id }: { id: string }): ReactElement => {
+        const Symbol = Node.REGISTRY.box.Node;
+        const config = Node.createConfig({ variant: "box" });
+        return (
+          <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        );
+      },
+      cylinder: ({ id }: { id: string }): ReactElement => {
+        const Symbol = Node.REGISTRY.cylinder.Node;
+        const config = Node.createConfig({ variant: "cylinder" });
+        return (
+          <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+        );
+      },
+    };
+
+    const renderHeld = async (
+      variant: keyof typeof SYMBOLS,
+      handle: string,
+      tube?: Node.Handle.Tube,
+    ): Promise<Element> => {
+      const nodeTypes: NodeTypes = { held: SYMBOLS[variant] };
+      const nodes: RFNode[] = [
+        { id: "s", type: "held", position: SYMBOL_POSITION, data: {} },
+      ];
+      const occupied = Node.Handle.occupiedOf([
+        {
+          key: "p",
+          source: { node: "s", param: handle },
+          target: { node: "x", param: "1" },
+          tube,
+        },
+      ]);
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 800, height: 800 }}>
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <Node.Handle.OccupiedProvider value={occupied}>
+                  <ReactFlow
+                    className={CSS.B("schematic")}
+                    nodes={nodes}
+                    nodeTypes={nodeTypes}
+                    defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                  />
+                </Node.Handle.OccupiedProvider>
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      await vi.waitFor(() =>
+        expect(container.querySelector(`.${CSS.BE("handle", handle)}`)).not.toBeNull(),
+      );
+      return container;
+    };
+
+    const fillets = (container: Element): SVGPathElement | null =>
+      container.querySelector(`.${CSS.BE("nozzle", "fillets")}`);
+
+    it("should open a tank wall where a pipe holds a handle", async () => {
+      const container = await renderHeld("tank", "1", TUBE);
+      const curves = fillets(container);
+      expect(curves?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+      const covers = container.querySelectorAll(`.${CSS.BE("nozzle", "ground")} path`);
+      expect(covers).toHaveLength(3);
+    });
+
+    it("should paint the fillets in the symbol color, over the ground", async () => {
+      const container = await renderHeld("tank", "8", TUBE);
+      const curves = fillets(container);
+      const tank = container.querySelector(`.${CSS.B("tank")}`);
+      if (curves == null || tank == null) throw new Error("no opening");
+      const probe = document.createElement("div");
+      probe.style.color = "var(--pluto-symbol-display)";
+      probe.style.fill = "var(--pluto-gray-l0)";
+      tank.appendChild(probe);
+      const { color: symbolColor, fill: ground } = getComputedStyle(probe);
+      probe.remove();
+      expect(getComputedStyle(curves).stroke).toBe(symbolColor);
+      const cover = container.querySelector(`.${CSS.BE("nozzle", "ground")} path`);
+      if (cover == null) throw new Error("no cover");
+      expect(getComputedStyle(cover).fill).toBe(ground);
+    });
+
+    it("should leave a tank wall closed where a wire holds a handle", async () => {
+      const container = await renderHeld("tank", "1");
+      expect(fillets(container)).toBeNull();
+    });
+
+    it("should leave a box closed where a pipe holds a handle", async () => {
+      const container = await renderHeld("box", "8", TUBE);
+      expect(fillets(container)).toBeNull();
+    });
+
+    it("should open a cylinder wall where a pipe holds a handle", async () => {
+      const container = await renderHeld("cylinder", "4", TUBE);
+      expect(fillets(container)?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+    });
+  });
 });

@@ -1,0 +1,59 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { describe, expect, it } from "vitest";
+
+import { Nozzle } from "@/schematic/node/vessels/nozzle";
+
+const TUBE = { width: 10, wall: 1.5 };
+
+/** FILLET is the radius of the curve from a pipe wall to a vessel wall. */
+const FILLET = 5;
+const AT = { x: 50, y: 0 };
+
+/** points reads the points of a path. */
+const points = (d: string): Array<{ x: number; y: number }> =>
+  [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(([, x, y]) => ({
+    x: Number(x),
+    y: Number(y),
+  }));
+
+describe("Nozzle.opening", () => {
+  it("should curve each pipe wall into a straight vessel wall", () => {
+    const { fillets } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2);
+    // Each curve leaves the middle of a pipe wall a fillet out of the vessel, and meets
+    // the vessel wall a fillet past the pipe wall.
+    expect(fillets).toBe("M45.75,-5Q45.75,0 40.75,0M54.25,-5Q54.25,0 59.25,0");
+  });
+
+  it("should cover the vessel wall across the pipe, past the inside of its stroke", () => {
+    const { covers } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2);
+    expect(covers).toHaveLength(3);
+    const ys = points(covers[0]).map(({ y }) => y);
+    expect(Math.max(...ys)).toBe(1.5);
+    expect(Math.min(...ys)).toBe(-FILLET);
+  });
+
+  it("should turn with the side the pipe leaves from", () => {
+    const { fillets } = Nozzle.opening(Nozzle.frame({ x: 0, y: 50 }, "left"), TUBE, 2);
+    expect(fillets).toBe("M-5,45.75Q0,45.75 0,40.75M-5,54.25Q0,54.25 0,59.25");
+  });
+
+  it("should meet a curved wall where the wall sits", () => {
+    const wall = (s: number): number => -0.1 * s * s;
+    const { fillets } = Nozzle.opening(Nozzle.frame(AT, "top", wall), TUBE, 2);
+    const ends = points(fillets).filter((_, i) => i % 3 === 2);
+    for (const { x, y } of ends) expect(-y).toBeCloseTo(wall(x - AT.x), 1);
+  });
+
+  it("should scale its sizes into the units of the drawing", () => {
+    const { fillets } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 2);
+    expect(fillets).toBe("M47.88,-2.5Q47.88,0 45.38,0M52.13,-2.5Q52.13,0 54.63,0");
+  });
+});
