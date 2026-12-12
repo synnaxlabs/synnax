@@ -182,32 +182,38 @@ describe("Check: a refresh read and an older echo", () => {
     await client.close();
   });
 
+  // Wraps read to throw CacheReconciledError first when a miss or a drop voided the
+  // count. A miss can drop the older echo, and its reconcile reads the newer name.
+  const counted =
+    <T>(requests: RequestCount, read: () => T) =>
+    (): T => {
+      requests.to(RETRIEVE);
+      return read();
+    };
+
   // Refreshes the channel, and applies the echo that holds the older name while the
-  // read is in flight. The Core answers the read after the newer rename. A miss or a
-  // drop starts a reconcile, which the hold also holds and which reads the newer name
-  // too, so the returned count throws CacheReconciledError when it is void.
-  const refreshAround = async (older: string): Promise<RequestCount> => {
+  // read is in flight. The Core answers the read after the newer rename.
+  const refreshAround = async (
+    requests: RequestCount,
+    older: string,
+  ): Promise<void> => {
     const { store } = client.channels;
-    const requests = await countRequests(client);
     retrieves.hold();
     const refresh = store.retrieve([ch.key], { refresh: true });
     try {
-      await expect
-        .poll(() => {
-          requests.to(RETRIEVE);
-          return retrieves.held;
-        })
-        .toBe(1);
+      await expect.poll(counted(requests, () => retrieves.held)).toBe(1);
       const writes = countWrites(store, ch.key);
-      await expect.poll(() => frames.releaseThrough(older)).toBe(true);
-      await expect.poll(() => writes.count()).toBeGreaterThan(0);
+      await expect
+        .poll(counted(requests, () => frames.releaseThrough(older)))
+        .toBe(true);
+      await expect.poll(counted(requests, () => writes.count())).toBeGreaterThan(0);
       writes.release();
+      requests.to(RETRIEVE);
       expect(store.get(ch.key)?.name).toEqual(older);
     } finally {
       retrieves.release();
       await refresh;
     }
-    return requests;
   };
 
   it(
@@ -216,13 +222,14 @@ describe("Check: a refresh read and an older echo", () => {
     async () => {
       const older = id.create();
       const newer = id.create();
+      const requests = await countRequests(client);
       frames.hold();
       await client.channels.dispatch(ch.key, channel.rename({ name: older }));
       await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
-      const requests = await refreshAround(older);
+      await refreshAround(requests, older);
       expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
-      expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
       requests.to(RETRIEVE);
+      expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
     },
   );
 
@@ -232,13 +239,14 @@ describe("Check: a refresh read and an older echo", () => {
     async () => {
       const older = id.create();
       const newer = id.create();
+      const requests = await countRequests(client);
       frames.hold();
       await other.channels.dispatch(ch.key, channel.rename({ name: older }));
       await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
-      const requests = await refreshAround(older);
+      await refreshAround(requests, older);
       expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
-      expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
       requests.to(RETRIEVE);
+      expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
     },
   );
 });
