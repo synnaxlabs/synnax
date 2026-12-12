@@ -528,9 +528,9 @@ func (w *Writer) useUnless(
 }
 
 // useIn calls f, which commits in g, under the claim's lock. An index then reveals g
-// before it releases the lock: each holder of the claim finds stamps through the
-// index, and a later commit of another holder to the shared domain shows only once g
-// reveals the commits of f.
+// before it releases the lock: each holder of the claim finds stamps through the index,
+// and a later commit of another holder to the shared domain shows only once g reveals
+// the commits of f.
 func (w *Writer) useIn(g *domain.Group, f func(dw *sharedWriter) error) error {
 	return w.claim.Use(func(dw *sharedWriter) error {
 		err := f(dw)

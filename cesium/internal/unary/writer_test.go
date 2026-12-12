@@ -1209,6 +1209,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					}))
 					dataDB.SetIndex(indexDB.Index())
 				})
+				// values returns the committed data values in tr.
 				values := func(ctx SpecContext, tr telem.TimeRange) []int64 {
 					GinkgoHelper()
 					f := MustSucceed(ReadUnary(ctx, dataDB, tr))
@@ -2292,7 +2293,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					)
 					Describe("Restart at an alignment", func() {
 						b := telem.NewAlignment(4, 0)
-						// values returns the committed data values in tr.
 						DescribeTable(
 							"Past a gap",
 							func(ctx SpecContext, start, preset telem.TimeStamp) {
@@ -2612,9 +2612,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				Describe("Index commits in the groups of two holders", func() {
 					// open opens index writers A and B and a data writer, which share
 					// their domains at 10 s. A commits its stamps in gA, which does not
-					// publish, as a Cesium writer does between the release of the
-					// index claim and its Publish. With more, B then writes one more
-					// stamp, and the data writer one more sample.
+					// publish, as a Cesium writer does between the release of the index
+					// claim and its Publish. With more, B then writes one more stamp,
+					// and the data writer one more sample.
 					open := func(
 						ctx SpecContext,
 						gA *domain.Group,

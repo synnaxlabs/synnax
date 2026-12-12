@@ -294,13 +294,13 @@ func (w *idxWriter) writeAfterGap(
 // its index commits the index first, through the stamps before this write, under the
 // index claim's lock, and holds that lock through the data restart, so no holder writes
 // the index between them. Readers see the index commit before the data restart, which
-// finds its end through it, and see the data commit once restartAt returns. It returns
-// an error that wraps index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no
-// domain of a data channel, when the index does not stamp the samples of the domain or
-// the first stamp of the new domain yet. A group that does not write its index starts
-// the new domain at the stamp of position, the position of the first sample of series.
-// It returns the alignment of the first sample written, and true when skip holds a
-// channel.
+// finds its end through it. They see the data commit once restartAt returns, or later
+// when it waits for the group of another writer. It returns an error that wraps
+// index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no domain of a data
+// channel, when the index does not stamp the samples of the domain or the first stamp
+// of the new domain yet. A group that does not write its index starts the new domain at
+// the stamp of position, the position of the first sample of series. It returns the
+// alignment of the first sample written, and true when skip holds a channel.
 func (w *idxWriter) restartAt(
 	ctx context.Context,
 	uWriter *unaryWriterState,
@@ -563,8 +563,10 @@ func (w *idxWriter) Commit(
 	// No reader sees the commit before each channel that is not held has committed. A
 	// held channel, and each channel of an unstored group, commits after the group
 	// reveals the index, so a read can find the index stamps before the samples of such
-	// a channel, never the reverse. The group's history changes wait for this Publish,
-	// which runs with no claim lock held, so a history handler may call the DB.
+	// a channel, never the reverse. A data commit that waits for the group of another
+	// writer also shows after the index, once that group publishes. The group's history
+	// changes wait for this Publish, which runs with no claim lock held, so a history
+	// handler may call the DB.
 	defer w.group.Publish()
 	// The index persists first: after a restart, a reader resolves a data domain
 	// through the index. A skipped index leaves its data channels with no stamps of
