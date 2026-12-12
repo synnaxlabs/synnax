@@ -309,6 +309,44 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Entry("with no commit of its own", false),
 						Entry("after a commit of its own", true),
 					)
+					It(
+						"Should leave the end of a domain that a commit ended past its "+
+							"last sample at a commit of an unstored writer that holds "+
+							"no new sample",
+						func(ctx SpecContext) {
+							live := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								live.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							MustSucceed2(
+								live.CommitHeldUnless(ctx, 15*telem.SecondTS, nil, nil),
+							)
+							unstored := MustSucceed(db.OpenWriter(ctx, cfg))
+							MustSucceed2(unstored.WriteAtUnless(
+								telem.NewSeriesSecondsTSV(16),
+								MustSucceed(db.NewAlignment()),
+								0,
+								nil,
+							))
+							left, skipped := MustSucceed2(unstored.CommitHeldUnless(
+								ctx,
+								16*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(unstored.Close()).To(Succeed())
+							Expect(live.Close()).To(Succeed())
+							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
+							Expect(f.SeriesAt(0)).
+								To(MatchSeriesData(telem.NewSeriesSecondsTSV(10)))
+							Expect(f.SeriesAt(0).TimeRange).
+								To(Equal((10 * telem.SecondTS).Range(15 * telem.SecondTS)))
+						},
+					)
 				})
 				Specify(
 					"WriteCursor only tracks the region covering the timestamp",
