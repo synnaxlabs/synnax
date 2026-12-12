@@ -227,10 +227,10 @@ inline x::errors::Error validate_string(
 }
 
 /// @brief Flow node for `status.set`. Queues a set on every trigger and emits the
-/// last resolved key on Output(0). Inputs are read at fire time so
-/// var-bound params track the referenced variable's latest value. Its output is truthy
-/// once it queues a set, or drops one too large for the outbox, so a sequence step
-/// moves on before the set resolves.
+/// last resolved key on Output(0). Inputs are read at fire time so var-bound params
+/// track the referenced variable's latest value. Its output is truthy once it queues a
+/// set, or drops one too large for the outbox, so a sequence step moves on before the
+/// set resolves.
 class SetStatus : public ::arc::runtime::node::Node {
     ::arc::runtime::state::Node state;
     std::shared_ptr<::driver::outbox::Outbox> outbox;

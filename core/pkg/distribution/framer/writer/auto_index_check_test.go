@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -58,7 +59,7 @@ var _ = Describe("Auto index check", func() {
 		fr := MustSucceed(
 			host.Storage.TS.Read(ctx, telem.TimeRangeMax, uint32(idx.Key())),
 		)
-		return fr.SeriesAt(0).Unmarshal[telem.TimeStamp]()
+		return SeriesAt(fr, 0).Unmarshal[telem.TimeStamp]()
 	}
 
 	It("Should stamp 1 ns after a Start later than the host clock, then 1 ns after "+

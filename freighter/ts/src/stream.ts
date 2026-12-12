@@ -45,7 +45,7 @@ export interface StreamSender<RQ extends z.ZodType> {
 
 /**
  * Extension of the StreamSender interface that allows the client to close the sending
- * direction of the stream when finished issuing requrest.
+ * direction of the stream when finished issuing requests.
  */
 export interface StreamSenderCloser<RQ extends z.ZodType> extends StreamSender<RQ> {
   /**
@@ -62,7 +62,7 @@ export interface StreamSenderCloser<RQ extends z.ZodType> extends StreamSender<R
 export interface Stream<RQ extends z.ZodType, RS extends z.ZodType = RQ>
   extends StreamSenderCloser<RQ>, StreamReceiver<RS> {}
 
-/** Interface for a bidirectional stream between a client and a server. */
+/** Interface for a client that dials bidirectional streams to a server. */
 export interface StreamClient extends Transport {
   /**
    * Dials the target and returns a stream that can be used to issue requests and
