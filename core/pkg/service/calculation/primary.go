@@ -98,10 +98,10 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 // use in its text, are inputs: the input with the smallest median interval in its
 // newest stored stretch, the first on a tie. When no input has stored data, it is the
 // first input that is not virtual, or else the first with a clock, or else the first.
-// unclocked holds the calculations among inputs that have no clock. It returns nil for
-// no inputs. An input whose read finds no stored channel has no stored data, and so
-// does one whose read fails for another reason, which pick gives to the error handler.
-// It returns the error of ctx when a read fails after ctx ends.
+// unclocked holds the inputs that Unclocked returns. It returns nil for no inputs. An
+// input whose read finds no stored channel has no stored data, and so does one whose
+// read fails for another reason, which pick gives to the error handler. It returns the
+// error of ctx when a read fails after ctx ends.
 func (s *Service) pick(
 	ctx context.Context,
 	inputs []channel.Channel,
@@ -238,11 +238,13 @@ func (s *Service) virtualIndexes(
 		return nil, nil, nil
 	}
 	var timed []channel.Channel
-	err := s.channels.NewRetrieve().
+	if err := s.channels.NewRetrieve().
 		Where(s.channels.MatchIndexes(indexes...)).
 		Entries(&timed).
-		Exec(ctx, snap)
-	return indexes, timed, err
+		Exec(ctx, snap); err != nil {
+		return nil, nil, err
+	}
+	return indexes, timed, nil
 }
 
 // clocked returns true when ch has a clock that can time a calculation: it has an
@@ -308,8 +310,8 @@ func (w Writer) setPrimary(
 }
 
 // checkClock returns an error wrapping validate.ErrValidation when primary, one of
-// inputs, has no clock and another input has one. unclocked holds the calculations
-// among inputs that have none.
+// inputs, has no clock and another input has one. unclocked holds the inputs that
+// Unclocked returns.
 func checkClock(
 	primary channel.Key,
 	inputs []channel.Channel,

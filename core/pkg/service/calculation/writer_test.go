@@ -12,6 +12,7 @@ package calculation_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -1133,24 +1134,49 @@ var _ = Describe("Writer", func() {
 					"return live + sum_reset", "live"),
 			)
 
-			It("Should give no clock to each calculation whose reads reach no stored "+
-				"channel, or to its index", func(ctx SpecContext) {
-				chs := chains(ctx)
-				keys := channel.Keys{
-					chs["live"].Key(),
-					chs["sum_virtual"].Key(),
-					chs["sum_virtual"].Index(),
-					chs["calc_stored"].Key(),
-					chs["calc_stored"].Index(),
-					chs["calc_nested"].Key(),
-					chs["sum_reset"].Key(),
-				}
-				Expect(MustSucceed(svc.Unclocked(ctx, node.DB, keys))).To(Equal(set.New(
-					chs["sum_virtual"].Key(),
-					chs["sum_virtual"].Index(),
-					chs["sum_reset"].Key(),
-				)))
-			})
+			DescribeTable(
+				"Should give no clock to each calculation whose reads reach no "+
+					"stored channel, or to its index",
+				func(
+					ctx SpecContext,
+					names []string,
+					want []string,
+				) {
+					chs := chains(ctx)
+					// keysOf names the index of a calculation by the suffix _time.
+					keysOf := func(names []string) channel.Keys {
+						keys := make(channel.Keys, len(names))
+						for i, name := range names {
+							if calc, ok := strings.CutSuffix(name, "_time"); ok {
+								keys[i] = chs[calc].Index()
+							} else {
+								keys[i] = chs[name].Key()
+							}
+						}
+						return keys
+					}
+					Expect(MustSucceed(svc.Unclocked(ctx, node.DB, keysOf(names)))).
+						To(Equal(set.New(keysOf(want)...)))
+				},
+				Entry(
+					"among calculations and their indexes",
+					[]string{
+						"live",
+						"sum_virtual",
+						"sum_virtual_time",
+						"calc_stored",
+						"calc_stored_time",
+						"calc_nested",
+						"sum_reset",
+					},
+					[]string{"sum_virtual", "sum_virtual_time", "sum_reset"},
+				),
+				Entry(
+					"among indexes whose calculations are not keys",
+					[]string{"sum_virtual_time", "calc_stored_time"},
+					[]string{"sum_virtual_time"},
+				),
+			)
 
 			It(
 				"Should refuse a named calculated primary that reaches no stored channel "+
