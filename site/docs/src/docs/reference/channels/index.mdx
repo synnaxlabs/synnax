@@ -99,15 +99,17 @@ or state changes. A [log](/reference/visualize/logs) shows each value when it ar
 
 ## Channel kinds
 
-Each channel has one of four kinds. You select the kind when you create the channel, and
-you cannot change it later.
+Each channel has one of four kinds. You select the kind when you create the channel. You
+cannot change the kind later, with one exception: in Python and TypeScript, a
+calculation can start or stop writing a virtual channel, which changes it between the
+virtual and calculated kinds.
 
-| Kind                               | Stores samples | Index                    | Values come from   | Use it to                                                                                                           |
-| ---------------------------------- | -------------- | ------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| [Index](#index-channels)           | Yes            | Is an index              | A task or a script | Hold the timestamps of data channels.                                                                               |
-| [Data](#data-channels)             | Yes            | One index channel        | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
-| [Virtual](#virtual-channels)       | No             | None                     | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
-| [Calculated](#calculated-channels) | No             | One, that Synnax creates | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
+| Kind                               | Stores samples | Index                            | Values come from   | Use it to                                                                                                           |
+| ---------------------------------- | -------------- | -------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| [Index](#index-channels)           | Yes            | Is an index                      | A task or a script | Hold the timestamps of data channels.                                                                               |
+| [Data](#data-channels)             | Yes            | One index channel                | A task or a script | [Record sensor data](#record-sensor-data), [commands](#command-an-actuator), or [events](#record-events-and-notes). |
+| [Virtual](#virtual-channels)       | No             | None                             | A task or a script | [Send a live signal](#start-an-automation-from-a-button) that you do not need later.                                |
+| [Calculated](#calculated-channels) | No             | One that Synnax creates, or none | Synnax             | [Compute a value](#compute-a-value-from-other-channels) from other channels.                                        |
 
 ### Index channels
 

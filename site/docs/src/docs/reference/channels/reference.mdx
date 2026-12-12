@@ -276,10 +276,10 @@ only in their Unicode form are the same name.
   <Problem.Fix>Correct the path, or create the channel.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"ExpressionChangedError"}>
+<Problem.Item message={"the expression changed after the edit started"}>
   <Problem.Cause>
     A script set an expression with a `base`, and someone changed the expression to a
-    different value since.
+    different value since. The error is an `ExpressionChangedError`.
   </Problem.Cause>
   <Problem.Fix>
     Read the stored expression from the error, then set the expression again.

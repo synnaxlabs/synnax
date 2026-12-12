@@ -64,10 +64,10 @@ stream or read the channel, and it stops when nothing uses the channel.
    calculated channel" command in the
    [command palette](/reference/get-started/ui-overview#search-and-command-palette).
 2. Enter a name.
-3. Write the [expression](#write-an-expression).
-4. Optional: select an [operation](#operations). For **Min**, **Max**, and **Average**,
+3. Optional: under **Folder**, select the group of the channel.
+4. Write the [expression](#write-an-expression).
+5. Optional: select an [operation](#operations). For **Min**, **Max**, and **Average**,
    you can also set a **Window** and a **Reset channel**.
-5. Optional: select the group of the channel in **Folder**.
 6. Click **Create**.
 
 <Video
@@ -129,16 +129,20 @@ To put the new channel in a group, pass the key of the group as `group`.
 
 ### Compute a virtual channel that exists
 
-In Python and TypeScript, a calculation can also write a virtual channel that exists.
-Pass the key of the channel as `output`, in place of `name`. The channel must be
-virtual, and nothing else can write it. Synnax creates no index for the channel.
+In Python and TypeScript, a calculation can also write a virtual channel that exists,
+such as one that plots and schematics already show. Pass the key of the channel as
+`output`, in place of `name`. The channel must be virtual and not an index, and nothing
+else can write it. Synnax creates no index for the channel.
 
 <Client.Tabs exclude={["console"]}>
 
   <Fragment slot="python">
 
 ```python
-rps = client.calculations.create(output=pump_rps.key, expression="return pump_rpm / 60.0")
+rps = client.calculations.create(
+    output=pump_rps.key,
+    expression="return pump_rpm / 60.0",
+)
 ```
 
   </Fragment>
@@ -180,7 +184,8 @@ Call `set_expression` with the key of the calculation. To find the calculation o
 channel, retrieve it by its output.
 
 ```python
-calc = client.calculations.retrieve(output=pressure_drop.output, one=True)
+ch = client.channels.retrieve("filter_pressure_drop")
+calc = client.calculations.retrieve(output=ch.key, one=True)
 client.calculations.set_expression(
     calc.key,
     "return (inlet_pressure - outlet_pressure) * 0.0689",
@@ -218,7 +223,8 @@ Call `setExpression` with the key of the calculation. To find the calculation of
 channel, retrieve it by its output.
 
 ```typescript
-const [calc] = await client.calculations.retrieve({ output: pressureDrop.output });
+const ch = await client.channels.retrieve("filter_pressure_drop");
+const [calc] = await client.calculations.retrieve({ output: ch.key });
 await client.calculations.setExpression(
   calc.key,
   "return (inlet_pressure - outlet_pressure) * 0.0689",
@@ -253,6 +259,36 @@ expression and the operations of a calculation, but not the channel that it writ
 
 <Divider.Divider x />
 
+## Delete a calculation
+
+Deleting a calculated channel also deletes its calculation. See
+[rename and delete channels](/reference/channels/rename-and-delete).
+
+To stop the calculation and keep the channel, delete the calculation in Python or
+TypeScript. The channel stays as a virtual channel that nothing writes.
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.calculations.delete(pressure_drop.key)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.calculations.delete(pressureDrop.key);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
 ## Inputs
 
 The channels that an expression names are its inputs.
@@ -260,8 +296,8 @@ The channels that an expression names are its inputs.
 ### Names and paths
 
 Refer to an input by its name, such as `tank_pressure`, or by its path, such as
-`stand_a.tank_pressure`. A name finds the channel in any group. A path finds only the
-channel in that group.
+`stand_a.tank_pressure`. A name finds the channel in any group. A path starts at a
+top-level group and finds only the channel at that path.
 
 ### Rename, move, or delete an input
 
@@ -427,36 +463,6 @@ const calc = await client.calculations.retrieve({
 
 <Divider.Divider x />
 
-## Delete a calculation
-
-Deleting a calculated channel also deletes its calculation. See
-[rename and delete channels](/reference/channels/rename-and-delete).
-
-To stop the calculation and keep the channel, delete the calculation in Python or
-TypeScript. The channel stays as a virtual channel that nothing writes.
-
-<Client.Tabs exclude={["console"]}>
-
-  <Fragment slot="python">
-
-```python
-client.calculations.delete(pressure_drop.key)
-```
-
-  </Fragment>
-
-  <Fragment slot="typescript">
-
-```typescript
-await client.calculations.delete(pressureDrop.key);
-```
-
-  </Fragment>
-
-</Client.Tabs>
-
-<Divider.Divider x />
-
 ## Troubleshooting
 
 <Problem.List>
@@ -498,7 +504,7 @@ await client.calculations.delete(pressureDrop.key);
 </Problem.Item>
 
 <Problem.Item message={["channel \"<name>_time\" already exists and cannot serve as the index for a calculated channel", "channel \"<name>_time\" in the same request cannot serve as the index for calculated channel \"<name>\""]}>
-  <Problem.Cause>A channel named `<name>_time` exists in the group and is not a virtual index.</Problem.Cause>
+  <Problem.Cause>A channel named `<name>_time` exists and is not a virtual index.</Problem.Cause>
   <Problem.Fix>Rename or delete that channel.</Problem.Fix>
 </Problem.Item>
 
@@ -506,6 +512,7 @@ await client.calculations.delete(pressureDrop.key);
   message={[
     "channel <name> stores its samples, so no calculation writes it",
     "channel <name> is an index, so no calculation writes it",
+    "the Core writes channel <name>, so no calculation writes it",
     "another record already writes channel <name>",
   ]}
 >
