@@ -32,7 +32,6 @@ const client = createTestClient();
 describe("Kafka cluster tree context menu", async () => {
   const rack = await createRack(client);
 
-  // Renders the context menu of the clusters.
   const renderClusterMenu = async (clusters: kafka.cluster.Cluster[]) => {
     const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
     assertDefined(ContextMenu);
