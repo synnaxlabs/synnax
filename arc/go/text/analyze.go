@@ -1769,15 +1769,17 @@ func sortedReads(reads map[uint32]string) []uint32 {
 	return keys
 }
 
-// resolveChannelRead returns the symbol of the channel that a read of key resolves
-// to. name is the name in the scope that reads it, such as a module's alias, which
-// can be undefined or name another symbol in ctx's scope.
+// resolveChannelRead returns the symbol of the channel that a read of key resolves to.
+// name is the name in the scope that reads it, such as a called module's read, which
+// can be undefined or name another symbol in ctx's scope. The lookup records nothing in
+// ctx's root: analysis already recorded the names that its text reads.
 func resolveChannelRead[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	key uint32,
 	name string,
 ) (*symbol.Symbol, error) {
-	if sym, err := ctx.Scope.Resolve(ctx, name); err == nil && declaredKey(sym) == key {
+	sym, err := ctx.Scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
+	if err == nil && declaredKey(sym) == key {
 		return sym, nil
 	}
 	return ctx.Scope.ResolveChannelKey(ctx, key)
