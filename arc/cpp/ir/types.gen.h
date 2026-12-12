@@ -299,6 +299,8 @@ struct Activation {
     /// @brief kind is conditional when only a truthy output activates the scope (`=>`),
     /// and continuous when every output does (`->`).
     EdgeKind kind = {};
+    /// @brief path contains the key of each member down to the one that starts.
+    std::vector<std::string> path;
 
     static Activation parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -496,6 +498,9 @@ struct Scope {
     /// @brief label is the text that a status shows for the scope. A scope with no
     /// label is not shown.
     std::string label;
+    /// @brief start contains the key of each member down to the one the scope starts
+    /// at.
+    std::vector<std::string> start;
 
     static Scope parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

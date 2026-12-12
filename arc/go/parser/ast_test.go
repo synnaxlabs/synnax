@@ -360,6 +360,29 @@ var _ = Describe("AST Utilities", func() {
 		)
 	})
 
+	Describe("ExpressionCall", func() {
+		DescribeTable("returns the name and the call of one call of a name",
+			func(code, head, tail, call string) {
+				name, suffix := parser.ExpressionCall(parseExpr(code))
+				Expect(name).To(And(HaveField("Head", head), HaveField("Tail", tail)))
+				if call == "" {
+					Expect(suffix).To(BeNil())
+					return
+				}
+				Expect(suffix.GetText()).To(Equal(call))
+			},
+			Entry("call", "foo()", "foo", "", "()"),
+			Entry("call with arguments", "fill(tank, 300)", "fill", "", "(tank,300)"),
+			Entry("qualified call", "m.f(1)", "m", "f", "(1)"),
+			Entry("bare name", "x", "", "", ""),
+			Entry("operator", "f(1) + 1", "", "", ""),
+			Entry("two calls", "f(1)(2)", "", "", ""),
+			Entry("index", "f(1)[0]", "", "", ""),
+			Entry("call of a parenthesized name", "(f)(1)", "", "", ""),
+			Entry("literal", "42", "", "", ""),
+		)
+	})
+
 	Describe("CollectNamedPrimaries", func() {
 		DescribeTable("collects the names an expression reads",
 			func(code string, expected []string) {

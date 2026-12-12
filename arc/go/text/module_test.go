@@ -66,6 +66,12 @@ var _ = Describe("Loader", func() {
 				Type: types.Chan(types.String()),
 				ID:   103,
 			},
+			{
+				Name: "m.a.cmd8",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.U8()),
+				ID:   104,
+			},
 		}
 	)
 	BeforeEach(func() {
@@ -115,6 +121,212 @@ var _ = Describe("Loader", func() {
 		GinkgoHelper()
 		return text.AnalyzeModule(ctx, parse(source), newRoot())
 	}
+
+	Describe("An exported variable that names a copy of a body", func() {
+		const module = `
+export sequence fill(valve chan u8) {
+    stage open {
+        1 -> valve
+    }
+    stage close {
+        0 -> valve
+    }
+}
+
+export a := fill(out8)
+hidden := fill(out8)
+`
+		BeforeEach(func() { sources["m"] = module })
+
+		DescribeTable(
+			"Should accept",
+			func(ctx SpecContext, source string) {
+				diag := analyze(ctx, source)
+				Expect(diag.Empty()).To(BeTrue(), diag.String())
+			},
+			Entry("a flow that starts it", "import m\n\ntrig == 1 => m.a"),
+			Entry(
+				"a flow that starts it at a stage",
+				"import m\n\ntrig == 1 => m.a.close",
+			),
+			Entry("a flow that names it by the alias of the module",
+				"import m as mm\n\ntrig == 1 => mm.a.close"),
+			Entry("a write to a channel path that starts with its name",
+				"import m\n\ntrig == 1 => m.a\ntrig -> m.a.cmd8"),
+			Entry("a variable that names it", "import m\n\nu := m.a\ntrig == 1 => u"),
+			Entry("a variable that a call of its body by name declares",
+				"import m\n\nu := m.fill(valve=out8)\ntrig == 1 => u"),
+			Entry("a stage of a variable that names it",
+				"import m\n\nu := m.a\ntrig == 1 => u.close"),
+			Entry("an inline copy of its body",
+				"import m\n\nstage holder {\ninline m.a\n}\ntrig == 1 => holder"),
+			Entry("an inline copy that starts at a stage",
+				"import m\n\nstage holder {\ninline m.a.close\n}\ntrig == 1 => holder"),
+			Entry(
+				"an inline copy after a trigger",
+				"import m\n\ntrig == 1 => inline m.a.close",
+			),
+		)
+
+		DescribeTable("Should report",
+			func(ctx SpecContext, source, message string) {
+				diag := analyze(ctx, source)
+				Expect(diag.String()).To(ContainSubstring(message))
+			},
+			Entry("a variable that the module does not export",
+				"import m\n\ntrig == 1 => m.hidden",
+				`[E4003]: not exported: 'hidden' in module "m"`),
+			Entry("a stage of a variable that the module does not export",
+				"import m\n\ntrig == 1 => m.hidden.close",
+				`[E4003]: not exported: 'hidden' in module "m"`),
+			Entry("a member that does not exist",
+				"import m\n\ntrig == 1 => m.a.nope",
+				"[E4011]: m.a.nope does not exist"),
+			Entry("an inline copy at a member that does not exist",
+				"import m\n\nstage holder {\ninline m.a.nope\n}\ntrig == 1 => holder",
+				"[E4011]: m.a.nope does not exist"),
+			Entry(
+				"a call of the variable after inline",
+				"import m\n\nstage holder {\ninline m.a(out8)\n}\ntrig == 1 => holder",
+				"[E3000]: not callable: 'm.a' names a variable of a sequence and takes "+
+					"no arguments",
+			),
+			Entry(
+				"a call of the variable in a flow",
+				"import m\n\ntrig == 1 => m.a(out8)",
+				"[E3000]: not callable: 'm.a' names a variable of a sequence and takes "+
+					"no arguments",
+			),
+			Entry(
+				"a call of a stage of the variable in a flow",
+				"import m\n\ntrig == 1 => m.a.close(out8)",
+				"[E3000]: not callable: 'm.a' names a variable of a sequence and "+
+					"takes no arguments",
+			),
+			Entry("a variable that names a stage of the variable",
+				"import m\n\nb := m.a.close",
+				"3:0 error [E3010]: invalid assignment: 'b' cannot name the member "+
+					"'m.a.close'"),
+			Entry("an arrow in front of the variable",
+				"import m\n\ntrig -> m.a",
+				"'->' cannot start a stage or sequence, use '=>'"),
+			Entry("an arrow in front of a stage of the variable",
+				"import m\n\ntrig -> m.a.close",
+				"'->' cannot start a stage or sequence, use '=>'"),
+		)
+
+		DescribeTable(
+			"Should report the variable alone on a line at that line",
+			func(ctx SpecContext, name string) {
+				diag := analyze(ctx, "import m\n\nstage holder {\n    "+name+"\n}")
+				Expect(diag.String()).To(ContainSubstring(
+					"4:4 error [E5018]: missing inline: '" + name +
+						"' needs a trigger or inline",
+				))
+				Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			},
+			Entry("the variable", "m.a"),
+			Entry("a stage of the variable", "m.a.close"),
+		)
+
+		It("Should report a member inside a stage of the variable", func(
+			ctx SpecContext,
+		) {
+			sources["m"] = `
+export sequence fill(valve chan u8) {
+    stage hold {
+        stage watch {
+            1 -> valve
+        }
+    }
+}
+
+export a := fill(out8)
+`
+			diag := analyze(ctx, "import m\n\ntrig == 1 => m.a.hold.watch")
+			Expect(diag.String()).To(And(
+				ContainSubstring("[E5019]: partial start of a stage: "+
+					"'m.a.hold.watch' is inside the stage 'hold'"),
+				ContainSubstring("Use m.a.hold"),
+			))
+		})
+
+		It("Should bind the flows of the program to the scope of the module", func(
+			ctx SpecContext,
+		) {
+			i, diag := analyzeIR(
+				ctx,
+				"import m\n\ntrig == 1 => m.a\ntrig == 1 => m.a.close",
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			scopes := lo.Filter(
+				slices.Concat(i.Root.Strata...),
+				func(m ir.Member, _ int) bool {
+					return m.Scope != nil && m.Scope.Key == "m.$a_0"
+				},
+			)
+			Expect(scopes).To(HaveLen(1))
+			Expect(scopes[0].Scope.Activations).To(ConsistOf(
+				HaveField("Path", BeEmpty()),
+				HaveField("Path", Equal([]string{"close"})),
+			))
+		})
+
+		It("Should bind the flows of a variable that names it to that scope", func(
+			ctx SpecContext,
+		) {
+			i, diag := analyzeIR(
+				ctx,
+				"import m\n\nu := m.a\ntrig == 1 => u\ntrig == 1 => u.close",
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			keys := lo.Map(
+				slices.Concat(i.Root.Strata...),
+				func(m ir.Member, _ int) string { return m.Key() },
+			)
+			Expect(keys).ToNot(ContainElement("u"))
+			Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
+				HaveField("Path", BeEmpty()),
+				HaveField("Path", Equal([]string{"close"})),
+			))
+		})
+
+		Describe("A variable of the module with a flow that starts the copy", func() {
+			waiter := func(target string) string {
+				return `
+export sequence starter {
+    stage wait {
+        trig == 1 => ` + target + `
+    }
+}
+
+export waiter := starter
+`
+			}
+			It("Should keep that flow beside the flows of the program", func(
+				ctx SpecContext,
+			) {
+				sources["m"] = module + waiter("a")
+				i, diag := analyzeIR(ctx, "import m\n\ntrig == 1 => m.a.close")
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
+					HaveField("Path", BeEmpty()),
+					HaveField("Path", Equal([]string{"close"})),
+				))
+			})
+
+			It("Should bind that flow to the scope of a module it imports", func(
+				ctx SpecContext,
+			) {
+				sources["outer"] = "import m\n" + waiter("m.a.close")
+				i, diag := analyzeIR(ctx, "import outer\n\ntrig == 1 => outer.waiter")
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
+					HaveField("Path", Equal([]string{"close"})),
+				))
+			})
+		})
+	})
 
 	DescribeTable("Should give the hint of a member that a module does not hold",
 		func(ctx SpecContext, hidden bool, hint gomegatypes.GomegaMatcher) {
@@ -342,6 +554,10 @@ trig > 0 => main
 						HaveField(
 							"Target.Variant",
 							Equal(ir.StepTarget{Key: "$m.s_0"}),
+						),
+						HaveField(
+							"Target.Variant",
+							Equal(ir.StepTarget{Key: "$main_0"}),
 						),
 					))
 				},

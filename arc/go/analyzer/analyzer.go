@@ -118,6 +118,7 @@ func substituteTypeMap(ctx acontext.Context[parser.IProgramContext]) {
 func collectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 	function.CollectDeclarations(ctx)
 	body.CollectDeclarations(ctx)
+	statement.CollectBodyCopies(ctx)
 }
 
 // propagateCallChannels runs a fixpoint loop over recorded call edges to ensure
@@ -327,9 +328,14 @@ func bodyUses(
 		} else if id := n.Identifier(); id != nil {
 			use = id
 		}
+	case parser.ILocalVariableContext:
+		callee, _, _ := flow.CopiedBody(ctx.WithScope(scope), n.Expression())
+		if callee != nil {
+			visit(callee, n)
+		}
 	}
 	if use != nil {
-		if callee := flow.UsedBody(ctx.WithScope(scope), use); callee != nil {
+		if callee, _, _ := flow.InlinedBody(ctx.WithScope(scope), use); callee != nil {
 			visit(callee, use)
 		}
 	}

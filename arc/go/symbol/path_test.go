@@ -165,6 +165,323 @@ var _ = Describe("Paths", func() {
 			To(HaveField("ID", 1))
 	})
 
+	Context("With a variable that names a copy of a body", func() {
+		BeforeEach(func(ctx SpecContext) {
+			channels.StaticResolver = append(
+				channels.StaticResolver,
+				pathChannel("a.shared", 5),
+				pathChannel("a.pt_01", 6),
+			)
+			body := func(name, source string) *symbol.Symbol {
+				item := MustSucceed(parser.Parse(source)).TopLevelItem(0)
+				if stage := item.StageDeclaration(); stage != nil {
+					return &symbol.Symbol{
+						Name: name,
+						Kind: symbol.KindStage,
+						AST:  stage,
+					}
+				}
+				return &symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindSequence,
+					AST:  item.SequenceDeclaration(),
+				}
+			}
+			inner := body("inner", "sequence inner {}")
+			inner.AddChild(body("low", "stage low {}"))
+			open := body("open", "stage open {}")
+			open.AddChild(inner)
+			fill := body("fill", "sequence fill {}")
+			fill.AddChild(
+				open,
+				body("shared", "stage shared {}"),
+				body("stage_0", "stage {}"),
+				&symbol.Symbol{Name: "count", Kind: symbol.KindVariable},
+			)
+			MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name:   "a",
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Target: fill,
+			}))
+		})
+
+		DescribeTable("Should resolve a member of the body",
+			func(ctx SpecContext, tail, name string, kind symbol.Kind) {
+				Expect(resolve(ctx, parser.Name{Head: "a", Tail: tail})).To(And(
+					HaveField("Name", name),
+					HaveField("Kind", kind),
+				))
+			},
+			Entry("a stage", "open", "open", symbol.KindStage),
+			Entry("a member of a member", "open.inner", "inner", symbol.KindSequence),
+		)
+
+		It(
+			"Should fail a name that is both a member of the body and a channel path",
+			func(
+				ctx SpecContext,
+			) {
+				_, err := resolve(ctx, parser.Name{Head: "a", Tail: "shared"})
+				Expect(err).To(MatchError("a.shared (variable a)"))
+				d := diagnostics.Error(err, nil)
+				Expect(d.Code).To(Equal(codes.PathClash.Code))
+				Expect(d.Notes).To(ContainElement(HaveField(
+					"Message",
+					Equal("rename the variable, or rename the channel"),
+				)))
+			},
+		)
+
+		It("Should resolve a path that names no member as a channel", func(
+			ctx SpecContext,
+		) {
+			Expect(resolve(ctx, parser.Name{Head: "a", Tail: "pt_01"})).
+				To(HaveField("ID", 6))
+		})
+
+		DescribeTable("Should report a path that names no stage or sequence",
+			func(ctx SpecContext, tail string) {
+				Expect(resolve(ctx, parser.Name{Head: "a", Tail: tail})).Error().
+					To(MatchError("a." + tail + " does not exist"))
+			},
+			Entry("a missing member", "nope"),
+			Entry("a variable of the body", "count"),
+			Entry("a stage with no name", "stage_0"),
+			Entry("a missing member of a member", "open.nope"),
+		)
+
+		Describe("BodyMembers", func() {
+			It("Should return only the named stages and sequences of a body", func(
+				ctx SpecContext,
+			) {
+				fill := MustSucceed(root.Resolve(ctx, "a")).Target
+				Expect(fill.BodyMembers()).To(HaveExactElements(
+					HaveField("Name", "open"),
+					HaveField("Name", "shared"),
+				))
+				Expect(fill.FindChild("open").BodyMembers()).
+					To(HaveExactElements(HaveField("Name", "inner")))
+			})
+
+			It("Should return no member for a body that holds none", func(
+				ctx SpecContext,
+			) {
+				fill := MustSucceed(root.Resolve(ctx, "a")).Target
+				Expect(fill.FindChild("shared").BodyMembers()).To(BeEmpty())
+			})
+		})
+
+		Describe("StageHolder", func() {
+			DescribeTable("Should return the first stage that the path goes into",
+				func(ctx SpecContext, path string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					stage, to := fill.StageHolder(path)
+					Expect(stage).To(BeIdenticalTo(fill.FindChild("open")))
+					Expect(to).To(Equal("open"))
+				},
+				Entry("a member of a stage", "open.inner"),
+				Entry("a member two levels into a stage", "open.inner.low"),
+			)
+
+			It("Should return a body that is a stage with an empty path", func(
+				ctx SpecContext,
+			) {
+				open := MustSucceed(root.Resolve(ctx, "a")).Target.FindChild("open")
+				stage, to := open.StageHolder("inner")
+				Expect(stage).To(BeIdenticalTo(open))
+				Expect(to).To(BeEmpty())
+			})
+
+			DescribeTable(
+				"Should return no stage",
+				func(ctx SpecContext, path string) {
+					fill := MustSucceed(root.Resolve(ctx, "a")).Target
+					stage, to := fill.StageHolder(path)
+					Expect(stage).To(BeNil())
+					Expect(to).To(BeEmpty())
+				},
+				Entry("a step of a sequence", "open"),
+				Entry("a missing step of a sequence", "nope.inner"),
+				Entry("a name that the stage does not hold", "open.nope"),
+				Entry(
+					"a name that a member of the stage does not hold",
+					"open.inner.nope",
+				),
+				Entry("no path", ""),
+			)
+
+			It(
+				"Should return no stage for a name that a stage body does not hold",
+				func(ctx SpecContext) {
+					open := MustSucceed(root.Resolve(ctx, "a")).Target.FindChild("open")
+					stage, to := open.StageHolder("nope")
+					Expect(stage).To(BeNil())
+					Expect(to).To(BeEmpty())
+				},
+			)
+		})
+
+		Describe("CopyOrigin", func() {
+			It(
+				"Should return the variable whose copy of a body the variable names",
+				func() {
+					origin := &symbol.Symbol{Name: "a", Kind: symbol.KindVariable}
+					b := &symbol.Symbol{
+						Name:   "b",
+						Kind:   symbol.KindVariable,
+						Origin: origin,
+					}
+					Expect(b.CopyOrigin()).To(BeIdenticalTo(origin))
+				},
+			)
+
+			It("Should return a variable that declares its own copy of a body", func() {
+				a := &symbol.Symbol{Name: "a", Kind: symbol.KindVariable}
+				Expect(a.CopyOrigin()).To(BeIdenticalTo(a))
+			})
+		})
+
+		Describe("CopyVariable", func() {
+			BeforeEach(func(ctx SpecContext) {
+				alias.Target.AddChild(&symbol.Symbol{
+					Name:   "tank",
+					Kind:   symbol.KindVariable,
+					Type:   types.Sequence(),
+					Target: MustSucceed(root.Resolve(ctx, "a")).Target,
+				})
+			})
+
+			DescribeTable("Should return the variable and the rest of the name",
+				func(ctx SpecContext, n parser.Name, name, rest string) {
+					variable, tail := MustSucceed2(root.CopyVariable(ctx, n))
+					Expect(variable).To(HaveField("Name", name))
+					Expect(tail).To(Equal(rest))
+				},
+				Entry("a variable", parser.Name{Head: "a"}, "a", ""),
+				Entry("a member of a member of its body",
+					parser.Name{Head: "a", Tail: "open.inner"}, "a", "open.inner"),
+				Entry("a variable of a module",
+					parser.Name{Head: "valves", Tail: "tank"}, "tank", ""),
+				Entry("a member of the body of a variable of a module",
+					parser.Name{Head: "valves", Tail: "tank.open"}, "tank", "open"),
+			)
+
+			DescribeTable("Should return no variable",
+				func(ctx SpecContext, n parser.Name) {
+					variable, tail := MustSucceed2(root.CopyVariable(ctx, n))
+					Expect(variable).To(BeNil())
+					Expect(tail).To(BeEmpty())
+				},
+				Entry("a name that is not declared", parser.Name{Head: "nope"}),
+				Entry("a channel path", parser.Name{Head: "stand", Tail: "pt_01"}),
+				Entry("a module with no member", parser.Name{Head: "valves"}),
+				Entry("a member of a module that names no copy of a body",
+					parser.Name{Head: "valves", Tail: "limit"}),
+				Entry("a missing member of a module",
+					parser.Name{Head: "valves", Tail: "nope"}),
+			)
+
+			It("Should return the variable that a second variable names", func(
+				ctx SpecContext,
+			) {
+				a := MustSucceed(root.Resolve(ctx, "a"))
+				MustSucceed(root.Add(ctx, symbol.Symbol{
+					Name:   "b",
+					Kind:   symbol.KindVariable,
+					Type:   a.Type,
+					Target: a.Target,
+					Origin: a,
+				}))
+				variable, tail := MustSucceed2(
+					root.CopyVariable(ctx, parser.Name{Head: "b", Tail: "open"}),
+				)
+				Expect(variable).To(BeIdenticalTo(a))
+				Expect(tail).To(Equal("open"))
+			})
+
+			It("Should mark the module of the variable as used", func(ctx SpecContext) {
+				MustSucceed2(
+					root.CopyVariable(ctx, parser.Name{Head: "valves", Tail: "tank"}),
+				)
+				Expect(alias.Used).To(BeTrue())
+			})
+
+			It("Should not mark the module with no usage tracking", func(
+				ctx SpecContext,
+			) {
+				MustSucceed2(root.CopyVariable(
+					ctx,
+					parser.Name{Head: "valves", Tail: "tank"},
+					symbol.WithoutUsageTracking,
+				))
+				Expect(alias.Used).To(BeFalse())
+			})
+
+			It("Should fail a variable that its module does not export", func(
+				ctx SpecContext,
+			) {
+				lib := &symbol.Symbol{
+					Name:        "lib",
+					Kind:        symbol.KindModule,
+					UserDefined: true,
+				}
+				lib.AddChild(&symbol.Symbol{
+					Name:   "tank",
+					Kind:   symbol.KindVariable,
+					Type:   types.Sequence(),
+					Target: &symbol.Symbol{Kind: symbol.KindSequence},
+				})
+				MustSucceed(root.Add(ctx, symbol.Symbol{
+					Name:   "lib",
+					Kind:   symbol.KindModuleAlias,
+					Target: lib,
+				}))
+				_, _, err := root.CopyVariable(
+					ctx,
+					parser.Name{Head: "lib", Tail: "tank"},
+				)
+				Expect(err).To(MatchError(`not exported: 'tank' in module "lib"`))
+				Expect(diagnostics.Error(err, nil).Code).
+					To(Equal(codes.NotExported.Code))
+			})
+		})
+	})
+
+	DescribeTable("CopyVariable from an inner scope",
+		func(ctx SpecContext, declared symbol.Symbol, found bool) {
+			declared.Name = "a"
+			MustSucceed(root.Add(ctx, declared))
+			inner := MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "main",
+				Kind: symbol.KindSequence,
+			}))
+			channels.names = 0
+			variable, _ := MustSucceed2(
+				inner.CopyVariable(ctx, parser.Name{Head: "a"}),
+			)
+			if !found {
+				Expect(variable).To(BeNil())
+				return
+			}
+			Expect(variable).To(HaveField("Name", "a"))
+			Expect(channels.names).To(BeZero())
+		},
+		Entry("a variable that names a copy of a body",
+			symbol.Symbol{
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Target: &symbol.Symbol{Kind: symbol.KindSequence},
+			},
+			true),
+		Entry("a variable with a value",
+			symbol.Symbol{Kind: symbol.KindVariable, Type: types.F64()},
+			false),
+		Entry("a sequence",
+			symbol.Symbol{Kind: symbol.KindSequence, Type: types.Sequence()},
+			false),
+	)
+
 	It("Should resolve digits as the channel of that name", func(ctx SpecContext) {
 		Expect(resolve(ctx, parser.Name{Head: "2024"})).
 			To(HaveField("ID", 4))

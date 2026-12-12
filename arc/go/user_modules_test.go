@@ -855,6 +855,28 @@ export stage hold(out chan i64, value i64) {
 			Expect(last(out, fnOut2).Unmarshal[int64]()).To(Equal([]int64{7}))
 		})
 
+		It("Should start the copy of an exported stage that a variable names", func(
+			ctx SpecContext,
+		) {
+			h := newModuleRuntimeHarness(ctx, `
+import m
+
+a := m.hold(fn_out, 1)
+trig == 1 => a
+`, map[string]string{"m": `
+offset i64 := 5
+
+export stage hold(out chan i64, value i64) {
+    value + offset -> out
+}
+`}, resolver, digests...)
+			defer h.Close(ctx)
+			out := send(ctx, h, trig2, 1)
+			Expect(written(out, fnOut)).To(BeFalse())
+			out = send(ctx, h, trig, 1)
+			Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+		})
+
 		DescribeTable("Should set authority on a channel parameter of an exported",
 			func(ctx SpecContext, module string) {
 				h := newModuleRuntimeHarness(ctx, `
@@ -944,6 +966,219 @@ export sequence s {
 			send(ctx, h, trig, 1)
 			out := send(ctx, h, trig2, 1)
 			Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{3}))
+		})
+
+		Describe("An exported variable that names a copy of a body", func() {
+			modules := map[string]string{"m": `
+offset i64 := 5
+gain i64 := 3
+
+export sequence fill(out chan i64, value i64) {
+    stage open {
+        value + offset -> out
+    }
+    stage close {
+        value + offset + 10 -> out
+    }
+}
+
+export a := fill(fn_out, 1)
+export scaled := fill(fn_out2, gain * 2)
+`}
+			open := func(ctx SpecContext, source string) *runtimeHarness {
+				GinkgoHelper()
+				h := newModuleRuntimeHarness(
+					ctx, "import m\n"+source, modules, resolver, digests...,
+				)
+				DeferCleanup(func() { h.Close(ctx) })
+				return h
+			}
+
+			It("Should start the copy of the body that the module declares", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, "trig == 1 => m.a")
+				out := send(ctx, h, trig2, 1)
+				Expect(written(out, fnOut)).To(BeFalse())
+				out = send(ctx, h, trig, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+			})
+
+			It("Should start a stopped copy of the body at the stage", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, "trig == 1 => m.a.close")
+				out := send(ctx, h, trig, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
+			})
+
+			It("Should use one copy of the body for each flow that names it", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, "trig == 1 => m.a\ntrig2 == 1 => m.a.close")
+				out := send(ctx, h, trig, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+				out = send(ctx, h, trig2, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
+			})
+
+			It("Should use the copy of the module for a variable of the program", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, "u := m.a\ntrig == 1 => m.a\ntrig2 == 1 => u.close")
+				out := send(ctx, h, trig, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+				out = send(ctx, h, trig2, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
+			})
+
+			It(
+				"Should use the copy of a module for a variable that a second exports",
+				func(
+					ctx SpecContext,
+				) {
+					h := newModuleRuntimeHarness(ctx, `
+import (m c)
+
+trig == 1 => m.a
+trig2 == 1 => c.u.close
+`, map[string]string{"m": modules["m"], "c": `
+import m
+
+export u := m.a
+`}, resolver, digests...)
+					defer h.Close(ctx)
+					out := send(ctx, h, trig, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+					out = send(ctx, h, trig2, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
+				},
+			)
+
+			It("Should bind an argument that reads a variable the module keeps", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, "trig == 1 => m.scaled")
+				out := send(ctx, h, trig, 1)
+				Expect(last(out, fnOut2).Unmarshal[int64]()).To(Equal([]int64{11}))
+			})
+
+			DescribeTable(
+				"Should keep a flow of the module that starts the copy of the body",
+				func(ctx SpecContext, starter string) {
+					h := newModuleRuntimeHarness(ctx, `
+import m
+
+trig == 1 => `+starter+`
+trig == 1 => m.a
+`, map[string]string{"m": modules["m"] + `
+export sequence starter {
+    stage wait {
+        trig2 == 1 => a.close
+    }
+}
+
+export waiter := starter
+`}, resolver, digests...)
+					defer h.Close(ctx)
+					out := send(ctx, h, trig, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+					out = send(ctx, h, trig2, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
+				},
+				Entry("in a sequence that the program starts", "m.starter"),
+				Entry("in a variable that the module declares", "m.waiter"),
+			)
+
+			It(
+				"Should start the copy of the body again from a body that it exited to",
+				func(
+					ctx SpecContext,
+				) {
+					h := newModuleRuntimeHarness(ctx, `
+import m
+
+trig == 1 => m.b
+`, map[string]string{"m": modules["m"] + `
+sequence run {
+    stage go {
+        1 -> fn_out
+        trig2 == 1 => stop
+    }
+}
+
+stage stop {
+    2 -> fn_out
+}
+
+export b := run
+`}, resolver, digests...)
+					defer h.Close(ctx)
+					out := send(ctx, h, trig, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{1}))
+					out = send(ctx, h, trig2, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{2}))
+					out = send(ctx, h, trig, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{1}))
+				},
+			)
+
+			DescribeTable("Should start the copy of the body from a stage",
+				func(ctx SpecContext, target string, value int64) {
+					h := open(ctx, `
+stage wait {
+    trig2 == 1 => `+target+`
+}
+trig == 1 => wait`)
+					out := send(ctx, h, trig, 1)
+					Expect(written(out, fnOut)).To(BeFalse())
+					out = send(ctx, h, trig2, 1)
+					Expect(
+						last(out, fnOut).Unmarshal[int64](),
+					).To(Equal([]int64{value}))
+				},
+				Entry("at the top", "m.a", int64(6)),
+				Entry("at a stage", "m.a.close", int64(16)),
+			)
+
+			DescribeTable(
+				"Should start the copy of the body from a module that imports it",
+				func(ctx SpecContext, starter string) {
+					h := newModuleRuntimeHarness(ctx, `
+import outer
+
+trig == 1 => `+starter+`
+`, map[string]string{"m": modules["m"], "outer": `
+import m
+
+export sequence starter {
+    stage wait {
+        trig2 == 1 => m.a.close
+    }
+}
+
+export waiter := starter
+`}, resolver, digests...)
+					defer h.Close(ctx)
+					send(ctx, h, trig, 1)
+					out := send(ctx, h, trig2, 1)
+					Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{16}))
+				},
+				Entry("in a sequence that the program starts", "outer.starter"),
+				Entry("in a variable that the module declares", "outer.waiter"),
+			)
+
+			DescribeTable("Should run a new copy of the body after inline",
+				func(ctx SpecContext, use string, key uint32, value int64) {
+					h := open(ctx, "stage holder {\n"+use+"\n}\ntrig == 1 => holder")
+					out := send(ctx, h, trig, 1)
+					Expect(last(out, key).Unmarshal[int64]()).To(Equal([]int64{value}))
+				},
+				Entry("from the top", "inline m.a", fnOut, int64(6)),
+				Entry("from a stage", "inline m.a.close", fnOut, int64(16)),
+				Entry("with an argument that reads a variable the module keeps",
+					"inline m.scaled.close", fnOut2, int64(21)),
+			)
 		})
 	})
 })

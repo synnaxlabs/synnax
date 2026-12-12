@@ -553,6 +553,44 @@ var _ = Describe("Stratify", func() {
 				Expect(stratumOf(root, "__inline_3")).To(Equal(3))
 			},
 		)
+
+		It("Should give no order to two scopes that start each other", func() {
+			start := func(nodes ...string) []ir.Activation {
+				activations := make([]ir.Activation, len(nodes))
+				for i, n := range nodes {
+					activations[i] = ir.Activation{
+						On:   ir.Handle{Node: n, Param: "output"},
+						Kind: ir.EdgeKindConditional,
+					}
+				}
+				return activations
+			}
+			a := ir.Scope{
+				Key:         "a",
+				Mode:        ir.ScopeModeParallel,
+				Liveness:    ir.LivenessGated,
+				Activations: start("trigger", "b_line"),
+				Strata:      []ir.Members{{ir.Member{NodeKey: new("a_line")}}},
+			}
+			b := ir.Scope{
+				Key:         "b",
+				Mode:        ir.ScopeModeParallel,
+				Liveness:    ir.LivenessGated,
+				Activations: start("a_line"),
+				Strata:      []ir.Members{{ir.Member{NodeKey: new("b_line")}}},
+			}
+			root := run(programOf(
+				[]ir.Member{
+					{Scope: new(a)},
+					{Scope: new(b)},
+					{NodeKey: new("trigger")},
+				},
+				nil,
+			))
+			Expect(stratumOf(root, "trigger")).To(Equal(0))
+			Expect(stratumOf(root, "a")).To(Equal(1))
+			Expect(stratumOf(root, "b")).To(Equal(0))
+		})
 	})
 })
 

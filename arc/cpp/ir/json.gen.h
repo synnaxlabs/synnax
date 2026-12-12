@@ -74,6 +74,10 @@ inline Activation Activation::parse(x::json::Parser parser) {
     return Activation{
         .on = parser.field<Handle>("on"),
         .kind = parser.field<EdgeKind>("kind"),
+        .path = parser.field<std::vector<std::string>>(
+            "path",
+            std::vector<std::string>{}
+        ),
     };
 }
 
@@ -81,6 +85,7 @@ inline x::json::json Activation::to_json() const {
     x::json::json j = x::json::json::object();
     j["on"] = this->on.to_json();
     j["kind"] = this->kind;
+    j["path"] = this->path;
     return j;
 }
 
@@ -114,6 +119,10 @@ inline Scope Scope::parse(x::json::Parser parser) {
             std::vector<Transition>{}
         ),
         .label = parser.field<std::string>("label"),
+        .start = parser.field<std::vector<std::string>>(
+            "start",
+            std::vector<std::string>{}
+        ),
     };
 }
 
@@ -132,6 +141,7 @@ inline x::json::json Scope::to_json() const {
     j["steps"] = x::json::to_array(this->steps);
     j["transitions"] = x::json::to_array(this->transitions);
     j["label"] = this->label;
+    j["start"] = this->start;
     return j;
 }
 

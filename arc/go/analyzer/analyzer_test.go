@@ -2068,6 +2068,30 @@ var _ = Describe("Stages and sequences that name each other", func() {
 				}
 			}
 		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("a variable that names a copy of the sequence", `
+			sequence main {
+				a := main
+				stage run {
+				}
+			}
+		`, `^circular function call: sequence 'main' cannot hold an inline copy of itself$`),
+		Entry("a variable that names a copy of the stage, with a call", `
+			stage hold(valve chan f32) {
+				a := hold(valve)
+			}
+		`, `^circular function call: stage 'hold' cannot hold an inline copy of itself$`),
+		Entry("two sequences with a variable that names a copy of the other", `
+			sequence one {
+				a := two
+				stage run {
+				}
+			}
+			sequence two {
+				b := one
+				stage run {
+				}
+			}
+		`, `^circular function call: sequence '(one|two)' cannot hold an inline copy of itself$`),
 	)
 
 	It("Should show the chain of a cycle of inline copies", func(bCtx SpecContext) {

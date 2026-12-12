@@ -610,6 +610,9 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		))
 		return
 	}
+	if RejectNamedArguments(ctx, funcCalls[0], funcName) {
+		return
+	}
 	AnalyzeCallSite(
 		ctx,
 		scope,
@@ -618,6 +621,23 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		symbol.CallArguments(funcCalls[0]),
 		funcCalls[0],
 	)
+}
+
+// RejectNamedArguments reports a call of the function name that names its arguments.
+func RejectNamedArguments[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	call parser.IFunctionCallSuffixContext,
+	name string,
+) bool {
+	values := call.NamedInputValues()
+	if values == nil {
+		return false
+	}
+	// SY-4390 adds named arguments for a function in an expression.
+	ctx.Diagnostics.Add(codes.NotCallable.Atf(
+		values, "function '%s' cannot take named arguments in an expression", name,
+	).WithNote("pass the arguments by position"))
+	return true
 }
 
 // nonFunctionCall returns the first call in postfix whose callee is not a name, and the

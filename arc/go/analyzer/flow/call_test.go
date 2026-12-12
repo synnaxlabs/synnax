@@ -194,6 +194,253 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			}
 			start => follow(1.0, valve_a)
 		`),
+		Entry("a variable that a call of a sequence declares", `
+			a := main(50.0, valve_a)
+		`),
+		Entry("a variable that a call of a stage declares", `
+			stage hold(out chan f64) {
+				0.0 -> out
+			}
+			a := hold(valve_a)
+		`),
+		Entry("a variable that a call of a sequence by name declares", `
+			a := main(valve=valve_a, limit=50.0)
+			start => a
+		`),
+		Entry("a variable that a call by name on many lines declares", `
+			a := main(
+				valve=valve_a,
+				limit=50.0,
+			)
+			start => a
+		`),
+		Entry("a variable that a call of a stage by name declares", `
+			stage hold(out chan f64) {
+				0.0 -> out
+			}
+			a := hold(out=valve_a)
+		`),
+		Entry("a variable in a stage that a call by name declares", `
+			stage holder {
+				a := main(valve=valve_a, limit=50.0)
+				start => a
+			}
+		`),
+		Entry("a variable that the name of a sequence declares", `
+			sequence plain {
+				1.0 -> valve_a
+			}
+			a := plain
+		`),
+		Entry("a variable that the name of a stage declares", `
+			stage plain {
+				1.0 -> valve_a
+			}
+			a := plain
+		`),
+		Entry("a flow that starts the copy of a sequence that a variable names", `
+			a := main(50.0, valve_a)
+			start => a
+		`),
+		Entry("a flow that starts the copy of a stage that a variable names", `
+			stage plain {
+				1.0 -> valve_a
+			}
+			a := plain
+			start => a
+		`),
+		Entry("two flows that start the copy of a body that one variable names", `
+			a := main(50.0, valve_a)
+			start => a
+			pressure > 80.0 => a
+		`),
+		Entry("a flow above the variable that it names", `
+			start => a
+			a := main(50.0, valve_a)
+		`),
+		Entry("a flow in a stage above the variable that it names", `
+			stage user {
+				start => a
+			}
+			a := main(50.0, valve_a)
+		`),
+		Entry("a flow in a stage above the variable that starts a stage of it", `
+			stage user {
+				start => a.vent
+			}
+			a := main(50.0, valve_a)
+		`),
+		Entry("a variable above the variable that it names", `
+			b := a
+			a := main(50.0, valve_a)
+			start => b
+		`),
+		Entry("a variable that names the copy of a second variable", `
+			a := main(50.0, valve_a)
+			b := a
+			start => b
+		`),
+		Entry("a flow that starts a stage of the copy that a second variable names", `
+			a := main(50.0, valve_a)
+			b := a
+			start => b.vent
+		`),
+		Entry("a variable that names the copy of a variable of a variable", `
+			a := main(50.0, valve_a)
+			b := a
+			c := b
+			start => c.vent
+		`),
+		Entry("a flow that starts a stage of the copy of a sequence", `
+			a := main(50.0, valve_a)
+			start => a.vent
+		`),
+		Entry("a flow that starts a stage two sequences down", `
+			sequence outer {
+				sequence phase {
+					stage hold {
+						stage watch {
+							1.0 -> valve_a
+						}
+					}
+				}
+			}
+			a := outer
+			start => a.phase.hold
+		`),
+		Entry("an inline copy of the body that a variable names", `
+			a := main(50.0, valve_a)
+			stage holder {
+				inline a
+			}
+		`),
+		Entry("an inline copy that starts at a stage of a sequence", `
+			a := main(50.0, valve_a)
+			stage holder {
+				inline a.vent
+			}
+		`),
+		Entry("an inline copy after a trigger that starts at a stage", `
+			a := main(50.0, valve_a)
+			start => inline a.vent
+		`),
+		Entry("an inline copy as a step of a sequence", `
+			a := main(50.0, valve_a)
+			sequence holder {
+				inline a.vent
+			}
+		`),
+		Entry("an inline copy at the top level", `
+			a := main(50.0, valve_a)
+			inline a.vent
+		`),
+		Entry("an inline copy that starts at a stage two sequences down", `
+			sequence outer {
+				sequence phase {
+					stage hold {
+						stage watch {
+							1.0 -> valve_a
+						}
+					}
+				}
+			}
+			a := outer
+			stage holder {
+				inline a.phase.hold
+			}
+		`),
+	)
+
+	DescribeTable("Should report a call of a member of a variable one time",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, `
+				sequence outer {
+					sequence phase {
+						stage hold {
+							1.0 -> valve_a
+						}
+					}
+				}
+				a := outer
+			`+source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.NotCallable.Code))
+			Expect(d.Message).To(Equal(
+				"not callable: 'a' names a variable of a sequence and takes no " +
+					"arguments",
+			))
+		},
+		Entry("a step", "start => a.phase(1.0)"),
+		Entry("a step with no arguments", "start => a.phase()"),
+		Entry("a step of a step", "start => a.phase.hold(1.0)"),
+		Entry("a member that does not exist", "start => a.nope(1.0)"),
+	)
+
+	DescribeTable("Should report a member inside a stage with the name to use",
+		func(bCtx SpecContext, line, member, stage, use string) {
+			ctx := analyze(bCtx, `
+				stage monitor {
+					stage watch {
+						1.0 -> valve_a
+					}
+				}
+				sequence outer {
+					stage hold {
+						sequence inner {
+							sequence deep {
+								stage low {
+									0.0 -> valve_a
+								}
+							}
+						}
+					}
+					sequence phase {
+						stage soak {
+							stage watch {
+								1.0 -> valve_b
+							}
+						}
+					}
+				}
+				m := monitor
+				a := outer
+				b := a
+			`+line)
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.PartialStart.Code))
+			Expect(d.Message).To(Equal(
+				"partial start of a stage: '" + member + "' is inside the stage '" +
+					stage + "'",
+			))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"sequence steps can be reached at any depth, but a stage must start " +
+					"as a whole. Use " + use,
+			))
+		},
+		Entry("a member of the copy of a stage",
+			"start => m.watch", "m.watch", "monitor", "m"),
+		Entry("a member of a stage of a sequence",
+			"start => a.hold.inner", "a.hold.inner", "hold", "a.hold"),
+		Entry(
+			"a member of a stage two sequences down",
+			"start => a.phase.soak.watch",
+			"a.phase.soak.watch",
+			"soak",
+			"a.phase.soak",
+		),
+		Entry("a name that goes three bodies into a stage",
+			"start => a.hold.inner.deep.low", "a.hold.inner", "hold", "a.hold"),
+		Entry("a member through a second variable",
+			"start => b.hold.inner", "b.hold.inner", "hold", "b.hold"),
+		Entry("an inline copy at a member of a stage",
+			"stage holder {\ninline a.hold.inner\n}", "a.hold.inner", "hold", "a.hold"),
+		Entry("an inline copy at the top level",
+			"inline m.watch", "m.watch", "monitor", "m"),
+		Entry("an inline copy after a trigger",
+			"start => inline m.watch", "m.watch", "monitor", "m"),
 	)
 
 	DescribeTable(
@@ -255,6 +502,56 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		),
 		Entry("a missing argument", `start => main(50.0)`,
 			"missing required argument: parameter 'valve' of sequence 'main'"),
+		Entry("a call after inline of a variable that names a copy of a sequence", `
+			a := main(50.0, valve_a)
+			stage holder {
+				inline a(60.0, valve_a)
+			}`,
+			"not callable: 'a' names a variable of a sequence and takes no arguments"),
+		Entry("a call in a flow of a variable that names a copy of a sequence", `
+			a := main(50.0, valve_a)
+			start => a(60.0, valve_a)`,
+			"not callable: 'a' names a variable of a sequence and takes no arguments"),
+		Entry("a call of a variable that names a copy of a stage", `
+			stage plain {
+				1.0 -> valve_a
+			}
+			a := plain
+			start => a()`,
+			"not callable: 'a' names a variable of a stage and takes no arguments"),
+		Entry("an inline copy of a variable that names a copy of its holder", `
+			b := loop
+			sequence loop {
+				stage one {
+					inline b
+				}
+			}`,
+			"sequence 'loop' cannot hold an inline copy of itself"),
+		Entry("an inline copy that starts at a member that does not exist", `
+			a := main(50.0, valve_a)
+			stage holder {
+				inline a.nope
+			}`,
+			"a.nope does not exist"),
+		Entry("a missing argument in a declaration", `a := main(50.0)`,
+			"missing required argument: parameter 'valve' of sequence 'main'"),
+		Entry(
+			"a value for a channel parameter in a declaration",
+			`a := main(50.0, 1.0)`,
+			"channel expected: argument for parameter 'valve' of sequence 'main' must be a channel",
+		),
+		Entry("a missing argument by name in a declaration", `a := main(limit=50.0)`,
+			"missing required argument: parameter 'valve' of sequence 'main'"),
+		Entry(
+			"an unknown parameter name in a declaration",
+			`a := main(gain=50.0, valve=valve_a)`,
+			"unknown parameter: 'gain' for sequence 'main'",
+		),
+		Entry(
+			"a parameter bound two times in a declaration",
+			`a := main(limit=1.0, limit=2.0)`,
+			"duplicate argument: parameter 'limit' of sequence 'main'",
+		),
 		Entry("an extra argument", `start => main(50.0, valve_a, valve_b)`,
 			"too many arguments: sequence 'main' takes at most 2"),
 		Entry("an unknown parameter name", `start => main(gain=50.0, valve=valve_a)`,
@@ -522,6 +819,11 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Kind: symbol.KindChannel,
 			Type: types.Chan(types.Bool()),
 			ID:   1,
+		}, symbol.Symbol{
+			Name: "a.trig",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Bool()),
+			ID:   2,
 		}))
 		analyzer.AnalyzeProgram(ctx)
 		return ctx, ast
@@ -623,10 +925,93 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Expect(d.Fixes).To(BeEmpty())
 		})
 
+		DescribeTable(
+			"Should report a variable of a copy of a body at its line, with no fix",
+			func(bCtx SpecContext, source, message string, line, character int) {
+				ctx, _ := analyze(bCtx, source)
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				d := (*ctx.Diagnostics)[0]
+				Expect(d.Code).To(Equal(codes.InlineRequired.Code))
+				Expect(d.Message).To(Equal("missing inline: " + message))
+				Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
+				Expect(d.Range.Start.Character).To(BeEquivalentTo(character))
+				Expect(d.Fixes).To(BeEmpty())
+			},
+			Entry(
+				"a variable that the stage declares",
+				"stage holder {\na := main(1.0)\n    a\n}",
+				"'a' needs a trigger or inline", 9, 4,
+			),
+			Entry(
+				"a step of the body of the variable",
+				"stage holder {\na := main(1.0)\n    a.press\n}",
+				"'a.press' needs a trigger or inline", 9, 4,
+			),
+			Entry(
+				"a top-level variable as a step of a sequence",
+				"a := main(1.0)\nsequence outer {\n  a\n}",
+				"'a' needs a trigger or inline", 9, 2,
+			),
+			Entry(
+				"a step of a top-level variable as a step of a sequence",
+				"a := main(1.0)\nsequence outer {\n  a.press\n}",
+				"'a.press' needs a trigger or inline", 9, 2,
+			),
+			Entry(
+				"a variable of a stage",
+				"h := hold\nstage holder {\n  h\n}",
+				"'h' needs a trigger or inline", 9, 2,
+			),
+			Entry(
+				"a variable that names the copy of a second variable",
+				"a := main(1.0)\nb := a\nstage holder {\n  b\n}",
+				"'b' needs a trigger or inline", 10, 2,
+			),
+		)
+
+		It("Should report a member that the body of the variable does not have", func(
+			bCtx SpecContext,
+		) {
+			ctx, _ := analyze(bCtx, "a := main(1.0)\nstage holder {\n  a.nope\n}")
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.ChannelUndefined.Code))
+			Expect(d.Message).To(ContainSubstring("a.nope does not exist"))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(9))
+		})
+
+		It("Should report a member inside a stage of the variable", func(
+			bCtx SpecContext,
+		) {
+			ctx, _ := analyze(bCtx, `
+				stage monitor {
+					stage watch {
+					}
+				}
+				m := monitor
+				stage holder {
+					m.watch
+				}`)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.PartialStart.Code))
+			Expect(d.Message).To(Equal(
+				"partial start of a stage: 'm.watch' is inside the stage 'monitor'",
+			))
+		})
+
 		It("Should leave an expression that names no stage or sequence", func(
 			bCtx SpecContext,
 		) {
 			ctx, ast := analyze(bCtx, "stage holder {\nstart\n}")
+			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeFalse())
+		})
+
+		It("Should leave a channel path that starts with the name of a variable", func(
+			bCtx SpecContext,
+		) {
+			ctx, ast := analyze(bCtx, "stage holder {\na.trig\n}\na := main(1.0)")
+			Expect(ctx.Diagnostics.Errors()).To(BeEmpty(), ctx.Diagnostics.String())
 			Expect(flow.AnalyzeBodyName(ctx.Child(item(ast)))).To(BeFalse())
 		})
 	})
@@ -687,5 +1072,139 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
 			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("missing"))
 		})
+	})
+
+	// declared returns the expression of the variable that is the last declaration.
+	declared := func(ast parser.IProgramContext) parser.IExpressionContext {
+		items := ast.AllTopLevelItem()
+		return items[len(items)-1].VariableDeclaration().LocalVariable().Expression()
+	}
+
+	Describe("CopiedBody", func() {
+		DescribeTable("Should return the stage or sequence that the expression names",
+			func(bCtx SpecContext, source, name string, called bool) {
+				ctx, ast := analyze(bCtx, source)
+				body, n, call := flow.CopiedBody(ctx, declared(ast))
+				Expect(body).To(HaveField("Name", name))
+				Expect(n.String()).To(Equal(name))
+				Expect(call != nil).To(Equal(called))
+			},
+			Entry("a name", "a := hold", "hold", false),
+			Entry("a call", "a := main(1.0)", "main", true),
+		)
+
+		DescribeTable("Should return no body",
+			func(bCtx SpecContext, source string) {
+				ctx, ast := analyze(bCtx, source)
+				body, _, call := flow.CopiedBody(ctx, declared(ast))
+				Expect(body).To(BeNil())
+				Expect(call).To(BeNil())
+			},
+			Entry("a literal", "a := 1.0"),
+			Entry("a channel", "a := start"),
+			Entry("a name that is not declared", "a := missing"),
+			Entry("a variable that names a copy of a body", "b := hold\na := b"),
+		)
+	})
+
+	Describe("AnalyzeBodyCopy", func() {
+		DescribeTable("Should return the stage or sequence with no diagnostic",
+			func(bCtx SpecContext, source, name string) {
+				ctx, ast := analyze(bCtx, source)
+				Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).
+					To(HaveField("Name", name))
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			},
+			Entry("a name", "a := hold", "hold"),
+			Entry("a call", "a := main(1.0)", "main"),
+		)
+
+		It("Should return nil for an expression that names no stage or sequence", func(
+			bCtx SpecContext,
+		) {
+			ctx, ast := analyze(bCtx, "a := 1.0")
+			Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).To(BeNil())
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		})
+
+		DescribeTable("Should report a wrong use of the parameters",
+			func(bCtx SpecContext, source, name, message string) {
+				ctx, ast := analyze(bCtx, source)
+				*ctx.Diagnostics = nil
+				Expect(flow.AnalyzeBodyCopy(ctx.Child(declared(ast)))).
+					To(HaveField("Name", name))
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+			},
+			Entry("a name with parameters and no call",
+				"a := main", "main", "invalid transition target: main has parameters"),
+			Entry(
+				"a call of a stage with no parameters",
+				"a := hold()",
+				"hold",
+				"invalid transition target: hold has no parameters",
+			),
+			Entry("a call with no argument for a parameter",
+				"a := main()", "main",
+				"missing required argument: parameter 'limit' of sequence 'main'"),
+			Entry("an argument of the wrong type",
+				"a := main(true)", "main",
+				"type mismatch: expected f64, got bool in argument 'limit' of 'main'"),
+		)
+	})
+
+	Describe("InlinedBody", func() {
+		// inlined returns what InlinedBody finds for target after inline in a stage.
+		inlined := func(
+			bCtx SpecContext,
+			target string,
+		) (body, variable *symbol.Symbol, start string) {
+			GinkgoHelper()
+			ctx, ast := analyze(
+				bCtx,
+				"tank := main(1.0)\nstage holder {\ninline "+target+"\n}",
+			)
+			inline := ast.TopLevelItem(3).StageDeclaration().Body().BodyItem(0).
+				InlineBody()
+			holder := ctx.WithScope(MustSucceed(ctx.Scope.Resolve(bCtx, "holder")))
+			if fn := inline.Function(); fn != nil {
+				return flow.InlinedBody(holder, fn)
+			}
+			return flow.InlinedBody(holder, inline.Identifier())
+		}
+
+		DescribeTable("Should return the body, the variable, and the start member",
+			func(bCtx SpecContext, target, start string) {
+				body, variable, at := inlined(bCtx, target)
+				Expect(body).To(HaveField("Name", "main"))
+				Expect(variable).To(HaveField("Name", "tank"))
+				Expect(at).To(Equal(start))
+			},
+			Entry("a variable", "tank", ""),
+			Entry("a member of the body of a variable", "tank.press", "press"),
+		)
+
+		DescribeTable("Should return a stage or sequence with no variable",
+			func(bCtx SpecContext, target, name string) {
+				body, variable, at := inlined(bCtx, target)
+				Expect(body).To(HaveField("Name", name))
+				Expect(variable).To(BeNil())
+				Expect(at).To(BeEmpty())
+			},
+			Entry("a name", "hold", "hold"),
+			Entry("a call", "main(1.0)", "main"),
+		)
+
+		DescribeTable("Should return no body",
+			func(bCtx SpecContext, target string) {
+				body, variable, at := inlined(bCtx, target)
+				Expect(body).To(BeNil())
+				Expect(variable).To(BeNil())
+				Expect(at).To(BeEmpty())
+			},
+			Entry("a missing member of the body of a variable", "tank.nope"),
+			Entry("a channel", "start"),
+			Entry("a name that is not declared", "missing"),
+		)
 	})
 })

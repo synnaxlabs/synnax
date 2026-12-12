@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -23,6 +24,7 @@
 #include "absl/log/log.h"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/strings/strings.h"
 
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/errors/errors.h"
@@ -85,6 +87,8 @@ class Scheduler {
         size_t scope;
         /// @brief every output activates the scope, not only a truthy one.
         bool continuous;
+        /// @brief index of each member from scope down to the one that starts.
+        std::vector<size_t> path;
     };
 
     /// @brief per-output propagation table built at construction and indexed
@@ -156,6 +160,10 @@ class Scheduler {
         ir::Scope ir;
         /// @brief gates whether walk descends into this scope.
         bool active = false;
+        /// @brief true while a parallel scope runs only the member that a start named.
+        bool partial = false;
+        /// @brief the pass in which the walk last reached this scope.
+        size_t walked = 0;
         /// @brief running sequential step's index, or NO_INDEX when
         /// inactive or in a parallel scope.
         size_t active_step = NO_INDEX;
@@ -165,6 +173,8 @@ class Scheduler {
         std::vector<MemberState> members;
         /// @brief resolves `=> name` transition targets to member indices.
         std::unordered_map<std::string, size_t> member_by_key;
+        /// @brief index of each member down to the one that the scope starts at.
+        std::vector<size_t> start;
         /// @brief transition_owner[i] is the step index that owns
         /// transition i's `on`-handle source, or NO_INDEX if the source is
         /// outside this scope. Transitions owned by inactive steps are
@@ -228,6 +238,8 @@ class Scheduler {
     /// @brief settled is cleared when a change lands on a node that already
     /// ran this pass; next keeps running settle passes until it stays true.
     bool settled = true;
+    /// @brief counts the passes of the walk.
+    size_t pass = 0;
     /// @brief receives errors raised by nodes via ctx.report_error.
     ErrorHandler error_handler;
     /// @brief node::Context passed to every node's next; rebound per cycle
@@ -316,6 +328,7 @@ public:
         // against cycles.
         for (size_t i = 0; i < this->changed_flags.size() + 1; ++i) {
             this->settled = true;
+            ++this->pass;
             std::ranges::fill(this->visited_flags, 0);
             this->walk(this->scopes[0]);
             if (this->settled) break;
@@ -367,6 +380,7 @@ private:
 
     /// @brief executes one pass over a scope; no-op if inactive.
     void walk(ScopeState &state) {
+        state.walked = this->pass;
         if (!state.active) return;
         if (state.ir.mode == ir::ScopeMode::Sequential) {
             this->walk_sequential(state);
@@ -515,6 +529,11 @@ private:
     /// fire via mark_changed; gated children with no handle stay inert
     /// (used for named top-level scopes awaiting an external trigger).
     void activate_scope(ScopeState &state) {
+        if (!state.start.empty()) {
+            const auto idx = static_cast<size_t>(&state - this->scopes.data());
+            this->start_at(idx, state.start);
+            return;
+        }
         state.active = true;
         this->scopes_changed = true;
         if (state.ir.mode == ir::ScopeMode::Sequential) {
@@ -574,7 +593,62 @@ private:
         for (auto &m: state.members)
             this->deactivate_member(m);
         state.active = false;
+        state.partial = false;
         this->scopes_changed = true;
+    }
+
+    /// @brief starts the scope or the member that a names and returns true for a start.
+    bool start(const Activation &a) {
+        auto &state = this->scopes[a.scope];
+        if (!a.path.empty()) {
+            const bool partial = !state.active &&
+                                 state.ir.mode != ir::ScopeMode::Sequential;
+            const bool started = this->start_at(a.scope, a.path);
+            state.partial = state.partial || partial;
+            return started;
+        }
+        // A scope that runs in full does not start again.
+        if (state.active && !state.partial) return false;
+        if (state.active) this->deactivate_scope(state);
+        this->activate_scope(state);
+        return true;
+    }
+
+    /// @brief starts the member that path names and returns false if it already runs.
+    bool start_at(size_t idx, const std::vector<size_t> &path) {
+        for (size_t i = 0; i < path.size(); ++i) {
+            auto &state = this->scopes[idx];
+            const size_t member = path[i];
+            const bool last = i == path.size() - 1;
+            const bool sequential = state.ir.mode == ir::ScopeMode::Sequential;
+            if (!state.active) {
+                state.active = true;
+                this->scopes_changed = true;
+                const size_t first = sequential ? state.ir.steps.size() : 0;
+                for (size_t j = first; j < state.members.size(); ++j)
+                    this->reset_leaf_node(state.members[j]);
+            }
+            idx = state.members[member].scope;
+            if (sequential && (last || state.active_step != member)) {
+                if (last && state.active_step == member) return false;
+                if (state.active_step != NO_INDEX) {
+                    this->deactivate_member(state.members[state.active_step]);
+                    this->clear_transition_marks(state);
+                }
+                if (last) {
+                    this->activate_sequential_step(state, member);
+                    return true;
+                }
+                state.active_step = member;
+                this->scopes_changed = true;
+            } else if (!sequential && last) {
+                auto &child = this->scopes[idx];
+                if (child.active) return false;
+                this->activate_scope(child);
+                return true;
+            }
+        }
+        return false;
     }
 
     x::telem::Timestamp reserve_stamps(const size_t n) {
@@ -622,8 +696,8 @@ private:
     }
 
     /// @brief propagates the current node's output to downstream nodes, records a fresh
-    /// transition mark, and starts each gated scope that this output activates, again
-    /// if it is active. Conditional edges and activations act only when the source is
+    /// transition mark, and starts each gated scope that this output activates, unless
+    /// it runs. Conditional edges and activations act only when the source is
     /// truthy. Only callable from inside a node's next() — curr_node is set by
     /// execute_member immediately before the call.
     void mark_changed(const size_t output_idx) {
@@ -644,9 +718,9 @@ private:
             }
         for (const auto &a: out.activates) {
             if (!truthy && !a.continuous) continue;
-            auto &scope = this->scopes[a.scope];
-            if (scope.active) this->deactivate_scope(scope);
-            this->activate_scope(scope);
+            // A start of a scope that the walk already reached costs a settle pass.
+            if (this->start(a) && this->scopes[a.scope].walked == this->pass)
+                this->settled = false;
         }
     }
 
@@ -664,9 +738,19 @@ private:
 };
 
 namespace detail {
+/// @brief returns the member of scope that is a scope with key, or nullptr.
+inline const ir::Scope *member_scope(const ir::Scope &scope, const std::string &key) {
+    for (const auto &m: scope.steps)
+        if (m.scope && m.scope->key == key) return &*m.scope;
+    for (const auto &stratum: scope.strata)
+        for (const auto &m: stratum)
+            if (m.scope && m.scope->key == key) return &*m.scope;
+    return nullptr;
+}
+
 /// @brief returns a validation error when scope, or any scope nested under it, has a
-/// transition or activation with an unspecified kind, a parallel transition with a
-/// step target, or a transition that activates a scope missing from top_level.
+/// transition or activation with no kind, a parallel transition with a step target, a
+/// transition to a scope missing from top_level, or an activation path to no scope.
 inline x::errors::Error
 validate(const ir::Scope &scope, const std::unordered_set<std::string> &top_level) {
     const auto invalid = [&](const std::string &msg, const ir::Transition &t) {
@@ -693,6 +777,25 @@ validate(const ir::Scope &scope, const std::unordered_set<std::string> &top_leve
             x::errors::VALIDATION,
             "scope " + scope.key + " has an activation with no kind"
         );
+    for (const auto &a: scope.activations) {
+        const ir::Scope *at = &scope;
+        for (const auto &key: a.path)
+            if (at = member_scope(*at, key); at == nullptr)
+                return x::errors::Error(
+                    x::errors::VALIDATION,
+                    "scope " + scope.key +
+                        " has an activation with a path to no scope: " +
+                        x::strings::join(a.path, ".")
+                );
+    }
+    const ir::Scope *at = &scope;
+    for (const auto &key: scope.start)
+        if (at = member_scope(*at, key); at == nullptr)
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                "scope " + scope.key + " has a start that names no scope: " +
+                    x::strings::join(scope.start, ".")
+            );
     for (const auto &stratum: scope.strata)
         for (const auto &m: stratum)
             if (m.scope)
@@ -891,15 +994,43 @@ private:
             for (const auto &a: state.ir.activations) {
                 const size_t src = this->lookup_node(a.on.node);
                 if (src == NO_INDEX) continue;
+                auto path = this->member_path(idx, a.path);
+                if (!path.has_value()) continue;
                 auto &src_node = this->s->nodes[src];
                 const size_t out_idx = this->get_or_create_output(src_node, a.on.param);
                 src_node.outputs[out_idx].activates.push_back(
-                    Scheduler::Activation{idx, a.kind == ir::EdgeKind::Continuous}
+                    Scheduler::Activation{
+                        idx,
+                        a.kind == ir::EdgeKind::Continuous,
+                        std::move(*path)
+                    }
                 );
             }
+        if (auto start = this->member_path(idx, state.ir.start); start.has_value())
+            state.start = std::move(*start);
         this->resolve_transitions(idx);
         for (auto &m: state.members)
             if (m.scope != NO_INDEX) this->register_scope(m.scope);
+    }
+
+    /// @brief returns the index of each member that keys names, or nullopt on a miss.
+    [[nodiscard]] std::optional<std::vector<size_t>>
+    member_path(size_t idx, const std::vector<std::string> &keys) const {
+        std::vector<size_t> path;
+        path.reserve(keys.size());
+        for (const auto &key: keys) {
+            const auto &members = this->s->scopes[idx].members;
+            const auto it = std::ranges::find_if(
+                members,
+                [&](const Scheduler::MemberState &m) {
+                    return m.scope != NO_INDEX && m.key == key;
+                }
+            );
+            if (it == members.end()) return std::nullopt;
+            path.push_back(static_cast<size_t>(it - members.begin()));
+            idx = it->scope;
+        }
+        return path;
     }
 
     /// @brief populates the parallel transition slices on state from the
@@ -1018,9 +1149,9 @@ private:
 }
 
 /// @brief returns a validation error when a transition or activation in root, or in
-/// any scope nested under it, has an unspecified kind, or when a transition has a
-/// target its scope cannot reach. A Core that predates the kind field emits such an
-/// IR.
+/// any scope nested under it, has an unspecified kind, when a transition has a target
+/// its scope cannot reach, or when the path of an activation names no scope. A Core
+/// that predates the kind field emits an IR with no kind.
 inline x::errors::Error validate(const ir::Scope &root) {
     std::unordered_set<std::string> top_level;
     for (const auto &stratum: root.strata)

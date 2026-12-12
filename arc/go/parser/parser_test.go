@@ -852,6 +852,20 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 				Expect(local.Expression()).NotTo(BeNil())
 			})
 
+			It("Should parse named arguments in the call of a declaration", func() {
+				stmt := mustParseStatement("a := fill(valve=valve_cmd, limit=50.0)")
+				local := stmt.VariableDeclaration().LocalVariable()
+				_, call := parser.ExpressionCall(local.Expression())
+				Expect(call).NotTo(BeNil())
+				Expect(call.ArgumentList()).To(BeNil())
+				Expect(call.NamedInputValues().AllNamedInputValue()).To(HaveLen(2))
+			})
+
+			It("Should fail on named and positional arguments in one call", func() {
+				Expect(parser.ParseExpression("fill(50.0, valve=valve_cmd)")).Error().
+					To(MatchError(ContainSubstring("syntax error")))
+			})
+
 			It("Should parse typed variable declaration", func() {
 				stmt := mustParseStatement("voltage f32 := 3.3")
 
