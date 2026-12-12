@@ -177,6 +177,32 @@ var _ = Describe("Loader", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should record the channels that a module reads in the root of the module "+
+				"when a flow calls it",
+			func(ctx SpecContext, flow string) {
+				sources["m"] = "export func f() i64 {\n\treturn i64(trig)\n}"
+				loader := text.NewLoader(text.LoaderConfig{
+					Source:   source,
+					Channels: chans,
+					Ambient:  stl.NewSymbols,
+				})
+				root := symbol.NewRoot(
+					chans,
+					stl.NewSymbols(),
+					symbol.WithModules(loader),
+				)
+				_, diag := text.Analyze(ctx, parse("import m\n\n"+flow), root)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(root.ResolvedChannels()).
+					To(Equal(map[string]uint32{"out": 101}))
+				Expect(MustSucceed(loader.Resolve(ctx, "m")).ResolvedChannels()).
+					To(Equal(map[string]uint32{"trig": 100}))
+			},
+			Entry("as the head of the flow", "m.f() -> out"),
+			Entry("in an expression at the head of the flow", "m.f() * 2 -> out"),
+		)
+
 		It(
 			"Should resolve an exported function of a user module",
 			func(ctx SpecContext) {
