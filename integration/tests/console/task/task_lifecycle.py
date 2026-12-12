@@ -262,11 +262,7 @@ class TaskLifecycle(SimulatorCase, ConsoleCase):
             editable.wait_for(state="visible", timeout=3000)
             self.console.layout.select_all_and_type(new_name)
             self.console.layout.press_enter()
-
-            def renamed(key: int = key, name: str = new_name) -> bool:
-                return self.client.channels.retrieve(key).name == name
-
-            self.console.layout.confirm_change("Rename", renamed)
+            self.console.channels.confirm_rename(key, new_name)
 
         self.log("Testing: Verify original channel names in channels toolbar")
         assert self.console.channels.wait_for_channels(original_names), (
