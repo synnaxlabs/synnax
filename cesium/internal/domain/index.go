@@ -44,7 +44,7 @@ type index struct {
 	totalSize   *atomic.Int64
 }
 
-// unprotectedStage records the domain at p.Start as readers see it until g publishes,
+// unprotectedStage records the domain at p.Start as readers see it until g reveals it,
 // with the history change of the commit. old is the pointer that the commit replaced,
 // and is not set for an insert. A nil g makes the domain visible at once. It returns
 // the history change to report now.
@@ -119,9 +119,10 @@ func (idx *index) reveal(start telem.TimeStamp) {
 	idx.report(change)
 }
 
-// revealPublished is reveal for a domain that g published. It leaves a domain that
-// another Group staged since.
-func (idx *index) revealPublished(start telem.TimeStamp, g *Group) {
+// revealPublished makes the domain that starts at start visible to readers, as reveal
+// does, when g revealed it. It leaves a domain that another Group staged since. It
+// returns the history change that waited for that, which the caller must report.
+func (idx *index) revealPublished(start telem.TimeStamp, g *Group) historyChange {
 	var change historyChange
 	idx.mu.Lock()
 	if i := idx.unprotectedStaged(start); i >= 0 && idx.mu.staged[i].group == g &&
@@ -129,7 +130,7 @@ func (idx *index) revealPublished(start telem.TimeStamp, g *Group) {
 		change = idx.unprotectedReveal(start)
 	}
 	idx.mu.Unlock()
-	idx.report(change)
+	return change
 }
 
 func (idx *index) report(change historyChange) {
