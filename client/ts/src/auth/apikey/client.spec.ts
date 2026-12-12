@@ -173,4 +173,33 @@ describe("apiKey", () => {
       await owner.apiKeys.delete(key.key);
     });
   });
+
+  describe("retrieveMaxLifetime", () => {
+    it("should return null when the Core sets no limit", async () => {
+      expect(await createTestClient().auth.apiKeys.retrieveMaxLifetime()).toBeNull();
+    });
+
+    // answers the methods request as a Core with the given limit does
+    const createLimitedClient = (maxLifetime: TimeSpan): apiKey.Client =>
+      new apiKey.Client({
+        use: () => {},
+        send: async (_, __, ___, resSchema) =>
+          resSchema.parse({
+            methods: ["api_key"],
+            providers: [],
+            apiKeyMaxLifetime: Number(maxLifetime.valueOf()),
+          }),
+      });
+
+    it("should return the limit", async () => {
+      const lifetime = await createLimitedClient(
+        TimeSpan.days(30),
+      ).retrieveMaxLifetime();
+      expect(lifetime?.equals(TimeSpan.days(30))).toBe(true);
+    });
+
+    it("should return null for a zero limit", async () => {
+      expect(await createLimitedClient(TimeSpan.ZERO).retrieveMaxLifetime()).toBeNull();
+    });
+  });
 });

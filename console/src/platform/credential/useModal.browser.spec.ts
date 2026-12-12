@@ -186,7 +186,9 @@ describe("useModal", () => {
     // Opens the create dialog against a Core that reports maxLifetime.
     const openCreate = async (maxLifetime: TimeSpan, clock?: () => TimeStamp) => {
       const client = createTestClient();
-      vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime").mockResolvedValue(maxLifetime);
+      vi.spyOn(client.auth.apiKeys, "retrieveMaxLifetime").mockResolvedValue(
+        maxLifetime,
+      );
       const { key: role } = await createEmptyRole(client);
       const subject = await client.users.create({ name: uniqueName("user"), role });
       const id = user.resourceID(subject.key);
@@ -276,7 +278,7 @@ describe("useModal", () => {
 
   it("should show why it cannot read the key lifetime limit", async () => {
     const client = createTestClient();
-    vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime").mockRejectedValue(
+    vi.spyOn(client.auth.apiKeys, "retrieveMaxLifetime").mockRejectedValue(
       new Error("Core restarted"),
     );
     const { key: role } = await createEmptyRole(client);
