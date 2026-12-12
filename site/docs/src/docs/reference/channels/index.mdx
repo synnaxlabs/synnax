@@ -193,8 +193,9 @@ in a group:
 | `stand_a.pt_01` | The channel `pt_01` in the group `stand_a`. |
 
 When a channel moves into another group, or a group in its path gets a new name, the
-path changes. A script or an expression that uses the old path or name no longer finds
-the channel. Update it to the new path.
+path changes. Synnax changes the calculated channels and the Arc automations that use
+the old path to use the new path. A script that uses the old path no longer finds the
+channel. Update it to the new path.
 
 A group name can hold spaces, but it needs at least one visible character, and no `.` or
 invisible character, such as a tab or a zero-width space. Arc reads a path only when
@@ -257,9 +258,9 @@ channel keeps its data.
 
 ### What happens when I rename a channel?
 
-Plots, schematics, and tasks refer to channels by key, so they continue to work.
-Calculated channels and Arc automations refer to channels by name. Update them to use
-the new name. See
+Plots, schematics, and tasks refer to channels by key, so they continue to work. Synnax
+changes the calculated channels and the Arc automations that use the old name to use the
+new name. A script that uses the old name no longer finds the channel. See
 [rename channels](/reference/channels/rename-and-delete#rename-channels).
 
 ### Should I use a virtual channel or a calculated channel?
