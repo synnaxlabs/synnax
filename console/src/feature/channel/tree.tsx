@@ -9,7 +9,7 @@
 
 import "@/feature/channel/tree.css";
 
-import { channel, query, status, type Synnax } from "@synnaxlabs/client";
+import { channel, impact, query, status, type Synnax } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -26,6 +26,7 @@ import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
+import { Impact } from "@/platform/impact";
 import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ id: { key } }) => [
@@ -52,20 +53,15 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
 const toResource = (ch: channel.Channel): Tree.Resource =>
   Tree.toResource("channel")(ch.payload);
 
-const useRenameChannel = Tree.createUseRename({
-  useUpdate: PChannel.useRename,
-  resourceID: channel.resourceID,
-  convertKey: Number,
-});
-
 // A built-in channel keeps its name, so Cmd+E in the tree leaves it alone.
 const useRename = () => {
-  const rename = useRenameChannel();
+  const rename = Impact.useRename();
   const client = PSynnax.use();
   return (resource: Tree.Resource) => {
-    const ch = client?.channels.watch(Number(resource.id.key)).getCached();
+    const key = Number(resource.id.key);
+    const ch = client?.channels.watch(key).getCached();
     if (query.isLive(ch) && ch.builtin) return;
-    rename(resource);
+    rename({ resource, changeOf: (name) => impact.renameChannel(key, name) });
   };
 };
 

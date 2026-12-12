@@ -83,6 +83,11 @@
     flex-shrink: 0;
 }
 
+/* a record's notes keep their whole label, so its name fades first */
+.console-impact__notes {
+    flex-shrink: 0;
+}
+
 /* the labels share a width, so the "Delete all too" check lines up with each entry's */
 .console-impact__label {
     min-width: 14rem;

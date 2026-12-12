@@ -129,7 +129,7 @@ describe("rack tree item", () => {
         root,
         destination,
         ancestors: [root],
-        moved: [{ id, ancestors }],
+        moved: [{ id, name: id.key, ancestors }],
       });
 
     it("should accept a group of its own rack", () => {

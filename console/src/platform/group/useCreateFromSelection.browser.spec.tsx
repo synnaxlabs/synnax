@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, group } from "@synnaxlabs/client";
+import { type arc, channel, DataType, group, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Group } from "@/platform/group";
+import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createScopeTree,
@@ -119,6 +120,54 @@ const expectGrouped = async (key: group.Key, members: group.Group[]): Promise<vo
       (await retrieveChildGroupKeys(client, group.resourceID(key))).sort(),
     ).toEqual(members.map((m) => m.key).sort()),
   );
+
+const createChannel = async (container: group.Group): Promise<channel.Channel> =>
+  await client.channels.create({
+    name: uniqueName("ch"),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+    group: container.key,
+  });
+
+/** Creates a program whose text names the channel at the path of names. */
+const createProgram = async (...names: string[]): Promise<arc.Arc> =>
+  await client.arcs.create({
+    name: uniqueName("program"),
+    type: "automation",
+    source: {
+      mode: "text",
+      text: { raw: `func a() f64 {\n    return ${names.join(".")}\n}` },
+    },
+  });
+
+/**
+ * Renders the channels of container, each of which offers Group selection. A selection
+ * of groups and channels offers the Console's menu for a selection of mixed types.
+ */
+const renderChannels = async (container: group.Group): Promise<void> => {
+  const { items, listRoot } = createScopeTree(container.key, {
+    ContextMenu: GroupSelectionMenu,
+  });
+  await renderLiveTree({
+    client,
+    root: channel.TYPE_RESOURCE_ID,
+    contextMenus: Group.TREE_CONTEXT_MENUS,
+    items: { ...items, channel: Tree.createItem({ ContextMenu: GroupSelectionMenu }) },
+    listRoot,
+  });
+};
+
+const channelKeysIn = async (g: group.Group): Promise<channel.Key[]> =>
+  (await client.channels.retrieve({ where: { groups: [g.key] } }))
+    .map(({ key }) => key)
+    .sort();
+
+const expectGroupGone = async (key: group.Key): Promise<void> =>
+  await waitFor(async () => {
+    await expect(client.groups.retrieve({ key })).rejects.toSatisfy((e) =>
+      NotFoundError.matches(e),
+    );
+  });
 
 describe("useCreateFromSelection", () => {
   it("should group a selection at the root under a new top-level group", async () => {
@@ -242,5 +291,156 @@ describe("useCreateFromSelection", () => {
     expect((await retrieveChildGroupKeys(client, containerID)).sort()).toEqual(
       [a.key, b.key].sort(),
     );
+  });
+});
+
+describe("useCreateFromSelection in the channel tree", () => {
+  it("should group channels that no text names with no dialog", async () => {
+    const container = await createContainer();
+    const a = await createChannel(container);
+    const b = await createChannel(container);
+    await renderChannels(container);
+    const editable = await groupSelection(a.name, b.name);
+    const name = uniqueName("grp");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    const created = await findGroup(name);
+    await waitFor(async () =>
+      expect(await channelKeysIn(created)).toEqual([a.key, b.key].sort()),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("should delete the new group and leave the channels in place on Cancel", async () => {
+    const container = await createContainer();
+    const a = await createChannel(container);
+    const b = await createChannel(container);
+    await createProgram(container.name, a.name);
+    await renderChannels(container);
+    const editable = await groupSelection(a.name, b.name);
+    const name = uniqueName("grp");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(`Move 2 channels to ${name}`);
+    const created = await findGroup(name);
+    fireEvent.click(findLastButton("Cancel"));
+    await expectGroupGone(created.key);
+    expect(await channelKeysIn(container)).toEqual([a.key, b.key].sort());
+  });
+
+  it("should name the path of the new group under its parents in the dialog", async () => {
+    const container = await createContainer();
+    const outer = await client.groups.create({
+      parent: group.resourceID(container.key),
+      name: uniqueName("outer"),
+    });
+    const inner = await client.groups.create({
+      parent: group.resourceID(outer.key),
+      name: uniqueName("inner"),
+    });
+    const a = await createChannel(inner);
+    const b = await createChannel(inner);
+    await createProgram(container.name, outer.name, inner.name, a.name);
+    await renderChannels(container);
+    await findTreeRow(outer.name);
+    expandTreeRow(outer.name);
+    await findTreeRow(inner.name);
+    expandTreeRow(inner.name);
+    const editable = await groupSelection(a.name, b.name);
+    const name = uniqueName("grp");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(
+      `Move 2 channels to ${outer.name}.${inner.name}.${name}`,
+    );
+    const created = await findGroup(name);
+    fireEvent.click(findLastButton("Cancel"));
+    await expectGroupGone(created.key);
+  });
+
+  it("should show a failed plan, and delete the new group when the dialog closes", async () => {
+    const plan = vi
+      .spyOn(client.impact, "plan")
+      .mockRejectedValueOnce(new Error("the plan failed"));
+    onTestFinished(() => plan.mockRestore());
+    const container = await createContainer();
+    const a = await createChannel(container);
+    const b = await createChannel(container);
+    await renderChannels(container);
+    const editable = await groupSelection(a.name, b.name);
+    const name = uniqueName("grp");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(
+      "Failed to list the records that this move touches",
+    );
+    within(dialog).getByText("the plan failed");
+    const created = await findGroup(name);
+    fireEvent.click(findLastButton("Cancel"));
+    await expectGroupGone(created.key);
+    expect(await channelKeysIn(container)).toEqual([a.key, b.key].sort());
+  });
+
+  /**
+   * Groups a selection of a group and a channel of a new container. A program names the
+   * channel in the group and one names the channel, so each move opens the dialog.
+   */
+  const groupMixedSelection = async () => {
+    const container = await createContainer();
+    const sub = await client.groups.create({
+      parent: group.resourceID(container.key),
+      name: uniqueName("sub"),
+    });
+    const inSub = await createChannel(sub);
+    const ch = await createChannel(container);
+    await createProgram(container.name, sub.name, inSub.name);
+    await createProgram(container.name, ch.name);
+    await renderChannels(container);
+    fireEvent.click(await findTreeRow(sub.name));
+    const chRow = await findTreeRow(ch.name);
+    fireEvent.click(chRow, { ctrlKey: true });
+    fireEvent.contextMenu(chRow);
+    fireEvent.click(await screen.findByText("Group selection"));
+    const editable = await awaitTextEditingElement();
+    const name = uniqueName("grp");
+    await act(async () => {
+      commitTextEdit(editable, name);
+    });
+    return { container, sub, ch, name };
+  };
+
+  it("should not ask about the channels when the user cancels the move of the groups", async () => {
+    const { container, sub, ch, name } = await groupMixedSelection();
+    await screen.findByText(`Move group ${sub.name} to ${name}`);
+    const created = await findGroup(name);
+    fireEvent.click(findLastButton("Cancel"));
+    await expectGroupGone(created.key);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      await retrieveChildGroupKeys(client, group.resourceID(container.key)),
+    ).toEqual([sub.key]);
+    expect(await channelKeysIn(container)).toEqual([ch.key]);
+  });
+
+  it("should keep the moved groups when the user cancels the move of the channels", async () => {
+    const { container, sub, ch, name } = await groupMixedSelection();
+    await screen.findByText(`Move group ${sub.name} to ${name}`);
+    await waitFor(() =>
+      expect(findLastButton("Move").getAttribute("aria-disabled")).toBeNull(),
+    );
+    fireEvent.click(findLastButton("Move"));
+    await screen.findByText(`Move channel ${ch.name} to ${name}`);
+    const created = await findGroup(name);
+    fireEvent.click(findLastButton("Cancel"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await expectGrouped(created.key, [sub]);
+    expect(await channelKeysIn(container)).toEqual([ch.key]);
   });
 });

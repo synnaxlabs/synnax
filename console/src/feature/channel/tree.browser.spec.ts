@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type arc,
   channel as channelClient,
   DataType,
+  impact,
   lineplot,
   type resource,
   task as taskClient,
@@ -126,6 +128,31 @@ const createChannelUser = async (
     retrieve,
     grantRetrieve: async () => await grant("retrieve"),
   };
+};
+
+const programText = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
+
+/** Creates a program whose text names the channel at path. */
+const createProgram = async (path: string): Promise<arc.Arc> =>
+  await client.arcs.create({
+    name: uniqueName("program"),
+    type: "automation",
+    source: { mode: "text", text: { raw: programText(path) } },
+  });
+
+const textOf = async (program: arc.Arc): Promise<string> => {
+  const { source } = await client.arcs.retrieve(program.key);
+  if (source.mode !== "text") throw new Error("expected a program written as text");
+  return source.text.raw;
+};
+
+/** Renames the tree row named from in the tree, and returns the new name. */
+const renameRow = async (from: string): Promise<string> => {
+  await openTreeRowContextMenu(from);
+  fireEvent.click(await screen.findByText("Rename"));
+  const renamed = uniqueName("renamed");
+  commitTextEdit(await awaitTextEditingElement(), renamed);
+  return renamed;
 };
 
 const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
@@ -287,6 +314,69 @@ describe("channel/tree", () => {
       await waitFor(async () =>
         expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
       );
+    });
+
+    it("asks before a rename edits a program that names the channel", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(`Rename channel ${ch.name} to ${renamed}`);
+      const edited = await screen.findByRole("region", {
+        name: "Text edited to the new name",
+      });
+      await within(edited).findByText(program.name);
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
+        expect(await textOf(program)).toBe(programText(renamed));
+      });
+    });
+
+    it("notes a rename by another viewer while the dialog asks", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      await screen.findByRole("region", { name: "Text edited to the new name" });
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      const other = uniqueName("other");
+      const change = impact.renameChannel(ch.key, other);
+      const { token } = await client.impact.plan(change);
+      await client.impact.apply(change, { token });
+      fireEvent.click(findLastButton("Rename"));
+      await screen.findByText("These records changed. Check them again.");
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(other),
+      );
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
+        expect(await textOf(program)).toBe(programText(renamed));
+      });
+    });
+
+    it("shows the old name again when the user cancels the rename", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      await screen.findByRole("region", { name: "Text edited to the new name" });
+      expect(await findTreeRow(renamed)).toBeTruthy();
+      fireEvent.click(findLastButton("Cancel"));
+      expect(await findTreeRow(ch.name)).toBeTruthy();
+      expect(screen.queryByText(renamed)).toBeNull();
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+      expect(await textOf(program)).toBe(programText(ch.name));
     });
 
     it("shows the rename key on Rename in the menu the tree opens", async () => {

@@ -15,7 +15,7 @@ import { Tree as Base } from "@synnaxlabs/lyra/tree";
 import { Color } from "@synnaxlabs/pluto";
 import type { DragEvent, RefObject } from "react";
 
-import type { Item } from "@/platform/tree/item";
+import type { Drop, Item } from "@/platform/tree/item";
 import { Store } from "@/platform/tree/store";
 import type { GetResource } from "@/platform/tree/types";
 
@@ -31,8 +31,9 @@ export interface UseDragAndDropProps {
 }
 
 export interface DragAndDrop {
-  /** Moves the dropped items under the item of the key. Returns the items it moves. */
-  onDrop: (key: string, props: Haul.OnDropProps) => Haul.Item[];
+  /** Moves the dropped items under the item of the key with drop, the item's handler.
+   * Returns the items it moves. */
+  onDrop: (key: string, props: Haul.OnDropProps, drop: Drop | undefined) => Haul.Item[];
   onDragStart: (key: string, event: DragEvent) => void;
   onDragEnd: (e: DragEvent) => void;
 }
@@ -52,13 +53,17 @@ export const useDragAndDrop = ({
   // Only a drag preview reads the colors, so a color change must not re-render rows.
   const resolveColorRef = useSyncedRef(Color.useResolve());
 
-  const onDrop = (key: string, { source, items }: Haul.OnDropProps): Haul.Item[] => {
+  const onDrop = (
+    key: string,
+    { source, items }: Haul.OnDropProps,
+    drop: Drop | undefined,
+  ): Haul.Item[] => {
     const dropped = Base.filterHaulItems(items);
     if (dropped.length === 0 || source.type !== Base.HAUL_TYPE) return [];
     const destination = store.get(key);
     if (destination == null) return [];
-    const { canDrop, drop } = resolveItem(destination.id.type);
     if (drop == null) return [];
+    const { canDrop } = resolveItem(destination.id.type);
     // An item inside another dragged item travels with it. Moving it explicitly would
     // re-parent it onto the destination as a sibling of its own parent.
     const contained = store.getContained(dropped.map(({ key }) => key));
@@ -66,13 +71,22 @@ export const useDragAndDrop = ({
     if (haulMoved.length === 0) return [];
     const moved = haulMoved.map(({ key }) => ({
       id: resource.parseID(key),
+      name: store.get(key)?.name ?? key,
       ancestors: store.getAncestors(key),
     }));
     const ancestors = store.getAncestors(key);
     if (!canDrop({ source, items, root, destination, ancestors, moved })) return [];
     contract(...haulMoved.map(({ key }) => key));
     handleError(
-      async () => await drop({ client, destination, items: moved }),
+      async () =>
+        await drop({
+          client,
+          destination,
+          ancestors: ancestors.flatMap(
+            (id) => store.get(resource.idToString(id)) ?? [],
+          ),
+          items: moved,
+        }),
       "Failed to move resources",
     );
     return haulMoved;

@@ -73,12 +73,16 @@ interface InternalProps extends Pick<List.ScrollProps, "ref" | "onKeyDown"> {
 
 interface ContextValue extends DragAndDrop {
   store: Store.Store;
+  root: resource.ID;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
   displayName: "Tree.Context",
   providerName: "Tree.Tree",
 });
+
+/** Returns the root of the tree that shows the calling item or menu. */
+export const useRoot = (): resource.ID => useContext("Tree.useRoot").root;
 
 // Loads the next page of its folder on a click, or on Enter, which double-clicks it.
 const MoreItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
@@ -109,6 +113,7 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
   const { store, onDrop, onDragStart, onDragEnd } = useContext("Tree.itemRenderProp");
+  const drop = Item.useDrop();
   const loading = useSyncExternalStore(
     (handler) => store.subscribeKey(handler, itemKey),
     () => store.isLoading(itemKey),
@@ -132,7 +137,7 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
         id: Base.filterHaulItems(entities).map(({ key }) => resource.idZ.parse(key)),
       });
     },
-    onDrop: (props) => onDrop(itemKey, props),
+    onDrop: (props) => onDrop(itemKey, props, drop),
     onDragOver: () => setDraggingOver(true),
   });
 
@@ -325,6 +330,8 @@ const Internal = ({
     shape,
     getChildren: (key) => store.getChildren(key),
     getParent: (key) => store.getParent(key),
+    getAncestors: (key) =>
+      store.getAncestors(key).flatMap((id) => store.get(resource.idToString(id)) ?? []),
     addDraft: (draft) => store.addDraft(draft),
     getResource,
     subscribeResource: store.subscribeKey,
@@ -369,7 +376,7 @@ const Internal = ({
   const RenameItem = renameID == null ? null : resolveItem(renameID.type);
 
   return (
-    <Context value={{ store, ...dragAndDrop }}>
+    <Context value={{ store, root, ...dragAndDrop }}>
       <MenuCommandsContext value={MENU_COMMANDS}>
         <Menu.ContextMenu menu={renderMenu} {...menuProps} />
       </MenuCommandsContext>

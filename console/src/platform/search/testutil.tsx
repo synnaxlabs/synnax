@@ -17,7 +17,9 @@ import { fireEvent, render, type RenderOptions, screen } from "@testing-library/
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { Modals } from "@/platform/modals";
 import type { ListItem, ListItems } from "@/platform/search/ListItem";
+import { Tree } from "@/platform/tree";
 import { createResource } from "@/platform/tree/testutil";
 import {
   createConsoleWrapper,
@@ -58,7 +60,15 @@ export const renderPane = async ({
     );
   };
   const { wrapper, store } = await createConsoleWrapper({ client });
-  await renderSuspended(<Harness />, { wrapper, onCaughtError });
+  // The window draws the modals that a pane's actions open, under the tree provider of
+  // the Console.
+  await renderSuspended(
+    <Tree.Provider items={{}}>
+      <Harness />
+      <Modals.Stack />
+    </Tree.Provider>,
+    { wrapper, onCaughtError },
+  );
   return store;
 };
 

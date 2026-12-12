@@ -217,7 +217,7 @@ describe("project tree item", () => {
         root,
         destination,
         ancestors: [root],
-        moved: [{ id: resource.parseID(key), ancestors: [root] }],
+        moved: [{ id: resource.parseID(key), name: key, ancestors: [root] }],
       });
     expect(canDrop("log:abc")).toBe(true);
     expect(canDrop("schematic:abc")).toBe(true);
@@ -267,9 +267,10 @@ describe("project tree drop", () => {
     await Item.drop({
       client,
       destination: projectResource(dst.key, dst.name),
+      ancestors: [],
       items: [
-        { id: schematic.resourceID(s.key), ancestors },
-        { id: group.resourceID(g.key), ancestors },
+        { id: schematic.resourceID(s.key), name: s.name, ancestors },
+        { id: group.resourceID(g.key), name: g.name, ancestors },
       ],
     });
     const [movedSchematic] = await client.schematics.retrieve({ projects: [dst.key] });
@@ -293,9 +294,11 @@ describe("project tree drop", () => {
     await Item.drop({
       client,
       destination: projectResource(p.key, p.name),
+      ancestors: [],
       items: [
         {
           id: log.resourceID(l.key),
+          name: l.name,
           ancestors: [group.resourceID(g.key), id, project.TYPE_RESOURCE_ID],
         },
       ],
