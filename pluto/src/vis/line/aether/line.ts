@@ -725,6 +725,8 @@ export class Line
         i.requestRender("data");
       }, ZOOM_SETTLE.milliseconds);
     }
+    // The frame that starts to hold x read x with no look-back.
+    if (layout.held && !i.drawn.held) i.requestRender("data");
     i.drawn = layout;
   }
 
