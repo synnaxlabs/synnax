@@ -12,42 +12,15 @@
 #include <functional>
 
 namespace x::defer {
-/**
- * @brief A utility class that executes a function when it goes out of scope.
- *
- * The defer class provides a mechanism similar to Go's defer statement, allowing
- * for cleanup code to be specified at the beginning of a scope but executed when
- * the scope is exited, regardless of how the scope is exited (normal execution,
- * return, or exception).
- *
- * Example usage:
- * ```
- * {
- *     auto resource = acquire_resource();
- *     errors::test::defer d([&resource]() { release_resource(resource); });
- *
- *     // Use resource...
- *     // When scope ends, release_resource will be called automatically
- * }
- * ```
- *
- * It cannot modify return values.
- */
+/// @brief runs a function when it goes out of scope, through normal exit, return, or
+/// exception, like Go's defer. It cannot change return values.
 class defer {
     std::function<void()> fn;
 
 public:
-    /**
-     * @brief Destructor that executes the deferred function.
-     */
     ~defer() { fn(); }
 
-    /**
-     * @brief Constructs a defer object with the function to be executed on
-     * destruction.
-     *
-     * @param fn The function to execute when this object is destroyed.
-     */
+    /// @brief creates a defer that runs fn when it is destroyed.
     [[nodiscard]] explicit defer(const std::function<void()> &fn): fn(fn) {}
 
     // Prevent copying to avoid multiple executions of the deferred function

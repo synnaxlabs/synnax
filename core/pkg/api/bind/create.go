@@ -336,13 +336,19 @@ func (s *Service) hash(req any) ([]byte, error) {
 }
 
 // accept marks server as one that accepts an idempotency key.
-func (s *Service) accept(server freighter.Transport) {
+func (s *Service) accept(server freighter.Transport) { s.mark(s.accepting, server) }
+
+// mark adds server to servers.
+func (s *Service) mark(
+	servers set.Set[freighter.Transport],
+	server freighter.Transport,
+) {
 	if !holdsMiddleware(server) {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.accepting.Add(server)
+	servers.Add(server)
 }
 
 // holdsMiddleware reports whether Use on t keeps its middleware. A server held by

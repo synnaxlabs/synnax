@@ -55,14 +55,12 @@ class States {
     /// @brief read without hold_mu on the fast path of route, and changed only under
     /// hold_mu.
     std::atomic<Mode> mode{Mode::OPEN};
-    /// @brief guards held, known, mirror_stale, gen, and every change of mode. It is
+    /// @brief guards held, mirror_stale, gen, and every change of mode. It is
     /// held while the held frames publish, so a frame that route gets meanwhile comes
     /// after them.
     std::mutex hold_mu;
     /// @brief the frames that route held, in the order they came.
     std::vector<Held> held;
-    /// @brief true once a set has replaced the mirror.
-    bool known = false;
     /// @brief true from a release until the next set, since the mirror can miss changes
     /// in that time.
     bool mirror_stale = false;
@@ -279,7 +277,6 @@ private:
         }
         this->end_read_locked();
         if (!current) return false;
-        this->known = true;
         this->mirror_stale = false;
         this->release_locked();
         this->mode = Mode::OPEN;
@@ -298,14 +295,11 @@ public:
 
     /// @brief ends a hold whose read failed: publishes the held frames filtered against
     /// the last mirror, and opens the bus with it. A bus that was never opened stays
-    /// closed, and its held frames are dropped. The mirror is stale until the next set.
+    /// closed. The mirror is stale until the next set.
     void release() {
         std::lock_guard lock(this->hold_mu);
         this->mirror_stale = true;
-        if (!this->known) {
-            this->held.clear();
-            return;
-        }
+        if (this->mode == Mode::CLOSED) return;
         this->release_locked();
         this->mode = Mode::OPEN;
     }

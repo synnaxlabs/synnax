@@ -1079,6 +1079,29 @@ var _ = Describe("Compiler", func() {
 			Expect(outValue).To(Equal(uint64(13)))
 		})
 
+		It("Should read a named output that the function assigned", func(
+			ctx SpecContext,
+		) {
+			output := MustSucceed(compile(ctx, `
+			func sum() {x i64, y i64} (out i64, twice i64) {
+				out = x + y
+				twice = out * 2
+			}
+			`))
+			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+			MustSucceed(mod.ExportedFunction("sum").Call(ctx, 10, 3))
+			mem := mod.Memory()
+			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
+			Expect(ok).To(BeTrue())
+			Expect(dirtyFlags).To(Equal(uint64(3)))
+			outValue, ok := mem.ReadUint64Le(0x1008)
+			Expect(ok).To(BeTrue())
+			Expect(outValue).To(Equal(uint64(13)))
+			twiceValue, ok := mem.ReadUint64Le(0x1010)
+			Expect(ok).To(BeTrue())
+			Expect(twiceValue).To(Equal(uint64(26)))
+		})
+
 		It("Should compile a basic multi-output function", func(ctx SpecContext) {
 			output := MustSucceed(compile(ctx, `
 			func classifier() {value i64} (high i64, low i64) {
