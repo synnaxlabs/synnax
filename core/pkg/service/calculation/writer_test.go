@@ -1134,18 +1134,22 @@ var _ = Describe("Writer", func() {
 			)
 
 			It("Should give no clock to each calculation whose reads reach no stored "+
-				"channel", func(ctx SpecContext) {
+				"channel, or to its index", func(ctx SpecContext) {
 				chs := chains(ctx)
 				keys := channel.Keys{
 					chs["live"].Key(),
 					chs["sum_virtual"].Key(),
+					chs["sum_virtual"].Index(),
 					chs["calc_stored"].Key(),
+					chs["calc_stored"].Index(),
 					chs["calc_nested"].Key(),
 					chs["sum_reset"].Key(),
 				}
-				Expect(MustSucceed(svc.Unclocked(ctx, node.DB, keys))).To(Equal(
-					set.New(chs["sum_virtual"].Key(), chs["sum_reset"].Key()),
-				))
+				Expect(MustSucceed(svc.Unclocked(ctx, node.DB, keys))).To(Equal(set.New(
+					chs["sum_virtual"].Key(),
+					chs["sum_virtual"].Index(),
+					chs["sum_reset"].Key(),
+				)))
 			})
 
 			It(
