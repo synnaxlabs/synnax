@@ -14,3 +14,4 @@ export * from "@/vis/render/testutil/handoff";
 export * from "@/vis/render/testutil/record";
 export * from "@/vis/render/testutil/Recorder";
 export * from "@/vis/render/testutil/RenderProvider";
+export * from "@/vis/render/testutil/requester";

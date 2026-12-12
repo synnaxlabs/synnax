@@ -47,44 +47,44 @@ var _ = Describe("UniqueIndex failed open", func() {
 			db := DeferClose(gorp.Wrap(gated, gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
 			folders := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, uniqueFolder]{
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *uniqueFolder]{
 					DB:      db,
 					Name:    "folder",
-					Indexes: []gorp.Index[string, uniqueFolder]{newFolderIndex()},
+					Indexes: []gorp.Index[string, *uniqueFolder]{newFolderIndex()},
 				}),
 			)
 			Expect(folders.NewCreate().
-				Entry(&uniqueFolder{Key: "a", Name: "a"}).
+				Entry(new(&uniqueFolder{Key: "a", Name: "a"})).
 				Exec(ctx, db)).To(Succeed())
-			sibling := func(i *refBreakerItem) (uniqueSibling, bool) {
-				return uniqueSibling{Parent: i.Folder, Name: i.Name}, true
+			sibling := func(i **refBreakerItem) (uniqueSibling, bool) {
+				return uniqueSibling{Parent: (*i).Folder, Name: (*i).Name}, true
 			}
 			opened := make(chan error, 1)
 			go func() {
 				// Two indexes of one table in one space: the join fails before the
 				// table registers its reference to folder.
-				_, err := gorp.OpenTable(ctx, gorp.TableConfig[uint32, refBreakerItem]{
+				_, err := gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refBreakerItem]{
 					DB:   db,
 					Name: "failing",
-					Indexes: []gorp.Index[uint32, refBreakerItem]{
+					Indexes: []gorp.Index[uint32, *refBreakerItem]{
 						gorp.NewUniqueIndex("a", uniqueSpaceName, sibling),
 						gorp.NewUniqueIndex("b", uniqueSpaceName, sibling),
 					},
-					References: []gorp.Reference[uint32, refBreakerItem]{
+					References: []gorp.Reference[uint32, *refBreakerItem]{
 						gorp.NewKeyReference(
-							gorp.KeyReferenceConfig[uint32, refBreakerItem, string]{
+							gorp.KeyReferenceConfig[uint32, *refBreakerItem, string]{
 								Name:     "folder",
 								Table:    "folder",
 								OnDelete: gorp.Detach,
 								Kind:     gorp.Place,
-								Targets: func(i *refBreakerItem) []string {
-									if i.Folder == "" {
+								Targets: func(i **refBreakerItem) []string {
+									if (*i).Folder == "" {
 										return nil
 									}
-									return []string{i.Folder}
+									return []string{(*i).Folder}
 								},
-								Detach: func(i *refBreakerItem, _ string) {
-									i.Folder = ""
+								Detach: func(i **refBreakerItem, _ string) {
+									(*i).Folder = ""
 								},
 							},
 						),
@@ -99,7 +99,7 @@ var _ = Describe("UniqueIndex failed open", func() {
 			deleted := make(chan error, 1)
 			go func() {
 				deleted <- folders.NewDelete().
-					Where(gorp.MatchKeys[string, uniqueFolder]("a")).
+					Where(gorp.MatchKeys[string, *uniqueFolder]("a")).
 					Exec(timeout, db)
 			}()
 			// The delete runs while the open still fails.
@@ -111,7 +111,7 @@ var _ = Describe("UniqueIndex failed open", func() {
 			written := make(chan error, 1)
 			go func() {
 				written <- folders.NewCreate().
-					Entry(&uniqueFolder{Key: "b", Name: "b"}).
+					Entry(new(&uniqueFolder{Key: "b", Name: "b"})).
 					Exec(ctx, db)
 			}()
 			// The failed open has returned, so neither the delete nor a later write

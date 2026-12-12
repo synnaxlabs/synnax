@@ -227,16 +227,17 @@ var _ = Describe("Hold-all checks", func() {
 				}, first, second)
 			})
 
-			It("Should commit the channels that a later write lands in after a write "+
-				"that lands nowhere", func(ctx SpecContext) {
+			It("Should commit each channel through its own last stamp at once after a "+
+				"partial write", func(ctx SpecContext) {
 				w := open(ctx, 10, all...)
 				write(ctx, w, all, nil, 10, 11)
 				Expect(write(ctx, w, all, skipAll, 12)).To(BeTrue())
 				Expect(write(ctx, w, all, skipOf(b), 13)).To(BeTrue())
-				Expect(commit(ctx, w, nil)).To(Equal(sec(10)))
 				Expect(commit(ctx, w, nil)).To(Equal(sec(13) + 1))
 				expectStored(ctx, idx, 10, 11, 13)
 				expectStored(ctx, a, 10, 11, 13)
+				expectStored(ctx, b, 10, 11)
+				Expect(commit(ctx, w, nil)).To(Equal(sec(13) + 1))
 				write(ctx, w, all, nil, 14)
 				Expect(commit(ctx, w, nil)).To(Equal(sec(14) + 1))
 				settle(ctx, map[cesium.ChannelKey][]int64{
@@ -443,17 +444,99 @@ var _ = Describe("Hold-all checks", func() {
 				Entry("after a write that skips one channel", true),
 			)
 
-			It("Should end a data channel at its own last stamp after a write that "+
-				"skips the other", func(ctx SpecContext) {
+			It("Should end each data channel at its own last stamp at once after a "+
+				"write that skips one", func(ctx SpecContext) {
 				stamps(ctx)
 				w := open(ctx, 10, data...)
 				write(ctx, w, data, nil, 10, 11)
 				refused(ctx, w, skipOf(a))
 				Expect(write(ctx, w, data, skipOf(b), 12)).To(BeTrue())
-				Expect(commit(ctx, w, nil)).To(Equal(sec(10)))
+				Expect(commit(ctx, w, nil)).To(Equal(sec(12) + 1))
+				expectStored(ctx, a, 10, 11, 12)
+				expectStored(ctx, b, 10, 11)
 				Expect(commit(ctx, w, nil)).To(Equal(sec(12) + 1))
 				settle(ctx, map[cesium.ChannelKey][]int64{
 					a: {10, 11, 12}, b: {10, 11},
+				}, w)
+			})
+
+			// group opens a writer of the clock and the data channels, or of the data
+			// channels alone after a clock writer commits the stamps.
+			group := func(ctx context.Context, clock bool) []cesium.ChannelKey {
+				GinkgoHelper()
+				if clock {
+					return all
+				}
+				stamps(ctx)
+				return data
+			}
+			want := func(clock bool, av, bv []int64) map[cesium.ChannelKey][]int64 {
+				out := map[cesium.ChannelKey][]int64{a: av, b: bv}
+				if clock {
+					out[idx] = av
+				}
+				return out
+			}
+
+			DescribeTable("Should commit a held channel at its own last stamp after "+
+				"commits that skip it", func(ctx SpecContext, clock bool) {
+				keys := group(ctx, clock)
+				w := open(ctx, 10, keys...)
+				write(ctx, w, keys, nil, 10, 11)
+				Expect(write(ctx, w, keys, skipOf(b), 12)).To(BeTrue())
+				refused(ctx, w, skipOf(b))
+				expectStored(ctx, a, 10, 11, 12)
+				expectStored(ctx, b)
+				refused(ctx, w, skipOf(b))
+				Expect(commit(ctx, w, nil)).To(Equal(sec(12) + 1))
+				expectStored(ctx, b, 10, 11)
+				Expect(commit(ctx, w, nil)).To(Equal(sec(12) + 1))
+				settle(ctx, want(clock, []int64{10, 11, 12}, []int64{10, 11}), w)
+			},
+				Entry("with the clock", true),
+				Entry("without the clock", false),
+			)
+
+			It("Should end a held channel at its own last stamp after an end that "+
+				"skips it", func(ctx SpecContext) {
+				w := open(ctx, 10, all...)
+				write(ctx, w, all, nil, 10, 11)
+				Expect(write(ctx, w, all, skipOf(b), 12)).To(BeTrue())
+				Expect(w.EndDomain(ctx, skipOf(b))).To(BeTrue())
+				expectStored(ctx, b)
+				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+				expectStored(ctx, a, 10, 11, 12)
+				expectStored(ctx, b, 10, 11)
+				Expect(commit(ctx, w, nil)).To(Equal(sec(12) + 1))
+				settle(ctx, want(true, []int64{10, 11, 12}, []int64{10, 11}), w)
+			})
+
+			It("Should leave with no refusal a held data channel that another writer "+
+				"stored", func(ctx SpecContext) {
+				stamps(ctx)
+				w := open(ctx, 10, data...)
+				other := open(ctx, 12, b)
+				write(ctx, w, data, nil, 10, 11)
+				Expect(write(ctx, w, data, skipOf(b), 12)).To(BeTrue())
+				write(ctx, other, []cesium.ChannelKey{b}, nil, 12)
+				Expect(commit(ctx, other, nil)).To(Equal(sec(12) + 1))
+				expectStored(ctx, b, 10, 11, 12)
+				Expect(commit(ctx, w, skipOf(b))).To(Equal(sec(12) + 1))
+				expectStored(ctx, a, 10, 11, 12)
+				settle(ctx, want(false, []int64{10, 11, 12}, []int64{10, 11, 12}),
+					w, other)
+			})
+
+			It("Should store a held channel only at clock stamps after a write that "+
+				"skips the clock", func(ctx SpecContext) {
+				w := open(ctx, 10, all...)
+				write(ctx, w, all, nil, 10, 11)
+				Expect(write(ctx, w, all, skipOf(idx), 12)).To(BeTrue())
+				Expect(write(ctx, w, all, skipOf(b), 13)).To(BeTrue())
+				commit(ctx, w, nil)
+				commit(ctx, w, nil)
+				settle(ctx, map[cesium.ChannelKey][]int64{
+					idx: {10, 11, 13}, a: {10, 11, 13}, b: {10, 11},
 				}, w)
 			})
 		})
