@@ -634,6 +634,7 @@ describe("folder impact dialog", () => {
 
     it("should edit a program that names a channel of a folder without its group", async () => {
       const top = await createFolder();
+      // Arc cannot read a path with a space, so the move keeps the bare name.
       const folder = await client.groups.create({
         parent: group.resourceID(top.key),
         name: `rig ${uniqueName("folder")}`,

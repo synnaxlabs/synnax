@@ -136,6 +136,7 @@ describe("impact dialog", () => {
     });
 
     it("notes a program whose bare name followed the channel into a folder", async () => {
+      // Arc cannot read a path with a space, so the move keeps the bare name.
       const folder = await client.groups.create({
         scope: "channel",
         name: `rig ${uniqueName("folder")}`,
