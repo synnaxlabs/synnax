@@ -9,6 +9,7 @@
 
 import freighter
 import synnax as sy
+from x.strings import random_name
 from x.testutil import assert_eventually
 
 
@@ -16,6 +17,20 @@ def assert_eventually_channels_are_found(
     client: sy.Synnax, keys: list[sy.channel.Key]
 ) -> None:
     assert_eventually(lambda: client.channels.retrieve(keys))
+
+
+def create_indexed(
+    client: sy.Synnax, data_type: sy.CrudeDataType
+) -> tuple[sy.Channel, sy.Channel]:
+    """Creates an index channel and a channel of data_type on it, both with random
+    names."""
+    idx = client.channels.create(
+        name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
+    )
+    data = client.channels.create(
+        name=random_name(), index=idx.key, data_type=data_type
+    )
+    return idx, data
 
 
 class RetrieveCounter:

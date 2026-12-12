@@ -84,6 +84,9 @@ describe("table render counts", () => {
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);
     expect(requests[KEY]).toMatchObject({ renders: 1, text: 1 });
+    expect(requests[KEY].passes).toEqual({
+      upper2d: { renders: 1, cpu: expect.any(Number), text: 1 },
+    });
     // Each value is one glyph, which the text atlas copies onto the canvas.
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(1);
   });
@@ -96,7 +99,11 @@ describe("table render counts", () => {
     });
     m.frame();
     // The scroll moves the last row half out of view, so it still draws.
-    expect(m.stats().requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
+    const { requests } = m.stats();
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
+    expect(requests[KEY].passes).toEqual({
+      upper2d: { renders: 1, cpu: expect.any(Number), text: CELLS },
+    });
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
   });
 

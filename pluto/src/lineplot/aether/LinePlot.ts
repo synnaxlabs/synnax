@@ -12,7 +12,6 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { AXES, type AxisLayoutContext, BREAKS } from "@/lineplot/aether/axis";
-import type { Gap } from "@/lineplot/aether/coordinates";
 import { place, type Placement, type Tracks, tracksZ } from "@/lineplot/aether/frame";
 import {
   type BreaksChange,
@@ -29,7 +28,6 @@ import { range } from "@/lineplot/range/aether";
 import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { status } from "@/status/aether";
-import { canvas } from "@/vis/canvas/aether";
 import { draw2d } from "@/vis/draw2d";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
@@ -55,6 +53,11 @@ export const linePlotStateZ = z.object({
    * while they are hidden too.
    */
   breaks: breakCountsZ.default({ open: 0, closed: 0 }),
+  /**
+   * The lower bound of the gap of x1 whose break was under the pointer in the last
+   * frame, or null. The plot sets it.
+   */
+  hoveredBreak: z.number().nullable().default(null),
   /**
    * The tracks of the axes and range strips beside the plot in the last frame that drew
    * the axes, which the plot sets. They lie inside the container.
@@ -95,7 +98,7 @@ export const linePlotMethodsZ = {
 interface InternalState {
   handleError: status.ErrorHandler;
   renderCtx: render.Context;
-  pointer: canvas.PointerContext;
+  pointer: render.PointerContext;
   stopListeningRestore?: destructor.Destructor;
   stopListeningPointer?: destructor.Destructor;
   // The pointer was over the plot or one of its parts when it last moved.
@@ -192,7 +195,7 @@ export class LinePlot
     this.internal.stopListeningRestore = this.internal.renderCtx.onRestore(() => {
       if (this.state.visible) this.requestRender("layout");
     });
-    const pointer = canvas.PointerContext.use(ctx);
+    const pointer = render.PointerContext.use(ctx);
     this.internal.pointer = pointer;
     this.internal.stopListeningPointer?.();
     this.internal.stopListeningPointer = pointer.onChange(() => {
@@ -247,12 +250,16 @@ export class LinePlot
       this.setState((p) => ({ ...p, loading, fetching }));
   }
 
-  private syncBreaks(gaps: readonly Gap[]): void {
+  // syncBreaks sets the counts of the breaks of x1, and the break under the pointer.
+  private syncBreaks(x1: Axis | undefined): void {
+    const gaps = x1?.layout.gaps ?? [];
     const open = gaps.filter((g) => g.open).length;
     const breaks = { open, closed: gaps.length - open };
+    const hoveredBreak = x1?.element.hoveredBreak ?? null;
     const prev = this.state.breaks;
-    if (prev.open !== breaks.open || prev.closed !== breaks.closed)
-      this.setState((p) => ({ ...p, breaks }));
+    const counted = prev.open === breaks.open && prev.closed === breaks.closed;
+    if (counted && hoveredBreak === this.state.hoveredBreak) return;
+    this.setState((p) => ({ ...p, breaks: counted ? p.breaks : breaks, hoveredBreak }));
   }
 
   getSeams(): number[] {
@@ -262,7 +269,7 @@ export class LinePlot
   getBreakChange(req: BreaksRequest): BreaksChange | null {
     const x1 = this.axes.find(isX1);
     if (x1 == null) return null;
-    return x1.breaks(this.state, req, this.calculatePlot());
+    return x1.breaks(this.state, req);
   }
 
   getXBounds(positions: bounds.Bounds): AxesBounds {
@@ -285,10 +292,6 @@ export class LinePlot
         return [a.state.axisKey ?? a.key, positions];
       }),
     );
-  }
-
-  private calculatePlot(): box.Box {
-    return grid.visualizationBox(this.state.tracks, this.state.container);
   }
 
   private render(canvases: render.CanvasVariant[]): void {
@@ -397,7 +400,8 @@ export class LinePlot
     // Elements lay out with the pointer only while it is over the plot itself. A hit
     // also takes it over a child, such as the range strip.
     const at = pointer.at(this.path);
-    const x1 = axes.find(({ element }) => isX1(element))?.layout;
+    const x1Axis = axes.find(({ element }) => isX1(element));
+    const x1 = x1Axis?.layout;
     const entries = axes.flatMap(({ element, layout }) => [
       render.entry(element, layout),
       ...layout.children,
@@ -446,7 +450,7 @@ export class LinePlot
         errors.push(err);
       }
     });
-    this.syncBreaks(x1?.gaps ?? []);
+    this.syncBreaks(x1Axis);
   }
 
   requestRender(

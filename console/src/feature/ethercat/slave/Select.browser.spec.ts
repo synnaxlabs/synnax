@@ -26,7 +26,6 @@ const renderSelect = async (
 ) =>
   await renderSelectInForm(
     {
-      make: "ethercat",
       icon: EtherCAT.Device.HARDWARE.icon,
       onConfigure,
       source: EtherCAT.Slave.SELECT_SOURCE,

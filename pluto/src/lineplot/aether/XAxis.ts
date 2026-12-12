@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, bounds, box, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { array, bounds, box, TimeRange, TimeStamp, type xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import {
@@ -32,6 +32,7 @@ import type { Strip } from "@/lineplot/aether/frame";
 import { YAxis, type YAxisLayout } from "@/lineplot/aether/YAxis";
 import { range } from "@/lineplot/range/aether";
 import { axis } from "@/vis/axis";
+import { grid } from "@/vis/grid";
 import { render } from "@/vis/render";
 
 export const xAxisStateZ = baseAxisStateZ;
@@ -39,21 +40,17 @@ export const xAxisStateZ = baseAxisStateZ;
 // The band over a seam ends this many pixels short of the mark on the axis.
 const BAND_GAP = 2;
 
-/** Where a click lands: a click on the plot finds only closed breaks. */
-const breakSourceZ = z.enum(["plot", "axis"]);
-export type BreakSource = z.infer<typeof breakSourceZ>;
-
 /**
- * Opens or closes the break under a click, opens or closes every break, or sets the
- * open breaks to the given gap starts.
+ * Opens or closes the break of one gap, opens it only, opens or closes every break, or
+ * sets the open breaks to the given gap starts.
  */
 const breakActionZ = z.discriminatedUnion("variant", [
   z.object({
     variant: z.literal("toggle"),
-    /** The x of the click, in pixels from the left of the canvas. */
-    x: z.number(),
-    source: breakSourceZ,
+    /** The lower bound of the gap, as the hit of the axis gives it. */
+    lower: z.number(),
   }),
+  z.object({ variant: z.literal("open"), lower: z.number() }),
   z.object({ variant: z.literal("all"), open: z.boolean() }),
   z.object({ variant: z.literal("set"), open: z.array(z.number()) }),
 ]);
@@ -94,6 +91,8 @@ export interface XAxisLayout {
   plot: box.Box;
   /** The ticks of the axis, or null when the frame does not draw them. */
   axis: axis.Layout | null;
+  /** The box of the ticks beside the plot, where the marks of the breaks sit. */
+  ticks: box.Box | null;
   /** The height of the tallest range strip, which the bands of the breaks cross. */
   strip: number;
   /** The height of each range strip that draws in the frame, 0 for a hidden one. */
@@ -114,11 +113,12 @@ const PASSES = [AXES, BREAKS];
 
 export class XAxis
   extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provider>
-  implements render.Element<AxisLayoutContext, XAxisLayout>
+  implements render.Element<AxisLayoutContext, XAxisLayout, Gap>
 {
   static readonly TYPE = "XAxis";
   override schema = baseAxisStateZ;
   readonly passes = PASSES;
+  private hovered: number | null = null;
 
   /**
    * Lays out the axis and each y axis, line, rule, and range strip that draws in the
@@ -139,6 +139,7 @@ export class XAxis
       gaps: this.gaps(coordinates, traces, ctx),
       plot,
       axis: this.layoutAxis(ctx, segments[0].decimalToDataScale, segments, openBreaks),
+      ticks: this.ticks(ctx),
       strip: 0,
       strips: [],
       yAxes: [],
@@ -184,21 +185,40 @@ export class XAxis
     return layout;
   }
 
-  draw(layout: XAxisLayout, { pass }: render.DrawContext<never>): void {
+  /**
+   * @returns the gap whose break is under point. In the breaks pass, it is a closed gap
+   * whose band runs through the plot or a range strip. In the axes pass, it is any gap
+   * whose mark is on the ticks.
+   */
+  hit(layout: XAxisLayout, point: xy.XY, pass: render.Pass): Gap | null {
+    const { coordinates, plot, ticks } = layout;
+    const onTicks = pass === AXES;
+    const area = onTicks ? ticks : this.band(layout);
+    if (area == null || !box.contains(area, point)) return null;
+    const width = box.width(plot);
+    const position = (point.x - box.left(plot)) / width;
+    return coordinates.gapAt(position, BREAK_HIT_DISTANCE / width, !onTicks);
+  }
+
+  draw(layout: XAxisLayout, { pass }: render.DrawContext<Gap>): void {
     if (pass === AXES) this.drawAxis(layout.axis);
     else this.drawBreaks(layout);
+  }
+
+  afterDraw(_: XAxisLayout, hit: Gap | null): void {
+    this.hovered = hit?.bounds.lower ?? null;
+  }
+
+  /** The lower bound of the gap whose break was under the pointer, or null. */
+  get hoveredBreak(): number | null {
+    return this.hovered;
   }
 
   /**
    * @returns the open breaks after the action of req, and the boxes of req mapped so
    * each holds the same values, or null when the action changes nothing.
-   * @param plot - the plot region, in pixels from the top left of the canvas.
    */
-  breaks(
-    props: CoordinatesProps,
-    req: BreaksRequest,
-    plot: box.Box,
-  ): BreaksChange | null {
+  breaks(props: CoordinatesProps, req: BreaksRequest): BreaksChange | null {
     const { action, viewport } = req;
     const before = this.coordinates({ ...props, viewport });
     const shown = before.gaps.filter((g) => g.open).map((g) => g.bounds.lower);
@@ -207,11 +227,8 @@ export class XAxis
       openBreaks = action.open ? before.gaps.map((g) => g.bounds.lower) : [];
     else if (action.variant === "set") openBreaks = action.open;
     else {
-      const width = box.width(plot);
-      const position = (action.x - box.left(plot)) / width;
-      const hit = BREAK_HIT_DISTANCE / width;
-      const gap = before.gapAt(position, hit, action.source === "plot");
-      if (gap == null) return null;
+      const gap = before.gaps.find((g) => g.bounds.lower === action.lower);
+      if (gap == null || (gap.open && action.variant === "open")) return null;
       const { lower } = gap.bounds;
       openBreaks = gap.open ? shown.filter((l) => l !== lower) : [...shown, lower];
     }
@@ -325,14 +342,14 @@ export class XAxis
   // drawBreaks draws a band over each seam in view, through the plot and the range
   // strip, so a line stops short of the seam on each side. The band ends short of the
   // mark on the axis, which it would hide.
-  private drawBreaks({ plot, coordinates, strip }: XAxisLayout): void {
+  private drawBreaks(layout: XAxisLayout): void {
+    const { plot, coordinates } = layout;
     if (coordinates.segments.length < 2) return;
     const { theme, render: r } = this.internal;
     const { upper2d } = r;
-    const clear = axis.BREAK_HEIGHT / 2 + BAND_GAP;
-    const atTop = this.state.location === "top";
-    const top = box.top(plot) - strip + (atTop ? clear : 0);
-    const bottom = box.bottom(plot) - (atTop ? 0 : clear);
+    const band = this.band(layout);
+    const top = box.top(band);
+    const bottom = box.bottom(band);
     coordinates.segments.slice(1).forEach(({ position }) => {
       const x = box.left(plot) + position.lower * box.width(plot);
       if (x <= box.left(plot) || x >= box.right(plot)) return;
@@ -357,6 +374,29 @@ export class XAxis
 
   private traces(): Trace[] {
     return this.yAxes.flatMap((el) => el.traces());
+  }
+
+  // ticks returns the box of the ticks in the track of the axis, which sit next to the
+  // plot.
+  private ticks({ tracks, container, plot }: AxisLayoutContext): box.Box | null {
+    const track = tracks[this.trackKey];
+    if (track == null || track.ticks === 0) return null;
+    const { y } = grid.position(this.trackKey, tracks, container);
+    const top = this.state.location === "top" ? y + track.size - track.ticks : y;
+    return box.construct(
+      { x: box.left(plot), y: top },
+      { x: box.right(plot), y: top + track.ticks },
+    );
+  }
+
+  // band returns the box that the band of each break spans.
+  private band({ plot, strip }: XAxisLayout): box.Box {
+    const clear = axis.BREAK_HEIGHT / 2 + BAND_GAP;
+    const atTop = this.state.location === "top";
+    return box.construct(
+      { x: box.left(plot), y: box.top(plot) - strip + (atTop ? clear : 0) },
+      { x: box.right(plot), y: box.bottom(plot) - (atTop ? 0 : clear) },
+    );
   }
 }
 

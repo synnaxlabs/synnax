@@ -13,7 +13,6 @@ package lsp
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"runtime/debug"
 	"strings"
@@ -32,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
@@ -90,6 +90,10 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	MaxDebounceDelay time.Duration
+	// FaultGuard checks each panic that the server recovers from an analysis.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
 	// Instrumentation is used for logging, tracing, metrics, etc.
 	//
 	// [OPTIONAL]
@@ -119,6 +123,8 @@ func (c Config) Override(other Config) Config {
 	c.RepublishTimeout = override.Numeric(c.RepublishTimeout, other.RepublishTimeout)
 	c.DebounceDelay = override.Numeric(c.DebounceDelay, other.DebounceDelay)
 	c.MaxDebounceDelay = override.Numeric(c.MaxDebounceDelay, other.MaxDebounceDelay)
+	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
+	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
 	return c
 }
 
@@ -571,6 +577,7 @@ func (s *Server) recoverAnalysis(onPanic func(error)) {
 		zap.Any("panic", r),
 		zap.ByteString("stack", debug.Stack()),
 	)
+	s.cfg.FaultGuard.Check(r)
 	onPanic(ErrAnalysisPanic)
 }
 
@@ -605,14 +612,14 @@ func (s *Server) analyzeFunctionBlock(
 	content string,
 	cfg parser.Config,
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
-	t, err := parser.ParseBlock(fmt.Sprintf("{%s}", content), cfg)
+	t, err := parser.ParseBody(content, cfg)
 	if err != nil {
-		docDiag := unwrapDiagnostics(*err)
+		docDiag := *parser.UnwrapDiagnostics(err, content)
 		return translateDiagnostics(docDiag), ir.IR{}, nil
 	}
 	aCtx := acontext.NewRoot(ctx, t, s.cfg.NewRoot()).WithConfig(cfg)
 	statement.AnalyzeFunctionBody(aCtx)
-	docDiag := unwrapDiagnostics(*aCtx.Diagnostics)
+	docDiag := *parser.UnwrapDiagnostics(aCtx.Diagnostics, content)
 	pDiagnostics := translateDiagnostics(docDiag)
 	return pDiagnostics, ir.IR{Symbols: aCtx.Scope}, docDiag
 }

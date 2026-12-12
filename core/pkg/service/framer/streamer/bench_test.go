@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -81,6 +82,11 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		Group:   groupSvc,
 	})
 	channelSvc = mustOpen(b, "channel service", channelSvc, err)
+	calcSvc, err := calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
+		DB:      node.DB,
+		Channel: channelSvc,
+	})
+	calcSvc = mustOpen(b, "calculation record service", calcSvc, err)
 	writerSvc, err := writer.NewService(writer.ServiceConfig{
 		DB:      node.DB,
 		Framer:  node.Framer,
@@ -88,10 +94,11 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	})
 	writerSvc = mustOpen(b, "writer service", writerSvc, err)
 	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
-		DB:      node.DB,
-		Channel: channelSvc,
-		Status:  statusSvc,
-		Group:   groupSvc,
+		DB:          node.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groupSvc,
 	})
 	channelGraph = mustOpen(b, "channel calculation graph", channelGraph, err)
 	calc, err := calculation.OpenService(ctx, calculation.ServiceConfig{
@@ -99,6 +106,7 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		Framer:       node.Framer,
 		Writer:       writerSvc,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	})
 	calc = mustOpen(b, "calculation service", calc, err)
@@ -112,11 +120,22 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		ctx:  ctx,
 		node: node,
 		closer: io.MultiCloser{
-			calc, channelSvc, statusSvc, labelSvc, groupSvc, node,
+			node,
+			groupSvc,
+			labelSvc,
+			statusSvc,
+			channelSvc,
+			calcSvc,
+			channelGraph,
+			calc,
+		},
+		channelSvc: channelSvc,
+		creator: calctestutil.Creator{
+			DB:          node.DB,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
 		},
 		stopCalc:    xtestutil.GoRun(ctx, calc.Run),
-		channelSvc:  channelSvc,
-		creator:     calctestutil.Creator{DB: node.DB, Channel: channelSvc},
 		streamerSvc: streamerSvc,
 	}
 }

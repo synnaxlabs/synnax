@@ -59,8 +59,8 @@ export interface Element<C extends LayoutContext, L, H = never> {
   readonly passes: readonly Pass[];
   /** @returns what the element draws until it lays out again. */
   layout: (ctx: C) => L;
-  /** @returns what the element drew at point, or null. */
-  hit?: (layout: L, point: xy.XY) => H | null;
+  /** @returns what the element drew at point in pass, or null. */
+  hit?: (layout: L, point: xy.XY, pass: Pass) => H | null;
   /**
    * Draws the layout in the pass of ctx. It can leave the transform, clip, and styles
    * of a 2D canvas set: the view puts them back after each element.
@@ -91,8 +91,11 @@ export const isElement = <
 /** An element and the layout that it made for this frame. */
 export interface Entry {
   readonly passes: readonly Pass[];
-  /** Asks the element what it drew at point. @returns true when it drew something. */
-  hit: (point: xy.XY) => boolean;
+  /**
+   * Asks the element what it drew at point in pass.
+   * @returns true when it drew something.
+   */
+  hit: (point: xy.XY, pass: Pass) => boolean;
   draw: (pass: Pass) => void;
   afterDraw: () => void;
 }
@@ -105,8 +108,8 @@ export const entry = <C extends LayoutContext, L, H>(
   let hit: H | null = null;
   return {
     passes: element.passes,
-    hit: (point) => {
-      hit = element.hit?.(layout, point) ?? null;
+    hit: (point, pass) => {
+      hit = element.hit?.(layout, point, pass) ?? null;
       return hit != null;
     },
     draw: (pass) => element.draw(layout, { pass, hit }),
@@ -122,8 +125,9 @@ export const drawsOn = (
 
 /**
  * Gives point to the element drawn on top of it. The passes ask from the last down, and
- * inside a pass the entries ask in reverse order. Only the first element that drew
- * something at point keeps its hit.
+ * inside a pass the entries ask in reverse order. An element asks once in each of its
+ * passes, so what it draws in a low pass stays under what others draw above it. Only
+ * the first element that drew something at point keeps its hit.
  * @returns the entry that took the hit, or null.
  */
 export const findHit = (
@@ -131,13 +135,10 @@ export const findHit = (
   entries: readonly Entry[],
   point: xy.XY,
 ): Entry | null => {
-  const asked = new Set<Entry>();
   for (let p = passes.length - 1; p >= 0; p--)
     for (let e = entries.length - 1; e >= 0; e--) {
       const en = entries[e];
-      if (asked.has(en) || !en.passes.includes(passes[p])) continue;
-      asked.add(en);
-      if (en.hit(point)) return en;
+      if (en.passes.includes(passes[p]) && en.hit(point, passes[p])) return en;
     }
   return null;
 };
@@ -146,30 +147,41 @@ export const findHit = (
  * Draws entries pass by pass, in order inside each pass, on canvases only. After each
  * element, it puts back the transform, clip, and styles of the 2D canvas of the pass,
  * so an element can leave them set. An element that throws does not stop the others.
+ * Each pass that draws an entry counts in the render stats.
  * @returns the errors that the draws threw, in draw order.
  */
 export const drawPasses = (
   passes: readonly Pass[],
   entries: readonly Entry[],
   canvases: readonly CanvasVariant[],
-  renderCtx: Pick<Context, Canvas2DVariant>,
+  renderCtx: Pick<Context, Canvas2DVariant | "stats">,
 ): unknown[] => {
   const errors: unknown[] = [];
+  const { stats } = renderCtx;
   passes.forEach((pass) => {
     if (!canvases.includes(pass.canvas)) return;
     const canvas = pass.canvas === "gl" ? null : renderCtx[pass.canvas];
-    entries.forEach((en) => {
-      if (!en.passes.includes(pass)) return;
-      const saves = canvas?.saves ?? 0;
-      canvas?.save();
-      try {
-        en.draw(pass);
-      } catch (e) {
-        errors.push(e);
-      } finally {
-        while (canvas != null && canvas.saves > saves) canvas.restore();
-      }
-    });
+    let begun = false;
+    try {
+      entries.forEach((en) => {
+        if (!en.passes.includes(pass)) return;
+        if (!begun) {
+          stats.beginPass(pass.key);
+          begun = true;
+        }
+        const saves = canvas?.saves ?? 0;
+        canvas?.save();
+        try {
+          en.draw(pass);
+        } catch (e) {
+          errors.push(e);
+        } finally {
+          while (canvas != null && canvas.saves > saves) canvas.restore();
+        }
+      });
+    } finally {
+      if (begun) stats.endPass();
+    }
   });
   return errors;
 };

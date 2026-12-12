@@ -58,6 +58,8 @@ func (b *Broker) Patch(c patch.Cursor) error {
 		return patch.Value(&b.Writes, c.Next())
 	case "edge_commands":
 		return patch.Value(&b.EdgeCommands, c.Next())
+	case "group":
+		return patch.OptionalValue(&b.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}

@@ -48,7 +48,7 @@ const stubLineStateZ = z.object({
   /** The reason the line asks the plot to draw again on each update, if any. */
   request: render.renderReasonZ.optional(),
   /** The priority the line asks for with its reason, if any. */
-  priority: z.enum(["high", "low"]).optional(),
+  priority: render.priorityZ.optional(),
 });
 
 // Line needs a live GL context, so a stub with its TYPE stands in for the walk.
@@ -743,6 +743,151 @@ describe("LinePlot breaks", () => {
   );
 });
 
+describe("LinePlot break hits", () => {
+  const synnax = createTestClient();
+  const teardowns: (() => void)[] = [];
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const teardown of teardowns) teardown();
+    teardowns.length = 0;
+  });
+  const X1 = `${lineplot.XAxis.TYPE}-x1`;
+  const STRIP = `${range.Provider.TYPE}-ranges`;
+
+  // mount mounts x1 with a label and two minutes a day apart from start, and draws it.
+  // The range strip draws every range in its window, so start is a random day in years
+  // that the ranges of other specs never reach. The specs of the strip use 1975 on, and
+  // the ranges of the other specs on the Core sit within seconds of 1970 or near now.
+  const mount = (core = false): { p: GLPlot; start: TimeStamp } => {
+    const start = new TimeStamp([1971, 1, 1]).add(
+      TimeSpan.days(Math.floor(Math.random() * 1400)),
+    );
+    const p = mountGLPlot(teardowns, core);
+    p.setAxes("x1", { type: "time", autoBoundPadding: 0, label: "Time" });
+    [0, DAY].forEach((offset, i) => {
+      const lower = Number(start.valueOf()) + offset;
+      p.setLine(["x1", "y1", `l${i}`], [lower, lower + MINUTE], [0, 1]);
+    });
+    p.render();
+    return { p, start };
+  };
+
+  // gapOf returns the lower bound of the gap of x1.
+  const gapOf = (p: GLPlot): number => {
+    const change = p.plot.getBreakChange({
+      action: { variant: "all", open: true },
+      viewport: box.DECIMAL,
+      held: [],
+      selection: box.ZERO,
+    });
+    const lower = change?.openBreaks[0];
+    if (lower == null) throw new Error("x1 has no gap");
+    return lower;
+  };
+
+  // seamX returns the x on the canvas of the closed break of x1.
+  const seamX = (p: GLPlot): number => {
+    const r = p.region();
+    const [seam] = p.plot.getSeams();
+    return box.left(r) + seam * box.width(r);
+  };
+
+  // ticksY returns the y on the canvas of the middle of the ticks of x1, and of its
+  // label.
+  const ticksY = (p: GLPlot): { ticks: number; label: number } => {
+    const { tracks, container } = p.plot.state;
+    const { ticks, size } = tracks[X1];
+    const { y } = grid.position(X1, tracks, container);
+    expect(size).toBeGreaterThan(ticks);
+    return { ticks: y + ticks / 2, label: y + (ticks + size) / 2 };
+  };
+
+  // hovered moves the pointer over target, draws the frame that the move asks for, and
+  // returns the break that the plot reports under the pointer.
+  const hovered = (p: GLPlot, position: xy.XY, target = p.path): number | null => {
+    p.point(position, target);
+    p.render();
+    return p.plot.state.hoveredBreak;
+  };
+
+  it("should report the closed break whose band is under the pointer", () => {
+    const { p } = mount();
+    const { y } = box.center(p.region());
+    expect(hovered(p, { x: seamX(p), y })).toBe(gapOf(p));
+    expect(hovered(p, { x: seamX(p) + 20, y })).toBeNull();
+  });
+
+  it("should report no break once the pointer leaves the plot", () => {
+    const { p } = mount();
+    const position = { x: seamX(p), y: box.center(p.region()).y };
+    expect(hovered(p, position)).toBe(gapOf(p));
+    expect(hovered(p, position, ["other"])).toBeNull();
+  });
+
+  it("should report the break of a mark on the ticks, open or closed", () => {
+    const { p } = mount();
+    const axis = [...p.path, "x1"];
+    const gap = gapOf(p);
+    const y = ticksY(p);
+    expect(hovered(p, { x: seamX(p), y: y.ticks }, axis)).toBe(gap);
+    expect(hovered(p, { x: seamX(p), y: y.label }, axis)).toBeNull();
+    p.setPlot({ openBreaks: [gap] });
+    p.render();
+    const props = { hold: false, breaksHidden: false, viewport: box.DECIMAL };
+    const coordinates = p.xAxis("x1").coordinates({ ...props, openBreaks: [gap] });
+    const r = p.region();
+    const x = box.left(r) + coordinates.mark(coordinates.gaps[0]) * box.width(r);
+    expect(hovered(p, { x, y: ticksY(p).ticks }, axis)).toBe(gap);
+    // The band of an open break is gone, so the plot finds only closed breaks.
+    expect(hovered(p, { x, y: box.center(r).y })).toBeNull();
+  });
+
+  it("should report no break while the breaks are hidden", () => {
+    const { p } = mount();
+    const x = seamX(p);
+    const y = ticksY(p);
+    p.setPlot({ breaksHidden: true });
+    p.render();
+    expect(hovered(p, { x, y: box.center(p.region()).y })).toBeNull();
+    expect(hovered(p, { x, y: y.ticks }, [...p.path, "x1"])).toBeNull();
+  });
+
+  it("should give the hit to the band of a break over a range bar that crosses it", async () => {
+    const { p, start } = mount(true);
+    const [created] = await synnax.ranges.create([
+      {
+        name: `across-${id.create()}`,
+        timeRange: new TimeRange(
+          start.add(TimeSpan.seconds(30)),
+          start.add(TimeSpan.DAY).add(TimeSpan.seconds(30)),
+        ),
+        color: { type: "fixed", value: "#7C3AED" },
+      },
+    ]);
+    teardowns.push(() => void synnax.ranges.delete([created.key]));
+    const strip = [...p.path, "x1", "ranges"];
+    p.set(["x1", "ranges"], range.Provider.TYPE, { hovered: null, count: 0 });
+    // The first draw of the strip waits for the fetch of a new client.
+    await expect
+      .poll(
+        () => {
+          p.render();
+          return p.plot.state.tracks[STRIP]?.size ?? 0;
+        },
+        { timeout: 10_000 },
+      )
+      .toBeGreaterThan(0);
+    // The plot box moves down for the strip in the frame after.
+    p.render();
+    const afterDraw = vi.spyOn(range.Provider.prototype, "afterDraw");
+    const y = box.top(p.region()) - p.plot.state.tracks[STRIP].size / 2;
+    expect(hovered(p, { x: seamX(p) - 40, y }, strip)).toBeNull();
+    expect(afterDraw.mock.lastCall?.[1]).not.toBeNull();
+    expect(hovered(p, { x: seamX(p), y }, strip)).toBe(gapOf(p));
+    expect(afterDraw.mock.lastCall?.[1]).toBeNull();
+  });
+});
+
 describe("LinePlot trace spans", () => {
   const teardowns: (() => void)[] = [];
   afterEach(() => {
@@ -1272,7 +1417,7 @@ describe("LinePlot frames", () => {
     const position = { x: 500, y: 5 };
     p.point(position, [...p.path, "x1", "ranges"]);
     p.render();
-    expect(hit).toHaveBeenCalledWith(expect.anything(), position);
+    expect(hit).toHaveBeenCalledWith(expect.anything(), position, range.STRIPS);
     expect(laidOut.mock.lastCall?.[0].pointer).toBeNull();
   });
 

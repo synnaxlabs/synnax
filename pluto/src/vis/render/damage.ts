@@ -7,9 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box } from "@synnaxlabs/x";
+import { box, type destructor, xy } from "@synnaxlabs/x";
 
-import type { Canvas2DVariant, Context } from "@/vis/render/context";
+import type { aether } from "@/aether/aether";
+import {
+  type Canvas2DVariant,
+  type CanvasVariant,
+  Context,
+} from "@/vis/render/context";
+import { control, type RenderReason } from "@/vis/render/controller";
 import {
   drawPasses,
   type Element,
@@ -18,6 +24,7 @@ import {
   type LayoutContext,
   type Pass,
 } from "@/vis/render/element";
+import { type Priority, priorityOf, type Renderer } from "@/vis/render/loop";
 
 /** A layout that knows where its element draws. */
 export interface BoxedLayout {
@@ -117,7 +124,7 @@ export class Damage<C extends LayoutContext, L extends BoxedLayout | null> {
     elements: readonly KeyedElement<C, L>[],
     ctx: C,
     damage: readonly box.Box[],
-    renderCtx: Pick<Context, Canvas2DVariant>,
+    renderCtx: Pick<Context, Canvas2DVariant | "stats">,
   ): unknown[] {
     this.takeAll();
     const drawn: Entry[] = [];
@@ -172,5 +179,97 @@ export class Damage<C extends LayoutContext, L extends BoxedLayout | null> {
       this.layouts.delete(el.key);
       return null;
     }
+  }
+}
+
+/** What a view gives its {@link DamageView}. */
+export interface DamageViewProps<
+  C extends LayoutContext,
+  L extends BoxedLayout | null,
+> {
+  /** Names the view's request in the loop. */
+  key: string;
+  passes: readonly Pass[];
+  canvases: CanvasVariant[];
+  /** Returns the elements of the view, in draw order. */
+  elements: () => readonly KeyedElement<C, L>[];
+  layoutContext: () => C;
+  /** Draws the view. It calls {@link DamageView.draw} with the damage it gets. */
+  render: Renderer;
+}
+
+/** The state of a view that its {@link DamageView} reads on each update. */
+export interface DamageViewState {
+  visible: boolean;
+  region: box.Box;
+  clearOverScan: xy.Crude;
+}
+
+/** Asks the render loop to draw a view, and draws only the elements that changed. */
+export class DamageView<C extends LayoutContext, L extends BoxedLayout | null> {
+  private readonly props: DamageViewProps<C, L>;
+  private readonly damage = new Damage<C, L>();
+  private renderCtx: Context;
+  private state: DamageViewState | null = null;
+  private stopListeningRestore?: destructor.Destructor;
+
+  constructor(ctx: aether.Context, props: DamageViewProps<C, L>) {
+    this.props = props;
+    this.renderCtx = Context.use(ctx);
+  }
+
+  /**
+   * Marks every element, since a change of state can move each of them. Asks for a
+   * frame while the view is visible, and drops the view's request while it is hidden.
+   */
+  update(ctx: aether.Context, state: DamageViewState): void {
+    this.renderCtx = Context.use(ctx);
+    this.state = state;
+    this.damage.mark();
+    this.stopListeningRestore?.();
+    this.stopListeningRestore = this.renderCtx.on2DRestore(() => {
+      this.damage.mark();
+      this.request("layout");
+    });
+    control(ctx, (reason, priority, key) => {
+      this.damage.mark(key);
+      this.request(reason, priority);
+    });
+    if (state.visible) this.request("layout");
+    else this.renderCtx.loop.remove(this.props.key);
+  }
+
+  /** Stops asking for frames, and drops the view's request. Call it on a delete. */
+  delete(): void {
+    this.stopListeningRestore?.();
+    this.renderCtx.loop.remove(this.props.key);
+  }
+
+  /** Draws each element that meets damage, and returns the errors they threw. */
+  draw(damage: readonly box.Box[]): unknown[] {
+    const { passes, elements, layoutContext } = this.props;
+    return this.damage.draw(
+      passes,
+      elements(),
+      layoutContext(),
+      damage,
+      this.renderCtx,
+    );
+  }
+
+  private request(reason: RenderReason, priority: Priority = priorityOf(reason)): void {
+    const { renderCtx, state } = this;
+    if (state == null || !state.visible) return;
+    const { key, canvases, elements, layoutContext, render } = this.props;
+    renderCtx.loop.set({
+      key,
+      render,
+      priority,
+      canvases,
+      region: box.construct(state.region),
+      overscan: xy.construct(state.clearOverScan),
+      damage: () => this.damage.collect(elements(), layoutContext(), renderCtx.dpr),
+      reason,
+    });
   }
 }
