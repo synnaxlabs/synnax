@@ -18,6 +18,10 @@ import type { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { Channel } from "@/platform/channel";
 import {
+  createTestCalculatedChannel,
+  getExpressionEditorURI,
+} from "@/platform/channel/testutil";
+import {
   findButton,
   getSwitch,
   type ModalOpenerHandle,
@@ -179,6 +183,25 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         ).toBe(ch.name),
       );
       expect(screen.queryByText("Create more")).toBeNull();
+    });
+  });
+
+  describe("expression document", () => {
+    it("should open the expression of an edited channel at the channel", async () => {
+      const ch = await createTestCalculatedChannel(client);
+      await openModal({ channelKey: ch.key });
+      await waitFor(() =>
+        expect(getExpressionEditorURI()).toMatch(
+          new RegExp(`^arc://block/channel:${ch.key}/[^/#]+#`),
+        ),
+      );
+    });
+
+    it("should open the expression of a new channel at no resource", async () => {
+      await openModal();
+      await waitFor(() =>
+        expect(getExpressionEditorURI()).toMatch(/^arc:\/\/block\/[^/#]+#/),
+      );
     });
   });
 

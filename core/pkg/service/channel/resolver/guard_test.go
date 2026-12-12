@@ -25,8 +25,11 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("BareGuard", Ordered, func() {
@@ -76,6 +79,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 			db,
 			lookups,
 			resolver.NewChecked(svc, db, lookups),
+			nil,
 			keys,
 			allowed,
 		))
@@ -87,9 +91,25 @@ var _ = Describe("BareGuard", Ordered, func() {
 		guard.Bind(root)
 		return root, guard
 	}
-	// compileAs compiles raw against a root that guards the kept channels with keys for
-	// the reader allowed, and returns the error of the compile or of the check of the
-	// guard. hidden hides channel names from the diagnostics of the root.
+	// compileLocated compiles raw against a root that guards the kept channels with
+	// keys for the reader allowed, and returns the error of the compile or of the guard
+	// check with locate. hidden hides channel names from the root's diagnostics.
+	compileLocated := func(
+		ctx context.Context,
+		allowed func(resource.ID) bool,
+		hidden bool,
+		raw string,
+		locate func(string) []protocol.Range,
+		keys ...channel.Key,
+	) error {
+		GinkgoHelper()
+		root, guard := guarded(ctx, allowed, hidden, keys...)
+		if _, err := arc.CompileText(ctx, arc.Text{Raw: raw}, root); err != nil {
+			return err
+		}
+		return guard.Check(ctx, locate)
+	}
+	// compileAs is compileLocated with no locate.
 	compileAs := func(
 		ctx context.Context,
 		allowed func(resource.ID) bool,
@@ -98,16 +118,47 @@ var _ = Describe("BareGuard", Ordered, func() {
 		keys ...channel.Key,
 	) error {
 		GinkgoHelper()
-		root, guard := guarded(ctx, allowed, hidden, keys...)
-		if _, err := arc.CompileText(ctx, arc.Text{Raw: raw}, root); err != nil {
-			return err
-		}
-		return guard.Check(ctx)
+		return compileLocated(ctx, allowed, hidden, raw, nil, keys...)
 	}
 	// compile compiles raw as compileAs does for any reader, with channel names shown.
 	compile := func(ctx context.Context, raw string, keys ...channel.Key) error {
 		GinkgoHelper()
 		return compileAs(ctx, nil, false, raw, keys...)
+	}
+
+	// subjectGuarded returns a root whose channel resolver is a BareGuard for the kept
+	// channels with keys, over a resolver for a subject that cannot retrieve the folder
+	// hidden, and that guard. With stored, the guard reads paths with a resolver that
+	// sees every folder, as a stored compile does.
+	subjectGuarded := func(
+		ctx context.Context,
+		hidden group.Key,
+		stored bool,
+		keys ...channel.Key,
+	) (*symbol.Symbol, *resolver.BareGuard) {
+		GinkgoHelper()
+		subject := func(context.Context) (func(resource.ID) bool, error) {
+			return func(id resource.ID) bool {
+				return id != group.ResourceID(hidden)
+			}, nil
+		}
+		var paths arc.SymbolResolver
+		if stored {
+			paths = resolver.New(svc, db)
+		}
+		guard := MustSucceed(resolver.NewBareGuard(
+			ctx,
+			svc,
+			db,
+			&resolver.Lookups{},
+			resolver.NewSubject(svc, db, subject),
+			paths,
+			keys,
+			nil,
+		))
+		root := symbol.NewRoot(guard, stl.NewSymbols())
+		guard.Bind(root)
+		return root, guard
 	}
 
 	Describe("Resolve", func() {
@@ -139,6 +190,34 @@ var _ = Describe("BareGuard", Ordered, func() {
 			root, _ := guarded(ctx, nil, false, channel.Key(1<<31))
 			Expect(root.Resolve(ctx, name)).To(HaveField("ID", int(top)))
 		})
+
+		DescribeTable(
+			"Should decide whether Arc can read the path of a kept channel with paths, "+
+				"where the resolver of the guard does not see its folder",
+			func(
+				ctx SpecContext,
+				stored bool,
+				bound func(top, kept channel.Key) channel.Key,
+			) {
+				name := UniqueChannelName()
+				top := create(ctx, name, nil)
+				g := folder(ctx, "plant")
+				kept := create(ctx, name, g)
+				root, _ := subjectGuarded(ctx, *g, stored, top, kept)
+				Expect(root.Resolve(ctx, name)).
+					To(HaveField("ID", int(bound(top, kept))))
+			},
+			Entry(
+				"as the top-level channel with the resolver of the stored compile",
+				true,
+				func(top, _ channel.Key) channel.Key { return top },
+			),
+			Entry(
+				"as the kept channel with the resolver of the guard alone",
+				false,
+				func(_, kept channel.Key) channel.Key { return kept },
+			),
+		)
 	})
 
 	Describe("CheckChannels", func() {
@@ -413,6 +492,22 @@ var _ = Describe("BareGuard", Ordered, func() {
 				To(Succeed())
 		})
 
+		It("Should pass a text that reads the channel of a bare name that is kept "+
+			"beside a kept channel of the name in a folder that only the stored compile "+
+			"sees", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			top := create(ctx, name, nil)
+			g := folder(ctx, "plant")
+			kept := create(ctx, name, g)
+			root, guard := subjectGuarded(ctx, *g, true, top, kept)
+			MustSucceed(arc.CompileText(
+				ctx,
+				arc.Text{Raw: "func f() f64 { return " + name + " }"},
+				root,
+			))
+			Expect(guard.Check(ctx, nil)).To(Succeed())
+		})
+
 		It("Should pass a text that reads the kept channel by its path and the "+
 			"channel of its bare name", func(ctx SpecContext) {
 			name := UniqueChannelName()
@@ -457,6 +552,77 @@ var _ = Describe("BareGuard", Ordered, func() {
 					kept,
 				)).To(Succeed())
 			})
+
+		DescribeTable(
+			"Should place a diagnostic on each range that locate gives the bare name",
+			func(ctx SpecContext, place string, top bool, message string) {
+				name := UniqueChannelName()
+				if top {
+					create(ctx, name, nil)
+				}
+				kept := create(ctx, name, folder(ctx, place))
+				ranges := []protocol.Range{
+					{
+						Start: protocol.Position{Line: 0, Character: 22},
+						End:   protocol.Position{Line: 0, Character: 30},
+					},
+					{
+						Start: protocol.Position{Line: 0, Character: 33},
+						End:   protocol.Position{Line: 0, Character: 41},
+					},
+				}
+				var located []string
+				err := compileLocated(
+					ctx,
+					nil,
+					false,
+					"func f() f64 { return "+name+" + "+name+" }",
+					func(n string) []protocol.Range {
+						located = append(located, n)
+						return ranges
+					},
+					kept,
+				)
+				diag := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				Expect(*diag).To(HaveLen(2))
+				for i, d := range *diag {
+					Expect(d.Range).To(Equal(ranges[i]))
+					Expect(d.Message).To(ContainSubstring(`"` + name + `" ` + message))
+				}
+				Expect(located).To(Equal([]string{name}))
+			},
+			Entry(
+				"a read of a channel whose path Arc cannot read",
+				"Stand A",
+				false,
+				"reads",
+			),
+			Entry("a read that moved", "plant", true, "now reads"),
+		)
+
+		DescribeTable(
+			"Should give a diagnostic no position",
+			func(ctx SpecContext, locate func(string) []protocol.Range) {
+				name := UniqueChannelName()
+				kept := create(ctx, name, folder(ctx, "Stand A"))
+				err := compileLocated(
+					ctx,
+					nil,
+					false,
+					"func f() f64 { return "+name+" }",
+					locate,
+					kept,
+				)
+				diag := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				Expect(*diag).To(HaveLen(1))
+				Expect((*diag)[0].Range).To(BeZero())
+			},
+			Entry("with no locate", nil),
+			Entry(
+				"where locate gives no range",
+				func(string) []protocol.Range { return nil },
+			),
+		)
 	})
 
 	Describe("NewBareGuard", func() {
@@ -472,6 +638,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 				db,
 				lookups,
 				resolver.NewChecked(svc, db, lookups),
+				nil,
 				[]channel.Key{kept},
 				nil,
 			))

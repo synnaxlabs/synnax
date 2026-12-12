@@ -14,7 +14,9 @@ package arc
 import (
 	"context"
 	"io"
+	"net/url"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/samber/lo"
@@ -35,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -56,6 +59,7 @@ import (
 	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.lsp.dev/uri"
 )
 
 // ServiceConfig is the configuration for opening a Arc service.
@@ -90,6 +94,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Calculation reads the calculation of a channel whose expression an editor opens.
+	//
+	// [REQUIRED]
+	Calculation *calculation.Service
 	// Signals is used to broadcast collaborative-edit actions to the cluster.
 	//
 	// [OPTIONAL] - Defaults to nil.
@@ -153,6 +161,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Task = override.Nil(c.Task, other.Task)
 	c.MatchTasks = override.Nil(c.MatchTasks, other.MatchTasks)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.TextSweepQuiescence = override.Numeric(
@@ -180,6 +189,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("task", c.Task)
 	v.NotNil("match_tasks", c.MatchTasks)
 	v.NotNil("status", c.Status)
+	v.NotNil("calculation", c.Calculation)
 	v.NotNil("imex", c.ImEx)
 	v.Positive("task_sync_debounce", c.TaskSyncDebounce)
 	v.Positive("local_channel_limit", c.LocalChannelLimit)
@@ -245,6 +255,7 @@ func (s *Service) checkedRoot(
 		snap,
 		lookups,
 		channels,
+		nil,
 		keys,
 		nil,
 	)
@@ -319,8 +330,14 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 		return nil, err
 	}
 	return lsp.New(lsp.Config{
-		Instrumentation:  s.cfg.Child("lsp"),
-		NewRoot:          func() *symbol.Symbol { return s.newLSPRoot(cfg.Allowed) },
+		Instrumentation: s.cfg.Child("lsp"),
+		NewRoot:         func() *symbol.Symbol { return s.newLSPRoot(cfg.Allowed) },
+		NewDocumentRoot: func(
+			ctx context.Context,
+			doc uri.URI,
+		) (*symbol.Symbol, lsp.Check, error) {
+			return s.newDocumentRoot(ctx, cfg.Allowed, doc)
+		},
 		AllowDashedNames: s.allowDashedNames(),
 		OnRename: func(
 			ctx context.Context,
@@ -394,20 +411,140 @@ func moduleChanged(_ context.Context, r gorp.TxReader[Key, Arc]) (struct{}, bool
 func (s *Service) newLSPRoot(
 	allowed func(context.Context) (func(resource.ID) bool, error),
 ) *symbol.Symbol {
-	access := &readAccess{read: allowed}
-	readable := Match(func(ctx gorp.Context, _ Retrieve, a *Arc) (bool, error) {
-		return access.allows(ctx, a.ResourceID())
-	})
-	channels := resolver.NewConsistent(
-		resolver.NewSubject(s.cfg.Channel, s.cfg.DB, access.predicate),
-	)
+	access := s.newReadAccess(allowed)
+	return s.lspRoot(access, access.channels)
+}
+
+// lspRoot builds the root of an LSP analysis for access, which resolves channel names
+// with channels.
+func (s *Service) lspRoot(access *readAccess, channels symbol.Resolver) *symbol.Symbol {
 	return s.newRoot(
 		channels,
-		channels,
-		s.moduleSource(s.cfg.DB, readable),
+		access.channels,
+		s.moduleSource(s.cfg.DB, access.readable()),
 		s.modulePaths(access.allows),
 		false,
 	)
+}
+
+// newDocumentRoot builds the root and the check of each analysis of the document at
+// doc. When doc names a stored Arc, or the output channel of a calculation, that the
+// subject can retrieve, the check refuses what the stored compile refuses
+// (resolver.BareGuard). Any other document gets the root of newLSPRoot and no check.
+func (s *Service) newDocumentRoot(
+	ctx context.Context,
+	allowed func(context.Context) (func(resource.ID) bool, error),
+	doc uri.URI,
+) (*symbol.Symbol, lsp.Check, error) {
+	access := s.newReadAccess(allowed)
+	kept, ok, err := s.keptChannels(ctx, access, doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !ok {
+		return s.lspRoot(access, access.channels), nil, nil
+	}
+	predicate, err := access.predicate(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	guard, err := resolver.NewBareGuard(
+		ctx,
+		s.cfg.Channel,
+		s.cfg.DB,
+		new(resolver.Lookups),
+		access.channels,
+		resolver.NewConsistent(resolver.New(s.cfg.Channel, s.cfg.DB)),
+		kept,
+		predicate,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	root := s.lspRoot(access, guard)
+	guard.Bind(root)
+	return root, guard.Check, nil
+}
+
+// keptChannels returns the kept channels of the record that the document at doc edits,
+// and false when doc names no record that access allows.
+func (s *Service) keptChannels(
+	ctx context.Context,
+	access *readAccess,
+	doc uri.URI,
+) ([]channel.Key, bool, error) {
+	id, ok := documentResource(doc)
+	if !ok {
+		return nil, false, nil
+	}
+	if id.Type == resource.TypeArc {
+		if key, err := resource.ParseUUIDKey(id); err == nil {
+			return s.keptArcChannels(ctx, access, key)
+		}
+	}
+	if id.Type == resource.TypeChannel {
+		if key, err := channel.ParseKey(id.Key); err == nil {
+			return s.keptCalculationChannels(ctx, access, key)
+		}
+	}
+	return nil, false, nil
+}
+
+// documentResource returns the resource that the document at doc edits, which the first
+// segment of its path names. It returns false when the segment names none.
+func documentResource(doc uri.URI) (resource.ID, bool) {
+	u, err := url.Parse(string(doc))
+	if err != nil {
+		return resource.ID{}, false
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	id, err := resource.ParseID(first)
+	return id, err == nil
+}
+
+// keptArcChannels returns the reads and writes of the Arc with key, and false when no
+// Arc that access allows has the key.
+func (s *Service) keptArcChannels(
+	ctx context.Context,
+	access *readAccess,
+	key Key,
+) ([]channel.Key, bool, error) {
+	var arcs []Arc
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Where(access.readable()).
+		SkipMissingKeys().
+		Entries(&arcs).
+		Exec(ctx, s.cfg.DB); err != nil || len(arcs) == 0 {
+		return nil, false, err
+	}
+	b := arcs[0].Base()
+	return slices.Concat(b.Reads, b.Writes), true, nil
+}
+
+// keptCalculationChannels returns the reads of the calculation whose output is the
+// channel with key, and false when access refuses a retrieve of it or no calculation
+// has that output.
+func (s *Service) keptCalculationChannels(
+	ctx context.Context,
+	access *readAccess,
+	output channel.Key,
+) ([]channel.Key, bool, error) {
+	var calcs []calculation.Calculation
+	if err := s.cfg.Calculation.NewRetrieve().
+		Where(calculation.MatchOutputs(output)).
+		Entries(&calcs).
+		Exec(ctx, s.cfg.DB); err != nil || len(calcs) == 0 {
+		return nil, false, err
+	}
+	allowed, err := access.predicate(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if _, denied := s.cfg.Calculation.Denied(calcs[0], allowed); denied {
+		return nil, false, nil
+	}
+	return calcs[0].Reads, true, nil
 }
 
 // readAccess reads the access of an LSP subject at the first lookup of one root.
@@ -416,6 +553,26 @@ type readAccess struct {
 	once    sync.Once
 	allowed func(resource.ID) bool
 	err     error
+	// channels resolves the channels that the subject can retrieve.
+	channels arc.SymbolResolver
+}
+
+// newReadAccess returns the readAccess of the subject whose access allowed reads.
+func (s *Service) newReadAccess(
+	allowed func(context.Context) (func(resource.ID) bool, error),
+) *readAccess {
+	a := &readAccess{read: allowed}
+	a.channels = resolver.NewConsistent(
+		resolver.NewSubject(s.cfg.Channel, s.cfg.DB, a.predicate),
+	)
+	return a
+}
+
+// readable returns a filter for the Arcs that the subject can retrieve.
+func (a *readAccess) readable() Filter {
+	return Match(func(ctx gorp.Context, _ Retrieve, record *Arc) (bool, error) {
+		return a.allows(ctx, record.ResourceID())
+	})
 }
 
 // predicate returns whether the subject can retrieve a record.
@@ -643,7 +800,7 @@ func (s *Service) buildIn(
 		if b.err == nil && graph {
 			b.err = guard.CheckChannels(ctx, held)
 		} else if b.err == nil {
-			b.err = guard.Check(ctx)
+			b.err = guard.Check(ctx, nil)
 		}
 		if b.err == nil {
 			if err = s.buildModules(ctx, snap, &b); err != nil {
@@ -659,7 +816,7 @@ func (s *Service) buildIn(
 		analysis, b.err = s.analyzeModule(ctx, root, v)
 		b.failed = arctext.FailedPaths(root)
 		if b.err == nil {
-			if b.err = guard.Check(ctx); b.err == nil {
+			if b.err = guard.Check(ctx, nil); b.err == nil {
 				b.reads, b.writes = channelKeys(programChannels(analysis, false))
 			}
 		}

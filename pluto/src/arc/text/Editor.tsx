@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type arc, query, type Synnax as Client } from "@synnaxlabs/client";
+import { arc, query, type Synnax as Client } from "@synnaxlabs/client";
 
 import { NAME } from "@/arc/language";
 import { useHasText, useSingleDispatch, useType } from "@/arc/queries";
@@ -70,6 +70,7 @@ export const Editor = ({ autoFocus = false, extraMenuItems }: EditorProps) => {
       onEdit={handleEdit}
       language={NAME}
       isModule={isModule}
+      resource={arc.resourceID(resourceKey)}
       stored
       background={0}
       placeholder={isModule ? MODULE_PLACEHOLDER : AUTOMATION_PLACEHOLDER}

@@ -27,22 +27,26 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"go.lsp.dev/protocol"
 )
 
 // BareGuard is the channel resolver of a compile of text whose holder keeps the
 // channels that the text reads, as an Arc keeps its lists. A bare name reads only a
 // channel that is not in a folder, so text that reads a kept channel in a folder by its
-// name would read another channel. Where the root of the compile cannot read the path
-// of such a channel, BareGuard reads its name as that channel, and Check refuses the
-// read. Check also refuses a bare name that reads a channel that is not kept, in place
-// of a kept channel of the name that the text no longer reads.
+// name would read another channel. Where the stored compile cannot read the path of
+// such a channel, BareGuard reads its name as that channel, and Check refuses the read.
+// Check also refuses a bare name that reads a channel that is not kept, in place of a
+// kept channel of the name that the text no longer reads.
 type BareGuard struct {
 	arc.SymbolResolver
 	// kept holds the key of each kept channel.
 	kept set.Set[channel.Key]
 	// held holds each kept channel in a folder, by descending key.
 	held []heldChannel
-	root *symbol.Symbol
+	// paths answers only whether the stored compile reads the path of a kept channel.
+	// It is nil when the resolver of g answers as the stored compile does.
+	paths arc.SymbolResolver
+	root  *symbol.Symbol
 }
 
 // heldChannel is a kept channel in a folder.
@@ -57,17 +61,20 @@ type heldChannel struct {
 
 // NewBareGuard returns a BareGuard over r for the kept channels of channels with keys,
 // as snap holds them. It records their paths in lookups. A key that no channel holds is
-// left out. allowed returns whether the reader of the diagnostics of the guard may
-// retrieve a record, or is nil when any reader may retrieve each. A diagnostic names
-// the path of a kept channel only when the root of the guard shows channel names
-// (symbol.WithChannelNamesHidden) and allowed accepts the channel and its folders. Call
-// Bind before the compile.
+// left out. paths answers only whether the stored compile reads the path of a kept
+// channel, for a root whose resolver r does not see every folder. It is nil when r
+// answers as the stored compile does. allowed returns whether the reader of the
+// diagnostics of the guard may retrieve a record, or is nil when any reader may
+// retrieve each. A diagnostic names the path of a kept channel only when the root of
+// the guard shows channel names (symbol.WithChannelNamesHidden) and allowed accepts the
+// channel and its folders. Call Bind before the compile.
 func NewBareGuard(
 	ctx context.Context,
 	channels *channel.Service,
 	snap gorp.Snapshot,
 	lookups *Lookups,
 	r arc.SymbolResolver,
+	paths arc.SymbolResolver,
 	keys []channel.Key,
 	allowed func(resource.ID) bool,
 ) (*BareGuard, error) {
@@ -81,7 +88,12 @@ func NewBareGuard(
 			return slices.Equal(held, again), err
 		})
 	}
-	return &BareGuard{SymbolResolver: r, kept: set.New(keys...), held: held}, nil
+	return &BareGuard{
+		SymbolResolver: r,
+		kept:           set.New(keys...),
+		held:           held,
+		paths:          paths,
+	}, nil
 }
 
 // heldChannels returns each channel of channels in a folder of keys, as snap holds it,
@@ -139,13 +151,13 @@ func heldChannels(
 func (g *BareGuard) Bind(root *symbol.Symbol) { g.root = root }
 
 // Resolve reads name as the kept channel of that name with the highest key whose path
-// the root cannot read, and otherwise as the resolver of g reads it.
+// the stored compile cannot read, and otherwise as the resolver of g reads it.
 func (g *BareGuard) Resolve(ctx context.Context, name string) (*symbol.Symbol, error) {
 	for _, h := range g.held {
 		if h.name != name {
 			continue
 		}
-		readable, err := g.root.ReadsPath(ctx, h.path)
+		readable, err := g.readsPath(ctx, h)
 		if err != nil {
 			return nil, err
 		}
@@ -156,16 +168,22 @@ func (g *BareGuard) Resolve(ctx context.Context, name string) (*symbol.Symbol, e
 	return g.SymbolResolver.Resolve(ctx, name)
 }
 
-// Check returns diagnostics for the channels that the text of the compile read or
-// wrote by name through the root of g (symbol.Symbol.ResolvedChannels). A module that
-// the text imports reads through its own root, so its channels do not count. The
+// Check returns diagnostics for the channels that the text of the compile read or wrote
+// by name through the root of g (symbol.Symbol.ResolvedChannels). A module that the
+// text imports reads through its own root, so its channels do not count. The
 // diagnostics name each kept channel in a folder that the text reads by a bare name
-// where the root cannot read its path, and each that the text no longer reads while it
-// reads the channel of its bare name, which is not kept. Each names the path of its
-// channel only as NewBareGuard describes. It returns nil when there is none.
-func (g *BareGuard) Check(ctx context.Context) error {
+// where the stored compile cannot read its path, and each that the text no longer reads
+// while it reads the channel of its bare name, which is not kept. Each names the path
+// of its channel only as NewBareGuard describes. locate returns the range of each read
+// of a bare name in the text. Check places a diagnostic on each range of its name, and
+// gives it no position when locate is nil or gives no range. Check returns nil when
+// there is no diagnostic.
+func (g *BareGuard) Check(
+	ctx context.Context,
+	locate func(name string) []protocol.Range,
+) error {
 	resolved := g.root.ResolvedChannels()
-	return g.check(ctx, func(yield func(channel.Key, string) bool) {
+	return g.check(ctx, locate, func(yield func(channel.Key, string) bool) {
 		for name, key := range resolved {
 			if !yield(channel.Key(key), name) {
 				return
@@ -175,12 +193,13 @@ func (g *BareGuard) Check(ctx context.Context) error {
 }
 
 // CheckChannels returns the diagnostics of Check for channels, those of each function
-// of a compiled graph, whose nodes read channels by key and not through g.
+// of a compiled graph, whose nodes read channels by key and not through g. The
+// diagnostics have no position.
 func (g *BareGuard) CheckChannels(
 	ctx context.Context,
 	channels []types.Channels,
 ) error {
-	return g.check(ctx, func(yield func(channel.Key, string) bool) {
+	return g.check(ctx, nil, func(yield func(channel.Key, string) bool) {
 		for _, c := range channels {
 			for _, names := range []map[uint32]string{c.Read, c.Write} {
 				for key, name := range names {
@@ -194,12 +213,26 @@ func (g *BareGuard) CheckChannels(
 }
 
 // check returns the diagnostics of Check for the channels that used yields, each with
-// the name that the text reads it by.
+// the name that the text reads it by, placed by locate.
 func (g *BareGuard) check(
 	ctx context.Context,
+	locate func(name string) []protocol.Range,
 	used iter.Seq2[channel.Key, string],
 ) error {
 	var diag diagnostics.Diagnostics
+	add := func(err error, name string) {
+		d := diagnostics.Error(err, nil)
+		var ranges []protocol.Range
+		if locate != nil {
+			ranges = locate(name)
+		}
+		if len(ranges) == 0 {
+			diag.Add(d)
+		}
+		for _, r := range ranges {
+			diag.Add(d.WithRange(r.Start, r.End))
+		}
+	}
 	hidden := g.root.ChannelNamesHidden()
 	for _, h := range g.held {
 		shown := !hidden && h.visible
@@ -209,7 +242,7 @@ func (g *BareGuard) check(
 				return err
 			}
 			if moved {
-				diag.Add(diagnostics.Error(&movedReadError{held: h, shown: shown}, nil))
+				add(&movedReadError{held: h, shown: shown}, h.name)
 			}
 			continue
 		}
@@ -218,7 +251,7 @@ func (g *BareGuard) check(
 		}) {
 			continue
 		}
-		readable, err := g.root.ReadsPath(ctx, h.path)
+		readable, err := g.readsPath(ctx, h)
 		if err != nil {
 			return err
 		}
@@ -231,12 +264,20 @@ func (g *BareGuard) check(
 		} else if e.topLevel, err = g.topLevel(ctx, h.name); err != nil {
 			return err
 		}
-		diag.Add(diagnostics.Error(e, nil))
+		add(e, h.name)
 	}
 	if diag.Empty() {
 		return nil
 	}
 	return &diag
+}
+
+// readsPath reports whether the stored compile of the text reads the path of h.
+func (g *BareGuard) readsPath(ctx context.Context, h heldChannel) (bool, error) {
+	if g.paths == nil {
+		return g.root.ReadsPath(ctx, h.path)
+	}
+	return g.root.ReadsPathIn(ctx, h.path, g.paths)
 }
 
 // topLevel reports whether a channel that is not in a folder has name, as the resolver

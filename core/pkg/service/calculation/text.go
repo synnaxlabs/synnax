@@ -123,6 +123,7 @@ func (s *Service) AnalyzeText(
 			snap,
 			lookups,
 			symbols,
+			nil,
 			c.Reads,
 			nil,
 		)

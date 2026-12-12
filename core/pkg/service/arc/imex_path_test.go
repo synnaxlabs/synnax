@@ -15,23 +15,33 @@ import (
 	"encoding/json/v2"
 	"strings"
 	"sync"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/lsp"
+	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/lsp/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
+	"go.lsp.dev/uri"
 )
 
 var _ = Describe("ImEx paths", func() {
@@ -388,6 +398,389 @@ var _ = Describe("ImEx paths", func() {
 		Entry("beside a top-level channel of the name", true),
 		Entry("with no top-level channel of the name", false),
 	)
+
+	Context("In the editor", func() {
+		// documentURI returns the URI of an editor of kind for the resource id, with
+		// the colon of id escaped as Monaco writes it.
+		documentURI := func(kind string, id resource.ID) uri.URI {
+			escaped := strings.ReplaceAll(id.String(), ":", "%3A")
+			return uri.URI("arc://" + kind + "/" + escaped + "/" + rand.Text())
+		}
+		// allowExcept returns an access read that refuses each record that refused
+		// returns true for.
+		allowExcept := func(
+			refused func(resource.ID) bool,
+		) func(context.Context) (func(resource.ID) bool, error) {
+			return func(context.Context) (func(resource.ID) bool, error) {
+				return func(id resource.ID) bool { return !refused(id) }, nil
+			}
+		}
+		refuseFolders := allowExcept(func(id resource.ID) bool {
+			return id.Type == resource.TypeGroup
+		})
+		// edit opens raw at doc in an editor of the subject whose access allowed reads,
+		// with rename as its rename, and returns the server and the client.
+		edit := func(
+			ctx context.Context,
+			allowed func(context.Context) (func(resource.ID) bool, error),
+			rename func(context.Context, channel.Key, string) error,
+			doc uri.URI,
+			raw string,
+		) (*lsp.Server, *MockClient) {
+			GinkgoHelper()
+			server := MustSucceed(svc.NewLSP(arc.LSPConfig{
+				Allowed: allowed,
+				Rename:  rename,
+			}))
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(server.Shutdown(ctx)).To(Succeed())
+			})
+			client := &MockClient{}
+			server.SetClient(client)
+			OpenArcDocument(server, ctx, doc, raw)
+			return server, client
+		}
+		// at returns the range of the characters from start to end of line 0.
+		at := func(start, end int) protocol.Range {
+			return protocol.Range{
+				Start: protocol.Position{Line: 0, Character: uint32(start)},
+				End:   protocol.Position{Line: 0, Character: uint32(end)},
+			}
+		}
+		// guardText matches the text of a diagnostic of a bare name guard.
+		guardText := WithTransform(
+			DiagnosticMessage,
+			ContainSubstring("a bare name now reads only a channel"),
+		)
+		// note returns the message of the note of d.
+		note := func(d protocol.Diagnostic) string {
+			GinkgoHelper()
+			Expect(d.RelatedInformation).To(HaveLen(1))
+			return d.RelatedInformation[0].Message
+		}
+
+		DescribeTable(
+			"Should place the guard error of a stored Arc at each read of its bare name",
+			func(ctx SpecContext, topLevel, shown bool) {
+				name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+				createIn(ctx, place, name)
+				text := "func f() f32 { return " + name + " + " + name + " }"
+				b := importText(ctx, 4, "arc", "paths", text)
+				if topLevel {
+					createIn(ctx, "", name)
+				}
+				allowed := refuseFolders
+				if shown {
+					allowed = readAll
+				}
+				_, client := edit(
+					ctx,
+					allowed,
+					noRename,
+					documentURI("automation", arc.ResourceID(b.Key)),
+					text,
+				)
+				diags := client.Diagnostics()
+				n := len(name)
+				Expect(diags).To(HaveLen(2))
+				Expect(diags[0].Range).To(Equal(at(22, 22+n)))
+				Expect(diags[1].Range).To(Equal(at(25+n, 25+2*n)))
+				_, err := svc.CompileProgram(ctx, b.Key)
+				stored := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				Expect(*stored).To(HaveLen(1))
+				for _, d := range diags {
+					Expect(d.Severity).To(Equal(protocol.DiagnosticSeverityError))
+					if shown {
+						Expect(DiagnosticMessage(d)).To(Equal(`"` + name +
+							`" reads channel "` + place + `.` + name + `", but a bare ` +
+							`name now reads only a channel that is not in a folder`))
+						Expect(
+							note(d),
+						).To(HaveSuffix("then write the path of the channel"))
+						continue
+					}
+					Expect(DiagnosticMessage(d)).To(Equal((*stored)[0].Message))
+					Expect(note(d)).To(Equal((*stored)[0].Notes[0].Message))
+					Expect(storedGuard(name, topLevel)).
+						To(HavePrefix(DiagnosticMessage(d)))
+				}
+			},
+			Entry("to a viewer who may see the folder", false, true),
+			Entry("to a viewer who may not see the folder", false, false),
+			Entry("beside a top-level channel of the name, to a viewer who may see "+
+				"the folder", true, true),
+			Entry("beside a top-level channel of the name, as the stored compile "+
+				"gives it", true, false),
+		)
+
+		It("Should name no path of a kept channel that the viewer may not retrieve",
+			func(ctx SpecContext) {
+				name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+				kept := createIn(ctx, place, name)
+				text := "func f() f32 { return " + name + " }"
+				b := importText(ctx, 4, "arc", "paths", text)
+				_, client := edit(
+					ctx,
+					allowExcept(func(id resource.ID) bool {
+						return id == kept.ResourceID() || id.Type == resource.TypeGroup
+					}),
+					noRename,
+					documentURI("automation", arc.ResourceID(b.Key)),
+					text,
+				)
+				Expect(client.Diagnostics()).To(HaveEach(SatisfyAll(
+					Not(guardText),
+					WithTransform(DiagnosticMessage, Not(ContainSubstring(place))),
+				)))
+			})
+
+		It(
+			"Should read a bare name as the top-level channel, and leave a path through "+
+				"a folder unknown, to a viewer who may not see the folder of a kept channel "+
+				"whose path Arc can read",
+			func(ctx SpecContext) {
+				name, folder := channeltestutil.UniqueChannelName(), "plant_"+rand.Text()
+				kept := createIn(ctx, folder, name)
+				top := channel.Channel{
+					Name:        name,
+					DataType:    telem.Float64T,
+					Virtual:     true,
+					Leaseholder: node.KeyFree,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &top)
+				})).To(Succeed())
+				path := folder + "." + name
+				text := "func f() f32 { return " + path + " }\n" +
+					"func g() f64 { return " + name + " }"
+				b := importText(ctx, versions.PathVersion, "arc", "paths", text)
+				Eventually(func(g Gomega) {
+					var stored arc.Arc
+					g.Expect(svc.NewRetrieve().
+						Where(arc.MatchKeys(b.Key)).
+						Entry(&stored).
+						Exec(ctx, db)).To(Succeed())
+					g.Expect(stored.Base().Reads).To(ConsistOf(kept.Key(), top.Key()))
+				}).WithTimeout(5 * time.Second).Should(Succeed())
+				doc := documentURI("automation", arc.ResourceID(b.Key))
+				server, client := edit(ctx, refuseFolders, noRename, doc, text)
+				Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
+					WithTransform(DiagnosticMessage, Equal(path+" does not exist")),
+					HaveField("Range", at(22, 22+len(path))),
+				)))
+				hover := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: doc},
+					Position:     protocol.Position{Line: 1, Character: 22},
+				}))
+				Expect(HoverContents(hover)).To(ContainSubstring("chan f64"))
+			},
+		)
+
+		// refuseNone refuses no record.
+		refuseNone := func(arc.Key) func(resource.ID) bool {
+			return func(resource.ID) bool { return false }
+		}
+
+		DescribeTable("Should check no guard", func(
+			ctx SpecContext,
+			doc func(arc.Key, channel.Key) uri.URI,
+			refused func(arc.Key) func(resource.ID) bool,
+		) {
+			name := channeltestutil.UniqueChannelName()
+			kept := createIn(ctx, "Stand "+rand.Text(), name)
+			text := "func f() f32 { return " + name + " }"
+			b := importText(ctx, 4, "arc", "paths", text)
+			Expect(b.Reads).To(Equal([]channel.Key{kept.Key()}))
+			createIn(ctx, "", name)
+			_, client := edit(
+				ctx,
+				allowExcept(refused(b.Key)),
+				noRename,
+				doc(b.Key, kept.Key()),
+				text,
+			)
+			Expect(client.Diagnostics()).To(ConsistOf(
+				HaveField("Severity", protocol.DiagnosticSeverityWarning),
+			))
+		},
+			Entry(
+				"at a random URI",
+				func(arc.Key, channel.Key) uri.URI { return "file:///editor.arc" },
+				refuseNone,
+			),
+			Entry(
+				"of an Arc that the viewer cannot read",
+				func(k arc.Key, _ channel.Key) uri.URI {
+					return documentURI("automation", arc.ResourceID(k))
+				},
+				func(k arc.Key) func(resource.ID) bool {
+					return func(id resource.ID) bool { return id == arc.ResourceID(k) }
+				},
+			),
+			Entry(
+				"of a resource that is not an Arc or a channel",
+				func(k arc.Key, _ channel.Key) uri.URI {
+					return documentURI(
+						"automation",
+						resource.ID{Type: resource.TypeGroup, Key: k.String()},
+					)
+				},
+				refuseNone,
+			),
+			Entry(
+				"of a channel that no calculation writes",
+				func(_ arc.Key, kept channel.Key) uri.URI {
+					return documentURI("automation", channel.ResourceID(kept))
+				},
+				refuseNone,
+			),
+			Entry(
+				"whose resource does not parse",
+				func(arc.Key, channel.Key) uri.URI { return "arc://automation/nope/1" },
+				refuseNone,
+			),
+		)
+
+		It("Should rename the kept channel of a bare name in stored text, and leave "+
+			"the edit of the text to the Core", func(ctx SpecContext) {
+			name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+			kept := createIn(ctx, place, name)
+			text := "func f() f32 { return " + name + " }"
+			b := importText(ctx, 4, "arc", "paths", text)
+			var renamed []channel.Key
+			doc := documentURI("automation", arc.ResourceID(b.Key)) + "?stored"
+			server, _ := edit(
+				ctx,
+				readAll,
+				func(_ context.Context, key channel.Key, _ string) error {
+					renamed = append(renamed, key)
+					return nil
+				},
+				doc,
+				text,
+			)
+			Expect(MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: doc},
+				Position:     protocol.Position{Line: 0, Character: 23},
+				NewName:      name + "_b",
+			})).Changes).To(BeEmpty())
+			Expect(renamed).To(Equal([]channel.Key{kept.Key()}))
+		})
+
+		It("Should leave the guard error of an imported module out of the editor of "+
+			"an automation, and place it in the editor of the module", func(
+			ctx SpecContext,
+		) {
+			name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+			createIn(ctx, place, name)
+			module := "m_" + strings.ToLower(rand.Text())
+			moduleText := "export func f() f32 { return " + name + " }"
+			m := importText(ctx, 4, "arc-module", module, moduleText)
+			createIn(ctx, "", name)
+			raw := "import " + module + "\n\nfunc g() f32 { return " + module + ".f() }"
+			a := newAutomation(arc.Base{
+				Name:   "uses_" + module,
+				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &a)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
+				})).To(Succeed())
+			})
+			_, automation := edit(
+				ctx,
+				readAll,
+				noRename,
+				documentURI("automation", a.ResourceID()),
+				raw,
+			)
+			Expect(automation.Diagnostics()).ToNot(ContainElement(guardText))
+			_, editor := edit(
+				ctx,
+				readAll,
+				noRename,
+				documentURI("module", arc.ResourceID(m.Key)),
+				moduleText,
+			)
+			Expect(editor.Diagnostics()).To(ConsistOf(SatisfyAll(
+				guardText,
+				HaveField("Range", at(29, 29+len(name))),
+			)))
+		})
+
+		Context("Calculation", func() {
+			// keep creates a calculation that reads the top-level channel of a name and
+			// keeps a channel of the name in a folder that Arc cannot read. It returns
+			// the calculation, its expression, and the kept channel.
+			keep := func(
+				ctx SpecContext,
+			) (calculation.Calculation, string, channel.Channel) {
+				GinkgoHelper()
+				calculations := calctestutil.Creator{
+					DB:          db,
+					Channel:     channelSvc,
+					Calculation: calculationSvc,
+				}
+				name := channeltestutil.UniqueChannelName()
+				createIn(ctx, "", name)
+				expression := "return " + name + " * 2"
+				output := MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
+					Name:       channeltestutil.UniqueChannelName(),
+					Expression: expression,
+				}))
+				kept := createIn(ctx, "Stand "+rand.Text(), name)
+				calc := MustSucceed(calculations.CalculationOf(ctx, output.Key()))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return calculationSvc.NewWriter(tx).
+						SetReads(ctx, calc, []channel.Key{kept.Key()})
+				})).To(Succeed())
+				return calc, expression, kept
+			}
+			// blockURI returns the URI of the editor of the expression of calc.
+			blockURI := func(calc calculation.Calculation) uri.URI {
+				return documentURI("block", channel.ResourceID(calc.Output)) +
+					"#eyJpc19ibG9jayI6dHJ1ZX0"
+			}
+
+			It("Should place the guard error of a calculation edited by its channel",
+				func(ctx SpecContext) {
+					calc, expression, kept := keep(ctx)
+					_, client := edit(
+						ctx,
+						readAll,
+						noRename,
+						blockURI(calc),
+						expression,
+					)
+					Expect(client.Diagnostics()).To(ConsistOf(SatisfyAll(
+						WithTransform(DiagnosticMessage, HavePrefix(
+							`"`+kept.Name+`" reads channel "Stand `,
+						)),
+						HaveField("Range", at(7, 7+len(kept.Name))),
+					)))
+				})
+
+			It("Should check no guard for a viewer who may read the channel but not "+
+				"its calculation", func(ctx SpecContext) {
+				calc, expression, _ := keep(ctx)
+				_, client := edit(
+					ctx,
+					allowExcept(func(id resource.ID) bool {
+						return id == calculation.ResourceID(calc.Key)
+					}),
+					noRename,
+					blockURI(calc),
+					expression,
+				)
+				Expect(client.Diagnostics()).To(ConsistOf(
+					HaveField("Severity", protocol.DiagnosticSeverityWarning),
+				))
+			})
+		})
+	})
 
 	It("Should keep the text of a file of the path version", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
