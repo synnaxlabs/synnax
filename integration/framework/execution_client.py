@@ -24,7 +24,6 @@ from framework.resources import Resources, Unavailable
 from framework.test_case import TestCase
 from framework.watchdog import Slots, Timeout, Watchdog, interrupt
 
-# Range coloring
 _COLORS: list[str] = [
     "#001833",
     "#003333",
