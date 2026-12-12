@@ -122,7 +122,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		}
 		// A failed assertion skips the rest of a cleanup, so the streamer is stopped
 		// in its own cleanup. A leaked streamer blocks the relay from closing.
-		sCtx, cancel := signal.Isolated()
+		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
 		w := MustSucceed(dist.Framer.OpenWriter(
 			ctx,
@@ -1077,7 +1077,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				GinkgoHelper()
 				rm := c.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          1 * telem.SecondTS,
@@ -1206,7 +1206,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1241,7 +1241,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1306,7 +1306,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1748,7 +1748,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{held.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1824,7 +1824,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{held.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -2487,7 +2487,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				ControlSubject: testSubject,
 			}))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 				Keys:        keys,
@@ -2692,7 +2692,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					ControlSubject: testSubject,
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 				DeferCleanup(cancel)
 				streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 					Keys:        channel.Keys{calc.Key()},
