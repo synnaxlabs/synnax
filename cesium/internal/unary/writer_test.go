@@ -2460,6 +2460,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								First: 10 * telem.SecondTS,
 								Last:  10 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
+								Count: 1,
 							},
 							nil,
 						))
@@ -2471,6 +2472,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								First: 11 * telem.SecondTS,
 								Last:  11 * telem.SecondTS,
 								Ref:   11 * telem.SecondTS,
+								Count: 1,
 							},
 							nil,
 						))
@@ -2521,6 +2523,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								First: 10 * telem.SecondTS,
 								Last:  10 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
+								Count: 1,
 							},
 							nil,
 						))
@@ -2532,6 +2535,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								First: 11 * telem.SecondTS,
 								Last:  11 * telem.SecondTS,
 								Ref:   11 * telem.SecondTS,
+								Count: 1,
 							},
 							nil,
 						))
@@ -2591,6 +2595,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								First: 10 * telem.SecondTS,
 								Last:  11 * telem.SecondTS,
 								Ref:   10 * telem.SecondTS,
+								Count: 2,
 							},
 							nil,
 						))
@@ -2609,6 +2614,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								First: 13 * telem.SecondTS,
 								Last:  13 * telem.SecondTS,
 								Ref:   13 * telem.SecondTS,
+								Count: 1,
 							},
 							nil,
 						))
