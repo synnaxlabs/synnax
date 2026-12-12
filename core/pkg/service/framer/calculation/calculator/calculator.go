@@ -110,10 +110,11 @@ type Config struct {
 	// [OPTIONAL] - Defaults to false.
 	Failed bool
 	// Load returns the stored samples of a channel of Module.JoinInputs from before the
-	// open of a live calculator, with their stamps. The first step that runs the join
-	// calls it once for each input other than the primary that has an index.
+	// calculator's first stamp, with their stamps: before its open when live, or before
+	// From for a history read. The first step that runs the join calls it once for each
+	// input other than the primary that has an index.
 	//
-	// [OPTIONAL] - Only for a live calculator.
+	// [OPTIONAL]
 	Load func(ctx context.Context, ch channel.Channel) (data, time telem.Series, err error)
 	// From is the first stamp of a history read that gets an output.
 	//
@@ -144,7 +145,6 @@ func (c Config) Override(other Config) Config {
 func (c Config) Validate() error {
 	v := validate.New("arc.runtime")
 	v.NonZeroable("module", c.Module)
-	v.Ternary("load", c.Load != nil && c.Until != nil, "only a live calculator loads")
 	return v.Error()
 }
 
