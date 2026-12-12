@@ -173,6 +173,9 @@ struct carries `@create`, `@retrieve`, `@go marshal`, `@go migrate`, and
 `@search`, and a `status` of its own `Status` type with `@go marshal omit`. A base
 struct would carry nothing else, so the three fields repeat.
 
+_(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9: a device name follows
+the channel name rule of RFC 0119 and is unique across device types.)_
+
 Gorp names a table by its Go type, so each resource sets `CustomTypeName`. Otherwise
 `ni.Device` shares a table with the legacy `Device`.
 
@@ -222,6 +225,9 @@ Every channel binding of a resource is `@ref kind use` and `@ref on_delete restr
 because a binding does work that a delete would break. A loose reference is
 `@ref on_delete detach`, as for groups, labels, log channels (`log.oracle:44`), and the
 PagerDuty alert status (`pagerduty.oracle:26`).
+
+_(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9: no typed device stores
+an index key, and a channel appears once across the port maps of a device.)_
 
 Field groups per make:
 
@@ -671,7 +677,10 @@ green at every step. The migration brings 0.59 data forward near the end.
   the cut moves them.
 - **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite.
 - **Phase 22: Task config references.** Typed device keys on every config, with the
-  config migrations of §4.8 step 4 computing the same keys.
+  config migrations of §4.8 step 4 computing the same keys. _(Amended by
+  [RFC 0120](0120-channel-storage-and-time.md) §4.9: a config holds the typed device
+  key, ports, hardware facts, and scales, and no clock: each task writer declares its
+  time groups at open. Until RFC 0120 Phase 54 the Console still makes data channels.)_
 - **Phase 23: Delete the legacy path.** §4.8 step 5, the legacy service and its property
   checks, `/device/*` routes, `client.devices`, `sy.Device`, `synnax::device::Client`,
   `pluto/src/device`, and the Console's generic device layer.
