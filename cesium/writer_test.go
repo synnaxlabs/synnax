@@ -6380,4 +6380,27 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
 	)
+
+	DescribeTable(
+		"Should store the data samples behind each stamp that a commit of a "+
+			"stream-only writer stores, after the writer that wrote them closes",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			setup(ctx, opts...)
+			s, u := open(ctx, false, index, data), open(ctx, true, index, data)
+			write(ctx, s, 10)
+			write(ctx, u, 12)
+			Expect(mustCommit(ctx, u)).To(Equal(12*telem.SecondTS + 1))
+			Expect(u.Close()).To(Succeed())
+			Expect(s.Close()).To(Succeed())
+			stamps := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index)).Get(index)
+			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			Expect(stored.Series).To(HaveLen(len(stamps.Series)))
+			for i, series := range stamps.Series {
+				Expect(stored.Series[i].TimeRange).To(Equal(series.TimeRange))
+				Expect(stored.Series[i].Len()).To(Equal(series.Len()))
+			}
+		},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
 })
