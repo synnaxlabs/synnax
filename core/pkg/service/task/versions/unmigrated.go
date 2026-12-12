@@ -34,7 +34,8 @@ func Unmigrated(ctx context.Context, tx gorp.Tx) ([]v2.Task, error) {
 	}
 	if !ranged {
 		var tasks []v2.Task
-		return tasks, gorp.NewRetrieve[v2.Key, v2.Task]().Entries(&tasks).Exec(ctx, tx)
+		err = gorp.NewRetrieve[v2.Key, v2.Task]().Entries(&tasks).Exec(ctx, tx)
+		return tasks, err
 	}
 	var rows []v3.Task
 	if err = gorp.NewRetrieve[v3.Key, v3.Task]().
