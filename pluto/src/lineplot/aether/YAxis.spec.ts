@@ -25,6 +25,7 @@ import { lineplot } from "@/lineplot/aether";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
+import { theming } from "@/theming/aether";
 import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { render } from "@/vis/render";
@@ -63,8 +64,13 @@ interface Mount {
   axis: lineplot.YAxis;
   setVisible: (line: string, visible: boolean) => void;
   setXAxis: (state: Record<string, unknown>) => void;
+  /** Sets a new theme with the same fonts, as the provider does once they load. */
+  loadFonts: () => void;
+  text: canvasTest.Recorder["text"];
   calls: canvasTest.RecordingGL["calls"];
   lower2d: canvasTest.Recorder["lower2d"];
+  upper2d: canvasTest.Recorder["upper2d"];
+  stats: canvasTest.Recorder["stats"];
 }
 
 // across returns a layout of one segment over b, so a y axis bounds its lines inside b.
@@ -74,26 +80,39 @@ const across = (b: bounds.Bounds): lineplot.Coordinates =>
 // The passes of an x axis and its children, in the order that the plot draws them.
 const PASSES = [lineplot.AXES, line.LINES, line.RAISED_LINES, lineplot.BREAKS];
 
-// frame draws one frame of x and its children on canvases, as the plot does.
-const frame = (
-  x: lineplot.XAxis,
+type FrameProps = Partial<Pick<lineplot.AxisLayoutContext, "hold" | "breaksHidden">>;
+
+// xCtx returns the context of a frame of an x axis on canvases.
+const xCtx = (
   canvases: render.CanvasVariant[],
-): lineplot.XAxisLayout => {
+  { hold = false, breaksHidden = false }: FrameProps = {},
+): lineplot.AxisLayoutContext => {
   const region = box.construct(0, 0, 800, 600);
-  const layout = x.layout({
-    grid: {},
+  return {
+    tracks: {},
     plot: region,
     viewport: box.DECIMAL,
     container: region,
-    hold: false,
-    breaksHidden: false,
+    hold,
+    breaksHidden,
     openBreaks: [],
     region,
     canvases,
     pointer: null,
-  });
+  };
+};
+
+// frame draws one frame of the x axis of m and its children on canvases, as the plot
+// does.
+const frame = (
+  m: Mount,
+  canvases: render.CanvasVariant[],
+  props: FrameProps = {},
+): lineplot.XAxisLayout => {
+  const x = m.xAxis;
+  const layout = x.layout(xCtx(canvases, props));
   const entries = [render.entry(x, layout), ...layout.children];
-  expect(render.drawPasses(PASSES, entries, canvases)).toEqual([]);
+  expect(render.drawPasses(PASSES, entries, canvases, m)).toEqual([]);
   entries.forEach((e) => e.afterDraw());
   return layout;
 };
@@ -156,15 +175,32 @@ describe("YAxis", () => {
       axis: stack.driver.find<lineplot.YAxis>(path),
       setVisible,
       setXAxis,
+      loadFonts: () => {
+        const provider = stack.providers.theming!;
+        provider._updateState({
+          path: [provider.key],
+          type: theming.Provider.TYPE,
+          state: {
+            ...provider.state,
+            theme: { ...provider.state.theme, key: "loaded" },
+          },
+          create: () => {
+            throw new Error("should not create");
+          },
+        });
+      },
+      text: recorder.text,
       calls,
       lower2d: recorder.lower2d,
+      upper2d: recorder.upper2d,
+      stats: recorder.stats,
     };
   };
 
   describe("layout", () => {
     const REGION = box.construct(0, 0, 800, 600);
     const ctx = (canvases: render.CanvasVariant[]): lineplot.YAxisLayoutContext => ({
-      grid: {},
+      tracks: {},
       plot: REGION,
       viewport: box.DECIMAL,
       container: REGION,
@@ -189,12 +225,27 @@ describe("YAxis", () => {
       expect(m.axis.layout(ctx(["upper2d"])).children).toHaveLength(0);
     });
 
-    it("should store the size of its ticks only after it draws", () => {
-      const m = mount();
-      m.axis.layout(ctx(["lower2d"]));
-      expect(m.axis.state.size).toBe(0);
-      canvasTest.frame(m.axis, ctx(["lower2d"]));
-      expect(m.axis.state.size).toBeGreaterThan(0);
+    it("should size its track from the ticks it lays out and its label", () => {
+      const m = mount({ axis: { label: "Pressure" } });
+      const sizes = m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(sizes).toEqual({
+        key: `${lineplot.YAxis.TYPE}-y1`,
+        loc: "left",
+        ticks: expect.any(Number),
+        label: canvasTest.TEXT_HEIGHT + 9,
+      });
+      expect(sizes?.ticks).toBeGreaterThan(0);
+      expect(m.axis.sizes(m.axis.layout(ctx(["gl"])).axis)).toBeNull();
+    });
+
+    it("should measure its label again once the fonts load", () => {
+      const m = mount({ axis: { label: "Pressure" } });
+      const lower = () => m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(lower()?.label).toEqual(canvasTest.TEXT_HEIGHT + 9);
+      vi.spyOn(m.text, "dimensions").mockReturnValue({ width: 60, height: 20 });
+      expect(lower()?.label).toEqual(canvasTest.TEXT_HEIGHT + 9);
+      m.loadFonts();
+      expect(lower()?.label).toEqual(29);
     });
 
     it("should lay out each y axis on its x axis, and only the lines that draw", () => {
@@ -221,7 +272,7 @@ describe("YAxis", () => {
           plain: { x: sourceSpec([0, 50]), y: sourceSpec([3, 4]) },
         },
       });
-      frame(m.xAxis, ["gl"]);
+      frame(m, ["gl"]);
       const colors = m.calls
         .filter((c) => c.op === "uniform4fv")
         .map((c) => [...(c.args[1] as Iterable<number>)]);
@@ -232,7 +283,7 @@ describe("YAxis", () => {
 
     it("should draw tick labels with tabular digits", () => {
       const m = mount();
-      frame(m.xAxis, ["lower2d"]);
+      frame(m, ["lower2d"]);
       const fonts = m.lower2d.calls
         .filter((c) => c.op === "set:font")
         .map((c) => String(c.args[0]));
@@ -246,7 +297,7 @@ describe("YAxis", () => {
         throw new Error("x source failed");
       });
       teardowns.push(() => failed.mockRestore());
-      expect(frame(m.xAxis, ["lower2d"]).error?.message).toBe("x source failed");
+      expect(frame(m, ["lower2d"]).error?.message).toBe("x source failed");
       expect(m.lower2d.calls.length).toBeGreaterThan(0);
     });
   });
@@ -414,8 +465,41 @@ describe("YAxis", () => {
 
     it("should keep the held bounds when a line is hidden during a hold", () => {
       const m = mount();
-      m.axis.bounds(false, across(bounds.INFINITE));
+      frame(m, ["lower2d"]);
       m.setVisible("railed", false);
+      expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
+        lower: 1,
+        upper: 100,
+      });
+    });
+
+    it("should keep the bounds of the frame that it drew, not of a query", () => {
+      const m = mount();
+      frame(m, ["lower2d"]);
+      m.setVisible("railed", false);
+      m.axis.bounds(false, across(bounds.INFINITE));
+      expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
+        lower: 1,
+        upper: 100,
+      });
+    });
+
+    it("should keep no bounds from a layout that the frame does not draw", () => {
+      const m = mount();
+      frame(m, ["lower2d"]);
+      m.setVisible("railed", false);
+      m.xAxis.layout(xCtx(["lower2d"]));
+      expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
+        lower: 1,
+        upper: 100,
+      });
+    });
+
+    it("should keep no bounds from a frame that draws only the tools", () => {
+      const m = mount();
+      frame(m, ["lower2d"]);
+      m.setVisible("railed", false);
+      frame(m, ["upper2d"]);
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
         lower: 1,
         upper: 100,
@@ -424,7 +508,8 @@ describe("YAxis", () => {
 
     it("should drop the held x bounds when the x axis changes tick type", () => {
       const m = mount({ xAxis: { type: "time" } });
-      m.xAxis.bounds(false);
+      // With its breaks hidden, a time axis keeps the one segment that bounds reads.
+      frame(m, ["lower2d"], { breaksHidden: true });
       m.setVisible("railed", false);
       m.setXAxis({ type: "relative" });
       expect(m.xAxis.bounds(true)).toEqual({ lower: 0, upper: 10 });
@@ -432,7 +517,7 @@ describe("YAxis", () => {
 
     it("should exclude a hidden line when the hold ends", () => {
       const m = mount();
-      m.axis.bounds(false, across(bounds.INFINITE));
+      frame(m, ["lower2d"]);
       m.setVisible("railed", false);
       m.axis.bounds(true, across(bounds.INFINITE));
       expect(m.axis.bounds(false, across(bounds.INFINITE))).toEqual({
@@ -447,12 +532,14 @@ describe("YAxis", () => {
       const m = mount({
         lines: { loading: { x: sourceSpec([0, 5, 10]), y: specOf(y) } },
       });
+      frame(m, ["lower2d"], { hold: true });
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
         lower: 1,
         upper: 3,
       });
       y.status = telem.SUCCESS_STATUS;
       y.setValue(seriesValue([1, 200]));
+      frame(m, ["lower2d"], { hold: true });
       expect(m.axis.bounds(true, across(bounds.INFINITE))).toEqual({
         lower: 1,
         upper: 200,
@@ -647,6 +734,16 @@ describe("XAxis", () => {
     });
     const segmentBounds = (x: lineplot.XAxis) =>
       x.coordinates(props()).segments.map((s) => s.bounds);
+    const plot = box.construct(0, 0, 800, 600);
+    const ctx = {
+      ...props(),
+      tracks: {},
+      plot,
+      container: plot,
+      region: plot,
+      canvases: ["lower2d", "upper2d"] as render.CanvasVariant[],
+      pointer: null,
+    };
 
     it("should give each window far from the others its own segment", () => {
       const x = mount(WINDOWS, { type: "time" });
@@ -741,6 +838,7 @@ describe("XAxis", () => {
         { y1: [WINDOWS.y1[0], { ...WINDOWS.y1[1], source: moved }] },
         { type: "time" },
       );
+      canvasTest.frame(x, ctx);
       const before = segmentBounds(x);
       expect(before).toHaveLength(2);
       moved.setValue([{ lower: 2 * DAY, upper: 2 * DAY + 60 * S }, new MultiSeries()]);
@@ -751,8 +849,41 @@ describe("XAxis", () => {
       expect(segmentBounds(x)).not.toEqual(before);
     });
 
+    it("should keep no segments from a layout that the frame does not draw", () => {
+      const moved: XSource = telemTest.source([WINDOWS.y1[1].x, new MultiSeries()]);
+      const x = mount(
+        { y1: [WINDOWS.y1[0], { ...WINDOWS.y1[1], source: moved }] },
+        { type: "time" },
+      );
+      canvasTest.frame(x, ctx);
+      const before = segmentBounds(x);
+      moved.setValue([{ lower: 2 * DAY, upper: 2 * DAY + 60 * S }, new MultiSeries()]);
+      x.layout(ctx);
+      const held = x
+        .coordinates({ ...props(), hold: true })
+        .segments.map((s) => s.bounds);
+      expect(held).toEqual(before);
+    });
+
+    it("should keep no segments from a frame that draws only the tools", () => {
+      const moved: XSource = telemTest.source([WINDOWS.y1[1].x, new MultiSeries()]);
+      const x = mount(
+        { y1: [WINDOWS.y1[0], { ...WINDOWS.y1[1], source: moved }] },
+        { type: "time" },
+      );
+      canvasTest.frame(x, ctx);
+      const before = segmentBounds(x);
+      moved.setValue([{ lower: 2 * DAY, upper: 2 * DAY + 60 * S }, new MultiSeries()]);
+      canvasTest.frame(x, { ...ctx, canvases: ["upper2d"] });
+      const held = x
+        .coordinates({ ...props(), hold: true })
+        .segments.map((s) => s.bounds);
+      expect(held).toEqual(before);
+    });
+
     it("should hide and show its breaks while it holds", () => {
       const x = mount(WINDOWS, { type: "time" });
+      canvasTest.frame(x, ctx);
       expect(segmentBounds(x)).toHaveLength(2);
       const held = (breaksHidden: boolean) =>
         x.coordinates({ ...props(), hold: true, breaksHidden }).segments;
@@ -763,16 +894,7 @@ describe("XAxis", () => {
     it("should draw a band over each seam in view", () => {
       const recorder = canvasTest.record();
       const x = mount(WINDOWS, { type: "time" }, recorder);
-      const plot = box.construct(0, 0, 800, 600);
-      canvasTest.frame(x, {
-        ...props(),
-        grid: {},
-        plot,
-        container: plot,
-        region: plot,
-        canvases: ["upper2d"],
-        pointer: null,
-      });
+      canvasTest.frame(x, ctx);
       // The two segments hold 63 and 63 seconds, so the seam is at the middle.
       const lines = recorder.upper2d.calls
         .filter((c) => c.op === "moveTo")
@@ -795,9 +917,7 @@ describe("XAxis", () => {
         { x: { lower: DAY, upper: DAY + 60 * S } },
       ],
     };
-    // The segments hold 63 seconds each, so the seam is at the middle of the plot.
-    const PLOT = box.construct(0, 0, 800, 600);
-    const SEAM_X = 400;
+    // Each segment holds 63 seconds, so the gap starts 63 seconds in.
     const GAP = 63 * S;
     const props = (openBreaks: number[] = []) => ({
       hold: false,
@@ -812,13 +932,9 @@ describe("XAxis", () => {
       viewport = box.DECIMAL,
       selection = box.ZERO,
     ): lineplot.BreaksRequest => ({ action, viewport, held: [], selection });
-    const toggle = (
-      x: number,
-      source: "plot" | "axis" = "plot",
-    ): lineplot.BreakAction => ({
+    const toggle = (lower: number): lineplot.BreakAction => ({
       variant: "toggle",
-      x,
-      source,
+      lower,
     });
     // shown returns the values at the x edges of a view, with openBreaks open.
     const shown = (x: lineplot.XAxis, openBreaks: number[], viewport: box.Box) => {
@@ -826,22 +942,35 @@ describe("XAxis", () => {
       return [layout.reverse(0), layout.reverse(1)];
     };
 
-    it("should open the break under a click on the plot", () => {
+    it("should open the closed break that a toggle names", () => {
       const x = mount(WINDOWS, { type: "time" });
-      const change = x.breaks(props(), request(toggle(SEAM_X + 3)), PLOT);
+      const change = x.breaks(props(), request(toggle(GAP)));
       expect(change?.openBreaks).toEqual([GAP]);
     });
 
-    it("should change nothing for a click away from every break", () => {
+    it("should close the open break that a toggle names", () => {
       const x = mount(WINDOWS, { type: "time" });
-      expect(x.breaks(props(), request(toggle(SEAM_X + 20)), PLOT)).toBeNull();
+      const change = x.breaks(props([GAP]), request(toggle(GAP)));
+      expect(change?.openBreaks).toEqual([]);
+    });
+
+    it("should open a closed break that an open names, and never close one", () => {
+      const x = mount(WINDOWS, { type: "time" });
+      const open: lineplot.BreakAction = { variant: "open", lower: GAP };
+      expect(x.breaks(props(), request(open))?.openBreaks).toEqual([GAP]);
+      expect(x.breaks(props([GAP]), request(open))).toBeNull();
+    });
+
+    it("should change nothing for a toggle of a bound that holds no break", () => {
+      const x = mount(WINDOWS, { type: "time" });
+      expect(x.breaks(props(), request(toggle(GAP + S)))).toBeNull();
     });
 
     it("should keep the values at the edges of the view in view", () => {
       const x = mount(WINDOWS, { type: "time" });
       const zoomed = view(0.25, 0.75);
       const before = shown(x, [], zoomed);
-      const change = x.breaks(props(), request(toggle(SEAM_X), zoomed), PLOT);
+      const change = x.breaks(props(), request(toggle(GAP), zoomed));
       expect(change).not.toBeNull();
       const after = shown(x, change!.openBreaks, change!.viewport);
       expect(after[0]).toBeCloseTo(before[0], -3);
@@ -852,8 +981,8 @@ describe("XAxis", () => {
       const x = mount(WINDOWS, { type: "time" });
       const before = x.coordinates(props());
       const selection = view(0.25, before.segments[1].position.lower);
-      const req = { ...request(toggle(SEAM_X)), selection };
-      const change = x.breaks(props(), req, PLOT);
+      const req = { ...request(toggle(GAP)), selection };
+      const change = x.breaks(props(), req);
       expect(change).not.toBeNull();
       const after = x.coordinates(props(change!.openBreaks));
       const upper = after.reverseHome(box.right(change!.selection));
@@ -863,8 +992,8 @@ describe("XAxis", () => {
     it("should map the selection and the held views through time", () => {
       const x = mount(WINDOWS, { type: "time" });
       const selection = view(0.1, 0.2);
-      const req = { ...request(toggle(SEAM_X)), selection, held: [view(0.6, 0.9)] };
-      const change = x.breaks(props(), req, PLOT);
+      const req = { ...request(toggle(GAP)), selection, held: [view(0.6, 0.9)] };
+      const change = x.breaks(props(), req);
       expect(change).not.toBeNull();
       const before = x.coordinates(props());
       const after = x.coordinates(props(change!.openBreaks));
@@ -880,41 +1009,26 @@ describe("XAxis", () => {
       );
     });
 
-    it("should not close an open break on a click on the plot", () => {
-      const x = mount(WINDOWS, { type: "time" });
-      const layout = x.coordinates(props([GAP]));
-      const mark = layout.mark(layout.gaps[0]) * box.width(PLOT);
-      expect(x.breaks(props([GAP]), request(toggle(mark)), PLOT)).toBeNull();
-    });
-
-    it("should close an open break on a click on its axis mark", () => {
-      const x = mount(WINDOWS, { type: "time" });
-      const layout = x.coordinates(props([GAP]));
-      const mark = layout.mark(layout.gaps[0]) * box.width(PLOT);
-      const change = x.breaks(props([GAP]), request(toggle(mark, "axis")), PLOT);
-      expect(change?.openBreaks).toEqual([]);
-    });
-
     it("should open and close every break", () => {
       const x = mount(WINDOWS, { type: "time" });
       const all = (open: boolean): lineplot.BreakAction => ({ variant: "all", open });
-      expect(x.breaks(props(), request(all(true)), PLOT)?.openBreaks).toEqual([GAP]);
-      expect(x.breaks(props([GAP]), request(all(false)), PLOT)?.openBreaks).toEqual([]);
-      expect(x.breaks(props(), request(all(false)), PLOT)).toBeNull();
+      expect(x.breaks(props(), request(all(true)))?.openBreaks).toEqual([GAP]);
+      expect(x.breaks(props([GAP]), request(all(false)))?.openBreaks).toEqual([]);
+      expect(x.breaks(props(), request(all(false)))).toBeNull();
     });
 
     it("should open the breaks that a set names", () => {
       const x = mount(WINDOWS, { type: "time" });
       const set: lineplot.BreakAction = { variant: "set", open: [GAP] };
-      expect(x.breaks(props(), request(set), PLOT)?.openBreaks).toEqual([GAP]);
-      expect(x.breaks(props([GAP]), request(set), PLOT)).toBeNull();
+      expect(x.breaks(props(), request(set))?.openBreaks).toEqual([GAP]);
+      expect(x.breaks(props([GAP]), request(set))).toBeNull();
     });
 
     it("should keep the width of a view inside a gap that closes", () => {
       const x = mount(WINDOWS, { type: "time" });
       const inGap = view(0.4, 0.6);
       const action: lineplot.BreakAction = { variant: "all", open: false };
-      const change = x.breaks(props([GAP]), request(action, inGap), PLOT);
+      const change = x.breaks(props([GAP]), request(action, inGap));
       const { lower, upper } = box.xBounds(change!.viewport);
       expect(upper - lower).toBeCloseTo(0.2);
       expect((lower + upper) / 2).toBeCloseTo(0.5);
@@ -923,7 +1037,7 @@ describe("XAxis", () => {
     it("should drop open breaks whose gaps the axis no longer has", () => {
       const x = mount(WINDOWS, { type: "time" });
       const close: lineplot.BreakAction = { variant: "all", open: false };
-      expect(x.breaks(props([12345]), request(close), PLOT)?.openBreaks).toEqual([]);
+      expect(x.breaks(props([12345]), request(close))?.openBreaks).toEqual([]);
     });
   });
 });

@@ -25,7 +25,7 @@ var _ = Describe("SetPreV54Row", func() {
 		"Should write the row at msgpack(typeName) + msgpack(key)",
 		func(ctx SpecContext) {
 			kvDB := DeferClose(memkv.New())
-			e := entry{ID: 7, Data: "old"}
+			e := &entry{ID: 7, Data: "old"}
 			key := SetPreV54Row(ctx, kvDB, "legacyEntry", e.ID, e)
 
 			prefix := MustSucceed(msgpack.Codec.Encode("legacyEntry"))
@@ -33,7 +33,7 @@ var _ = Describe("SetPreV54Row", func() {
 			Expect(key).To(Equal(append(prefix, encodedKey...)))
 
 			raw, closer := MustSucceed2(kvDB.Get(key))
-			var stored entry
+			var stored *entry
 			Expect(msgpack.Codec.Decode(raw, &stored)).To(Succeed())
 			Expect(closer.Close()).To(Succeed())
 			Expect(stored).To(Equal(e))
@@ -45,15 +45,15 @@ var _ = Describe("SetPreV54Row", func() {
 		func(ctx SpecContext) {
 			kvDB := memkv.New()
 			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpack.Codec)))
-			e := entry{ID: 7, Data: "old"}
+			e := &entry{ID: 7, Data: "old"}
 			SetPreV54Row(ctx, kvDB, "entry", e.ID, e)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB: db,
 				Migrations: []gorp.Migration{
 					migrate.NormalizeKeys[int32, entry]("entry"),
 				},
 			}))
-			r := gorp.WrapReader[int32, entry](db)
+			r := gorp.WrapReader[int32, *entry](db)
 			Expect(r.Get(ctx, e.ID)).To(Equal(e))
 		},
 	)

@@ -14,7 +14,7 @@ import synnax as sy
 from framework.utils import create_indexed_pair, create_virtual_channel
 from tests.arc.arc import ArcCase
 from tests.driver.ni_task import retrieve_present_device
-from tests.driver.task import DriverTask, create_channel, create_index
+from tests.driver.task import DriverTask
 from tests.hitl.arc_loop_case import SAMPLE_RATE, STREAM_RATE, ArcLoopCase
 from tests.hitl.crio_case import CRIOCase
 from x import spatial
@@ -113,12 +113,9 @@ def create_loop_tasks(
             sy.ni.AIVoltageChannel(
                 device=retrieve_present_device(client, "Mod1").key,
                 port=0,
-                channel=create_channel(
-                    client,
-                    name="hitl_crio_loop_in",
-                    data_type=sy.DataType.FLOAT32,
-                    index=create_index(client, "hitl_crio_loop_in_time").key,
-                ),
+                channel=create_indexed_pair(
+                    client, "hitl_crio_loop_in", data_type=sy.DataType.FLOAT32
+                ).key,
                 terminal_config="RSE",
                 range=volts,
             )
@@ -132,18 +129,12 @@ def create_loop_tasks(
             sy.ni.AOVoltageChannel(
                 device=retrieve_present_device(client, "Mod2").key,
                 port=0,
-                cmd_channel=create_channel(
-                    client,
-                    name="hitl_crio_loop_cmd",
-                    data_type=sy.DataType.FLOAT64,
-                    index=create_index(client, "hitl_crio_loop_cmd_time").key,
-                ),
-                state_channel=create_channel(
-                    client,
-                    name="hitl_crio_loop_state",
-                    data_type=sy.DataType.FLOAT64,
-                    index=create_index(client, "hitl_crio_loop_state_time").key,
-                ),
+                cmd_channel=create_indexed_pair(
+                    client, "hitl_crio_loop_cmd", data_type=sy.DataType.FLOAT64
+                ).key,
+                state_channel=create_indexed_pair(
+                    client, "hitl_crio_loop_state", data_type=sy.DataType.FLOAT64
+                ).key,
                 range=volts,
             )
         ],

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type destructor, scale, xy } from "@synnaxlabs/x";
+import { box, scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -28,11 +28,12 @@ interface LayoutContext extends render.LayoutContext {
   viewportScale: scale.XY;
 }
 
+type Element = render.KeyedElement<LayoutContext, render.BoxedLayout | null>;
+
 interface InternalState {
-  renderCtx: render.Context;
   viewportScale: scale.XY;
   handleError: status.ErrorHandler;
-  stopListeningRestore?: destructor.Destructor;
+  view: render.DamageView<LayoutContext, render.BoxedLayout | null>;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -45,71 +46,48 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
   override schema = Diagram.stateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    const { internal: i } = this;
-    i.renderCtx = render.Context.use(ctx);
+    const { internal: i, state } = this;
     i.handleError = status.useErrorHandler(ctx);
-    i.stopListeningRestore?.();
-    i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
-      if (this.state.visible) this.requestRender("high");
+    if (state.visible)
+      i.viewportScale = scale.XY.magnify(xy.construct(state.zoom))
+        .translate(box.topLeft(state.region))
+        .translate(state.position);
+    i.view ??= new render.DamageView(ctx, {
+      key: `${Diagram.TYPE}-${this.key}`,
+      passes: PASSES,
+      canvases: CANVASES,
+      elements: () => this.elements,
+      layoutContext: () => this.layoutContext,
+      render: (d) => this.render(d),
     });
-    render.control(ctx, () => {
-      if (!this.state.visible) return;
-      this.requestRender("low");
-    });
-    if (!this.state.visible && !this.prevState.visible) return;
-    i.viewportScale = scale.XY.magnify(xy.construct(this.state.zoom))
-      .translate(box.topLeft(this.state.region))
-      .translate(this.state.position);
-    this.requestRender("high");
+    i.view.update(ctx, state);
   }
 
   override afterDelete(): void {
-    this.internal.stopListeningRestore?.();
-    this.requestRender("high");
+    this.internal.view.delete();
   }
 
-  render(): render.Cleanup | undefined {
-    if (this.deleted) return undefined;
-    const { renderCtx, handleError, viewportScale } = this.internal;
-    const region = box.construct(this.state.region);
-    if (!this.state.visible)
-      return () => renderCtx.erase(region, this.state.clearOverScan, ...CANVASES);
-    const clearScissor = renderCtx.scissor(region, xy.ZERO, CANVASES);
-    try {
-      const ctx: LayoutContext = {
-        region,
-        canvases: CANVASES,
-        pointer: null,
-        viewportScale,
-      };
-      const elements = this.children.filter(
-        render.isElement<LayoutContext, aether.Component>,
-      );
-      const errors = render.drawElements(PASSES, elements, ctx);
-      if (errors.length > 0) handleError(errors[0], "Failed to render diagram");
-    } finally {
-      clearScissor();
-    }
-    const eraseRegion = box.copy(this.state.region);
-    return () => {
-      renderCtx.lower2d.fillStyle = "#000000";
-      renderCtx.lower2d.fillRect(
-        ...xy.couple(box.topLeft(eraseRegion)),
-        box.width(eraseRegion),
-        box.height(eraseRegion),
-      );
-      renderCtx.erase(eraseRegion, this.state.clearOverScan, ...CANVASES);
+  private get layoutContext(): LayoutContext {
+    return {
+      region: box.construct(this.state.region),
+      canvases: CANVASES,
+      pointer: null,
+      viewportScale: this.internal.viewportScale,
     };
   }
 
-  private requestRender(priority: render.Priority): void {
-    const { renderCtx } = this.internal;
-    renderCtx.loop.set({
-      key: `${Diagram.TYPE}-${this.key}`,
-      render: this.render.bind(this),
-      priority,
-      canvases: CANVASES,
-    });
+  private get elements(): Element[] {
+    return this.children.filter(
+      render.isElement<LayoutContext, aether.Component, render.BoxedLayout | null>,
+    );
+  }
+
+  /** Draws each element that meets damage, by default the region of the diagram. */
+  render(damage: readonly box.Box[] = [box.construct(this.state.region)]): void {
+    if (this.deleted || !this.state.visible) return;
+    const errors = this.internal.view.draw(damage);
+    if (errors.length > 0)
+      this.internal.handleError(errors[0], "Failed to render diagram");
   }
 }
 

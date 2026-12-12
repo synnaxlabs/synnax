@@ -13,7 +13,6 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/common/copyright.sh"
 
-# Find git repository root
 GIT_ROOT=$(git rev-parse --show-toplevel 2> /dev/null || echo ".")
 
 # Detect __batch mode early; in that mode the script processes a chunk of files
@@ -24,10 +23,8 @@ if [ "${1:-}" = "__batch" ]; then
     shift
 fi
 
-# Get the current year
 CURRENT_YEAR=$(date +%Y)
 
-# Read the base header template from licenses/headers/template.txt
 HEADER_TEMPLATE_FILE="$GIT_ROOT/licenses/headers/template.txt"
 
 if [ ! -f "$HEADER_TEMPLATE_FILE" ]; then
@@ -70,7 +67,6 @@ generate_block_header() {
     echo "$close"
 }
 
-# Generate headers for different comment styles
 HEADER_SLASHES=$(generate_line_header "//" 1)
 HEADER_HASH_TWO=$(generate_line_header "#" 2)
 HEADER_HASH_ONE=$(generate_line_header "#" 1)
@@ -79,7 +75,6 @@ HEADER_HTML=$(generate_block_header "<!--" "" "  " "  -->")
 HEADER_REM=$(generate_line_header "rem" 1)
 HEADER_SEMI=$(generate_line_header ";" 1)
 
-# Read .copyrightignore patterns
 declare -a IGNORE_PATTERNS
 if [ -f "$GIT_ROOT/.copyrightignore" ]; then
     while IFS= read -r pattern; do
@@ -478,11 +473,8 @@ process_file() {
         fi
     fi
 
-    # Build the new file content. We assemble: shebang / blank / new header /
-    # [blank] / preserved-between / body-with-leading-blanks-stripped. Then we
-    # write atomically via a temp file, preserving the original file mode.
-    # Assemble the body in-memory, then write the full new file content in a
-    # single redirection.
+    # The new file holds the leading line, [blank], the header, [blank], the preserved
+    # lines, then the body without its leading blank lines.
     local body=""
     local first_nonblank_seen=0
     local i line
@@ -516,8 +508,7 @@ process_file() {
         esac
     fi
 
-    # Write atomically via a temp file, then move it back to preserve the
-    # destination's file mode (e.g. executable bit on shell scripts).
+    # A cat into the file, not a mv, keeps its mode, such as the executable bit.
     local temp_file
     temp_file=$(mktemp)
     {
@@ -547,9 +538,7 @@ if [ "$BATCH_MODE" = "1" ]; then
     exit 0
 fi
 
-# ---------------------------------------------------------------------------
 # Main mode: parse args, enumerate files, dispatch, aggregate.
-# ---------------------------------------------------------------------------
 
 EXPLICIT_FILES=()
 SEARCH_DIRS=()

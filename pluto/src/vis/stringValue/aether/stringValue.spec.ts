@@ -8,12 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, color, scale, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
+import { theming } from "@/theming/aether";
 import { diagram } from "@/vis/diagram/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { canvasTest } from "@/vis/render/testutil";
@@ -65,6 +66,13 @@ const setup = ({ value = "", state = {} }: SetupOptions = {}) => {
   return { h, component, source, recorder, draw, setState };
 };
 
+const LAYOUT_CTX: Parameters<stringValue.StringValue["layout"]>[0] = {
+  region: REGION,
+  canvases: ["upper2d"],
+  pointer: null,
+  viewportScale: scale.XY.IDENTITY,
+};
+
 const calls = (recorder: canvasTest.Recorder, op: string) =>
   recorder.upper2d.calls.filter((c) => c.op === op);
 
@@ -89,6 +97,15 @@ describe("stringValue.StringValue", () => {
     it("should draw the source's value when it mounts", () => {
       const { recorder } = setup({ value: "IDLE" });
       expect(fillTexts(recorder)).toEqual(["IDLE"]);
+    });
+
+    it("should ask for a low frame when the source sends a new value", () => {
+      const { source, recorder } = setup({ value: "IDLE" });
+      recorder.clear();
+      source.setValue("ARMED");
+      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
+        expect.objectContaining({ priority: "low", reason: "data" }),
+      ]);
     });
 
     it("should redraw when the source sends a new value", () => {
@@ -174,15 +191,21 @@ describe("stringValue.StringValue", () => {
       expect(calls(recorder, "scissor").map((c) => c.args[0])).toEqual([narrow]);
     });
 
+    it("should claim the box it clips to when the value overflows", () => {
+      const { component } = setup({ value: "ABCDEFGHIJ", state: { box: narrow } });
+      expect(component.layout(LAYOUT_CTX)?.box).toEqual(narrow);
+    });
+
     it("should not clip a value that fits", () => {
       const { recorder } = setup({ value: "ABCDEF", state: { box: narrow } });
       expect(calls(recorder, "scissor")).toEqual([]);
     });
 
     // A web font that loads after the first draw changes the text's width, but not the
-    // value, the font string, or the box.
-    it("should measure the value again when the font's metrics change", () => {
-      const { recorder, draw } = setup({
+    // value, the font string, or the box. The load sets a new theme value, as the
+    // update here does.
+    it("should measure the value again when a font loads", () => {
+      const { h, recorder, draw } = setup({
         value: "ABCDEF",
         state: { box: narrow },
       });
@@ -190,6 +213,15 @@ describe("stringValue.StringValue", () => {
         width: label.length * 12,
         height: 12,
       }));
+      const provider = h.providers.theming!;
+      provider._updateState({
+        path: [provider.key],
+        type: theming.Provider.TYPE,
+        state: { theme: { ...THEME, key: "loaded" }, fontURLs: [] },
+        create: () => {
+          throw new Error("should not create");
+        },
+      });
       recorder.clear();
       draw();
       expect(fades(recorder)).toEqual([FADE]);

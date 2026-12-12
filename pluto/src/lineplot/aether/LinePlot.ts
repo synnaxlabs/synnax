@@ -7,18 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type bounds, box, type destructor, xy } from "@synnaxlabs/x";
+import { type bounds, box, deep, type destructor, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { AXES, type AxisLayoutContext, BREAKS } from "@/lineplot/aether/axis";
-import type { Gap } from "@/lineplot/aether/coordinates";
+import { place, type Placement, type Tracks, tracksZ } from "@/lineplot/aether/frame";
 import {
   type BreaksChange,
   breaksChangeZ,
   type BreaksRequest,
   breaksRequestZ,
   type CoordinatesProps,
+  pickedBreakZ,
   XAxis,
   type XAxisLayout,
 } from "@/lineplot/aether/XAxis";
@@ -28,7 +29,7 @@ import { range } from "@/lineplot/range/aether";
 import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { status } from "@/status/aether";
-import { canvas } from "@/vis/canvas/aether";
+import { draw2d } from "@/vis/draw2d";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
@@ -53,7 +54,11 @@ export const linePlotStateZ = z.object({
    * while they are hidden too.
    */
   breaks: breakCountsZ.default({ open: 0, closed: 0 }),
-  grid: z.record(z.string(), grid.regionZ),
+  /**
+   * The tracks of the axes and range strips beside the plot in the last frame that drew
+   * the axes, which the plot sets. They lie inside the container.
+   */
+  tracks: tracksZ.default({}),
   visible: z.boolean().default(true),
   clearOverScan: xy.crudeZ.default(xy.ZERO),
   loading: z.boolean().default(false),
@@ -61,6 +66,10 @@ export const linePlotStateZ = z.object({
 });
 
 const axesBoundsZ = z.record(z.string(), numericBoundsZ);
+
+/** What a press on the plot can act on: a break of x1, or a range on a strip. */
+export const pickedZ = z.discriminatedUnion("variant", [pickedBreakZ, range.pickedZ]);
+export type Picked = z.infer<typeof pickedZ>;
 
 export const linePlotMethodsZ = {
   /**
@@ -84,16 +93,23 @@ export const linePlotMethodsZ = {
   }),
   /** Returns the decimal positions across the home view of the seams of x1. */
   getSeams: z.function({ input: z.tuple([]), output: z.array(z.number()) }),
+  /**
+   * Returns what the last frame drew on top at a point in canvas pixels, when a press
+   * there can act on it, or null.
+   */
+  pick: z.function({ input: z.tuple([xy.xyZ]), output: pickedZ.nullable() }),
 };
 
 interface InternalState {
   handleError: status.ErrorHandler;
   renderCtx: render.Context;
-  pointer: canvas.PointerContext;
+  pointer: render.PointerContext;
   stopListeningRestore?: destructor.Destructor;
   stopListeningPointer?: destructor.Destructor;
   // The pointer was over the plot or one of its parts when it last moved.
   pointed?: boolean;
+  // The entries of the last frame, which a pick asks.
+  entries?: render.Entry<Picked>[];
 }
 
 type Children = XAxis | tooltip.Tooltip | measure.Measure;
@@ -128,7 +144,12 @@ interface Axis {
   layout: XAxisLayout;
 }
 
-// findByXValue returns the value of each line of axes at the x value x.
+// Placed is the plot box and tracks that a frame draws in, with its x axes laid out in
+// them.
+interface Placed extends Placement {
+  axes: Axis[];
+}
+
 const findByXValue = (axes: Axis[], x: number): line.FindResult[] =>
   axes.flatMap(({ layout }) =>
     layout.yAxes.flatMap(({ element, layout: y }) => element.findByXValue(y, x)),
@@ -144,8 +165,9 @@ const findByXDecimal = (axes: Axis[], x: number): line.FindResult[] =>
     );
   });
 
-// findDrawnByXDecimal returns the point each line of axes drew in its last frame
-// whose x is nearest a decimal position across the plot.
+// findDrawnByXDecimal returns the point each line of axes draws in the frame of its
+// layout, or drew in its last frame, whose x is nearest a decimal position across the
+// plot.
 const findDrawnByXDecimal = (axes: Axis[], x: number): line.FindResult[] =>
   axes.flatMap(({ layout }) => {
     const value = layout.coordinates.reverse(x);
@@ -171,15 +193,15 @@ export class LinePlot
   override afterUpdate(ctx: aether.Context): void {
     this.internal.handleError = status.useErrorHandler(ctx);
     this.internal.renderCtx = render.Context.use(ctx);
-    render.control(ctx, (r) => {
+    render.control(ctx, (reason, priority) => {
       if (!this.state.visible) return;
-      this.requestRender("low", r);
+      this.requestRender(reason, priority);
     });
     this.internal.stopListeningRestore?.();
     this.internal.stopListeningRestore = this.internal.renderCtx.onRestore(() => {
-      if (this.state.visible) this.requestRender("high", "layout");
+      if (this.state.visible) this.requestRender("layout");
     });
-    const pointer = canvas.PointerContext.use(ctx);
+    const pointer = render.PointerContext.use(ctx);
     this.internal.pointer = pointer;
     this.internal.stopListeningPointer?.();
     this.internal.stopListeningPointer = pointer.onChange(() => {
@@ -187,17 +209,24 @@ export class LinePlot
       // The tools draw again when the pointer leaves, to clear what they drew.
       if (!pointed && this.internal.pointed !== true) return;
       this.internal.pointed = pointed;
-      if (this.state.visible) this.requestRender("low", "tool");
+      if (this.state.visible) this.requestRender("tool");
     });
-    if (!this.state.visible && !this.prevState.visible) return;
-    this.requestRender("high", "layout");
+    if (!this.state.visible) {
+      this.internal.renderCtx.loop.remove(this.renderKey);
+      this.syncLoading();
+      return;
+    }
+    this.requestRender("layout");
   }
 
   override afterDelete(ctx: aether.Context): void {
     this.internal.stopListeningRestore?.();
     this.internal.stopListeningPointer?.();
-    this.internal.renderCtx = render.Context.use(ctx);
-    this.requestRender("high", "layout");
+    render.Context.use(ctx).loop.remove(this.renderKey);
+  }
+
+  private get renderKey(): string {
+    return `${this.type}-${this.key}`;
   }
 
   private get axes(): readonly XAxis[] {
@@ -227,22 +256,29 @@ export class LinePlot
       this.setState((p) => ({ ...p, loading, fetching }));
   }
 
-  private syncBreaks(gaps: readonly Gap[]): void {
+  // syncBreaks sets the counts of the breaks of x1.
+  private syncBreaks(x1: Axis | undefined): void {
+    const gaps = x1?.layout.gaps ?? [];
     const open = gaps.filter((g) => g.open).length;
     const breaks = { open, closed: gaps.length - open };
     const prev = this.state.breaks;
-    if (prev.open !== breaks.open || prev.closed !== breaks.closed)
-      this.setState((p) => ({ ...p, breaks }));
+    if (prev.open === breaks.open && prev.closed === breaks.closed) return;
+    this.setState((p) => ({ ...p, breaks }));
   }
 
   getSeams(): number[] {
     return this.axes.find(isX1)?.coordinates(this.state).seams ?? [];
   }
 
+  pick(point: xy.XY): Picked | null {
+    const { entries = [] } = this.internal;
+    return render.findHit(PASSES, entries, point)?.pick() ?? null;
+  }
+
   getBreakChange(req: BreaksRequest): BreaksChange | null {
     const x1 = this.axes.find(isX1);
     if (x1 == null) return null;
-    return x1.breaks(this.state, req, this.calculatePlot());
+    return x1.breaks(this.state, req);
   }
 
   getXBounds(positions: bounds.Bounds): AxesBounds {
@@ -267,64 +303,88 @@ export class LinePlot
     );
   }
 
-  private calculatePlot(): box.Box {
-    return grid.visualizationBox(this.state.grid, this.state.container);
-  }
-
-  private render(canvases: render.CanvasVariant[]): render.Cleanup | undefined {
+  private render(canvases: render.CanvasVariant[]): void {
     const { renderCtx, handleError } = this.internal;
-    if (this.deleted) return;
-    if (!this.state.visible) {
-      this.syncLoading();
-      return ({ canvases }) =>
-        renderCtx.erase(this.state.container, this.state.clearOverScan, ...canvases);
-    }
-
-    const plot = this.calculatePlot();
-    const os = xy.construct(this.state.clearOverScan);
-
-    const removeCanvasScissor = renderCtx.scissor(
-      this.state.container,
-      os,
-      canvases.filter((c) => c !== "gl"),
-    );
+    if (this.deleted || !this.state.visible) return;
+    const errors: unknown[] = [];
+    const placed = this.placeAxes(canvases, errors);
     const removeGLScissor = renderCtx.scissor(
-      plot,
+      placed.plot,
       xy.ZERO,
       canvases.filter((c) => c === "gl"),
     );
-
     try {
-      const err = this.frame(plot, canvases);
-      if (err != null) handleError(err, "Failed to render line plot");
+      this.frame(placed, canvases, errors);
+      if (errors.length > 0) handleError(errors[0], "Failed to render line plot");
     } finally {
-      removeCanvasScissor();
       removeGLScissor();
     }
     this.syncLoading();
-    const eraseRegion = box.copy(this.state.container);
-
-    return ({ canvases }) =>
-      renderCtx.erase(eraseRegion, this.state.clearOverScan, ...canvases);
   }
 
-  // frame lays out each x axis and tool that draws on canvases, gives the hit at the
-  // pointer to its element, draws them pass by pass, and runs their side effects.
-  // @returns the first error that a layout or a draw met, or null.
-  private frame(plot: box.Box, canvases: render.CanvasVariant[]): unknown {
-    const { pointer } = this.internal;
-    // Elements lay out with the pointer only while it is over the plot itself. A hit
-    // also takes it over a child, such as the range strip.
-    const at = pointer.at(this.path);
+  // placeAxes lays out each x axis in the tracks of the last frame. In a frame that
+  // draws the axes, it sizes the tracks from that layout. When the tracks change, it
+  // lays the axes out again in them, so the plot box and the lines move in this frame.
+  private placeAxes(canvases: render.CanvasVariant[], errors: unknown[]): Placed {
+    const { tracks, container } = this.state;
+    const first = { tracks, plot: grid.visualizationBox(tracks, container) };
+    const firstErrors: unknown[] = [];
+    const axes = this.layoutAxes(first, canvases, firstErrors);
+    if (!canvases.includes(AXES.canvas)) {
+      errors.push(...firstErrors);
+      // A tool frame lays out the range strips but not the ticks. A strip that changes
+      // height, as when it hides or a range arrives, asks for a frame that sizes the
+      // tracks.
+      const moved = axes.some(({ layout }) =>
+        layout.strips.some(({ key, size }) => tracks[key]?.size !== size),
+      );
+      if (moved) this.requestRender("layout");
+      return { ...first, axes };
+    }
+    const next = this.placeTracks(axes, tracks);
+    if (deep.equal(next.tracks, tracks)) {
+      errors.push(...firstErrors);
+      return { ...first, axes };
+    }
+    const again = this.layoutAxes(next, canvases, errors);
+    // The sizes in the new plot box can move it again, as when a y axis needs wider
+    // ticks for the height a new strip leaves. The next frame lays out in them.
+    if (!deep.equal(this.placeTracks(again, next.tracks).tracks, next.tracks))
+      this.requestRender("layout");
+    this.setState((p) => ({ ...p, tracks: next.tracks }));
+    return { ...next, axes: again };
+  }
+
+  // placeTracks returns the tracks that the axes of a layout and their range strips
+  // need, settled against prev.
+  private placeTracks(axes: Axis[], prev: Tracks): Placement {
+    return place({
+      axes: axes.flatMap(({ element, layout }) =>
+        [
+          element.sizes(layout.axis),
+          ...layout.yAxes.map(({ element: y, layout: yl }) => y.sizes(yl.axis)),
+        ].filter((s) => s != null),
+      ),
+      strips: axes.flatMap(({ layout }) => layout.strips),
+      container: this.state.container,
+      prev,
+    });
+  }
+
+  private layoutAxes(
+    { tracks, plot }: Placement,
+    canvases: render.CanvasVariant[],
+    errors: unknown[],
+  ): Axis[] {
     const ctx: AxisLayoutContext = {
       ...this.state,
+      tracks,
       plot,
       region: plot,
       canvases,
-      pointer: at,
+      pointer: this.internal.pointer.at(this.path),
     };
-    const errors: unknown[] = [];
-    const axes = this.axes.flatMap((element) => {
+    return this.axes.flatMap((element) => {
       try {
         const layout = element.layout(axisProps(element, ctx));
         if (layout.error != null) errors.push(layout.error);
@@ -334,11 +394,27 @@ export class LinePlot
         return [];
       }
     });
-    const x1 = axes.find(({ element }) => isX1(element))?.layout;
-    const entries = axes.flatMap(({ element, layout }) => [
+  }
+
+  // frame lays out each tool that draws on canvases, gives the hit at the pointer to
+  // its element, draws the axes and tools pass by pass, and runs their side effects. It
+  // adds each error that it meets to errors.
+  private frame(
+    { plot, axes }: Placed,
+    canvases: render.CanvasVariant[],
+    errors: unknown[],
+  ): void {
+    const { pointer } = this.internal;
+    // Elements lay out with the pointer only while it is over the plot itself. A hit
+    // also takes it over a child, such as the range strip.
+    const at = pointer.at(this.path);
+    const x1Axis = axes.find(({ element }) => isX1(element));
+    const x1 = x1Axis?.layout;
+    const entries: render.Entry<Picked>[] = axes.flatMap(({ element, layout }) => [
       render.entry(element, layout),
       ...layout.children,
     ]);
+    this.internal.entries = entries;
     const tools = { region: plot, canvases, pointer: at };
     const addTool = <C extends render.LayoutContext, L>(
       el: render.Element<C, L>,
@@ -373,7 +449,9 @@ export class LinePlot
     );
     const point = pointer.within(this.path) ? pointer.value.position : null;
     if (point != null) render.findHit(PASSES, entries, point);
-    errors.push(...render.drawPasses(PASSES, entries, canvases));
+    errors.push(
+      ...render.drawPasses(PASSES, entries, canvases, this.internal.renderCtx),
+    );
     entries.forEach((e) => {
       try {
         e.afterDraw();
@@ -381,20 +459,27 @@ export class LinePlot
         errors.push(err);
       }
     });
-    this.syncBreaks(x1?.gaps ?? []);
-    return errors[0] ?? null;
+    this.syncBreaks(x1Axis);
   }
 
-  requestRender(priority: render.Priority, reason: render.RenderReason): void {
+  requestRender(
+    reason: render.RenderReason,
+    priority: render.Priority = render.priorityOf(reason),
+  ): void {
     const { renderCtx: ctx } = this.internal;
     let canvases = RENDER_CANVASES;
     // Tooltips, measures, and other tools render only the upper2d canvas.
     if (reason === "tool") canvases = TOOL_RENDER_CANVASES;
     ctx.loop.set({
-      key: `${this.type}-${this.key}`,
+      key: this.renderKey,
       render: () => this.render(canvases),
       priority,
       canvases,
+      // The axes draw in the overscan, so the request draws there too.
+      region: draw2d.applyOverScan(
+        this.state.container,
+        xy.construct(this.state.clearOverScan),
+      ),
       reason,
     });
   }

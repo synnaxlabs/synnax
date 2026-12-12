@@ -26,6 +26,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -84,6 +85,17 @@ var _ = Describe("Service", func() {
 	set := func(path []string, value any) socket.Action {
 		return socket.NewSetAction(socket.SetPayload{Path: path, Value: value})
 	}
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[socket.Key]{
+				Keys: []socket.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
 
 	Describe("Create", func() {
 		It("Should mint a key, store the socket, and write an unmonitored status", func(
@@ -240,31 +252,13 @@ var _ = Describe("Service", func() {
 			return lo.Map(res, func(s socket.Socket, _ int) string { return s.Name })
 		}
 
-		DescribeTable(
-			"Should walk the sockets by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, socket.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"sockets",
+			socket.OrderByName,
+			func(dir gorp.Direction) socket.Order {
+				return socket.OrderByNameAfter(dir, middle.Name, middle.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := socket.OrderByNameAfter(dir, middle.Name, middle.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 
 		DescribeTable(

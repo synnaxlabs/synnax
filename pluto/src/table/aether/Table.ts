@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type destructor, scale, xy } from "@synnaxlabs/x";
+import { box, scale, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -31,15 +31,17 @@ interface LayoutContext extends render.LayoutContext {
 
 // A cell lays out only while its box, in the table's unscrolled coordinates, meets the
 // visible part of the table, so a cell off screen measures no text.
-type Cell = render.Element<LayoutContext, unknown, unknown> & { readonly box: box.Box };
+type Cell = render.KeyedElement<LayoutContext, render.BoxedLayout | null> & {
+  readonly box: box.Box;
+};
 
 const isCell = (c: aether.Component): c is aether.Component & Cell =>
-  render.isElement<LayoutContext, aether.Component>(c) && "box" in c;
+  render.isElement<LayoutContext, aether.Component, render.BoxedLayout | null>(c) &&
+  "box" in c;
 
 interface InternalState {
-  renderCtx: render.Context;
   handleError: status.ErrorHandler;
-  stopListeningRestore?: destructor.Destructor;
+  view: render.DamageView<LayoutContext, render.BoxedLayout | null>;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -52,70 +54,50 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
   override schema = Table.stateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    const { internal: i } = this;
-    i.renderCtx = render.Context.use(ctx);
+    const { internal: i, state } = this;
     i.handleError = status.useErrorHandler(ctx);
-    i.stopListeningRestore?.();
-    i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
-      if (this.state.visible) this.requestRender("high");
+    i.view ??= new render.DamageView(ctx, {
+      key: `${Table.TYPE}-${this.key}`,
+      passes: PASSES,
+      canvases: CANVASES,
+      elements: () => this.cells,
+      layoutContext: () => this.layoutContext,
+      render: (d) => this.render(d),
     });
-    render.control(ctx, () => {
-      if (!this.state.visible) return;
-      this.requestRender("low");
-    });
-    if (!this.state.visible && !this.prevState.visible) return;
-    this.requestRender("high");
+    i.view.update(ctx, state);
   }
 
   override afterDelete(): void {
-    this.internal.stopListeningRestore?.();
-    this.requestRender("high");
+    this.internal.view.delete();
   }
 
-  render(): render.Cleanup | undefined {
-    if (this.deleted) return;
-    const eraseRegion = box.copy(this.state.region);
-    if (!this.state.visible)
-      return () => this.internal.renderCtx.erase(eraseRegion, this.state.clearOverScan);
-    const { renderCtx, handleError } = this.internal;
-    const viewportScale = scale.XY.translate(
-      xy.sub(box.topLeft(this.state.region), this.state.scroll),
-    );
-    const clearScissor = renderCtx.scissor(
-      this.state.region,
-      xy.construct(this.state.clearOverScan),
-      CANVASES,
-    );
+  private get layoutContext(): LayoutContext {
+    return {
+      region: this.state.region,
+      canvases: CANVASES,
+      pointer: null,
+      viewportScale: scale.XY.translate(
+        xy.sub(box.topLeft(this.state.region), this.state.scroll),
+      ),
+    };
+  }
 
+  private get cells(): Cell[] {
     const visible = box.construct(this.state.scroll, box.dims(this.state.region));
     const hidden = new Set(this.state.hidden);
     const shown = (c: aether.Component): c is aether.Component & Cell =>
       isCell(c) &&
       !hidden.has(c.key) &&
       !box.areaIsZero(box.intersection(c.box, visible));
-    try {
-      const ctx: LayoutContext = {
-        region: this.state.region,
-        canvases: CANVASES,
-        pointer: null,
-        viewportScale,
-      };
-      const errors = render.drawElements(PASSES, this.children.filter(shown), ctx);
-      if (errors.length > 0) handleError(errors[0], "Failed to render table");
-    } finally {
-      clearScissor();
-    }
-    return () => this.internal.renderCtx.erase(eraseRegion, this.state.clearOverScan);
+    return this.children.filter(shown);
   }
 
-  private requestRender(priority: render.Priority): void {
-    const { renderCtx } = this.internal;
-    renderCtx.loop.set({
-      key: `${Table.TYPE}-${this.key}`,
-      render: this.render.bind(this),
-      priority,
-      canvases: CANVASES,
-    });
+  /** Draws each shown cell that meets damage, by default the region of the table. */
+  render(damage: readonly box.Box[] = [box.construct(this.state.region)]): void {
+    if (this.deleted || !this.state.visible) return;
+    const errors = this.internal.view.draw(damage);
+    if (errors.length > 0)
+      this.internal.handleError(errors[0], "Failed to render table");
   }
 }
 

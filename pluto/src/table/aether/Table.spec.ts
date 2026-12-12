@@ -12,8 +12,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { table } from "@/table/aether";
+import { telemTest } from "@/telem/aether/testutil";
 import { type MountChild, renderAether } from "@/testutil/internal";
-import type { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -22,18 +22,15 @@ const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 300 });
 const cell = (x: number, y: number, width = 60, height = 30): box.Box =>
   box.construct({ x, y }, { width, height });
 
-// The request a cleanup receives. The table ignores it.
-const CLEANUP_REQUEST: render.Request = {
-  key: "table",
-  priority: "high",
-  canvases: [],
-  render: () => {},
-};
-
-// clip makes each drawn cell scissor its own box, which is how drawn() sees it.
+// clip makes each drawn cell scissor its own box, which is how drawn() sees it. A cell
+// with no text draws nothing, so each cell shows a value.
 const cellChild = (b: box.Box): MountChild => ({
   type: value.Value.TYPE,
-  state: { box: b, clip: true },
+  state: {
+    box: b,
+    clip: true,
+    telem: telemTest.stringSourceSpec(telemTest.source<string>("1")),
+  },
 });
 
 const mount = (
@@ -68,6 +65,53 @@ const mount = (
 };
 
 describe("aether Table", () => {
+  describe("priority", () => {
+    it.each([
+      ["data", "low"],
+      ["layout", "high"],
+    ] as const)(
+      "asks for a %s render from a child at %s priority",
+      (reason, priority) => {
+        const recorder = canvasTest.record();
+        const h = renderAether(table.Table, {
+          state: { region: REGION },
+          render: recorder,
+          registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+          children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+        });
+        recorder.clear();
+        h.setChildState("r", canvasTest.Requester.TYPE, { reason });
+        expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({ priority, reason });
+      },
+    );
+
+    it.each([
+      ["the view's requestor", false],
+      ["its own requestor", true],
+    ] as const)(
+      "asks for a tool render at the low priority that a child asks for through %s",
+      (_, keyed) => {
+        const recorder = canvasTest.record();
+        const h = renderAether(table.Table, {
+          state: { region: REGION },
+          render: recorder,
+          registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+          children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+        });
+        recorder.clear();
+        h.setChildState("r", canvasTest.Requester.TYPE, {
+          reason: "tool",
+          priority: "low",
+          keyed,
+        });
+        expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+          priority: "low",
+          reason: "tool",
+        });
+      },
+    );
+  });
+
   describe("origin", () => {
     it("draws cells relative to the top left of the region", () => {
       const { draw, origin } = mount({ a: cell(0, 0) });
@@ -93,31 +137,17 @@ describe("aether Table", () => {
   });
 
   describe("clipping", () => {
-    it("clips to the region", () => {
+    it("leaves the clip to the loop", () => {
       const { recorder, draw } = mount({ a: cell(0, 0) });
       draw();
-      expect(recorder.scissorCalls.at(-1)?.region).toEqual(REGION);
+      expect(recorder.scissorCalls).toEqual([]);
     });
 
-    it("keeps the clip on the region while scrolled", () => {
-      const { recorder, draw } = mount(
-        { a: cell(40, 120) },
-        { scroll: { x: 40, y: 120 } },
-      );
-      draw();
-      expect(recorder.scissorCalls.at(-1)?.region).toEqual(REGION);
-    });
-
-    it("clips to both 2d canvases", () => {
-      const { recorder, draw } = mount({ a: cell(0, 0) });
-      draw();
-      expect(recorder.scissorCalls.at(-1)?.canvases).toEqual(["upper2d", "lower2d"]);
-    });
-
-    it("widens the clip by the clear overscan", () => {
-      const { recorder, draw } = mount({ a: cell(0, 0) }, { clearOverScan: 5 });
-      draw();
-      expect(recorder.scissorCalls.at(-1)?.overScan).toEqual({ x: 5, y: 5 });
+    it("asks the loop to draw in the region while scrolled", () => {
+      const { recorder, h } = mount({ a: cell(40, 120) });
+      recorder.clear();
+      h.setState((p) => ({ ...p, scroll: { x: 40, y: 120 } }));
+      expect(recorder.loopCalls.at(-1)?.args[0].region).toEqual(REGION);
     });
   });
 
@@ -144,7 +174,8 @@ describe("aether Table", () => {
     });
 
     it("draws a cell that only partly overlaps the region", () => {
-      const boxes = { a: cell(0, 290) };
+      // The value centers its text, so the top 20 px of the cell hold it.
+      const boxes = { a: cell(0, 280) };
       const { draw, drawn } = mount(boxes);
       draw();
       expect(drawn()).toEqual([boxes.a]);
@@ -202,18 +233,18 @@ describe("aether Table", () => {
       expect(drawn()).toEqual([]);
     });
 
-    it("erases the region while hidden", () => {
-      const { recorder, h } = mount({ a: cell(0, 0) }, { visible: false });
-      recorder.clear();
-      h.component.render()?.(CLEANUP_REQUEST);
-      expect(recorder.eraseCalls.at(-1)?.region).toEqual(REGION);
-    });
-
-    it("erases the region after a visible draw", () => {
+    it("leaves the canvas on becoming hidden", () => {
       const { recorder, h } = mount({ a: cell(0, 0) });
       recorder.clear();
-      h.component.render()?.(CLEANUP_REQUEST);
-      expect(recorder.eraseCalls.at(-1)?.region).toEqual(REGION);
+      h.setState((p) => ({ ...p, visible: false }));
+      expect(recorder.removeCalls).toEqual([`${table.Table.TYPE}-${h.component.key}`]);
+    });
+
+    it("leaves the canvas on delete", () => {
+      const { recorder, h } = mount({ a: cell(0, 0) });
+      recorder.clear();
+      h.unmount();
+      expect(recorder.removeCalls).toEqual([`${table.Table.TYPE}-${h.component.key}`]);
     });
   });
 
@@ -225,12 +256,21 @@ describe("aether Table", () => {
       expect(recorder.loopCalls).toHaveLength(1);
     });
 
-    it("requests one last render on becoming hidden, then stops", () => {
+    it("asks the loop to clear its region on the 2D canvases only", () => {
+      const { recorder, h } = mount({ a: cell(0, 0) }, { clearOverScan: 5 });
+      recorder.clear();
+      h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
+      expect(recorder.loopCalls[0].args[0]).toMatchObject({
+        region: REGION,
+        overscan: { x: 5, y: 5 },
+        canvases: ["upper2d", "lower2d"],
+      });
+    });
+
+    it("requests no render while hidden", () => {
       const { recorder, h } = mount({ a: cell(0, 0) });
       recorder.clear();
       h.setState((p) => ({ ...p, visible: false }));
-      expect(recorder.loopCalls).toHaveLength(1);
-      recorder.clear();
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
       expect(recorder.loopCalls).toHaveLength(0);
     });

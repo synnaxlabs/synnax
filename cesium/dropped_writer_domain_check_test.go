@@ -208,8 +208,8 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 			)
 
 			DescribeTable(
-				"Should store at most one sample at each stamp, each at its own stamp, "+
-					"when the writer whose write dropped commits",
+				"Should store the sample that another writer wrote before the drop, "+
+					"and not its later sample, when the writer whose write dropped commits",
 				func(ctx SpecContext, storedFirst bool, o ...cesium.Option) {
 					create(ctx, o...)
 					stamp(ctx, 10, 11, 12, 13)
@@ -234,18 +234,9 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					closed12, closed13 := at(ctx, 12), at(ctx, 13)
 					Expect(closeErrs).To(HaveEach(Succeed()))
 					Expect(got).To(Equal(result{end: 12*telem.SecondTS + 1}))
-					Expect(
-						at12,
-					).To(Or(BeEmpty(), Equal([]int64{120})), "12 s after commit")
-					Expect(
-						at13,
-					).To(Or(BeEmpty(), Equal([]int64{130})), "13 s after commit")
-					Expect(
-						closed12,
-					).To(Or(BeEmpty(), Equal([]int64{120})), "12 s after close")
-					Expect(
-						closed13,
-					).To(Or(BeEmpty(), Equal([]int64{130})), "13 s after close")
+					Expect([][]int64{at12, at13, closed12, closed13}).To(Equal(
+						[][]int64{{120}, {}, {120}, {}},
+					))
 				},
 				Entry(
 					"after the writer stored in a domain that ended, in one file",
@@ -334,9 +325,9 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				})
 
 			DescribeTable(
-				"Should report the unstamped samples of the writer that another "+
-					"writer's domain end dropped once, at the next write of the writer "+
-					"in a new domain, or else at Close",
+				"Should not report the unstamped samples of the writer that another "+
+					"writer's domain end dropped when no commit asked for them, at the "+
+					"next write of the writer in a new domain or at Close",
 				func(ctx SpecContext, writesAgain bool) {
 					create(ctx)
 					stamp(ctx, 10, 11)
@@ -358,20 +349,12 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 					Expect(at10).To(Equal([]int64{100}))
 					Expect(at11).To(Equal([]int64{110}))
 					Expect(beforeWrite).To(BeEmpty())
-					droppedReport := SatisfyAll(
-						MatchError(index.ErrDiscontinuous),
-						MatchError(ContainSubstring("samples 2 to 2")),
-					)
-					if writesAgain {
-						Expect(held(afterWrite)).To(ConsistOf(droppedReport))
-						Expect(
-							afterClose,
-						).To(HaveLen(len(afterWrite)), "reports at Close")
-						return
+					Expect(held(afterWrite)).To(BeEmpty(), "held reports at the write")
+					Expect(held(afterClose)).To(BeEmpty(), "held reports at Close")
+					Expect(afterClose).To(HaveLen(len(afterWrite)), "reports at Close")
+					if !writesAgain {
+						Expect(afterClose).To(BeEmpty())
 					}
-					Expect(afterWrite).To(BeEmpty())
-					Expect(afterClose).To(ConsistOf(droppedReport))
-					Expect(held(afterClose)).To(HaveLen(1))
 				},
 				Entry("when the writer writes in a new domain", true),
 				Entry("when the writer closes without another write", false),
@@ -617,8 +600,7 @@ var _ = Describe("Check: the commit of a writer of data after a domain ended", f
 				got := commit(ctx, open(ctx, 13, data))
 				at13 := at(ctx, 13)
 				Expect(closeAll()).To(HaveEach(Succeed()))
-				Expect(got.err).ToNot(HaveOccurred())
-				Expect(got.skipped).To(BeFalse())
+				Expect(got).To(Equal(result{end: 13 * telem.SecondTS}))
 				Expect(at13).To(Equal([]int64{130}))
 				Expect(reports()).To(BeEmpty())
 			})
