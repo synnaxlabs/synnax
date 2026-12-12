@@ -10,6 +10,7 @@
 import { type location, xy } from "@synnaxlabs/x";
 
 import type { Handle } from "@/schematic/node/common/handle";
+import { Part } from "@/schematic/node/common/part";
 
 /** FILLET is the radius of the curve that joins each pipe wall to a vessel wall. */
 const FILLET = 5;
@@ -54,14 +55,15 @@ export const frame = (
   wall,
 });
 
-/** FACE is the thickness of one flange ring. */
-const FACE = 2.5;
-/** SEAM is the gap between the two rings of a flange pair. */
-const SEAM = 1.5;
-/** RIM is how far a flange ring stands out of the pipe's walls. */
-const RIM = 3;
 /** CLEAR is the length of pipe between the end of the fillets and a nozzle's flange. */
 const CLEAR = 2.5;
+
+/** Flange is the flange of a nozzle, drawn in the frame that transform sets. */
+export interface Flange extends Part.Flange {
+  /** transform is the SVG transform from the flange's frame, in screen pixels along the
+   * pipe and across it, to the vessel's drawing. */
+  transform: string;
+}
 
 /** Opening is what a vessel draws where a pipe enters it. */
 export interface Opening {
@@ -71,12 +73,8 @@ export interface Opening {
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */
   fillets: string;
-  /** rings are the two rings of the nozzle's flange, empty when it has none. Fill them
-   * in the vessel's color. */
-  rings: string[];
-  /** seam is the gap between the rings, empty when the nozzle has no flange. Fill it
-   * with the ground. */
-  seam: string;
+  /** flange is the nozzle's flange, in the vessel's color. Absent when it has none. */
+  flange?: Flange;
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100;
@@ -158,20 +156,16 @@ export const opening = (
     );
     fillets += `M${pt(Q(sp, start))}Q${pt(Q(sp, vc))} ${pt(Q(se, ve))}`;
   }
-  if (!flanged) return { covers, fillets, rings: [], seam: "" };
+  if (!flanged) return { covers, fillets };
   // The flange stands clear of the fillets, as on a real nozzle.
-  const v0 = neck + CLEAR / scale;
-  const reach = half + RIM / scale;
-  const band = (v1: number, v2: number): string =>
-    poly([P(-reach, v1), P(reach, v1), P(reach, v2), P(-reach, v2)]);
-  const [face, seamWidth] = [FACE / scale, SEAM / scale];
+  const k = 1 / scale;
+  const axes = [out.x * k, out.y * k, across.x * k, across.y * k, at.x, at.y];
   return {
     covers,
     fillets,
-    rings: [
-      band(v0, v0 + face),
-      band(v0 + face + seamWidth, v0 + 2 * face + seamWidth),
-    ],
-    seam: band(v0 + face, v0 + face + seamWidth),
+    flange: {
+      ...Part.flange(neck * scale + CLEAR, tube.width / 2),
+      transform: `matrix(${axes.map(round).join(" ")})`,
+    },
   };
 };

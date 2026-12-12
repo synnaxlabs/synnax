@@ -93,12 +93,27 @@ const stroke = (
 const ring = (x0: number, x1: number, a: number): string =>
   box(x0, x1, -a - OUT, a + OUT, 0.75);
 
-/** flanges draws a flange pair centered at x on a pipe of half width a. The seam in the
- * ground color hides the pipe between the rings. */
-const flanges = (x: number, a: number): string =>
-  fill(ring(x - HALF, x - HALF + FACE, a)) +
-  fill(box(x - SEAM / 2, x + SEAM / 2, -a - OUT, a + OUT), true) +
-  fill(ring(x + SEAM / 2, x + HALF, a));
+/** Flange is a flange pair as path data, along x on a pipe centered on y = 0. */
+export interface Flange {
+  /** rings are the two rings. Fill them in the color of what owns them. */
+  rings: [string, string];
+  /** seam is the gap between the rings. Fill it with the ground, which hides the pipe
+   * between them. */
+  seam: string;
+}
+
+/** flange returns the flange pair that starts at x0 on a pipe of half width a, the
+ * drawing that every flange takes: on a part, at the end of a pipe, and on a nozzle. */
+export const flange = (x0: number, a: number): Flange => ({
+  rings: [ring(x0, x0 + FACE, a), ring(x0 + FACE + SEAM, x0 + 2 * FACE + SEAM, a)],
+  seam: box(x0 + FACE, x0 + FACE + SEAM, -a - OUT, a + OUT),
+});
+
+/** flanges draws a flange pair centered at x on a pipe of half width a. */
+const flanges = (x: number, a: number): string => {
+  const { rings, seam } = flange(x - HALF, a);
+  return fill(rings[0]) + fill(seam, true) + fill(rings[1]);
+};
 
 /** Extent is how far a part reaches from the point its pipe meets, on each side. */
 interface Extent {

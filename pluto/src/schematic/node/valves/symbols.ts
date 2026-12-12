@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
 import type { Custom } from "@/schematic/node/common/custom";
@@ -19,8 +20,8 @@ import {
 } from "@/schematic/node/valves/drawing";
 import { SYMBOL as ISO_CHECK } from "@/schematic/node/valves/IsoCheck";
 
-/** GRID are the bodies that take every actuator, with the name each shows. */
-const GRID = {
+/** GRID_BODIES are the bodies that take every actuator, with the name each shows. */
+const GRID_BODIES = {
   gate: "Gate",
   ball: "Ball",
   globe: "Globe",
@@ -33,8 +34,8 @@ const GRID = {
   threeBall: "Three way ball",
 } as const satisfies Partial<Record<BodyKind, string>>;
 
-/** DRIVES are the actuators every grid body takes, with the name each shows. */
-const DRIVES = {
+/** GRID_ACTUATORS are the actuators every grid body takes, with the name each shows. */
+const GRID_ACTUATORS = {
   none: "",
   solenoid: "Solenoid",
   pneumatic: "Pneumatic",
@@ -44,8 +45,8 @@ const DRIVES = {
   manual: "Hand wheel",
 } as const satisfies Partial<Record<ActuatorKind, string>>;
 
-type GridBody = keyof typeof GRID;
-type Drive = keyof typeof DRIVES;
+type GridBody = keyof typeof GRID_BODIES;
+type GridActuator = keyof typeof GRID_ACTUATORS;
 
 const BASES: Record<GridBody, string> = {
   gate: "gate_valve",
@@ -61,32 +62,39 @@ const BASES: Record<GridBody, string> = {
 };
 
 /** NAMED are the pairs that kept the name of the valve they draw for. */
-const NAMED: Partial<Record<`${GridBody}.${Drive}`, string>> = {
+const NAMED: Partial<Record<`${GridBody}.${GridActuator}`, string>> = {
   "gate.solenoid": "solenoid_valve",
   "gate.manual": "manual_valve",
   "butterfly.none": "butterfly_valve_one",
 };
 
 /** nameOf returns the built-in name of the valve with the body and the actuator. */
-const nameOf = (body: GridBody, drive: Drive): string =>
-  NAMED[`${body}.${drive}`] ??
-  (drive === "none" ? BASES[body] : `${BASES[body]}_${drive}`);
+const nameOf = (body: GridBody, actuator: GridActuator): string =>
+  NAMED[`${body}.${actuator}`] ??
+  (actuator === "none" ? BASES[body] : `${BASES[body]}_${actuator}`);
 
 const GRID_VALVES: Record<string, Valve> = Object.fromEntries(
-  (Object.keys(GRID) as GridBody[]).flatMap((body) =>
-    (Object.keys(DRIVES) as Drive[]).map((actuator) => [
-      nameOf(body, actuator),
-      { body, actuator, behavior: "valve" },
-    ]),
-  ),
+  record
+    .keys(GRID_BODIES)
+    .flatMap((body) =>
+      record
+        .keys(GRID_ACTUATORS)
+        .map((actuator) => [
+          nameOf(body, actuator),
+          { body, actuator, family: "valve" },
+        ]),
+    ),
 );
 
 const GRID_NAMES: Record<string, Names> = Object.fromEntries(
-  (Object.keys(GRID) as GridBody[]).flatMap((body) =>
-    (Object.keys(DRIVES) as Drive[]).map((actuator) => {
-      const drive = DRIVES[actuator];
-      const name = drive === "" ? GRID[body] : `${GRID[body]}, ${drive.toLowerCase()}`;
-      return [nameOf(body, actuator), { name, label: `${GRID[body]} valve` }];
+  record.keys(GRID_BODIES).flatMap((body) =>
+    record.keys(GRID_ACTUATORS).map((actuator) => {
+      const shown = GRID_ACTUATORS[actuator];
+      const name =
+        shown === ""
+          ? GRID_BODIES[body]
+          : `${GRID_BODIES[body]}, ${shown.toLowerCase()}`;
+      return [nameOf(body, actuator), { name, label: `${GRID_BODIES[body]} valve` }];
     }),
   ),
 );
@@ -98,58 +106,53 @@ const GRID_NAMES: Record<string, Names> = Object.fromEntries(
  */
 const VALVES: Record<string, Valve> = {
   ...GRID_VALVES,
-  valve: { body: "gate", actuator: "none", behavior: "valve" },
+  valve: { body: "gate", actuator: "none", family: "valve" },
   normally_open_solenoid_valve: {
     body: "gate",
     actuator: "solenoid",
-    behavior: "normallyOpenValve",
+    family: "normallyOpenValve",
   },
-  butterfly_valve_two: { body: "butterfly", actuator: "none", behavior: "valve" },
-  four_way_valve: { body: "four", actuator: "none", behavior: "valve" },
-  check_valve: { body: "check", actuator: "none", behavior: "static" },
-  check_valve_with_arrow: { body: "check", actuator: "none", behavior: "static" },
-  relief_valve: { body: "gate", actuator: "spring", behavior: "valve" },
-  spring_loaded_relief_valve: { body: "gate", actuator: "spring", behavior: "valve" },
-  angled_relief_valve: { body: "angle", actuator: "spring", behavior: "valve" },
+  butterfly_valve_two: { body: "butterfly", actuator: "none", family: "valve" },
+  four_way_valve: { body: "four", actuator: "none", family: "valve" },
+  check_valve: { body: "check", actuator: "none" },
+  check_valve_with_arrow: { body: "check", actuator: "none" },
+  relief_valve: { body: "gate", actuator: "spring", family: "valve" },
+  spring_loaded_relief_valve: { body: "gate", actuator: "spring", family: "valve" },
+  angled_relief_valve: { body: "angle", actuator: "spring", family: "valve" },
   angled_spring_loaded_relief_valve: {
     body: "angle",
     actuator: "spring",
-    behavior: "valve",
+    family: "valve",
   },
-  breather_valve: { body: "breather", actuator: "none", behavior: "valve" },
-  regulator: { body: "gate", actuator: "regulator", behavior: "static" },
+  breather_valve: { body: "breather", actuator: "none", family: "valve" },
+  regulator: { body: "gate", actuator: "regulator" },
   back_pressure_regulator: {
     body: "gate",
     actuator: "backPressure",
-    behavior: "static",
   },
   regulator_manual: {
     body: "gate",
     actuator: "manualRegulator",
-    behavior: "static",
     keys: { top: "1", in: "2", out: "3" },
   },
-  electric_regulator: { body: "gate", actuator: "electronic", behavior: "static" },
+  electric_regulator: { body: "gate", actuator: "electronic" },
   electric_regulator_motorized: {
     body: "gate",
     actuator: "electronic",
-    behavior: "static",
     keys: { in: "6", out: "7", left: "1", top: "4", right: "5" },
     extra: { "2": "topLeft", "3": "topRight" },
   },
-  mass_flow_controller: { body: "mfc", actuator: "head", behavior: "static" },
+  mass_flow_controller: { body: "mfc", actuator: "head" },
 };
 
 /** SIZED maps the name of each valve that draws for the width of its pipe to how it
  * draws. */
-export const SIZED: Record<string, Custom.Sized> = Object.fromEntries(
-  Object.entries(VALVES).map(([name, v]) => [name, sized(v)]),
-);
+export const SIZED: Record<string, Custom.Sized> = record.map(VALVES, (v) => sized(v));
 
 /** BUILTINS maps the name of each built-in symbol to its spec, drawn for a pipe of the
  * default width. */
 export const BUILTINS: Record<string, schematic.symbol.Spec> = {
-  ...Object.fromEntries(Object.entries(SIZED).map(([name, s]) => [name, s.draw()])),
+  ...record.map(SIZED, (s) => s.draw()),
   iso_check_valve: ISO_CHECK,
 };
 

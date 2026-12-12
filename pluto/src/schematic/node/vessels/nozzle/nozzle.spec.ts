@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { Part } from "@/schematic/node/common/part";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
 
 const TUBE = { width: 10, wall: 1.5 };
@@ -66,20 +67,25 @@ describe("Nozzle.opening", () => {
     expect(Math.min(...xs)).toBe(-3.5);
   });
 
-  it("should stand a nozzle's flange clear of the curves, 3 out of the pipe walls", () => {
-    const { rings, seam } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, true);
-    expect(rings).toHaveLength(2);
-    const ring = points(rings[0]);
+  it("should draw the flange every flange takes, clear of the curves", () => {
+    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, true);
     // The curves end FILLET out of the wall, and the flange starts 2.5 past them.
-    expect(Math.max(...ring.map(({ y }) => -y))).toBe(FILLET + 2.5 + 2.5);
-    expect(Math.min(...ring.map(({ y }) => -y))).toBe(FILLET + 2.5);
-    expect(Math.max(...ring.map(({ x }) => x - AT.x))).toBe(5 + 3);
-    expect(seam).not.toBe("");
+    expect(flange).toEqual({
+      ...Part.flange(FILLET + 2.5, TUBE.width / 2),
+      transform: "matrix(0 -1 1 0 50 0)",
+    });
+  });
+
+  it("should scale a flange into the units of the drawing", () => {
+    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 2, true);
+    expect(flange).toEqual({
+      ...Part.flange(FILLET + 2.5, TUBE.width / 2),
+      transform: "matrix(0 -0.5 0.5 0 50 0)",
+    });
   });
 
   it("should draw no flange on a nozzle that is not flanged", () => {
-    const { rings, seam } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2);
-    expect(rings).toEqual([]);
-    expect(seam).toBe("");
+    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2);
+    expect(flange).toBeUndefined();
   });
 });
