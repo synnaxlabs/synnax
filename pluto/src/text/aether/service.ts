@@ -167,14 +167,14 @@ export class Service {
           return;
         }
         if (line !== "") lines.push(line);
-        let rest = word;
-        while (rest.length > 1 && !fits(rest)) {
+        let rest = Array.from(word);
+        while (rest.length > 1 && !fits(rest.join(""))) {
           let n = rest.length - 1;
-          while (n > 1 && !fits(rest.slice(0, n))) n--;
-          lines.push(rest.slice(0, n));
+          while (n > 1 && !fits(rest.slice(0, n).join(""))) n--;
+          lines.push(rest.slice(0, n).join(""));
           rest = rest.slice(n);
         }
-        line = rest;
+        line = rest.join("");
       });
     if (line !== "" || lines.length === 0) lines.push(line);
     return lines;
