@@ -540,9 +540,10 @@ class Client:
         :param name: The name of the range
         :param time_range: The time range of the range. This time range must be valid
         i.e. its start time must be less than or equal to its end time.
-        :param retrieve_if_name_exists: If true, retrieves the range when one with the
-        same name exists. Raises a ValidationError if that range has a different time
-        range.
+        :param retrieve_if_name_exists: If true, returns the existing range with the
+        same name instead of creating one. When several ranges have that name, returns
+        the one with the same time range, and raises NotFoundError or
+        MultipleFoundError when none or several match.
         :param labels: The keys of the labels to attach to the range.
         :param parent: The parent range, or its key.
         """
@@ -558,9 +559,10 @@ class Client:
         visible to all clients.
 
         :param ranges: The range to create
-        :param retrieve_if_name_exists: If true, retrieves the range when one with the
-        same name exists. Raises a ValidationError if that range has a different time
-        range.
+        :param retrieve_if_name_exists: If true, returns the existing range with the
+        same name instead of creating one. When several ranges have that name, returns
+        the one with the same time range, and raises NotFoundError or
+        MultipleFoundError when none or several match.
         """
 
     @overload
@@ -574,9 +576,8 @@ class Client:
         visible to all clients.
 
         :param ranges: The ranges to create
-        :param retrieve_if_name_exists: If true, retrieves the range when one with the
-        same name exists. Raises a ValidationError if that range has a different time
-        range.
+        :param retrieve_if_name_exists: If true, returns every existing range with one
+        of the given names, and creates only the ranges whose names do not exist.
         """
 
     def create(
