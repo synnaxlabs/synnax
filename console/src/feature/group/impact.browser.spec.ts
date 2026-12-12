@@ -104,12 +104,13 @@ const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key))
 /**
  * Opens the menu of folder, under parent, and presses the menu item named verb. An open
  * folder that shows no child offers Delete, and any other offers Ungroup.
+ * @returns the time of the press. Every clock of the dialog starts after it.
  */
 const pressInMenu = async (
   verb: "Delete" | "Ungroup",
   folder: group.Group,
   parent: group.Group,
-): Promise<void> => {
+): Promise<number> => {
   const nodes: PTree.Node<string>[] = [
     {
       key: nodeKey(parent),
@@ -128,7 +129,10 @@ const pressInMenu = async (
     parentID: group.resourceID(parent.key),
     stateOverrides: { nodes, expanded },
   });
-  fireEvent.click(await screen.findByText(verb));
+  const item = await screen.findByText(verb);
+  const pressed = performance.now();
+  fireEvent.click(item);
+  return pressed;
 };
 
 /** Waits until the dialog's button named verb takes a click, then returns it. */
@@ -231,9 +235,8 @@ describe("folder impact dialog", () => {
     it("should draw no backdrop while a folder that holds nothing deletes", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
-      await pressInMenu("Delete", folder, parent);
       // Only the frames before the spinner delay count: a slow plan shows a spinner.
-      const start = performance.now();
+      const start = await pressInMenu("Delete", folder, parent);
       const drawn: number[] = [];
       let frames = 0;
       while (document.querySelector("dialog") != null) {
@@ -256,23 +259,22 @@ describe("folder impact dialog", () => {
       const answered = new Promise<void>((resolve) => {
         answer = resolve;
       });
-      let started = 0;
       const spy = vi
         .spyOn(client.impact, "apply")
         .mockImplementationOnce(async (...args) => {
-          started = performance.now();
           const applied = await apply(...args);
           await answered;
           return applied;
         });
       onTestFinished(() => spy.mockRestore());
-      await pressInMenu("Delete", folder, parent);
+      const pressed = await pressInMenu("Delete", folder, parent);
       await waitFor(() => expect(isModalDrawn()).toBe(true));
       await act(async () => answer());
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      // The spinner shows SPINNER_DELAY_MS after the apply starts and stays at least
+      // A spinner shows SPINNER_DELAY_MS or more after the press and stays at least
       // SPINNER_MIN_MS, so the dialog cannot close sooner, however late the answer is.
-      expect(performance.now() - started).toBeGreaterThanOrEqual(
+      // A slow first plan can show the plan's spinner before the apply starts.
+      expect(performance.now() - pressed).toBeGreaterThanOrEqual(
         SPINNER_DELAY_MS + SPINNER_MIN_MS - CLOCK_SLACK_MS,
       );
       await expectFolderGone(folder);
@@ -282,8 +284,7 @@ describe("folder impact dialog", () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
       const held = holdPlan();
-      const start = performance.now();
-      await pressInMenu("Delete", folder, parent);
+      const start = await pressInMenu("Delete", folder, parent);
       await waitFor(() => expect(isModalDrawn()).toBe(true));
       held.answer();
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
