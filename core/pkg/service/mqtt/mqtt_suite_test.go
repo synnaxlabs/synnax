@@ -149,6 +149,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
+		Framer:  core.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          db,

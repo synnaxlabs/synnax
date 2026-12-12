@@ -66,6 +66,7 @@ var _ = Describe("Requests that wait on a dependency", Ordered, func() {
 		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 			DB:      dist.DB,
 			Channel: channelSvc,
+			Framer:  dist.Framer,
 		}))
 		writerSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
 			DB:      dist.DB,

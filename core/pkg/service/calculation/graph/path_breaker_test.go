@@ -63,7 +63,11 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 			Channel: psvc,
 			Calculation: MustOpen(calculation.OpenService(
 				ctx,
-				calculation.ServiceConfig{DB: pdb, Channel: psvc},
+				calculation.ServiceConfig{
+					DB:      pdb,
+					Channel: psvc,
+					Framer:  node.Framer,
+				},
 			)),
 		}
 		g := group.Group{Name: standDir, Scope: resource.TypeChannel}

@@ -146,6 +146,7 @@ sequence main {
 			calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 				DB:      db,
 				Channel: channelSvc,
+				Framer:  framerSvc,
 			}))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				created, err := calcSvc.NewWriter(tx).CreateOutput(
