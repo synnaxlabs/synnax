@@ -21,8 +21,60 @@ import (
 
 var _ = Describe("Check: a Prev after a Next that reads to the end of the last domain",
 	func() {
+		// limit is above the sample count, so it keeps one sample per group, and the
+		// average of each group is its sample.
+		limit := telem.Reduction{Variant: telem.LimitReduction{
+			Aggregation: telem.AggregationAverage,
+			PointLimit:  100,
+		}}
 		for fsName, openFS := range FileSystems {
 			Context("FS: "+fsName, func() {
+				// openDomains opens a database that holds 1 2 3 at 10, 11, and 12 s and
+				// 4 5 6 at 20, 21, and 22 s, each in a domain of its own, and returns
+				// it with the key of the data channel.
+				openDomains := func(
+					ctx SpecContext,
+					opts ...cesium.Option,
+				) (*cesium.DB, cesium.ChannelKey) {
+					GinkgoHelper()
+					db := mustOpenDBOnFS(ctx, openFS(), opts...)
+					index, data := GenerateChannelKey(), GenerateChannelKey()
+					createWithIndex(ctx, db, index, data, telem.Float64T)
+					for _, start := range []telem.TimeStamp{10, 20} {
+						values := []float64{1, 2, 3}
+						if start == 20 {
+							values = []float64{4, 5, 6}
+						}
+						stamps := make([]telem.TimeStamp, len(values))
+						for k := range stamps {
+							stamps[k] = (start + telem.TimeStamp(k)) * telem.SecondTS
+						}
+						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{index, data},
+							Clock:    index,
+							Start:    start * telem.SecondTS,
+						}))
+						MustSucceed2(w.Write(ctx, telem.MultiFrame(
+							[]cesium.ChannelKey{index, data},
+							[]telem.Series{
+								telem.NewSeriesV(stamps...),
+								telem.NewSeriesV(values...),
+							},
+						), nil))
+						MustSucceed2(w.Commit(ctx, nil))
+						Expect(w.Close()).To(Succeed())
+					}
+					return db, data
+				}
+				valuesOf := func(it *cesium.Iterator, data cesium.ChannelKey) []float64 {
+					GinkgoHelper()
+					out := make([]float64, 0, 3)
+					for _, s := range it.Value().Get(data).Series {
+						out = append(out, s.Unmarshal[float64]()...)
+					}
+					return out
+				}
+
 				DescribeTable(
 					"Should read the samples of the domain before the last one",
 					func(
@@ -31,34 +83,7 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 						limited bool,
 						opts ...cesium.Option,
 					) {
-						db := mustOpenDBOnFS(ctx, openFS(), opts...)
-						index, data := GenerateChannelKey(), GenerateChannelKey()
-						createWithIndex(ctx, db, index, data, telem.Float64T)
-						// writeDomain writes values at one sample per second from
-						// start, in a domain of its own.
-						writeDomain := func(start telem.TimeStamp, values ...float64) {
-							GinkgoHelper()
-							stamps := make([]telem.TimeStamp, len(values))
-							for k := range stamps {
-								stamps[k] = start + telem.TimeStamp(k)*telem.SecondTS
-							}
-							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{index, data},
-								Clock:    index,
-								Start:    start,
-							}))
-							MustSucceed2(w.Write(ctx, telem.MultiFrame(
-								[]cesium.ChannelKey{index, data},
-								[]telem.Series{
-									telem.NewSeriesV(stamps...),
-									telem.NewSeriesV(values...),
-								},
-							), nil))
-							MustSucceed2(w.Commit(ctx, nil))
-							Expect(w.Close()).To(Succeed())
-						}
-						writeDomain(10*telem.SecondTS, 1, 2, 3)
-						writeDomain(20*telem.SecondTS, 4, 5, 6)
+						db, data := openDomains(ctx, opts...)
 						cfg := cesium.IteratorConfig{
 							Channels: []cesium.ChannelKey{data},
 							Bounds: telem.TimeRange{
@@ -67,33 +92,18 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							},
 						}
 						if limited {
-							// A limit above the sample count keeps one sample per
-							// group, so the average of each group is its sample.
-							cfg.Reduction = telem.Reduction{
-								Variant: telem.LimitReduction{
-									Aggregation: telem.AggregationAverage,
-									PointLimit:  100,
-								},
-							}
+							cfg.Reduction = limit
 						}
 						it := MustOpen(db.OpenIterator(cfg))
-						values := func() []float64 {
-							GinkgoHelper()
-							out := make([]float64, 0, 3)
-							for _, s := range it.Value().Get(data).Series {
-								out = append(out, s.Unmarshal[float64]()...)
-							}
-							return out
-						}
 						Expect(it.SeekFirst()).To(BeTrue())
 						Expect(it.Next(10 * telem.Second)).To(BeTrue())
-						Expect(values()).To(Equal([]float64{1, 2, 3}))
+						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 						By("Reading to the end of the last domain")
 						Expect(it.Next(10 * telem.Second)).To(BeTrue())
-						Expect(values()).To(Equal([]float64{4, 5, 6}))
+						Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
 						By("Stepping back to the domain before it")
 						Expect(it.Prev(10 * telem.Second)).To(BeTrue())
-						Expect(values()).To(Equal([]float64{1, 2, 3}))
+						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
 						Expect(it.Error()).To(Succeed())
 					},
 					Entry(
@@ -141,6 +151,47 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 						"on the pointer log under a limit, when the bounds end at the "+
 							"end of the last domain",
 						22*telem.SecondTS+1,
+						true,
+						cesium.WithPointerLog(),
+					),
+				)
+
+				DescribeTable(
+					"Should read both domains back in automatic spans after a Next "+
+						"that finds nothing past the last domain",
+					func(ctx SpecContext, limited bool, opts ...cesium.Option) {
+						db, data := openDomains(ctx, opts...)
+						cfg := cesium.IteratorConfig{
+							Channels: []cesium.ChannelKey{data},
+							Bounds: telem.TimeRange{
+								Start: 10 * telem.SecondTS,
+								End:   40 * telem.SecondTS,
+							},
+							AutoChunkSize: 3,
+						}
+						if limited {
+							cfg.Reduction = limit
+						}
+						it := MustOpen(db.OpenIterator(cfg))
+						Expect(it.SeekFirst()).To(BeTrue())
+						Expect(it.Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
+						Expect(it.Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
+						By("Stepping past the last domain")
+						Expect(it.Next(cesium.AutoSpan)).To(BeFalse())
+						By("Stepping back through both domains")
+						Expect(it.Prev(cesium.AutoSpan)).To(BeTrue())
+						Expect(valuesOf(it, data)).To(Equal([]float64{4, 5, 6}))
+						Expect(it.Prev(cesium.AutoSpan)).To(BeTrue())
+						Expect(valuesOf(it, data)).To(Equal([]float64{1, 2, 3}))
+						Expect(it.Error()).To(Succeed())
+					},
+					Entry("with no reduction", false),
+					Entry("on the pointer log", false, cesium.WithPointerLog()),
+					Entry("under a limit", true),
+					Entry(
+						"on the pointer log under a limit",
 						true,
 						cesium.WithPointerLog(),
 					),
