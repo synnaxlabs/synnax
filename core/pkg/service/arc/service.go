@@ -85,7 +85,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	MatchTasks func(arcs ...Key) task.Filter
-	// Status is used to check whether an Arc's task is running before undeploying it.
+	// Status reads whether an Arc's task is running before an undeploy, and holds the
+	// warnings that an import of an older file writes.
 	//
 	// [REQUIRED]
 	Status *status.Service
@@ -228,33 +229,48 @@ type Service struct {
 // checkedRoot builds the production analysis root: the STL, status, and ranges modules,
 // the Core channel resolver, and the user modules below Arcs. The root looks up
 // channels and modules in snap and records each lookup in lookups. A root resolves each
-// channel name and module the same way for its lifetime, so build one per compile.
+// channel name and module the same way for its lifetime, so build one per compile. The
+// returned guard reads a bare name for the kept channels with keys, the lists of the
+// Arc that the root compiles (resolver.BareGuard).
 func (s *Service) checkedRoot(
+	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
-) *symbol.Symbol {
-	return s.newRoot(
-		resolver.NewChecked(s.cfg.Channel, snap, lookups),
-		s.checkedModuleSource(snap, lookups),
+	keys []channel.Key,
+) (*symbol.Symbol, *resolver.BareGuard, error) {
+	channels := resolver.NewChecked(s.cfg.Channel, snap, lookups)
+	guard, err := resolver.NewBareGuard(
+		ctx,
+		s.cfg.Channel,
+		snap,
+		lookups,
+		channels,
+		keys,
 		nil,
-		true,
 	)
+	if err != nil {
+		return nil, nil, err
+	}
+	root := s.newRoot(guard, channels, s.checkedModuleSource(snap, lookups), nil, true)
+	guard.Bind(root)
+	return root, guard, nil
 }
 
-// newRoot builds a root that resolves its channel names with channels. With hidden, its
-// diagnostics name no channel that its text does not, for a root whose channels are not
-// only those that the reader of the diagnostics may see.
+// newRoot builds a root that resolves its channel names with channels and the channel
+// names of each module it imports with modules. With hidden, its diagnostics name no
+// channel that its text does not, for a root whose channels are not only those that the
+// reader of the diagnostics may see.
 func (s *Service) newRoot(
-	channels symbol.Resolver,
+	channels, modules symbol.Resolver,
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
 	hidden bool,
 ) *symbol.Symbol {
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	modules := arctext.NewLoader(arctext.LoaderConfig{
+	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
-		Channels:           channels,
+		Channels:           modules,
 		Ambient:            standardSymbols,
 		Config:             cfg,
 		ChannelNamesHidden: hidden,
@@ -262,7 +278,7 @@ func (s *Service) newRoot(
 	return symbol.NewRoot(
 		channels,
 		standardSymbols(),
-		symbol.WithModules(modules),
+		symbol.WithModules(loader),
 		symbol.WithParserConfig(cfg),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
 		symbol.WithChannelNamesHidden(hidden),
@@ -382,10 +398,12 @@ func (s *Service) newLSPRoot(
 	readable := Match(func(ctx gorp.Context, _ Retrieve, a *Arc) (bool, error) {
 		return access.allows(ctx, a.ResourceID())
 	})
+	channels := resolver.NewConsistent(
+		resolver.NewSubject(s.cfg.Channel, s.cfg.DB, access.predicate),
+	)
 	return s.newRoot(
-		resolver.NewConsistent(
-			resolver.NewSubject(s.cfg.Channel, s.cfg.DB, access.predicate),
-		),
+		channels,
+		channels,
 		s.moduleSource(s.cfg.DB, readable),
 		s.modulePaths(access.allows),
 		false,
@@ -529,7 +547,7 @@ func (s *Service) recordDeploy(
 	if err != nil {
 		return err
 	}
-	reads, writes := channelKeys(b.program.IR, false)
+	reads, writes := channelKeys(programChannels(b.program.IR, false))
 	if slices.Equal(rec.Reads, reads) && slices.Equal(rec.Writes, writes) {
 		return nil
 	}
@@ -549,6 +567,9 @@ type Build struct {
 	program arc.Program
 	// loaded holds the path of each module that the compile loaded, at any depth.
 	loaded []string
+	// failed holds the path of each module that the compile failed to load, at any
+	// depth.
+	failed []string
 	// err is the reason that the Arc does not compile.
 	err error
 	// reads and writes hold the channels that a compile that passed found, sorted.
@@ -568,7 +589,11 @@ func (s *Service) Build(ctx context.Context, key Key) (Build, error) {
 		snap gorp.Snapshot,
 		lookups *resolver.Lookups,
 	) (Build, error) {
-		return s.buildIn(ctx, snap, lookups, key)
+		b, err := s.buildIn(ctx, snap, lookups, key)
+		if err != nil || b.err == nil {
+			return b, err
+		}
+		return b, s.buildFailed(ctx, snap, &b)
 	})
 }
 
@@ -584,86 +609,205 @@ func (s *Service) buildIn(
 	if err != nil {
 		return Build{}, err
 	}
+	base := a.Base()
 	lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-		_, again, err := s.retrieveHashed(ctx, snap, key)
+		again, againHash, err := s.retrieveHashed(ctx, snap, key)
 		if errors.Is(err, query.ErrNotFound) {
 			return false, nil
 		}
-		return again == hash, err
+		if err != nil {
+			return false, err
+		}
+		next := again.Base()
+		return againHash == hash && slices.Equal(next.Reads, base.Reads) &&
+			slices.Equal(next.Writes, base.Writes), nil
 	})
 	b := Build{lookups: lookups, entry: a}
-	root := s.checkedRoot(snap, lookups)
+	root, guard, err := s.checkedRoot(
+		ctx,
+		snap,
+		lookups,
+		slices.Concat(base.Reads, base.Writes),
+	)
+	if err != nil {
+		return Build{}, err
+	}
 	switch v := a.Variant.(type) {
 	case AutomationArc:
-		b.program, b.err = s.compileWith(ctx, root, v)
+		var program arc.Program
+		program, b.err = s.compileWith(ctx, root, v)
 		b.loaded = arctext.LoadedPaths(root)
+		b.failed = arctext.FailedPaths(root)
+		_, graph := v.Source.Variant.(GraphSource)
+		held := programChannels(program.IR, graph)
+		if b.err == nil && graph {
+			b.err = guard.CheckChannels(ctx, held)
+		} else if b.err == nil {
+			b.err = guard.Check(ctx)
+		}
 		if b.err == nil {
-			_, graph := v.Source.Variant.(GraphSource)
-			b.reads, b.writes = channelKeys(b.program.IR, graph)
+			if err = s.buildModules(ctx, snap, &b); err != nil {
+				return Build{}, err
+			}
+		}
+		if b.err == nil {
+			b.program = program
+			b.reads, b.writes = channelKeys(held)
 		}
 	case ModuleArc:
 		var analysis ir.IR
-		if analysis, b.err = s.analyzeModule(ctx, root, v); b.err == nil {
-			b.reads, b.writes = channelKeys(analysis, false)
+		analysis, b.err = s.analyzeModule(ctx, root, v)
+		b.failed = arctext.FailedPaths(root)
+		if b.err == nil {
+			if b.err = guard.Check(ctx); b.err == nil {
+				b.reads, b.writes = channelKeys(programChannels(analysis, false))
+			}
 		}
 	}
 	return b, nil
 }
 
-// channelKeys returns the channels that the nodes, functions, and declared stages and
-// sequences of program read and write, each sorted with no repeats. For a graph, only
-// its functions count: the node configs reference their own channels.
-func channelKeys(program ir.IR, graph bool) (reads, writes []channel.Key) {
-	if graph {
-		program.Nodes = nil
+// buildModules builds each module that the compile of b loaded, as buildIn does, since
+// the compile reads a module through the loader with no guard of the lists of the
+// module. b.err becomes the failure of the first module that does not build, named by
+// its path. buildModules reads through snap and records each lookup in b.
+func (s *Service) buildModules(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	b *Build,
+) error {
+	moduleKey := s.checkedModuleKey(snap, b.lookups)
+	for _, path := range b.loaded {
+		key, err := moduleKey(ctx, path)
+		if err != nil {
+			return err
+		}
+		m, err := s.buildIn(ctx, snap, b.lookups, key)
+		if err != nil {
+			return err
+		}
+		if m.err != nil {
+			b.err = errors.Wrapf(m.err, "module %q", path)
+			break
+		}
 	}
-	reads = collectKeys(program, func(c types.Channels) map[uint32]string {
-		return c.Read
-	})
-	writes = collectKeys(program, func(c types.Channels) map[uint32]string {
-		return c.Write
-	})
-	return reads, writes
+	return nil
 }
 
-// collectKeys returns the channel keys of the map that held picks from the channels of
-// each node and function of program, sorted with no repeats, in one allocation. The map
-// of a function also holds the slot of each channel parameter that its body reads or
-// writes, under a key with a zero lease that no channel has. collectKeys leaves those
-// out.
-func collectKeys(
-	program ir.IR,
-	held func(types.Channels) map[uint32]string,
-) []channel.Key {
-	n := 0
-	for i := range program.Nodes {
-		n += len(held(program.Nodes[i].Channels))
+// buildFailed builds alone each module that the compile of b failed to load, as buildIn
+// does. The compile reads a module through the loader with no guard of the lists of the
+// module, so a module whose bare name reads a kept channel in a folder fails there as
+// an unknown name. Alone, the guard of its lists refuses the bare name. b.err joins the
+// failure of each module that does not build alone, named by its path, before its own.
+// A path that holds no module is left out. buildFailed reads through snap and records
+// each lookup in b.
+func (s *Service) buildFailed(ctx context.Context, snap gorp.Snapshot, b *Build) error {
+	moduleKey := s.checkedModuleKey(snap, b.lookups)
+	var failures []error
+	for _, path := range b.failed {
+		key, err := moduleKey(ctx, path)
+		if err != nil {
+			return err
+		}
+		if key == (Key{}) {
+			continue
+		}
+		m, err := s.buildIn(ctx, snap, b.lookups, key)
+		if err != nil {
+			return err
+		}
+		if m.err != nil {
+			failures = append(failures, errors.Wrapf(m.err, "module %q", path))
+		}
 	}
-	for i := range program.Functions {
-		n += len(held(program.Functions[i].Channels))
-	}
+	b.err = errors.Join(append(failures, b.err)...)
+	return nil
+}
+
+// checkedModuleKey returns a read of the key of the module at an import path through
+// snap, or the zero Key when the path holds no module. It records each read in lookups.
+func (s *Service) checkedModuleKey(
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+) func(context.Context, string) (Key, error) {
+	return resolver.CheckedRead(
+		snap,
+		lookups,
+		func(ctx context.Context, snap gorp.Snapshot, path string) (Key, error) {
+			a, err := s.retrieveArc(ctx, snap, path)
+			if errors.Is(err, symbol.ErrModuleNotFound) {
+				return Key{}, nil
+			}
+			if err != nil {
+				return Key{}, err
+			}
+			if a.Type() != TypeModule {
+				return Key{}, nil
+			}
+			return a.Base().Key, nil
+		},
+		func(a, b Key) bool { return a == b },
+	)
+}
+
+// programChannels returns the channels of each node, function, and declared stage and
+// sequence of program. For a graph, only its functions and declarations count: the node
+// configs reference their own channels.
+func programChannels(program ir.IR, graph bool) []types.Channels {
 	// A body that no line uses has no node, so its symbol holds its channels.
 	var bodies []*symbol.Symbol
 	if program.Symbols != nil {
 		bodies = lo.Filter(
 			program.Symbols.Children(),
-			func(s *symbol.Symbol, _ int) bool {
-				return s.IsTemplate()
-			},
+			func(s *symbol.Symbol, _ int) bool { return s.IsTemplate() },
 		)
 	}
-	for _, b := range bodies {
-		n += len(held(b.Channels))
-	}
-	keys := make([]channel.Key, 0, n)
-	for i := range program.Nodes {
-		keys = appendChannelKeys(keys, held(program.Nodes[i].Channels))
+	held := make(
+		[]types.Channels,
+		0,
+		len(program.Nodes)+len(program.Functions)+len(bodies),
+	)
+	if !graph {
+		for i := range program.Nodes {
+			held = append(held, program.Nodes[i].Channels)
+		}
 	}
 	for i := range program.Functions {
-		keys = appendChannelKeys(keys, held(program.Functions[i].Channels))
+		held = append(held, program.Functions[i].Channels)
 	}
 	for _, b := range bodies {
-		keys = appendChannelKeys(keys, held(b.Channels))
+		held = append(held, b.Channels)
+	}
+	return held
+}
+
+// channelKeys returns the channels that held read and write, each sorted with no
+// repeats.
+func channelKeys(held []types.Channels) (reads, writes []channel.Key) {
+	reads = collectKeys(held, func(c types.Channels) map[uint32]string {
+		return c.Read
+	})
+	writes = collectKeys(held, func(c types.Channels) map[uint32]string {
+		return c.Write
+	})
+	return reads, writes
+}
+
+// collectKeys returns the keys of the map that pick takes from each of held, sorted
+// with no repeats, in one allocation, or nil when it finds none. The map of a function
+// also holds the slot of each channel parameter that its body reads or writes, under a
+// key with a zero lease that no channel has. collectKeys leaves those out.
+func collectKeys(
+	held []types.Channels,
+	pick func(types.Channels) map[uint32]string,
+) []channel.Key {
+	n := 0
+	for _, c := range held {
+		n += len(pick(c))
+	}
+	keys := make([]channel.Key, 0, n)
+	for _, c := range held {
+		keys = appendChannelKeys(keys, pick(c))
 	}
 	if len(keys) == 0 {
 		return nil

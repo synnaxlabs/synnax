@@ -304,20 +304,21 @@ Channel struct {
   any time (a save, a deploy, a start, a reconfigure, a calculation) refuses a bare name
   only when the Arc's stored lists or a calculation's `reads` (§4.5) hold a channel of
   that name in a folder that Arc cannot read bare. That is the one case where the name
-  would move the program to another channel. The error names the path and offers a
-  folder rename. When the caller cannot retrieve the folder, the error names the
-  channel's key and says that a user who can edit the folder must rename it. A failed
-  compile keeps its lists, so the refusal holds until the fix. In every other case a
-  bare name binds the root channel. When a visible channel of that name sits in such a
-  folder, the compile adds a warning diagnostic (`x/go/diagnostics`), which the Arc
-  editor shows, that names the path and offers a folder rename. A save and a deploy
-  return no new warning. So no create stops a running program, and no owner is blocked
-  by a folder that they cannot fix. The search of the not-found hint finds the folder
-  channel, and the guard never binds by it. The plan of a delete, rename, or move of
-  such a channel, or of its folder, lists each Arc and calculation whose text holds the
-  bare name, since that name can bind another channel at the next compile. The guard and
-  the warning land with Phase 31. With the quotes, the text pass writes each such token
-  as the quoted path, and the guard goes.
+  would move the program to another channel. A calculation save by a caller who can
+  retrieve the channel and its folders gets an error that names the path and offers a
+  folder rename. Every other compile has no viewer to filter for, so its error names
+  only the bare name and points to the editor, which shows the path to a viewer who can
+  see it. A failed compile keeps its lists, so the refusal holds until the fix. In every
+  other case a bare name binds the root channel. When a visible channel of that name
+  sits in such a folder, the compile adds a warning diagnostic (`x/go/diagnostics`),
+  which the Arc editor shows, that names the path and offers a folder rename. A save and
+  a deploy return no new warning. So no create stops a running program, and no owner is
+  blocked by a folder that they cannot fix. The search of the not-found hint finds the
+  folder channel, and the guard never binds by it. The plan of a delete, rename, or move
+  of such a channel, or of its folder, lists each Arc and calculation whose text holds
+  the bare name, since that name can bind another channel at the next compile. The guard
+  and the warning land with Phase 31. With the quotes, the text pass writes each such
+  token as the quoted path, and the guard goes.
 
 ### 4.3 References
 
@@ -530,9 +531,10 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   the key that `core/v0.62.0` bound into the Arc's lists or the calculation's `reads`,
   so the guard of §4.2 holds from the first start. A bare name that matches channels in
   several folders takes the path of the channel that `core/v0.62.0` resolved, the last
-  match in Gorp's key order, and a warning status names the others, so a stored program
-  keeps its channel. The same PR makes a bare name the root channel and rewrites to
-  paths the text that the Core itself writes, such as its metrics
+  match in Gorp's key order, so a stored program keeps its channel. A warning status
+  gives the count of channels that hold the name and names no path, since the text holds
+  the path it took. The same PR makes a bare name the root channel and rewrites to paths
+  the text that the Core itself writes, such as its metrics
   (`core/pkg/service/metrics/metrics.go:80-93`).
 - **Text pass**: A plan that changes a path (§4.11) lexes the text of every text-mode
   Arc and calculation outside the write lock, so a holder whose last compile failed is
@@ -552,7 +554,8 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   the quoted form, with `\` and `'` escaped. A quoted token stays quoted. Two entries of
   one key merge into one.
 - **Text that does not parse**: An edit rewrites its lexer tokens, and the plan notes
-  it. The LSP rename plans through `channel/tree` (§4.11).
+  it. An LSP rename of a channel goes through the channel dispatch route, which edits
+  stored text this way (§4.11).
 
 ### 4.6 Files
 
@@ -672,9 +675,13 @@ change:
   deletes the list in its transaction. An import of an Arc file from `core/v0.62.0` (Arc
   version 4) runs the same pass and no other, with the names of the importing Core and
   of the channels the import makes, and from Phase 31 the rewrite of §4.5 with the same
-  pick and the same exception. Before that rewrite writes paths, the import binds each
-  bare token once, over live channels and the retired index entries of RFC 0120 §4.10,
-  with the pick of `core/v0.62.0`, the highest key. A live pick takes its path.
+  exception but its own pick. Before that rewrite writes paths, the import binds each
+  bare token once, over live channels and the retired index entries of RFC 0120 §4.10.
+  The keys of the file are another Core's, so they cannot pick between channels of one
+  name. A token that one channel holds binds it, and a live one takes its path. A token
+  that several channels hold keeps its text, so it reads the top-level channel of the
+  name or none, and the import writes a warning status that gives the count of channels
+  that hold the name and names no path.
 - **Phase 3: Calculations.** The channel chain copies each v1 record that holds an
   expression under a staging prefix, then writes v2. The calculation chain builds one
   record per copy, with a UUIDv5 of the channel key, empty `reads`, and each
@@ -777,14 +784,17 @@ or without the flag.
   replaces the link mechanism of this RFC and migrates the link data that a stable
   release stored: tombstones, the Arc lists, and the deployed keys. Until then the API
   routes and the LSP rename plan through `impact` and `channel/tree`, and every other
-  caller keeps the plain writers, as on `main`. Until Phase 30, the channel dispatch
-  route heals with the defaults and edits no text, since the LSP rename that calls it
-  returns its own edits to the editor. So until then a channel rename or move through
-  that route from the Console's channel rename and form, or from a client's rename and
-  move, leaves stored text as it is. The group dispatch route edits text, as the LSP
-  never renames a folder. Creates stay on the plain writers: a create changes no path
-  that stored text names, text that names its path binds at its next compile (§4.5), and
-  the channel writer heals at every create (§4.12). Migrations keep their own writers.
+  caller keeps the plain writers, as on `main`. The channel dispatch route heals with
+  the defaults and edits the Arc and calculation text that names each path it changes.
+  It prepares the text pass before the write lock, as the delete route does. The LSP
+  rename calls that route, so it gives no edits to an editor of a stored Arc's text,
+  whose URI has a `stored` query: the route edits that text. It gives every other
+  document, such as a calculated channel form before its save, the edits of the same
+  helper and Form (§4.5). So a channel rename or move from the Console's channel rename
+  and form, from a client, or from the LSP edits stored text once. The group dispatch
+  route edits text too. Creates stay on the plain writers: a create changes no path that
+  stored text names, text that names its path binds at its next compile (§4.5), and the
+  channel writer heals at every create (§4.12). Migrations keep their own writers.
   Today's rename, delete, and folder routes call apply with no picks. That runs the
   action with the defaults and returns no entries; a plan is made only when picks come.
   The group delete route stays `main`'s one `Delete`: the group writer runs each scope's
@@ -1006,7 +1016,7 @@ RFC 0121 moves the storage half of create, rename, and delete out of the commit 
 | 27    | Show the used-by-nothing filter in the explorer             | `console/src/feature/channel`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 20, 21, 26    |
 | 28    | Name channels by path in exported files                     | `oracle/plugin/go`, `core/pkg/service/imex`, `core/pkg/service/imex/session`, `core/pkg/service/arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 16, 25        |
 | 29    | Edit Arc and calculation text in rename plans               | `arc/go/text`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `core/pkg/service/channel/tree`, `core/pkg/api/calculation`, `client/ts/src/calculation`, `client/py/synnax/calculation`, `schemas/synnax/calculation.oracle`, `pluto/src/calculation`, `console/src/platform/channel`, `arc/go/parser`, `arc/go/symbol`, `arc/go/lsp`, `x/go/stamp`, `core/pkg/service`, `core/pkg/service/channel`, `core/pkg/service/impact`, `schemas/synnax/impact.oracle`, `core/pkg/api/impact`, `core/pkg/api/group`, `core/pkg/api/channel`, `client/ts/src/impact`, `client/py/synnax/impact`, `gorp`, `core/pkg/api` | 18, 25        |
-| 30    | Plan every channel rename and move, the LSP rename included | `arc/go/lsp`, `core/pkg/service/channel`, `core/pkg/service/channel/tree`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 29            |
+| 30    | Plan every channel rename and move, the LSP rename included | `arc/go/lsp`, `core/pkg/service/channel/tree`, `core/pkg/api`, `core/pkg/api/channel`, `pluto/src/code`, `pluto/src/arc/text`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 29            |
 | 31    | Make channel names unique only within their folder          | `core/pkg/service/channel`, `core/pkg/service/channel/resolver`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `core/pkg/service/metrics`, `schemas/synnax/arc.oracle`                                                                                                                                                                                                                                                                                                                                                                                                                                       | 9, 23, 26, 30 |
 | 32    | Drop naming rules on folders from the RFC                   | `docs/tech/rfc/0119-channel-names-references-and-records.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | -             |
 | 33    | Keep dead channel keys in line plots and logs               | `core/pkg/service/lineplot`, `core/pkg/service/log`, `schemas/synnax/log.oracle`, `pluto/src/lineplot`, `pluto/src/log`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 1, 18         |

@@ -25,11 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -133,20 +130,6 @@ func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.URL = &u
 	c.mux.ServeHTTP(&securityHeaderWriter{ResponseWriter: w}, r)
 }
-
-// BindTo serves the Console from app, for the Core while it still runs Fiber.
-func (c *Console) BindTo(app *fiber.App) {
-	h := adaptor.HTTPHandler(c)
-	app.Get(updatePath+manifestName, h)
-	// The adaptor holds a whole response in memory, so the large update files stream
-	// from Fiber instead.
-	app.Get(updatePath+":name", c.streamUpdateFile)
-	app.Get("/", h)
-	app.Get("/*", h)
-}
-
-// Use implements freighter.Transport.
-func (*Console) Use(...freighter.Middleware) {}
 
 func (c *Console) newMux() *http.ServeMux {
 	mux := http.NewServeMux()

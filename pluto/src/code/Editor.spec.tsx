@@ -352,13 +352,34 @@ describe("Editor", () => {
       renderEditor({ initialValue: "z", isModule: true });
       expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
       const uri = monaco.Uri.parse.mock.calls[0][0];
-      expect(uri).toMatch(/^arc:\/\/module\//);
+      expect(uri).toMatch(/^arc:\/\/module\/[^?]+$/);
       expect(monaco.editor.createModel).toHaveBeenCalledWith(
         "z",
         "arc",
         expect.anything(),
       );
     });
+
+    it.each([
+      {
+        name: "an automation",
+        isModule: false,
+        uri: /^arc:\/\/automation\/[^?]+\?stored$/,
+      },
+      { name: "a module", isModule: true, uri: /^arc:\/\/module\/[^?]+\?stored$/ },
+    ])(
+      "should mark the uri of the stored text of $name for the language server",
+      ({ isModule, uri }) => {
+        renderEditor({ initialValue: "w", isModule, stored: true });
+        expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
+        expect(monaco.Uri.parse.mock.calls[0][0]).toMatch(uri);
+        expect(monaco.editor.createModel).toHaveBeenCalledWith(
+          "w",
+          "arc",
+          expect.anything(),
+        );
+      },
+    );
   });
 
   describe("change propagation", () => {

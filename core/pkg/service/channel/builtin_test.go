@@ -224,10 +224,8 @@ var _ = Describe("Built-in channels", func() {
 	})
 
 	It(
-		"Should rename a channel of the same shape in a folder and create at the root",
-		func(
-			ctx SpecContext,
-		) {
+		"Should create at the top level and leave a folder channel of the name",
+		func(ctx SpecContext) {
 			g := group.Group{Name: "folder", Scope: resource.TypeChannel}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
@@ -240,9 +238,8 @@ var _ = Describe("Built-in channels", func() {
 			Expect(declare(ctx, &ch)).To(Succeed())
 			Expect(ch.Key()).ToNot(Equal(held.Key()))
 			Expect(ch.Group).To(BeNil())
-			renamed := retrieve(ctx, held.Name+"_2")
-			Expect(renamed).To(HaveLen(1))
-			Expect(renamed[0].Key()).To(Equal(held.Key()))
+			Expect(channel.KeysFromChannels(retrieve(ctx, held.Name))).
+				To(ConsistOf(held.Key(), ch.Key()))
 			// The user can still empty the folder and delete it.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.NewWriter(tx).Delete(ctx, held.Key(), false); err != nil {
@@ -256,19 +253,19 @@ var _ = Describe("Built-in channels", func() {
 	It("Should skip a suffix that a folder beside the renamed channel holds", func(
 		ctx SpecContext,
 	) {
-		parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
-		createFolder(ctx, &parent)
 		held := command()
-		held.Group = &parent.Key
+		held.DataType = telem.Float32T
 		create(ctx, &held)
-		beside := group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel}
-		beside.Parent = new(group.ResourceID(parent.Key))
-		createFolder(ctx, &beside)
-		// A folder at the top holds no name in parent.
 		createFolder(
 			ctx,
-			&group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel},
+			&group.Group{Name: held.Name + "_2", Scope: resource.TypeChannel},
 		)
+		// A folder in another folder holds no name at the top level.
+		parent := group.Group{Name: "folder", Scope: resource.TypeChannel}
+		createFolder(ctx, &parent)
+		nested := group.Group{Name: held.Name + "_3", Scope: resource.TypeChannel}
+		nested.Parent = new(group.ResourceID(parent.Key))
+		createFolder(ctx, &nested)
 		ch := command()
 		ch.Name = held.Name
 		Expect(declare(ctx, &ch)).To(Succeed())
