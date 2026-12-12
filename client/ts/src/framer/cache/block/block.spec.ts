@@ -667,24 +667,24 @@ describe("block", () => {
       });
     });
 
+    // Returns the stamps of clock 5 at the seconds, from the block offset.
+    const createStamps = (offset: number, ...at: number[]): Series =>
+      new Series({
+        data: new BigInt64Array(at.map((x) => seconds(x).valueOf())),
+        dataType: DataType.TIMESTAMP,
+        alignment: blockAlignment(0, offset),
+        timeRange: seconds(at[0]).range(seconds(at[at.length - 1]).add(1n)),
+        clock: 5,
+      });
+
+    const createOn = (offset: number, length: number): Series =>
+      new Series({
+        data: new Float32Array(length),
+        alignment: blockAlignment(0, offset),
+        clock: 5,
+      });
+
     describe("stampsOf", () => {
-      // Returns the stamps of clock 5 at the seconds, from the block offset.
-      const createStamps = (offset: number, ...at: number[]): Series =>
-        new Series({
-          data: new BigInt64Array(at.map((x) => seconds(x).valueOf())),
-          dataType: DataType.TIMESTAMP,
-          alignment: blockAlignment(0, offset),
-          timeRange: seconds(at[0]).range(seconds(at[at.length - 1]).add(1n)),
-          clock: 5,
-        });
-
-      const createOn = (offset: number, length: number): Series =>
-        new Series({
-          data: new Float32Array(length),
-          alignment: blockAlignment(0, offset),
-          clock: 5,
-        });
-
       it("should return the stamps at the block offsets of the series", () => {
         const block = new cacheBlock.Raw(5, 0);
         block.fill([createStamps(0, 1, 2, 3, 4)], seconds(5));
@@ -717,6 +717,92 @@ describe("block", () => {
         block.fill([createStamps(0, 1, 2, 3)], seconds(4));
         expect(block.stampsOf(createOn(2, 2))).toBeUndefined();
         expect(new cacheBlock.Raw(5, 0).stampsOf(createOn(0, 1))).toBeUndefined();
+      });
+    });
+
+    describe("timeOf", () => {
+      // Returns the block of clock 5, whose stream writes stamps at the seconds 1 to 9,
+      // and a block of a channel on that clock, whose stream writes samples from the
+      // offset on.
+      const createLive = (
+        offset: number,
+        size = 10,
+      ): {
+        clock: cacheBlock.Raw;
+        data: cacheBlock.Raw;
+        write: (n: number) => void;
+      } => {
+        const clock = new cacheBlock.Raw(5, 0);
+        clock.buffer = new dynamic.Dynamic({ dynamicBufferSize: 10 });
+        clock.buffer.write(
+          new MultiSeries([createStamps(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)]),
+        );
+        const data = new cacheBlock.Raw(1, 0);
+        data.buffer = new dynamic.Dynamic({ dynamicBufferSize: size });
+        let at = offset;
+        const write = (n: number): void => {
+          data.buffer!.write(new MultiSeries([createOn(at, n)]));
+          at += n;
+        };
+        return { clock, data, write };
+      };
+
+      const stampsAt = (...at: number[]): bigint[] =>
+        at.map((x) => seconds(x).valueOf());
+
+      it("should keep one time series while the stream grows the buffer", () => {
+        const { clock, data, write } = createLive(2);
+        write(2);
+        const first = data.timeOf(data.buffer!.leadingBuffer!, clock);
+        expect(Array.from(first!)).toEqual(stampsAt(3, 4));
+        write(3);
+        const grown = data.timeOf(data.buffer!.leadingBuffer!, clock);
+        expect(grown).toBe(first);
+        expect(Array.from(grown!)).toEqual(stampsAt(3, 4, 5, 6, 7));
+        expect(grown?.alignment).toBe(blockAlignment(0, 2));
+        expect(grown?.clock).toBe(5);
+      });
+
+      it("should count the bytes of the time series it holds", () => {
+        const { clock, data, write } = createLive(2);
+        write(2);
+        const before = data.bytes;
+        data.timeOf(data.buffer!.leadingBuffer!, clock);
+        expect(data.bytes).toBe(before + 10 * 8);
+        data.buffer = null;
+        expect(data.bytes).toBe(0);
+      });
+
+      it("should start a new time series when the buffer rolls over", () => {
+        const { clock, data, write } = createLive(1, 3);
+        write(3);
+        const first = data.timeOf(data.buffer!.leadingBuffer!, clock);
+        write(2);
+        const next = data.timeOf(data.buffer!.leadingBuffer!, clock);
+        expect(next).not.toBe(first);
+        expect(Array.from(next!)).toEqual(stampsAt(5, 6));
+      });
+
+      it("should return the series of the clock that holds every stamp", () => {
+        const { clock, data, write } = createLive(0);
+        write(9);
+        expect(data.timeOf(data.buffer!.leadingBuffer!, clock)).toBe(
+          clock.buffer!.leadingBuffer,
+        );
+      });
+
+      it("should return undefined when the clock holds no stamp of a sample", () => {
+        const { clock, data, write } = createLive(6);
+        write(2);
+        data.timeOf(data.buffer!.leadingBuffer!, clock);
+        write(3);
+        expect(data.timeOf(data.buffer!.leadingBuffer!, clock)).toBeUndefined();
+      });
+
+      it("should return the stamps of a series outside the buffer", () => {
+        const { clock, data } = createLive(0);
+        const stamps = data.timeOf(createOn(1, 2), clock);
+        expect(Array.from(stamps!)).toEqual(stampsAt(2, 3));
       });
     });
 
