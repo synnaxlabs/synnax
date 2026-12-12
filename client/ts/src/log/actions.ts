@@ -208,10 +208,10 @@ export const reduceAll = createReduceAll(handlers);
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.log : undefined;
 
-// kindOf keys single-channel edits by channel so rapid edits to one
-// channel's config coalesce into a single undoable, while edits to distinct
-// channels stay separate. Log-level edits (name, precision, flags) key by their
-// action type; multi-action batches collapse into one "transaction" undoable.
+// kindOf keys single-channel edits by channel so rapid edits to one channel's config
+// coalesce into a single undoable, while edits to distinct channels stay separate.
+// Log-level edits (name, precision, flags) key by their action type; multi-action
+// batches collapse into one "transaction" undoable.
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
   if (actions.length > 1) return "transaction";

@@ -31,7 +31,6 @@ $ErrorActionPreference = "Stop"
 
 Write-Host "Downloading artifacts from run $RunId..."
 
-# Create output directory
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $TempDir = Join-Path $OutputDir "tmp"
 
@@ -54,7 +53,6 @@ if (-not $hasFiles) {
         --dir $TempDir
 }
 
-# Find and move exe
 $Exe = Get-ChildItem -Path $TempDir -Filter "*.exe" -Recurse | Select-Object -First 1
 if (-not $Exe) {
     Write-Error "No exe found in artifacts"
@@ -62,7 +60,6 @@ if (-not $Exe) {
 }
 Move-Item -Force $Exe.FullName (Join-Path $OutputDir "driver.exe")
 
-# Find and move pdb
 $Pdb = Get-ChildItem -Path $TempDir -Filter "*.pdb" -Recurse | Select-Object -First 1
 if (-not $Pdb) {
     Write-Error "No pdb found in artifacts"
@@ -70,7 +67,6 @@ if (-not $Pdb) {
 }
 Move-Item -Force $Pdb.FullName (Join-Path $OutputDir "driver.pdb")
 
-# Cleanup
 Remove-Item -Recurse -Force $TempDir
 
 $DriverPath = Join-Path (Resolve-Path $OutputDir) "driver.exe"
@@ -79,7 +75,6 @@ $DriverPath = Join-Path (Resolve-Path $OutputDir) "driver.exe"
 $VsDir = Join-Path $OutputDir ".vs"
 New-Item -ItemType Directory -Force -Path $VsDir | Out-Null
 
-# Split args into array for JSON
 $ArgsArray = ($Args -split ' ' | ForEach-Object { "`"$_`"" }) -join ", "
 
 $LaunchJson = @"
@@ -105,7 +100,6 @@ if (-not $NoLaunch) {
     Write-Host ""
     Write-Host "Opening Visual Studio..."
 
-    # Find Visual Studio
     $VsPaths = @(
         "${env:ProgramFiles}\Microsoft Visual Studio\2022\Community\Common7\IDE\devenv.exe",
         "${env:ProgramFiles}\Microsoft Visual Studio\2022\Professional\Common7\IDE\devenv.exe",
