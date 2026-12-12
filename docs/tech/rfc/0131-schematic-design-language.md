@@ -23,8 +23,8 @@ measured flow, and lenses fade what an operator does not need.
 Joints come first, because every existing schematic gets better with no stored change.
 Each stage that changes only Pluto ships before the stored change it leads to. Five
 stored changes are locked, all additive, and the sparkline adds one optional flag: a
-part with no new field draws as it does today, and no stored value converts. Two
-decisions stay open until stage 10.
+part with no new field draws as it does today, and no stored value converts. Three
+decisions stay open (§9).
 
 ## 1 Motivation
 
@@ -96,7 +96,9 @@ each handle to the key and tube width of its line. `Diagram` fills it from the e
 it fills occupancy today, and the tank reads it through the handle context, so `node`
 does not import `edge` (§8). Where a pipe connects, the wall opens between the pipe
 walls, and each pipe wall fillets into the tank wall in the tank's color (D9). The level
-stays on the canvas and is clipped to the wall. `cylinder` gets the same wall.
+stays on the canvas and is clipped to the wall. `cylinder` gets the same wall. `box`
+draws through the tank's primitive and takes the new wall, which draws as its CSS border
+did, but a box never opens: it is a shape, not a vessel (§4.6).
 
 ### 4.2 Flanges, parts, and ends
 
@@ -137,8 +139,8 @@ Under the brightness model (locked 2026-12-04), an open valve fills 1.35 times b
 than its pipe's tint, a shut valve is Line gray, and a valve with no position sensor
 keeps a hollow body in its medium's color. Centrifugal pumps draw a volute, and every
 rotor is white while running. A rotor turns by a new number state on each pump, `rate`,
-whose `bounds` hold the nominal rate, as a line's do (§4.8). Until the decision in §9 is
-made, actuators draw from the state alone.
+whose `bounds.upper` is the nominal rate, as a line's is (§4.8). Until the decision in
+§9 is made, actuators draw from the state alone.
 
 ### 4.4 Vessels
 
@@ -153,17 +155,20 @@ tank {
   ends?     Ends                               §4.2
   nozzles?  map<string, Nozzle>
 }
-Nozzle { side spatial.OuterLocation, at float64, blind bool = false, ends? Ends }
+Nozzle { edge spatial.OuterLocation, at float64, blind bool = false, ends? Ends }
 ```
 
-`at` is a fraction along the side, as handle positions are. With no `nozzles`, a tank
-keeps today's eight points, keyed "1" to "8", so stored edges stay attached. The first
-nozzle a tank gets also writes a nozzle under the key of each of those points that holds
-a pipe, so no stored edge detaches. A nozzle forms where a pipe end drops on the wall,
-snapping to the grid and to the center of each side, and leaves with its pipe unless it
-is blind: the removal joins the same actions, as `heal` (`pluto/src/schematic/tee`)
-closes up a pipe today. Supports count as keepouts (`pluto/src/schematic/keepout`), so
-lines route around them.
+`edge` is the edge of the vessel a nozzle leaves from; it is not `side`, which on `tank`
+already names the scale's axis edge (RFC 0114 §8). `at` is a fraction along that edge,
+as handle positions are. A tank that stores `heads` draws those heads, and its form
+hides `border_radius`; a tank with no `heads` keeps drawing its corners from
+`border_radius`, as today. With no `nozzles`, a tank keeps today's eight points, keyed
+"1" to "8", so stored edges stay attached. The first nozzle a tank gets also writes a
+nozzle under the key of each of those points that holds a pipe, so no stored edge
+detaches. A nozzle forms where a pipe end drops on the wall, snapping to the grid and to
+the center of each side, and leaves with its pipe unless it is blind: the removal joins
+the same actions, as `heal` (`pluto/src/schematic/tee`) closes up a pipe today. Supports
+count as keepouts (`pluto/src/schematic/keepout`), so lines route around them.
 
 Nozzle positions differ on every copy, so moving vessels into `symbol` would put
 per-copy geometry there, which RFC 0114 decision 9 rejected. This RFC amends RFC 0114
@@ -215,12 +220,15 @@ beside it when lines hold its top and bottom. One indicator, a 21 px square in t
 theme's warning color, marks stale data, no data, no channel, and a deleted channel. A
 control square of the same size replaces `Control.Chip` and `Control.Indicator`, keeps
 the chip's click to take or release control, fades over about 10 s on a change of
-holder, and blinks when taken from you until a click acknowledges it. The stored flags
-keep their jobs: `chip_hidden` turns off the click, `indicator_hidden` turns off the
-holder color, and with both set no square draws. The value element of RFC 0130 phase 12
-(`pluto/src/vis/value`) draws the state word. A controller's readout adds a setpoint
-cell and a mode cell behind 1 px dividers (guide chapter 05). They read their own
-channels, so phase 30 stores more bindings on `value`; §9 holds the shape.
+holder, and blinks when taken from you until a click acknowledges it. That click only
+acknowledges: it never takes control back, so another operator keeps a valve they took
+in the middle of a sequence. The stored flags keep their jobs: `hidden` hides the
+square, `orientation` places it, `chip_hidden` turns off the click, `indicator_hidden`
+turns off the holder color, and with both of those set no square draws. The value
+element of RFC 0130 phase 12 (`pluto/src/vis/value`) draws the state word. A
+controller's readout adds a setpoint cell and a mode cell behind 1 px dividers (guide
+chapter 05). They read their own channels, so phase 30 stores more bindings on `value`;
+§9 holds the shape.
 
 ### 4.8 Live lines
 
@@ -240,12 +248,14 @@ enumeration state on a new built-in enumeration whose entries are empty, gas, li
 and two phase, which set the bore tint (guide chapter 3). The Core lists each kind's
 states beside the built-in symbols, checks a line's bindings, and drops orphan bindings
 on import, as it does for a symbol node (`binding.go`, `imex.go`). The rate binding's
-`bounds` hold the nominal rate, and a negative rate reverses the motion. Bands move at
-66 × √r px/s, stop under 5% of nominal, cap at 150%, ease over 250 ms, freeze and dim to
-40% when stale, and fade at zero (D12). A missing or deleted channel draws the line
-gray. One loop drives every band, and bands hold still under the system's Reduce motion
-setting, as symbol motion does (`MotionProvider`). Glow is a wide stroke in the medium's
-light tone, with no blur filter.
+`bounds.upper` is the nominal rate, and r is the value over it, so a negative value
+reverses the motion; `bounds.lower` does not apply to a rate. A binding that sets no
+bounds reads the default {0, 100}, so 100 is nominal, and an upper of zero or less draws
+no motion. Bands move at 66 × √|r| px/s, stop where |r| is under 5%, cap at 150%, ease
+over 250 ms, freeze and dim to 40% when stale, and fade at zero (D12). A missing or
+deleted channel draws the line gray. One loop drives every band, and bands hold still
+under the system's Reduce motion setting, as symbol motion does (`MotionProvider`). Glow
+is a wide stroke in the medium's light tone, with no blur filter.
 
 ### 4.9 Operation
 
@@ -290,6 +300,10 @@ command look and the limits chamber wait on §9.
 - **Limit records**: the channel work designs them (D4).
 
 ## 7 Implementation phases
+
+The stages group the phases: stage 1 is phases 1 and 2, stage 2 is 3 to 5, stage 3 is 6
+to 9, stage 4 is 10 to 13, stage 5 is 14 to 16, stage 6 is 17 to 25, stage 7 is 26 to
+28, stage 8 is 29 to 32, stage 9 is 33 to 36, and stage 10 is 37 to 41.
 
 Stages 1 and 2 (phases 1 to 5) change only Pluto. Phases 8, 14, 15, 16, 26, 30, 33, 36,
 and 40 change stored shapes, each with optional fields or new variants, so no stored
