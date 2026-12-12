@@ -112,54 +112,6 @@ describe("render.Element", () => {
     });
   });
 
-  describe("drawElements", () => {
-    const afterDraws = (log: string[], ...stubs: [string, Stub][]): void =>
-      stubs.forEach(([key, s]) =>
-        vi.spyOn(s, "afterDraw").mockImplementation(() => log.push(`${key} after`)),
-      );
-
-    it("should draw every pass, then run each afterDraw", () => {
-      const log: string[] = [];
-      const a = new Stub("a", [BELOW, ABOVE], log);
-      const b = new Stub("b", [TOP], log);
-      afterDraws(log, ["a", a], ["b", b]);
-      expect(render.drawElements(PASSES, [a, b], CTX, RENDER)).toEqual([]);
-      expect(log).toEqual(["a below", "a above", "b top", "a after", "b after"]);
-    });
-
-    it("should draw the other elements after a layout throws, and return its error", () => {
-      const log: string[] = [];
-      const failed: render.Element<render.LayoutContext, StubLayout, string> = {
-        passes: [ABOVE],
-        layout: () => {
-          throw new Error("layout failed");
-        },
-        draw: () => log.push("failed above"),
-      };
-      const errors = render.drawElements(
-        PASSES,
-        [failed, new Stub("b", [ABOVE], log)],
-        CTX,
-        RENDER,
-      );
-      expect(errors).toEqual([new Error("layout failed")]);
-      expect(log).toEqual(["b above"]);
-    });
-
-    it("should run the afterDraw of the other elements after one throws", () => {
-      const log: string[] = [];
-      const a = new Stub("a", [ABOVE], log);
-      const b = new Stub("b", [ABOVE], log);
-      vi.spyOn(a, "afterDraw").mockImplementation(() => {
-        throw new Error("a after failed");
-      });
-      afterDraws(log, ["b", b]);
-      const errors = render.drawElements(PASSES, [a, b], CTX, RENDER);
-      expect(errors).toEqual([new Error("a after failed")]);
-      expect(log).toEqual(["a above", "b above", "b after"]);
-    });
-  });
-
   describe("drawPasses", () => {
     it("should draw each pass in order, and the entries of a pass in order", () => {
       const log: string[] = [];
@@ -262,6 +214,117 @@ describe("render.Element", () => {
       expect(log).toEqual(["c lines"]);
       expect(r.upper2d.calls).toEqual([]);
       expect(r.lower2d.calls).toEqual([]);
+    });
+
+    describe("stats", () => {
+      // timed returns the 2D canvases of a recorder and stats that read clock.
+      const timed = (clock: () => number) => {
+        const r = canvasTest.record();
+        return {
+          lower2d: r.lower2d,
+          upper2d: r.upper2d,
+          stats: new render.Stats(clock),
+        };
+      };
+
+      // texts returns an element that draws count texts in the pass ABOVE.
+      const texts = (stats: render.Stats, count: number): render.Entry =>
+        render.entry(
+          {
+            passes: [ABOVE],
+            layout: () => null,
+            draw: () => {
+              for (let i = 0; i < count; i++) stats.addText();
+            },
+          },
+          null,
+        );
+
+      it("should time each pass that draws an entry in the request that draws it", () => {
+        const times = [0, 1, 3, 6, 10, 15];
+        const ctx = timed(() => times.shift() ?? 0);
+        ctx.stats.enabled = true;
+        ctx.stats.beginRequest("plot");
+        const e = entries(
+          new Stub("a", [BELOW, ABOVE], []),
+          new Stub("c", [LINES], []),
+        );
+        render.drawPasses(PASSES, e, CTX.canvases, ctx);
+        ctx.stats.endRequest(15);
+        expect(ctx.stats.read().requests.plot.passes).toEqual({
+          below: { renders: 1, cpu: 1, text: 0 },
+          lines: { renders: 1, cpu: 3, text: 0 },
+          above: { renders: 1, cpu: 5, text: 0 },
+        });
+      });
+
+      it("should count the text of a pass in the pass and in its request", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        ctx.stats.beginRequest("plot");
+        render.drawPasses(PASSES, [texts(ctx.stats, 3)], CTX.canvases, ctx);
+        ctx.stats.addText();
+        ctx.stats.endRequest(0);
+        const { plot } = ctx.stats.read().requests;
+        expect(plot.passes.above.text).toBe(3);
+        expect(plot.text).toBe(4);
+      });
+
+      it("should add up the draws of a pass over frames", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        for (let i = 0; i < 2; i++) {
+          ctx.stats.beginRequest("plot");
+          render.drawPasses(PASSES, [texts(ctx.stats, 2)], CTX.canvases, ctx);
+          ctx.stats.endRequest(0);
+        }
+        expect(ctx.stats.read().requests.plot.passes).toEqual({
+          above: { renders: 2, cpu: 0, text: 4 },
+        });
+      });
+
+      it("should end a pass when its entry throws", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        const e = entries(new Stub("a", [ABOVE], [], { throws: true }));
+        render.drawPasses(PASSES, e, CTX.canvases, ctx);
+        ctx.stats.addText();
+        expect(ctx.stats.read().outside.passes).toEqual({
+          above: { renders: 1, cpu: 0, text: 0 },
+        });
+      });
+
+      it("should end a pass when its canvas throws outside the entry", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        const err = new Error("save failed");
+        vi.spyOn(ctx.upper2d, "save").mockImplementation(() => {
+          throw err;
+        });
+        expect(() =>
+          render.drawPasses(PASSES, [texts(ctx.stats, 1)], CTX.canvases, ctx),
+        ).toThrow(err);
+        ctx.stats.addText();
+        const { outside } = ctx.stats.read();
+        expect(outside.text).toBe(1);
+        expect(outside.passes).toEqual({ above: { renders: 1, cpu: 0, text: 0 } });
+      });
+
+      it("should record nothing and read no clock while stats are off", () => {
+        const clock = vi.fn(() => 0);
+        const ctx = timed(clock);
+        render.drawPasses(PASSES, [texts(ctx.stats, 1)], CTX.canvases, ctx);
+        expect(clock).not.toHaveBeenCalled();
+        expect(ctx.stats.read().outside.passes).toEqual({});
+      });
+
+      it("should give a copy of the passes on a read, and clear them on a reset", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        render.drawPasses(PASSES, [texts(ctx.stats, 1)], CTX.canvases, ctx);
+        ctx.stats.read(true).outside.passes.above.text = 10;
+        expect(ctx.stats.read().outside.passes).toEqual({});
+      });
     });
   });
 
