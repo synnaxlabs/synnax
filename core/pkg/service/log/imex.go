@@ -32,6 +32,9 @@ func (*Service) Match(body map[string]any) bool {
 	return ok
 }
 
+// RequiresLinks reports false: the import removes each entry whose channel is 0.
+func (*Service) RequiresLinks() bool { return false }
+
 // Decode decodes env into a Log that its Write creates under opts.Parent, which must be
 // a project. A group must be in the parent project. The key on the wire is discarded so
 // every import mints a new resource. The log drops each channel and named color the

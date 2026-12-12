@@ -37,6 +37,10 @@ func (*Service) Match(body map[string]any) bool {
 	return hasNodes && hasProps
 }
 
+// RequiresLinks reports false: a schematic works with no channel in a node, and the
+// import keeps a link that holds 0 as no channel.
+func (*Service) RequiresLinks() bool { return false }
+
 // Decode decodes env into a Schematic that its Write creates under opts.Parent, which
 // must be a project. A group must be in the parent project. The key on the wire is
 // discarded so every import mints a new resource. Each select and state indicator of a

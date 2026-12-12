@@ -20,6 +20,7 @@ import {
   ValidationError,
 } from "@/index";
 import { lineplot } from "@/lineplot";
+import { project } from "@/project";
 import { task } from "@/task";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
@@ -297,6 +298,56 @@ describe("impact", () => {
           picks: [{ record: channel.resourceID(1), effect: "delete" }],
         }),
       ).rejects.toThrow(ValidationError);
+    });
+  });
+
+  describe("import", () => {
+    const logFile = (...keys: channel.Key[]): string =>
+      JSON.stringify({
+        version: 2,
+        type: "log",
+        name: id.create(),
+        channels: keys.map((key) => ({ channel: key })),
+      });
+
+    it("should plan the raw keys of a file and import it with the plan's picks", async () => {
+      const kept = await createChannel();
+      const dropped = await createChannel();
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(logFile(kept.key, dropped.key), {
+        filename: "Pressures.json",
+        parent: project.resourceID(proj.key),
+      });
+      const picks: impact.Pick[] = [
+        { record: channel.resourceID(dropped.key), effect: "drop" },
+      ];
+      const plan = await client.impact.plan(change, { picks });
+      expect(plan.entries).toHaveLength(2);
+      expect(plan.entries).toContainEqual({
+        record: channel.resourceID(kept.key),
+        effect: "keep",
+        choices: ["keep", "drop"],
+        default: "keep",
+        path: kept.name,
+      });
+      expect(plan.entries).toContainEqual({
+        record: channel.resourceID(dropped.key),
+        effect: "drop",
+        choices: ["keep", "drop"],
+        default: "keep",
+        path: dropped.name,
+      });
+      const applied = await client.impact.apply(change, { token: plan.token, picks });
+      expect(applied.entries).toEqual(plan.entries);
+      expect(applied.records).toHaveLength(1);
+      const imported = await client.logs.retrieve({ key: applied.records[0].key });
+      expect(imported.channels.map(({ channel }) => channel)).toEqual([kept.key]);
+    });
+
+    it("should refuse an import with no filename", async () => {
+      await expect(
+        client.impact.plan(impact.importFile(logFile(), { filename: "" })),
+      ).rejects.toSatisfy(ValidationError.matches);
     });
   });
 });

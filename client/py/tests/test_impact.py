@@ -7,8 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 from collections.abc import Callable
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -262,3 +263,46 @@ class TestImpact:
                     sy.impact.Pick(record=sy.resource.ID("channel:1"), effect="delete")
                 ],
             )
+
+    def test_import_file(self, client: sy.Synnax) -> None:
+        """Should plan the raw keys of a file and import it with the plan's picks"""
+        kept, dropped = (
+            client.channels.create(
+                name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+            )
+            for _ in range(2)
+        )
+        proj = client.projects.create(name=str(uuid4()))
+        file = json.dumps(
+            {
+                "version": 2,
+                "type": "log",
+                "name": str(uuid4()),
+                "channels": [{"channel": kept.key}, {"channel": dropped.key}],
+            }
+        )
+        change = sy.impact.import_file(
+            file, "Pressures.json", parent=sy.project.resource_id(proj.key)
+        )
+        picks = [sy.impact.Pick(record=dropped.resource_id, effect="drop")]
+        plan = client.impact.plan(change, picks=picks)
+        by_record = {str(e.record): e for e in plan.entries}
+        assert len(by_record) == 2
+        for ch, effect in ((kept, "keep"), (dropped, "drop")):
+            e = by_record[str(ch.resource_id)]
+            assert (e.effect, e.choices, e.default, e.path) == (
+                effect,
+                ["keep", "drop"],
+                "keep",
+                ch.name,
+            )
+        applied = client.impact.apply(change, token=plan.token, picks=picks)
+        assert applied.entries == plan.entries
+        assert len(applied.records) == 1
+        imported = client.logs.retrieve(key=UUID(applied.records[0].key))
+        assert [e.channel for e in imported.channels] == [kept.key]
+
+    def test_import_file_no_filename(self, client: sy.Synnax) -> None:
+        """Should refuse an import with no filename"""
+        with pytest.raises(sy.ValidationError):
+            client.impact.plan(sy.impact.import_file("{}", ""))

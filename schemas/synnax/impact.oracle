@@ -50,8 +50,9 @@ Entry struct {
     }
     path    string?     {
         @doc value """
-            is the path of the deleted channel of a tombstone entry, with its segments
-            joined by a dot. Absent on other entries.
+            is the path of the channel that a tombstone entry or an import entry names,
+            with its segments joined by a dot. Absent on other entries, and on an import
+            entry whose path passes a group that the caller cannot retrieve.
         """
     }
 
@@ -75,7 +76,10 @@ Plan struct {
         """
     }
     records resource.ID[] {
-        @doc value "are the records that the change names."
+        @doc value """
+            are the records that the change names, and after the apply of an import, the
+            record that it made.
+        """
     }
 
     @doc value "is every record that a change touches, with the picks for each."

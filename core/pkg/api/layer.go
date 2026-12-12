@@ -1534,6 +1534,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Impact:  cfg.Service.Impact,
 		Tree:    cfg.Service.Tree,
 		Channel: cfg.Service.Channel,
+		ImEx:    cfg.Service.ImEx,
 	}); err != nil {
 		return nil, err
 	}

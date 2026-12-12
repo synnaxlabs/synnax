@@ -34,6 +34,10 @@ func (*Service) Match(body map[string]any) bool {
 	return hasGraph && (hasMode || hasText)
 }
 
+// RequiresLinks reports false: an Arc compiles with no channel in a node input, and the
+// import keeps an input that holds 0 as no channel.
+func (*Service) RequiresLinks() bool { return false }
+
 // Export retrieves the Arc identified by id from snap and serializes it, stamping
 // versions.Latest. Each channel input of a graph node that holds a channel key holds it
 // as a channel.Key, so the channel link options of an export write its path. It returns
