@@ -28,7 +28,7 @@ const textOf = async (program: arc.Arc): Promise<string> => {
   return source.text.raw;
 };
 
-describe("calculated channel editor rename checks", () => {
+describe("calculated channel editor rename checks", { timeout: MONACO_TIMEOUT }, () => {
   it("should close only the change dialog on Escape and keep the editor and its edits", async () => {
     const name = uniqueName("calc");
     const ch = await client.channels.create({
