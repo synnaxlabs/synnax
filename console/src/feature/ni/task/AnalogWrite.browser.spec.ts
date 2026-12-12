@@ -21,6 +21,7 @@ import {
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
 import {
+  clickFailedDeploy,
   commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
@@ -213,6 +214,29 @@ describe("AnalogWrite", () => {
     });
     const stateIndex = await client.channels.retrieve(updated.channels.stateIndex);
     expect(stateIndex.name).toBe(`${identifier}_ao_state_time`);
+  });
+
+  it("should deploy after a failed deploy that created command indexes", async () => {
+    const dev = await createNIDevice(client);
+    const cmdChannelName = uniqueName("ao_cmd");
+    const taken = await client.channels.create({
+      name: cmdChannelName,
+      dataType: "float32",
+      virtual: true,
+    });
+    const rendered = await renderAnalogWrite(
+      createConfig([createChannel("ao_voltage", 0, { cmdChannelName })], dev.key),
+    );
+    await clickFailedDeploy(rendered.container);
+    await client.channels.delete(taken.key);
+    const { config } = await deployAndAwaitTask(
+      client,
+      rendered.container,
+      rendered.draft.key,
+      NI.Task.ANALOG_WRITE_SCHEMAS,
+    );
+    const [c0] = commanded(config.channels);
+    expect(c0.cmdChannel).not.toBe(0);
   });
 
   it("should create no channels for a task of function generators", async () => {

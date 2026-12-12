@@ -100,7 +100,7 @@ private:
     }
 };
 
-/// @brief Helper to write bool data to the upstream source output.
+/// @brief writes bool data to the upstream source output.
 void write_source(
     runtime::state::Node &source,
     const std::vector<uint8_t> &data,

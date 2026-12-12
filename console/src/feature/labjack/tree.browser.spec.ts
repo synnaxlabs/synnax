@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, labjack } from "@synnaxlabs/client";
+import { labjack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -15,6 +15,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -142,7 +143,7 @@ describe("LabJack device tree item", async () => {
     await renderTreeContextMenu(ContextMenu, {
       client,
       resources: [createResource(labjack.device.resourceID(created.key), created.name)],
-      rootID: device.TYPE_RESOURCE_ID,
+      rootID: Device.SCOPE_RESOURCE_ID,
       parentID: { type: "rack", key: String(rack.key) },
     });
     expect(await screen.findByText("Group selection")).toBeTruthy();
