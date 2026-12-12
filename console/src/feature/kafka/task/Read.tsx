@@ -342,7 +342,6 @@ const FieldDetails = ({ device, topic, lastPayload, ...rest }: FieldDetailsProps
   );
 };
 
-/** The name of a topic. */
 const TopicDetails = ({ path }: { path: deep.Path<ReadTopic> }) => (
   <Flex.Box y grow empty className={CSS.BE("details", "form")}>
     <PForm.Sections>

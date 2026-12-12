@@ -1480,6 +1480,11 @@ func broken() {
 		})
 
 		Context("ParseBody", func() {
+			It("Should parse a body whose last line ends in a comment", func() {
+				block := MustSucceed(parser.ParseBody("x := 4\nreturn x // four"))
+				Expect(block.AllStatement()).To(HaveLen(2))
+			})
+
 			It("Should parse a body at its positions in WrapBlock(body)", func() {
 				statements := MustSucceed(parser.ParseBody("x := 4 // x\nreturn x")).
 					AllStatement()

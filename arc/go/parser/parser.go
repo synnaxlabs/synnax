@@ -62,8 +62,8 @@ func ConfigOf(cfgs ...Config) Config {
 	return cfgs[len(cfgs)-1]
 }
 
-// configuredStream carries the configuration of one parse to the lexer predicate and
-// to Name.Before without a package-level global.
+// configuredStream carries the configuration of one parse to the lexer predicate and to
+// Name.Before without a package-level global.
 type configuredStream struct {
 	antlr.CharStream
 	allowDashedNames bool
