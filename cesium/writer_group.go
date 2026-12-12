@@ -86,10 +86,6 @@ type idxWriter struct {
 	// promised holds each data channel that a held commit answered commit for, with no
 	// write in it since, until a commit stores its samples.
 	promised set.Set[ChannelKey]
-	// changed holds each channel that a held commit promised and a later write landed
-	// in, until a commit stores its samples. Its samples commit only under the answer
-	// of a later commit.
-	changed set.Set[ChannelKey]
 	// writeSkipped is true when a write skipped a channel of the group, landed in none,
 	// and no later write landed in the group. The next Commit then commits nothing.
 	writeSkipped bool
@@ -500,13 +496,7 @@ func (w *idxWriter) landed(key ChannelKey) {
 	if len(w.held) > 0 {
 		delete(w.held, key)
 	}
-	if w.promised.Contains(key) {
-		delete(w.promised, key)
-		if w.changed == nil {
-			w.changed = make(set.Set[ChannelKey], 1)
-		}
-		w.changed.Add(key)
-	}
+	delete(w.promised, key)
 	w.landedCount = w.sampleCount
 }
 
@@ -675,7 +665,6 @@ func (w *idxWriter) holdUnstamped(
 			w.promised = make(set.Set[ChannelKey], len(w.internal))
 		}
 		w.promised.Add(key)
-		delete(w.changed, key)
 		chW.askedRef, chW.askedTo = chW.WrittenTo()
 	}
 	if refused {
@@ -778,7 +767,6 @@ func (w *idxWriter) commitData(
 		if cErr == nil && !keySkipped {
 			chW.uncommitted = false
 			delete(w.promised, key)
-			delete(w.changed, key)
 			if !w.writingToIdx {
 				chW.askedRef, chW.askedTo = chW.WrittenTo()
 			}

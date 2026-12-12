@@ -5701,10 +5701,10 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						BeEmpty(),
 					),
 				)
-				It(
+				DescribeTable(
 					"Should restart a shared domain for a write whose stamps come "+
 						"after a stamp of the index with no sample of the domain",
-					func(ctx SpecContext) {
+					func(ctx SpecContext, at uint32) {
 						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
 							Start: 10 * telem.SecondTS,
 						}))
@@ -5738,7 +5738,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w2.WriteAtUnless(
 							ctx,
 							telem.NewSeries([]int64{3}),
-							align.AddSamples(3),
+							align.AddSamples(at),
 							stamps,
 							nil,
 						)).Error().To(MatchError(unary.ErrMisaligned))
@@ -5746,7 +5746,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							0,
 							telem.NewSeries([]int64{3}),
-							align.AddSamples(3),
+							align.AddSamples(at),
 							stamps,
 							nil,
 						))
@@ -5764,6 +5764,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(SeriesAt(f, 0)).To(MatchSeriesDataV[int64](3))
 						Expect(reports).To(BeEmpty())
 					},
+					Entry("behind the next position of the domain", uint32(3)),
+					Entry("at the next position of the domain", uint32(5)),
+					Entry("past the next position of the domain", uint32(6)),
 				)
 			})
 

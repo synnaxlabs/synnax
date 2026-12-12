@@ -109,12 +109,11 @@ func (w *idxWriter) persist() error {
 // layout, a writer of data channels without their clock first commits each channel
 // through the samples that its last commit asked to store, as far as the clock stamps
 // them. A commit asks for each channel that it does not skip, and so does a commit that
-// holds for the clock. A channel that a write skipped while it landed in another
-// commits through the stamp of its own last sample. The samples that the clock still
-// does not stamp go to the error handler of the DB as an error that wraps
-// index.ErrDiscontinuous, and Close returns no error for them. A broken writer stores
-// none of them. Close returns the error that broke the writer, if any, joined with any
-// error from the release. A second Close returns the same error.
+// holds for the clock. The samples that the clock still does not stamp go to the error
+// handler of the DB as an error that wraps index.ErrDiscontinuous, and Close returns no
+// error for them. A broken writer stores none of them. Close returns the error that
+// broke the writer, if any, joined with any error from the release. A second Close
+// returns the same error.
 func (w *Writer) Close() error {
 	w.guard.check()
 	if w.closed {

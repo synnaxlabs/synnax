@@ -621,7 +621,7 @@ func (w *Writer) RestartAtUnless(
 			start = w.domainStart
 		}
 		ends := w.pastGap(dw, a) && !w.behind(dw, a)
-		if w.behind(dw, a) {
+		if !ends {
 			if ends, err = w.gapBefore(ctx, dw, stamps); err != nil {
 				return err
 			}
