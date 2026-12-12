@@ -256,7 +256,8 @@ class SimulatorCase(HardwareCase):
                     sy.can.bus.set(sy.can.bus.SetPayload(path=["rack"], value=rack)),
                     sy.can.bus.set(
                         sy.can.bus.SetPayload(
-                            path=["adapter"], value=bus.adapter.model_dump()
+                            path=["adapter"],
+                            value=bus.adapter.model_dump(mode="json"),
                         )
                     ),
                 ],
