@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/platform/device";
+import type { resource } from "@synnaxlabs/client";
 
-export const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-  <Device.EditConnectionMenuItem {...props} />
-);
+/**
+ * The root of the device tree and the object of its access checks: the `device` group
+ * scope, which holds the racks and the device groups.
+ */
+export const SCOPE_RESOURCE_ID: resource.ID = { type: "device", key: "" };

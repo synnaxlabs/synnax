@@ -122,7 +122,6 @@ const useConnect = (): Device.SelectConnect => {
 
 /** What a UDP task form offers while it has no socket. */
 export const useNoneSelected = (): Device.NoneSelectedParams => ({
-  make: NETWORK.make,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
   source: NONE_SELECTED_SOURCE,
@@ -137,7 +136,6 @@ export const Select = (): ReactElement => {
       onConfigure={(deviceKey) => void openConnect({ deviceKey })}
       emptyContent={EMPTY_CONTENT}
       label={NETWORK.title}
-      make={NETWORK.make}
       icon={NETWORK.icon}
       connect={connect}
       source={SOURCE}
