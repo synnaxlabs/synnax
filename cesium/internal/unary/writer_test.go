@@ -5919,6 +5919,41 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						BeEmpty(),
 					),
 				)
+				Specify(
+					"CommitThrough of samples that wait for stamps that the writer "+
+						"wrote and the index did not commit, with no report at Close",
+					func(ctx SpecContext) {
+						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						align, _ := MustSucceed2(iw.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(10, 11),
+							nil,
+						))
+						w := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(w.WriteAtUnless(
+							ctx,
+							telem.NewSeries([]int64{1, 2}),
+							align,
+							unary.Stamps{
+								First: 10 * telem.SecondTS,
+								Last:  11 * telem.SecondTS,
+								Ref:   10 * telem.SecondTS,
+								Count: 2,
+							},
+							nil,
+						))
+						ref, n := w.WrittenTo()
+						Expect(w.CommitThrough(ctx, ref, n, nil)).To(Succeed())
+						Expect(w.Close()).To(Succeed())
+						Expect(iw.Close()).To(Succeed())
+						Expect(stored(ctx)).To(BeEmpty())
+						Expect(reports).To(BeEmpty())
+					},
+				)
 				DescribeTable(
 					"Should restart a shared domain for a write whose stamps come "+
 						"after a stamp of the index with no sample of the domain",
@@ -6943,4 +6978,50 @@ var _ = Describe("DB Persist", func() {
 			Expect(db.Close()).To(Succeed())
 		},
 	)
+})
+
+var _ = Describe("Writer Wrote", func() {
+	open := func(ctx SpecContext, unstored bool) (*unary.DB, *unary.Writer) {
+		GinkgoHelper()
+		db := DeferClose(MustSucceed(unary.Open(ctx, unary.Config{
+			FS: fs.NewMem(),
+			Channel: channel.Channel{
+				Key:      GenerateChannelKey(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			},
+			Instrumentation: PanicLogger(),
+		})))
+		return db, DeferClose(MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+			Start:    10 * telem.SecondTS,
+			Unstored: new(unstored),
+		})))
+	}
+	DescribeTable(
+		"Should report a write once the writer wrote a series",
+		func(ctx SpecContext, unstored bool) {
+			db, w := open(ctx, unstored)
+			Expect(w.Wrote()).To(BeFalse())
+			MustSucceed2(w.WriteAtUnless(
+				ctx,
+				telem.NewSeriesSecondsTSV(10),
+				MustSucceed(db.NewAlignment()),
+				unary.Stamps{},
+				nil,
+			))
+			Expect(w.Wrote()).To(BeTrue())
+		},
+		Entry("on a stored writer", false),
+		Entry("on an unstored writer", true),
+	)
+	It("Should not report a write that skip refused", func(ctx SpecContext) {
+		_, w := open(ctx, false)
+		_, skipped := MustSucceed2(w.WriteUnless(
+			ctx,
+			telem.NewSeriesSecondsTSV(10),
+			func(channel.Key) bool { return true },
+		))
+		Expect(skipped).To(BeTrue())
+		Expect(w.Wrote()).To(BeFalse())
+	})
 })
