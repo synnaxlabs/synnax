@@ -60,7 +60,8 @@ it can have, and the errors that channel operations can return.
 <Field.Item label="Index" field="index" type="number" changeable={false}>
   The key of the index channel that holds the timestamps of this channel. Each data
   channel needs an index, and the index must exist before you create the data channel.
-  Leave it unset for index, virtual, and calculated channels.
+  Leave it unset for index and virtual channels. Synnax ignores it on a calculated
+  channel.
 </Field.Item>
 
 <Field.Item
@@ -230,11 +231,6 @@ only in their Unicode form are the same name.
 ### Calculated channels
 
 <Problem.List>
-
-<Problem.Item message={"calculated channels cannot specify an index manually"}>
-  <Problem.Cause>A calculated channel has an index setting.</Problem.Cause>
-  <Problem.Fix>Remove the index setting. Synnax creates the index.</Problem.Fix>
-</Problem.Item>
 
 <Problem.Item message={"undefined symbol: <name>"}>
   <Problem.Cause>An expression uses a channel name that does not exist.</Problem.Cause>
