@@ -251,6 +251,28 @@ var _ = Describe("Join", func() {
 				}))
 				Expect(runs).To(Equal([]int{0, 0}))
 			})
+		It("Should skip a live sample that does not follow, and keep the samples on "+
+			"each side of it in the push",
+			func() {
+				var now telem.TimeStamp
+				j := MustSucceed(join.New(join.Config{
+					Inputs: floatInputs(2),
+					Live:   true,
+					Now:    at(&now),
+				}))
+				Expect(j.Push(1, values(10, 30, 20), stamps(0, 1, 3, 2))).To(Succeed())
+				Expect(j.Push(0, values(1, 2, 3, 4), stamps(0, 1, 2, 3, 4))).
+					To(Succeed())
+				var out join.Output
+				j.Next(telem.TimeStamp(4*telem.Second), &out)
+				got, _ := samples(out)
+				Expect(got).To(Equal([]sample{
+					{1, 0, []float64{1, 10}},
+					{2, 1, []float64{2, 10}},
+					{3, 2, []float64{3, 30}},
+					{4, 3, []float64{4, 30}},
+				}))
+			})
 	})
 
 	Describe("Next", func() {
@@ -412,6 +434,17 @@ var _ = Describe("Join", func() {
 				"an input on the primary's clock that stops after its rate changes",
 				append(every(0, 30, 2), 31, 32, 33, 40, 41),
 				[][]float64{append(every(0, 30, 2), 31, 32, 33)},
+			),
+			Entry(
+				"an input on the primary's clock that misses a stamp late in a long "+
+					"stretch",
+				every(1, 200, 1),
+				[][]float64{append(every(1, 149, 1), every(151, 200, 1)...)},
+			),
+			Entry(
+				"an input that shares one stamp in ten, after one on the primary's clock",
+				every(1, 200, 1),
+				[][]float64{every(1, 200, 1), every(0, 200, 10)},
 			),
 		)
 

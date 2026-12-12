@@ -403,7 +403,7 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 }
 
 // ordered returns how many stamps of ts, from the first, each follow the one before
-// them. The first stamp follows last when added is true.
+// them. When added is true, the first stamp must also follow last.
 func ordered(ts []telem.TimeStamp, last telem.TimeStamp, added bool) int {
 	if len(ts) == 0 || (added && ts[0] <= last) {
 		return 0
@@ -563,13 +563,8 @@ func (j *Join) stretch(until telem.TimeStamp) int {
 	}
 	stamps := p.stamps[k:]
 	n := sort.Search(len(stamps), func(d int) bool { return stamps[d] > until })
-	n = contiguous(p.alignments[k : k+n])
 	for i, in := range j.inputs {
-		if i == j.primary || n == 0 {
-			continue
-		}
-		if j.shares(in, stamps[0]) {
-			n = j.sharedFor(in, stamps[:n])
+		if i == j.primary || j.shares(in, stamps[0]) {
 			continue
 		}
 		// A held sample that is not valid for the stamp, as one that bound stepped to
@@ -588,12 +583,26 @@ func (j *Join) stretch(until telem.TimeStamp) int {
 			return !valid
 		})
 	}
-	return n
+	// The alignments and each input on the primary's clock bound the stretch by linear
+	// scans. They scan a window that doubles until one of them ends in it, so that a
+	// short stretch never pays for a scan to until.
+	for from, to := 0, min(n, 64); ; from, to = to, min(2*to, n) {
+		m := contiguous(p.alignments[k:k+to], from)
+		for i, in := range j.inputs {
+			if i != j.primary && j.shares(in, stamps[0]) {
+				m = j.sharedFor(in, stamps[:m], from)
+			}
+		}
+		if m < to || to == n {
+			return m
+		}
+	}
 }
 
-// contiguous returns how many alignments of a, from the first, follow it one by one.
-func contiguous(a []telem.Alignment) int {
-	d := min(len(a), 1)
+// contiguous returns how many alignments of a, from the first, follow it one by one,
+// given that the first from of them do.
+func contiguous(a []telem.Alignment, from int) int {
+	d := from
 	for d < len(a) && a[d] == a[0]+telem.Alignment(d) {
 		d++
 	}
@@ -606,15 +615,16 @@ func (j *Join) shares(in *input, stamp telem.TimeStamp) bool {
 	return in.first < len(in.stamps) && in.stamps[in.first] == stamp
 }
 
-// sharedFor returns how many of stamps, from the first, the next samples of in lie at.
-func (j *Join) sharedFor(in *input, stamps []telem.TimeStamp) int {
+// sharedFor returns how many of stamps, from the first, the next samples of in lie at,
+// given that the first from of them do.
+func (j *Join) sharedFor(in *input, stamps []telem.TimeStamp, from int) int {
 	// A live join judges an input's last sample by arrival.
 	end := len(in.stamps)
 	if j.live && in.frames.framed {
 		end--
 	}
 	next := in.stamps[in.first:max(end, in.first)]
-	d := 0
+	d := from
 	for d < min(len(stamps), len(next)) && next[d] == stamps[d] {
 		d++
 	}
