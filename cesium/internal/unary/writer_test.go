@@ -1477,14 +1477,18 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					),
 				)
 				// stored returns the committed values of the data channel.
-				stored := func(ctx context.Context) []int64 {
+				storedIn := func(ctx context.Context, tr telem.TimeRange) []int64 {
 					GinkgoHelper()
-					f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
+					f := MustSucceed(ReadUnary(ctx, dataDB, tr))
 					var values []int64
 					for s := range f.Series() {
 						values = append(values, s.Unmarshal[int64]()...)
 					}
 					return values
+				}
+				stored := func(ctx context.Context) []int64 {
+					GinkgoHelper()
+					return storedIn(ctx, telem.TimeRangeMax)
 				}
 				// skipAll holds every channel.
 				skipAll := func(channel.Key) bool { return true }
@@ -2261,11 +2265,10 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						)
 						Expect(stored(ctx)).To(Equal([]int64{0, 1}))
 						Expect(w1.Close()).To(Succeed())
-						Expect(MustSucceed(hasDataFor(
+						Expect(storedIn(
 							ctx,
-							dataDB,
 							(11 * telem.SecondTS).Range(11*telem.SecondTS+1),
-						))).To(BeTrue())
+						)).To(Equal([]int64{1}))
 						Expect(
 							MustSucceed(w3.Commit(ctx)),
 						).To(Equal(12*telem.SecondTS + 1))
