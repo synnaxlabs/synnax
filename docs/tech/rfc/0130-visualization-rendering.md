@@ -407,10 +407,12 @@ interface Element<C extends LayoutContext, L extends { box: box.Box }> {
 `render` defines the base `LayoutContext`, and each view extends it with its own
 coordinates, so `render` imports no view (§4.1).
 
-- **`layout`**: reads data already on the worker, and computes positions, sizes, and
-  text. Its context holds the region, the coordinates, the theme, the text service, the
-  time, and the pointer, so a spec can fix each input. It starts no query and sets no
-  state.
+- **`layout`**: reads data on the worker, and computes positions, sizes, and text. Its
+  context holds the region, the coordinates, the theme, the text service, the time, and
+  the pointer, so a spec can fix each input. It sets no state. It starts no query, with
+  one exception: a series source read with the view of the frame (the x bounds and the
+  point count of a line) goes through the source's cache, and starts a fetch only when
+  the source does not hold the data for that view.
 - **`hit`**: returns what is under the point, such as a range bar. Only elements that
   react to the pointer have it.
 - **`draw`**: draws the layout in the pass its context names, with the 2D canvases, the
@@ -430,9 +432,9 @@ coordinates, so `render` imports no view (§4.1).
 
 As built in phase 11 (PR #10695, 2026-12-09, decided in the build, not by the author): a
 layout holds no box yet. The box comes with element damage in phase 15, its first user.
-`Line.layout` still starts the line's telemetry reads, against "starts no query" above:
-moving them out now would make the tooltip read stale draw operations. The feature
-review names the phase that moves them.
+`Line.layout` reads the line's series sources with the view of the frame, so the reads
+stay in the layout by the exception above. SY-7563 moves the line's state writes and the
+zoom settle timer to `Line.afterDraw`.
 
 As built in phase 15 (PR #10822, 2026-12-09, decided in the build, not by the author):
 only a layout that a view draws by damage has a box, `render.BoxedLayout`. The Diagram
