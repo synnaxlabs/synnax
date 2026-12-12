@@ -32,7 +32,6 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
-	xhttp "github.com/synnaxlabs/x/http"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -388,7 +387,7 @@ var _ = Describe("Router", func() {
 				addr := serveRouter(router)
 
 				res := MustSucceed(
-					newUnaryClient().Send(
+					newUnaryClient(json.Codec).Send(
 						specCtx,
 						addr+address.Address(path),
 						testutil.Request{ID: 1, Message: "hi"},
@@ -550,15 +549,9 @@ var _ = Describe("Router", func() {
 				})
 				addr := serveRouter(router)
 
-				client := MustSucceed(
-					fhttp.NewStreamClient[testutil.Request, testutil.Response](
-						fhttp.StreamClientConfig{
-							Codec:  json.Codec,
-							Errors: errorCodec(),
-						},
-					),
+				stream := MustSucceed(
+					(&plainStreamClient{}).Stream(specCtx, addr+"/stream"),
 				)
-				stream := MustSucceed(client.Stream(specCtx, addr+"/stream"))
 				Eventually(handlerEntered).Should(BeClosed())
 
 				router.Stop()
@@ -599,15 +592,9 @@ var _ = Describe("Router", func() {
 					return stream.Send(testutil.Response(req))
 				})
 				addr := serveRouter(router)
-				client := MustSucceed(
-					fhttp.NewStreamClient[testutil.Request, testutil.Response](
-						fhttp.StreamClientConfig{
-							Codec:  json.Codec,
-							Errors: errorCodec(),
-						},
-					),
+				stream := MustSucceed(
+					(&plainStreamClient{}).Stream(specCtx, addr+"/stream"),
 				)
-				stream := MustSucceed(client.Stream(specCtx, addr+"/stream"))
 				Expect(
 					stream.Send(testutil.Request{ID: 7, Message: "hello"}),
 				).To(Succeed())
@@ -644,15 +631,9 @@ var _ = Describe("Router", func() {
 					return err
 				})
 				addr := serveRouter(router)
-				client := MustSucceed(
-					fhttp.NewStreamClient[testutil.Request, testutil.Response](
-						fhttp.StreamClientConfig{
-							Codec:  json.Codec,
-							Errors: errorCodec(),
-						},
-					),
+				stream := MustSucceed(
+					(&plainStreamClient{}).Stream(specCtx, addr+"/stream"),
 				)
-				stream := MustSucceed(client.Stream(specCtx, addr+"/stream"))
 				Eventually(handlerEntered).Should(BeClosed())
 				close(endSession)
 				Eventually(received).Should(Receive())
@@ -691,7 +672,7 @@ var _ = Describe("Router", func() {
 				}))
 				addr := serveRouter(router)
 
-				client := newUnaryClient()
+				client := newUnaryClient(json.Codec)
 				MustSucceed(
 					client.Send(
 						specCtx,
@@ -731,7 +712,7 @@ var _ = Describe("Router", func() {
 				)
 				addr := serveRouter(router)
 
-				client := newUnaryClient()
+				client := newUnaryClient(json.Codec)
 				Expect(
 					client.Send(
 						specCtx,
@@ -784,7 +765,7 @@ var _ = Describe("Router", func() {
 				)
 				addr := serveRouter(router)
 
-				client := newUnaryClient()
+				client := newUnaryClient(json.Codec)
 				Expect(
 					client.Send(
 						specCtx,
@@ -800,18 +781,6 @@ var _ = Describe("Router", func() {
 		)
 	})
 })
-
-// newUnaryClient returns a JSON unary client of test requests and responses.
-func newUnaryClient() freighter.UnaryClient[testutil.Request, testutil.Response] {
-	GinkgoHelper()
-	return MustSucceed(fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-		fhttp.UnaryClientConfig{
-			Errors:   errorCodec(),
-			Encoder:  json.Codec,
-			Decoders: []xhttp.Decoder{json.Codec},
-		},
-	))
-}
 
 var _ = Describe("ConnContext", func() {
 	It(
