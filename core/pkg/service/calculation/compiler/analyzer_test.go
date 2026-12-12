@@ -310,6 +310,7 @@ var _ = Describe("Analyze", func() {
 		Expect(err).To(MatchError(
 			ContainSubstring(`calculated channel "calc" returns no value`),
 		))
+		Expect(res.Deps).To(Equal(channel.Keys{}))
 		Expect(res.ChanDataType).To(BeZero())
 	})
 
@@ -325,6 +326,7 @@ var _ = Describe("Analyze", func() {
 			},
 		})
 		Expect(err).To(MatchError(ContainSubstring("returns no value")))
+		Expect(res.Deps).To(Equal(channel.Keys{}))
 		Expect(res.ChanDataType).To(BeZero())
 	})
 
@@ -759,8 +761,30 @@ var _ = Describe("Analyze", func() {
 				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
 				MatchError(ContainSubstring(`"calc" returns no value`)),
 			))
+			Expect(res.Deps).To(Equal(channel.Keys{}))
 			Expect(res.ChanDataType).To(BeZero())
 		})
+
+		It("Should return the channels that an expression with no value reads",
+			func(ctx SpecContext) {
+				r := StaticResolver{
+					{
+						Name: "sensor",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   10,
+					},
+				}
+				a := compiler.NewAnalyzer(r, nil)
+				res, err := analyze(ctx, a, formula{
+					Name:       "calc",
+					Expression: "x := sensor * 2.0",
+				})
+				Expect(err).To(MatchError(ContainSubstring(`"calc" returns no value`)))
+				Expect(res.Deps).To(Equal(channel.Keys{10}))
+				Expect(res.ChanDataType).To(BeZero())
+			},
+		)
 
 		It("Should not resolve program.exit, which stops an Arc task", func(
 			ctx SpecContext,

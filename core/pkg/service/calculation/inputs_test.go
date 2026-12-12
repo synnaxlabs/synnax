@@ -195,6 +195,13 @@ var _ = Describe("Service", func() {
 			Expect(inputs(ctx, nil, unsaved("return "+base.Name+" * 2"))).
 				To(ConsistOf(base.Key()))
 		})
+		It("Should return the channels that a calculation with no value reads", func(
+			ctx SpecContext,
+		) {
+			base := create(ctx, "")
+			Expect(inputs(ctx, nil, unsaved("x := "+base.Name+" * 2"))).
+				To(ConsistOf(base.Key()))
+		})
 		It("Should read through the given snapshot", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			base := channel.Channel{
