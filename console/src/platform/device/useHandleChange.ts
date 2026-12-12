@@ -24,10 +24,6 @@ export interface Selected {
 /** Reads the fields of the device with the key that a task form reads. */
 export type RetrieveSelected = (client: Client, key: string) => Promise<Selected>;
 
-/** Reads a device from the generic device table. */
-const retrieveGeneric: RetrieveSelected = async (client, key) =>
-  await client.devices.retrieve({ key });
-
 /**
  * Returns what a task form runs after its device changes: it sets the task's rack to
  * the device's rack, and calls onConfigure when the device is not configured. A read
@@ -37,7 +33,7 @@ const retrieveGeneric: RetrieveSelected = async (client, key) =>
 export const useHandleChange = (
   onConfigure: (key: string) => void,
   devicePath: deep.Target<string | undefined>,
-  retrieve: RetrieveSelected = retrieveGeneric,
+  retrieve: RetrieveSelected,
 ): ((key: string, ctx: Form.ContextValue) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();

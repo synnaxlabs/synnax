@@ -12,6 +12,7 @@ package channel
 
 import (
 	"context"
+	"encoding/binary"
 	"slices"
 	"strconv"
 
@@ -194,6 +195,8 @@ type CreateRequest struct {
 // successfully been created in the cluster.
 type CreateResponse struct {
 	Channels []Channel `json:"channels"`
+	// inputs are the calculation inputs whose data the create checked.
+	inputs channel.Keys
 }
 
 var _ bind.Returns = CreateResponse{}
@@ -204,6 +207,77 @@ func (r CreateResponse) Returned() []resource.ID {
 	return lo.Map(r.Channels, func(ch Channel, _ int) resource.ID {
 		return channel.ResourceID(ch.Key)
 	})
+}
+
+// Replay reads back the channels of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, channel.Key] {
+	return bind.Replay[CreateResponse, channel.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []channel.Key {
+			return lo.Map(
+				res.Channels,
+				func(ch Channel, _ int) channel.Key { return ch.Key },
+			)
+		},
+		Seal: func(res CreateResponse) []byte { return encodeKeys(res.inputs) },
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[channel.Key],
+		) (CreateResponse, error) {
+			inputs, err := decodeKeys(rec.Data)
+			if err != nil {
+				return CreateResponse{}, err
+			}
+			var channels []channel.Channel
+			if err = s.internal.NewRetrieve().
+				Where(channel.MatchKeys(rec.Keys...)).
+				Entries(&channels).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			if err = EnforceData(
+				ctx,
+				tx,
+				s.access,
+				auth.GetSubject(ctx),
+				inputs,
+			); err != nil {
+				return CreateResponse{}, err
+			}
+			return s.respond(ctx, tx, channels, inputs)
+		},
+	}
+}
+
+// errBadKeys is returned when the sealed inputs of a channel create do not decode.
+var errBadKeys = errors.New("[channel] - sealed calculation inputs do not decode")
+
+// encodeKeys returns keys as four little-endian bytes each, or nil for no keys.
+func encodeKeys(keys channel.Keys) []byte {
+	if len(keys) == 0 {
+		return nil
+	}
+	b := make([]byte, 0, 4*len(keys))
+	for _, k := range keys {
+		b = binary.LittleEndian.AppendUint32(b, uint32(k))
+	}
+	return b
+}
+
+// decodeKeys returns the keys that encodeKeys wrote to b.
+func decodeKeys(b []byte) (channel.Keys, error) {
+	if len(b)%4 != 0 {
+		return nil, errBadKeys
+	}
+	if len(b) == 0 {
+		return nil, nil
+	}
+	keys := make(channel.Keys, len(b)/4)
+	for i := range keys {
+		keys[i] = channel.Key(binary.LittleEndian.Uint32(b[4*i:]))
+	}
+	return keys, nil
 }
 
 // Create creates the channels of the request in tx. A create at the path of a deleted
@@ -267,6 +341,17 @@ func (s *Service) Create(
 	if err != nil {
 		return CreateResponse{}, err
 	}
+	return s.respond(ctx, tx, stored, inputs)
+}
+
+// respond returns the response to a create of stored, with inputs as the calculation
+// inputs whose data the create checked.
+func (s *Service) respond(
+	ctx context.Context,
+	tx gorp.Tx,
+	stored []channel.Channel,
+	inputs channel.Keys,
+) (CreateResponse, error) {
 	calcs, err := s.calculations.Outputs(ctx, tx, channel.VirtualKeys(stored)...)
 	if err != nil {
 		return CreateResponse{}, err
@@ -286,7 +371,13 @@ func (s *Service) Create(
 	if err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse{Channels: s.translateForward(stored, calcs, shown)}, nil
+	if len(inputs) == 0 {
+		inputs = nil
+	}
+	return CreateResponse{
+		Channels: s.translateForward(stored, calcs, shown),
+		inputs:   inputs,
+	}, nil
 }
 
 // statusOwners returns the owner of the status of each of channels: the calculation

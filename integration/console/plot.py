@@ -342,7 +342,6 @@ class Plot(ConsolePage):
         self.get_annotation_toggle().wait_for(state="visible", timeout=timeout)
 
     def toggle_annotation_visibility(self) -> None:
-        """Click the annotation visibility toggle."""
         self.get_annotation_toggle().click(timeout=5000)
 
     def expect_annotations_visible(

@@ -61,6 +61,21 @@ func BindCreate[RQ freighter.Payload, RS interface {
 	return s.handler
 }
 
+// BindCreateRetrievable binds apply and replay with bind.CreateRetrievable and returns
+// the bound handler.
+func BindCreateRetrievable[RQ freighter.Payload, RS interface {
+	freighter.Payload
+	bind.Returns
+}, K gorp.Key](
+	binder *bind.Service,
+	apply func(context.Context, gorp.Tx, bind.Retrievable, RQ) (RS, error),
+	replay bind.Replay[RS, K],
+) freighter.UnaryHandler[RQ, RS] {
+	s := &handlerServer[RQ, RS]{}
+	bind.CreateRetrievable(binder, s, apply, replay)
+	return s.handler
+}
+
 // KeyedCtx returns ctx with key as the idempotency key of the request, quoted as
 // clients send it.
 func KeyedCtx(ctx freighter.Context, key string) freighter.Context {
