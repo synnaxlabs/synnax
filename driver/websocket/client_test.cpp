@@ -288,10 +288,11 @@ TEST(Client, DropsMessageOverMaximum) {
     auto client = ASSERT_NIL_P(Client::connect(cfg));
     const auto first = ASSERT_NIL_P(client->read(TIMEOUT));
     EXPECT_EQ(text(first), fits);
-    EXPECT_EQ(first.dropped, 0);
     const auto second = ASSERT_NIL_P(client->read(TIMEOUT));
     EXPECT_EQ(text(second), "after");
-    EXPECT_EQ(second.dropped, 1);
+    // A chunk counts the drops since the last read, and the client can drop the
+    // message before or after the first read, so either read can carry the count.
+    EXPECT_EQ(first.dropped + second.dropped, 1);
 }
 
 /// @brief it should drop its oldest messages when the messages that no read took
