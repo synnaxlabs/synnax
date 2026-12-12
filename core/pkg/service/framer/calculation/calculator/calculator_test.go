@@ -12,6 +12,7 @@ package calculator_test
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -164,6 +165,212 @@ var _ = Describe("Calculator", Ordered, func() {
 				)),
 			))
 		})
+	})
+
+	Describe("Live", func() {
+		var (
+			now     telem.TimeStamp
+			indexes []channel.Channel
+			bases   []channel.Channel
+			next    [2]uint32
+		)
+		// openLive opens a live calculator of fast + slow. fast is the first read, so
+		// it is the primary.
+		openLive := func(
+			ctx context.Context,
+			cfgs ...calculator.Config,
+		) (*calculator.Calculator, channel.Channel) {
+			GinkgoHelper()
+			indexes = []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
+				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
+			}
+			bases = []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Float32T},
+				{Name: UniqueChannelName(), DataType: telem.Float32T},
+			}
+			next = [2]uint32{}
+			return open(ctx, &indexes, &bases, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+			}, append([]calculator.Config{{
+				Now: func() telem.TimeStamp { return now },
+			}}, cfgs...)...)
+		}
+		// frameAt returns a frame that arrives at the second at, with the samples of
+		// fast and slow at the given seconds. A fast sample is its second, and a slow
+		// sample is 10 times its second.
+		frameAt := func(at telem.TimeStamp, fast, slow []telem.TimeStamp) frame.Frame {
+			now = at * telem.SecondTS
+			var (
+				keys   []channel.Key
+				series []telem.Series
+			)
+			for i, seconds := range [][]telem.TimeStamp{fast, slow} {
+				if len(seconds) == 0 {
+					continue
+				}
+				values := make([]float32, len(seconds))
+				for k, sec := range seconds {
+					values[k] = float32(sec) * float32(1+9*i)
+				}
+				time := telem.NewSeriesSecondsTSV(slices.Clone(seconds)...)
+				time.Alignment = telem.NewAlignment(uint32(i+1), next[i])
+				next[i] += uint32(len(seconds))
+				data := telem.NewSeries(values)
+				data.Alignment = time.Alignment
+				keys = append(keys, indexes[i].Key(), bases[i].Key())
+				series = append(series, time, data)
+			}
+			return frame.NewMulti(keys, series)
+		}
+		seconds := func(first, last telem.TimeStamp) []telem.TimeStamp {
+			var out []telem.TimeStamp
+			for sec := first; sec <= last; sec++ {
+				out = append(out, sec)
+			}
+			return out
+		}
+		stamps := func(fr frame.Frame, calc channel.Channel) []telem.TimeStamp {
+			var out []telem.TimeStamp
+			for _, s := range fr.Get(calc.Index()).Series {
+				for _, st := range s.Unmarshal[telem.TimeStamp]() {
+					out = append(out, st/telem.SecondTS)
+				}
+			}
+			return out
+		}
+
+		It("Should give one value per primary stamp with the held sample of the "+
+			"other input", func(ctx SpecContext) {
+			c, calc := openLive(ctx)
+			of, changed := MustSucceed2(c.Next(
+				ctx,
+				frameAt(5, seconds(1, 5), []telem.TimeStamp{1, 3, 5}),
+				frame.Frame{},
+			))
+			Expect(changed).To(BeTrue())
+			out := of.Get(calc.Key()).Series
+			Expect(out).To(HaveLen(1))
+			Expect(out[0]).To(MatchSeriesDataV[float32](11, 12, 33, 34, 55))
+			Expect(out[0].Alignment).To(Equal(telem.NewAlignment(1, 0)))
+			Expect(stamps(of, calc)).To(Equal(seconds(1, 5)))
+		})
+
+		It("Should give no value before the first sample of the other input", func(
+			ctx SpecContext,
+		) {
+			c, calc := openLive(ctx)
+			of, _ := MustSucceed2(c.Next(
+				ctx,
+				frameAt(5, seconds(1, 5), []telem.TimeStamp{3, 5}),
+				frame.Frame{},
+			))
+			Expect(of.Get(calc.Key()).Series).To(ConsistOf(
+				MatchSeriesDataV[float32](33, 34, 55),
+			))
+			Expect(stamps(of, calc)).To(Equal(seconds(3, 5)))
+		})
+
+		It("Should give no value past the hold limit of the other input, and start a "+
+			"new series after the gap", func(ctx SpecContext) {
+			c, calc := openLive(ctx)
+			of, _ := MustSucceed2(c.Next(
+				ctx,
+				frameAt(10, seconds(1, 10), []telem.TimeStamp{1, 2, 3, 8, 9, 10}),
+				frame.Frame{},
+			))
+			out := of.Get(calc.Key()).Series
+			Expect(out).To(HaveLen(2))
+			Expect(out[0]).To(MatchSeriesDataV[float32](11, 22, 33, 34, 35, 36))
+			Expect(out[0].Alignment).To(Equal(telem.NewAlignment(1, 0)))
+			Expect(out[1]).To(MatchSeriesDataV[float32](88, 99, 110))
+			Expect(out[1].Alignment).To(Equal(telem.NewAlignment(1, 7)))
+			Expect(stamps(of, calc)).To(Equal(append(seconds(1, 6), seconds(8, 10)...)))
+		})
+
+		It("Should report a stale input once over many frames, then a success when "+
+			"it comes back", func(ctx SpecContext) {
+			c, calc := openLive(ctx)
+			g := calculator.Group{c}
+			step := func(at telem.TimeStamp, slow bool) []calculator.Status {
+				GinkgoHelper()
+				var slowAt []telem.TimeStamp
+				if slow {
+					slowAt = []telem.TimeStamp{at}
+				}
+				var reported []calculator.Status
+				g.Next(ctx, frameAt(at, []telem.TimeStamp{at}, slowAt), func(
+					_ context.Context,
+					key channel.Key,
+					_ string,
+					st calculator.Status,
+				) bool {
+					Expect(key).To(Equal(calc.Key()))
+					reported = append(reported, st)
+					return true
+				})
+				return reported
+			}
+			for at := telem.TimeStamp(1); at <= 6; at++ {
+				Expect(step(at, true)).To(BeEmpty())
+			}
+			for at := telem.TimeStamp(7); at <= 9; at++ {
+				Expect(step(at, false)).To(BeEmpty())
+			}
+			Expect(step(10, false)).To(ConsistOf(calculator.Status{
+				Name:    calc.Name,
+				Variant: status.VariantWarning,
+				Message: "Input stale",
+				Description: fmt.Sprintf(
+					"%s has no sample within its hold limit of %s.",
+					bases[1].Name,
+					3*telem.Second,
+				),
+			}))
+			for at := telem.TimeStamp(11); at <= 20; at++ {
+				Expect(step(at, false)).To(BeEmpty())
+			}
+			Expect(step(21, true)).To(ConsistOf(calculator.Status{
+				Name:    calc.Name,
+				Variant: status.VariantSuccess,
+				Message: "Calculation running",
+			}))
+		})
+
+		DescribeTable("Should hold a loaded sample for one hold limit of its stamp "+
+			"before the first frame of its input", func(
+			ctx SpecContext,
+			at telem.TimeStamp,
+			expected []float32,
+		) {
+			var loaded []channel.Key
+			c, calc := openLive(ctx, calculator.Config{
+				Load: func(
+					_ context.Context,
+					ch channel.Channel,
+				) (telem.Series, telem.Series, error) {
+					loaded = append(loaded, ch.Key())
+					return telem.NewSeriesV[float32](100, 200),
+						telem.NewSeriesSecondsTSV(1, 2), nil
+				},
+			})
+			of, _ := MustSucceed2(c.Next(
+				ctx,
+				frameAt(at, []telem.TimeStamp{at}, nil),
+				frame.Frame{},
+			))
+			Expect(loaded).To(Equal([]channel.Key{bases[1].Key()}))
+			var got []float32
+			for _, s := range of.Get(calc.Key()).Series {
+				got = append(got, s.Unmarshal[float32]()...)
+			}
+			Expect(got).To(Equal(expected))
+		},
+			Entry("within the limit", telem.TimeStamp(5), []float32{205}),
+			Entry("past the limit", telem.TimeStamp(6), []float32(nil)),
+		)
 	})
 
 	Describe("Loop budget", func() {
