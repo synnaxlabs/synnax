@@ -283,6 +283,60 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(iter.Close()).To(Succeed())
 		})
 
+		It("Should give a latest read fewer values past the hold limit of an input",
+			func(ctx SpecContext) {
+				create(ctx, "latest_stale_fast", span(1, 10), seconds)
+				create(ctx, "latest_stale_slow", span(1, 3), tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "latest_stale",
+					Expression: "return latest_stale_fast + latest_stale_slow",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc.Key(), calc.Index()},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 5,
+				}))
+				Expect(iter.SeekLast()).To(BeTrue())
+				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+				Expect(values(iter.Value().Get(calc.Key()).Series)).
+					To(Equal([]float32{36}))
+				Expect(stamps(iter.Value().Get(calc.Index()).Series)).
+					To(Equal(stampsAt(6)))
+				Expect(iter.Close()).To(Succeed())
+			})
+
+		It("Should reduce the output of a point limit read", func(ctx SpecContext) {
+			create(ctx, "limited_fast", span(1, 100), seconds)
+			var slow []float64
+			for s := 1.0; s <= 100; s += 4 {
+				slow = append(slow, s)
+			}
+			create(ctx, "limited_slow", slow, tens)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "limited",
+				Expression: "return limited_fast + limited_slow",
+			}))
+			keys := []channel.Key{calc.Key(), calc.Index()}
+			full := read(ctx, iterator.Config{Keys: keys}, iterator.AutoSpan)
+			limited := read(ctx, iterator.Config{
+				Keys: keys,
+				Reduction: telem.Reduction{Variant: telem.LimitReduction{
+					Aggregation: telem.AggregationDecimate,
+					PointLimit:  10,
+				}},
+			}, iterator.AutoSpan)
+			at := make(map[telem.TimeStamp]float32)
+			for i, st := range stamps(full[calc.Index()]) {
+				at[st] = values(full[calc.Key()])[i]
+			}
+			got := stamps(limited[calc.Index()])
+			Expect(got).To(HaveLen(10))
+			Expect(values(limited[calc.Key()])).To(HaveLen(len(got)))
+			for i, st := range got {
+				Expect(values(limited[calc.Key()])[i]).To(Equal(at[st]))
+			}
+		})
+
 		It("Should give each output stamp once over Prev chunks", func(
 			ctx SpecContext,
 		) {
@@ -304,7 +358,8 @@ var _ = Describe("Pacer", Ordered, func() {
 			for iter.Prev(iterator.AutoSpan) {
 				backward = append(
 					stamps(iter.Value().Get(calc.Index()).Series),
-					backward...)
+					backward...,
+				)
 			}
 			Expect(iter.Close()).To(Succeed())
 			Expect(backward).To(Equal(stamps(forward[calc.Index()])))
