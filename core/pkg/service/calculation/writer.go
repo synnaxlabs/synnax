@@ -504,12 +504,12 @@ func (w Writer) checkCycle(
 			continue
 		}
 		visited.Add(s.key)
-		level, err := w.svc.pendingOf(ctx, w.tx, channel.Keys{s.key})
+		calcs, err := w.svc.Outputs(ctx, w.tx, s.key)
 		if err != nil {
 			return err
 		}
-		for _, p := range level {
-			reads, err := calculationReads(ctx, analyzer, p)
+		for _, c := range calcs {
+			reads, err := calculationReads(ctx, analyzer, c)
 			if err != nil {
 				return err
 			}

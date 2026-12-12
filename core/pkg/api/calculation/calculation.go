@@ -321,7 +321,7 @@ func (s *Service) enforceInputs(
 	tx gorp.Tx,
 	outputs ...channel.Key,
 ) error {
-	inputs, err := s.internal.Inputs(ctx, tx, outputs, nil)
+	inputs, err := s.internal.Inputs(ctx, tx, outputs)
 	if err != nil {
 		return err
 	}
