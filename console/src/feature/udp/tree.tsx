@@ -13,6 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Socket } from "@/feature/udp/socket";
 import { Task } from "@/feature/udp/task";
 import { Device } from "@/platform/device";
+import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
 const TreeItem = Device.createStatusTreeItem({
@@ -36,3 +37,5 @@ const TreeItem = Device.createStatusTreeItem({
 });
 
 export const TREE_ITEMS = { udp_socket: TreeItem } satisfies Tree.Items;
+
+export const GROUP_MEMBER = Group.createMember("udp_socket", (c) => c.udp.sockets);

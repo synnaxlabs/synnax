@@ -16,8 +16,6 @@ import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
 import { Scope } from "@/table/scope";
 
-// The base sizes come from the schema, which declares the default size of a row and a
-// column.
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
 const BASE_COL_SIZE = table.columnZ.parse({}).size;
 
@@ -219,9 +217,9 @@ const withDefaultLayout = (data: CreateParams): CreateParams =>
     ? { ...data, ...createDefaultLayout() }
     : data;
 
-// useCreate creates a new table. If the caller passes no rows or columns,
-// the table opens with a 2x2 grid of empty text cells so the user lands on
-// a usable starter layout instead of a blank canvas.
+// useCreate creates a new table. If the caller passes no rows or columns, the table
+// opens with a 2x2 grid of empty text cells so the user lands on a usable starter
+// layout instead of a blank canvas.
 export const useCreate: typeof useCreateBase = (args) => {
   const base = useCreateBase(args);
   const baseRef = useSyncedRef(base);
@@ -291,9 +289,9 @@ export const nextCellPosition = (
   return { x: dir === 1 ? 0 : row.cells.length - 1, y };
 };
 
-// cellsInRegion returns the cell keys inside the inclusive axis-aligned
-// rectangle defined by start and end. Rows or row slots outside the rectangle
-// are skipped silently; ragged rows produce a sparse region.
+// cellsInRegion returns the cell keys inside the inclusive axis-aligned rectangle
+// defined by start and end. Rows or row slots outside the rectangle are skipped
+// silently; ragged rows produce a sparse region.
 export const cellsInRegion = (rows: RowLayout[], start: xy.XY, end: xy.XY): string[] =>
   grid
     .region(start, end)

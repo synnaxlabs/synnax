@@ -24,6 +24,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -110,17 +111,22 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	rackSvc = svc.Rack
 	taskSvc = svc.Task
 	channelSvc = svc.Channel
-	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
+	creator = calctestutil.Creator{
+		DB:          db,
+		Channel:     channelSvc,
+		Calculation: svc.Calculation,
+	}
 	arcSvc = svc.Arc
 	statusSvc = svc.Status
 	apiChannelSvc := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      db,
-		RBAC:    rbacSvc,
-		Channel: channelSvc,
-		Status:  svc.Status,
-		Impact:  svc.Impact,
-		Tree:    svc.Tree,
+		DB:          db,
+		RBAC:        rbacSvc,
+		Channel:     channelSvc,
+		Status:      svc.Status,
+		Calculation: svc.Calculation,
+		Holders:     svc.TaskHolders,
+		Impact:      svc.Impact,
+		Tree:        svc.Tree,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),
@@ -134,11 +140,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Arc:             arcSvc,
 		Status:          statusSvc,
 		Channel:         channelSvc,
+		Calculation:     svc.Calculation,
 		RBAC:            rbacSvc,
-		DispatchChannel: bind.Write(binder, apiChannelSvc.Dispatch),
+		DispatchChannel: bind.WriteRetrievable(binder, apiChannelSvc.Dispatch),
 		Stopper:         svc.TaskStopper,
 	}))
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.WritePrepared(binder, apiSvc.PrepareDelete, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	updateTask = bind.WritePrepared(binder, apiSvc.PrepareUpdateTask, apiSvc.UpdateTask)

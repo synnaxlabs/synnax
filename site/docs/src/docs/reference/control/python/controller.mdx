@@ -225,8 +225,8 @@ The condition.
 
 <Field.Item name="timeout" type="CrudeTimeSpan or None" default="None" id="wait_until-timeout">
 
-A number of seconds, a `datetime.timedelta`, or a `TimeSpan`. `None` or `0` waits
-forever.
+A number of seconds, a `datetime.timedelta`, or a `TimeSpan`. `None` waits forever. `0`
+checks the values that the controller holds once, and returns at once.
 
 </Field.Item>
 

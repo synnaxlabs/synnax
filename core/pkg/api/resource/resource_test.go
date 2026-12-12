@@ -19,6 +19,7 @@ import (
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -213,6 +215,116 @@ var _ = Describe("Resource", func() {
 			},
 		)
 	})
+})
+
+var _ = Describe("Calculation", func() {
+	var (
+		input, output channel.Channel
+		calc          calculation.Calculation
+	)
+	BeforeEach(func(ctx SpecContext) {
+		term := "calc_" + uuid.New().String()[:8]
+		input = channel.Channel{
+			Name:     term + "_in",
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		output = channel.Channel{
+			Name:     term + "_out",
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &input)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &output)
+		})).To(Succeed())
+		calc = calculation.Calculation{
+			Output:     output.Key(),
+			Expression: "return " + input.Name + " * 2",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Calculation.NewWriter(tx).Create(ctx, &calc)
+		})).To(Succeed())
+	})
+
+	It("Should return the name of a calculation that the caller can read", func(
+		ctx SpecContext,
+	) {
+		u := createUser(ctx)
+		grant(
+			ctx,
+			u.ResourceID(),
+			calculation.ResourceID(calc.Key),
+			input.ResourceID(),
+			output.ResourceID(),
+		)
+		Expect(retrieve(
+			AuthedCtx(ctx, u),
+			apiresource.RetrieveRequest{
+				IDs: []resource.ID{calculation.ResourceID(calc.Key)},
+			},
+		)).To(Equal(apiresource.RetrieveResponse{Resources: []resource.Resource{
+			{ID: calculation.ResourceID(calc.Key), Name: output.Name},
+		}}))
+	})
+
+	DescribeTable("Should deny a calculation without naming the channel that the "+
+		"caller cannot retrieve",
+		func(ctx SpecContext, outputHidden bool) {
+			u := createUser(ctx)
+			visible, hidden := input, output
+			if !outputHidden {
+				visible, hidden = output, input
+			}
+			grant(
+				ctx,
+				u.ResourceID(),
+				calculation.ResourceID(calc.Key),
+				visible.ResourceID(),
+			)
+			Expect(retrieve(
+				AuthedCtx(ctx, u),
+				apiresource.RetrieveRequest{
+					IDs: []resource.ID{calculation.ResourceID(calc.Key)},
+				},
+			)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(errors.Wrapf(
+					access.ErrDenied,
+					"%s cannot %s a record that it cannot retrieve",
+					u.ResourceID(),
+					access.ActionRetrieve,
+				).Error()),
+				Not(MatchError(ContainSubstring(hidden.ResourceID().String()))),
+			))
+		},
+		Entry("when it cannot retrieve the output", true),
+		Entry("when it cannot retrieve an input", false),
+	)
+
+	DescribeTable("Should return no calculation from a search",
+		func(ctx SpecContext, withTerm bool) {
+			u := createUser(ctx)
+			grant(
+				ctx,
+				u.ResourceID(),
+				resource.ID{Type: resource.TypeCalculation},
+				resource.ID{Type: resource.TypeChannel},
+			)
+			term := ""
+			if withTerm {
+				term = output.Name
+			}
+			Expect(search(AuthedCtx(ctx, u), apiresource.SearchRequest{
+				SearchTerm: term,
+				Types:      []resource.Type{resource.TypeCalculation},
+			})).To(Equal(apiresource.SearchResponse{Resources: []resource.Resource{}}))
+		},
+		Entry("with the name of its output as the term", true),
+		Entry("with no term", false),
+	)
 })
 
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

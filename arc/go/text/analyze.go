@@ -36,7 +36,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // triggerParam is the input of a call that a wire only activates. The `$` keeps it
@@ -666,9 +665,8 @@ func firstOutputParam(outputs types.Params) string {
 	return ir.DefaultOutputParam
 }
 
-// identifierAST is the common shape of sequence and stage declarations: both
-// carry an optional IDENTIFIER token that is absent for anonymous
-// blocks.
+// identifierAST is the common shape of sequence and stage declarations: both carry an
+// optional IDENTIFIER token that is absent for anonymous blocks.
 type identifierAST interface {
 	antlr.ParserRuleContext
 	IDENTIFIER() antlr.TerminalNode
@@ -795,8 +793,7 @@ func exitTo[T antlr.ParserRuleContext](
 		))
 		return flowNodeResult{}, false
 	}
-	// A declared name has no "$", so the key cannot match one.
-	key := kg.generate("$"+body.QualifiedName(), "")
+	key := copyKey(kg, body)
 	r.copies[id] = key
 	done := r.lower(ctx.AST, args)
 	// The copy is no part of the stage or sequence that holds the line.
@@ -852,8 +849,7 @@ func lowerUse[T antlr.ParserRuleContext](
 	if !ok {
 		return ir.Scope{}, false
 	}
-	// A declared name has no "$", so the key cannot match one.
-	key := kg.generate("$"+body.QualifiedName(), "")
+	key := copyKey(kg, body)
 	return instantiate(ctx, body, args, key, step, kg, shell)
 }
 
@@ -1054,12 +1050,11 @@ func bindVariable(
 	if constant {
 		value = outer.value
 	}
-	// A value that is not finite is text, the same in each unit.
 	if _, text := value.(string); !converts || value == nil || text {
 		return argument{value: value}, true
 	}
 	parsed, err := literal.Convert(
-		telem.CastNumeric[float64](value), from.Unit, param.Type,
+		value, from.Unit, param.Type,
 	)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, expr))
@@ -1102,6 +1097,12 @@ func hold(
 		Kind:   ir.EdgeKindContinuous,
 	})
 	return arg, true
+}
+
+// copyKey returns a key for a copy of body. A declared name has no "$", so the key
+// cannot match one.
+func copyKey(kg *keyGenerator, body *symbol.Symbol) string {
+	return kg.generate("$"+body.QualifiedName(), "")
 }
 
 // instantiate lowers a copy of the named stage or sequence body, keyed key, with args
@@ -3319,11 +3320,10 @@ func (p *inputParser) parseVariable(
 	t, value := sym.Type.UnwrapChan(), varValue(sym)
 	convertible := types.WriteConverts(t.Unit, paramType.Unit)
 	check := convertible && rn != nil
-	// A value that is not finite is text, the same in each unit.
 	_, nonFinite := sym.DefaultValue.(string)
 	if convertible && sym.DefaultValue != nil && !nonFinite {
 		parsed, err := literal.Convert(
-			telem.CastNumeric[float64](sym.DefaultValue), t.Unit, paramType,
+			sym.DefaultValue, t.Unit, paramType,
 		)
 		if err != nil {
 			p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
@@ -3369,7 +3369,7 @@ func (p *inputParser) convertArgument(
 		return value, true
 	}
 	parsed, err := literal.Convert(
-		telem.CastNumeric[float64](value), sym.Type.Unit, paramType,
+		value, sym.Type.Unit, paramType,
 	)
 	if err != nil {
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
@@ -3531,9 +3531,13 @@ func analyzeOutputRoutingTable(
 			}
 
 			if result.transition != nil {
-				shell.applyTransitionIntent(
-					prevOutputHandle, edgeKinds[i], *result.transition,
-				)
+				kind := edgeKinds[i]
+				// A bare stage, sequence, or next starts only on a true value.
+				if len(flowNodes) == 1 && (flowNode.Identifier() != nil ||
+					flowNode.Function() != nil || flowNode.NEXT() != nil) {
+					kind = ir.EdgeKindConditional
+				}
+				shell.applyTransitionIntent(prevOutputHandle, kind, *result.transition)
 				continue
 			}
 
@@ -3798,12 +3802,9 @@ func lowerLeafStep(
 		}
 		child := flowScope(si.key, nodes)
 		addBodyMembers(&child, bodyMembers)
-		// Only auto-wire the step-advance transition when the flow did
-		// not already terminate in an explicit `=> X`. The explicit
-		// transition may target an outer frame; emitting the auto-wire
-		// alongside it causes the inner frame's evaluator to clear the
-		// firing-node's mark before the outer frame's evaluator sees
-		// it, preventing the cross-level jump from firing.
+		// An explicit `=> X` can target an outer frame. An auto-wire next to it makes
+		// the inner frame clear the mark of the firing node before the outer frame
+		// sees it, so the jump never fires.
 		if !transitionEmitted && len(nodes) > 0 {
 			kind := ir.EdgeKindConditional
 			flowNodes := flowStmt.AllFlowNode()

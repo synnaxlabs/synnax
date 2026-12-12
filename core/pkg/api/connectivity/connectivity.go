@@ -8,14 +8,19 @@
 // included in the file licenses/APL.txt.
 
 // Package connectivity lets clients check that they can reach the Core. A check returns
-// the identity of the Core and the state of its license.
+// the identity of the Core, the state of its license, and the routes that a client can
+// safely send again.
 package connectivity
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"sync"
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/version"
@@ -35,6 +40,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	License *license.Service
+	// Replayable returns the routes that a client can safely send again after a
+	// transport error.
+	//
+	// [REQUIRED]
+	Replayable func() []bind.Route
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -47,6 +57,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 		other.Identity != cluster.Identity{},
 	)
 	c.License = override.Nil(c.License, other.License)
+	c.Replayable = override.Nil(c.Replayable, other.Replayable)
 	return c
 }
 
@@ -56,12 +67,19 @@ func (c ServiceConfig) Validate() error {
 	v.Ternary("identity.key", c.Identity.Key == uuid.Nil(), "must be set")
 	v.NonZero("identity.host_key", c.Identity.HostKey)
 	v.NotNil("license", c.License)
+	v.NotNil("replayable", c.Replayable)
 	return v.Error()
 }
 
 type Service struct {
-	identity cluster.Identity
-	license  *license.Service
+	identity   cluster.Identity
+	license    *license.Service
+	replayable func() []bind.Route
+	replay     struct {
+		once   sync.Once
+		routes []bind.Route
+		hash   string
+	}
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -70,9 +88,17 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		identity: cfg.Identity,
-		license:  cfg.License,
+		identity:   cfg.Identity,
+		license:    cfg.License,
+		replayable: cfg.Replayable,
 	}, nil
+}
+
+// CheckRequest is a request to check the connection to the Core.
+type CheckRequest struct {
+	// ReplayableHash is the hash of the replayable routes that the client holds. The
+	// Core sends its routes only when this hash differs from its own.
+	ReplayableHash string `json:"replayable_hash" msgpack:"replayable_hash"`
 }
 
 // CheckResponse describes the Core and the state of its license.
@@ -80,14 +106,43 @@ type CheckResponse struct {
 	auth.ClusterInfo
 	// License is the state of the Core's license.
 	License license.State `json:"license"`
+	// ReplayableRoutes are the routes that a client can safely send again after a
+	// transport error. They are left out when the request held the current hash.
+	ReplayableRoutes []bind.Route `json:"replayable_routes,omitempty"`
+	// ReplayableHash is the hash of the Core's replayable routes.
+	ReplayableHash string `json:"replayable_hash"`
 }
 
-func (s *Service) Check(context.Context, struct{}) (CheckResponse, error) {
-	return CheckResponse{
-		ClusterKey:  s.identity.Key.String(),
-		NodeVersion: version.Get(),
-		NodeKey:     s.identity.HostKey,
-		NodeTime:    telem.Now(),
-		License:     s.license.Retrieve().State,
-	}, nil
+func (s *Service) Check(_ context.Context, req CheckRequest) (CheckResponse, error) {
+	// Every route is bound before the Core serves its first check, and the list does
+	// not change after that.
+	s.replay.once.Do(func() {
+		s.replay.routes = s.replayable()
+		s.replay.hash = hashRoutes(s.replay.routes)
+	})
+	res := CheckResponse{
+		ClusterKey:     s.identity.Key.String(),
+		NodeVersion:    version.Get(),
+		NodeKey:        s.identity.HostKey,
+		NodeTime:       telem.Now(),
+		License:        s.license.Retrieve().State,
+		ReplayableHash: s.replay.hash,
+	}
+	if req.ReplayableHash != s.replay.hash {
+		res.ReplayableRoutes = s.replay.routes
+	}
+	return res, nil
+}
+
+func hashRoutes(routes []bind.Route) string {
+	h := sha256.New()
+	for _, r := range routes {
+		h.Write([]byte(r.Path))
+		if r.Keyed {
+			h.Write([]byte{1})
+		} else {
+			h.Write([]byte{0})
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
 }

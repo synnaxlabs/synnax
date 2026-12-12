@@ -28,6 +28,7 @@ import {
   ControlError,
   DisconnectedError,
   ExpiredLicenseError,
+  InProgressError,
   InternalError,
   InvalidLicenseError,
   InvalidTokenError,
@@ -171,6 +172,17 @@ describe("error", () => {
     test("round trips a synnax error through the registry", () => {
       const decoded = errors.decode(errors.encode(new NotFoundError("nope")));
       expect(NotFoundError.matches(decoded)).toBe(true);
+    });
+
+    test("decodes a keyed create that is still in progress", () => {
+      const decoded = errors.decode({
+        type: "sy.idempotency.in_progress",
+        data: "a request with this idempotency key is in progress",
+      });
+      expect(decoded?.constructor).toBe(InProgressError);
+      expect(decoded?.message).toEqual(
+        "a request with this idempotency key is in progress",
+      );
     });
 
     test("decodes a unique violation of the Core as a plain query error", () => {

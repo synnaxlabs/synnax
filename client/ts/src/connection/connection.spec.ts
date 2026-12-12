@@ -9,11 +9,13 @@
 
 import {
   type Context,
+  Interrupted,
   type Middleware,
   NoTLS,
   RequiresTLS,
   Timeout,
   type UnaryClient,
+  unaryWithBreaker,
   Unreachable,
   UntrustedCertificate,
 } from "@synnaxlabs/freighter";
@@ -30,6 +32,7 @@ import {
   AuthError,
   DisconnectedError,
   ExpiredLicenseError,
+  InProgressError,
   InvalidCredentialsError,
   MissingCredentialsError,
   MissingLicenseError,
@@ -2176,5 +2179,213 @@ describe("connection", () => {
       await expect(client.connect(TimeSpan.milliseconds(50))).rejects.toThrow();
       await client.close();
     });
+  });
+});
+
+describe("replays", () => {
+  const KEY = { "Idempotency-Key": '"8e03978e-40d5-43e8-bc93-6e0a2d1b6d4b"' };
+
+  it("should allow no request before the first check", async () => {
+    const client = createClient(failingUnary());
+    expect(client.replays("/label/retrieve")).toBe(false);
+    await client.close();
+  });
+
+  it("should follow the routes that the Core lists", async () => {
+    const client = createClient(liveUnary());
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    expect(client.replays("/label/delete")).toBe(false);
+    expect(client.replays("/connectivity/check")).toBe(false);
+    await client.close();
+  });
+
+  it("should allow a keyed route only with an idempotency key", async () => {
+    const client = createClient(liveUnary());
+    await client.connect();
+    expect(client.replays("/label/create")).toBe(false);
+    expect(client.replays("/label/create", KEY)).toBe(true);
+    expect(
+      client.replays("/label/create", { "idempotency-key": KEY["Idempotency-Key"] }),
+    ).toBe(true);
+    await client.close();
+  });
+
+  it("should allow no request against a Core that leaves out the routes", async () => {
+    const client = createClient(createScriptedUnary());
+    await client.connect();
+    expect(client.replays("/channel/retrieve")).toBe(false);
+    expect(client.replays("/channel/create", KEY)).toBe(false);
+    await client.close();
+  });
+
+  const listingUnary = (): UnaryClient => ({
+    send: vi.fn().mockImplementation(async (_t, _r, _rq, resZ: z.ZodType) =>
+      resZ.parse({
+        clusterKey: "test-cluster",
+        nodeVersion: __VERSION__,
+        nodeKey: 1,
+        nodeTime: TimeStamp.now().valueOf(),
+        license: "ok",
+        replayableRoutes: [
+          { path: "/label/create", keyed: true },
+          { path: "/label/retrieve", keyed: false },
+        ],
+        replayableHash: "0123456789abcdef",
+      }),
+    ),
+    use: vi.fn(),
+  });
+
+  it("should parse the routes from a check response", async () => {
+    const client = createClient(listingUnary());
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    expect(client.replays("/label/create")).toBe(false);
+    expect(client.replays("/label/create", KEY)).toBe(true);
+    await client.close();
+  });
+
+  it("should send a keyed create again through the breaker while it is in progress", async () => {
+    const client = createClient(listingUnary());
+    await client.connect();
+    const inProgress = new InProgressError("in progress");
+    const send = vi
+      .fn()
+      .mockRejectedValue(inProgress)
+      .mockRejectedValueOnce(inProgress)
+      .mockResolvedValueOnce({ ok: true });
+    const unary = unaryWithBreaker(
+      { send, use: vi.fn() },
+      { sleepFn: async () => {}, maxRetries: 2 },
+      () => {},
+      client.retries,
+    );
+    const resZ = z.object({ ok: z.boolean() });
+    await expect(
+      unary.send("/label/create", {}, z.object({}), resZ, KEY),
+    ).resolves.toEqual({ ok: true });
+    await expect(unary.send("/label/create", {}, z.object({}), resZ)).rejects.toThrow(
+      InProgressError,
+    );
+    expect(send).toHaveBeenCalledTimes(3);
+    await client.close();
+  });
+
+  it("should retry a listed request only on a lost or in-progress failure", async () => {
+    const client = createClient(listingUnary());
+    await client.connect();
+    const inProgress = new InProgressError("in progress");
+    expect(client.retries("/label/create", inProgress, KEY)).toBe(true);
+    expect(client.retries("/label/create", new Timeout("slow"), KEY)).toBe(true);
+    expect(client.retries("/label/retrieve", new Interrupted("stopped"))).toBe(true);
+    expect(client.retries("/label/create", inProgress)).toBe(false);
+    expect(client.retries("/label/create", new ValidationError("bad"), KEY)).toBe(
+      false,
+    );
+    expect(client.retries("/label/delete", new Timeout("slow"))).toBe(false);
+    await client.close();
+  });
+
+  interface Route {
+    path: string;
+    keyed: boolean;
+  }
+
+  interface FakeCore {
+    unary: UnaryClient;
+    /** The hash that each check sent, in order. */
+    hashes: string[];
+    /** Changes the routes and hash that later checks answer with. */
+    set: (hash: string | null, routes: Route[]) => void;
+  }
+
+  // Answers each check like a Core: it sends its routes only when the request holds
+  // another hash, and a null hash answers like a Core before replayable routes.
+  const fakeCore = (hash: string | null, routes: Route[]): FakeCore => {
+    const hashes: string[] = [];
+    let current = { hash, routes };
+    const unary: UnaryClient = {
+      send: vi
+        .fn()
+        .mockImplementation(
+          async (_t, req: { replayableHash: string }, _rq, resZ: z.ZodType) => {
+            hashes.push(req.replayableHash);
+            const hit = current.hash != null && req.replayableHash === current.hash;
+            return resZ.parse({
+              clusterKey: "test-cluster",
+              nodeVersion: __VERSION__,
+              nodeKey: 1,
+              nodeTime: TimeStamp.now().valueOf(),
+              license: "ok",
+              replayableHash: current.hash,
+              replayableRoutes: current.hash == null || hit ? null : current.routes,
+            });
+          },
+        ),
+      use: vi.fn(),
+    };
+    return {
+      unary,
+      hashes,
+      set: (hash, routes) => {
+        current = { hash, routes };
+      },
+    };
+  };
+
+  const RETRIEVE = { path: "/label/retrieve", keyed: false };
+  const DELETE = { path: "/label/delete", keyed: false };
+
+  it("should send the hash it holds and keep the routes on a hit", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    await vi.waitFor(() => expect(core.hashes.length).toBeGreaterThan(2));
+    expect(core.hashes[0]).toBe("");
+    expect(core.hashes.slice(1).every((h) => h === "aaaaaaaaaaaaaaaa")).toBe(true);
+    expect(client.replays("/label/retrieve")).toBe(true);
+    await client.close();
+  });
+
+  it("should take the routes of a Core whose hash differs", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    core.set("bbbbbbbbbbbbbbbb", [DELETE]);
+    await vi.waitFor(() => expect(client.replays("/label/delete")).toBe(true));
+    expect(client.replays("/label/retrieve")).toBe(false);
+    await client.close();
+  });
+
+  it("should drop the routes for a Core that sends no hash", async () => {
+    const core = fakeCore("aaaaaaaaaaaaaaaa", [RETRIEVE]);
+    const client = createClient(core.unary);
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    core.set(null, [RETRIEVE]);
+    await vi.waitFor(() => expect(client.replays("/label/retrieve")).toBe(false));
+    await client.close();
+  });
+
+  it("should parse a new check response with the schema from before the routes", () => {
+    // The check response schema on main, from before replayable routes.
+    const oldCheckResZ = z.object({
+      clusterKey: z.string(),
+      nodeVersion: z.string(),
+      nodeKey: z.number(),
+      nodeTime: TimeStamp.z,
+      license: license.stateZ.default("ok"),
+    });
+    const res = oldCheckResZ.parse({
+      clusterKey: "test-cluster",
+      nodeVersion: __VERSION__,
+      nodeKey: 1,
+      nodeTime: TimeStamp.now().valueOf(),
+      license: "ok",
+      replayableRoutes: [{ path: "/label/create", keyed: true }],
+      replayableHash: "0123456789abcdef",
+    });
+    expect(res.clusterKey).toBe("test-cluster");
   });
 });
