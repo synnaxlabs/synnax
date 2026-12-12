@@ -1393,6 +1393,47 @@ class TestArrayOperators:
             hash(create())
 
 
+class _Deferring:
+    """An operand that takes over every NumPy ufunc it is part of."""
+
+    def __array_ufunc__(self, ufunc: np.ufunc, method: str, *args: Any) -> Any:
+        return ("deferred", ufunc.__name__)
+
+
+@pytest.mark.telem
+@pytest.mark.series
+class TestArrayOperatorOperands:
+    @pytest.mark.parametrize(
+        "data",
+        [
+            np.array([2**63 + 1, 2**64 - 1], dtype=np.uint64),
+            np.array([0.7, 2.5], dtype=np.float32),
+            np.array([7, 9], dtype=np.int8),
+        ],
+    )
+    def test_divmod_python_scalar(self, data: np.ndarray) -> None:
+        """Should keep the dtype and exact values of NumPy when the other operand of
+        divmod is a Python scalar
+        """
+        s = telem.Series(data)
+        for got, want in (
+            (divmod(s, 3), np.divmod(data, 3)),
+            (divmod(3, s), np.divmod(3, data)),
+        ):
+            for g, w in zip(got, want, strict=True):
+                assert g.dtype == w.dtype
+                assert np.array_equal(g, w)
+
+    def test_defers_to_operand(self) -> None:
+        """Should let an operand that overrides NumPy ufuncs handle divmod and @"""
+        s = _series()
+        d: Any = _Deferring()
+        assert divmod(s, d) == ("deferred", "divmod")
+        assert divmod(d, s) == ("deferred", "divmod")
+        assert s @ d == ("deferred", "matmul")
+        assert d @ s == ("deferred", "matmul")
+
+
 @pytest.mark.telem
 @pytest.mark.series
 class TestSeriesModel:

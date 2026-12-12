@@ -62,7 +62,7 @@ var _ = Describe("Drop", func() {
 	It("Should delete every entry and the migration record of the table",
 		func(ctx SpecContext) {
 			table := MustSucceed(
-				gorp.OpenTable(ctx, gorp.TableConfig[int32, droppedEntry]{
+				gorp.OpenTable(ctx, gorp.TableConfig[int32, *droppedEntry]{
 					DB: db,
 					Migrations: []gorp.Migration{
 						migrate.Codec[int32, droppedEntry]("codec"),
@@ -70,10 +70,10 @@ var _ = Describe("Drop", func() {
 				}),
 			)
 			Expect(table.Close()).To(Succeed())
-			Expect(gorp.NewCreate[int32, droppedEntry]().
-				Entries(&[]droppedEntry{{ID: 1}, {ID: 2}}).
+			Expect(gorp.NewCreate[int32, *droppedEntry]().
+				Entries(&[]*droppedEntry{{ID: 1}, {ID: 2}}).
 				Exec(ctx, db)).To(Succeed())
-			SetPreV54Row(ctx, kvs, "droppedEntry", int32(3), droppedEntry{ID: 3})
+			SetPreV54Row(ctx, kvs, "droppedEntry", int32(3), &droppedEntry{ID: 3})
 			Expect(keysNaming("droppedEntry")).To(HaveLen(4))
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:        db,
@@ -87,10 +87,10 @@ var _ = Describe("Drop", func() {
 
 	It("Should log a warning with the key of each entry it deletes",
 		func(ctx SpecContext) {
-			Expect(gorp.NewCreate[int32, droppedEntry]().
-				Entries(&[]droppedEntry{{ID: 1}, {ID: 2}}).
+			Expect(gorp.NewCreate[int32, *droppedEntry]().
+				Entries(&[]*droppedEntry{{ID: 1}, {ID: 2}}).
 				Exec(ctx, db)).To(Succeed())
-			SetPreV54Row(ctx, kvs, "droppedEntry", int32(3), droppedEntry{ID: 3})
+			SetPreV54Row(ctx, kvs, "droppedEntry", int32(3), &droppedEntry{ID: 3})
 			core, logs := observer.New(zap.WarnLevel)
 			ins := alamos.New("gorp", alamos.WithLogger(MustSucceed(
 				alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
@@ -115,17 +115,17 @@ var _ = Describe("Drop", func() {
 		})
 
 	It("Should keep the entries of other tables", func(ctx SpecContext) {
-		Expect(gorp.NewCreate[int32, entryV1]().
-			Entry(&entryV1{ID: 1, Data: "kept"}).
+		Expect(gorp.NewCreate[int32, *entryV1]().
+			Entry(new(&entryV1{ID: 1, Data: "kept"})).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "composition",
 			Migrations: []gorp.Migration{migrate.Drop[int32]("drop", "droppedEntry")},
 		})).To(Succeed())
-		var res entryV1
-		Expect(gorp.NewRetrieve[int32, entryV1]().
-			Where(gorp.MatchKeys[int32, entryV1](1)).
+		var res *entryV1
+		Expect(gorp.NewRetrieve[int32, *entryV1]().
+			Where(gorp.MatchKeys[int32, *entryV1](1)).
 			Entry(&res).
 			Exec(ctx, db)).To(Succeed())
 		Expect(res.Data).To(Equal("kept"))

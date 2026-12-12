@@ -19,14 +19,11 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -66,20 +63,7 @@ var _ = Describe(
 			node := testutil.NewNode(ctx)
 			db = node.DB
 			layer = MustOpenContext(svclayer.Open(ctx, node))
-			svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-				RBAC:    layer.RBAC,
-				Impact:  layer.Impact,
-				Tree:    layer.Tree,
-				Channel: layer.Channel,
-			}))
-			binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-				IdempotencySecret: []byte("secret"),
-				Holders:           layer.TaskHolders,
-				DB:                db,
-				RBAC:              layer.RBAC,
-				Held:              apiauth.HeldTables(),
-				Mirrors:           channel.MirrorTables(),
-			}))
+			svc, binder := openRoutes(db, layer)
 			plan = svc.PlanHandler(binder)
 			apply = svc.ApplyHandler(binder)
 			proj = project.Project{Name: "answers"}
@@ -211,26 +195,12 @@ var _ = Describe(
 		// createUser creates a user that may retrieve, update, and delete objects.
 		createUser := func(ctx SpecContext, objects ...resource.ID) user.User {
 			GinkgoHelper()
-			u := MustSucceed(rbactestutil.CreateUser(
-				ctx,
-				db,
-				layer.RBAC,
-				layer.User,
-				user.User{Name: uuid.New().String()},
-			))
-			MustSucceed(rbactestutil.Grant(
-				ctx,
-				db,
-				layer.RBAC,
-				layer.User,
-				u.Key,
-				[]access.Action{
-					access.ActionRetrieve,
-					access.ActionUpdate,
-					access.ActionDelete,
-				},
-				objects...,
-			))
+			u := CreateUser(ctx, db, layer)
+			Grant(ctx, db, layer, u, []access.Action{
+				access.ActionRetrieve,
+				access.ActionUpdate,
+				access.ActionDelete,
+			}, objects...)
 			return u
 		}
 		// streamCommands sends each command written to the task command channel on
@@ -498,15 +468,19 @@ var _ = Describe(
 				t := createRunningTask(ctx, ch.Key())
 				u := createUser(ctx, channel.ResourceID(ch.Key()))
 				records := []resource.ID{channel.ResourceID(ch.Key())}
-				guess := func(holder resource.ID) string {
-					return impact.Token("delete", records, impact.Plan{
-						Entries: []impact.Entry{{
+				guess := func(holder resource.ID, holderName string) string {
+					return impact.Token(
+						"delete",
+						records,
+						impact.Plan{Entries: []impact.Entry{{
 							Record: holder,
 							Effect: impact.EffectRestrict,
-						}},
-					})
+						}}},
+						ch.Name,
+						holderName,
+					)
 				}
-				right := guess(t.ResourceID())
+				right := guess(t.ResourceID(), t.Name)
 				Expect(right).To(Equal(MustSucceed(layer.Impact.Plan(
 					ctx,
 					db,
@@ -517,11 +491,16 @@ var _ = Describe(
 					Change: deleteOf(ch),
 					Token:  right,
 				}))
-				ofWrong := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				ofWrongKey := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 					Change: deleteOf(ch),
-					Token:  guess(task.ResourceID(uuid.New())),
+					Token:  guess(task.ResourceID(uuid.New()), t.Name),
 				}))
-				expectOneAnswer(ofRight, ofWrong, t.Key.String())
+				expectOneAnswer(ofRight, ofWrongKey, t.Key.String())
+				ofWrongName := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+					Change: deleteOf(ch),
+					Token:  guess(t.ResourceID(), "not_"+t.Name),
+				}))
+				expectOneAnswer(ofRight, ofWrongName, t.Key.String())
 				expectHeld(ctx, ch, t)
 			})
 		})

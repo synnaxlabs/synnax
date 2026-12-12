@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
@@ -94,12 +95,20 @@ var _ = Describe("Text pass", Ordered, func() {
 		GinkgoHelper()
 		return createData(ctx, UniqueChannelName(), g)
 	}
-	// createCalculated creates a calculated channel with expression at the top.
-	createCalculated := func(ctx SpecContext, expression string) channel.Channel {
+	// createCalculation creates a calculation of expression whose output is at the top.
+	createCalculation := func(
+		ctx SpecContext,
+		expression string,
+	) calculation.Calculation {
 		GinkgoHelper()
-		calc := channel.Channel{Name: UniqueChannelName(), Expression: expression}
+		calc := calculation.Calculation{Expression: expression}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &calc)
+			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
+				ctx,
+				&calc,
+				channel.Channel{Name: UniqueChannelName()},
+			)
+			return err
 		})).To(Succeed())
 		return calc
 	}
@@ -158,9 +167,9 @@ var _ = Describe("Text pass", Ordered, func() {
 		Expect(ok).To(BeTrue())
 		return src
 	}
-	expression := func(ctx SpecContext, k channel.Key) string {
+	expression := func(ctx SpecContext, k calculation.Key) string {
 		GinkgoHelper()
-		src, ok := MustSucceed2(layer.Channel.ReadExpression(ctx, db, k))
+		src, ok := MustSucceed2(layer.Calculation.ReadText(ctx, db, k))
 		Expect(ok).To(BeTrue())
 		return src
 	}
@@ -220,7 +229,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, &f)
 			a := createArc(ctx, fn(ch.Name+" + "+f.Name+"."+ch.Name))
-			calc := createCalculated(ctx, "return "+f.Name+"."+ch.Name)
+			calc := createCalculation(ctx, "return "+f.Name+"."+ch.Name)
 			name := UniqueChannelName()
 			var pass *tree.TextPass
 			if prepared {
@@ -236,7 +245,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			))
 			Expect(planned.Entries).To(ConsistOf(
 				updateText(a),
-				updateText(channel.ResourceID(calc.Key())),
+				updateText(calculation.ResourceID(calc.Key)),
 			))
 			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
 				return svc.ApplyRename(
@@ -252,7 +261,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			})).To(Succeed())
 			Expect(arcText(ctx, a)).To(Equal(fn(name + " + " + f.Name + "." + name)))
 			Expect(
-				expression(ctx, calc.Key()),
+				expression(ctx, calc.Key),
 			).To(Equal("return " + f.Name + "." + name))
 		},
 			Entry("prepared outside the write lock", true),
@@ -357,18 +366,22 @@ var _ = Describe("Text pass", Ordered, func() {
 		) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
 			g := createFolder(ctx, UniqueChannelName(), nil)
-			calc := createCalculated(ctx, "return "+createIn(ctx, nil).Name)
+			calc := createCalculation(ctx, "return "+createIn(ctx, nil).Name)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, calc.Key())
+				return layer.Channel.NewWriter(tx).SetGroup(ctx, &f.Key, calc.Output)
 			})).To(Succeed())
-			var idx channel.Channel
+			var output, idx channel.Channel
 			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchKeys(calc.Index())).
+				Where(channel.MatchKeys(calc.Output)).
+				Entry(&output).
+				Exec(ctx, db)).To(Succeed())
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(output.Index())).
 				Entry(&idx).
 				Exec(ctx, db)).To(Succeed())
 			Expect(idx.Group).To(Equal(&f.Key))
 			a := createArc(ctx, fn(f.Name+"."+idx.Name))
-			planned := move(ctx, []channel.Key{calc.Key()}, &g)
+			planned := move(ctx, []channel.Key{calc.Output}, &g)
 			Expect(planned.Entries).To(ConsistOf(updateText(a)))
 			Expect(arcText(ctx, a)).To(Equal(fn(g.Name + "." + idx.Name)))
 		})
@@ -619,30 +632,34 @@ var _ = Describe("Text pass", Ordered, func() {
 			func(name string) string { return "x := := " + name + " +" }, true),
 	)
 
-	It("Should note a calculated channel whose expression holds a bare name of a "+
-		"deleted channel", func(ctx SpecContext) {
+	It("Should note a calculation whose expression holds a bare name of a deleted "+
+		"channel", func(ctx SpecContext) {
 		f := createFolder(ctx, spaced(), nil)
 		ch := createIn(ctx, &f)
-		calc := createCalculated(ctx, "return "+ch.Name+" * 2")
-		id := channel.ResourceID(calc.Key())
-		Expect(planDelete(ctx, ch).Entries).
-			To(ContainElement(noted(id, impact.NoteBareRebind)))
+		calc := createCalculation(ctx, "return "+ch.Name+" * 2")
+		Expect(planDelete(ctx, ch).Entries).To(ContainElement(
+			noted(calculation.ResourceID(calc.Key), impact.NoteBareRebind),
+		))
 	})
 
-	It("Should not note a calculated channel that the same delete removes", func(
+	It("Should not note a calculation that the delete of its output removes", func(
 		ctx SpecContext,
 	) {
 		f := createFolder(ctx, spaced(), nil)
 		ch := createIn(ctx, &f)
-		calc := createCalculated(ctx, "return "+ch.Name+" * 2")
-		id := channel.ResourceID(calc.Key())
+		calc := createCalculation(ctx, "return "+ch.Name+" * 2")
 		planned := MustSucceed(layer.Impact.Plan(
 			ctx,
 			db,
-			[]resource.ID{channel.ResourceID(ch.Key()), id},
+			[]resource.ID{
+				channel.ResourceID(ch.Key()),
+				channel.ResourceID(calc.Output),
+			},
 			impact.PlanOptions{},
 		))
-		Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", id)))
+		Expect(planned.Entries).ToNot(ContainElement(
+			HaveField("Notes", ContainElement(impact.NoteBareRebind)),
+		))
 	})
 
 	It("Should note a bare name of two deleted channels that share it", func(

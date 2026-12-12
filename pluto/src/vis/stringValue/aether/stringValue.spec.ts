@@ -14,6 +14,8 @@ import type { z } from "zod";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
+import { theming } from "@/theming/aether";
+import { diagram } from "@/vis/diagram/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { canvasTest } from "@/vis/render/testutil";
 import { stringValue } from "@/vis/stringValue/aether";
@@ -21,29 +23,54 @@ import { stringValue } from "@/vis/stringValue/aether";
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
 const BOX = box.construct({ x: 10, y: 20 }, { width: 200, height: 30 });
+const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 const { GLYPH_WIDTH } = canvasTest;
+
+type State = z.infer<typeof stringValue.stateZ>;
 
 interface SetupOptions {
   value?: string;
   state?: Partial<z.input<typeof stringValue.stateZ>>;
 }
 
-// Mounts a StringValue under the real provider stack with a recording render context.
-// No render loop runs in tests, so the component draws on mount and on every change.
+// Mounts a StringValue in a Diagram under the real provider stack with a recording
+// render context, and draws the first frame. No render loop runs in tests: `draw` runs
+// one Diagram frame, the way the loop would.
 const setup = ({ value = "", state = {} }: SetupOptions = {}) => {
   const source = telemTest.source<string>(value);
   const recorder = canvasTest.record();
-  const h = renderAether(stringValue.StringValue, {
-    state: stringValue.stateZ.parse({
-      box: BOX,
-      telem: telemTest.stringSourceSpec(source),
-      ...state,
-    }),
+  const h = renderAether(diagram.Diagram, {
+    state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
     theming: { theme: THEME, fontURLs: [] },
     render: recorder,
+    registry: stringValue.REGISTRY,
+    children: {
+      s: {
+        type: stringValue.StringValue.TYPE,
+        state: stringValue.stateZ.parse({
+          box: BOX,
+          telem: telemTest.stringSourceSpec(source),
+          ...state,
+        }),
+      },
+    },
   });
-  return { h, component: h.component, source, recorder };
+  const component = h.child<stringValue.StringValue>("s");
+  const draw = (): void => {
+    h.component.render();
+  };
+  const setState = (next: (prev: State) => State): void =>
+    h.setChildState("s", stringValue.StringValue.TYPE, next(component.state));
+  draw();
+  return { h, component, source, recorder, draw, setState };
+};
+
+const LAYOUT_CTX: Parameters<stringValue.StringValue["layout"]>[0] = {
+  region: REGION,
+  canvases: ["upper2d"],
+  pointer: null,
+  viewportScale: scale.XY.IDENTITY,
 };
 
 const calls = (recorder: canvasTest.Recorder, op: string) =>
@@ -72,10 +99,20 @@ describe("stringValue.StringValue", () => {
       expect(fillTexts(recorder)).toEqual(["IDLE"]);
     });
 
+    it("should ask for a low frame when the source sends a new value", () => {
+      const { source, recorder } = setup({ value: "IDLE" });
+      recorder.clear();
+      source.setValue("ARMED");
+      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
+        expect.objectContaining({ priority: "low", reason: "data" }),
+      ]);
+    });
+
     it("should redraw when the source sends a new value", () => {
       const { source, recorder } = setup({ value: "IDLE" });
       recorder.clear();
       source.setValue("ARMED");
+      recorder.renderLast(diagram.Diagram.TYPE);
       expect(fillTexts(recorder)).toEqual(["ARMED"]);
     });
 
@@ -102,11 +139,11 @@ describe("stringValue.StringValue", () => {
       );
     });
 
-    it("should draw through the viewport scale", () => {
-      const { component, recorder } = setup({ value: "IDLE" });
-      const viewportScale = scale.XY.magnify(xy.construct(2, 2));
+    it("should draw through the diagram's viewport scale", () => {
+      const { h, recorder, draw } = setup({ value: "IDLE" });
+      h.setState((p) => ({ ...p, zoom: 2 }));
       recorder.clear();
-      component.render({ viewportScale });
+      draw();
       expect(recorder.upper2d.raw.calls).toContainEqual({
         op: "setTransform",
         args: [2, 0, 0, 2, 0, 0],
@@ -123,11 +160,11 @@ describe("stringValue.StringValue", () => {
       expect(fillTexts(recorder)).toEqual([]);
     });
 
-    it("should erase the previous region on each render", () => {
-      const { component, recorder } = setup({ value: "IDLE" });
+    it("should draw nothing on the lower canvas", () => {
+      const { recorder, draw } = setup({ value: "IDLE" });
       recorder.clear();
-      component.render({});
-      expect(recorder.eraseCalls).toHaveLength(1);
+      draw();
+      expect(recorder.lower2d.calls).toHaveLength(0);
     });
   });
 
@@ -154,31 +191,50 @@ describe("stringValue.StringValue", () => {
       expect(calls(recorder, "scissor").map((c) => c.args[0])).toEqual([narrow]);
     });
 
+    it("should claim the box it clips to when the value overflows", () => {
+      const { component } = setup({ value: "ABCDEFGHIJ", state: { box: narrow } });
+      expect(component.layout(LAYOUT_CTX)?.box).toEqual(narrow);
+    });
+
     it("should not clip a value that fits", () => {
       const { recorder } = setup({ value: "ABCDEF", state: { box: narrow } });
       expect(calls(recorder, "scissor")).toEqual([]);
     });
 
     // A web font that loads after the first draw changes the text's width, but not the
-    // value, the font string, or the box.
-    it("should measure the value again when the font's metrics change", () => {
-      const { component, recorder } = setup({
+    // value, the font string, or the box. The load sets a new theme value, as the
+    // update here does.
+    it("should measure the value again when a font loads", () => {
+      const { h, recorder, draw } = setup({
         value: "ABCDEF",
         state: { box: narrow },
       });
-      recorder.upper2d.textDimensions = (label) => ({
+      vi.spyOn(recorder.text, "dimensions").mockImplementation((label) => ({
         width: label.length * 12,
         height: 12,
+      }));
+      const provider = h.providers.theming!;
+      provider._updateState({
+        path: [provider.key],
+        type: theming.Provider.TYPE,
+        state: { theme: { ...THEME, key: "loaded" }, fontURLs: [] },
+        create: () => {
+          throw new Error("should not create");
+        },
       });
       recorder.clear();
-      component.render({});
+      draw();
       expect(fades(recorder)).toEqual([FADE]);
     });
 
     it("should stop fading the value in a box that grows to fit it", () => {
-      const { h, recorder } = setup({ value: "ABCDEFGHIJ", state: { box: narrow } });
+      const { recorder, draw, setState } = setup({
+        value: "ABCDEFGHIJ",
+        state: { box: narrow },
+      });
       recorder.clear();
-      h.setState((p) => ({ ...p, box: BOX }));
+      setState((p) => ({ ...p, box: BOX }));
+      draw();
       expect(fades(recorder)).toEqual([undefined]);
     });
   });
@@ -223,14 +279,14 @@ describe("stringValue.StringValue", () => {
     });
 
     it("should keep the text color once the source goes quiet", () => {
-      const { component, source, recorder } = setup({
+      const { component, source, recorder, draw } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
       });
       source.setValue("ARMED");
       vi.advanceTimersByTime(1250);
       expect(component.state.stale).toBe(true);
       recorder.clear();
-      component.render({});
+      draw();
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.text));
     });
 
@@ -250,36 +306,38 @@ describe("stringValue.StringValue", () => {
     // A prop change re-reads the source with no new sample behind it, so it must not
     // present a stale value as fresh.
     it("should stay stale across an update that does not carry a value", () => {
-      const { h, component, source } = setup({
+      const { component, source, setState } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
       });
       source.setValue("ARMED");
       vi.advanceTimersByTime(1250);
-      h.setState((p) => ({ ...p, level: "h2" }));
+      setState((p) => ({ ...p, level: "h2" }));
       expect(component.state.stale).toBe(true);
     });
   });
 
   describe("source", () => {
     it("should follow the new source when the telem spec changes", () => {
-      const { h, source, recorder } = setup({ value: "FIRST" });
+      const { source, recorder, draw, setState } = setup({ value: "FIRST" });
       const next = telemTest.source("SECOND");
       recorder.clear();
-      h.setState((p) => ({ ...p, telem: telemTest.stringSourceSpec(next) }));
+      setState((p) => ({ ...p, telem: telemTest.stringSourceSpec(next) }));
+      draw();
       expect(fillTexts(recorder)).toEqual(["SECOND"]);
       recorder.clear();
       source.setValue("IGNORED");
-      expect(fillTexts(recorder)).toEqual([]);
+      expect(recorder.loopCalls).toEqual([]);
       next.cleanup();
     });
 
-    it("should release the source and erase its region when deleted", () => {
+    it("should release the source and leave the next frame when deleted", () => {
       const { h, source, recorder } = setup({ value: "IDLE" });
       const cleanup = vi.spyOn(source, "cleanup");
       recorder.clear();
-      h.unmount();
+      h.deleteChild("s");
       expect(cleanup).toHaveBeenCalledTimes(1);
-      expect(recorder.eraseCalls).toHaveLength(1);
+      recorder.renderLast(diagram.Diagram.TYPE);
+      expect(fillTexts(recorder)).toEqual([]);
     });
   });
 });

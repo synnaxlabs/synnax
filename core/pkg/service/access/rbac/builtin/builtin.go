@@ -94,6 +94,7 @@ var allObjects = []resource.ID{
 	{Type: resource.TypeCertificate},
 	{Type: resource.TypeColor},
 	{Type: resource.TypeEnumeration},
+	{Type: resource.TypeCalculation},
 	{Type: resource.TypeICD},
 }
 
@@ -168,6 +169,7 @@ var (
 				{Type: resource.TypeCertificate},
 				{Type: resource.TypeColor},
 				{Type: resource.TypeEnumeration},
+				{Type: resource.TypeCalculation},
 				{Type: resource.TypeICD},
 			},
 			Actions:  access.AllActions,
@@ -256,6 +258,14 @@ var (
 			Role:     driverKey,
 			Name:     "Driver Secret View Access",
 			Objects:  []resource.ID{{Type: resource.TypeSecret}},
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
+		{
+			Key:      uuid.MustParse("bd2190e1-88ed-4e8d-974c-318a268f6fbd"),
+			Role:     driverKey,
+			Name:     "Driver Calculation View Access",
+			Objects:  []resource.ID{{Type: resource.TypeCalculation}},
 			Actions:  []access.Action{access.ActionRetrieve},
 			Internal: true,
 		},

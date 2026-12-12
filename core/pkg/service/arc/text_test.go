@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/query"
@@ -246,7 +247,7 @@ var _ = Describe("Text holder", func() {
 			src := "func f() f64 {\n    pt := 1.0\n    return pt\n}"
 			t := createText(ctx, src)
 			scopeAt, parsed := MustSucceed2(
-				svc.AnalyzeText(ctx, db, &channel.Lookups{}, t, src),
+				svc.AnalyzeText(ctx, db, &resolver.Lookups{}, t, src),
 			)
 			Expect(parsed).To(BeTrue())
 			sym := MustSucceed(scopeAt(3, 11).Resolve(ctx, "pt"))
@@ -265,7 +266,7 @@ var _ = Describe("Text holder", func() {
 			})).To(Succeed())
 			src := "func f( {"
 			t := createText(ctx, src)
-			lookups := &channel.Lookups{}
+			lookups := &resolver.Lookups{}
 			scopeAt, parsed := MustSucceed2(svc.AnalyzeText(ctx, db, lookups, t, src))
 			Expect(parsed).To(BeFalse())
 			sym := MustSucceed(scopeAt(1, 0).Resolve(ctx, ch.Name))
@@ -281,7 +282,7 @@ var _ = Describe("Text holder", func() {
 		It("Should return query.ErrNotFound for an Arc that does not exist", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.AnalyzeText(ctx, db, &channel.Lookups{}, uuid.New(), "")).
+			Expect(svc.AnalyzeText(ctx, db, &resolver.Lookups{}, uuid.New(), "")).
 				Error().To(MatchError(query.ErrNotFound))
 		})
 	})

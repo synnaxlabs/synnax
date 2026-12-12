@@ -274,8 +274,13 @@ func (s *Service) keepsWeak(p *planned, record resource.ID) bool {
 	return false
 }
 
-// removes reports whether a batch of p deletes record.
+// removes reports whether p deletes record, as a record of a batch or by a cascade.
 func (p *planned) removes(record resource.ID) bool {
+	if slices.ContainsFunc(p.Entries, func(e Entry) bool {
+		return e.Record == record && e.Effect == EffectCascade
+	}) {
+		return true
+	}
 	return slices.ContainsFunc(p.batches, func(b batch) bool {
 		return slices.Contains(b.removed, record)
 	})
