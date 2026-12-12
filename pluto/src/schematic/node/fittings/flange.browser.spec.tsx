@@ -130,4 +130,17 @@ describe("Flange parts", () => {
     probe.remove();
     for (const ring of rings) expect(getComputedStyle(ring).fill).toBe(symbolColor);
   });
+
+  it("should keep its ports on the pipe's center line at every width", async () => {
+    const portY = async (tube?: number): Promise<number> => {
+      const svg = await renderPart("flange", tube);
+      const node = svg.closest(".react-flow__node");
+      const port = node?.querySelector(".pluto-handle__1");
+      if (node == null || port == null) throw new Error("no port");
+      const r = port.getBoundingClientRect();
+      return r.top + r.height / 2 - node.getBoundingClientRect().top;
+    };
+    const rest = await portY();
+    for (const tube of [6, 14, 20]) expect(await portY(tube)).toBeCloseTo(rest, 0);
+  });
 });
