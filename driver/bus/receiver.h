@@ -50,11 +50,12 @@ const x::telem::TimeSpan REPLY_TIMEOUT = 100 * x::telem::MILLISECOND;
 /// transport into their channels. One decoder matches each frame against the messages
 /// of all entries, as if one entry read them all. Before its first read, and before the
 /// first read after each reopen, it sends the start request of each entry in task
-/// order. A start request and a poll query go out in the frame kind of the first
-/// message of their entry, or as text for an entry with no message. It sends one poll
-/// query at a time, so replies on a shared bus do not collide: the next query waits
-/// until a frame of the entry that sent the last one arrives, or until REPLY_TIMEOUT
-/// passes. It is not safe for concurrent use.
+/// order. A start request and a poll query go out in the frame kind that frame_kind
+/// gives the first message of their entry. An entry with no message sends text when its
+/// framing keeps_text, and binary otherwise. It sends one poll query at a time, so
+/// replies on a shared bus do not collide: the next query waits until a frame of the
+/// entry that sent the last one arrives, or until REPLY_TIMEOUT passes. It is not safe
+/// for concurrent use.
 class Receiver {
     /// @brief Request is the transport bytes of a start request or a poll query, and
     /// the frame kind of the messages of its entry.

@@ -143,7 +143,9 @@ The task sends the start request of each entry once each time the connection ope
 each time the task starts, before it sends any query. Entries send in the order of the
 task. The task sends each start request in one WebSocket message: a text message for an
 entry of text or JSON messages, and a binary message for an entry of binary messages.
-When the ICD has a framing, the task puts the start request in it first.
+When the ICD has a framing, the task puts the start request in it first. A **COBS**,
+**SLIP**, or **Sync and length** framing adds bytes that are not text, so with one the
+task sends the start request as a binary message.
 
 The task does not wait for a reply. A reply that is not data, such as an acknowledgment,
 is read like any other message, so give each message a match rule that the reply does

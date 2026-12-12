@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -454,6 +455,37 @@ TEST(Sender, SendsInFrameKindOfMessage) {
             transport::FrameKind::TEXT,
         })
     );
+}
+
+/// @brief it should send a JSON message as text with no framing or a newline
+/// delimiter, and as binary in a framing that adds bytes that are not UTF-8.
+TEST(Sender, SendsTextOnlyInFramingThatKeepsText) {
+    using transport::FrameKind;
+    const std::vector<
+        std::tuple<std::string, std::optional<synnax::icd::Framing>, FrameKind>>
+        cases{
+            {"no framing", std::nullopt, FrameKind::TEXT},
+            {"newline",
+             synnax::icd::DelimitedFraming{.delimiter = "\n"},
+             FrameKind::TEXT},
+            {"COBS", synnax::icd::CobsFraming{}, FrameKind::BINARY},
+            {"SLIP", synnax::icd::SlipFraming{}, FrameKind::BINARY},
+            {"0xFF",
+             synnax::icd::DelimitedFraming{.delimiter = "\xFF"},
+             FrameKind::BINARY},
+    };
+    for (const auto &[name, framing, kind]: cases) {
+        SCOPED_TRACE(name);
+        Config cfg{synnax::icd::JSONPayload{}, framing};
+        synnax::icd::FloatJSONField v;
+        v.name = "v";
+        v.pointer = "/v";
+        cfg.bind<synnax::icd::JSONPayload>(v, 2);
+        auto s = ASSERT_NIL_P(cfg.create(true));
+        Wire t;
+        ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+        EXPECT_EQ(t.kinds, std::vector{kind});
+    }
 }
 
 /// @brief it should return the error of a framing that cannot hold a message.

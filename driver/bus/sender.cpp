@@ -76,7 +76,7 @@ std::pair<Sender, x::errors::Error> Sender::create(
         );
         Delivery d{
             .writer = std::move(writer),
-            .kind = frame_kind(*msg),
+            .kind = frame_kind(*ic, *msg),
             .period = target.period,
         };
         if (header != nullptr) {

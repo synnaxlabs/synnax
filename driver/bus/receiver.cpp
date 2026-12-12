@@ -96,18 +96,20 @@ std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &e
     return (count == 1 ? "message " : "messages ") + names;
 }
 
-/// @returns the frame kind of the first message of ic that entry reads, or text when
-/// it reads none.
+/// @returns the frame kind of the first message of ic that entry reads, or of a text
+/// message when it reads none.
 transport::FrameKind
 kind_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &entry) {
-    if (entry.messages.empty()) return transport::FrameKind::TEXT;
+    const auto fallback = keeps_text(ic.framing) ? transport::FrameKind::TEXT
+                                                 : transport::FrameKind::BINARY;
+    if (entry.messages.empty()) return fallback;
     const auto msg = std::ranges::find(
         ic.messages,
         entry.messages.front().message,
         &synnax::icd::Message::key
     );
-    if (msg == ic.messages.end()) return transport::FrameKind::TEXT;
-    return frame_kind(*msg);
+    if (msg == ic.messages.end()) return fallback;
+    return frame_kind(ic, *msg);
 }
 
 /// @returns the error that the framing of ic cannot hold the request of entry, named

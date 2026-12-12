@@ -33,6 +33,8 @@ A target sends one message of an
 message in one WebSocket message: a text message for a JSON or text message, and a
 binary message for a binary message. When the ICD has a
 [framing](/reference/hardware/icds/reference#framing), the task adds it to the message.
+A **COBS**, **SLIP**, or **Sync and length** framing adds bytes that are not text, so
+with one the task sends each message as a binary message.
 
 Each field of the message sends a command from a command channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults).

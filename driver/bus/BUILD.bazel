@@ -28,6 +28,7 @@ cc_library(
     deps = [
         "//client/cpp/icd",
         "//driver/transport",
+        "//x/cpp/strings",
     ],
 )
 

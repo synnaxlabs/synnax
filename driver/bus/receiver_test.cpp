@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -914,6 +915,54 @@ TEST(Receiver, SendsRequestsInFrameKindOfEntryMessages) {
             (std::vector{transport::FrameKind::TEXT, transport::FrameKind::TEXT})
         );
     }
+}
+
+/// @brief it should send the requests of an entry of JSON messages as text with no
+/// framing, a newline delimiter, or a fixed length, and as binary in a COBS framing,
+/// whose bytes are not UTF-8.
+TEST(Receiver, SendsRequestsAsTextOnlyInFramingThatKeepsText) {
+    using transport::FrameKind;
+    const std::vector<
+        std::tuple<std::string, std::optional<synnax::icd::Framing>, FrameKind>>
+        cases{
+            {"no framing", std::nullopt, FrameKind::TEXT},
+            {"newline",
+             synnax::icd::DelimitedFraming{.delimiter = "\n"},
+             FrameKind::TEXT},
+            {"fixed", synnax::icd::FixedFraming{.length = 3}, FrameKind::TEXT},
+            {"COBS", synnax::icd::CobsFraming{}, FrameKind::BINARY},
+    };
+    const auto poll = synnax::bus::Poll{
+        .query = {'g', 'e', 't'},
+        .rate = x::telem::Rate(10),
+    };
+    for (const auto &[name, framing, kind]: cases) {
+        SCOPED_TRACE(name);
+        auto cfg = documents(std::nullopt, 2, 1, "doc");
+        cfg.ic.framing = framing;
+        auto r = ASSERT_NIL_P(
+            receiver({starting(cfg, "sub", poll)}, {cfg.ic}, cfg.channels, true)
+        );
+        Memory t;
+        x::telem::Frame fr;
+        ASSERT_NIL(r.read(t, fr).error);
+        EXPECT_EQ(t.kinds, (std::vector{kind, kind}));
+    }
+}
+
+/// @brief it should send the start request of an entry that reads no messages as
+/// binary in a COBS framing.
+TEST(Receiver, SendsStartRequestOfEntryWithNoMessagesAsBinaryInCOBS) {
+    const auto binary = pairs(synnax::icd::CobsFraming{});
+    synnax::bus::ReadEntry empty{.icd = binary.ic.key};
+    empty.start_request = {'g', 'o'};
+    auto r = ASSERT_NIL_P(
+        receiver({binary.entry(), empty}, {binary.ic}, binary.channels, true)
+    );
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.kinds, (std::vector{transport::FrameKind::BINARY}));
 }
 
 /// @brief it should send the start request of an entry that reads no messages as text.
