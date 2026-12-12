@@ -299,6 +299,49 @@ describe("scale/aether/Scale", () => {
     });
   });
 
+  describe("surface", () => {
+    /** surface returns the line along the top of the fill, from its lower canvas. */
+    const surface = (recorder: canvasTest.Recorder): number[][] => {
+      const { calls } = recorder.lower2d;
+      return calls
+        .filter((c) => c.op === "moveTo" || c.op === "lineTo")
+        .map((c) => c.args as number[]);
+    };
+    // An external scale takes no gutter, so the bar is the whole box.
+    const bar = BOX;
+
+    it.each([
+      ["an empty", 0, box.bottom(bar)],
+      ["a half", 50, box.center(bar).y],
+      ["a full", 100, box.top(bar)],
+    ])("should draw the surface of %s tank at its level", (_, value, y) => {
+      const { recorder } = setup({ surface: true, externalScale: true }, value);
+      expect(surface(recorder)).toEqual([
+        [box.left(bar), y],
+        [box.right(bar), y],
+      ]);
+    });
+
+    it("should draw no surface unless asked", () => {
+      const { recorder } = setup({ externalScale: true });
+      expect(surface(recorder)).toEqual([]);
+    });
+
+    it("should draw the surface lighter than a dark fill", () => {
+      const fill = color.construct("#1a3a8a");
+      const { recorder } = setup({ surface: true, color: fill });
+      const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
+      expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] + 0.2, 2);
+    });
+
+    it("should draw the surface darker than a light fill", () => {
+      const fill = color.construct("#e8f0ff");
+      const { recorder } = setup({ surface: true, color: fill });
+      const [stroke] = canvasStyles(recorder, "lower2d", "strokeStyle");
+      expect(color.oklch(stroke)[0]).toBeCloseTo(color.oklch(fill)[0] - 0.2, 2);
+    });
+  });
+
   describe("color", () => {
     it("should fill the level with the first series color while its color is absent", () => {
       const { recorder } = setup({ showScale: false, showCaret: false }, 50, [

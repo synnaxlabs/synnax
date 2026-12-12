@@ -97,6 +97,7 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     }),
     direction: "y",
     externalScale: true,
+    surface: true,
     cornerRadii: radii(
       border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS),
       dims,

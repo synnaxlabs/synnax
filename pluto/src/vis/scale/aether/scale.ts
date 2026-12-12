@@ -68,6 +68,8 @@ export const scaleStateZ = staleness.stateZ.extend({
   // Per-corner pixel radii used to clip the fill to a rounded container (a tank).
   // When unset the fill uses the uniform borderRadius above.
   cornerRadii: border.radiusZ.optional(),
+  // Draws a line along the top of the fill, as the surface of a liquid in a vessel.
+  surface: z.boolean().default(false),
   level: text.levelZ.default("small"),
 });
 
@@ -141,6 +143,23 @@ export const axisColorFallback = (theme: baseTheme.Theme): color.Color =>
 /** @returns the tick label color a scale paints while its text color is absent. */
 export const textColorFallback = (theme: baseTheme.Theme): color.Color =>
   theme.colors.gray.l10;
+
+// Width of the line along the top of the fill.
+const SURFACE_WIDTH = 1.5;
+// How far the surface line's lightness sits from the fill's, in OKLCH.
+const SURFACE_LIGHTNESS = 0.2;
+
+/** @returns the color of the line along the top of a fill of the given color. */
+const surfaceColor = (fill: color.Color): color.Color => {
+  const [l, c, h] = color.oklch(fill);
+  const lighter = l + SURFACE_LIGHTNESS <= 1;
+  return color.fromOKLCH([
+    lighter ? l + SURFACE_LIGHTNESS : l - SURFACE_LIGHTNESS,
+    c,
+    h,
+    1,
+  ]);
+};
 
 // Width of every line the scale strokes: the track, the ticks, and the readout box.
 const LINE_WIDTH = 1;
@@ -395,6 +414,7 @@ export class Scale
       if (!this.state.showFill) return;
       i.render.lower2d.setTransform(transform);
       this.renderFill(i.render.lower2d, bar, ratio);
+      if (this.state.surface) this.renderSurface(i.render.lower2d, bar, ratio);
       return;
     }
     const { upper2d } = i.render;
@@ -446,6 +466,28 @@ export class Scale
       return;
     }
     canvas.box({ region, fill: fillColor, radius: borderRadius });
+  }
+
+  /**
+   * Draws the surface of the fill: a line across the bar at the value, inside the
+   * bar's corners, lighter than the fill, or darker where the fill is already light.
+   */
+  private renderSurface(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
+    const { cornerRadii, borderRadius } = this.state;
+    const value = this.valuePosition(bar, ratio);
+    const restore = canvas.scissor(bar, xy.ZERO, cornerRadii ?? borderRadius);
+    canvas.beginPath();
+    if (this.state.direction === "y") {
+      canvas.moveTo(box.left(bar), value);
+      canvas.lineTo(box.right(bar), value);
+    } else {
+      canvas.moveTo(value, box.top(bar));
+      canvas.lineTo(value, box.bottom(bar));
+    }
+    canvas.strokeStyle = color.hex(surfaceColor(this.internal.fillColor));
+    canvas.lineWidth = SURFACE_WIDTH;
+    canvas.stroke();
+    restore();
   }
 
   /**
