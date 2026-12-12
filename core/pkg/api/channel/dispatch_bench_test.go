@@ -101,6 +101,25 @@ func openBenchWriter(b *testing.B, db *gorp.DB, layer *service.Layer) benchWrite
 	if err != nil {
 		b.Fatalf("failed to open the binder: %v", err)
 	}
+	return benchWriter{
+		create: bind.WriteRetrievable(binder, svc.Create),
+		dispatch: bind.WritePreparedRetrievable(
+			binder,
+			svc.PrepareDispatch,
+			svc.DispatchPrepared,
+		),
+		subject: openBenchSubject(b, db, layer),
+	}
+}
+
+// openBenchSubject creates a user that can take every action on channels, calculations,
+// frames, and groups, and returns a context that carries it.
+func openBenchSubject(
+	b *testing.B,
+	db *gorp.DB,
+	layer *service.Layer,
+) freighter.Context {
+	b.Helper()
 	u, err := rbactestutil.CreateUser(
 		b.Context(), db, layer.RBAC, layer.User, user.User{Name: "bench_writer"},
 	)
@@ -121,15 +140,7 @@ func openBenchWriter(b *testing.B, db *gorp.DB, layer *service.Layer) benchWrite
 	); err != nil {
 		b.Fatalf("failed to grant: %v", err)
 	}
-	return benchWriter{
-		create: bind.WriteRetrievable(binder, svc.Create),
-		dispatch: bind.WritePreparedRetrievable(
-			binder,
-			svc.PrepareDispatch,
-			svc.DispatchPrepared,
-		),
-		subject: AuthedCtx(b.Context(), u),
-	}
+	return AuthedCtx(b.Context(), u)
 }
 
 // BenchmarkDispatch measures the dispatch route for the rename of a channel that no Arc
@@ -139,7 +150,7 @@ func openBenchWriter(b *testing.B, db *gorp.DB, layer *service.Layer) benchWrite
 func BenchmarkDispatch(b *testing.B) {
 	db, layer := openBenchLayer(b)
 	svc := openBenchService(b, db, layer)
-	ctx := b.Context()
+	ctx := openBenchSubject(b, db, layer)
 	// Only an edit of a calculation reads allowed, and a rename edits none.
 	allowed := func(resource.ID) bool { return true }
 	for _, arcs := range []int{0, 100} {
