@@ -1797,11 +1797,11 @@ func (w *Writer) commitCount(
 // prefixEnd returns the end of a commit of the first k samples of the session of dw,
 // with end as the end of the domain, when k is fewer than the samples of the session.
 // The commit ends past the stamp of the last of the k samples, and not before the last
-// commit. When the k samples end at the writer's own last sample, or at the last sample
-// that landed at its stamps while the writer stamps its index, it ends past the stamp
-// that the writer gave its own last sample, as a lookup cannot see the stamps of the
-// group before it publishes. ownStamps is as commitCount takes it. The caller holds the
-// claim's lock.
+// commit. When the k samples end at the writer's own last sample, or before it at the
+// end of the last write that landed at its stamps while the writer stamps its index, it
+// ends past the stamp that the writer gave its own last sample, as a lookup cannot see
+// the stamps of the group before it publishes. ownStamps is as commitCount takes it.
+// The caller holds the claim's lock.
 func (w *Writer) prefixEnd(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -1814,7 +1814,7 @@ func (w *Writer) prefixEnd(
 		(w.Channel.IsIndex || ownStamps && w.wroteLast != 0) {
 		return max(end, w.wroteLast+1), nil
 	}
-	if ownStamps && k == dw.stamped && w.wroteLast != 0 {
+	if ownStamps && k == dw.stamped && k < w.wroteTo && w.wroteLast != 0 {
 		return max(end, w.wroteLast+1), nil
 	}
 	approx, err := w.idx.Stamp(ctx, dw.sessionStart, k-1, index.MustBeContinuous)
@@ -1864,9 +1864,11 @@ func (w *Writer) commitEnd(
 	}
 	// Another holder of an index may have written samples through a later stamp.
 	end = max(end, dw.highWaterMark+1)
-	// A sample that another writer of the session wrote with no stamp may lie past end.
+	// A sample past the writer's own samples, or past the last write that landed at its
+	// stamps, may lie past end.
 	if !w.Channel.IsIndex && dw.shared {
-		if n := dw.tracker.count(dw.Writer); n > dw.stamped {
+		own := lo.Ternary(w.wrote == dw.session, w.wroteTo, 0)
+		if n := dw.tracker.count(dw.Writer); n > min(dw.stamped, own) {
 			last, err := w.lastStamp(ctx, dw, n)
 			if err != nil {
 				return 0, err
