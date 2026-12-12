@@ -14,6 +14,9 @@ import type { Middleware } from "@/middleware";
  * a client and a server.
  */
 export interface Transport {
-  /** Use registers middleware that the transport runs in order on each request. */
+  /**
+   * Use registers middleware that the transport runs in order on each unary call and
+   * once on each stream dial.
+   */
   use: (...mw: Middleware[]) => void;
 }
