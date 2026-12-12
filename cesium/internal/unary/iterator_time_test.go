@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/unary"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -122,11 +123,11 @@ var _ = Describe("Timed iteration", func() {
 				"of its clock", func(ctx SpecContext) {
 				fr, time := readTimed(ctx, data, unary.IteratorConfig{Timed: true})
 				Expect(time.KeysSlice()).To(Equal([]channel.Key{indexDB.Channel().Key}))
-				s := time.SeriesAt(0)
+				s := SeriesAt(time, 0)
 				Expect(s.Unmarshal[telem.TimeStamp]()).To(Equal(stamps))
 				Expect(s.Clock).To(Equal(indexDB.Channel().Key))
-				Expect(s.AlignmentBounds()).To(Equal(fr.SeriesAt(0).AlignmentBounds()))
-				Expect(s.TimeRange).To(Equal(fr.SeriesAt(0).TimeRange))
+				Expect(s.AlignmentBounds()).To(Equal(SeriesAt(fr, 0).AlignmentBounds()))
+				Expect(s.TimeRange).To(Equal(SeriesAt(fr, 0).TimeRange))
 			})
 
 			It("Should give no stamps for a read that is not timed", func(
@@ -146,12 +147,12 @@ var _ = Describe("Timed iteration", func() {
 						Variant: telem.StrideReduction{Factor: 5},
 					},
 				})
-				s := time.SeriesAt(0)
+				s := SeriesAt(time, 0)
 				Expect(s.Unmarshal[telem.TimeStamp]()).To(Equal([]telem.TimeStamp{
 					stamps[0], stamps[5], stamps[10],
 				}))
 				Expect(s.Multiple()).To(Equal(uint32(5)))
-				Expect(s.AlignmentBounds()).To(Equal(fr.SeriesAt(0).AlignmentBounds()))
+				Expect(s.AlignmentBounds()).To(Equal(SeriesAt(fr, 0).AlignmentBounds()))
 			})
 
 			It("Should give the stamps of a backward read", func(ctx SpecContext) {
@@ -161,10 +162,10 @@ var _ = Describe("Timed iteration", func() {
 				))
 				Expect(iter.SeekLast(ctx)).To(BeTrue())
 				Expect(iter.Prev(ctx, 4*telem.Second)).To(BeTrue())
-				Expect(iter.Time().SeriesAt(0).Unmarshal[telem.TimeStamp]()).
+				Expect(SeriesAt(iter.Time(), 0).Unmarshal[telem.TimeStamp]()).
 					To(Equal(stamps[8:]))
-				Expect(iter.Time().SeriesAt(0).AlignmentBounds()).
-					To(Equal(iter.Value().SeriesAt(0).AlignmentBounds()))
+				Expect(SeriesAt(iter.Time(), 0).AlignmentBounds()).
+					To(Equal(SeriesAt(iter.Value(), 0).AlignmentBounds()))
 			})
 
 			DescribeTable(
@@ -204,7 +205,7 @@ var _ = Describe("Timed iteration", func() {
 					})
 					Expect(time.Count()).To(Equal(fr.Count()))
 					for i, s := range fr.SeriesI() {
-						held := time.SeriesAt(i)
+						held := SeriesAt(time, i)
 						Expect(held.AlignmentBounds()).To(Equal(s.AlignmentBounds()))
 						got := held.Unmarshal[telem.TimeStamp]()
 						Expect(got).To(HaveLen(int(s.Len())))
@@ -257,7 +258,7 @@ var _ = Describe("Timed iteration", func() {
 					Expect(clockReads()).To(BeNumerically(">", untimed))
 					_, second := readTimed(ctx, other, cfg)
 					Expect(clockReads()).To(Equal(untimed))
-					Expect(second.SeriesAt(0).Data).To(Equal(first.SeriesAt(0).Data))
+					Expect(SeriesAt(second, 0).Data).To(Equal(SeriesAt(first, 0).Data))
 				})
 
 				It("Should read the stamps again after a Reset", func(
@@ -273,7 +274,7 @@ var _ = Describe("Timed iteration", func() {
 					cache.Reset()
 					_, time := readTimed(ctx, other, cfg)
 					Expect(clockReads()).To(BeNumerically(">", untimed))
-					Expect(time.SeriesAt(0).Unmarshal[telem.TimeStamp]()).
+					Expect(SeriesAt(time, 0).Unmarshal[telem.TimeStamp]()).
 						To(Equal(stamps))
 				})
 

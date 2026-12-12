@@ -140,7 +140,7 @@ var _ = Describe("Writer", func() {
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 			Expect(
-				iter.Value().SeriesAt(0).Unmarshal[string](),
+				SeriesAt(iter.Value(), 0).Unmarshal[string](),
 			).To(Equal([]string{"hello", "world", "foo"}))
 			Expect(iter.Close()).To(Succeed())
 		})
@@ -176,7 +176,7 @@ var _ = Describe("Writer", func() {
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 			Expect(
-				iter.Value().SeriesAt(0).Unmarshal[string](),
+				SeriesAt(iter.Value(), 0).Unmarshal[string](),
 			).To(Equal([]string{"a", "b", "c"}))
 			Expect(iter.Close()).To(Succeed())
 		})
@@ -2227,7 +2227,7 @@ var _ = Describe("Writer", func() {
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
-				ts := iter.Value().SeriesAt(0).Unmarshal[telem.TimeStamp]()
+				ts := SeriesAt(iter.Value(), 0).Unmarshal[telem.TimeStamp]()
 				Expect(iter.Close()).To(Succeed())
 
 				Expect(ts).To(HaveLen(3))

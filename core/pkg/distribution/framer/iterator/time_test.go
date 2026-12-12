@@ -234,7 +234,7 @@ var _ = Describe("Reduced time", func() {
 			values := fr.Get(data[0].Key()).Series
 			Expect(values).To(HaveLen(1))
 			Expect(values[0].Multiple()).To(BeNumerically(">", 1))
-			expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
+			expected := SeriesAt(read(ctx, dist, channel.Keys{index.Key()}, limit), 0)
 			stamps := timeOf(fr, index, values[0])
 			Expect(stamps).To(MatchSeriesData(expected))
 			Expect(stamps.AlignmentBounds()).To(Equal(expected.AlignmentBounds()))
@@ -258,7 +258,7 @@ var _ = Describe("Reduced time", func() {
 		Expect(rawStamps.ValueAt[telem.TimeStamp](-1)).To(Equal(100 * telem.SecondTS))
 		reduced := fr.Get(number.Key()).Series[0]
 		Expect(reduced.Multiple()).To(BeNumerically(">", 1))
-		expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
+		expected := SeriesAt(read(ctx, dist, channel.Keys{index.Key()}, limit), 0)
 		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
 	})
 
@@ -273,7 +273,7 @@ var _ = Describe("Reduced time", func() {
 		Expect(fr.Get(text.Key()).Series[0].Len()).To(Equal(int64(100)))
 		stamps := fr.Get(index.Key()).Series
 		Expect(stamps).To(HaveLen(1))
-		expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
+		expected := SeriesAt(read(ctx, dist, channel.Keys{index.Key()}, limit), 0)
 		Expect(stamps[0]).To(MatchSeriesData(expected))
 		Expect(stamps[0].AlignmentBounds()).To(Equal(expected.AlignmentBounds()))
 		Expect(stamps[0].Multiple()).To(Equal(expected.Multiple()))
@@ -352,7 +352,7 @@ var _ = Describe("Reduced time", func() {
 		}))
 		Expect(indexIter.SeekFirst()).To(BeTrue())
 		Expect(indexIter.Next(telem.TimeSpanMax)).To(BeTrue())
-		expected := indexIter.Value().SeriesAt(0)
+		expected := SeriesAt(indexIter.Value(), 0)
 		Expect(indexIter.Close()).To(Succeed())
 		reduced := fr.Get(number.Key()).Series[0]
 		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
