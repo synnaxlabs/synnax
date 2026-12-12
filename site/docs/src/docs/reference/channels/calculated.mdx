@@ -223,13 +223,16 @@ When you save a calculated channel and do not name a primary input, Synnax picks
 1. The input with the highest sample rate, from the newest stored samples of its index.
    When two inputs have the same rate, the first one in the expression.
 2. If no input has stored samples, the first input that stores its samples.
-3. If every input is virtual, the first input with an index.
-4. If no input has an index, the first input in the expression.
+3. If every input is virtual, the first input that has stored timestamps.
+4. If no input has stored timestamps, the first input in the expression.
+
+A virtual channel has no stored timestamps. A calculated channel has them only when its
+expression reads a stored channel, directly or through other calculated channels.
 
 Synnax keeps the primary input when you change the expression, if the expression still
-reads it. If the new expression does not read it, or the primary input has no index and
-the new expression reads an input with an index, Synnax picks again and shows the status
-"Primary input changed".
+reads it. If the new expression does not read it, or the primary input has no stored
+timestamps and the new expression reads an input with them, Synnax picks again and shows
+the status "Primary input changed".
 
 When you upgrade from an earlier version, Synnax picks a primary input for each
 calculated channel.
@@ -252,8 +255,8 @@ pressure_drop = client.calculations.create(
 
 </Client.Tabs>
 
-The primary input must be a channel that the expression reads. A virtual input with no
-index cannot be the primary input when another input has an index.
+The primary input must be a channel that the expression reads. An input with no stored
+timestamps cannot be the primary input when another input has them.
 
 <Divider.Divider x />
 
@@ -373,14 +376,16 @@ live. The output of `min`, `max`, and `avg` can then be different from the live 
 
 <Problem.Item
   message={
-    "channel <name> has no index, so it cannot time the calculation while channel <other> has one"
+    "channel <name> has no stored timestamps, so it cannot time the calculation while channel <other> has them"
   }
 >
   <Problem.Cause>
-    The named primary input is virtual with no index, and another input has an index.
+    The named primary input has no stored timestamps, and another input has them. See
+    [how Synnax picks the primary input](#how-synnax-picks-the-primary-input).
   </Problem.Cause>
   <Problem.Fix>
-    Name an input that has an index, or name no primary input and let Synnax pick one.
+    Name an input that has stored timestamps, or name no primary input and let Synnax
+    pick one.
   </Problem.Fix>
 </Problem.Item>
 
