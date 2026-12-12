@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
 
 #ifdef _WIN32
@@ -37,4 +39,13 @@ struct TLSConfig {
 /// @brief sets the TLS options of tls on handle. curl copies the certificates, so tls
 /// need not outlive handle.
 void set_tls(CURL *handle, const TLSConfig &tls);
+
+/// @returns the host and port part of a URL, with an IPv6 host in brackets to set it
+/// apart from the port. An absent port leaves the default port of the scheme.
+std::string authority(const std::string &host, std::optional<std::uint16_t> port);
+
+/// @returns the request header with name and value, as CURLOPT_HTTPHEADER takes it. A
+/// header with an empty value ends in a semicolon, since curl drops a header with
+/// nothing after its colon.
+std::string header(const std::string &name, const std::string &value);
 }

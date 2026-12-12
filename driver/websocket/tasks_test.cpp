@@ -415,22 +415,22 @@ synnax::websocket::server::Server plain_server() {
 
 /// @brief it should build the URL of a server from its address, path, and query, and
 /// name the server by the URL without its query.
-TEST(ReadConfig, BuildsURL) {
+TEST(ReadConnection, BuildsURL) {
     auto server = plain_server();
     server.path = "/stream";
     server.query = {
         {.parameter = "topic", .value = "temps"},
         {.parameter = "q", .value = "a b&c"},
     };
-    const auto cfg = ASSERT_NIL_P(read_config(server, offline_reader()));
+    const auto cfg = ASSERT_NIL_P(read_connection(server, offline_reader()));
     EXPECT_EQ(cfg.url, "ws://10.0.0.5:8080/stream?topic=temps&q=a+b%26c");
     EXPECT_EQ(cfg.address, "ws://10.0.0.5:8080/stream");
 }
 
 /// @brief it should connect over TLS to the root path of a server by default.
-TEST(ReadConfig, DefaultsToTLSAndRootPath) {
+TEST(ReadConnection, DefaultsToTLSAndRootPath) {
     synnax::websocket::server::Server server{.address = {.host = "feed.local"}};
-    const auto cfg = ASSERT_NIL_P(read_config(server, offline_reader()));
+    const auto cfg = ASSERT_NIL_P(read_connection(server, offline_reader()));
     EXPECT_EQ(cfg.url, "wss://feed.local/");
     EXPECT_FALSE(cfg.tls.verification_disabled);
     EXPECT_EQ(cfg.max_message_size, 16777216);
@@ -440,49 +440,52 @@ TEST(ReadConfig, DefaultsToTLSAndRootPath) {
 }
 
 /// @brief it should put brackets around an IPv6 host.
-TEST(ReadConfig, BracketsIPv6Host) {
+TEST(ReadConnection, BracketsIPv6Host) {
     auto server = plain_server();
     server.address = {.host = "::1", .port = 9000};
     EXPECT_EQ(
-        ASSERT_NIL_P(read_config(server, offline_reader())).url,
+        ASSERT_NIL_P(read_connection(server, offline_reader())).url,
         "ws://[::1]:9000/"
     );
 }
 
 /// @brief it should send each header of the server, and a header with no value.
-TEST(ReadConfig, FormatsHeaders) {
+TEST(ReadConnection, FormatsHeaders) {
     auto server = plain_server();
     server.headers = {
         {.name = "Sec-WebSocket-Protocol", .value = "v1"},
         {.name = "X-Empty", .value = ""},
     };
     EXPECT_EQ(
-        ASSERT_NIL_P(read_config(server, offline_reader())).headers,
+        ASSERT_NIL_P(read_connection(server, offline_reader())).headers,
         (std::vector<std::string>{"Sec-WebSocket-Protocol: v1", "X-Empty;"})
     );
 }
 
 /// @brief it should accept any certificate from a server that disables validation.
-TEST(ReadConfig, DisablesVerification) {
+TEST(ReadConnection, DisablesVerification) {
     auto server = plain_server();
     synnax::tls::TLSTransport tls;
     tls.server_trust = synnax::tls::ValidationDisabledServerTrust{};
     server.transport = tls;
-    const auto cfg = ASSERT_NIL_P(read_config(server, offline_reader()));
+    const auto cfg = ASSERT_NIL_P(read_connection(server, offline_reader()));
     EXPECT_TRUE(cfg.url.starts_with("wss://"));
     EXPECT_TRUE(cfg.tls.verification_disabled);
 }
 
 /// @brief it should refuse a server with no host or a maximum message size of 0.
-TEST(ReadConfig, RefusesInvalidServer) {
+TEST(ReadConnection, RefusesInvalidServer) {
     auto hostless = plain_server();
     hostless.address.host = "";
     ASSERT_OCCURRED_AS_P(
-        read_config(hostless, offline_reader()),
+        read_connection(hostless, offline_reader()),
         transport::CONFIG_ERROR
     );
     auto empty = plain_server();
     empty.max_message_size = 0;
-    ASSERT_OCCURRED_AS_P(read_config(empty, offline_reader()), transport::CONFIG_ERROR);
+    ASSERT_OCCURRED_AS_P(
+        read_connection(empty, offline_reader()),
+        transport::CONFIG_ERROR
+    );
 }
 }

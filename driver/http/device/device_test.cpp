@@ -294,6 +294,17 @@ TEST(BuildRequestTest, IncludesRequestHeaders) {
     EXPECT_EQ(find_header(r.headers, "X-Request"), "X-Request: r");
 }
 
+/// @brief it should send a header with an empty value in the form that curl sends.
+TEST(BuildRequestTest, SendsHeaderWithEmptyValue) {
+    auto conn = ConnectionConfig{.base_url = "http://example.com"};
+    RequestConfig req{
+        .method = Method::GET,
+        .path = "/",
+        .headers = {{"X-Empty", ""}},
+    };
+    EXPECT_EQ(build_request(conn, req).headers, std::vector<std::string>{"X-Empty;"});
+}
+
 TEST(BuildRequestTest, IncludesRequestQueryParams) {
     auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{

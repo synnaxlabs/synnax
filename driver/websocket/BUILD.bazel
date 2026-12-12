@@ -112,7 +112,6 @@ cc_test(
         "//client/cpp:synnax",
         "//client/cpp/certificate",
         "//client/cpp/http/auth",
-        "//client/cpp/http/server",
         "//client/cpp/rack",
         "//client/cpp/secret",
         "//client/cpp/testutil",

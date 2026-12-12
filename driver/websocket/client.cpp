@@ -33,21 +33,28 @@ namespace driver::websocket {
 namespace {
 using Clock = std::chrono::steady_clock;
 
-/// @brief waits on waiter until socket is ready for events or deadline passes.
-/// @returns false when deadline passed before the wait.
-bool wait(
+/// @brief waits on waiter until socket is ready for events or deadline passes, and
+/// returns at once when deadline has passed.
+/// @returns UNREACHABLE_ERROR, whose message is context followed by what went wrong,
+/// when the wait fails.
+x::errors::Error wait(
     CURLM *waiter,
     const curl_socket_t socket,
     const short events,
-    const Clock::time_point deadline
+    const Clock::time_point deadline,
+    const std::string &context
 ) {
     const auto left = std::chrono::ceil<std::chrono::milliseconds>(
         deadline - Clock::now()
     );
-    if (left.count() <= 0) return false;
     curl_waitfd fd{.fd = socket, .events = events, .revents = 0};
-    curl_multi_poll(waiter, &fd, 1, static_cast<int>(left.count()), nullptr);
-    return true;
+    const auto timeout = static_cast<int>(std::max<std::int64_t>(left.count(), 0));
+    const auto code = curl_multi_poll(waiter, &fd, 1, timeout, nullptr);
+    if (code == CURLM_OK) return x::errors::NIL;
+    return x::errors::Error(
+        transport::UNREACHABLE_ERROR,
+        context + ": " + curl_multi_strerror(code)
+    );
 }
 
 /// @brief aborts a transfer once the deadline at clientp passes.
@@ -239,17 +246,23 @@ x::errors::Error Client::send(
             if (done >= data.size()) return x::errors::NIL;
             continue;
         }
-        if (code != CURLE_AGAIN)
-            return this->fail(
-                this->translate(code, "failed to write to " + this->cfg.address)
-            );
-        if (!wait(this->send_waiter, this->socket, CURL_WAIT_POLLOUT, deadline))
+        const auto context = "failed to write to " + this->cfg.address;
+        if (code != CURLE_AGAIN) return this->fail(this->translate(code, context));
+        if (Clock::now() >= deadline)
             return this->fail(
                 x::errors::Error(
                     transport::UNREACHABLE_ERROR,
                     "timed out writing to " + this->cfg.address
                 )
             );
+        if (auto err = wait(
+                this->send_waiter,
+                this->socket,
+                CURL_WAIT_POLLOUT,
+                deadline,
+                context
+            ))
+            return this->fail(err);
     }
 }
 
@@ -327,7 +340,16 @@ void Client::receive() {
         if (code == CURLE_AGAIN) {
             auto until = next_ping;
             if (pong_due.has_value()) until = std::min(until, *pong_due);
-            wait(this->recv_waiter, this->socket, CURL_WAIT_POLLIN, until);
+            if (const auto wait_err = wait(
+                    this->recv_waiter,
+                    this->socket,
+                    CURL_WAIT_POLLIN,
+                    until,
+                    "failed to read from " + this->cfg.address
+                )) {
+                this->fail(wait_err);
+                return;
+            }
             continue;
         }
         const auto bytes = std::span<const std::uint8_t>(buf.data(), n);

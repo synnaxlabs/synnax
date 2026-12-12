@@ -20,6 +20,7 @@
 #endif
 #include <curl/curl.h>
 
+#include "driver/curl/curl.h"
 #include "driver/curl/secrets.h"
 #include "driver/http/device/device.h"
 
@@ -96,7 +97,7 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
 
     r.headers.reserve(headers.size());
     for (const auto &[k, v]: headers)
-        r.headers.push_back(k + ": " + v);
+        r.headers.push_back(curl::header(k, v));
 
     return r;
 }
@@ -108,14 +109,7 @@ std::string base_url(const srv::Server &server) {
         server.transport
     );
     std::string url = secure ? "https://" : "http://";
-    const auto &host = server.address.host;
-    // An IPv6 address needs brackets to set it apart from the port.
-    if (host.contains(':') && !host.starts_with('['))
-        url += "[" + host + "]";
-    else
-        url += host;
-    if (server.address.port.has_value())
-        url += ":" + std::to_string(*server.address.port);
+    url += curl::authority(server.address.host, server.address.port);
     return url + server.base_path;
 }
 

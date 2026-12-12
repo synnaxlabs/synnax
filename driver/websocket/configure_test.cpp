@@ -16,7 +16,6 @@
 
 #include "client/cpp/certificate/types.gen.h"
 #include "client/cpp/http/auth/types.gen.h"
-#include "client/cpp/http/server/types.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/secret/types.gen.h"
 #include "client/cpp/synnax.h"
@@ -47,20 +46,19 @@ synnax::secret::Key create_secret(synnax::Synnax &client) {
 }
 
 /// @returns a reader of the secrets that a new rack may read, which include secret.
-/// Only a rack reads secrets, and only those that a server on the rack names. The
-/// grant comes from an HTTP server, which the Core stores on any version.
+/// Only a rack reads secrets, and only those that a server on the rack names.
 secret::Reader rack_reader(synnax::Synnax &client, const synnax::secret::Key &secret) {
     auto rack = synnax::rack::Rack{
         .name = "websocket " + x::uuid::create().to_string()
     };
     EXPECT_NIL(client.racks.create(rack));
-    synnax::http::server::Server server{
+    synnax::websocket::server::Server server{
         .rack = rack.key,
         .name = "grant",
         .address = {.host = "example.com"},
         .auth = http_auth::BearerAuth{.token = secret},
     };
-    EXPECT_NIL(client.http.servers.create(server));
+    EXPECT_NIL(client.websocket.servers.create(server));
     return secret::Reader(
         std::make_shared<synnax::Synnax>(rack_client_config(client, rack.key)),
         secret::Config{.rack = rack.key}
@@ -70,7 +68,7 @@ secret::Reader rack_reader(synnax::Synnax &client, const synnax::secret::Key &se
 
 /// @brief it should put the login of a server in its headers or its query, after the
 /// headers and the query of the server, and leave the query out of the address.
-TEST(ReadConfig, AddsLoginToHeadersAndQuery) {
+TEST(ReadConnection, AddsLoginToHeadersAndQuery) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto key = create_secret(*client);
     const auto reader = rack_reader(*client, key);
@@ -86,28 +84,28 @@ TEST(ReadConfig, AddsLoginToHeadersAndQuery) {
             {.name = "X-Feed", .value = "1"},
         },
     };
-    const auto bearer = ASSERT_NIL_P(read_config(server, reader));
+    const auto bearer = ASSERT_NIL_P(read_connection(server, reader));
     EXPECT_EQ(
         bearer.headers,
         (std::vector<std::string>{"Authorization: Bearer " + value, "X-Feed: 1"})
     );
     EXPECT_EQ(bearer.url, "ws://10.0.0.5:8080/?topic=temps");
     server.auth = http_auth::APIKeyQueryParamAuth{.key = key, .parameter = "api_key"};
-    const auto query = ASSERT_NIL_P(read_config(server, reader));
+    const auto query = ASSERT_NIL_P(read_connection(server, reader));
     EXPECT_TRUE(query.url.starts_with("ws://10.0.0.5:8080/?topic=temps&api_key="));
     EXPECT_FALSE(query.url.contains('\n'));
     EXPECT_EQ(query.address, "ws://10.0.0.5:8080/");
 }
 
 /// @brief it should return the error of a login secret that does not exist.
-TEST(ReadConfig, ReturnsErrorOfMissingSecret) {
+TEST(ReadConnection, ReturnsErrorOfMissingSecret) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     synnax::websocket::server::Server server{
         .address = {.host = "feed.local"},
         .auth = http_auth::BearerAuth{.token = x::uuid::create()},
     };
     ASSERT_OCCURRED_AS_P(
-        read_config(server, rack_reader(*client, create_secret(*client))),
+        read_connection(server, rack_reader(*client, create_secret(*client))),
         x::errors::NOT_FOUND
     );
 }

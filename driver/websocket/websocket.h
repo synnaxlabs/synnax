@@ -58,7 +58,7 @@ using Devices = bus::Devices<Config>;
 /// its TLS certificates, through reader.
 /// @returns transport::CONFIG_ERROR when server names no host, has a maximum message
 /// size of 0, or has a URL that curl cannot parse, and the error of a secret read.
-std::pair<Config, x::errors::Error> read_config(
+std::pair<Config, x::errors::Error> read_connection(
     const synnax::websocket::server::Server &server,
     const secret::Reader &reader
 );
@@ -70,7 +70,7 @@ open(const Config &cfg);
 /// @brief reads the WebSocket server with key through client, and its secrets through
 /// reader.
 /// @returns VALIDATION when key is not a UUID, NOT_FOUND when no server has the key,
-/// and the errors of read_config.
+/// and the errors of read_connection.
 std::pair<Device, x::errors::Error> retrieve(
     const synnax::Synnax &client,
     const secret::Reader &reader,

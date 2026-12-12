@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
+#include <optional>
 #include <string>
 
 #include "driver/curl/curl.h"
@@ -49,5 +51,18 @@ void set_tls(CURL *handle, const TLSConfig &tls) {
             curl_easy_setopt(handle, CURLOPT_SSLKEYTYPE, "PEM");
         }
     }
+}
+
+std::string
+authority(const std::string &host, const std::optional<std::uint16_t> port) {
+    std::string result = host.contains(':') && !host.starts_with('[') ? "[" + host + "]"
+                                                                      : host;
+    if (port.has_value()) result += ":" + std::to_string(*port);
+    return result;
+}
+
+std::string header(const std::string &name, const std::string &value) {
+    if (value.empty()) return name + ";";
+    return name + ": " + value;
 }
 }

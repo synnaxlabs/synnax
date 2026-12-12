@@ -40,14 +40,7 @@ namespace {
 /// @returns the URL of server with no query.
 std::string address(const server::Server &server, const bool secure) {
     std::string url = secure ? "wss://" : "ws://";
-    const auto &host = server.address.host;
-    // An IPv6 address needs brackets to set it apart from the port.
-    if (host.contains(':') && !host.starts_with('['))
-        url += "[" + host + "]";
-    else
-        url += host;
-    if (server.address.port.has_value())
-        url += ":" + std::to_string(*server.address.port);
+    url += curl::authority(server.address.host, server.address.port);
     if (!server.path.starts_with('/')) url += '/';
     return url + server.path;
 }
@@ -76,17 +69,10 @@ std::pair<std::string, CURLUcode> with_query(
     curl_url_cleanup(u);
     return {std::move(result), code};
 }
-
-/// @returns the header name and value as curl takes it. curl drops a header with no
-/// value unless it ends in a semicolon.
-std::string header(const std::string &name, const std::string &value) {
-    if (value.empty()) return name + ";";
-    return name + ": " + value;
-}
 }
 
 std::pair<Config, x::errors::Error>
-read_config(const server::Server &server, const secret::Reader &reader) {
+read_connection(const server::Server &server, const secret::Reader &reader) {
     if (server.address.host.empty())
         return {
             Config{},
@@ -136,7 +122,7 @@ read_config(const server::Server &server, const secret::Reader &reader) {
         headers[name] = value;
     cfg.headers.reserve(headers.size());
     for (const auto &[name, value]: headers)
-        cfg.headers.push_back(header(name, value));
+        cfg.headers.push_back(curl::header(name, value));
     return {std::move(cfg), x::errors::NIL};
 }
 
@@ -162,7 +148,7 @@ std::pair<Device, x::errors::Error> retrieve(
         };
     auto [srv, err] = client.websocket.servers.retrieve(server_key);
     if (err) return {Device{}, err};
-    auto [cfg, cfg_err] = read_config(srv, reader);
+    auto [cfg, cfg_err] = read_connection(srv, reader);
     if (cfg_err) return {Device{}, cfg_err};
     return {
         Device{

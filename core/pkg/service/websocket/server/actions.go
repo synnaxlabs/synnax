@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package server defines the WebSocket servers that a rack's Driver connects to and the
-// patch
-// actions that change them.
+// patch actions that change them.
 package server
 
 import (
