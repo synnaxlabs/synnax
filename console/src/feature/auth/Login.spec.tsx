@@ -37,9 +37,13 @@ import {
 } from "vitest";
 
 // A serving Core skips the Core step, and detection reports one for every browser
-// build. The module is the only seam.
+// build. The module is the only seam. A spec may still serve the page from the Core,
+// which keeps a redeemed session in a cookie.
+const page = vi.hoisted((): { served: boolean } => ({ served: false }));
+
 vi.mock("@/platform/core/detectConnection", () => ({
   detectConnection: () => null,
+  servesPage: () => page.served,
 }));
 
 const runtime = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
@@ -50,7 +54,12 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 import { Auth } from "@/feature/auth";
-import { serveOIDC, type ServeOIDCParams } from "@/platform/core/server/testutil";
+import {
+  createHold,
+  serveOIDC,
+  type ServeOIDCParams,
+} from "@/platform/core/server/testutil";
+import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
 import {
@@ -219,7 +228,11 @@ const renderLogin = async (
 // The desktop shell of a dev build: its main window, keychain, loopback listener, and
 // the browser a login hands the provider page to. The browser returns at once with the
 // state the Console waits for, after the given redirect query.
-const fakeDesktop = (onWait?: () => void, query = "code=abc") => {
+const fakeDesktop = (
+  onWait?: () => void,
+  query = "code=abc",
+  keychainFails = false,
+) => {
   const ipc = { listens: 0, saved: new Map<string, string>() };
   mockWindows("main");
   mockIPC((cmd, args) => {
@@ -228,6 +241,7 @@ const fakeDesktop = (onWait?: () => void, query = "code=abc") => {
       case "plugin:app|version":
         return "0.0.0";
       case "keychain_set":
+        if (keychainFails) throw new Error("no secret service");
         ipc.saved.set(account, secret);
         return undefined;
       case "oidc_listen":
@@ -508,6 +522,243 @@ describe("Auth login", () => {
     await expectAlways(() => expect(screen.queryByText(INVITE_CONTROL)).toBeNull());
   });
 
+  describe("an invite redeemed with a password", () => {
+    const redeemWithPassword = async (): Promise<void> => {
+      expect(await screen.findByText("Choose a username and password")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText(USERNAME_LABEL), {
+        target: { value: "ada" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "secret" },
+      });
+      fireEvent.click(screen.getByText("Redeem invite"));
+    };
+
+    it("should offer it on a Core without providers", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+      });
+      await renderLogin(core);
+      await typeInviteCode();
+      expect(await screen.findByText("Redeem invite")).toBeTruthy();
+      expect(screen.queryByText("Log in with company-sso")).toBeNull();
+    });
+
+    it("should show the invite code above the username", async () => {
+      const { core } = await serveInvites({ methods: ["password", "oidc"] });
+      await renderLogin(core);
+      await typeInviteCode();
+      const field = screen.getByLabelText(INVITE_LABEL);
+      expect(
+        field.compareDocumentPosition(screen.getByLabelText(USERNAME_LABEL)) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("should give the invite form the tall card on a Core without providers", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+      });
+      const { container } = await renderLogin(core);
+      await typeInviteCode();
+      expect(container.querySelector(".console-login.console--tall")).not.toBeNull();
+    });
+
+    it("should set the credentials and open the session", async () => {
+      const { server, core } = await serveInvites({ methods: ["password", "oidc"] });
+      // the session wrapper builds a client from the raw record, which a token-only
+      // record does not satisfy; the production params drop its empty username
+      const { store } = await renderLogin(core, createConsoleWrapper, BETA, {
+        core: core.key,
+        code: INVITE_CODE,
+      });
+      await redeemWithPassword();
+      await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
+      expect(server.redeemed).toEqual([
+        {
+          token: INVITE_CODE,
+          credentials: { username: "ada", password: "secret" },
+          cookie: false,
+        },
+      ]);
+      expect(server.sessionsCreated).toBe(0);
+      const record = store.getState().core.cores[core.key];
+      expect(record.token).toBe("sys_invited");
+      expect(record.password).toBe("");
+      expect(store.getState()[Session.Link.SLICE_NAME].invite).toBeNull();
+    });
+
+    it("should show the Core's refusal of a username and keep the invite", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+        usernameTaken: true,
+      });
+      const { container, store } = await renderLogin(core, undefined, BETA, {
+        core: core.key,
+        code: INVITE_CODE,
+      });
+      await redeemWithPassword();
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).textContent).toContain(
+          "This username is taken. Choose another one.",
+        ),
+      );
+      expect(store.getState().core.selected).toBeUndefined();
+      expect(store.getState()[Session.Link.SLICE_NAME].invite).not.toBeNull();
+    });
+
+    it("should say that the invited user already has a password", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+        passwordSet: true,
+      });
+      const { container, store } = await renderLogin(core, undefined, BETA, {
+        core: core.key,
+        code: INVITE_CODE,
+      });
+      await redeemWithPassword();
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).textContent).toContain(
+          "This user already has a password. Log in with it instead.",
+        ),
+      );
+      expect(store.getState().core.selected).toBeUndefined();
+    });
+
+    it("should show the Core's text for a refusal that names no password", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+        passwordsOff: true,
+      });
+      const { container } = await renderLogin(core, undefined, BETA, {
+        core: core.key,
+        code: INVITE_CODE,
+      });
+      await redeemWithPassword();
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).textContent).toContain(
+          "the password method is off",
+        ),
+      );
+    });
+
+    it("should drop a refusal once the person goes back to log in", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+        inviteRefused: true,
+      });
+      const { container } = await renderLogin(core);
+      await typeInviteCode();
+      await redeemWithPassword();
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).classList).not.toContain(GHOST),
+      );
+      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).classList).toContain(GHOST),
+      );
+    });
+
+    it("should hold going back and the providers while a redeem runs", async () => {
+      const hold = createHold("/auth/oidc/invite/redeem-password");
+      const { server, core } = await serveInvites({
+        methods: ["password", "oidc"],
+        inviteRefused: true,
+        hold,
+      });
+      const { container } = await renderLogin(core);
+      await typeInviteCode();
+      await redeemWithPassword();
+      await vi.waitFor(() => expect(server.held).toBe(1));
+      expect(findButton(BACK_TO_LOG_IN).getAttribute("aria-disabled")).toBe("true");
+      expect(findButton("Log in with company-sso").getAttribute("aria-disabled")).toBe(
+        "true",
+      );
+      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
+      hold.release();
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).classList).not.toContain(GHOST),
+      );
+      expect(screen.getByText("Choose a username and password")).toBeTruthy();
+    });
+
+    it("should hold the button while a redeem runs", async () => {
+      const hold = createHold("/auth/oidc/invite/redeem-password");
+      const { server, core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+        hold,
+      });
+      const { store } = await renderLogin(core, createConsoleWrapper, BETA, {
+        core: core.key,
+        code: INVITE_CODE,
+      });
+      await redeemWithPassword();
+      await vi.waitFor(() =>
+        expect(findButton("Redeem invite").getAttribute("aria-disabled")).toBe("true"),
+      );
+      fireEvent.click(screen.getByText("Redeem invite"));
+      hold.release();
+      await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
+      expect(server.redeemed).toHaveLength(1);
+    });
+
+    it("should leave the session to a cookie on a page the Core serves", async () => {
+      page.served = true;
+      onTestFinished(() => {
+        page.served = false;
+      });
+      const { server, core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+      });
+      const { store } = await renderLogin(core, createConsoleWrapper, BETA, {
+        core: core.key,
+        code: INVITE_CODE,
+      });
+      await redeemWithPassword();
+      await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
+      expect(server.redeemed[0].cookie).toBe(true);
+      expect(store.getState().core.cores[core.key].token).toBeUndefined();
+    });
+
+    it("should not redeem without an invite code", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+      });
+      await renderLogin(core);
+      fireEvent.click(await screen.findByText(ALPHA.name));
+      fireEvent.click(await screen.findByText(INVITE_CONTROL));
+      expect(await screen.findByText("Redeem invite")).toBeTruthy();
+      expect(findButton("Redeem invite").getAttribute("aria-disabled")).toBe("true");
+    });
+
+    it("should explain a refused invite code and open no session", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+        inviteRefused: true,
+      });
+      const { container, store, statuses } = await renderLogin(core);
+      await typeInviteCode();
+      await redeemWithPassword();
+      await vi.waitFor(() =>
+        expect(getBySelector(container, ERROR).textContent).toBe(
+          "This invite code is not valid. Ask your administrator for a new one.",
+        ),
+      );
+      expect(statuses()).toEqual([]);
+      expect(store.getState().core.selected).toBeUndefined();
+    });
+  });
+
   it("should show the invite code field above the providers once asked", async () => {
     const { core } = await serveInvites();
     await renderLogin(core);
@@ -563,15 +814,6 @@ describe("Auth login", () => {
       fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
       expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
       expect(store.getState()[Session.Link.SLICE_NAME].invite).toBeNull();
-    });
-
-    it("should hide the password form while it shows", async () => {
-      const { core } = await serveInvites({ methods: ["password", "oidc"] });
-      await renderLogin(core, undefined, BETA, { core: core.key, code: INVITE_CODE });
-      await screen.findByLabelText(INVITE_LABEL);
-      expect(await screen.findByText("Log in with company-sso")).toBeTruthy();
-      expect(screen.queryByLabelText(USERNAME_LABEL)).toBeNull();
-      expect(screen.queryByText("Log in")).toBeNull();
     });
 
     it("should move to the Core of an invite that arrives while it shows", async () => {
@@ -968,6 +1210,55 @@ describe("Auth login", () => {
       expect(Object.fromEntries(ipc.saved)).toEqual({
         [`http://@127.0.0.1:${core.port}#${core.key}`]: "sys_invited",
       });
+    });
+
+    it("should save the session of an invite redeemed with a password", async () => {
+      const { server, core } = await serveInvites({ methods: ["password", "oidc"] });
+      const ipc = fakeDesktop();
+      const { store } = await renderLogin(core, createConsoleWrapper);
+      await typeInviteCode();
+      fireEvent.change(await screen.findByLabelText(USERNAME_LABEL), {
+        target: { value: "ada" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "secret" },
+      });
+      fireEvent.click(screen.getByText("Redeem invite"));
+      await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
+      expect(server.redeemed).toHaveLength(1);
+      expect(Object.fromEntries(ipc.saved)).toEqual({
+        [`http://@127.0.0.1:${core.port}#${core.key}`]: "sys_invited",
+      });
+    });
+
+    it("should offer a password login after a keychain failure on a redeem", async () => {
+      const { core } = await serveInvites({ methods: ["password", "oidc"] });
+      fakeDesktop(undefined, undefined, true);
+      const { container, statuses } = await renderLogin(core, createConsoleWrapper);
+      await typeInviteCode();
+      fireEvent.change(await screen.findByLabelText(USERNAME_LABEL), {
+        target: { value: "ada" },
+      });
+      fireEvent.change(screen.getByLabelText("Password"), {
+        target: { value: "secret" },
+      });
+      fireEvent.click(screen.getByText("Redeem invite"));
+      await vi.waitFor(() =>
+        expect(statuses()).toContainEqual(
+          expect.objectContaining({
+            message: "Failed to save session",
+            description: expect.stringMatching(
+              /^Your username and password work now\. Log in with them\. /,
+            ),
+          }),
+        ),
+      );
+      expect(statuses().map((s) => s.message)).not.toContain(
+        "Failed to redeem invite code",
+      );
+      expect(screen.queryByText("Redeem invite")).toBeNull();
+      expect(screen.getByText("Log in")).toBeDefined();
+      expect(getBySelector(container, ERROR).classList).toContain(GHOST);
     });
 
     it("should explain a refused invite code and open no session", async () => {

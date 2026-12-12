@@ -9,9 +9,9 @@
  * included in the file licenses/APL.txt.
  */
 
-/* the password form, the provider window, and the invite code do not fit the Shell's
-   usual card */
-.console-login.console--providers .console-shell__card {
+/* the password form with the provider window or the invite code does not fit the
+   Shell's usual card */
+.console-login.console--tall .console-shell__card {
     height: calc(640px + var(--pluto-height-large) + 1.5rem);
 }
 
