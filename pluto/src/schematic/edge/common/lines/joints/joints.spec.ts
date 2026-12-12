@@ -15,7 +15,15 @@ import { joints } from "@/schematic/edge/common/lines/joints";
 const tube = (key: string, width: number, ...points: xy.XY[]): joints.Tube => ({
   key,
   width,
+  inner: width,
   points,
+  radius: Math.max(6, width),
+});
+
+/** jacketed builds a tube whose jacket is 9 wider than the tube inside it. */
+const jacketed = (key: string, inner: number, ...points: xy.XY[]): joints.Tube => ({
+  ...tube(key, inner + 9, ...points),
+  inner,
 });
 
 /** corners reads the corners of a patch outline. */
@@ -25,22 +33,196 @@ const corners = (d: string): xy.XY[] =>
     y: Number(y),
   }));
 
-describe("hubs", () => {
-  it("should join tubes that end at one point, drawn as the widest", () => {
-    const a = tube("a", 10, { x: 0, y: 0 }, { x: 100, y: 0 });
-    const b = tube("b", 14, { x: 100, y: 0 }, { x: 100, y: 100 });
-    const c = tube("c", 10, { x: 200, y: 0 }, { x: 300, y: 0 });
-    expect(joints.hubs([a, b, c])).toEqual([{ at: { x: 100, y: 0 }, tube: b }]);
+const P = { x: 100, y: 0 };
+const LEFT = { x: 0, y: 0 };
+const RIGHT = { x: 200, y: 0 };
+const UP = { x: 100, y: -100 };
+const DOWN = { x: 100, y: 100 };
+
+describe("meet", () => {
+  describe("a tee", () => {
+    const tee = (width = 10): Map<string, joints.Joint> =>
+      joints.meet([
+        tube("a", width, LEFT, P),
+        tube("b", width, P, RIGHT),
+        tube("c", width, P, DOWN),
+      ]);
+
+    it("should round both inside corners in the branch", () => {
+      const met = tee();
+      expect(met.get("c")?.shapes).toHaveLength(2);
+      expect(met.get("a")?.shapes ?? []).toEqual([]);
+      expect(met.get("b")?.shapes ?? []).toEqual([]);
+    });
+
+    it("should draw each fillet tangent to the walls of both lines", () => {
+      const [fillet] = tee().get("c")!.shapes;
+      // The corner between the main on the right and the branch below.
+      const center = { x: 107.25, y: 7.25 };
+      const [outerStart, outerEnd, innerStart, innerEnd] = corners(fillet.wall).filter(
+        (_, i) => i !== 1 && i !== 4,
+      );
+      const from = (p: xy.XY): number => Math.hypot(p.x - center.x, p.y - center.y);
+      expect(from(outerStart)).toBeCloseTo(3 + joints.WALL / 2);
+      expect(from(outerEnd)).toBeCloseTo(3 + joints.WALL / 2);
+      expect(from(innerStart)).toBeCloseTo(3 - joints.WALL / 2);
+      expect(from(innerEnd)).toBeCloseTo(3 - joints.WALL / 2);
+      // The arc leaves the inside of the main's wall and the inside of the branch's.
+      expect(outerStart).toEqual({ x: 107.25, y: 5 - joints.WALL });
+      expect(outerEnd).toEqual({ x: 100 + 5 - joints.WALL, y: 7.25 });
+    });
+
+    it("should fill the square corner of the bore inside each fillet", () => {
+      const [fillet] = tee().get("c")!.shapes;
+      expect(corners(fillet.bore)[0]).toEqual({ x: 103.5, y: 3.5 });
+      expect(fillet.jacket).toBe(false);
+    });
+
+    it("should start the branch's tint at the edge of the main's bore", () => {
+      const met = tee(14);
+      expect(met.get("c")!.ends[0].stop).toBe(7 - joints.WALL);
+      expect(met.get("a")?.ends[1].stop ?? 0).toBe(0);
+    });
+
+    it("should run the main's first line under the second, so no seam shows", () => {
+      const met = tee();
+      expect(met.get("a")!.ends[1].overlap).toBeGreaterThan(0);
+      expect(met.get("b")?.ends[0].overlap ?? 0).toBe(0);
+    });
+
+    it("should taper a thinner half of the main past the branch's fillets", () => {
+      const met = joints.meet([
+        tube("a", 14, LEFT, P),
+        tube("b", 10, P, RIGHT),
+        tube("c", 10, P, DOWN),
+      ]);
+      const [taper] = met.get("b")!.shapes;
+      const xs = corners(taper.wall).map((p) => p.x);
+      // The taper holds the main wide past the branch's half width and fillet.
+      const from = 100 + 5 - joints.WALL / 2 + joints.FILLET;
+      expect(xs).toContain(from);
+      expect(Math.max(...xs)).toBe(from + joints.TAPER);
+      expect(met.get("c")!.shapes).toHaveLength(2);
+    });
+
+    it("should round the jackets and the tubes of jacketed lines", () => {
+      const met = joints.meet([
+        jacketed("a", 10, LEFT, P),
+        jacketed("b", 10, P, RIGHT),
+        jacketed("c", 10, P, DOWN),
+      ]);
+      const shapes = met.get("c")!.shapes;
+      expect(shapes.map((s) => s.jacket)).toEqual([true, false, true, false]);
+    });
+  });
+
+  describe("a cross", () => {
+    it("should take the wider pair as the main", () => {
+      const met = joints.meet([
+        tube("a", 10, LEFT, P),
+        tube("b", 10, P, RIGHT),
+        tube("c", 14, P, DOWN),
+        tube("d", 14, UP, P),
+      ]);
+      expect(met.get("a")!.ends[1].stop).toBe(7 - joints.WALL);
+      expect(met.get("b")!.ends[0].stop).toBe(7 - joints.WALL);
+      expect(met.get("c")?.ends[0].stop ?? 0).toBe(0);
+    });
+
+    it("should take the level pair as the main when both pairs are one size", () => {
+      const met = joints.meet([
+        tube("a", 10, LEFT, P),
+        tube("b", 10, P, RIGHT),
+        tube("c", 10, P, DOWN),
+        tube("d", 10, UP, P),
+      ]);
+      expect(met.get("c")!.ends[0].stop).toBe(5 - joints.WALL);
+      expect(met.get("d")!.ends[1].stop).toBe(5 - joints.WALL);
+      expect(met.get("c")!.shapes).toHaveLength(2);
+      expect(met.get("d")!.shapes).toHaveLength(2);
+    });
+  });
+
+  it("should give two lines that meet at a corner one bend", () => {
+    const met = joints.meet([tube("a", 10, LEFT, P), tube("b", 14, P, DOWN)]);
+    expect(met.get("a")!.ends[1].bend).toEqual({ toward: { x: 0, y: 1 }, radius: 14 });
+    expect(met.get("b")!.ends[0].bend).toEqual({ toward: { x: -1, y: 0 }, radius: 14 });
+  });
+
+  it("should bend less where a line is too short for the radius", () => {
+    const met = joints.meet([
+      tube("a", 10, { x: 90, y: 0 }, P),
+      tube("b", 10, P, DOWN),
+    ]);
+    expect(met.get("a")!.ends[1].bend?.radius).toBe(5);
+  });
+
+  it("should overlap two lines of one size that meet head on", () => {
+    const met = joints.meet([tube("a", 10, LEFT, P), tube("b", 10, P, RIGHT)]);
+    expect(met.get("a")!.ends[1]).toEqual({ overlap: 1, stop: 0 });
+    expect(met.get("a")!.shapes).toEqual([]);
+    expect(met.has("b")).toBe(false);
+  });
+
+  it("should taper a thin line that meets a wide one head on", () => {
+    const met = joints.meet([tube("a", 14, LEFT, P), tube("b", 10, P, RIGHT)]);
+    const [taper] = met.get("b")!.shapes;
+    const wall = corners(taper.wall);
+    expect(Math.max(...wall.map((p) => p.y))).toBe(7);
+    expect(wall.filter((p) => p.x === 100 + joints.TAPER).map((p) => p.y)).toEqual([
+      -5, 5,
+    ]);
+    expect(met.has("a")).toBe(false);
+  });
+
+  it("should leave lines that leave a point the same way", () => {
+    const met = joints.meet([
+      tube("a", 10, P, RIGHT),
+      tube("b", 10, P, { x: 150, y: 0 }),
+    ]);
+    expect(met.size).toBe(0);
+  });
+
+  it("should leave a line that ends alone", () => {
+    expect(joints.meet([tube("a", 10, LEFT, P)]).size).toBe(0);
   });
 
   it("should join ends a fraction of a unit apart", () => {
-    const a = tube("a", 10, { x: 0, y: 0 }, { x: 100, y: 0 });
-    const b = tube("b", 10, { x: 100.1, y: 0 }, { x: 100.1, y: 100 });
-    expect(joints.hubs([a, b])).toHaveLength(1);
+    const met = joints.meet([
+      tube("a", 10, LEFT, P),
+      tube("b", 10, { x: 100.1, y: 0 }, { x: 100.1, y: 100 }),
+    ]);
+    expect(met.get("a")!.ends[1].bend).toBeDefined();
+  });
+});
+
+describe("centerline", () => {
+  const OPEN: joints.End = { overlap: 0, stop: 0 };
+  const across = [LEFT, P];
+
+  it("should draw a line with no joint as a rounded path", () => {
+    expect(joints.centerline(across, 10)).toBe("M0,0L100,0");
   });
 
-  it("should find no hub where a tube ends alone", () => {
-    expect(joints.hubs([tube("a", 10, { x: 0, y: 0 }, { x: 100, y: 0 })])).toEqual([]);
+  it("should run an end on past its point by its overlap", () => {
+    expect(joints.centerline(across, 10, [OPEN, { overlap: 1, stop: 0 }])).toBe(
+      "M0,0L101,0",
+    );
+  });
+
+  it("should start the tint at an end's stop, and the walls at its point", () => {
+    const ends: [joints.End, joints.End] = [{ overlap: 0, stop: 3.5 }, OPEN];
+    expect(joints.centerline(across, 10, ends)).toBe("M0,0L100,0");
+    expect(joints.centerline(across, 10, ends, true)).toBe("M3.5,0L100,0");
+  });
+
+  it("should split a corner between two lines at its middle", () => {
+    const met = joints.meet([tube("a", 10, LEFT, P), tube("b", 10, P, DOWN)]);
+    const a = joints.centerline([LEFT, P], 10, met.get("a")!.ends);
+    const b = joints.centerline([P, DOWN], 10, met.get("b")!.ends);
+    // The first line runs past the middle, under the second.
+    expect(a).toMatch(/^M0,0L90,0Q95,0 97\.5,2\.5L/);
+    expect(b).toBe("M97.5,2.5Q100,5 100,10M100,10L100,100");
   });
 });
 
