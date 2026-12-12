@@ -345,6 +345,58 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should return the diagnostics of each failed module and of the automation "+
+			"when its program does not compile", func(ctx SpecContext) {
+			module := arc.Arc{Variant: arc.ModuleArc{Base: arc.Base{
+				Name: "um_api_bad",
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Raw: "export func f() i64 { return nope }"},
+				}},
+			}}}
+			automation := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: "um_api_bad_a",
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{
+						Raw: "import um_api_bad\n\nfunc g() i64 { return um_api_bad.f() }",
+					},
+				}},
+			}}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := arcSvc.NewWriter(tx)
+				if err := w.Create(ctx, &module); err != nil {
+					return err
+				}
+				return w.Create(ctx, &automation)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return arcSvc.NewWriter(tx).Delete(
+						ctx, automation.Base().Key, module.Base().Key,
+					)
+				})).To(Succeed())
+			})
+			grantOn(
+				ctx,
+				author.ResourceID(),
+				access.ActionRetrieve,
+				automation.ResourceID(),
+			)
+			Expect(retrieve(AuthedCtx(ctx, author), apiarc.RetrieveRequest{
+				Where: &arc.Where{
+					Key: &filter.Set[arc.Key]{In: []arc.Key{automation.Base().Key}},
+				},
+				IncludeProgram: true,
+			})).Error().To(SatisfyAll(
+				BeAssignableToTypeOf(apiarc.CompileError{}),
+				MatchError(ContainSubstring(
+					`module "um_api_bad": 1:29 error [E4004]: undefined symbol: nope`,
+				)),
+				MatchError(ContainSubstring(
+					`1:7 error [E4000]: import failed: module "um_api_bad" does not compile`,
+				)),
+			))
+		})
+
 		It("Should record the deployed channels when a rack takes an automation's "+
 			"program, and not when a user reads it", func(ctx SpecContext) {
 			in := channel.Channel{Name: "dl_in", DataType: telem.Float64T}
