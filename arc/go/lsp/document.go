@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"context"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -30,13 +31,18 @@ import (
 type documentMetadata struct {
 	isFunctionBlock bool
 	isModule        bool
+	// stored is true when the document is the live text of a stored record, which the
+	// host edits when it renames a channel. A URI marks it with a stored query.
+	stored bool
 }
 
 func extractMetadataFromURI(docURI uri.URI) *documentMetadata {
 	uriStr := string(docURI)
+	u, err := url.Parse(uriStr)
 	return &documentMetadata{
 		isFunctionBlock: strings.HasPrefix(uriStr, "arc://block/"),
 		isModule:        strings.HasPrefix(uriStr, "arc://module/"),
+		stored:          err == nil && u.Query().Has("stored"),
 	}
 }
 
@@ -131,6 +137,10 @@ func importsModule(ctx context.Context, scope *symbol.Symbol, name string) bool 
 
 func (d *document) isBlock() bool {
 	return d.metadata != nil && d.metadata.isFunctionBlock
+}
+
+func (d *document) stored() bool {
+	return d.metadata != nil && d.metadata.stored
 }
 
 func (d *document) displayContent() string {

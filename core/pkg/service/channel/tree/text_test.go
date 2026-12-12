@@ -543,6 +543,89 @@ var _ = Describe("Text pass", Ordered, func() {
 		)
 	})
 
+	Describe("Channel dispatch", func() {
+		rename := func(name string) channel.Action {
+			return channel.NewRenameAction(channel.RenamePayload{Name: name})
+		}
+		setGroup := func(g group.Group) channel.Action {
+			return channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"group"},
+				Value: &g.Key,
+			})
+		}
+		dispatch := func(
+			ctx SpecContext,
+			k channel.Key,
+			prepared bool,
+			acts ...channel.Action,
+		) {
+			GinkgoHelper()
+			var pass *tree.TextPass
+			if prepared {
+				pass = MustSucceed(svc.PrepareDispatch(ctx, k, acts...))
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Dispatch(ctx, tx, "", k, pass, acts...)
+				return err
+			})).To(Succeed())
+		}
+
+		DescribeTable("Should edit the text in an Arc and a calculation that names a "+
+			"channel that it renames, moves, or both",
+			func(ctx SpecContext, dotted, renamed, moved, prepared bool) {
+				to := createFolder(ctx, UniqueChannelName(), nil)
+				var from *group.Group
+				path := ""
+				if dotted {
+					f := createFolder(ctx, UniqueChannelName(), nil)
+					from, path = &f, f.Name+"."
+				}
+				ch := createIn(ctx, from)
+				a := createArc(ctx, fn(path+ch.Name))
+				calc := createCalculation(ctx, "return "+path+ch.Name)
+				name := ch.Name
+				var acts []channel.Action
+				if renamed {
+					name = UniqueChannelName()
+					acts = append(acts, rename(name))
+				}
+				if moved {
+					path = to.Name + "."
+					acts = append(acts, setGroup(to))
+				}
+				dispatch(ctx, ch.Key(), prepared, acts...)
+				Expect(arcText(ctx, a)).To(Equal(fn(path + name)))
+				Expect(expression(ctx, calc.Key)).To(Equal("return " + path + name))
+			},
+			Entry("a rename, prepared outside the write lock",
+				false, true, false, true),
+			Entry("a rename, planned under the write lock",
+				false, true, false, false),
+			Entry("a move, prepared outside the write lock",
+				false, false, true, true),
+			Entry("a move, planned under the write lock",
+				false, false, true, false),
+			Entry("both, prepared outside the write lock",
+				false, true, true, true),
+			Entry("both, planned under the write lock",
+				false, true, true, false),
+			Entry("both, by a path, prepared outside the write lock",
+				true, true, true, true),
+			Entry("both, by a path, planned under the write lock",
+				true, true, true, false),
+		)
+
+		It("Should prepare no pass for a channel that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.PrepareDispatch(
+				ctx,
+				channel.Key(1<<30),
+				rename(UniqueChannelName()),
+			)).To(BeNil())
+		})
+	})
+
 	Describe("Folder rename and move", func() {
 		renameFolder := func(ctx SpecContext, g group.Group, name string) impact.Plan {
 			GinkgoHelper()

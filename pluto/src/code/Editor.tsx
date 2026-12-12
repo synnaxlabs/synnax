@@ -107,6 +107,11 @@ interface UseProps {
    * can check the document as it checks the record. Read when the editor is created.
    */
   resource?: resource.ID;
+  /**
+   * stored marks the document as the live text of a stored Arc. The language server
+   * gives it no edits of a channel rename, since the Core edits the stored text.
+   */
+  stored?: boolean;
   scrollBeyondLastLine?: boolean;
   openContextMenu?: Menu.ContextMenuProps["open"];
   extensions?: EditorExtension[];
@@ -266,11 +271,13 @@ const createURI = (kind: string, res?: resource.ID): string => {
 const createCustomURI = (
   isBlock: boolean,
   isModule: boolean,
+  stored: boolean,
   res?: resource.ID,
 ): string | undefined => {
   if (isBlock) return `${createURI("block", res)}#${BLOCK_FRAGMENT}`;
-  if (isModule) return createURI("module", res);
-  if (res != null) return createURI("automation", res);
+  const query = stored ? "?stored" : "";
+  if (isModule) return `${createURI("module", res)}${query}`;
+  if (stored || res != null) return `${createURI("automation", res)}${query}`;
   return undefined;
 };
 
@@ -358,6 +365,7 @@ const use = ({
   isBlock = false,
   isModule = false,
   resource,
+  stored = false,
   scrollBeyondLastLine = false,
   openContextMenu,
   extensions,
@@ -381,7 +389,9 @@ const use = ({
   );
   const cursorRenameable = useRenameAvailable(editor, monaco);
 
-  const [customURI] = useState(() => createCustomURI(isBlock, isModule, resource));
+  const [customURI] = useState(() =>
+    createCustomURI(isBlock, isModule, stored, resource),
+  );
 
   useEffect(() => {
     if (containerRef.current == null) return;
@@ -489,6 +499,7 @@ const EditorInternal = ({
   isBlock,
   isModule,
   resource,
+  stored,
   scrollBeyondLastLine,
   extensions,
   placeholder,
@@ -506,6 +517,7 @@ const EditorInternal = ({
     isBlock,
     isModule,
     resource,
+    stored,
     scrollBeyondLastLine,
     openContextMenu: menuProps.open,
     extensions,

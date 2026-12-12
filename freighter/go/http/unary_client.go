@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -160,8 +159,8 @@ func (u *unaryClient[RQ, RS]) Send(
 			// underlying connection (and its net/http reader/writer goroutines) is torn
 			// down when the response is read rather than lingering in the idle pool.
 			httpReq.Close = true
-			httpReq.Header.Set(fiber.HeaderContentType, u.encoder.ContentType())
-			httpReq.Header.Set(fiber.HeaderAccept, u.acceptHeader)
+			httpReq.Header.Set(headerContentType, u.encoder.ContentType())
+			httpReq.Header.Set(headerAccept, u.acceptHeader)
 
 			httpRes, err := (&http.Client{}).Do(httpReq)
 			if err != nil {
@@ -171,7 +170,7 @@ func (u *unaryClient[RQ, RS]) Send(
 			outCtx := parseResponseCtx(httpRes, target, false)
 
 			decoder, err := u.resolveResponseDecoder(
-				httpRes.Header.Get(fiber.HeaderContentType),
+				httpRes.Header.Get(headerContentType),
 			)
 			if err != nil {
 				return outCtx, err

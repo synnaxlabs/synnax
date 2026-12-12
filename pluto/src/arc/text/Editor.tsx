@@ -71,6 +71,7 @@ export const Editor = ({ autoFocus = false, extraMenuItems }: EditorProps) => {
       language={NAME}
       isModule={isModule}
       resource={arc.resourceID(resourceKey)}
+      stored
       background={0}
       placeholder={isModule ? MODULE_PLACEHOLDER : AUTOMATION_PLACEHOLDER}
       autoFocus={autoFocus && value.length === 0}

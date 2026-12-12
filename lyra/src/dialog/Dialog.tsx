@@ -15,6 +15,7 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type SyntheticEvent,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -52,6 +53,7 @@ type NameProps = Pick<
 interface ModalProps extends PropsWithChildren, NameProps {
   /** The id of the frame, so a click or focus in the modal counts as inside it. */
   owner: string;
+  pending: boolean;
   /** Called when the browser closes this dialog. */
   onClose: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLDialogElement>) => void;
@@ -62,7 +64,13 @@ interface ModalProps extends PropsWithChildren, NameProps {
  * only after `showModal()`, so the browser keeps the opener to give the focus back to,
  * and a field with autoFocus can take the focus.
  */
-const Modal = ({ children, owner, onClose, ...rest }: ModalProps): ReactElement => {
+const Modal = ({
+  children,
+  owner,
+  pending,
+  onClose,
+  ...rest
+}: ModalProps): ReactElement => {
   const ref = useRef<HTMLDialogElement>(null);
   const [shown, setShown] = useState<HTMLDialogElement | null>(null);
   const [nativeCloses, setNativeCloses] = useState(0);
@@ -87,6 +95,20 @@ const Modal = ({ children, owner, onClose, ...rest }: ModalProps): ReactElement 
       notifyModalChange();
     };
   }, []);
+  // A pending modal draws nothing, so the user clicks the page they see. The page is
+  // inert under the modal, so the click cancels the modal instead.
+  useEffect(() => {
+    if (!pending) return;
+    const handlePointerDown = (): void => onClose();
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, [pending, onClose]);
+  // A pending dialog cannot take the focus, so it takes it once it draws.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (pending || dialog == null || dialog.contains(document.activeElement)) return;
+    dialog.focus();
+  }, [pending]);
   // The owner kept the frame open after the browser closed the dialog.
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -108,7 +130,7 @@ const Modal = ({ children, owner, onClose, ...rest }: ModalProps): ReactElement 
     <Flex.Box<"dialog">
       el="dialog"
       ref={ref}
-      className={BACKGROUND_CLASS}
+      className={CSS.cls(BACKGROUND_CLASS, pending && CSS.M("pending"))}
       empty
       align="center"
       tabIndex={-1}
@@ -163,6 +185,7 @@ export const Dialog = ({
     style: ctxStyle,
     modalPosition,
     trigger,
+    pending,
   } = useInternalContext("Dialog.Dialog");
   const { visible, placed, variant, close } = useContext();
   const modal = variant === "modal";
@@ -225,7 +248,13 @@ export const Dialog = ({
   const target = portalTarget ?? getRootElement();
   if (!modal) return createPortal(dialog, target);
   return createPortal(
-    <Modal onClose={close} onKeyDown={handleModalKeyDown} owner={id} {...name}>
+    <Modal
+      onClose={close}
+      onKeyDown={handleModalKeyDown}
+      owner={id}
+      pending={pending}
+      {...name}
+    >
       {dialog}
     </Modal>,
     target,

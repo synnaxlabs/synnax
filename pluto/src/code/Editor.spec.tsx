@@ -353,7 +353,7 @@ describe("Editor", () => {
       renderEditor({ initialValue: "z", isModule: true });
       expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
       const uri = monaco.Uri.parse.mock.calls[0][0];
-      expect(uri).toMatch(/^arc:\/\/module\//);
+      expect(uri).toMatch(/^arc:\/\/module\/[^?]+$/);
       expect(monaco.editor.createModel).toHaveBeenCalledWith(
         "z",
         "arc",
@@ -385,6 +385,11 @@ describe("Editor", () => {
         pattern: new RegExp(`^arc://block/arc:${resource.key}/${random}#${random}$`),
       },
       {
+        name: "the stored text of an automation",
+        props: { resource, stored: true },
+        pattern: new RegExp(`^arc://automation/arc:${resource.key}/[^/#?]+\\?stored$`),
+      },
+      {
         name: "a module with no resource",
         props: { isModule: true },
         pattern: new RegExp(`^arc://module/${random}$`),
@@ -401,6 +406,26 @@ describe("Editor", () => {
         renderEditor({ initialValue: "w", ...props });
         expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
         expect(monaco.Uri.parse.mock.calls[0][0]).toMatch(pattern);
+      },
+    );
+    it.each([
+      {
+        name: "an automation",
+        isModule: false,
+        uri: /^arc:\/\/automation\/[^?]+\?stored$/,
+      },
+      { name: "a module", isModule: true, uri: /^arc:\/\/module\/[^?]+\?stored$/ },
+    ])(
+      "should mark the uri of the stored text of $name for the language server",
+      ({ isModule, uri }) => {
+        renderEditor({ initialValue: "w", isModule, stored: true });
+        expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
+        expect(monaco.Uri.parse.mock.calls[0][0]).toMatch(uri);
+        expect(monaco.editor.createModel).toHaveBeenCalledWith(
+          "w",
+          "arc",
+          expect.anything(),
+        );
       },
     );
   });
