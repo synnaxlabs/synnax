@@ -141,6 +141,10 @@ const POINT_LABEL_SPACING = 8;
 
 const TIME_FORMAT_THRESHOLD = TimeSpan.milliseconds(10);
 
+// found drops the results of lines with no value at the target.
+const found = (results: line.FindResult[]): line.FindResult[] =>
+  results.filter((r) => Number.isFinite(r.value.x) && Number.isFinite(r.value.y));
+
 export interface MeasureProps {
   findByXDecimal: (target: number) => line.FindResult[];
   findByXValue: (target: number) => line.FindResult[];
@@ -234,9 +238,7 @@ export class Measure
     const clickChanged = cachedClick != null && !xy.equals(clickPos, cachedClick);
 
     if (cachedData != null && !clickChanged) {
-      const results = props
-        .findByXValue(cachedData.x)
-        .filter((r) => Number.isFinite(r.value.x) && Number.isFinite(r.value.y));
+      const results = found(props.findByXValue(cachedData.x));
       if (results.length > 0)
         return results.sort(
           (a, b) => xy.distance(cachedData, a.value) - xy.distance(cachedData, b.value),
@@ -245,9 +247,7 @@ export class Measure
     }
 
     const scaled = s.pos(clickPos);
-    const values = props
-      .findByXDecimal(scaled.x)
-      .filter((r) => Number.isFinite(r.value.x) && Number.isFinite(r.value.y));
+    const values = found(props.findByXDecimal(scaled.x));
     if (values.length === 0) return null;
     return values.sort(
       (a, b) => xy.distance(scaled, a.position) - xy.distance(scaled, b.position),
@@ -583,7 +583,7 @@ export class Measure
     if (pointer == null) return null;
     const s = scale.XY.scale(region).scale(box.DECIMAL);
     const scaledPos = s.pos(pointer);
-    const res = findByXDecimal(scaledPos.x);
+    const res = found(findByXDecimal(scaledPos.x));
     if (res.length === 0) return null;
     return res.sort(
       (a, b) => xy.distance(scaledPos, a.position) - xy.distance(scaledPos, b.position),

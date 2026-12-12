@@ -48,10 +48,10 @@ type Guard struct {
 }
 
 // Check writes recovered and the stack to stderr and ends the process with code 2 when
-// recovered is a hardware fault and the guard checks as Windows. recovered is a value
-// from recover, or an error that wraps one. Call Check in the deferred function that
-// recovered the value, so the stack still holds the frames of the fault. Otherwise, it
-// does nothing.
+// recovered is a hardware fault and the guard checks as Windows. Otherwise, it does
+// nothing. recovered is a value from recover, or an error that wraps one. Call Check in
+// the deferred function that recovered the value, so the stack still holds the frames
+// of the fault.
 func (g Guard) Check(recovered any) {
 	if g.os() != "windows" || !isHardware(recovered) {
 		return
