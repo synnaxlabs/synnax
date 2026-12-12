@@ -1148,12 +1148,26 @@ func (s *Service) editedInputs(
 }
 
 // PrepareDispatch prepares the text part of a dispatch, outside the write lock, for
-// DispatchPrepared.
+// DispatchPrepared. It returns nil when req edits only the calculation. It returns an
+// error that wraps access.ErrDenied, and reads no channel, when the subject cannot
+// update the channel of req, whether or not it exists.
 func (s *Service) PrepareDispatch(
 	ctx context.Context,
 	req DispatchRequest,
 ) (*tree.TextPass, error) {
 	chanActs, _ := splitActions(req.Actions)
+	if len(chanActs) == 0 {
+		return nil, nil
+	}
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{channel.ResourceID(req.Key)},
+		})
+	}); err != nil {
+		return nil, err
+	}
 	return s.tree.PrepareDispatch(ctx, req.Key, chanActs...)
 }
 

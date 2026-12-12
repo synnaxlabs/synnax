@@ -366,6 +366,44 @@ var _ = Describe("Calculation records", func() {
 		Expect(records[0].Expression).To(Equal(expression))
 	})
 
+	It("Should set the expression for a subject that can update the calculation but "+
+		"not its channel", func(ctx SpecContext) {
+		input := createChannel(ctx, telem.Float32T)
+		ch := create(ctx, apichannel.CreateRequest{
+			Channels: []apichannel.Channel{calculated(input)},
+		})
+		editor := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			db,
+			rbacSvc,
+			userSvc,
+			user.User{Name: "editor-" + uuid.New().String()},
+		))
+		grantOn(
+			ctx,
+			editor.ResourceID(),
+			[]access.Action{access.ActionRetrieve},
+			channel.ResourceID(ch.Key),
+			channel.ResourceID(input.Key()),
+		)
+		grantOn(
+			ctx,
+			editor.ResourceID(),
+			access.AllActions,
+			resource.ID{Type: resource.TypeCalculation},
+			resource.ID{Type: resource.TypeFramer},
+		)
+		expression := fmt.Sprintf("return %s * 3", input.Name)
+		Expect(dispatch(AuthedCtx(ctx, editor), apichannel.DispatchRequest{
+			Key: ch.Key,
+			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"expression"},
+				Value: expression,
+			})},
+		})).Error().To(Succeed())
+		Expect(recordsOf(ctx, ch.Key)[0].Expression).To(Equal(expression))
+	})
+
 	It("Should update the record when a dispatch sets the operations", func(
 		ctx SpecContext,
 	) {
