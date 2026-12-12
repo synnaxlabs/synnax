@@ -72,6 +72,7 @@ const createCoreState = ({
       username,
       password,
       insecure: true,
+      cnsa2: false,
     },
   },
   order: [CORE_KEY],
