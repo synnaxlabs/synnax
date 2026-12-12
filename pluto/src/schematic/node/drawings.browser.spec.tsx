@@ -200,18 +200,15 @@ const draw = async (cases: Case[], record: Record<string, Fingerprint>) => {
     position: { x: 0, y: 0 },
     data,
   }));
-  // A pump's rotor moves, so its drawing draws inside a MotionProvider.
   const { container, unmount } = await renderThemed(
-    <Node.Custom.MotionProvider>
-      <div style={{ width: 800, height: 800 }}>
-        <ReactFlow
-          className={CSS.B("schematic")}
-          nodes={nodes}
-          nodeTypes={NODE_TYPES}
-          defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-        />
-      </div>
-    </Node.Custom.MotionProvider>,
+    <div style={{ width: 800, height: 800 }}>
+      <ReactFlow
+        className={CSS.B("schematic")}
+        nodes={nodes}
+        nodeTypes={NODE_TYPES}
+        defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+      />
+    </div>,
   );
   const rendered = await vi.waitFor(() => {
     const els = container.querySelectorAll(".react-flow__node");
