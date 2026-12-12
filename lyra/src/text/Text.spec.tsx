@@ -430,4 +430,35 @@ describe("Text", () => {
       expect(window.getSelection()?.toString()).toBe("Hello");
     });
   });
+
+  describe("flow", () => {
+    it("should mark text that flows", () => {
+      const c = render(<Text.Text flow>Hello</Text.Text>);
+      expect(c.getByText("Hello").className).toContain("lyra-text--flow");
+    });
+
+    it("should not mark text by default", () => {
+      const c = render(<Text.Text>Hello</Text.Text>);
+      expect(c.getByText("Hello").className).not.toContain("lyra-text--flow");
+    });
+  });
+});
+
+describe("Code", () => {
+  it("should render a code element inside the sentence", () => {
+    const c = render(
+      <Text.Text flow>
+        Run <Text.Code>synnax start</Text.Code> now.
+      </Text.Text>,
+    );
+    const code = c.getByText("synnax start");
+    expect(code.tagName.toLowerCase()).toBe("code");
+    expect(code.className).toContain("lyra-text__code");
+    expect(code.parentElement?.textContent).toBe("Run synnax start now.");
+  });
+
+  it("should keep a class it is given", () => {
+    const c = render(<Text.Code className="extra">x</Text.Code>);
+    expect(c.getByText("x").className).toContain("extra");
+  });
 });

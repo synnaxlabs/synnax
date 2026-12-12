@@ -106,11 +106,16 @@ in a color picker has no "+".
 | ----------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `prose` (default) | All other text, including static numbers            | Labels, names, IDs and UUIDs, URLs and topics, OPC UA node IDs, hex codes, "Tank 1", static counts |
 | `numeric`         | Numbers that change in place or line up in a column | Live values, relative times, timestamps, table value columns                                       |
-| `code`            | Code and raw machine text                           | Code editors, logs, pasted PEM or JSON, code inside a sentence                                     |
+| `code`            | Code and raw machine text                           | Code editors, logs, pasted PEM or JSON (code inside a sentence is `Text.Code`)                     |
 | `keyboard`        | Key caps                                            | Shortcut hints                                                                                     |
 | `link`            | Links                                               | Docs links                                                                                         |
 
 When unsure, use `prose`.
+
+- Code inside a sentence, such as a flag, a command, a path, or a variable, is a
+  `Text.Code` in a `Text` with `flow`. The sentence wraps as one paragraph, and the code
+  takes its size and moves to the next line whole. Only a token longer than the line
+  breaks.
 
 - Canvas data (axis ticks, values, tooltip and measure values) draws in Inter with
   tabular digits, through `variant: "numeric"` in `theme.fontString`.
