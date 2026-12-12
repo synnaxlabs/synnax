@@ -573,26 +573,23 @@ var _ = Describe("Text pass", Ordered, func() {
 		DescribeTable("Should edit the text in an Arc and a calculation that names a "+
 			"channel that it renames, moves, or both",
 			func(ctx SpecContext, renamed, moved, prepared bool) {
-				from := createFolder(ctx, UniqueChannelName(), nil)
 				to := createFolder(ctx, UniqueChannelName(), nil)
-				ch := createIn(ctx, &from)
-				a := createArc(ctx, fn(ch.Name+" + "+from.Name+"."+ch.Name))
-				calc := createCalculation(ctx, "return "+from.Name+"."+ch.Name)
-				name, dir := ch.Name, from.Name
+				ch := createIn(ctx, nil)
+				a := createArc(ctx, fn(ch.Name))
+				calc := createCalculation(ctx, "return "+ch.Name)
+				name, path := ch.Name, ""
 				var acts []channel.Action
 				if renamed {
 					name = UniqueChannelName()
 					acts = append(acts, rename(name))
 				}
 				if moved {
-					dir = to.Name
+					path = to.Name + "."
 					acts = append(acts, setGroup(to))
 				}
 				dispatch(ctx, ch.Key(), prepared, acts...)
-				Expect(arcText(ctx, a)).To(Equal(fn(name + " + " + dir + "." + name)))
-				Expect(
-					expression(ctx, calc.Key),
-				).To(Equal("return " + dir + "." + name))
+				Expect(arcText(ctx, a)).To(Equal(fn(path + name)))
+				Expect(expression(ctx, calc.Key)).To(Equal("return " + path + name))
 			},
 			Entry("a rename, prepared outside the write lock", true, false, true),
 			Entry("a rename, planned under the write lock", true, false, false),

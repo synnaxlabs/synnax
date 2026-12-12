@@ -218,9 +218,10 @@ func (s *Service) dispatchChannelPaths(
 	if err != nil {
 		return change{}, err
 	}
-	m := pathMove{from: join(from, prev.Name), to: join(to, name), bare: name}
+	m := pathMove{from: join(from, prev.Name), to: join(to, name)}
+	m.bare = m.to
 	c.channels[key] = m
-	if !s.readable(m.from) || !s.readable(m.to) {
+	if !s.readable(m.to) {
 		c.rebind = addRebind(c.rebind, prev.Name, key)
 	}
 	return c, nil

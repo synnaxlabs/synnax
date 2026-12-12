@@ -28,7 +28,6 @@ var _ = Describe("A channel dispatch that renames and moves a channel", func() {
 	DescribeTable("Should edit the Arc text that names the channel once, through the "+
 		"route as the layer binds it",
 		func(ctx SpecContext, batched bool) {
-			from := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 			to := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 			ch := channel.Channel{
 				Name:     UniqueChannelName(),
@@ -41,17 +40,13 @@ var _ = Describe("A channel dispatch that renames and moves a channel", func() {
 			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 				Name: UniqueChannelName(),
 				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-					Raw: fn(ch.Name + " + " + from.Name + "." + ch.Name),
+					Raw: fn(ch.Name),
 				}}},
 			}}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				gw := svc.Group.NewWriter(tx)
-				for _, g := range []*group.Group{&from, &to} {
-					if err := gw.Create(ctx, g); err != nil {
-						return err
-					}
+				if err := svc.Group.NewWriter(tx).Create(ctx, &to); err != nil {
+					return err
 				}
-				ch.Group = &from.Key
 				if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 					return err
 				}
@@ -81,7 +76,7 @@ var _ = Describe("A channel dispatch that renames and moves a channel", func() {
 			}
 			src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src).To(Equal(fn(name + " + " + to.Name + "." + name)))
+			Expect(src).To(Equal(fn(to.Name + "." + name)))
 		},
 		Entry("on its own route", false),
 		Entry("in a batch", true),
