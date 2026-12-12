@@ -50,6 +50,18 @@
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
   the level, or darker where the level is already light.
 
+## Line parts
+
+- A line part sits on its pipe and takes the pipe's width. The pipe runs on under it
+  from each handle to its center, with no seam.
+- A part draws in the symbol's color. A closed body, such as a filter, fills its inside
+  with the ground, so no flow shows in it.
+- A flange is two solid rings 2.5 px wide, 3 px out of the pipe walls, with a ground
+  seam between them. Every flange of a part takes this drawing.
+- A flame arrestor is a drum three times the pipe across and four times along, with
+  tapered shoulders, as a DN 100 arrestor is.
+- The vent is a gooseneck that ends open, so it does not read as a cap.
+
 ## Schematic editing
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,
