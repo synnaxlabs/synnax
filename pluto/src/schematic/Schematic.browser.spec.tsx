@@ -1044,6 +1044,56 @@ describe("Schematic", () => {
     });
   });
 
+  // At stroke width 3, a tube is 14 wide with walls of 1.5, and a jacket adds a 3 px
+  // gap and a 1.5 px wall on each side, to 23.
+  it.each([
+    { variant: "pipe" as const, walls: 14 - 1.5, bore: 14 - 2 * 1.5 },
+    { variant: "hose" as const, walls: 14 - 1.5, bore: 14 - 2 * 1.5 },
+    { variant: "jacketed" as const, walls: 23 - 1.5, bore: 14 - 2 * 1.5 },
+  ])(
+    "should open a tank wall across the bore of a $variant line",
+    async ({ variant, walls, bore }) => {
+      const { utils } = await renderSchematic(
+        [
+          { key: "a", position: { x: 0, y: 0 }, config: { variant: "tank" } },
+          { key: "b", position: { x: 300, y: 0 }, config: { variant: "tank" } },
+        ],
+        {
+          edges: [
+            {
+              key: "p",
+              source: { node: "a", param: "8" },
+              target: { node: "b", param: "7" },
+              config: { variant, strokeWidth: 3 },
+            },
+          ],
+        },
+      );
+      const tank = (): Element | null =>
+        utils.container.querySelector(`.react-flow__node[data-id="a"]`);
+      /** spread returns how far apart the points of a path sit across the pipe. */
+      const spread = (d: string | null | undefined): number => {
+        const ys = [...(d ?? "").matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(([, , y]) =>
+          Number(y),
+        );
+        return Math.max(...ys) - Math.min(...ys);
+      };
+      await waitFor(() => {
+        const fillets = tank()?.querySelector(".pluto-nozzle__fillets");
+        const starts = (fillets?.getAttribute("d") ?? "")
+          .split("M")
+          .filter((part) => part !== "")
+          .map((part) => `M${part.split("Q")[0]}`)
+          .join("");
+        // Each fillet leaves the middle of an outer pipe wall, and the wall opens
+        // across the bore alone.
+        expect(spread(starts)).toBeCloseTo(walls, 1);
+        const cover = tank()?.querySelector(".pluto-nozzle__ground path");
+        expect(spread(cover?.getAttribute("d"))).toBeCloseTo(bore, 1);
+      });
+    },
+  );
+
   it("should draw the label of a symbol node", async () => {
     const { utils } = await renderSchematic(
       [
