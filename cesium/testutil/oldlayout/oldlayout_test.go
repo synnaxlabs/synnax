@@ -1,0 +1,236 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package oldlayout_test
+
+import (
+	"context"
+	"path"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// files returns the bytes of each file under fs by its path.
+func files(fs xfs.FS) map[string][]byte {
+	GinkgoHelper()
+	out := make(map[string][]byte)
+	var walk func(dir string)
+	walk = func(dir string) {
+		for _, info := range MustSucceed(fs.List(dir)) {
+			name := path.Join(dir, info.Name())
+			if info.IsDir() {
+				walk(name)
+				continue
+			}
+			out[name] = MustSucceed(xfs.ReadFile(fs, name))
+		}
+	}
+	walk("")
+	return out
+}
+
+// fixture returns a root that Cesium at core/v0.62.0 wrote. one-run holds an index
+// (1), an int32 key (2), and a string key (3) timed by it, with a file size cap of 48
+// bytes: 40 samples of one writer in commits of 5, where sample i has the stamp i + 1
+// seconds, the int32 i + 1, and a string of i % 7 + 1 bytes of x. three-samples holds
+// an index (1) and a float64 key (2) timed by it, with one commit of three samples:
+// the stamps 1, 2, and 3 seconds and the values 1, 2, and 3.
+func fixture(name string) xfs.FS {
+	GinkgoHelper()
+	return MustSucceed(xfs.Default.Sub(path.Join("testdata/v0.62.0", name)))
+}
+
+// open opens a DB on the old layout in fs.
+func open(ctx context.Context, fs xfs.FS, opts ...cesium.Option) *cesium.DB {
+	GinkgoHelper()
+	return MustSucceed(cesium.Open(ctx, "", append(opts, cesium.WithFS(fs))...))
+}
+
+// writeOneRun writes the samples of one-run through the old open path of Cesium to fs.
+func writeOneRun(ctx context.Context, fs xfs.FS) {
+	GinkgoHelper()
+	db := open(ctx, fs, cesium.WithFileSizeCap(48*telem.Byte))
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: 2, Index: 1, DataType: telem.Int32T},
+		cesium.Channel{Key: 3, Index: 1, DataType: telem.StringT},
+	)).To(Succeed())
+	const n = 40
+	var (
+		stamps = make([]telem.TimeStamp, n)
+		ints   = make([]int32, n)
+		strs   = make([]string, n)
+	)
+	for i := range n {
+		stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+		ints[i] = int32(i + 1)
+		strs[i] = strings.Repeat("x", i%7+1)
+	}
+	keys := []cesium.ChannelKey{1, 2, 3}
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: keys,
+		Clock:    keys[0],
+		Start:    stamps[0],
+	}))
+	for c := 0; c < n; c += 5 {
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps[c : c+5]),
+			telem.NewSeries(ints[c : c+5]),
+			telem.NewSeries(strs[c : c+5]),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+	Expect(w.Close()).To(Succeed())
+	Expect(db.Close()).To(Succeed())
+}
+
+// writeThreeSamples writes the samples of three-samples through the old open path of
+// Cesium to fs.
+func writeThreeSamples(ctx context.Context, fs xfs.FS) {
+	GinkgoHelper()
+	db := open(ctx, fs)
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: 2, Index: 1, DataType: telem.Float64T},
+	)).To(Succeed())
+	keys := []cesium.ChannelKey{1, 2}
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: keys,
+		Clock:    keys[0],
+		Start:    telem.SecondTS,
+	}))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+		telem.NewSeriesSecondsTSV(1, 2, 3),
+		telem.NewSeriesV(1.0, 2.0, 3.0),
+	}), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close()).To(Succeed())
+	Expect(db.Close()).To(Succeed())
+}
+
+var _ = Describe("Old layout", func() {
+	It("Should read the channels, counters, pointers, and files of the fixture",
+		func(ctx SpecContext) {
+			keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+			Expect(keys).To(HaveLen(3))
+			idx, i32 := keys[0], keys[1]
+			Expect(idx.Channel).To(Equal(oldlayout.Channel{
+				Name:     "time",
+				DataType: telem.TimestampT,
+				Key:      1,
+				Index:    1,
+				IsIndex:  true,
+				Version:  3,
+			}))
+			Expect(idx.Counter).To(Equal(uint32(5)))
+			Expect(idx.Pointers).To(HaveLen(4))
+			Expect(idx.Pointers[0]).To(Equal(oldlayout.Pointer{
+				Start: telem.SecondTS,
+				End:   10*telem.SecondTS + 1,
+				File:  1,
+				Size:  80,
+			}))
+			Expect(idx.Files).To(HaveLen(5))
+			Expect(idx.Files[5]).To(BeEmpty())
+			Expect(i32.Channel.Index).To(Equal(cesium.ChannelKey(1)))
+			Expect(i32.Pointers).To(HaveLen(3))
+			Expect(i32.Pointers[2].Size).To(Equal(uint32(40)))
+		})
+
+	DescribeTable("Should write each fixture again byte for byte", func(
+		ctx SpecContext,
+		name string,
+	) {
+		mem := xfs.NewMem()
+		keys := MustSucceed(oldlayout.Read(fixture(name)))
+		Expect(oldlayout.Write(mem, keys...)).To(Succeed())
+		Expect(files(mem)).To(Equal(files(fixture(name))))
+	},
+		Entry("one writer", "one-run"),
+		Entry("three samples", "three-samples"),
+	)
+
+	DescribeTable("Should write each data file of the old open path byte for byte as "+
+		"v0.62.0 does", func(
+		ctx SpecContext,
+		name string,
+		write func(context.Context, xfs.FS),
+	) {
+		old := xfs.NewMem()
+		write(ctx, old)
+		got, want := files(old), files(fixture(name))
+		// The old open path also writes delete-intents, which v0.62 lacks.
+		Expect(got).To(HaveKey("delete-intents"))
+		delete(got, "delete-intents")
+		// Cesium no longer stores the name of a channel, so the meta.json of the old
+		// open path lacks the name that v0.62 writes.
+		keys := MustSucceed(oldlayout.Read(fixture(name)))
+		for i := range keys {
+			keys[i].Channel.Name = ""
+		}
+		Expect(oldlayout.Read(old)).To(Equal(keys))
+		for file := range want {
+			if path.Base(file) == "meta.json" {
+				delete(got, file)
+				delete(want, file)
+			}
+		}
+		Expect(got).To(Equal(want))
+	},
+		Entry("one writer", "one-run", writeOneRun),
+		Entry("three samples", "three-samples", writeThreeSamples),
+	)
+
+	It("Should write the leftovers of an old compaction again byte for byte",
+		func(ctx SpecContext) {
+			old, mem := xfs.NewMem(), xfs.NewMem()
+			keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+			keys[1].Leftovers["2.domain_temp"] = keys[1].Files[2]
+			keys[1].Leftovers["2.domain_gc"] = []byte{1, 2, 3}
+			delete(keys[1].Files, 2)
+			Expect(oldlayout.Write(old, keys...)).To(Succeed())
+			again := MustSucceed(oldlayout.Read(old))
+			Expect(again[1].Leftovers).To(HaveLen(2))
+			Expect(again[1].Files).ToNot(HaveKey(uint16(2)))
+			Expect(oldlayout.Write(mem, again...)).To(Succeed())
+			Expect(files(mem)).To(Equal(files(old)))
+		})
+
+	It("Should keep the meta.json that a directory holds, as the old layout writes it "+
+		"once", func(ctx SpecContext) {
+		mem := xfs.NewMem()
+		keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+		Expect(oldlayout.Write(mem, keys...)).To(Succeed())
+		renamed := keys[0]
+		renamed.Channel.Name = "other"
+		Expect(oldlayout.Write(mem, renamed)).To(Succeed())
+		Expect(files(mem)).To(Equal(files(fixture("one-run"))))
+	})
+
+	It("Should sync nothing, so a crash can lose every write", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		keys := MustSucceed(oldlayout.Read(fixture("one-run")))
+		Expect(oldlayout.Write(disk, keys...)).To(Succeed())
+		image := MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1}))
+		Expect(files(image)).To(BeEmpty())
+		disk.Writeback()
+		Expect(files(MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1})))).
+			To(Equal(files(fixture("one-run"))))
+	})
+})
