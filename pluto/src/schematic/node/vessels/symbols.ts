@@ -28,6 +28,17 @@ export const BUILTINS = {
   t_junction: TJunction.SYMBOL,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
+/** TeeBody is what a tee draws over its joint in place of an ends look. */
+export type TeeBody = "olet" | "block";
+
+/** TEE_BODIES maps the name of each built-in tee that draws a body to that body. */
+export const TEE_BODIES: ReadonlyMap<string, TeeBody> = new Map(
+  Object.entries({
+    block_tee: "block",
+    olet_tee: "olet",
+  } as const satisfies Partial<Record<keyof typeof BUILTINS, TeeBody>>),
+);
+
 /** NAMES maps the name of each built-in symbol to its names. */
 export const NAMES = {
   block_tee: { name: "Block tee", label: "" },
