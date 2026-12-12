@@ -25,7 +25,7 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
-import { PARTS } from "@/schematic/node/builtins";
+import { fixedEnds } from "@/schematic/node/builtins";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
@@ -547,8 +547,7 @@ const ControlForm = (): ReactElement => {
 
 const StyleForm = (): ReactElement => {
   const ref = Base.useFieldValue(path.spec);
-  // A line part takes its pipe to its center and draws its own ends.
-  const part = ref.type === "builtin" && PARTS.has(ref.name);
+  const fixed = ref.type === "builtin" && fixedEnds(ref.name);
   return (
     <Base.Sections x>
       <Base.Section title="Appearance">
@@ -560,7 +559,7 @@ const StyleForm = (): ReactElement => {
           padHelpText={false}
         />
         <Orientation.Field path={path} hideOuter label="Orientation" />
-        {!part && <NodeForm.EndsField />}
+        {!fixed && <NodeForm.EndsField />}
       </Base.Section>
     </Base.Sections>
   );

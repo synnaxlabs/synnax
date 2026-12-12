@@ -337,9 +337,9 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         deltas.set(node.id, xy.sub(node.position, at));
     }
     const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
-    // A pipe draws the ends look of the symbol it meets at a handle. A line part or a
-    // junction takes the pipe to its center and draws its own look, and a tank draws
-    // the flange of its nozzle in its own color.
+    // A pipe draws the ends look of the symbol it meets at a handle. A line part takes
+    // the pipe to its center and draws its own look, a tee's look draws on its arms,
+    // and a tank draws the flange of its nozzle in its own color.
     const fittingOf = (node: string): schematic.Ends | undefined => {
       const config = nodeConfigs.get(node) as Node.Config | undefined;
       if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")

@@ -492,18 +492,25 @@ describe("Lines.layout", () => {
   });
 
   describe("tee fittings", () => {
-    const tee = (fitting: Lines.Body["fitting"], wide = false) => {
+    // tee lays out a run from a to b through a tee, and a branch down to c. wide sets
+    // which arms of the run draw a size wider than the branch.
+    const tee = (
+      fitting: Lines.Body["fitting"],
+      wide: "none" | "left" | "both" = "none",
+    ) => {
       const j = {
         ...body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 }),
         fitting,
       };
       const below = body("c", { x: 200, y: 200 });
-      const main = wide ? { width: Lines.tubeWidth(3), strokeWidth: 3 } : {};
+      const sized = { width: Lines.tubeWidth(3), strokeWidth: 3 };
+      const left = wide === "none" ? {} : sized;
+      const right = wide === "both" ? sized : {};
       return layout(
         [A, B, j, below],
         [
-          pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left"), main),
-          pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left"), main),
+          pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left"), left),
+          pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left"), right),
           pipe("jc", end("j", 220, 25, "bottom"), end("c", 220, 200, "top")),
         ],
       );
@@ -525,13 +532,20 @@ describe("Lines.layout", () => {
     });
 
     it("should draw a block once, on the widest arm", () => {
-      const lines = tee("block", true);
+      const lines = tee("block", "both");
       const looks = [...lines.values()].flatMap((ln) =>
         (ln.fittings ?? []).filter((f) => f?.look === "block"),
       );
       expect(looks).toEqual([
         { look: "block", at: 0, half: Lines.tubeWidth(3) / 2 + 3.5 },
       ]);
+    });
+
+    it("should draw a thin run's look at the size of the wide run it meets", () => {
+      const lines = tee("welded", "left");
+      expect(lines.get("aj")!.fittings?.[1]?.half).toBeUndefined();
+      expect(lines.get("jb")!.fittings?.[0]?.half).toBe(Lines.tubeWidth(3) / 2);
+      expect(lines.get("jc")!.fittings?.[0]?.half).toBeUndefined();
     });
 
     it("should draw nothing at a plain tee", () => {
