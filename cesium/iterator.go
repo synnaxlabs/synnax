@@ -56,8 +56,8 @@ type IteratorConfig struct {
 type Iterator struct {
 	internal []*unary.Iterator
 	// cache is shared by every iterator in internal, so channels on one index resolve
-	// each index lookup once. It is reset before each call and each chunk, because
-	// writes can change the index between them.
+	// each index lookup once. It is reset before each seek, Next, Prev, and chunk,
+	// because writes can change the index between them.
 	cache *index.Cache
 	// stamps is shared by every iterator in internal, so timed channels on one clock
 	// read the stamps of each segment once. It is nil when no channel is timed. Only a
