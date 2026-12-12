@@ -1116,14 +1116,21 @@ var _ = Describe("Writer", func() {
 					"calc_nested",
 					"return calc_stored + 1",
 				)
+				chs["via_index"] = calculated(
+					ctx,
+					"via_index",
+					"return f32(calc_stored_time)",
+				)
 				return chs
 			}
 
-			DescribeTable("Should pick by whether the reads of a calculated input "+
-				"reach a stored channel", func(ctx SpecContext, expression, want string) {
-				chs := chains(ctx)
-				Expect(primaryOf(ctx, expression)).To(Equal(new(chs[want].Key())))
-			},
+			DescribeTable(
+				"Should pick by whether the reads of a calculated input "+
+					"reach a stored channel",
+				func(ctx SpecContext, expression, want string) {
+					chs := chains(ctx)
+					Expect(primaryOf(ctx, expression)).To(Equal(new(chs[want].Key())))
+				},
 				Entry("a calculation that reaches one beside one that does not",
 					"return sum_virtual + calc_stored", "calc_stored"),
 				Entry("the first input when no calculation reaches one",
@@ -1132,6 +1139,12 @@ var _ = Describe("Writer", func() {
 					"return sum_virtual + calc_nested", "calc_nested"),
 				Entry("not by a stored channel that only resets an operation",
 					"return live + sum_reset", "live"),
+				Entry(
+					"not by a calculation that reads only the index of a calculation "+
+						"that reaches one",
+					"return via_index + calc_stored",
+					"calc_stored",
+				),
 			)
 
 			DescribeTable(
