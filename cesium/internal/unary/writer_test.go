@@ -258,8 +258,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						},
 					)
 					DescribeTable(
-						"Should end a held commit with a zero end at the end of a later "+
-							"commit of an unstored writer",
+						"Should end a held commit with a zero end at its own last "+
+							"sample after a later commit of an unstored writer",
 						func(ctx SpecContext, committed bool) {
 							live := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
 								Start: 10 * telem.SecondTS,
@@ -303,6 +303,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
 							Expect(f.SeriesAt(0)).
 								To(MatchSeriesData(telem.NewSeriesSecondsTSV(10)))
+							Expect(f.SeriesAt(0).TimeRange).
+								To(Equal((10 * telem.SecondTS).SpanRange(1)))
 						},
 						Entry("with no commit of its own", false),
 						Entry("after a commit of its own", true),

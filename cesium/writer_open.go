@@ -62,9 +62,11 @@ type WriterConfig struct {
 	// writer does, and write no sample to disk. It does not check the order of the
 	// clock's stamps. It stamps its series in an alignment domain of its own. On the
 	// pointer log layout it takes no claim, so it opens beside a writer of the same
-	// channels and at any start. On the old layout, a writer of channels without their
-	// clock commits even when the clock holds no stamp for its last sample: the commit
-	// then ends where the last one ended.
+	// channels and at any start. On the old layout, its commit ends the stored data of
+	// each channel at the last stored sample that the commit holds, never at its own
+	// stamps, and Commit still returns the end of its own stamps. A writer of channels
+	// without their clock commits even when the clock holds no stamp for its last
+	// sample: Commit then returns the end of the last commit.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Unstored bool

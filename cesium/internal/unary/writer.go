@@ -30,8 +30,9 @@ import (
 type WriterConfig struct {
 	// Unstored makes the writer claim, stamp, and commit its series and write no byte
 	// to disk. It does not check the order of an index series. It writes only at the
-	// alignments that its caller gives, and never moves the next position of the domain
-	// that it shares with writers that store.
+	// alignments that its caller gives, and never moves the next position or the end of
+	// the domain that it shares with writers that store: a commit ends that domain at
+	// the last stored sample that it commits, and with none it leaves the end as it is.
 	//
 	// [OPTIONAL] - Defaults to false
 	Unstored *bool
@@ -1112,8 +1113,10 @@ func (w *Writer) commitEnd(
 	return end, nil
 }
 
-// commitAt commits the first k samples of the session of dw through end. The caller
-// holds the claim's lock.
+// commitAt commits the first k samples of the session of dw through end. An unstored
+// writer commits only those that the index stamps, through the stamp of the last of
+// them, and commits nothing when a commit already holds each of them. The caller holds
+// the claim's lock.
 func (w *Writer) commitAt(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -1123,6 +1126,23 @@ func (w *Writer) commitAt(
 ) error {
 	if *w.cfg.Bounded {
 		if err := w.claim.Reach(end); err != nil {
+			return err
+		}
+	}
+	if *w.cfg.Unstored {
+		n := dw.tracker.count(dw.Writer)
+		if !w.Channel.IsIndex && k > dw.session.committed {
+			stamped, err := w.stampedCount(ctx, dw, n)
+			if err != nil {
+				return err
+			}
+			k = min(k, stamped)
+		}
+		if k <= dw.session.committed {
+			return nil
+		}
+		var err error
+		if end, err = w.stampedEnd(ctx, dw, n, k); err != nil {
 			return err
 		}
 	}
