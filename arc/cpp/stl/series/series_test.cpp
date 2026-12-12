@@ -1439,8 +1439,8 @@ TEST(SeriesModule, CompareLengthMismatchTraps) {
         );
 }
 
-TEST(SeriesModule, SliceExtractsSubrange) {
-    Fixture f{std::string(MISC_WAT)};
+/// @brief returns the handle of a new series of 10, 20, 30, 40.
+int32_t create_four(Fixture &f) {
     auto h_r = f.get("create_empty_i32")
                    .call(f.store, {wasmtime::Val(int32_t{4})})
                    .unwrap();
@@ -1455,15 +1455,20 @@ TEST(SeriesModule, SliceExtractsSubrange) {
             )
             .unwrap();
     }
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(h),
-                           wasmtime::Val(int32_t{1}),
-                           wasmtime::Val(int32_t{3})}
-                      )
-                      .unwrap();
-    auto rh = result[0].i32();
+    return h;
+}
+
+/// @brief returns the handle of the slice of the series h from start to end.
+int32_t slice(Fixture &f, const int32_t h, const int32_t start, const int32_t end) {
+    return f.get("slice")
+        .call(f.store, {wasmtime::Val(h), wasmtime::Val(start), wasmtime::Val(end)})
+        .unwrap()[0]
+        .i32();
+}
+
+TEST(SeriesModule, SliceExtractsSubrange) {
+    Fixture f{std::string(MISC_WAT)};
+    auto rh = slice(f, create_four(f), 1, 3);
     EXPECT_GT(rh, 0);
     auto *s = f.state->get(rh);
     ASSERT_NE(s, nullptr);
@@ -1480,41 +1485,13 @@ TEST(SeriesModule, SliceExtractsSubrange) {
 
 TEST(SeriesModule, SliceNullHandleReturnsZero) {
     Fixture f{std::string(MISC_WAT)};
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(int32_t{999}),
-                           wasmtime::Val(int32_t{0}),
-                           wasmtime::Val(int32_t{1})}
-                      )
-                      .unwrap();
-    EXPECT_EQ(result[0].i32(), 0);
+    EXPECT_EQ(slice(f, 999, 0, 1), 0);
 }
 
 /// @brief slices a series of 10, 20, 30, 40 from start to end and returns the values of
 /// the result.
 std::vector<int32_t> slice_of_four(Fixture &f, const int32_t start, const int32_t end) {
-    auto h_r = f.get("create_empty_i32")
-                   .call(f.store, {wasmtime::Val(int32_t{4})})
-                   .unwrap();
-    auto h = h_r[0].i32();
-    for (int32_t i = 0; i < 4; i++) {
-        (void) f.get("set_element_i32")
-            .call(
-                f.store,
-                {wasmtime::Val(h),
-                 wasmtime::Val(i),
-                 wasmtime::Val(int32_t{(i + 1) * 10})}
-            )
-            .unwrap();
-    }
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(h), wasmtime::Val(start), wasmtime::Val(end)}
-                      )
-                      .unwrap();
-    const auto *s = f.state->get(result[0].i32());
+    const auto *s = f.state->get(slice(f, create_four(f), start, end));
     if (s == nullptr) throw std::runtime_error("slice returned no series");
     std::vector<int32_t> values;
     values.reserve(s->size());
@@ -1554,29 +1531,8 @@ TEST(SeriesModule, SliceStartPastLengthGivesEmptySeries) {
 /// @brief it should give a slice its own data.
 TEST(SeriesModule, SliceHasItsOwnData) {
     Fixture f{std::string(MISC_WAT)};
-    auto h_r = f.get("create_empty_i32")
-                   .call(f.store, {wasmtime::Val(int32_t{4})})
-                   .unwrap();
-    auto h = h_r[0].i32();
-    for (int32_t i = 0; i < 4; i++) {
-        (void) f.get("set_element_i32")
-            .call(
-                f.store,
-                {wasmtime::Val(h),
-                 wasmtime::Val(i),
-                 wasmtime::Val(int32_t{(i + 1) * 10})}
-            )
-            .unwrap();
-    }
-    auto result = f.get("slice")
-                      .call(
-                          f.store,
-                          {wasmtime::Val(h),
-                           wasmtime::Val(int32_t{1}),
-                           wasmtime::Val(int32_t{3})}
-                      )
-                      .unwrap();
-    auto sliced = result[0].i32();
+    const auto h = create_four(f);
+    auto sliced = slice(f, h, 1, 3);
     (void) f.get("set_element_i32")
         .call(
             f.store,

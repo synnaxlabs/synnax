@@ -9,10 +9,10 @@
 
 """Server-log capture helpers.
 
-The Synnax server's stdout/stderr is redirected to a log file by the
-``start_core`` scripts (``~/synnax-data/synnax-core.log`` by default; overridable
-via ``SYNNAX_SERVER_LOG``, which the conductor reads at start). The conductor doesn't
-own that lifecycle. It just reads the file at run-boundary times to compose the bundle.
+The Synnax server's stdout/stderr is redirected to a log file by the ``start_core``
+scripts (``~/synnax-data/synnax-core.log`` by default; overridable via
+``SYNNAX_SERVER_LOG``, which the conductor reads at start). The conductor does not
+own that lifecycle. It reads the file at run-boundary times to compose the bundle.
 
 Per-test slicing uses byte offsets rather than timestamp parsing so that it
 works regardless of whether the server is configured for text or JSON logging.

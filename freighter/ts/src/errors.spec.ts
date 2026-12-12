@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors } from "@synnaxlabs/x";
-import { describe, expect, test } from "vitest";
+import { binary, errors, url } from "@synnaxlabs/x";
+import { beforeAll, describe, expect, test } from "vitest";
 
 import {
   EOF,
+  HTTPClient,
   Interrupted,
   NoTLS,
   StreamClosed,
@@ -21,6 +22,26 @@ import {
 } from "@/index";
 
 describe("errors", () => {
+  // A transport registers the decoders of Freighter's errors.
+  beforeAll(
+    () =>
+      new HTTPClient({
+        endpoint: new url.URL({ host: "localhost", port: 1 }),
+        codec: new binary.JSONCodec(),
+      }),
+  );
+
+  test("an unreachable target that the wire sends counts as delivered", () => {
+    const decoded = errors.decode(errors.encode(new Unreachable({ delivered: false })));
+    expect(decoded).toBeInstanceOf(Unreachable);
+    expect(decoded instanceof Unreachable && decoded.delivered).toBe(true);
+  });
+
+  test("an unreachable target counts as delivered by default", () => {
+    expect(new Unreachable().delivered).toBe(true);
+    expect(new Unreachable({ delivered: false }).delivered).toBe(false);
+  });
+
   test("encoding and decoding freighter errors", () => {
     [
       new EOF(),

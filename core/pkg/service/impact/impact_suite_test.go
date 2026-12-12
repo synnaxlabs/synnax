@@ -10,10 +10,12 @@
 package impact_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,4 +36,9 @@ func picksOf(picks map[string]impact.Effect) map[resource.ID]impact.Effect {
 		parsed[MustSucceed(resource.ParseID(text))] = pick
 	}
 	return parsed
+}
+
+// noNames returns an empty name for each of ids.
+func noNames(_ context.Context, _ gorp.Snapshot, ids []resource.ID) ([]string, error) {
+	return make([]string, len(ids)), nil
 }

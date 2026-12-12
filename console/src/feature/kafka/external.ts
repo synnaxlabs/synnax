@@ -8,6 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/kafka/cluster";
-export * from "@/feature/kafka/ContextMenuItems";
 export * from "@/feature/kafka/task";
 export * from "@/feature/kafka/tree";

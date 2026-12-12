@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -347,7 +348,17 @@ class LJMManager final : public Manager {
     /// opened again, so two racing opens of one device would let the loser's close
     /// kill the winner's connection.
     std::mutex open_mu;
-    std::map<std::string, std::weak_ptr<Device>> handles;
+    /// @brief a cached device and the signal its close fires when done.
+    struct Entry {
+        std::weak_ptr<Device> dev;
+        /// @brief ready once the last holder has closed the device. LJM returns the
+        /// same handle to an open that runs before the close ends, and the close would
+        /// then kill it.
+        std::shared_future<void> closed;
+    };
+    /// @brief keeps an entry after its device expires, so an open can wait on the
+    /// close.
+    std::map<std::string, Entry> handles;
     std::shared_ptr<ljm::API> ljm;
     /// @brief opens a device when no holder remains.
     Opener open;
@@ -358,9 +369,19 @@ class LJMManager final : public Manager {
         std::lock_guard lock(this->mu);
         const auto it = this->handles.find(serial_number);
         if (it == this->handles.end()) return nullptr;
-        if (auto existing = it->second.lock()) return existing;
-        this->handles.erase(it);
-        return nullptr;
+        return it->second.dev.lock();
+    }
+
+    /// @brief waits until the last close of the device with the serial number ends.
+    void wait_closed(const std::string &serial_number) {
+        std::shared_future<void> closed;
+        {
+            std::lock_guard lock(this->mu);
+            const auto it = this->handles.find(serial_number);
+            if (it == this->handles.end()) return;
+            closed = it->second.closed;
+        }
+        closed.wait();
     }
 
 public:
@@ -424,6 +445,8 @@ public:
         // A racing caller may have opened the device while we waited.
         if (auto existing = this->cached(serial_number))
             return {existing, x::errors::NIL};
+        // Only an open can start a close, so none can start while we hold open_mu.
+        this->wait_closed(serial_number);
         auto [dev, open_err] = this->open(serial_number);
         if (open_err) return {nullptr, open_err};
         // A stream outlives the process that started it, and no caller holds this new
@@ -431,9 +454,20 @@ public:
         if (const auto stop_err = dev->e_stream_stop();
             stop_err && !stop_err.matches(ljm::STREAM_NOT_RUNNING))
             return {nullptr, stop_err};
+        auto closed = std::make_shared<std::promise<void>>();
+        Entry entry{.closed = closed->get_future().share()};
+        Device *raw = dev.get();
+        std::shared_ptr<Device> held(
+            raw,
+            [opened = std::move(dev), closed](Device *) mutable {
+                opened.reset();
+                closed->set_value();
+            }
+        );
+        entry.dev = held;
         std::lock_guard lock(this->mu);
-        this->handles[serial_number] = dev;
-        return {dev, x::errors::NIL};
+        this->handles[serial_number] = std::move(entry);
+        return {held, x::errors::NIL};
     }
 };
 }

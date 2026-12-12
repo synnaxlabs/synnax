@@ -28,13 +28,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// crashPoint copies the disk at the first write to a log file once it is armed, as a
-// crash just before that write leaves the disk, and keeps the path of the file that was
-// synced last before it.
+// crashPoint copies the disk at the first write to a log file after a segment sync
+// once it is armed, as a crash just before that write leaves the disk, and keeps the
+// path of that segment file. The log owner writes and syncs idle marks in the
+// background, so a log write or sync before the segment sync is not the crash point.
 type crashPoint struct {
 	mu         sync.Mutex
 	root       xfs.FS
 	armed      bool
+	segSynced  bool
 	image      xfs.FS
 	err        error
 	lastSynced string
@@ -50,7 +52,7 @@ func (c *crashPoint) arm() {
 func (c *crashPoint) take() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.armed || c.image != nil {
+	if !c.segSynced || c.image != nil {
 		return
 	}
 	c.image = xfs.NewMem()
@@ -95,9 +97,10 @@ func (f crashPointFile) WriteAt(p []byte, off int64) (int, error) {
 
 func (f crashPointFile) Sync() error {
 	err := f.File.Sync()
-	if err == nil {
+	if err == nil && strings.HasSuffix(f.path, ".seg") {
 		f.c.mu.Lock()
 		f.c.lastSynced = f.path
+		f.c.segSynced = f.c.armed
 		f.c.mu.Unlock()
 	}
 	return err

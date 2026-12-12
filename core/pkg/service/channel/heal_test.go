@@ -173,24 +173,14 @@ var _ = Describe("Heal", func() {
 	}
 	createCalculated := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		idx := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+		calc := channel.Channel{
+			Name:        name,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
 		}
-		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		calc := channel.Channel{Name: name}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			w := svc.NewWriter(tx)
-			if err := w.Create(ctx, &idx); err != nil {
-				return err
-			}
-			data.LocalIndex = idx.LocalKey
-			if err := w.Create(ctx, &data); err != nil {
-				return err
-			}
-			calc.Expression = "return " + data.Name
-			return w.Create(ctx, &calc)
+			return svc.NewWriter(tx).Create(ctx, &calc, channel.FreeIndex())
 		})).To(Succeed())
 		return calc
 	}

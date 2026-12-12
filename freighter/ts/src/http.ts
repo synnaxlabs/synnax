@@ -23,7 +23,7 @@ import {
   type FetchInit,
   type FetchResponse,
 } from "@/connector";
-import { asTLSFailure, Timeout, Unreachable } from "@/errors";
+import { asTLSFailure, registerErrors, Timeout, Unreachable } from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
 import type { UnaryClient } from "@/unary";
@@ -64,27 +64,40 @@ const DENO_TCP_CONNECT_ERROR = "client error (Connect): tcp connect error";
 // Undici's ProxyAgent fails with this when the proxy cannot reach the target.
 const PROXY_TUNNEL_FAILURE = /^Proxy response \(50[234]\) !== 200 when HTTP Tunneling$/;
 
-const shouldCastToUnreachable = (
-  err: Error & { code?: unknown; errno?: unknown },
-): boolean => {
-  // First try Node/Undici codes.
+// These codes come before the connection opens, so the request was never sent.
+const UNSENT_CODES = new Set(["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+
+type CodedError = Error & { code?: unknown; errno?: unknown };
+
+const errorCode = (err: CodedError): unknown => {
   const causeCode =
     typeof err.cause === "object" && err.cause !== null && "code" in err.cause
       ? err.cause.code
       : undefined;
-  const code = causeCode ?? err.code ?? err.errno;
-  if (typeof code === "string" && UNREACHABLE_CODES.has(code)) return true;
+  return causeCode ?? err.code ?? err.errno;
+};
 
-  // Deno's fetch error has no code, so its cause message is the only signal. The text
-  // stops at "tcp connect error" so that TLS and DNS failures do not match.
-  if (
-    err.name === "TypeError" &&
-    err.cause instanceof Error &&
-    err.cause.message.includes(DENO_TCP_CONNECT_ERROR)
-  )
-    return true;
+// Deno's fetch error has no code, so its cause message is the only signal. The text
+// stops at "tcp connect error" so that TLS and DNS failures do not match.
+const isDenoConnectFailure = (err: Error): boolean =>
+  err.name === "TypeError" &&
+  err.cause instanceof Error &&
+  err.cause.message.includes(DENO_TCP_CONNECT_ERROR);
+
+const shouldCastToUnreachable = (err: CodedError): boolean => {
+  const code = errorCode(err);
+  if (typeof code === "string" && UNREACHABLE_CODES.has(code)) return true;
+  if (isDenoConnectFailure(err)) return true;
   if (isProxyTunnelFailure(err.cause)) return true;
   return isBrowserFetchFailure(err);
+};
+
+// A failure proves the target did not receive the request only when the connection
+// to it never opened. A browser hides the cause, so its failures prove nothing.
+const isUnsent = (err: CodedError): boolean => {
+  const code = errorCode(err);
+  if (typeof code === "string" && UNSENT_CODES.has(code)) return true;
+  return isDenoConnectFailure(err) || isProxyTunnelFailure(err.cause);
 };
 
 const isProxyTunnelFailure = (err: unknown): boolean =>
@@ -111,6 +124,27 @@ const isGoAwayRefusal = (err: unknown): boolean =>
 
 const BROWSER_CERTIFICATE_HINT =
   "The server may be down, or the browser may not trust its certificate";
+
+const MIXED_CONTENT_HINT =
+  "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
+  "with TLS, or load the page over HTTP";
+
+// Browsers let a page over HTTPS reach a loopback host without TLS.
+const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$|\.localhost$/i;
+
+const blocksMixedContent = (target: url.URL): boolean =>
+  target.protocol === "http" &&
+  typeof location !== "undefined" &&
+  location.protocol === "https:" &&
+  !LOOPBACK.test(target.host);
+
+// A body read failure comes after the TLS handshake.
+const browserHint = (target: url.URL, err: Error, delivered: boolean) => {
+  if (delivered || !isBrowserFetchFailure(err)) return undefined;
+  if (target.protocol === "https") return BROWSER_CERTIFICATE_HINT;
+  if (blocksMixedContent(target)) return MIXED_CONTENT_HINT;
+  return undefined;
+};
 
 const HTTP_STATUS_BAD_REQUEST = 400;
 
@@ -217,6 +251,7 @@ export class HTTPClient
     connector = defaultConnector(),
   }: HTTPClientConfig) {
     super();
+    registerErrors();
     this.endpoint = endpoint.replace({ protocol: secure ? "https" : "http" });
     this.encoder = codec;
     this.timeout = limitOf(timeout);
@@ -384,16 +419,13 @@ export class HTTPClient
     target: string,
     request: FetchInit,
   ): Promise<FetchResponse> {
-    const cast = (e: unknown, delivered: boolean): Error => {
+    const cast = (e: unknown, answered: boolean): Error => {
       const err = errors.fromUnknown(e);
       const tls = asTLSFailure(err, url);
       if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
-      // A body read failure comes after the TLS handshake.
-      const hint =
-        url.protocol === "https" && !delivered && isBrowserFetchFailure(err)
-          ? BROWSER_CERTIFICATE_HINT
-          : undefined;
+      const hint = browserHint(url, err, answered);
+      const delivered = answered || !isUnsent(err);
       return new Unreachable({ url, cause: err, delivered, hint });
     };
     const send = async (replayable: boolean): Promise<FetchResponse> => {

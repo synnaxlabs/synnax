@@ -191,9 +191,13 @@ const UNREACHABLE: Record<Step, string> = {
   apply: "Check the connection to the Core, then press Delete again.",
 };
 
-/** The next step when the Core may have the delete but no answer came back. */
+/**
+ * The next step when the Core may have the delete but no answer came back. A browser
+ * cannot tell a Core that is down from one that got the delete, so this covers both.
+ */
 const UNANSWERED =
-  "The Core can still apply the delete. The Channels list shows the outcome.";
+  "The Core can still apply the delete, or it did not get it. Check the connection " +
+  "to the Core and the Channels list before you press Delete again.";
 
 /** Reports whether err leaves the Core holding a request that it can still apply. */
 const unanswered = (err: unknown): boolean =>
@@ -259,6 +263,7 @@ interface ResolvedEntry {
 const TYPE_ICONS: Partial<Record<resource.Type, Icon.FC>> = {
   status: Icon.Status,
   channel: Icon.Channel,
+  calculation: Icon.Calculation,
 };
 
 /** Returns the name of the record of r, or the path of the deleted channel. */
@@ -267,7 +272,7 @@ const nameOf = (r: Pick<ResolvedEntry, "entry" | "resource">): string =>
 
 /** Orders entries by name, then by record, so equal names keep one order. */
 const ENTRY_ORDER = compare.chain<ResolvedEntry>(
-  compare.by(nameOf),
+  compare.by(nameOf, compare.natural),
   compare.by((r) => r.key),
 );
 

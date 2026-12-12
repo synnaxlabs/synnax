@@ -11,6 +11,7 @@ package gorp
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -56,6 +57,10 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// a key the table has not issued yet does not. A Weak reference may point at the
 	// table only when Issued is set.
 	Issued func(k K) bool
+	// IdempotencyData is true when the table's idempotency records hold data. Each
+	// delete of an entry, a cascade included, then clears the data of every record
+	// whose create made the entry.
+	IdempotencyData bool
 	// Instrumentation is used for migration and populate logging.
 	alamos.Instrumentation
 }
@@ -90,6 +95,8 @@ type Table[K Key, E Entry[K]] struct {
 	onTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// issuedKey is TableConfig.Issued.
 	issuedKey func(k K) bool
+	// idempotencyData is TableConfig.IdempotencyData.
+	idempotencyData bool
 }
 
 // Close stops the populate of the indexes of the table, waits for it to return, and
@@ -132,15 +139,16 @@ func OpenTable[K Key, E Entry[K]](
 		)
 	}
 	t := &Table[K, E]{
-		db:          cfg.DB,
-		keyPrefix:   key.NamedPrefix(typeName),
-		typeName:    typeName,
-		indexes:     slices.Clone(cfg.Indexes),
-		name:        cfg.Name,
-		references:  cfg.References,
-		onRewrite:   cfg.OnRewrite,
-		onTargetSet: cfg.OnTargetSet,
-		issuedKey:   cfg.Issued,
+		db:              cfg.DB,
+		keyPrefix:       key.NamedPrefix(typeName),
+		typeName:        typeName,
+		indexes:         slices.Clone(cfg.Indexes),
+		name:            cfg.Name,
+		references:      cfg.References,
+		onRewrite:       cfg.OnRewrite,
+		onTargetSet:     cfg.OnTargetSet,
+		issuedKey:       cfg.Issued,
+		idempotencyData: cfg.IdempotencyData,
 	}
 	if t.name == "" {
 		t.name = typeName
@@ -257,8 +265,7 @@ func (t *Table[K, E]) runPopulate(
 }
 
 // NewCreate returns a Create query builder bound to this Table. Writes through the
-// returned query are visible to a Retrieve via idx.Filter in the same tx
-// (read-your-own-writes).
+// returned query are visible to a Retrieve via idx.Filter in the same tx.
 func (t *Table[K, E]) NewCreate() Create[K, E] {
 	c := NewCreate[K, E]()
 	c.keyPrefix = t.keyPrefix
@@ -282,8 +289,7 @@ func (t *Table[K, E]) NewRetrieve() Retrieve[K, E] {
 }
 
 // NewUpdate returns an Update query builder bound to this Table. Writes through the
-// returned query are visible to a Retrieve via idx.Filter in the same tx
-// (read-your-own-writes).
+// returned query are visible to a Retrieve via idx.Filter in the same tx.
 func (t *Table[K, E]) NewUpdate() Update[K, E] {
 	u := NewUpdate[K, E]()
 	u.retrieve.keyPrefix = t.keyPrefix
@@ -292,14 +298,15 @@ func (t *Table[K, E]) NewUpdate() Update[K, E] {
 }
 
 // NewDelete returns a Delete query builder bound to this Table. Deletions through the
-// returned query are visible to a Retrieve via idx.Filter in the same tx
-// (read-your-own-writes).
+// returned query are visible to a Retrieve via idx.Filter in the same tx.
 func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d := NewDelete[K, E]()
 	d.retrieve.keyPrefix = t.keyPrefix
 	d.table = t
 	return d
 }
+
+func (t *Table[K, E]) entryType() reflect.Type { return reflect.TypeFor[E]() }
 
 // overlaps reports whether a is a prefix of b or b is a prefix of a.
 func overlaps(a, b string) bool {

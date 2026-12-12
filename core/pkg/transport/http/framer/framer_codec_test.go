@@ -13,6 +13,7 @@ import (
 	"context"
 	"net"
 	nethttp "net/http"
+	"sync/atomic"
 	"time"
 
 	ws "github.com/fasthttp/websocket"
@@ -33,6 +34,20 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// countingResolver counts the calls that resolve the data types of channels.
+type countingResolver struct {
+	codec.ChannelResolver
+	calls atomic.Int32
+}
+
+func (r *countingResolver) RetrieveDataTypes(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]telem.DataType, error) {
+	r.calls.Add(1)
+	return r.ChannelResolver.RetrieveDataTypes(ctx, keys)
+}
 
 var _ = Describe("FramerCodec", func() {
 	Describe("Frame Write Request", func() {
@@ -59,7 +74,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.KeysSlice()).To(Equal([]channel.Key{1}))
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(1))
 			Expect(
-				resMsg.Payload.Frame.SeriesAt(0),
+				SeriesAt(resMsg.Payload.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
@@ -85,19 +100,22 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.KeysSlice()).To(Equal([]channel.Key{1, 2, 3}))
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(3))
 			Expect(
-				resMsg.Payload.Frame.SeriesAt(0),
+				SeriesAt(resMsg.Payload.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2)))
 			Expect(
-				resMsg.Payload.Frame.SeriesAt(1),
+				SeriesAt(resMsg.Payload.Frame, 1),
 			).To(MatchSeriesData(telem.NewSeriesV[float32](1.1, 2.2)))
 			Expect(
-				resMsg.Payload.Frame.SeriesAt(2),
+				SeriesAt(resMsg.Payload.Frame, 2),
 			).To(MatchSeriesData(telem.NewSeriesV[uint64](100, 200)))
 		})
 
-		It("Should encode and decode open command", func(ctx SpecContext) {
+		It("Should decode an open command without resolving its keys", func(
+			ctx SpecContext,
+		) {
 			keys := createVirtualChannels(ctx, 2)
-			cdec := codec.NewDynamic(apiChannelSvc)
+			resolver := &countingResolver{ChannelResolver: apiChannelSvc}
+			cdec := codec.NewDynamic(resolver)
 			v := framer.NewCodec(ctx, cdec)
 			req := framer.WriterRequest{
 				Command: apiframer.WriterCommandOpen,
@@ -111,6 +129,7 @@ var _ = Describe("FramerCodec", func() {
 			var resMsg http.WSMessage[framer.WriterRequest]
 			Expect(v.Decode(encoded, &resMsg)).To(Succeed())
 			Expect(cdec.Initialized()).To(BeTrue())
+			Expect(resolver.calls.Load()).To(BeZero())
 			Expect(resMsg.Payload.Command).To(Equal(apiframer.WriterCommandOpen))
 			Expect(resMsg.Payload.Config.Keys).To(Equal(keys))
 		})
@@ -317,7 +336,7 @@ var _ = Describe("FramerCodec", func() {
 				Expect(resEncoded[0]).To(Equal(uint8(255)))
 				var resDecoded http.WSMessage[framer.StreamerResponse]
 				Expect(v.Decode(resEncoded, &resDecoded)).To(Succeed())
-				Expect(resDecoded.Payload.Frame.SeriesAt(0)).
+				Expect(SeriesAt(resDecoded.Payload.Frame, 0)).
 					To(MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
 			},
 		)
@@ -374,7 +393,7 @@ var _ = Describe("FramerCodec", func() {
 				})
 				Expect(channel.Keys(second.Frame.KeysSlice())).To(Equal(b))
 				Expect(
-					second.Frame.SeriesAt(0),
+					SeriesAt(second.Frame, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 			},
 		)
@@ -423,7 +442,7 @@ var _ = Describe("FramerCodec", func() {
 			third := roundTrip(ofB(3))
 			Expect(channel.Keys(third.Frame.KeysSlice())).To(Equal(b))
 			Expect(
-				third.Frame.SeriesAt(0),
+				SeriesAt(third.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](3)))
 		})
 
@@ -484,7 +503,7 @@ var _ = Describe("FramerCodec", func() {
 				})
 				Expect(channel.Keys(second.Frame.KeysSlice())).To(Equal(b))
 				Expect(
-					second.Frame.SeriesAt(0),
+					SeriesAt(second.Frame, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
 			},
 		)
@@ -538,7 +557,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.KeysSlice()).To(Equal([]channel.Key{1}))
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(1))
 			Expect(
-				resMsg.Payload.Frame.SeriesAt(0),
+				SeriesAt(resMsg.Payload.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
@@ -561,10 +580,10 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.KeysSlice()).To(Equal([]channel.Key{1, 2}))
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(2))
 			Expect(
-				resMsg.Payload.Frame.SeriesAt(0),
+				SeriesAt(resMsg.Payload.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV(1.5, 2.5, 3.5)))
 			Expect(
-				resMsg.Payload.Frame.SeriesAt(1),
+				SeriesAt(resMsg.Payload.Frame, 1),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](1000, 2000, 3000)))
 		})
 		It("Should encode and decode empty frame", func(ctx SpecContext) {
@@ -682,7 +701,7 @@ var _ = Describe("FramerCodec", func() {
 				).To(Equal(apiframer.IteratorResponseVariantData))
 				Expect(resMsg.Payload.Frame.KeysSlice()).To(Equal([]channel.Key{1}))
 				Expect(
-					resMsg.Payload.Frame.SeriesAt(0),
+					SeriesAt(resMsg.Payload.Frame, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 			},
 		)
@@ -792,7 +811,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Ack).To(BeFalse())
 			Expect(resMsg.Payload.SeqNum).To(Equal(0))
 			Expect(
-				resMsg.Payload.Frame.SeriesAt(0),
+				SeriesAt(resMsg.Payload.Frame, 0),
 			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 	})
@@ -900,7 +919,7 @@ var _ = Describe("FramerCodec", func() {
 				var dec http.WSMessage[framer.IteratorResponse]
 				Expect(v.Decode(encoded, &dec)).To(Succeed())
 				Expect(
-					dec.Payload.Frame.SeriesAt(0),
+					SeriesAt(dec.Payload.Frame, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[int32](7, 8)))
 			},
 		)
