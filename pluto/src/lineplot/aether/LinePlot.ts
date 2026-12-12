@@ -28,7 +28,6 @@ import { range } from "@/lineplot/range/aether";
 import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { status } from "@/status/aether";
-import { canvas } from "@/vis/canvas/aether";
 import { draw2d } from "@/vis/draw2d";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
@@ -99,7 +98,7 @@ export const linePlotMethodsZ = {
 interface InternalState {
   handleError: status.ErrorHandler;
   renderCtx: render.Context;
-  pointer: canvas.PointerContext;
+  pointer: render.PointerContext;
   stopListeningRestore?: destructor.Destructor;
   stopListeningPointer?: destructor.Destructor;
   // The pointer was over the plot or one of its parts when it last moved.
@@ -196,7 +195,7 @@ export class LinePlot
     this.internal.stopListeningRestore = this.internal.renderCtx.onRestore(() => {
       if (this.state.visible) this.requestRender("layout");
     });
-    const pointer = canvas.PointerContext.use(ctx);
+    const pointer = render.PointerContext.use(ctx);
     this.internal.pointer = pointer;
     this.internal.stopListeningPointer?.();
     this.internal.stopListeningPointer = pointer.onChange(() => {
