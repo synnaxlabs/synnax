@@ -428,7 +428,7 @@ var _ = Describe("Iterator Behavior", func() {
 						}))
 						Expect(i.SeekFirst()).To(BeTrue())
 						Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
-						s := i.Value().SeriesAt(0)
+						s := SeriesAt(i.Value(), 0)
 						Expect(s).To(MatchSeriesData(telem.NewSeries(expected)))
 						Expect(s.Alignment).To(Equal(telem.NewAlignment(0, alignment)))
 						Expect(i.Close()).To(Succeed())
@@ -584,14 +584,14 @@ var _ = Describe("Iterator Behavior", func() {
 						if fwd {
 							Expect(i.SeekFirst()).To(BeTrue())
 							for i.Next(cesium.AutoSpan) {
-								got = append(got, i.Value().SeriesAt(0).TimeRange)
+								got = append(got, SeriesAt(i.Value(), 0).TimeRange)
 							}
 						} else {
 							Expect(i.SeekLast()).To(BeTrue())
 							for i.Prev(cesium.AutoSpan) {
 								got = append(
 									[]telem.TimeRange{
-										i.Value().SeriesAt(0).TimeRange,
+										SeriesAt(i.Value(), 0).TimeRange,
 									},
 									got...,
 								)
@@ -1306,7 +1306,7 @@ var _ = Describe("Iterator Behavior", func() {
 						(2 * telem.SecondTS).Range(3*telem.SecondTS),
 						data,
 					))
-					Expect(f.SeriesAt(0)).To(MatchSeriesData(
+					Expect(SeriesAt(f, 0)).To(MatchSeriesData(
 						telem.NewSeriesV[int64](20, 30, 40),
 					))
 				})
@@ -1341,7 +1341,7 @@ var _ = Describe("Iterator Behavior", func() {
 						(1 * telem.SecondTS).Range(2*telem.SecondTS),
 						data,
 					))
-					Expect(f.SeriesAt(0)).To(MatchSeriesData(
+					Expect(SeriesAt(f, 0)).To(MatchSeriesData(
 						telem.NewSeriesV[int64](10),
 					))
 				})
@@ -2133,7 +2133,7 @@ var _ = Describe("Iterator index lookups", func() {
 			GinkgoHelper()
 			Expect(i.SeekGE(7 * telem.SecondTS)).To(BeTrue())
 			Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
-			return i.Value().SeriesAt(0)
+			return SeriesAt(i.Value(), 0)
 		}
 		Expect(read()).To(MatchSeriesDataV[int64](
 			int64(7*telem.SecondTS),
