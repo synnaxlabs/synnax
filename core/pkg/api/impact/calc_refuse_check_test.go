@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -33,7 +34,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: applies that touch a calculation with a hidden channel",
+var _ = Describe(
+	"Check: applies that delete the output of a calculation with a hidden channel",
 	Ordered, ContinueOnFailure, func() {
 		var (
 			layer *service.Layer
@@ -117,19 +119,20 @@ var _ = Describe("Check: applies that touch a calculation with a hidden channel"
 				Records: []resource.ID{channel.ResourceID(ch.Key())},
 			}}
 		}
-		// expectKept checks that out and the calculation c remain.
-		expectKept := func(
+		// expectRemain checks whether out and the calculation c both remain.
+		expectRemain := func(
 			ctx SpecContext,
 			out channel.Channel,
 			c calculation.Calculation,
+			remain bool,
 		) {
 			GinkgoHelper()
 			Expect(layer.Channel.NewRetrieve().
 				Where(channel.MatchKeys(out.Key())).
-				Exists(ctx, db)).To(BeTrue(), "the output was deleted")
+				Exists(ctx, db)).To(Equal(remain), "whether the output remains")
 			Expect(layer.Calculation.NewRetrieve().
 				Where(calculation.MatchKeys(c.Key)).
-				Exists(ctx, db)).To(BeTrue(), "the calculation was deleted")
+				Exists(ctx, db)).To(Equal(remain), "whether the calculation remains")
 		}
 		// grant creates a user that may act on out and c, and on x, which c reads.
 		grant := func(
@@ -145,40 +148,88 @@ var _ = Describe("Check: applies that touch a calculation with a hidden channel"
 				calculation.ResourceID(c.Key),
 			)
 		}
+		// fixture is a calculation c with output out that links hidden, and a user u
+		// that may act on c, out, and each other channel of c.
+		type fixture struct {
+			hidden, out channel.Channel
+			c           calculation.Calculation
+			u           user.User
+		}
+		readsHidden := func(ctx SpecContext) fixture {
+			GinkgoHelper()
+			x := createChannel(ctx, telem.Float32T)
+			y := createChannel(ctx, telem.Float32T)
+			c, out := createCalc(ctx, "return "+x.Name+" + "+y.Name)
+			return fixture{hidden: y, out: out, c: c, u: grant(ctx, x, out, c)}
+		}
+		resetsHidden := func(ctx SpecContext) fixture {
+			GinkgoHelper()
+			x := createChannel(ctx, telem.Float32T)
+			r := createChannel(ctx, telem.BooleanT)
+			reset := r.Key()
+			c, out := createCalc(
+				ctx,
+				"return "+x.Name+" * 2",
+				calculation.Operation{Variant: calculation.AvgOperation{
+					Window: calculation.Window{Reset: &reset, Duration: telem.Second},
+				}},
+			)
+			return fixture{hidden: r, out: out, c: c, u: grant(ctx, x, out, c)}
+		}
 
-		It("Should refuse an apply with no token and no picks of a delete of the "+
-			"output of a calculation that reads a hidden channel",
-			func(ctx SpecContext) {
-				x := createChannel(ctx, telem.Float32T)
-				y := createChannel(ctx, telem.Float32T)
-				c, out := createCalc(ctx, "return "+x.Name+" + "+y.Name)
-				u := grant(ctx, x, out, c)
-				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-					Change: deleteOf(out),
-				})).Error().To(refused(y))
-				expectKept(ctx, out, c)
-			})
+		DescribeTable(
+			"Should delete the output and its calculation on an apply with no token "+
+				"and no picks, and show no entry",
+			func(ctx SpecContext, setup func(SpecContext) fixture) {
+				f := setup(ctx)
+				res := MustSucceed(apply(AuthedCtx(ctx, f.u), apiimpact.ApplyRequest{
+					Change: deleteOf(f.out),
+				}))
+				deleted, ok := res.Variant.(apiimpact.DeleteResponse)
+				Expect(ok).To(BeTrue())
+				Expect(deleted.Plan.Entries).To(BeEmpty())
+				Expect(deleted.Plan.Records).
+					To(ConsistOf(channel.ResourceID(f.out.Key())))
+				expectRemain(ctx, f.out, f.c, false)
+			},
+			Entry("a calculation that reads a hidden channel", readsHidden),
+			Entry("a calculation that a hidden channel resets", resetsHidden),
+		)
 
-		It("Should refuse an apply with no token and no picks of a delete of the "+
-			"output of a calculation that a hidden channel resets",
-			func(ctx SpecContext) {
-				x := createChannel(ctx, telem.Float32T)
-				r := createChannel(ctx, telem.BooleanT)
-				reset := r.Key()
-				c, out := createCalc(
+		DescribeTable("Should refuse an apply with a guessed token of a delete of the "+
+			"output, and keep the output and its calculation",
+			func(ctx SpecContext, setup func(SpecContext) fixture) {
+				f := setup(ctx)
+				Expect(apply(AuthedCtx(ctx, f.u), apiimpact.ApplyRequest{
+					Change: deleteOf(f.out),
+					Token:  "00",
+				})).Error().To(refused(f.hidden))
+				expectRemain(ctx, f.out, f.c, true)
+			},
+			Entry("a calculation that reads a hidden channel", readsHidden),
+			Entry("a calculation that a hidden channel resets", resetsHidden),
+		)
+
+		DescribeTable(
+			"Should refuse an apply with the token of the full plan of a delete of "+
+				"the output, and keep the output and its calculation",
+			func(ctx SpecContext, setup func(SpecContext) fixture) {
+				f := setup(ctx)
+				full := MustSucceed(layer.Impact.Plan(
 					ctx,
-					"return "+x.Name+" * 2",
-					calculation.Operation{Variant: calculation.AvgOperation{
-						Window: calculation.Window{
-							Reset:    &reset,
-							Duration: telem.Second,
-						},
-					}},
-				)
-				u := grant(ctx, x, out, c)
-				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-					Change: deleteOf(out),
-				})).Error().To(refused(r))
-				expectKept(ctx, out, c)
-			})
-	})
+					db,
+					[]resource.ID{channel.ResourceID(f.out.Key())},
+					impact.PlanOptions{},
+				))
+				Expect(full.Entries).ToNot(BeEmpty())
+				Expect(apply(AuthedCtx(ctx, f.u), apiimpact.ApplyRequest{
+					Change: deleteOf(f.out),
+					Token:  full.Token,
+				})).Error().To(refused(f.hidden))
+				expectRemain(ctx, f.out, f.c, true)
+			},
+			Entry("a calculation that reads a hidden channel", readsHidden),
+			Entry("a calculation that a hidden channel resets", resetsHidden),
+		)
+	},
+)
