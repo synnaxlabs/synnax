@@ -213,10 +213,11 @@ var _ = Describe("Routes", Ordered, func() {
 			},
 		}))
 		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
-			RBAC:    layer.RBAC,
-			Impact:  layer.Impact,
-			Tree:    tr,
-			Channel: layer.Channel,
+			RBAC:     layer.RBAC,
+			Impact:   layer.Impact,
+			Tree:     tr,
+			Channel:  layer.Channel,
+			Resource: layer.Resource,
 		}))
 		planned := make(chan error, 1)
 		armed.Store(true)
