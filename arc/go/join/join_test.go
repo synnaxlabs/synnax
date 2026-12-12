@@ -34,6 +34,15 @@ func stamps(alignment telem.Alignment, seconds ...float64) telem.Series {
 
 func values(vs ...float64) telem.Series { return telem.NewSeriesV(vs...) }
 
+// every returns the seconds from from to to, step apart.
+func every(from, to, step float64) []float64 {
+	var out []float64
+	for s := from; s <= to; s += step {
+		out = append(out, s)
+	}
+	return out
+}
+
 // floats returns the samples of a float64 series.
 func floats(s telem.Series) []float64 {
 	out := make([]float64, s.Len())
@@ -327,6 +336,65 @@ var _ = Describe("Join", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should join stamps in one call as it joins them one call each",
+			func(primary []float64, others [][]float64) {
+				read := func(each bool) join.Output {
+					j := newJoin(len(others)+1, 0, 0)
+					Expect(j.Push(0, values(primary...), stamps(0, primary...))).
+						To(Succeed())
+					for i, o := range others {
+						Expect(j.Push(i+1, values(o...), stamps(0, o...))).To(Succeed())
+					}
+					var out join.Output
+					if each {
+						for _, s := range primary {
+							j.Next(telem.TimeStamp(s*float64(telem.Second)), &out)
+						}
+					}
+					j.Next(telem.TimeStampMax, &out)
+					return out
+				}
+				once, each := read(false), read(true)
+				onceSamples, onceRuns := samples(once)
+				eachSamples, eachRuns := samples(each)
+				Expect(onceSamples).To(Equal(eachSamples))
+				Expect(onceRuns).To(Equal(eachRuns))
+				Expect(once.Dropped).To(Equal(each.Dropped))
+				Expect(once.Stale).To(Equal(each.Stale))
+			},
+			Entry(
+				"an input on the primary's clock that misses one stamp",
+				every(1, 10, 1),
+				[][]float64{append(every(1, 4, 1), every(6, 10, 1)...)},
+			),
+			Entry(
+				"a held sample that expires inside the stretch",
+				every(1, 20, 1),
+				[][]float64{every(1, 20, 1), every(0, 5, 1)},
+			),
+			Entry(
+				"a stretch that ends at an input's sample between two stamps",
+				every(1, 10, 1),
+				[][]float64{every(1, 10, 1), every(0.5, 8.5, 2)},
+			),
+			Entry(
+				"a held sample that gives way to the next at a stamp in the stretch",
+				every(1, 12, 1),
+				[][]float64{every(0, 9, 3)},
+			),
+			Entry(
+				"an input with no sample before the first stamps",
+				every(1, 10, 1),
+				[][]float64{every(4, 10, 1)},
+			),
+			Entry(
+				"an input on the primary's clock that stops after its rate changes",
+				append(every(0, 30, 2), 31, 32, 33, 40, 41),
+				[][]float64{append(every(0, 30, 2), 31, 32, 33)},
+			),
+		)
+
 		Describe("Hold limit", func() {
 			// steady returns n values of one input, one per second from second 1.
 			steady := func(n int) (telem.Series, telem.Series) {
@@ -360,6 +428,32 @@ var _ = Describe("Join", func() {
 					}))
 					Expect(runs).To(Equal([]int{0, 0, 1}))
 					Expect(out.Dropped).To(Equal(1))
+				},
+			)
+
+			It(
+				"Should hold an input on the primary's clock by its last 16 intervals",
+				func() {
+					j := newJoin(2, 0, 0)
+					// 16 intervals that alternate 3 s and 1 s have a median of 2 s, so
+					// the
+					// limit is 6 s. Without the oldest one, the rate is not steady.
+					ss := []float64{0}
+					for i := range 16 {
+						ss = append(ss, ss[i]+float64(3-2*(i%2)))
+					}
+					Expect(j.Push(1, values(ss...), stamps(0, ss...))).To(Succeed())
+					ps := append(slices.Clone(ss), 36, 38, 39)
+					Expect(j.Push(0, values(ps...), stamps(0, ps...))).To(Succeed())
+					var out join.Output
+					j.Next(telem.TimeStampMax, &out)
+					got, _ := samples(out)
+					Expect(got).To(HaveLen(19))
+					Expect(got[18]).To(Equal(sample{38, 18, []float64{38, 32}}))
+					Expect(out.Dropped).To(Equal(1))
+					Expect(
+						out.Stale,
+					).To(Equal([]join.Stale{{Input: 1, Limit: 6 * telem.Second}}))
 				},
 			)
 
@@ -779,6 +873,31 @@ var _ = Describe("Join", func() {
 				Expect(gotSamples).To(Equal(wantSamples))
 				Expect(got.Dropped).To(Equal(2))
 				Expect(got.Dropped).To(Equal(want.Dropped))
+			},
+		)
+
+		It(
+			"Should judge the last sample of an input on the primary's clock by arrival",
+			func() {
+				j := newLive(0)
+				Expect(
+					j.Push(1, values(1, 2, 3, 4, 5), stamps(0, 1, 2, 3, 4, 5)),
+				).To(Succeed())
+				now = seconds(10)
+				Expect(
+					j.Push(0, values(1, 2, 3, 4, 5), stamps(0, 1, 2, 3, 4, 5)),
+				).To(Succeed())
+				var out join.Output
+				j.Next(telem.TimeStampMax, &out)
+				got, _ := samples(out)
+				// The input's frame arrived 10 s before the primary's, past its 3 s
+				// window, so its last sample is not valid. Each earlier sample has one
+				// after it.
+				Expect(got).To(HaveLen(4))
+				Expect(out.Dropped).To(Equal(1))
+				Expect(
+					out.Stale,
+				).To(Equal([]join.Stale{{Input: 1, Limit: 3 * telem.Second}}))
 			},
 		)
 
