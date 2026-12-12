@@ -275,27 +275,52 @@ var _ = Describe("Group", func() {
 				})).Error().To(MatchError(domain.ErrWriteConflict))
 			})
 
-		It("Should show an unpublished commit once its writer closes",
+		It(
+			"Should hide an unpublished commit after its writer closes, until the "+
+				"group publishes",
 			func(ctx SpecContext) {
 				var g domain.Group
 				w := openWriter(ctx, 10)
 				commitIn(ctx, w, 20, &g)
 				Expect(w.Close()).To(Succeed())
-				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-			})
-
-		It(
-			"Should show an unpublished commit once its writer commits to another domain",
-			func(ctx SpecContext) {
-				var g domain.Group
-				w := openWriter(ctx, 10)
-				commitIn(ctx, w, 20, &g)
-				Expect(w.Finish(ctx)).To(Succeed())
-				Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
-				commitIn(ctx, w, 40, &g)
+				Expect(visible(ctx)).To(BeEmpty())
+				g.Publish()
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 			},
 		)
+
+		It("Should hide the unpublished commits of a writer that moves to another "+
+			"domain, until the group publishes", func(ctx SpecContext) {
+			var g domain.Group
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, &g)
+			Expect(w.Finish(ctx)).To(Succeed())
+			Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
+			commitIn(ctx, w, 40, &g)
+			Expect(visible(ctx)).To(BeEmpty())
+			g.Publish()
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{
+				seconds(10, 20),
+				seconds(30, 40),
+			}))
+		})
+
+		It("Should hide an unpublished commit after a writer of another group commits "+
+			"to another domain, until the group publishes", func(ctx SpecContext) {
+			var first, second domain.Group
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, &first)
+			Expect(w.Finish(ctx)).To(Succeed())
+			Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
+			commitIn(ctx, w, 40, &second)
+			second.Publish()
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(30, 40)}))
+			first.Publish()
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{
+				seconds(10, 20),
+				seconds(30, 40),
+			}))
+		})
 	})
 
 	Describe("Iterators", func() {
@@ -424,33 +449,51 @@ var _ = Describe("Group", func() {
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(15, 20)}))
 			},
 		)
-		It("Should report the change of an unpublished commit once its writer closes",
-			func(ctx SpecContext) {
-				var g domain.Group
-				commitIn(ctx, openWriter(ctx, 30), 40, nil)
-				w := openWriter(ctx, 10)
-				commitIn(ctx, w, 20, &g)
-				Expect(w.Close()).To(Succeed())
-				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
-				Expect(changes).To(HaveLen(1))
-			})
+		It("Should report the change of an unpublished commit only when the group "+
+			"publishes, after its writer closes", func(ctx SpecContext) {
+			var g domain.Group
+			commitIn(ctx, openWriter(ctx, 30), 40, nil)
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, &g)
+			Expect(w.Close()).To(Succeed())
+			Expect(changes).To(BeEmpty())
+			g.Publish()
+			Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+		})
 
-		It(
-			"Should report an unpublished change once its writer commits to another domain",
+		It("Should report the unpublished changes of a writer that moves to another "+
+			"domain only when the group publishes", func(ctx SpecContext) {
+			var g domain.Group
+			commitIn(ctx, openWriter(ctx, 50), 60, nil)
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, &g)
+			Expect(w.Finish(ctx)).To(Succeed())
+			Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
+			commitIn(ctx, w, 40, &g)
+			Expect(changes).To(BeEmpty())
+			g.Publish()
+			Expect(changes).To(Equal([]telem.TimeRange{
+				seconds(10, 20),
+				seconds(30, 40),
+			}))
+		})
+
+		It("Should report an unpublished change only when its own group publishes, "+
+			"after a writer of another group commits to another domain",
 			func(ctx SpecContext) {
-				var g domain.Group
+				var first, second domain.Group
 				commitIn(ctx, openWriter(ctx, 50), 60, nil)
 				w := openWriter(ctx, 10)
-				commitIn(ctx, w, 20, &g)
+				commitIn(ctx, w, 20, &first)
 				Expect(w.Finish(ctx)).To(Succeed())
 				Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
-				commitIn(ctx, w, 40, &g)
-				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				commitIn(ctx, w, 40, &second)
+				second.Publish()
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(30, 40)}))
+				first.Publish()
 				Expect(changes).To(Equal([]telem.TimeRange{
-					seconds(10, 20),
 					seconds(30, 40),
+					seconds(10, 20),
 				}))
 			},
 		)

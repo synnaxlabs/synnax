@@ -28,8 +28,8 @@ type index struct {
 	mu struct {
 		pointers []pointer
 		// staged holds the domains that a commit in a Group changed and that readers do
-		// not see yet. It is empty outside of a commit, and holds one domain for each
-		// writer that is in one.
+		// not see yet: until the Group reveals them, a commit outside a Group commits
+		// them again, or a delete reaches them.
 		staged []staged
 		// lastID is the last pointer id handed out.
 		lastID uint64
@@ -110,18 +110,9 @@ func (idx *index) unprotectedReveal(start telem.TimeStamp) historyChange {
 	return change
 }
 
-// reveal is unprotectedReveal for a caller that does not hold mu. It reports the
-// history change.
-func (idx *index) reveal(start telem.TimeStamp) {
-	idx.mu.Lock()
-	change := idx.unprotectedReveal(start)
-	idx.mu.Unlock()
-	idx.report(change)
-}
-
-// revealPublished makes the domain that starts at start visible to readers, as reveal
-// does, when g revealed it. It leaves a domain that another Group staged since. It
-// returns the history change that waited for that, which the caller must report.
+// revealPublished makes the domain that starts at start visible to readers when g
+// revealed it. It leaves a domain that another Group staged since. It returns the
+// history change that waited for that, which the caller must report.
 func (idx *index) revealPublished(start telem.TimeStamp, g *Group) historyChange {
 	var change historyChange
 	idx.mu.Lock()
