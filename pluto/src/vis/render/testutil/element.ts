@@ -17,8 +17,8 @@ import { render } from "@/vis/render";
  * effects. An error that a draw throws stops the frame.
  * @returns the layout of the frame.
  */
-export const frame = <C extends render.LayoutContext, L, H>(
-  element: render.Element<C, L, H>,
+export const frame = <C extends render.LayoutContext, L, H, P>(
+  element: render.Element<C, L, H, P>,
   ctx: C,
   point: xy.XY | null = null,
 ): L => {

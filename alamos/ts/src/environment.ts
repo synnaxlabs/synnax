@@ -11,19 +11,16 @@
 export const ENVIRONMENTS = ["bench", "debug", "prod"] as const;
 
 /**
- * Defines the environment in whcih instrumentation in running. Traces can
- * be constrained to run only in certain environments.
+ * Defines the environment in which instrumentation is running. Traces can be
+ * constrained to run only in certain environments.
  */
 export type Environment = (typeof ENVIRONMENTS)[number];
 
-/**
- * Takes an environment and returns true if it is valid for use i.e.
- * 'should this trace be executed?
- */
+/** Returns true if a trace should run in the environment. */
 export type EnvironmentFilter = (env: Environment) => boolean;
 
 /**
- * @returns An environnment filter that returns true if the environment is greater than
+ * @returns An environment filter that returns true if the environment is greater than
  * or equal to the given threshold.
  */
 export const envThresholdFilter =

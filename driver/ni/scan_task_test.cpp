@@ -525,9 +525,7 @@ TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
         CoreScanner s(api);
         ASSERT_OCCURRED_AS(
             s.scanner.scan(common::ScannerContext{}),
-            x::errors::Error(
-                "failed to retrieve error message for status code -2147467263"
-            )
+            errors::CRITICAL_HARDWARE_ERROR
         );
         EXPECT_TRUE(s.devices().empty());
     }

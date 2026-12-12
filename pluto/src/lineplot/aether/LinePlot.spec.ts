@@ -9,11 +9,13 @@
 
 import { createTestClient, testClientParams } from "@synnaxlabs/client/testutil";
 import {
+  bounds,
   box,
   color,
   DataType,
   dynamicWindow,
   id,
+  MultiSeries,
   sleep,
   staticWindow,
   TimeRange,
@@ -46,7 +48,7 @@ const stubLineStateZ = z.object({
   /** The reason the line asks the plot to draw again on each update, if any. */
   request: render.renderReasonZ.optional(),
   /** The priority the line asks for with its reason, if any. */
-  priority: z.enum(["high", "low"]).optional(),
+  priority: render.priorityZ.optional(),
 });
 
 // Line needs a live GL context, so a stub with its TYPE stands in for the walk.
@@ -531,6 +533,48 @@ describe("LinePlot with a tooltip", () => {
     expect(p.texts()).toContain("10");
     expect(p.texts()).not.toContain("7");
   });
+
+  it("should list the points of the frame that it draws in", () => {
+    const p = mountGLPlot(teardowns);
+    p.setAxes("x1");
+    p.setLine(["x1", "y1", "l1"], [0, 1, 2], [3.25, 3.25, 3.25]);
+    p.render();
+    p.set(["tooltip"], tooltip.Tooltip.TYPE, {});
+    p.point({ x: 500, y: 250 });
+    p.render();
+    p.setLine(["x1", "y1", "l1"], [0, 1, 2], [8.75, 8.75, 8.75]);
+    p.render();
+    expect(p.texts()).toContain("8.75");
+    expect(p.texts()).not.toContain("3.25");
+  });
+});
+
+describe("LinePlot with a loading line", () => {
+  const teardowns: (() => void)[] = [];
+  afterEach(() => {
+    for (const teardown of teardowns) teardown();
+    teardowns.length = 0;
+  });
+
+  it("should report loading after the frame that draws the line", () => {
+    const p = mountGLPlot(teardowns);
+    p.setAxes("x1");
+    const y = telemTest.source<[bounds.Bounds, MultiSeries]>([
+      bounds.INVALID,
+      new MultiSeries([]),
+    ]);
+    y.status = telem.LOADING_STATUS;
+    const ySpec: telem.SeriesSourceSpec = {
+      type: telemTest.TestSource.TYPE,
+      props: { testId: y.id },
+      variant: "source",
+      valueType: "series",
+    };
+    p.setLine(["x1", "y1", "l1"], [0, 1], [], { y: ySpec });
+    expect(p.plot.state.loading).toBe(false);
+    p.render();
+    expect(p.plot.state.loading).toBe(true);
+  });
 });
 
 describe("LinePlot getXBounds and getXPositions", () => {
@@ -758,54 +802,61 @@ describe("LinePlot break hits", () => {
     return { ticks: y + ticks / 2, label: y + (ticks + size) / 2 };
   };
 
-  // hovered moves the pointer over target, draws the frame that the move asks for, and
-  // returns the break that the plot reports under the pointer.
-  const hovered = (p: GLPlot, position: xy.XY, target = p.path): number | null => {
-    p.point(position, target);
-    p.render();
-    return p.plot.state.hoveredBreak;
+  // pickedBreak returns the lower bound of the gap of the break that a press at
+  // position picks from the last frame, or null.
+  const pickedBreak = (p: GLPlot, position: xy.XY): number | null => {
+    const picked = p.plot.pick(position);
+    return picked?.variant === "break" ? picked.lower : null;
   };
 
-  it("should report the closed break whose band is under the pointer", () => {
+  it("should pick the closed break whose band is under the press", () => {
     const { p } = mount();
     const { y } = box.center(p.region());
-    expect(hovered(p, { x: seamX(p), y })).toBe(gapOf(p));
-    expect(hovered(p, { x: seamX(p) + 20, y })).toBeNull();
+    expect(pickedBreak(p, { x: seamX(p), y })).toBe(gapOf(p));
+    expect(p.plot.pick({ x: seamX(p) + 20, y })).toBeNull();
   });
 
-  it("should report no break once the pointer leaves the plot", () => {
+  it("should pick at the press, wherever the pointer last moved", () => {
     const { p } = mount();
-    const position = { x: seamX(p), y: box.center(p.region()).y };
-    expect(hovered(p, position)).toBe(gapOf(p));
-    expect(hovered(p, position, ["other"])).toBeNull();
+    const { y } = box.center(p.region());
+    p.point({ x: seamX(p) + 20, y });
+    p.render();
+    expect(pickedBreak(p, { x: seamX(p), y })).toBe(gapOf(p));
+    p.point({ x: seamX(p), y });
+    p.render();
+    expect(p.plot.pick({ x: seamX(p) + 20, y })).toBeNull();
   });
 
-  it("should report the break of a mark on the ticks, open or closed", () => {
+  it("should pick nothing before the plot draws", () => {
+    const p = mountGLPlot(teardowns);
+    expect(p.plot.pick(box.center(p.region()))).toBeNull();
+  });
+
+  it("should pick the break of a mark on the ticks, open or closed", () => {
     const { p } = mount();
-    const axis = [...p.path, "x1"];
     const gap = gapOf(p);
     const y = ticksY(p);
-    expect(hovered(p, { x: seamX(p), y: y.ticks }, axis)).toBe(gap);
-    expect(hovered(p, { x: seamX(p), y: y.label }, axis)).toBeNull();
+    expect(pickedBreak(p, { x: seamX(p), y: y.ticks })).toBe(gap);
+    expect(p.plot.pick({ x: seamX(p), y: y.label })).toBeNull();
     p.setPlot({ openBreaks: [gap] });
     p.render();
     const props = { hold: false, breaksHidden: false, viewport: box.DECIMAL };
     const coordinates = p.xAxis("x1").coordinates({ ...props, openBreaks: [gap] });
     const r = p.region();
     const x = box.left(r) + coordinates.mark(coordinates.gaps[0]) * box.width(r);
-    expect(hovered(p, { x, y: ticksY(p).ticks }, axis)).toBe(gap);
-    // The band of an open break is gone, so the plot finds only closed breaks.
-    expect(hovered(p, { x, y: box.center(r).y })).toBeNull();
+    expect(pickedBreak(p, { x, y: ticksY(p).ticks })).toBe(gap);
+    // The band of an open break is gone, so the plot picks only closed breaks.
+    expect(p.plot.pick({ x, y: box.center(r).y })).toBeNull();
   });
 
-  it("should report no break while the breaks are hidden", () => {
+  it("should pick no break while the breaks are hidden", () => {
     const { p } = mount();
     const x = seamX(p);
     const y = ticksY(p);
     p.setPlot({ breaksHidden: true });
     p.render();
-    expect(hovered(p, { x, y: box.center(p.region()).y })).toBeNull();
-    expect(hovered(p, { x, y: y.ticks }, [...p.path, "x1"])).toBeNull();
+    expect(p.plot.pick({ x, y: box.center(p.region()).y })).toBeNull();
+    expect(p.plot.pick({ x, y: y.ticks })).toBeNull();
   });
 
   it("should give the hit to the band of a break over a range bar that crosses it", async () => {
@@ -837,10 +888,17 @@ describe("LinePlot break hits", () => {
     p.render();
     const afterDraw = vi.spyOn(range.Provider.prototype, "afterDraw");
     const y = box.top(p.region()) - p.plot.state.tracks[STRIP].size / 2;
-    expect(hovered(p, { x: seamX(p) - 40, y }, strip)).toBeNull();
+    const onBar = { x: seamX(p) - 40, y };
+    p.point(onBar, strip);
+    p.render();
     expect(afterDraw.mock.lastCall?.[1]).not.toBeNull();
-    expect(hovered(p, { x: seamX(p), y }, strip)).toBe(gapOf(p));
+    const bar = p.plot.pick(onBar);
+    expect(bar?.variant === "range" && bar.range.key).toBe(created.key);
+    const onBand = { x: seamX(p), y };
+    p.point(onBand, strip);
+    p.render();
     expect(afterDraw.mock.lastCall?.[1]).toBeNull();
+    expect(pickedBreak(p, onBand)).toBe(gapOf(p));
   });
 });
 
