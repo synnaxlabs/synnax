@@ -13,7 +13,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
 import type { framer } from "@/framer";
-import { createTestClient, waitForCacheCurrent } from "@/testutil";
+import {
+  countRequests,
+  createTestClient,
+  RECONCILE_RETRY,
+  type RequestCount,
+  waitForCacheCurrent,
+} from "@/testutil";
+
+const RETRIEVE = "/channel/retrieve";
 
 /** Holds each response of a target from hold() until release(). */
 class ResponseHold {
@@ -175,13 +183,21 @@ describe("Check: a refresh read and an older echo", () => {
   });
 
   // Refreshes the channel, and applies the echo that holds the older name while the
-  // read is in flight. The Core answers the read after the newer rename.
-  const refreshAround = async (older: string): Promise<void> => {
+  // read is in flight. The Core answers the read after the newer rename. A miss or a
+  // drop starts a reconcile, which the hold also holds and which reads the newer name
+  // too, so the returned count throws CacheReconciledError when it is void.
+  const refreshAround = async (older: string): Promise<RequestCount> => {
     const { store } = client.channels;
+    const requests = await countRequests(client);
     retrieves.hold();
     const refresh = store.retrieve([ch.key], { refresh: true });
     try {
-      await expect.poll(() => retrieves.held).toBe(1);
+      await expect
+        .poll(() => {
+          requests.to(RETRIEVE);
+          return retrieves.held;
+        })
+        .toBe(1);
       const writes = countWrites(store, ch.key);
       await expect.poll(() => frames.releaseThrough(older)).toBe(true);
       await expect.poll(() => writes.count()).toBeGreaterThan(0);
@@ -191,27 +207,38 @@ describe("Check: a refresh read and an older echo", () => {
       retrieves.release();
       await refresh;
     }
+    return requests;
   };
 
-  it("Should cache the newer name when an own older echo comes mid-read", async () => {
-    const older = id.create();
-    const newer = id.create();
-    frames.hold();
-    await client.channels.dispatch(ch.key, channel.rename({ name: older }));
-    await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
-    await refreshAround(older);
-    expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
-    expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
-  });
+  it(
+    "Should cache the newer name when an own older echo comes mid-read",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const older = id.create();
+      const newer = id.create();
+      frames.hold();
+      await client.channels.dispatch(ch.key, channel.rename({ name: older }));
+      await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
+      const requests = await refreshAround(older);
+      expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
+      expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
+      requests.to(RETRIEVE);
+    },
+  );
 
-  it("Should cache the newer name when another older echo comes mid-read", async () => {
-    const older = id.create();
-    const newer = id.create();
-    frames.hold();
-    await other.channels.dispatch(ch.key, channel.rename({ name: older }));
-    await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
-    await refreshAround(older);
-    expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
-    expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
-  });
+  it(
+    "Should cache the newer name when another older echo comes mid-read",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const older = id.create();
+      const newer = id.create();
+      frames.hold();
+      await other.channels.dispatch(ch.key, channel.rename({ name: older }));
+      await other.channels.dispatch(ch.key, channel.rename({ name: newer }));
+      const requests = await refreshAround(older);
+      expect((await other.channels.retrieve(ch.key)).name).toEqual(newer);
+      expect(client.channels.store.get(ch.key)?.name).toEqual(newer);
+      requests.to(RETRIEVE);
+    },
+  );
 });
