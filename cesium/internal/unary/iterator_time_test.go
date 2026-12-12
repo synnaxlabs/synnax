@@ -278,6 +278,41 @@ var _ = Describe("Timed iteration", func() {
 						To(Equal(stamps))
 				})
 
+				It("Should give a timed read the stamps of the clock that its move "+
+					"loaded, not those of a read before a rewrite of the clock", func(
+					ctx SpecContext,
+				) {
+					cache := unary.NewStampCache()
+					cfg := unary.IteratorConfig{Timed: true, Stamps: cache}
+					readTimed(ctx, data, cfg)
+					all := stamps[0].Range(stamps[len(stamps)-1] + 1)
+					for _, db := range []*unary.DB{other, indexDB} {
+						del, release := MustSucceed2(db.OpenDelete(all))
+						MustSucceed(del(ctx))
+						release()
+					}
+					rewritten := append([]telem.TimeStamp(nil), stamps...)
+					rewritten[1] = stamps[0] + telem.SecondTS/2
+					values := make([]int64, len(stamps))
+					for i := range values {
+						values[i] = int64(100 + i)
+					}
+					Expect(unary.Write(
+						ctx,
+						indexDB,
+						rewritten[0],
+						telem.NewSeries(rewritten),
+					)).To(Succeed())
+					Expect(
+						unary.Write(ctx, other, rewritten[0], telem.NewSeries(values)),
+					).
+						To(Succeed())
+					fr, time := readTimed(ctx, other, cfg)
+					Expect(SeriesAt(fr, 0).Unmarshal[int64]()).To(Equal(values))
+					Expect(SeriesAt(time, 0).Unmarshal[telem.TimeStamp]()).
+						To(Equal(rewritten))
+				})
+
 				It("Should do nothing on a Reset of a nil cache", func() {
 					var cache *unary.StampCache
 					Expect(cache.Reset).ToNot(Panic())

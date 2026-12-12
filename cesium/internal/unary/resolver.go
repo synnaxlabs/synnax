@@ -40,7 +40,9 @@ const scanBufferSize = 64 * telem.Kilobyte
 // pointer at the time the table was built, used to invalidate the cache when a
 // subsequent write appends more data and extends the pointer's End.
 type offsetTable struct {
-	end         telem.TimeStamp
+	end telem.TimeStamp
+	// deletes is the count of deletes of the DB at which the DB held the domain.
+	deletes     uint64
 	offsets     []uint32
 	sampleCount int64
 	// size is the bytes of the range that a table at a location covers.
@@ -51,16 +53,24 @@ func (t *offsetTable) byteOffsetAt(sampleIdx int64) telem.Size {
 	return telem.Size(t.offsets[sampleIdx])
 }
 
-// offsetCache memoizes per-domain offset tables for variable-length channels.
-// Tables are keyed by the Start timestamp of the domain pointer they describe.
-// Pointer Starts are unique within a DB (non-overlapping ranges) and immutable
-// once set, so they are stable cache keys even when other pointers are
-// inserted or removed before this one.
+// offsetCache memoizes per-domain offset tables for variable-length channels. Tables
+// are keyed by the Start timestamp of the domain pointer they describe, and a hit also
+// matches the count of deletes of the DB at which the domain was in the DB. A delete
+// and a later write can put a domain with the same Start and End in place of one that a
+// reader still reads, so the Start alone does not name the bytes of a domain.
 type offsetCache struct {
 	mu     sync.RWMutex
 	tables map[telem.TimeStamp]*offsetTable
 	// located holds the tables of the ranges that have a location.
 	located map[domain.Location]*locatedTable
+}
+
+// deleteCount is the count of deletes of a DB at which a cursor loaded its domain.
+// known is false when a delete changed the count during the load, so no count names the
+// domain.
+type deleteCount struct {
+	n     uint64
+	known bool
 }
 
 // locatedTable is the offset table of the range at one location. Committed bytes never
@@ -97,11 +107,16 @@ func (c *offsetCache) entry(loc domain.Location) *locatedTable {
 	return e
 }
 
-func (c *offsetCache) get(start telem.TimeStamp) (*offsetTable, bool) {
+// get returns the table of the domain that the DB held at start when its count of
+// deletes was deletes, and whose end was end.
+func (c *offsetCache) get(
+	start, end telem.TimeStamp,
+	deletes uint64,
+) (*offsetTable, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	t, ok := c.tables[start]
-	return t, ok
+	return t, ok && t.end == end && t.deletes == deletes
 }
 
 func (c *offsetCache) set(start telem.TimeStamp, t *offsetTable) {
@@ -214,7 +229,11 @@ func logTruncation(
 type offsetResolver struct {
 	// ins is the resolver's instrumentation handle. Used by tableFor's scan
 	// path to surface on-disk truncation warnings; otherwise unused.
-	ins     alamos.Instrumentation
+	ins alamos.Instrumentation
+	// data is the DB of the domains, whose count of deletes names the tables that a
+	// writer publishes. It is nil for the ranges of the pointer log layout, which have
+	// a location.
+	data    *domain.DB
 	density telem.Density
 	cache   *offsetCache // nil for fixed-density channels
 	// rebuilds collapses concurrent rebuilds of the same domain into a single
@@ -227,19 +246,33 @@ type offsetResolver struct {
 	cuts atomic.Uint64
 }
 
-func newOffsetResolver(dt telem.DataType, ins alamos.Instrumentation) *offsetResolver {
+func newOffsetResolver(
+	dt telem.DataType,
+	ins alamos.Instrumentation,
+	data *domain.DB,
+) *offsetResolver {
 	if dt.IsVariable() {
-		return &offsetResolver{ins: ins, cache: newOffsetCache()}
+		return &offsetResolver{ins: ins, data: data, cache: newOffsetCache()}
 	}
-	return &offsetResolver{ins: ins, density: dt.Density()}
+	return &offsetResolver{ins: ins, data: data, density: dt.Density()}
 }
 
-// byteOffset returns the byte offset of sampleIdx within iter's current domain.
-// If sampleIdx is past the domain's total sample count, returns the end-of-domain
-// byte offset.
+// deletes returns the count of deletes of the DB of the domains, or zero when the
+// resolver has no DB.
+func (r *offsetResolver) deletes() uint64 {
+	if r.data == nil {
+		return 0
+	}
+	return r.data.Deletes()
+}
+
+// byteOffset returns the byte offset of sampleIdx within iter's current domain, which
+// iter loaded at the count of deletes at. If sampleIdx is past the domain's total
+// sample count, returns the end-of-domain byte offset.
 func (r *offsetResolver) byteOffset(
 	ctx context.Context,
 	iter *domain.Cursor,
+	at deleteCount,
 	sampleIdx int64,
 ) (telem.Size, error) {
 	if r.cache == nil {
@@ -249,7 +282,7 @@ func (r *offsetResolver) byteOffset(
 		}
 		return r.density.Size(sampleIdx), nil
 	}
-	t, err := r.tableFor(ctx, iter)
+	t, err := r.tableFor(ctx, iter, at)
 	if err != nil {
 		return 0, err
 	}
@@ -262,11 +295,12 @@ func (r *offsetResolver) byteOffset(
 func (r *offsetResolver) domainSampleCount(
 	ctx context.Context,
 	iter *domain.Cursor,
+	at deleteCount,
 ) (int64, error) {
 	if r.cache == nil {
 		return r.density.SampleCount(iter.Size()), nil
 	}
-	t, err := r.tableFor(ctx, iter)
+	t, err := r.tableFor(ctx, iter, at)
 	if err != nil {
 		return 0, err
 	}
@@ -283,48 +317,48 @@ func (r *offsetResolver) invalidate() {
 func (r *offsetResolver) tableFor(
 	ctx context.Context,
 	iter *domain.Cursor,
+	at deleteCount,
 ) (offsetTable, error) {
 	if loc, ok := iter.Location(); ok {
 		return r.tableAt(ctx, iter, loc)
 	}
 	tr := iter.TimeRange()
+	if !at.known {
+		t, err := scanTable(ctx, r.ins, iter, tr)
+		if err != nil {
+			return offsetTable{}, err
+		}
+		return *t, nil
+	}
 	// A pointer's Start is immutable; its End advances on commit. Match End
 	// exactly: a stale-behind cache (cached.end < tr.End) misses tail samples,
 	// and a stale-ahead cache (cached.end > tr.End, published by a concurrent
 	// commit) inflates sampleCount and yields offsets past iter.Size().
-	if cached, ok := r.cache.get(tr.Start); ok && cached.end == tr.End {
+	if cached, ok := r.cache.get(tr.Start, tr.End, at.n); ok {
 		return *cached, nil
 	}
-	// Concurrent callers missing on the same (Start, End) collapse into one scan
-	// via singleflight; the leader rebuilds and the waiters share its result. End
-	// is part of the key because the leader's closure runs against the leader's
-	// iter, which carries a frozen (Start, End, size) snapshot of the pointer at
-	// reload time. A follower that joined with a newer End would otherwise receive
-	// a table truncated to the leader's older view, and byteOffset / sampleCount
-	// queries against the missing tail samples would silently fall through to the
-	// iter.Size() / zero-sampleCount fallback paths and lose data.
-	key := strconv.FormatInt(
-		int64(tr.Start),
-		10,
-	) + ":" + strconv.FormatInt(
-		int64(tr.End),
-		10,
-	)
-	result, err, _ := r.rebuilds.Do(key, func() (any, error) {
+	// Concurrent callers missing on the same (Start, End, count) collapse into one scan
+	// via singleflight; the leader rebuilds and the waiters share its result. End is
+	// part of the key because the leader's closure runs against the leader's iter,
+	// which carries a frozen (Start, End, size) snapshot of the pointer at reload time.
+	// A follower that joined with a newer End would otherwise receive a table truncated
+	// to the leader's older view, and byteOffset / sampleCount queries against the
+	// missing tail samples would silently fall through to the iter.Size() /
+	// zero-sampleCount fallback paths and lose data.
+	flight := strconv.FormatInt(int64(tr.Start), 10) + ":" +
+		strconv.FormatInt(int64(tr.End), 10) + ":" +
+		strconv.FormatUint(at.n, 10)
+	result, err, _ := r.rebuilds.Do(flight, func() (any, error) {
 		// Re-check the cache: the leader of a prior call may have populated it
 		// while this goroutine was waiting on the singleflight entry.
-		if cached, ok := r.cache.get(tr.Start); ok && cached.end == tr.End {
+		if cached, ok := r.cache.get(tr.Start, tr.End, at.n); ok {
 			return cached, nil
 		}
-		rd, err := iter.OpenReader(ctx)
+		t, err := scanTable(ctx, r.ins, iter, tr)
 		if err != nil {
 			return nil, err
 		}
-		defer func() { err = errors.Combine(err, rd.Close()) }()
-		t, err := buildOffsetTable(r.ins, rd, iter.Size(), tr)
-		if err != nil {
-			return nil, err
-		}
+		t.deletes = at.n
 		r.cache.set(tr.Start, t)
 		return t, nil
 	})
@@ -336,6 +370,22 @@ func (r *offsetResolver) tableFor(
 		panic(fmt.Sprintf("offset table rebuild returned %T", result))
 	}
 	return *table, nil
+}
+
+// scanTable builds the offset table of the domain of iter, which spans tr, from its
+// bytes.
+func scanTable(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	iter *domain.Cursor,
+	tr telem.TimeRange,
+) (t *offsetTable, err error) {
+	rd, err := iter.OpenReader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Combine(err, rd.Close()) }()
+	return buildOffsetTable(ins, rd, iter.Size(), tr)
 }
 
 // tableAt returns the offsets of the samples of the range of iter, which starts at loc,
@@ -471,10 +521,10 @@ func (t *offsetTracker) record(data []byte, baseByteOffset uint32) {
 }
 
 // publish snaps the per-domain offsets of the first k samples of the session into the
-// resolver's cache under currentStart, gated on the just-committed domain's end
-// timestamp. It is a no-op for fixed-density trackers and when no committed sample is
-// in the current domain. The published offsets are cloned so subsequent appends to the
-// tracker cannot mutate the cache entry.
+// resolver's cache under currentStart and the DB's count of deletes, gated on the
+// just-committed domain's end timestamp. It is a no-op for fixed-density trackers and
+// when no committed sample is in the current domain. The published offsets are cloned
+// so subsequent appends to the tracker cannot mutate the cache entry.
 func (t *offsetTracker) publish(end telem.TimeStamp, k int64) {
 	if t.density != 0 || t.resolver.cache == nil {
 		return
@@ -485,6 +535,7 @@ func (t *offsetTracker) publish(end telem.TimeStamp, k int64) {
 	}
 	t.resolver.cache.set(t.currentStart, &offsetTable{
 		end:         end,
+		deletes:     t.resolver.deletes(),
 		offsets:     slices.Clone(offsets),
 		sampleCount: int64(len(offsets)),
 	})

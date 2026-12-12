@@ -10,7 +10,6 @@
 package iterator_test
 
 import (
-	"fmt"
 	"path"
 	"sync"
 	"sync/atomic"
@@ -680,8 +679,8 @@ var _ = Describe("Time of a clock that a write changes during the read", func() 
 			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
 	})
 
-	It("Should fail the read of a series whose stamps a delete removes during the "+
-		"read with an error of the data channel that holds an error of its clock",
+	It("Should give the stamps of the samples that a read loaded before a delete "+
+		"removed them during the read",
 		func(ctx SpecContext) {
 			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
 				Keys:   channel.Keys{data.Key()},
@@ -699,18 +698,17 @@ var _ = Describe("Time of a clock that a write changes during the read", func() 
 				telem.TimeRangeMax,
 			)).To(Succeed())
 			resume()
-			Eventually(next).Should(Receive(BeFalse()))
-			Expect(iter.Error()).To(MatchError(fmt.Sprintf(
-				"channel <%d>: channel <%d>: has no stamps for the samples in %s",
-				data.Key(),
-				index.Key(),
-				(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
-			)))
-			err := iter.Error()
-			dataErr := MustBeOk(errors.AsType[cesium.ChannelError](err))
-			Expect(dataErr.Key).To(Equal(uint32(data.Key())))
-			clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
-			Expect(clockErr.Key).To(Equal(uint32(index.Key())))
-			Expect(iter.Close()).To(MatchError(err))
+			var ok bool
+			Eventually(next).Should(Receive(&ok))
+			Expect(iter.Error()).To(Succeed())
+			Expect(ok).To(BeTrue())
+			fr := iter.Value()
+			Expect(iter.Close()).To(Succeed())
+			Expect(fr.Get(data.Key()).Series).To(HaveLen(1))
+			Expect(fr.Get(data.Key()).Series[0]).
+				To(MatchSeriesData(telem.NewSeriesV[float32](1, 2, 3)))
+			Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
+			Expect(fr.Get(index.Key()).Series[0]).
+				To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
 		})
 })
