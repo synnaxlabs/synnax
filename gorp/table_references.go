@@ -558,13 +558,20 @@ func (t *Table[K, E]) entry(
 	snap Snapshot,
 	k string,
 ) (K, E, error) {
-	var e E
+	var (
+		zeroK K
+		zeroE E
+		e     E
+	)
 	pk, err := key.Parse[K](k)
 	if err != nil {
-		return pk, e, err
+		return zeroK, zeroE, err
 	}
 	err = t.NewRetrieve().Where(MatchKeys[K, E](pk)).Entry(&e).Exec(ctx, snap)
-	return pk, e, err
+	if err != nil {
+		return zeroK, zeroE, err
+	}
+	return pk, e, nil
 }
 
 func parseKeys[K Key](keys []string) ([]K, error) {
