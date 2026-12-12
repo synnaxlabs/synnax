@@ -477,10 +477,14 @@ const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number 
 export class Hold {
   private helds = new Map<Series, Held>();
   private last: Call | null = null;
+  private yHolds = false;
 
-  /** True when the last call to x gave a held series. */
+  /**
+   * True when a series of y in the last call to x holds x: it has a clock that no
+   * series of x is on. The clocks decide it, so it stays true while a time is unknown.
+   */
   get holding(): boolean {
-    return this.helds.size > 0;
+    return this.yHolds;
   }
 
   /**
@@ -516,8 +520,10 @@ export class Hold {
     const boundary = anyHolds && xTime != null ? lastStamp(xTime.series) : null;
     if (boundary == null || xTime == null || yTime == null) {
       this.release();
+      this.yHolds = anyHolds;
       return x;
     }
+    this.yHolds = true;
     const helds = new Map<Series, Held>();
     const out = onClocks(xs, ys);
     for (let i = 0; i < ys.length; i++) {
@@ -550,6 +556,7 @@ export class Hold {
   /** Releases every series that the hold built. */
   release(): void {
     this.last = null;
+    this.yHolds = false;
     // Map.clear allocates a new table, even for an empty map.
     if (this.helds.size === 0) return;
     this.helds.forEach(releaseHeld);

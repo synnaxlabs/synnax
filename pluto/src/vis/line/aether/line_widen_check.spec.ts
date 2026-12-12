@@ -287,6 +287,24 @@ describe("Line look-back from the last frame that drew", () => {
     expect(drawn).toEqual(HELD);
   });
 
+  it("should draw x's look-back after a frame that draws y with no time", () => {
+    const drawn = drawAfter((m) => {
+      m.ySource.time = undefined;
+      lineTest.frame(m.line, PROPS);
+    });
+    expect(drawn).toEqual(HELD);
+  });
+
+  it("should draw x's look-back in the first frame that knows y's time", () => {
+    const m = mount(read(1, X), read(2, Y), lookBack([5, 40], [1, 1.5], 2));
+    const { time } = m.ySource;
+    m.ySource.time = undefined;
+    lineTest.frame(m.line, PROPS);
+    lineTest.frame(m.line, PROPS);
+    m.ySource.time = time;
+    expect(drawnX(lineTest.frame(m.line, PROPS))).toEqual(HELD);
+  });
+
   it("should draw x's look-back after y's source takes a new spec in place", () => {
     const drawn = drawAfter((m) => {
       const y = telemTest.seriesSourceSpec(m.ySource);
@@ -303,5 +321,12 @@ describe("Line look-back from the last frame that drew", () => {
     m.line.yBounds({ lower: 0, upper: 100 });
     m.ySource.time = time;
     expect(m.line.xBounds().bounds).toEqual({ lower: 5, upper: 40 });
+  });
+
+  it("should give x's own bounds while y's time is unknown", () => {
+    const m = mount(read(1, X), read(2, Y), lookBack([5, 40], [1, 1.5], 2));
+    expect(m.bounds()).toEqual({ lower: 5, upper: 40 });
+    m.ySource.time = undefined;
+    expect(m.bounds()).toEqual({ lower: 10, upper: 30 });
   });
 });
