@@ -185,8 +185,9 @@ func (i *Iterator) Error() error {
 	return nil
 }
 
-// SetBounds sets the iterator's bounds. The iterator is invalidated, and will not be
-// valid until a seeking call is made.
+// SetBounds sets the iterator's bounds and empties its frame, so Valid returns false
+// until a Next or Prev reads data. Next and Prev read from the view, which SetBounds
+// puts at the end of the bounds.
 func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	i.guard.check()
 	i.seek(func(u *unary.Iterator) bool { u.SetBounds(bounds); return true })

@@ -56,9 +56,6 @@ type Iterator struct {
 	rewrites uint64
 	// valid stores whether the iterator is currently valid.
 	valid bool
-	// edge is 1 after a Next, and -1 after a Prev, that found no domain. A step the
-	// other way moves on from the domain that the iterator kept.
-	edge int
 	// closed is true once the iterator is closed.
 	closed bool
 }
@@ -78,7 +75,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) *Iterator {
 // valid until a seeking call is made.
 func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	i.Bounds = bounds
-	i.valid, i.edge = false, 0
+	i.valid = false
 }
 
 // SeekFirst seeks to the first domain in the iterator's bounds. If no such domain
@@ -111,29 +108,21 @@ func (i *Iterator) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
 }
 
 // Next advances the iterator to the next domain. If the iterator has been exhausted,
-// Next returns false. After a Prev that returned false, Next moves on from the domain
-// that the iterator kept.
+// Next returns false.
 func (i *Iterator) Next() bool {
-	if !i.valid && i.edge != -1 {
+	if !i.valid {
 		return false
 	}
-	if !i.load(i.db.idx.next(i.currPtr)) {
-		i.edge = 1
-	}
-	return i.valid
+	return i.load(i.db.idx.next(i.currPtr))
 }
 
 // Prev advances the iterator to the previous domain. If the iterator has been
-// exhausted, Prev returns false. After a Next that returned false, Prev moves back from
-// the domain that the iterator kept.
+// exhausted, Prev returns false.
 func (i *Iterator) Prev() bool {
-	if !i.valid && i.edge != 1 {
+	if !i.valid {
 		return false
 	}
-	if !i.load(i.db.idx.prev(i.currPtr)) {
-		i.edge = -1
-	}
-	return i.valid
+	return i.load(i.db.idx.prev(i.currPtr))
 }
 
 // Valid returns true if the iterator is currently pointing to a valid domain and has
@@ -166,14 +155,14 @@ func (i *Iterator) Close() error {
 		return nil
 	}
 	i.closed = true
-	i.valid, i.edge = false, 0
+	i.valid = false
 	i.db.unpin()
 	return nil
 }
 
 // load moves the iterator to ptr at position. An invalid load keeps the last domain.
 func (i *Iterator) load(position int, ptr pointer, rewrites uint64, ok bool) bool {
-	i.valid, i.edge = ok && ptr.OverlapsWith(i.Bounds), 0
+	i.valid = ok && ptr.OverlapsWith(i.Bounds)
 	if i.valid {
 		i.position, i.currPtr, i.rewrites = position, ptr, rewrites
 	}

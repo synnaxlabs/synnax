@@ -2316,3 +2316,200 @@ func (f readCountFile) ReadAt(p []byte, off int64) (int, error) {
 	f.reads.Add(1)
 	return f.File.ReadAt(p, off)
 }
+
+var _ = Describe("Reads from the view", func() {
+	const s = telem.SecondTS
+	layouts := []struct {
+		name string
+		opts []cesium.Option
+	}{
+		{name: "the old layout"},
+		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
+	}
+	// open writes the domains 10 to 12 s, 20 to 22 s, and 30 to 32 s, each sample
+	// holding its second, and opens an iterator on them with bounds 5 to 40 s. A
+	// limited iterator averages groups of three samples, so it reads one point per
+	// domain.
+	open := func(
+		ctx SpecContext,
+		opts []cesium.Option,
+		limited bool,
+	) (*cesium.Iterator, cesium.ChannelKey) {
+		GinkgoHelper()
+		db := mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
+		index, data := GenerateChannelKey(), GenerateChannelKey()
+		createWithIndex(ctx, db, index, data, telem.Float64T)
+		for _, start := range []telem.TimeStamp{10, 20, 30} {
+			Expect(write(ctx, db, start*s, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{
+					telem.NewSeriesV(start*s, (start+1)*s, (start+2)*s),
+					telem.NewSeriesV(
+						float64(start),
+						float64(start+1),
+						float64(start+2),
+					),
+				},
+			))).To(Succeed())
+		}
+		cfg := cesium.IteratorConfig{
+			Channels:      []cesium.ChannelKey{data},
+			Bounds:        (5 * s).Range(40 * s),
+			AutoChunkSize: 2,
+		}
+		if limited {
+			cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
+				Aggregation: telem.AggregationAverage,
+				PointLimit:  4,
+			}}
+		}
+		return DeferClose(MustSucceed(db.OpenIterator(cfg))), data
+	}
+	// read steps the iterator in one direction until a step reads nothing, and returns
+	// the values it read in time order.
+	read := func(
+		i *cesium.Iterator,
+		data cesium.ChannelKey,
+		span telem.TimeSpan,
+		prev bool,
+	) []float64 {
+		GinkgoHelper()
+		var chunks [][]float64
+		step := func() bool {
+			if prev {
+				return i.Prev(span)
+			}
+			return i.Next(span)
+		}
+		for step() {
+			Expect(i.Valid()).To(BeTrue())
+			var chunk []float64
+			for _, series := range i.Value().Get(data).Series {
+				chunk = append(chunk, series.Unmarshal[float64]()...)
+			}
+			chunks = append(chunks, chunk)
+		}
+		if prev {
+			slices.Reverse(chunks)
+		}
+		values := []float64{}
+		for _, chunk := range chunks {
+			values = append(values, chunk...)
+		}
+		return values
+	}
+	pastEnd := func(i *cesium.Iterator) {
+		GinkgoHelper()
+		Expect(i.SeekFirst()).To(BeTrue())
+		for i.Next(cesium.AutoSpan) {
+			Expect(i.Valid()).To(BeTrue())
+		}
+	}
+	pastStart := func(i *cesium.Iterator) {
+		GinkgoHelper()
+		Expect(i.SeekLast()).To(BeTrue())
+		for i.Prev(cesium.AutoSpan) {
+			Expect(i.Valid()).To(BeTrue())
+		}
+	}
+	moves := []struct {
+		name string
+		move func(*cesium.Iterator)
+		prev bool
+		read bool
+	}{
+		{
+			name: "Prev after a Next past the end and SetBounds",
+			move: func(i *cesium.Iterator) {
+				pastEnd(i)
+				i.SetBounds((5 * s).Range(40 * s))
+			},
+			prev: true,
+			read: true,
+		},
+		{
+			name: "Prev after a Prev past the start and SetBounds",
+			move: func(i *cesium.Iterator) {
+				pastStart(i)
+				i.SetBounds((5 * s).Range(40 * s))
+			},
+			prev: true,
+			read: true,
+		},
+		{
+			name: "Next after a Next past the end and SetBounds",
+			move: func(i *cesium.Iterator) {
+				pastEnd(i)
+				i.SetBounds((5 * s).Range(40 * s))
+			},
+		},
+		{
+			name: "Prev after a Next past the end and a SeekGE that finds nothing",
+			move: func(i *cesium.Iterator) {
+				pastEnd(i)
+				Expect(i.SeekGE(35 * s)).To(BeFalse())
+			},
+			prev: true,
+			read: true,
+		},
+		{
+			name: "Next after a Prev past the start and a SeekLE that finds nothing",
+			move: func(i *cesium.Iterator) {
+				pastStart(i)
+				Expect(i.SeekLE(7 * s)).To(BeFalse())
+			},
+			read: true,
+		},
+	}
+	spans := []struct {
+		name string
+		span telem.TimeSpan
+	}{
+		{name: "an automatic span", span: cesium.AutoSpan},
+		{name: "a 10 s span", span: 10 * telem.Second},
+	}
+	for _, layout := range layouts {
+		Context("On "+layout.name, func() {
+			var entries []TableEntry
+			for _, m := range moves {
+				for _, limited := range []bool{false, true} {
+					for _, sp := range spans {
+						expected := []float64{}
+						switch {
+						case m.read && limited:
+							expected = []float64{11, 21, 31}
+						case m.read:
+							expected = []float64{10, 11, 12, 20, 21, 22, 30, 31, 32}
+						}
+						name := m.name + ", in " + sp.name
+						if limited {
+							name += " under a point limit"
+						}
+						entries = append(entries, Entry(
+							name,
+							m.move,
+							m.prev,
+							limited,
+							sp.span,
+							expected,
+						))
+					}
+				}
+			}
+			DescribeTable("Should read from the view as a 10 s span does", func(
+				ctx SpecContext,
+				move func(*cesium.Iterator),
+				prev bool,
+				limited bool,
+				span telem.TimeSpan,
+				expected []float64,
+			) {
+				i, data := open(ctx, layout.opts, limited)
+				move(i)
+				Expect(i.Valid()).To(BeFalse())
+				Expect(read(i, data, span, prev)).To(Equal(expected))
+				Expect(i.Close()).To(Succeed())
+			}, entries)
+		})
+	}
+})

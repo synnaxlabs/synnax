@@ -208,8 +208,9 @@ func newIterator(
 
 const AutoSpan telem.TimeSpan = -1
 
-// SetBounds sets the iterator's bounds. The iterator is invalidated, and will not be
-// valid until a seeking call is made.
+// SetBounds sets the iterator's bounds and empties its frame, so Valid returns false
+// until a Next or Prev reads data. Next and Prev read from the view, which SetBounds
+// puts at the end of the bounds.
 func (i *Iterator) SetBounds(tr telem.TimeRange) {
 	i.bounds = tr
 	i.groupSize, i.groups = 0, i.groups[:0]
@@ -224,8 +225,13 @@ func (i *Iterator) Bounds() telem.TimeRange { return i.bounds }
 // stopped the iterator.
 func (i *Iterator) MoveTo(ctx context.Context, ts telem.TimeStamp) {
 	i.reset(ts.SpanRange(0))
-	// A domain at or before ts keeps the iterator on a domain when none follows ts, so
-	// a later Prev still finds the earlier ones.
+	i.place(ctx, ts)
+}
+
+// place moves the cursor to the domain at or before ts, or else to the first domain
+// after ts. A domain at or before ts keeps the cursor on a domain when none follows ts,
+// so a later Prev still finds the earlier ones.
+func (i *Iterator) place(ctx context.Context, ts telem.TimeStamp) {
 	if !i.internal.SeekLE(ctx, ts) {
 		i.internal.SeekGE(ctx, ts)
 	}
@@ -404,6 +410,11 @@ func (i *Iterator) Next(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	if i.atEnd() {
 		i.reset(i.bounds.End.SpanRange(0))
 		return ok
+	}
+	// A step past either end, a seek that finds no domain, or SetBounds leaves the
+	// cursor not valid, so the read places it at the view first, as MoveTo does.
+	if !i.internal.Valid() {
+		i.place(ctx, i.view.End)
 	}
 
 	if span == AutoSpan {
@@ -761,6 +772,9 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 	if i.atStart() {
 		i.reset(i.bounds.Start.SpanRange(0))
 		return ok
+	}
+	if !i.internal.Valid() {
+		i.place(ctx, i.view.Start)
 	}
 
 	if span == AutoSpan {
