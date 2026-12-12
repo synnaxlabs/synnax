@@ -118,6 +118,20 @@ describe("import through the change dialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("should keep the file name in the title after the Core refuses a stale plan", async () => {
+    const proj = await createProject();
+    const folder = await createFolder();
+    const ch = await createChannel(folder);
+    await pickFiles(client, proj, [{ name: "Keys.json", text: logFile([ch.key]) }]);
+    await findImportDialog("Keys.json");
+    const rename = impact.renameChannel(ch.key, uniqueName("ch"));
+    const { token } = await client.impact.plan(rename);
+    await client.impact.apply(rename, { token });
+    fireEvent.click(findLastButton("Import"));
+    await screen.findByText("These records changed. Check them again.");
+    await findImportDialog("Keys.json");
+  });
+
   it("should import without a channel that the user checks Remove on", async () => {
     const proj = await createProject();
     const folder = await createFolder();

@@ -544,9 +544,14 @@ interface Heading {
   to?: string;
 }
 
-/** Returns the records that change deletes, moves, or renames, in key order. */
+/**
+ * Returns the records that change deletes, moves, or renames, in key order. An import
+ * returns none, since it creates its records.
+ */
 const subjectsOf = (change: impact.Change): resource.ID[] => {
   switch (change.type) {
+    case "import":
+      return [];
     case "delete":
       return change.records;
     case "delete_groups":
@@ -630,7 +635,8 @@ const retrievePath = async (
 /**
  * Returns the names of the records of change as the Core holds them now, and the path
  * of the group that a move goes to. A record or a path that the Core no longer finds
- * keeps its text from opened, the heading that the dialog opened with.
+ * keeps its text from opened, the heading that the dialog opened with. An import keeps
+ * all of opened, since it names no record that exists yet.
  */
 const retrieveHeading = async (
   client: Client,
@@ -639,6 +645,7 @@ const retrieveHeading = async (
 ): Promise<Heading> => {
   const ids = subjectsOf(change);
   const into = intoOf(change);
+  if (ids.length === 0 && into == null) return opened;
   const [names, to] = await Promise.all([
     retrieveNames(client, ids),
     into == null ? undefined : retrievePath(client, into),
