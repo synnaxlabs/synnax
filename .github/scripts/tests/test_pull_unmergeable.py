@@ -32,6 +32,7 @@ def entry(
     return {
         "position": position,
         "state": state,
+        "enqueuedAt": "2026-12-07T06:00:00Z",
         "pullRequest": {
             "id": f"PR_{position}",
             "number": 10000 + position,
@@ -216,7 +217,7 @@ class FakeAPI:
         self.writes: list[tuple[str, ...]] = []
         self.queued = False
         self.refuse: set[str] = set()
-        self.flagged = False
+        self.comments: list[str] = []
 
     def read(self, *args: str) -> str:
         path = args[0]
@@ -231,7 +232,8 @@ class FakeAPI:
             sha = path.split("head_sha=")[1].split("&")[0]
             return json.dumps(self.runs.get(sha))
         if path.endswith("/comments"):
-            return "1\n" if self.flagged else ""
+            mark = args[-1].split('startswith("')[1].split('")')[0]
+            return "".join("1\n" for c in self.comments if c.startswith(mark))
         if path.endswith("/jobs?filter=latest&per_page=100"):
             return "".join(json.dumps(j) + "\n" for j in JOBS)
         raise AssertionError(f"unexpected read: {args}")
@@ -241,6 +243,8 @@ class FakeAPI:
         kind = "dequeue" if args[0] == "graphql" else "comment"
         if kind in self.refuse:
             raise subprocess.CalledProcessError(1, "gh")
+        if kind == "comment":
+            self.comments.append(args[-1].removeprefix("body="))
         return ""
 
 
@@ -290,13 +294,30 @@ class TestSweep:
         assert "`parent`" in line
         (comment,) = api.writes
         assert comment[0] == f"repos/{REPO}/issues/10002/comments"
-        assert comment[-1].startswith("body=<!-- queue:stacked -->")
+        assert comment[-1].startswith(
+            "body=<!-- queue:stacked 2026-12-07T06:00:00Z -->"
+        )
 
     def test_should_stay_quiet_on_a_stacked_entry_it_already_flagged(self) -> None:
         api = FakeAPI([entry(2, "UNMERGEABLE", base="parent")], {})
-        api.flagged = True
+        assert sweep(api.read, api.write, REPO, NOW) is not None
         assert sweep(api.read, api.write, REPO, NOW) is None
-        assert api.writes == []
+        assert len(api.writes) == 1
+
+    def test_should_flag_a_stacked_entry_again_after_it_reenters_the_queue(
+        self,
+    ) -> None:
+        child = entry(2, "UNMERGEABLE", base="parent")
+        api = FakeAPI([child], {})
+        assert sweep(api.read, api.write, REPO, NOW) is not None
+        api.entries = [{**child, "enqueuedAt": "2026-12-07T06:40:00Z"}]
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("#10002 holds the merge queue")
+        assert len(api.writes) == 2
+        assert api.comments[-1].startswith(
+            "<!-- queue:stacked 2026-12-07T06:40:00Z -->"
+        )
 
     def test_should_keep_the_stack_line_when_its_comment_fails(self) -> None:
         api = FakeAPI([entry(2, "UNMERGEABLE", base="parent")], {})

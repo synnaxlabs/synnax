@@ -17,8 +17,8 @@ until it reaches the front, and the groups behind it build on its changes. The s
 looks at the UNMERGEABLE entry with the lowest position. An entry behind it can fail
 only because of it, so the script never looks further. GitHub removes a stacked
 pull request, one whose base is not main, only with its stack. When that entry is
-first, the script comments on it once, prints one line, and removes nothing. Otherwise
-it removes the entry when:
+first, the script comments on it once each time it enters the queue, prints one line,
+and removes nothing. Otherwise it removes the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
 - the Review gate or the CodeQL gate of its merge group failed, or
@@ -54,6 +54,7 @@ QUERY = """query($owner: String!, $name: String!) {
         nodes {
           position
           state
+          enqueuedAt
           pullRequest { id number mergeable baseRefName }
           headCommit {
             oid
@@ -76,7 +77,7 @@ QUEUED = """query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) { mergeQueueEntry { position } }
   }
 }"""
-STACKED = "<!-- queue:stacked -->"
+STACKED = "<!-- queue:stacked {} -->"
 DEQUEUE = """mutation($id: ID!) {
   dequeuePullRequest(input: {id: $id}) { clientMutationId }
 }"""
@@ -115,14 +116,16 @@ def stalled_stack(entries: list[Entry]) -> Entry | None:
 
 
 def _flag_stack(read: Api, write: Api, repo: str, entry: Entry) -> str | None:
-    """Comments once on a stacked entry that holds the queue. Returns a line that names
-    it, or None when an earlier run already commented."""
+    """Comments once on a stacked entry that holds the queue, each time it enters the
+    queue. Returns a line that names it, or None when an earlier run already commented
+    on this queue entry."""
     pull = entry["pullRequest"]
+    mark = STACKED.format(entry["enqueuedAt"])
     marks = read(
         f"repos/{repo}/issues/{pull['number']}/comments",
         "--paginate",
         "--jq",
-        f'.[] | select(.body | startswith("{STACKED}")) | .id',
+        f'.[] | select(.body | startswith("{mark}")) | .id',
     )
     if marks.strip():
         return None
@@ -132,7 +135,7 @@ def _flag_stack(read: Api, write: Api, repo: str, entry: Entry) -> str | None:
     )
     held = f"#{pull['number']} holds the merge queue at position {entry['position']}."
     line = f"{held} {why}"
-    body = f"{STACKED}\n{why} Fix the stack, or remove the stack from the queue."
+    body = f"{mark}\n{why} Fix the stack, or remove the stack from the queue."
     try:
         write(f"repos/{repo}/issues/{pull['number']}/comments", "-f", f"body={body}")
     except subprocess.CalledProcessError as e:
