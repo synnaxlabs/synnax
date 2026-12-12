@@ -187,6 +187,33 @@ var _ = Describe("Calculated channels", func() {
 		)))
 	})
 
+	It("Should find a channel by name only in the folder of the create", func(
+		ctx SpecContext,
+	) {
+		atTop := doubled(ctx, createChannel(ctx, telem.Float32T))
+		stand := createChannelGroup(ctx, UniqueChannelName())
+		grantOn(ctx, u.ResourceID(), access.AllActions, stand.ResourceID())
+		createInStand := func() channel.Key {
+			GinkgoHelper()
+			return MustSucceed(createChannels(
+				AuthedCtx(ctx, u),
+				apichannel.CreateRequest{
+					Channels: []apichannel.Channel{{
+						Name:     atTop.Name,
+						DataType: atTop.DataType,
+						Virtual:  true,
+						Group:    &stand.Key,
+					}},
+					RetrieveIfNameExists: true,
+				},
+			)).Channels[0].Key
+		}
+		inStand := createInStand()
+		Expect(inStand).ToNot(Equal(atTop.Key()))
+		Expect(createInStand()).To(Equal(inStand))
+		Expect(recordsOf(ctx, inStand)).To(BeEmpty())
+	})
+
 	DescribeTable("Should refuse a set of a calculation field and keep the record",
 		func(ctx SpecContext, path string, value any) {
 			ch := doubled(ctx, createChannel(ctx, telem.Float32T))

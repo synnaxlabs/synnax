@@ -34,12 +34,19 @@ func resets(ops []Operation) []channel.Key {
 	return keys
 }
 
-// newAnalyzer returns an analyzer that resolves channels through symbols.
-func (s *Service) newAnalyzer(symbols arc.SymbolResolver) *compiler.Analyzer {
+// newAnalyzer returns an analyzer that resolves channels through symbols, reads folders
+// through snap, and records the reads of the channels that each analysis keeps in
+// lookups. lookups may be nil when no caller checks the reads again.
+func (s *Service) newAnalyzer(
+	snap gorp.Snapshot,
+	symbols arc.SymbolResolver,
+	lookups *resolver.Lookups,
+) *compiler.Analyzer {
 	return compiler.NewAnalyzer(
 		symbols,
+		snap,
 		parser.Config{AllowDashedNames: resolver.AllowDashedNames(s.channels)},
-	)
+	).WithChannels(s.channels, lookups)
 }
 
 // Inputs returns the stored channels that the calculations of outputs read, directly or
@@ -57,7 +64,7 @@ func (s *Service) Inputs(
 		return nil, err
 	}
 	var inputs channel.Keys
-	analyzer := s.newAnalyzer(resolver.New(s.channels, snap))
+	analyzer := s.newAnalyzer(snap, resolver.New(s.channels, snap), nil)
 	for len(level) > 0 {
 		var next channel.Keys
 		for _, c := range level {
@@ -81,8 +88,8 @@ func (s *Service) Inputs(
 }
 
 // calculationReads returns the channels that c reads, and the channels that reset its
-// operations. When its expression fails analysis, it returns the channels the analysis
-// resolved.
+// operations. The analysis keeps the stored reads of c. When its expression fails
+// analysis, it returns the channels the analysis resolved.
 func calculationReads(
 	ctx context.Context,
 	analyzer *compiler.Analyzer,
@@ -93,6 +100,7 @@ func calculationReads(
 		channel.Channel{Leaseholder: c.Output.Lease(), LocalKey: c.Output.LocalKey()},
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 		return nil, err

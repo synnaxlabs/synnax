@@ -197,13 +197,17 @@ func (c Context[AST]) ResolveCallee(head, tail string) (*symbol.Symbol, error) {
 }
 
 // ResolveName resolves n as Symbol.ResolveName does, and warns when the symbol it finds
-// is deprecated.
+// is deprecated, or when n is a bare name and the scope cannot read the path of a
+// namesake of the channel it finds.
 func (c Context[AST]) ResolveName(n parser.Name) (*symbol.Symbol, error) {
 	sym, err := c.Scope.ResolveName(c, n)
 	if err != nil {
 		return nil, err
 	}
 	c.warnIfDeprecated(n.String(), sym)
+	if n.Tail == "" {
+		c.warnIfNamesake(n.Head, sym)
+	}
 	return sym, nil
 }
 
@@ -250,6 +254,27 @@ func (c Context[AST]) warnIfDeprecated(name string, sym *symbol.Symbol) {
 		d = c.withReplacement(d, token, sym.Deprecated)
 	}
 	c.Diagnostics.Add(d)
+}
+
+// warnIfNamesake warns at the bare name name for each namesake of sym whose path the
+// scope cannot read.
+func (c Context[AST]) warnIfNamesake(name string, sym *symbol.Symbol) {
+	for _, path := range sym.Namesakes {
+		reads, err := c.Scope.ReadsPath(c, path)
+		if err != nil {
+			c.Diagnostics.Add(diagnostics.Error(err, c.AST))
+			return
+		}
+		if reads {
+			continue
+		}
+		c.Diagnostics.Add(codes.UnreadableNamesake.Atf(
+			c.AST,
+			"'%s' reads the channel that is not in a folder, not %q",
+			name,
+			path,
+		).WithNote(c.Scope.PathHint(path) + ", then write the path to read it"))
+	}
 }
 
 // withReplacement attaches the fix that writes repl in place of token.

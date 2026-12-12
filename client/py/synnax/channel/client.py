@@ -302,23 +302,23 @@ class Client:
         compute a channel from others, use ``client.calculations.create``.
         :param group: The group to create the channel in, if any.
         :param description: Free text that says what the channel holds.
-        :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels
-        with the same name if they already exist in the cluster.
+        :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
+        channel with the same name in the same folder, if one exists.
         :returns: The created channel.
         :raises ValidationError: If a channel that is not an index has no data type.
 
         Overload 2:
 
         :param channels: A single channel to create.
-        :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels
-        with the same name if they already exist in the cluster.
+        :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
+        channel with the same name in the same folder, if one exists.
         :returns: The created channel.
 
         Overload 3:
 
         :param channels: A list of channels to create.
-        :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels
-        with the same name if they already exist in the cluster.
+        :param retrieve_if_name_exists: Boolean indicating whether to retrieve each
+        channel with the same name in the same folder, if one exists.
         :returns: The created channels.
         """
 
