@@ -57,9 +57,9 @@ func (v Vectors[R, W]) Entries() []ginkgo.TableEntry {
 // Retrieve is a retrieve query of the records R that a filter F matches.
 type Retrieve[Q, F, R any] interface {
 	SkipMissingKeys() Q
-	Where(F) Q
-	Entries(*[]R) Q
-	Exec(context.Context, gorp.Snapshot) error
+	Where(filter F) Q
+	Entries(entries *[]R) Q
+	Exec(ctx context.Context, snap gorp.Snapshot) error
 }
 
 // DescribeCases declares a spec for each case of v. The spec builds the filter of the
