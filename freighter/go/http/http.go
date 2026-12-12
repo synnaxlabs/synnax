@@ -15,24 +15,15 @@ package http
 import (
 	"context"
 	"crypto/tls"
+	"net"
 	"net/http"
 	"strings"
 
-	"github.com/gofiber/fiber/v3"
+	"github.com/cockroachdb/cmux"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/address"
 )
-
-// BindableTransport is a freighter.Transport that knows how to register its routes on a
-// fiber.App. The Router and any individual server registered through it satisfy this
-// interface.
-type BindableTransport interface {
-	freighter.Transport
-	// BindTo registers the transport's HTTP and WebSocket routes on the given
-	// fiber.App.
-	BindTo(app *fiber.App)
-}
 
 const (
 	unaryProtocol      = "http"
@@ -56,75 +47,6 @@ const (
 	headerSecWebSocketProtocol = "Sec-WebSocket-Protocol"
 )
 
-func parseQueryString(ctx fiber.Ctx) map[string]string {
-	data := make(map[string]string)
-	for key, val := range ctx.RequestCtx().QueryArgs().All() {
-		k := string(key)
-		v := string(val)
-		data[k] = v
-	}
-	return data
-}
-
-func parseSecurityInfo(ctx fiber.Ctx) freighter.SecurityInfo {
-	var info freighter.SecurityInfo
-	if ctx.RequestCtx().IsTLS() {
-		info.TLS.Used = true
-		conn, ok := ctx.RequestCtx().Conn().(*tls.Conn)
-		if !ok {
-			panic("TLS request does not run on a TLS connection")
-		}
-		info.TLS.ConnectionState = conn.ConnectionState()
-	}
-	return info
-}
-
-func parseRequestCtx(
-	ctx context.Context,
-	fiberCtx fiber.Ctx,
-	target address.Address,
-	stream bool,
-) freighter.Context {
-	freighterCtx := freighter.Context{
-		Context:  ctx,
-		Protocol: lo.Ternary(stream, streamProtocol, unaryProtocol),
-		Target:   target,
-		Remote:   address.Address(fiberCtx.RequestCtx().RemoteAddr().String()),
-		Sec:      parseSecurityInfo(fiberCtx),
-		Role:     freighter.RoleServer,
-		Variant:  lo.Ternary(stream, freighter.VariantStream, freighter.VariantUnary),
-	}
-	headers := fiberCtx.GetReqHeaders()
-	freighterCtx.Params = make(freighter.Params, len(headers)+1)
-	for k, v := range headers {
-		// The subprotocol header can hold the session token, so it never becomes a
-		// param that middleware could log or echo.
-		if len(v) > 0 && !strings.EqualFold(k, fiber.HeaderSecWebSocketProtocol) {
-			freighterCtx.Params[k] = v[0]
-		}
-	}
-	// fasthttp parses cookies out of the header list, so the Cookie header is read back
-	// on its own for middleware that authenticates by cookie.
-	if cookies := fiberCtx.Get(fiber.HeaderCookie); cookies != "" {
-		freighterCtx.Params[fiber.HeaderCookie] = cookies
-	}
-	// A page picks its query string but not every header, such as Origin, so a query
-	// param never replaces a header the request carries.
-	for k, v := range parseQueryString(fiberCtx) {
-		if name, ok := strings.CutPrefix(k, freighterCtxPrefix); ok &&
-			fiberCtx.Get(name) == "" {
-			freighterCtx.Params[name] = v
-		}
-	}
-	if stream {
-		header := fiberCtx.Get(fiber.HeaderSecWebSocketProtocol)
-		if token, ok := subprotocolToken(header); ok {
-			freighterCtx.Params[fiber.HeaderAuthorization] = "Bearer " + token
-		}
-	}
-	return freighterCtx
-}
-
 func subprotocolToken(header string) (string, bool) {
 	for entry := range strings.SplitSeq(header, ",") {
 		if token, ok := strings.CutPrefix(
@@ -137,8 +59,7 @@ func subprotocolToken(header string) (string, bool) {
 	return "", false
 }
 
-// parseRequest builds the server context of a request that net/http serves. It reads
-// the same params from the request as parseRequestCtx.
+// parseRequest builds the server context of a request that net/http serves.
 func parseRequest(
 	r *http.Request,
 	target address.Address,
@@ -197,15 +118,41 @@ func requestSecurityInfo(r *http.Request) freighter.SecurityInfo {
 	if r.TLS != nil {
 		info.TLS.Used = true
 		info.TLS.ConnectionState = *r.TLS
+	} else if conn, ok := r.Context().Value(tlsConnKey{}).(*tls.Conn); ok {
+		info.TLS.Used = true
+		info.TLS.ConnectionState = conn.ConnectionState()
 	}
 	return info
 }
 
-// setResponseHeaders copies the string params of ctx into h.
+type tlsConnKey struct{}
+
+// ConnContext is an http.Server ConnContext that keeps the TLS connection under a
+// connection that a cmux listener accepts. net/http sets no TLS state on a request
+// whose connection it did not open with TLS itself, so without it a handler behind the
+// multiplexer cannot tell that the request came over TLS.
+func ConnContext(ctx context.Context, conn net.Conn) context.Context {
+	if mux, ok := conn.(*cmux.MuxConn); ok {
+		conn = mux.Conn
+	}
+	if tlsConn, ok := conn.(*tls.Conn); ok {
+		return context.WithValue(ctx, tlsConnKey{}, tlsConn)
+	}
+	return ctx
+}
+
+// setResponseHeaders copies the string params of ctx into h. A string slice param
+// becomes one header line per string.
 func setResponseHeaders(h http.Header, ctx freighter.Context) {
 	for k, v := range ctx.Params {
-		if vStr, ok := v.(string); ok {
-			h.Set(k, vStr)
+		switch v := v.(type) {
+		case string:
+			h.Set(k, v)
+		case []string:
+			h.Del(k)
+			for _, line := range v {
+				h.Add(k, line)
+			}
 		}
 	}
 }
@@ -214,14 +161,6 @@ func setRequestCtx(req *http.Request, ctx freighter.Context) {
 	for k, v := range ctx.Params {
 		if vStr, ok := v.(string); ok {
 			req.Header.Set(k, vStr)
-		}
-	}
-}
-
-func setResponseCtx(fiberCtx fiber.Ctx, freighterCtx freighter.Context) {
-	for k, v := range freighterCtx.Params {
-		if vStr, ok := v.(string); ok {
-			fiberCtx.Set(k, vStr)
 		}
 	}
 }
