@@ -40,6 +40,8 @@ export interface YAxisLayout {
   axis: axis.Layout | null;
   /** The lines and the rules of the axis, in that order. */
   children: render.Entry<never>[];
+  /** The layout of each line in children, by key. */
+  lines: Map<string, line.Layout>;
   /** The first error that the bounds of the axis or a child met. */
   error: Error | null;
 }
@@ -104,21 +106,28 @@ export class YAxis
       scale: dataToDecimalScale,
       axis: this.layoutAxis(ctx, decimalToDataScale),
       children: [],
+      lines: new Map(),
       error: boundsErr,
     };
     const add = <C extends render.LayoutContext, L>(
       el: render.Element<C, L>,
       childCtx: C,
-    ): void => {
-      if (!render.drawsOn(el.passes, canvases)) return;
+    ): L | null => {
+      if (!render.drawsOn(el.passes, canvases)) return null;
       try {
-        layout.children.push(render.entry(el, el.layout(childCtx)));
+        const childLayout = el.layout(childCtx);
+        layout.children.push(render.entry(el, childLayout));
+        return childLayout;
       } catch (e) {
         layout.error ??= e as Error;
+        return null;
       }
     };
     if (!invalidArea(plot))
-      this.lines.forEach((el) => add(el, { ...ctx, ...lineProps(layout, el.key) }));
+      this.lines.forEach((el) => {
+        const lineLayout = add(el, { ...ctx, ...lineProps(layout, el.key) });
+        if (lineLayout != null) layout.lines.set(el.key, lineLayout);
+      });
     const { location } = this.state;
     this.rules.forEach((el) =>
       add(el, { ...ctx, container, plot, decimalToDataScale, location }),
@@ -137,10 +146,17 @@ export class YAxis
     }));
   }
 
-  /** @returns the point each line drew in its last frame whose x is nearest target. */
+  /**
+   * @returns the point each line draws whose x is nearest target: in the frame of
+   * layout when the line lays out in it, else in its last frame.
+   */
   findDrawnByXValue(layout: YAxisLayout, target: number): line.FindResult[] {
     return this.lines.map((el) => ({
-      ...el.findDrawnByXValue(lineProps(layout, el.key), target),
+      ...el.findDrawnByXValue(
+        lineProps(layout, el.key),
+        target,
+        layout.lines.get(el.key),
+      ),
       units: this.state.label,
     }));
   }
