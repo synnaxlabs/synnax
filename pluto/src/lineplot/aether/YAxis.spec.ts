@@ -70,6 +70,7 @@ interface Mount {
   calls: canvasTest.RecordingGL["calls"];
   lower2d: canvasTest.Recorder["lower2d"];
   upper2d: canvasTest.Recorder["upper2d"];
+  stats: canvasTest.Recorder["stats"];
 }
 
 // across returns a layout of one segment over b, so a y axis bounds its lines inside b.
@@ -178,6 +179,7 @@ describe("YAxis", () => {
       calls,
       lower2d: recorder.lower2d,
       upper2d: recorder.upper2d,
+      stats: recorder.stats,
     };
   };
 

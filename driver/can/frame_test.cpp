@@ -13,7 +13,7 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
@@ -40,11 +40,11 @@ synnax::icd::ICD valves() {
     return ic;
 }
 
-/// @returns a device named "bus", with CAN FD when fd is true.
-bus::Device<synnax::can::Properties> device(const bool fd) {
-    bus::Device<synnax::can::Properties> dev;
-    dev.name = "bus";
-    if (fd) dev.props.fd = synnax::can::FD{};
+/// @returns a bus named "engine", with CAN FD when fd is true.
+bus::Device<synnax::can::bus::Bus> device(const bool fd) {
+    bus::Device<synnax::can::bus::Bus> dev;
+    dev.name = "engine";
+    if (fd) dev.props.fd = synnax::can::bus::FD{};
     return dev;
 }
 
@@ -160,14 +160,14 @@ TEST(Frame, RefusesFilterOfMessageWithNoCANIdentifier) {
     ASSERT_EQ(f, Filter{});
 }
 
-/// @brief it should refuse a CAN FD message on a device with no CAN FD, and name the
-/// message, its ICD, and the device.
+/// @brief it should refuse a CAN FD message on a bus with no CAN FD, and name the
+/// message, its ICD, and the bus.
 TEST(Frame, RefusesFDMessageOnDeviceWithNoFD) {
     const auto err = check_fd(device(false), valves(), message({.id = 1, .fd = true}));
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
-        "message cmd of ICD valves is a CAN FD frame, but device bus has no CAN FD"
+        "message cmd of ICD valves is a CAN FD frame, but CAN bus engine has no CAN FD"
     );
 }
 

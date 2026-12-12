@@ -18,7 +18,7 @@ import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Diagram } from "@/vis/diagram";
 
-/** GAP is the space between a node and one placed beside it: one major grid step. */
+/** GAP is the space between a node and one placed beside it. */
 const GAP = Diagram.snap.MAJOR_GRID;
 
 export interface PlacerHandle {

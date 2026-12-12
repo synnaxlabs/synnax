@@ -140,12 +140,19 @@ class TestTable:
                     "A": {"allocs/op": Measure(5, 5, 1.0)},
                     "B": {"allocs/op": Measure(5, 6, 0.0)},
                 }
-            }
+            },
+            [],
         )
         rows = [line for line in report.splitlines() if line.startswith("| `")]
         assert "`B`" in rows[0]
         assert "**5 → 6 (+20.0%)**" in rows[0]
         assert "`A`" in rows[1]
+
+    def test_should_name_the_skipped_packages(self) -> None:
+        report = table({}, [Package("core", "./pkg/x", "^BenchmarkX$")])
+        assert "Skipped, with the same test binary in base and head: `core_pkg_x`." in (
+            report
+        )
 
 
 class TestValue:
@@ -170,11 +177,13 @@ class TestValue:
 
 
 GO = """#!/bin/sh
-# go test -c -o OUT PKG, run in the module of a checkout.
+# go test -c -trimpath -o OUT -ldflags=... PKG, run in the module of a checkout.
+[ "$3" = -trimpath ] || exit 1
+echo "$(basename "$(dirname "$PWD")") $6" >> "{log}"
 if [ -e broken ]; then echo "build failed" >&2; exit 1; fi
 if [ -e empty ]; then exit 0; fi
-cp bench.sh "$4"
-chmod +x "$4"
+cp bench.sh "$5"
+chmod +x "$5"
 """
 
 BENCH = """#!/bin/sh
@@ -212,7 +221,8 @@ class Bench:
         self.summary = tmp / "summary.md"
         tools = tmp / "tools"
         tools.mkdir()
-        self.script(tools / "go", GO)
+        self.build_log = tmp / "builds.log"
+        self.script(tools / "go", GO.format(log=self.build_log))
         self.script(
             tools / "benchstat", BENCHSTAT.format(log=self.stat_log, csv=self.csv)
         )
@@ -245,6 +255,9 @@ class Bench:
     def runs(self) -> list[str]:
         return self.log.read_text().splitlines()
 
+    def builds(self) -> list[str]:
+        return self.build_log.read_text().splitlines()
+
 
 @pytest.fixture
 def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Bench:
@@ -264,6 +277,26 @@ class TestMain:
     def test_should_alternate_the_checkout_that_runs_first(self, bench: Bench) -> None:
         bench.run()
         assert [r.split()[0] for r in bench.runs()] == ["base", "head", "head", "base"]
+
+    def test_should_link_each_round_with_a_new_layout(self, bench: Bench) -> None:
+        bench.run("--seed", "7")
+        assert bench.builds() == [
+            "base -ldflags=-randlayout=7",
+            "head -ldflags=-randlayout=7",
+            "head -ldflags=-randlayout=8",
+            "base -ldflags=-randlayout=8",
+        ]
+
+    def test_should_pick_a_new_layout_in_each_job(self, bench: Bench) -> None:
+        bench.run()
+        first = bench.builds()
+        bench.build_log.unlink()
+        bench.run()
+        assert bench.builds() != first
+
+    def test_should_refuse_a_seed_that_turns_the_layout_off(self, bench: Bench) -> None:
+        with pytest.raises(SystemExit):
+            bench.run("--seed", "0")
 
     def test_should_run_each_benchmark_once_per_run(self, bench: Bench) -> None:
         bench.run("--benchtime", "2x")
@@ -310,6 +343,22 @@ class TestMain:
         (bench.module("base") / "broken").touch()
         assert bench.run() == 0
         assert bench.stat_log.read_text().count(".txt") == 1
+
+    def test_should_skip_a_package_with_the_same_binary(self, bench: Bench) -> None:
+        (bench.module("base") / "bench.sh").write_bytes(
+            (bench.module("head") / "bench.sh").read_bytes()
+        )
+        assert bench.run() == 0
+        assert not any("-test.bench" in r for r in bench.runs())
+        assert not bench.stat_log.exists()
+        assert "Skipped, with the same test binary" in bench.summary.read_text()
+
+    def test_should_fail_when_a_skipped_package_has_no_matching_benchmark(
+        self, bench: Bench
+    ) -> None:
+        for checkout in ("base", "head"):
+            bench.script(bench.module(checkout) / "bench.sh", "#!/bin/sh\n")
+        assert bench.run() == 1
 
     def test_should_fail_when_the_head_measures_nothing(self, bench: Bench) -> None:
         bench.csv.write_text("")

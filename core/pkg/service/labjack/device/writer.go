@@ -19,6 +19,8 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -177,6 +179,9 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Key == uuid.Nil() {
 		d.Key = uuid.New()
 	}
+	if err := w.checkGroup(ctx, *d); err != nil {
+		return err
+	}
 	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -195,6 +200,7 @@ func (w Writer) update(
 	change func(Device) (Device, error),
 ) error {
 	var prev, next Device
+	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Device](key)).
 		ChangeErr(func(_ gorp.Context, d Device) (Device, error) {
@@ -202,6 +208,14 @@ func (w Writer) update(
 			updated, err := change(d)
 			if err != nil {
 				return Device{}, err
+			}
+			if group.KeptOnMove(
+				d.Rack.ResourceID(),
+				updated.Rack.ResourceID(),
+				d.Group,
+				updated.Group,
+			) {
+				updated.Group, left = nil, true
 			}
 			if err = refuseModelChange(d.Model, updated.Model); err != nil {
 				return Device{}, err
@@ -214,6 +228,12 @@ func (w Writer) update(
 			return updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if left {
+		w.leaveGroup(key)
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -234,4 +254,24 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Device](keys...)).
 		Exec(ctx, w.tx)
+}
+
+// leaveGroup broadcasts that the record with key left its group. It carries no
+// dispatch key, so the client that moved the record applies it too.
+func (w Writer) leaveGroup(key Key) {
+	w.dispatcher.WithDispatchKey("").Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"group"}}),
+	)
+}
+
+func (w Writer) checkGroup(ctx context.Context, d Device) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		d.Group,
+		resource.TypeLabjackDevice,
+		new(d.Rack.ResourceID()),
+	)
 }
