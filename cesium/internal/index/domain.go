@@ -199,7 +199,7 @@ func seekEnd(
 	}
 	traversed := Between(domainLen-startApprox.Upper, domainLen-startApprox.Lower)
 	for {
-		if !iter.Next() ||
+		if !nextWhole(iter) ||
 			(continuous && !effectiveDomainTR.ContainsRange(iter.TimeRange())) {
 			if continuous {
 				return Approximation[int64]{}, false, newDiscontinuousTRError(tr)
@@ -213,6 +213,18 @@ func seekEnd(
 		traversed.Lower += size
 		traversed.Upper += size
 	}
+}
+
+// nextWhole moves iter to the next domain. It returns false when no domain follows, or
+// when iter reads only part of the next domain, as a walk does not know the sample
+// count of a part.
+func nextWhole(iter *domain.Cursor) bool {
+	return iter.Next() && iter.ReadRange() == iter.TimeRange()
+}
+
+// prevWhole mirrors nextWhole for the previous domain.
+func prevWhole(iter *domain.Cursor) bool {
+	return iter.Prev() && iter.ReadRange() == iter.TimeRange()
 }
 
 // reopenReader closes r and opens a reader on the domain at iter. It returns a nil
@@ -345,8 +357,10 @@ func (i *Domain) NextStart(
 	if !iter.TimeRange().ContainsStamp(ref) {
 		return iter.TimeRange().Start, nil
 	}
+	// A domain that grew since the last move comes back with a read from its old end,
+	// which continues it.
 	for end := iter.TimeRange().End; iter.Next(); end = iter.TimeRange().End {
-		if start = iter.TimeRange().Start; start != end {
+		if start = iter.ReadRange().Start; start != end {
 			return start, nil
 		}
 	}
@@ -414,7 +428,7 @@ func (i *Domain) EndAfter(
 			end = 0
 		}
 	}()
-	for ok := iter.SeekFirst(ctx); ok; ok = iter.Next() {
+	for ok := iter.SeekFirst(ctx); ok; ok = nextWhole(&iter) {
 		var found bool
 		if end, found, n, err = i.endInDomain(ctx, &iter, ref, n); err != nil || found {
 			return end, err
@@ -533,13 +547,16 @@ func (i *Domain) forwardStamp(
 	}
 
 	if endOffset >= domainLen {
-		var found bool
-		if endOffset, found = seekForward(&iter, endOffset, domainLen); !found {
+		var (
+			end   telem.TimeStamp
+			found bool
+		)
+		if endOffset, end, found = seekForward(&iter, endOffset, domainLen); !found {
 			if continuous {
 				err = NewDiscontinuousOffsetError(endOffset, effectiveDomainLen)
 				return approx, err
 			}
-			approx = Between(iter.TimeRange().End, telem.TimeStampMax)
+			approx = Between(end, telem.TimeStampMax)
 			return approx, err
 		}
 		if r, err = reopenReader(ctx, &iter, r); err != nil {
@@ -583,17 +600,21 @@ func (i *Domain) seekFirstDomain(
 // seekForward moves iter forward from a domain of domainLen samples until a domain
 // holds the sample offset samples after the start of that first domain. It returns the
 // offset of the sample within the domain it stops on, and false when no domain holds
-// it.
-func seekForward(iter *domain.Cursor, offset, domainLen int64) (int64, bool) {
+// it. It also returns the end of the domains it counted before its last step.
+func seekForward(
+	iter *domain.Cursor,
+	offset, domainLen int64,
+) (int64, telem.TimeStamp, bool) {
 	totalTraversed := domainLen
 	for {
-		if !iter.Next() {
-			return offset, false
+		end := iter.TimeRange().End
+		if !nextWhole(iter) {
+			return offset, end, false
 		}
 		domainLen = sampleCount(iter.Size())
 		totalTraversed += domainLen
 		if offset < totalTraversed {
-			return offset - (totalTraversed - domainLen), true
+			return offset - (totalTraversed - domainLen), end, true
 		}
 	}
 }
@@ -622,7 +643,7 @@ func (i *Domain) approximateStamp(
 	if err != nil {
 		return TimeStampApproximation{}, err
 	}
-	// Nothing precedes the first domain, so no sample bounds the stamp from below.
+	// No whole domain precedes this one, so no sample bounds the stamp from below.
 	if !ok {
 		return Between(telem.TimeStampMin, upperTS), nil
 	}
@@ -631,13 +652,13 @@ func (i *Domain) approximateStamp(
 
 // previousDomainStamp reads the timestamp sitting offset bytes before the end of the
 // domain preceding iter's current position, moving iter onto that domain. ok is false
-// when iter is already on the first domain.
+// when no domain precedes it, or when iter reads only part of that domain.
 func (i *Domain) previousDomainStamp(
 	ctx context.Context,
 	iter *domain.Cursor,
 	offset telem.Size,
 ) (ts telem.TimeStamp, ok bool, err error) {
-	if !iter.Prev() {
+	if !prevWhole(iter) {
 		return 0, false, nil
 	}
 	r, err := iter.OpenReader(ctx)
@@ -707,8 +728,11 @@ func (i *Domain) backwardStamp(
 	// endOffset counts backwards from the end of the domain, so an offset of exactly
 	// domainLen still lands on the domain's first sample.
 	if endOffset > domainLen {
-		var found bool
-		if endOffset, domainLen, found = seekBackward(
+		var (
+			start telem.TimeStamp
+			found bool
+		)
+		if endOffset, domainLen, start, found = seekBackward(
 			&iter,
 			endOffset,
 			domainLen,
@@ -717,7 +741,7 @@ func (i *Domain) backwardStamp(
 				err = NewDiscontinuousOffsetError(endOffset, domainLen)
 				return approx, err
 			}
-			approx = Between(telem.TimeStampMin, iter.TimeRange().Start)
+			approx = Between(telem.TimeStampMin, start)
 			return approx, err
 		}
 		if r, err = reopenReader(ctx, &iter, r); err != nil {
@@ -766,20 +790,22 @@ func (i *Domain) seekLastDomain(
 // seekBackward moves iter backward from a domain of domainLen samples until a domain
 // holds the sample offset samples before the end of that first domain. It returns the
 // offset of the sample from the end of the domain it stops on, the length of that
-// domain, and false when no domain holds it.
+// domain, and false when no domain holds it. It also returns the start of the domains
+// it counted before its last step.
 func seekBackward(
 	iter *domain.Cursor,
 	offset, domainLen int64,
-) (int64, int64, bool) {
+) (int64, int64, telem.TimeStamp, bool) {
 	totalTraversed := domainLen
 	for {
-		if !iter.Prev() {
-			return offset, domainLen, false
+		start := iter.TimeRange().Start
+		if !prevWhole(iter) {
+			return offset, domainLen, start, false
 		}
 		domainLen = sampleCount(iter.Size())
 		totalTraversed += domainLen
 		if offset <= totalTraversed {
-			return offset - (totalTraversed - domainLen), domainLen, true
+			return offset - (totalTraversed - domainLen), domainLen, start, true
 		}
 	}
 }
