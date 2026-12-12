@@ -747,9 +747,6 @@ func (w *idxWriter) commitHeld(ctx context.Context, keys []ChannelKey) error {
 		); err != nil {
 			return err
 		}
-		// A data channel reads the stamp of its last sample, which a lookup sees once
-		// the group reveals the commit of the clock, as in endDomain.
-		w.group.Reveal()
 	}
 	// Close drops the uncommitted stamps of a clock that the group writes, and the
 	// samples that wait for them.

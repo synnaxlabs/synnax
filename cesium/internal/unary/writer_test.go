@@ -671,8 +671,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						},
 					)
 					It(
-						"Should hide the commit of the end in a group until the group "+
-							"publishes",
+						"Should show the end of an index in a group once it returns, "+
+							"before the group publishes",
 						func(ctx SpecContext) {
 							var g domain.Group
 							w := open(ctx)
@@ -680,12 +680,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
 							Expect(w.EndDomainUnless(ctx, &g, nil)).To(BeFalse())
-							it := DeferClose(MustSucceed(db.OpenIterator(
-								unary.IterRange(telem.TimeRangeMax),
-							)))
-							Expect(it.SeekFirst(ctx)).To(BeFalse())
+							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
+							Expect(f.Count()).To(Equal(1))
+							Expect(SeriesAt(f, 0)).To(
+								MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)),
+							)
 							g.Publish()
-							Expect(it.SeekFirst(ctx)).To(BeTrue())
 							Expect(w.Close()).To(Succeed())
 						},
 					)
@@ -912,7 +912,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						},
 					)
 					It(
-						"Should hide a commit in a group until the group publishes",
+						"Should show a commit of an index in a group once it returns, "+
+							"before the group publishes",
 						func(ctx SpecContext) {
 							var g domain.Group
 							w := openBounded(ctx, 1*telem.SecondTS)
@@ -927,9 +928,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							it := DeferClose(MustSucceed(db.OpenIterator(
 								unary.IterRange(telem.TimeRangeMax),
 							)))
-							Expect(it.SeekFirst(ctx)).To(BeFalse())
-							g.Publish()
 							Expect(it.SeekFirst(ctx)).To(BeTrue())
+							g.Publish()
 							Expect(w.Close()).To(Succeed())
 						},
 					)
@@ -1209,6 +1209,15 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					}))
 					dataDB.SetIndex(indexDB.Index())
 				})
+				values := func(ctx SpecContext, tr telem.TimeRange) []int64 {
+					GinkgoHelper()
+					f := MustSucceed(ReadUnary(ctx, dataDB, tr))
+					var out []int64
+					for s := range f.Series() {
+						out = append(out, s.Unmarshal[int64]()...)
+					}
+					return out
+				}
 				Specify("Happy Path", func(ctx SpecContext) {
 					Expect(
 						unary.Write(
@@ -2284,15 +2293,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					Describe("Restart at an alignment", func() {
 						b := telem.NewAlignment(4, 0)
 						// values returns the committed data values in tr.
-						values := func(ctx SpecContext, tr telem.TimeRange) []int64 {
-							GinkgoHelper()
-							f := MustSucceed(ReadUnary(ctx, dataDB, tr))
-							var out []int64
-							for s := range f.Series() {
-								out = append(out, s.Unmarshal[int64]()...)
-							}
-							return out
-						}
 						DescribeTable(
 							"Past a gap",
 							func(ctx SpecContext, start, preset telem.TimeStamp) {
@@ -2608,6 +2608,117 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						MatchError(ContainSubstring("channel <%d>", data)),
 						MatchError(ContainSubstring("overlaps")),
 					))
+				})
+				Describe("Index commits in the groups of two holders", func() {
+					// open opens index writers A and B and a data writer, which share
+					// their domains at 10 s. A commits its stamps in gA, which does not
+					// publish, as a Cesium writer does between the release of the
+					// index claim and its Publish. With more, B then writes one more
+					// stamp, and the data writer one more sample.
+					open := func(
+						ctx SpecContext,
+						gA *domain.Group,
+						more bool,
+					) (iA, iB, dW *unary.Writer) {
+						GinkgoHelper()
+						iA = MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(
+							iA.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+						)
+						iB = MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 20 * telem.SecondTS,
+						}))
+						MustSucceed2(
+							iB.WriteUnless(telem.NewSeriesSecondsTSV(12, 13), nil),
+						)
+						dW = MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(
+							dW.WriteUnless(telem.NewSeries([]int64{0, 1, 2, 3}), nil),
+						)
+						left, skipped := MustSucceed2(
+							iA.CommitHeldUnless(ctx, 0, gA, nil),
+						)
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						if more {
+							MustSucceed2(
+								iB.WriteUnless(telem.NewSeriesSecondsTSV(14), nil),
+							)
+							MustSucceed2(
+								dW.WriteUnless(telem.NewSeries([]int64{4}), nil),
+							)
+						}
+						return iA, iB, dW
+					}
+					closeAll := func(ws ...*unary.Writer) {
+						GinkgoHelper()
+						for _, w := range ws {
+							Expect(w.Close()).To(Succeed())
+						}
+					}
+					DescribeTable(
+						"Should end the data domain through the stamps of the index "+
+							"before the group of another holder publishes",
+						func(ctx SpecContext, more bool, expected []int64) {
+							var gA, gB domain.Group
+							iA, iB, dW := open(ctx, &gA, more)
+							var kept bool
+							MustSucceed2(iB.CommitIndexHeldUnless(ctx, 0, &gB, nil,
+								func() (err error) {
+									gB.Reveal()
+									kept, err = dW.EndDomainUnless(ctx, &gB, nil)
+									return err
+								},
+							))
+							Expect(kept).To(BeFalse())
+							gB.Publish()
+							gA.Publish()
+							closeAll(dW, iB, iA)
+							Expect(values(ctx, telem.TimeRangeMax)).To(Equal(expected))
+						},
+						Entry(
+							"with a stamp of the other holder",
+							true,
+							[]int64{0, 1, 2, 3, 4},
+						),
+						Entry(
+							"with no stamp of the other holder",
+							false,
+							[]int64{0, 1, 2, 3},
+						),
+					)
+					It(
+						"Should commit held data through the stamps of the index "+
+							"before the group of another holder publishes",
+						func(ctx SpecContext) {
+							var gA, gB domain.Group
+							iA, iB, dW := open(ctx, &gA, true)
+							var left, skipped bool
+							MustSucceed2(iB.CommitIndexHeldUnless(ctx, 0, &gB, nil,
+								func() (err error) {
+									gB.Reveal()
+									left, skipped, err = dW.CommitHeldUnless(
+										ctx,
+										0,
+										&gB,
+										nil,
+									)
+									return err
+								},
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							gB.Publish()
+							gA.Publish()
+							closeAll(dW, iB, iA)
+							Expect(values(ctx, telem.TimeRangeMax)).
+								To(Equal([]int64{0, 1, 2, 3, 4}))
+						},
+					)
 				})
 				Describe("Auto file switch", func() {
 					writeAcrossFileSwitch := func(ctx SpecContext) {
@@ -3523,8 +3634,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						),
 					)
 					Specify(
-						"Commit of the samples before the last write in a group, "+
-							"hidden until the group publishes",
+						"Commit of the samples of an index before the last write in a "+
+							"group, shown once then returns, before the group "+
+							"publishes",
 						func(ctx SpecContext) {
 							var g domain.Group
 							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
@@ -3536,18 +3648,22 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(12), nil),
 							)
+							it := DeferClose(MustSucceed(db.OpenIterator(
+								unary.IterRange(telem.TimeRangeMax),
+							)))
+							shownInThen := true
 							Expect(w.CommitBeforeLastWriteUnless(
 								ctx,
 								&g,
 								nil,
-								func() error { return nil },
+								func() error {
+									shownInThen = it.SeekFirst(ctx)
+									return nil
+								},
 							)).To(BeFalse())
-							it := DeferClose(MustSucceed(db.OpenIterator(
-								unary.IterRange(telem.TimeRangeMax),
-							)))
-							Expect(it.SeekFirst(ctx)).To(BeFalse())
-							g.Publish()
+							Expect(shownInThen).To(BeFalse())
 							Expect(it.SeekFirst(ctx)).To(BeTrue())
+							g.Publish()
 							Expect(w.Close()).To(Succeed())
 						},
 					)
