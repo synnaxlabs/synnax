@@ -37,7 +37,7 @@ export const BUILTINS = {
   static_mixer: STATIC_MIXER,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in process symbol to its names. */
 export const NAMES = {
   agitator: { name: "Agitator", label: "Agitator" },
   cross_beam_agitator: { name: "Cross beam agitator", label: "Cross beam agitator" },

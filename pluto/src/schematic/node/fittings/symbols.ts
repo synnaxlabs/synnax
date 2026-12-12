@@ -41,7 +41,7 @@ export const BUILTINS = {
   vent: VENT,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in fitting symbol to its names. */
 export const NAMES = {
   cap: { name: "Cap", label: "Cap" },
   filter: { name: "Filter", label: "Filter" },

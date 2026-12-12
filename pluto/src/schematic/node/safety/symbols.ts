@@ -29,7 +29,7 @@ export const BUILTINS = {
   iso_burst_disc: ISO_BURST_DISC,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in safety symbol to its names. */
 export const NAMES = {
   burst_disc: { name: "Standard", label: "Burst disc" },
   flame_arrestor: { name: "Standard", label: "Flame arrestor" },

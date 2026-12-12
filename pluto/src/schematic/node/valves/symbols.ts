@@ -67,7 +67,7 @@ export const BUILTINS = {
   valve: VALVE,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in valve symbol to its names. */
 export const NAMES = {
   angled_relief_valve: { name: "Angled relief", label: "Angled relief valve" },
   angled_spring_loaded_relief_valve: {

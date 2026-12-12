@@ -52,7 +52,7 @@ export const BUILTINS = {
   switch: SWITCH,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in general symbol to its names. */
 export const NAMES = {
   light: { name: "Light", label: "Light" },
   switch: { name: "Switch", label: "Switch" },

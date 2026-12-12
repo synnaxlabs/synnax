@@ -26,7 +26,7 @@ export const BUILTINS = {
   t_junction: TJunction.SYMBOL,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in vessel symbol to its names. */
 export const NAMES = {
   cross_junction: { name: "Cross junction", label: "" },
   t_junction: { name: "T junction", label: "" },

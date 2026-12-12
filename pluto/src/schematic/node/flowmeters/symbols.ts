@@ -39,7 +39,7 @@ export const BUILTINS = {
   flowmeter_venturi: VENTURI,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in flowmeter symbol to its names. */
 export const NAMES = {
   flowmeter_coriolis: { name: "Coriolis", label: "Coriolis flowmeter" },
   flowmeter_electromagnetic: {
