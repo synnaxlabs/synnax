@@ -284,6 +284,17 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[broker.Key]{
+				Keys: []broker.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Channels", func() {
 		It("Should reject a binding to a missing channel", func(ctx SpecContext) {
 			b := newBroker()

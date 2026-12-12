@@ -1141,7 +1141,7 @@ func demux() {value f64} (high f64, low f64) {
 some_var f64 := 0.0
 
 sensor_chan -> demux() -> {
-    high: true -> some_var
+    high: some_var
 }`))
 					ctx := context.NewRoot(bCtx, ast, NewRoot(nil, localResolver...))
 					analyzer.AnalyzeProgram(ctx)
@@ -1300,7 +1300,7 @@ func router() {value f64} (high u8, low u8) {
 sequence main {
     stage first {
         sensor_chan -> router() -> {
-            high: true => opt_1,
+            high: opt_1,
         }
     }
     stage opt_1 {}
@@ -1361,8 +1361,8 @@ sequence main {
 			func logger() {value f64} {}
 
 			sensor_chan -> demux(threshold=100.0) -> {
-			    high: 1.0 -> alarm(),
-			    low: 1.0 -> logger()
+			    high: alarm(),
+			    low: logger()
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -1405,8 +1405,8 @@ sequence main {
 			func target() {value f64} {}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> target(),
-			    medium: 1.0 -> target()
+			    high: target(),
+			    medium: target()
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -1430,7 +1430,7 @@ sequence main {
 			func u32_target() {value u32} {}
 
 			sensor_chan -> demux() -> {
-			    high: "nope" -> u32_target()
+			    high: u32_target()
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -1457,8 +1457,8 @@ sequence main {
 			func logger() {value f64} {}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> multiplier() -> alarm(),
-			    low: 1.0 -> logger()
+			    high: multiplier() -> alarm(),
+			    low: logger()
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -1485,8 +1485,8 @@ sequence main {
 			func logger() {value f64} {}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> multiplier() => alarm(),
-			    low: 1.0 -> logger()
+			    high: multiplier() => alarm(),
+			    low: logger()
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
@@ -1767,7 +1767,7 @@ sequence main {
 			}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> demux() -> log_num,
+			    high: demux() -> log_num,
 			    low: 1 -> log_num
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(customResolver))
@@ -2754,8 +2754,8 @@ sequence main {
 			}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> output_chan,
-			    low: 1.0 -> temp_sensor
+			    high: output_chan,
+			    low: temp_sensor
 			}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -2796,8 +2796,8 @@ sequence main {
 			func configurable(threshold f64) {value f64} {}
 
 			sensor_chan -> demux() -> {
-			    high: 1.0 -> configurable(threshold=50.0),
-			    low: 1.0 -> configurable()
+			    high: configurable(threshold=50.0),
+			    low: configurable()
 			}`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
@@ -3448,8 +3448,8 @@ var _ = Describe("Trigger in select routing branches", func() {
 			ast := MustSucceed(parser.Parse(`
 		func setter(key_or_name str, message str, variant str) {}
 		start_cmd -> select() -> {
-			true: true -> setter(key_or_name="a", message="up", variant="info"),
-			false: true -> setter(key_or_name="b", message="down", variant="info")
+			true: setter(key_or_name="a", message="up", variant="info"),
+			false: setter(key_or_name="b", message="down", variant="info")
 		}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -3463,8 +3463,8 @@ var _ = Describe("Trigger in select routing branches", func() {
 			ast := MustSucceed(parser.Parse(`
 		func sink() {v str} {}
 		start_cmd -> select() -> {
-			true: true -> sink(),
-			false: true -> sink()
+			true: sink(),
+			false: sink()
 		}`))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 			analyzer.AnalyzeProgram(ctx)
@@ -3507,17 +3507,15 @@ var _ = Describe("Routing entry strictness", func() {
 		{Name: "vlv_cmd", Kind: symbol.KindChannel, Type: types.Chan(types.Bool())},
 		{Name: "log_str", Kind: symbol.KindChannel, Type: types.Chan(types.String())},
 		{Name: "sensor_chan", Kind: symbol.KindChannel, Type: types.Chan(types.F64())},
+		{Name: "vlv_u8", Kind: symbol.KindChannel, Type: types.Chan(types.U8())},
 	}
 
-	DescribeTable("Should reject a bare routing entry target",
+	DescribeTable("Should accept a bare routing entry target",
 		func(bCtx SpecContext, source string) {
 			ast := MustSucceed(parser.Parse(source))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(routingResolver))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-			Expect(ctx.Diagnostics.String()).To(
-				ContainSubstring("must be a full statement"),
-			)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
 		Entry("bare next", `
 			sequence main {
@@ -3526,17 +3524,22 @@ var _ = Describe("Routing entry strictness", func() {
 			    }
 			    stage second {}
 			}`),
-		Entry("bare channel", `
-			flag -> select() -> { false: vlv_cmd }`),
+		Entry("bare stage", `
+			sequence main {
+			    stage first {
+			        flag -> select() -> { true: second }
+			    }
+			    stage second {}
+			}`),
 		Entry("bare sequence", `
 			sequence alarm {
 			    stage active {}
 			}
 			flag -> select() -> { true: alarm }`),
-		Entry("bare expression", `
-			flag -> select() -> { true: 1 }`),
+		Entry("bare channel", `
+			flag -> select() -> { false: vlv_u8 }`),
 		Entry("bare func invocation", `
-			func alarm() {value f64} {}
+			func alarm() {value u8} {}
 			flag -> select() -> { true: alarm() }`),
 		Entry("bare func invocations on a custom routing func", `
 			func demux() {value f64} (high f64, low f64) {
@@ -3549,23 +3552,58 @@ var _ = Describe("Routing entry strictness", func() {
 			func alarm() {value f64} {}
 			func logger() {value f64} {}
 			sensor_chan -> demux() -> { high: alarm(), low: logger() }`),
+		Entry("bare targets beside a full flow statement", `
+			sequence alarm {
+			    stage active {}
+			}
+			flag -> select() -> { true: alarm, false: false -> vlv_cmd }`),
 	)
 
-	It("Should not feed the routed value into an entry's head func",
-		func(bCtx SpecContext) {
-			ast := MustSucceed(parser.Parse(`
-			func amplify() {value f64} f64 {
-			    return value * 2.0
-			}
-			flag -> select() -> {
-			    true: amplify() -> log_str
-			}`))
+	DescribeTable("Should reject a bare routing entry target of the wrong type",
+		func(bCtx SpecContext, source, message string) {
+			ast := MustSucceed(parser.Parse(source))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(routingResolver))
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-			Expect(ctx.Diagnostics.String()).To(ContainSubstring(
-				"missing required argument: parameter 'value' of func 'amplify'",
-			))
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+		},
+		Entry("bare expression", `
+			flag -> select() -> { true: 1 }`,
+			"must be a full statement"),
+		Entry("bare channel of another type", `
+			flag -> select() -> { false: log_str }`,
+			"func select output type u8 does not match channel log_str value type str"),
+		Entry("bare bool channel after select", `
+			flag -> select() -> { false: vlv_cmd }`,
+			"func select output type u8 does not match channel vlv_cmd value type"),
+		Entry("bare func with a trigger of another type", `
+			func alarm() {value str} {}
+			flag -> select() -> { true: alarm() }`,
+			"does not match func 'alarm' trigger parameter 'value'"),
+		Entry("head func with a trigger of another type", `
+			func amplify() {value f64} f64 {
+			    return value * 2.0
+			}
+			flag -> select() -> { true: amplify() -> sensor_chan }`,
+			"does not match func 'amplify' trigger parameter 'value'"),
+		Entry("bare func that is not called", `
+			func alarm() {value u8} {}
+			flag -> select() -> { true: alarm }`,
+			"alarm is not a channel"),
+	)
+
+	It("Should feed the routed value into an entry's head func",
+		func(bCtx SpecContext) {
+			ast := MustSucceed(parser.Parse(`
+			func amplify() {value u8} u8 {
+			    return value * 2
+			}
+			flag -> select() -> {
+			    true: amplify() -> vlv_u8
+			}`))
+			ctx := context.NewRoot(bCtx, ast, NewRoot(routingResolver))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
 	)
 
