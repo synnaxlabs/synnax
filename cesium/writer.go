@@ -105,13 +105,22 @@ func (w *idxWriter) persist() error {
 	return nil
 }
 
-// Close releases the writer and makes its commits durable, as Sync does. It does not
-// commit. It returns the error that broke the writer, if any, joined with any error
-// from the release. A second Close returns the same error.
+// Close releases the writer and makes its commits durable, as Sync does. When a commit
+// held samples because the clock did not stamp them yet, Close commits each channel
+// that a held commit did not skip and that no later commit stored. A channel that a
+// write skipped while it landed in another commits through the stamp of its own last
+// sample. If the clock still does not stamp those samples, or a later write landed in
+// one of those channels, Close stores none of them and returns an error that wraps
+// index.ErrDiscontinuous. A broken writer stores none of them. Close returns the error
+// that broke the writer, if any, joined with any error from the release. A second
+// Close returns the same error.
 func (w *Writer) Close() error {
 	w.guard.check()
 	if w.closed {
 		return w.err
+	}
+	if w.err == nil && w.log == nil && len(w.idx.promised)+len(w.idx.changed) > 0 {
+		w.err = w.idx.commitPromised(context.Background())
 	}
 	w.closed = true
 	if w.log != nil {
@@ -126,13 +135,12 @@ func (w *Writer) Close() error {
 // Write writes fr except the channels for which skip returns true, and returns it
 // without them. Each written series has its alignment set, and its time range when fr
 // carries the series' index. A skipped index also skips the data channels it indexes in
-// the writer. The returned bool is true when Write skipped a series of fr, and the next
-// commit of that index then commits nothing. With EnableAutoCommit, Write commits right
-// after it writes, and the bool is also true when that commit skips. Write validates
-// the series of the channels of the writer, and returns the series of other channels
-// unwritten. A call to skip with no lock held that returns true skips at once.
-// Otherwise, Write calls skip again under the lock of the channel's claim. A nil skip
-// skips nothing.
+// the writer. The returned bool is true when Write skipped a series of fr. With
+// EnableAutoCommit, Write commits right after it writes, and the bool is also true when
+// that commit skips. Write validates the series of the channels of the writer, and
+// returns the series of other channels unwritten. A call to skip with no lock held that
+// returns true skips at once. Otherwise, Write calls skip again under the lock of the
+// channel's claim. A nil skip skips nothing.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -160,7 +168,7 @@ func (w *Writer) Write(
 		commitSkipped bool
 	)
 	w.excluded = w.excluded[:0]
-	if fr, err = w.idx.write(skip, &w.excluded, fr); err != nil {
+	if fr, err = w.idx.write(ctx, skip, &w.excluded, fr); err != nil {
 		return Frame{}, false, w.fail(err)
 	}
 	if w.autoCommit {
@@ -177,9 +185,26 @@ func (w *Writer) Write(
 // its first commit. The returned bool is true when it skipped a channel of an index
 // with samples to commit. The end is then zero on the old layout. On the pointer log
 // layout, it is the end of the last commit, or the start of the writer before its first
-// commit. The samples of a skipped channel stay uncommitted. Commit calls skip as Write
-// does. A nil skip skips nothing. A group that a write skipped since its last commit,
-// with no later write landing in it, commits nothing.
+// commit. The samples of a skipped channel stay uncommitted, and a later commit that
+// does not skip the channel stores them. On the old layout, after a write that skips
+// the channel and lands in another, that commit ends the channel at the stamp of its
+// own last sample. On the old layout, Commit also leaves a channel whose samples a
+// commit already stored, and does not call skip for it. A nil skip skips nothing. On
+// the old layout, after a write that skipped a channel and landed in no channel, the
+// next commit commits nothing, unless a later write landed in a channel.
+//
+// On the old layout, a writer of data channels without their clock commits nothing
+// while the clock does not stamp all its samples yet. It leaves a channel whose own
+// samples a commit already stored, as a prompt commit does. It calls skip at most once
+// for each other channel, with no lock held, and returns as with nothing to commit, or
+// true when it skipped a channel. A later commit or Close commits each channel that
+// this commit did not skip through the end of this commit, and a channel that a write
+// skipped while it landed in another as a prompt commit does, until a write lands in
+// that channel. A later commit calls skip again for each channel that this commit
+// skipped. The commit fails when the start of the writer lies inside a committed domain
+// of the clock and is not a stamp. Only a writer of the clock that stamps the start
+// ends the wait, so a start before the start of each writer of the clock holds until
+// Close.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -207,16 +232,17 @@ func (w *Writer) Commit(
 }
 
 // EndDomain commits the clock of the writer and the data channels it indexes, except
-// the channels for which skip returns true, then ends their domains. The next write
-// starts a new domain at its first timestamp, which frees the time before that
-// timestamp for another writer. A clock that the writer does not write, or that has no
-// data, keeps its domains.
+// the channels for which skip returns true, then ends their domains. An end also stores
+// the samples that other writers of a channel wrote in the domain and that the clock
+// stamps. The next write starts a new domain at its first timestamp, which frees the
+// time before that timestamp for another writer. A clock that the writer does not
+// write, or that has no data, keeps its domains.
 //
 // A commit that skips a channel ends nothing. EndDomain calls skip again under the
 // claim lock of each channel before it ends the channel's domain, and stops at a
 // skipped channel: the clock keeps its domain, and some of its data channels may end
-// theirs. It returns true when the clock keeps its domain for skip. A nil skip skips
-// nothing.
+// theirs. When the clock has stamps to commit and skip holds it, no channel ends. It
+// returns true when the clock keeps its domain for skip. A nil skip skips nothing.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

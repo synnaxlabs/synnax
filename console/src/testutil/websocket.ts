@@ -9,25 +9,15 @@
 
 import { WebSocket } from "ws";
 
-// jsdom installs its own `Event` global but reuses Node's native `EventTarget`. Node's
-// global `WebSocket` (undici) extends that native `EventTarget`, whose `dispatchEvent`
-// rejects any event not constructed from the native `Event` realm. When undici fires
-// the "open" event it builds a bare `new Event(...)` resolved against jsdom's replaced
-// global `Event`, which the native base then rejects ("the 'event' argument must be an
-// instance of Event"). This breaks every test that opens a real WebSocket against a
-// live Core, and cannot be reconciled at the global level because jsdom's DOM nodes
-// need that same jsdom `Event`.
+// jsdom replaces the global `Event`, but Node's native `EventTarget` rejects an event
+// that it did not build from its own `Event`. Node's global `WebSocket` (undici) builds
+// its "open" event from the jsdom `Event`, so a test that opens a WebSocket to a live
+// Core fails. jsdom's DOM needs the jsdom `Event`, so the global cannot change. The
+// `ws` package uses plain event objects, so it does not have this problem.
 //
-// The `ws` package implements its own event handling with plain event objects rather
-// than the native `EventTarget`/`Event` pair, so it is immune to the realm mismatch.
-// Swapping it in for the global `WebSocket` in tests lets freighter's WebSocket client
-// talk to a live Core while leaving jsdom's DOM untouched.
-//
-// This is a permanent global assignment, not `vi.stubGlobal` — a stub reverts to the
-// crashing native WebSocket at every file boundary, and a connection whose handshake is
-// still in flight at that moment crashes the run. Confirmed on CI: this still happens
-// even after closing clients properly, since that only fixes the close-time race, not
-// in-flight connects.
+// The assignment is permanent, not `vi.stubGlobal`. A stub reverts to the native
+// WebSocket at each file boundary, and a handshake in progress at that time crashes the
+// run.
 export const installTestWebSocket = (): void => {
   globalThis.WebSocket = WebSocket as unknown as typeof globalThis.WebSocket;
 };

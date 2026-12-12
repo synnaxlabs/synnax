@@ -1,0 +1,434 @@
+{
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/introducing-arc/alpha_flight_1.jpg": {
+    "width": 2560,
+    "height": 1119
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/introducing-arc/demo_2_liftoff.jpg": {
+    "width": 1041,
+    "height": 540
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/introducing-synnax-desktop/r-plc-meme.jpeg": {
+    "width": 1170,
+    "height": 1326
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/labjack-software/hero/5ed40fab8cde/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/client/ranges/delete/4b9120475409/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/alarms/hero/f0762995755b/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/calculated-channels/thumbnail.webp": {
+    "width": 1994,
+    "height": 1190
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/line-plots/hero/d58c9c3b36e4/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/logs/hero/a290dc40e682/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/logs/thumbnail.webp": {
+    "width": 1920,
+    "height": 1080
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/panels/change-icon/5cd23151700f/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/projects/hero/f9dc3c36a4c2/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ranges/hero/bbb7a8463e91/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/schematics/hero/0aa33d0c668b/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/tables/hero/6e0a8ce9a925/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/tables/redline/e699e73f3309/redline-light.webp": {
+    "width": 2400,
+    "height": 1500
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/tables/thumbnail.webp": {
+    "width": 1528,
+    "height": 820
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/arc-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/channel-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/component-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/device-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/mosaic-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/range-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/search-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/status-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/task-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/ui-overview/tour/91134f34790e/workspace-light.webp": {
+    "width": 4320,
+    "height": 2700
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/console/visualize/hero/fe9f93bc85d3/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/control/arc/hero/bdf11d4b88f6/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/control/embedded/thumbnail.webp": {
+    "width": 1558,
+    "height": 1478
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/get-started/install-desktop/ff4eb86b156e/projects-light.webp": {
+    "width": 2560,
+    "height": 1600
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/guides/comparison/performance/batch-cpu.png": {
+    "width": 1712,
+    "height": 1774
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/guides/comparison/performance/batch-memory.png": {
+    "width": 2002,
+    "height": 1878
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/guides/comparison/performance/batch-throughput.png": {
+    "width": 1990,
+    "height": 1768
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/guides/comparison/performance/channel-cpu.png": {
+    "width": 1852,
+    "height": 1742
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/guides/comparison/performance/channel-memory.png": {
+    "width": 1788,
+    "height": 1730
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/guides/comparison/performance/channel-throughput.png": {
+    "width": 1896,
+    "height": 1726
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/guides/comparison/performance/one-billion-row-ingestion.png": {
+    "width": 1602,
+    "height": 706
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/hardware/hero/8d11dd97fbe6/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/hardware/icds/words/0431d2586d32/picker-light.webp": {
+    "width": 3840,
+    "height": 3072
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/hardware/icds/words/0431d2586d32/words-light.webp": {
+    "width": 3840,
+    "height": 3072
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-31-0/new-symbols-light.webp": {
+    "width": 2388,
+    "height": 798
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-31-0/thumbnail-light.webp": {
+    "width": 1400,
+    "height": 800
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-32-0/thumbnail-light.webp": {
+    "width": 1934,
+    "height": 1084
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-35-0/new-schematic-symbols.webp": {
+    "width": 1670,
+    "height": 442
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-35-0/updated-picker.webp": {
+    "width": 486,
+    "height": 734
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-36-0/annotations.webp": {
+    "width": 2093,
+    "height": 845
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-36-0/range.webp": {
+    "width": 1730,
+    "height": 780
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-37-0/schematic-symbols.webp": {
+    "width": 2430,
+    "height": 1502
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-41-0/thumbnail.webp": {
+    "width": 3840,
+    "height": 2160
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-42-0/thumbnail.svg": {
+    "width": 800,
+    "height": 400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-43-0/thumbnail.svg": {
+    "width": 2000,
+    "height": 600
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-44-0/csv.webp": {
+    "width": 1308,
+    "height": 1274
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-44-0/legend.webp": {
+    "width": 216,
+    "height": 206
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-44-0/thumbnail.webp": {
+    "width": 3838,
+    "height": 2160
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-45-0/metrics.webp": {
+    "width": 2278,
+    "height": 1202
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-45-0/staleness.webp": {
+    "width": 1082,
+    "height": 860
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-45-0/thumbnail.webp": {
+    "width": 2402,
+    "height": 1602
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-46-0/gauge.webp": {
+    "width": 784,
+    "height": 764
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-46-0/range-explorer.webp": {
+    "width": 1542,
+    "height": 1078
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-46-0/thumbnail.webp": {
+    "width": 1804,
+    "height": 1000
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-47-0/thumbnail.webp": {
+    "width": 1984,
+    "height": 1188
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-48-0/measure-tool.webp": {
+    "width": 2098,
+    "height": 1166
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-48-0/ni-counter-task.webp": {
+    "width": 1936,
+    "height": 1438
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-48-0/status-toolbar.webp": {
+    "width": 1039,
+    "height": 958
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-48-0/thumbnail.webp": {
+    "width": 3456,
+    "height": 2170
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-49-0/spacing.webp": {
+    "width": 1328,
+    "height": 1164
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-49-0/status-handling.webp": {
+    "width": 1468,
+    "height": 742
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-49-0/thumbnail.webp": {
+    "width": 3276,
+    "height": 1526
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-50-0/thumbnail.webp": {
+    "width": 1667,
+    "height": 1244
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-50-0/views-trimmed.webp": {
+    "width": 2496,
+    "height": 1140
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-53-0/http-write-task.webp": {
+    "width": 2646,
+    "height": 1894
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-54-0/pagerduty-alert-task-trimmed.webp": {
+    "width": 3456,
+    "height": 2168
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-57-0/tank-fill.webp": {
+    "width": 2110,
+    "height": 984
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-57-0/task-deploy.webp": {
+    "width": 3332,
+    "height": 2060
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-57-0/visual-language.webp": {
+    "width": 3456,
+    "height": 2170
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-58-0/custom-plot-ranges-light.webp": {
+    "width": 1538,
+    "height": 906
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-58-0/schematic-features-light.webp": {
+    "width": 1204,
+    "height": 778
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-59-0/redline-bands-light.webp": {
+    "width": 1888,
+    "height": 750
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-60-0/connect-device/a3b8bbad79a8/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-60-0/desktop-graphic/d3be34cf37bd.webp": {
+    "width": 2560,
+    "height": 1280
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-60-0/hero/feeb2ec83fda/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-60-0/panel-icons/e618cf1ec0e8/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-60-0/read-back/ae8256afd854/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-61-0/credentials/69155f8ed098/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-61-0/hero/88303f90bb63/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-61-0/version-guard/ebc76b17b7a4/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-62-0/arc/87ddfb78228d/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-62-0/colors/9ee81a50de50/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-62-0/hero/e0b2c7eae9b2/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/releases/0-62-0/secrets/404434cb8deb/window-light.webp": {
+    "width": 3840,
+    "height": 2400
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/eb_headshot.png": {
+    "width": 480,
+    "height": 640
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/alarm-flow.png": {
+    "width": 1765,
+    "height": 447
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/cincinnati-aerospace.png": {
+    "width": 174,
+    "height": 134
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/console-screenshot.png": {
+    "width": 3831,
+    "height": 2149
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/firefly.png": {
+    "width": 3840,
+    "height": 616
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/frl.png": {
+    "width": 1021,
+    "height": 406
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/lineplot-detail.png": {
+    "width": 892,
+    "height": 686
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/lockheed.png": {
+    "width": 3840,
+    "height": 581
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/profile-eb.jpg": {
+    "width": 680,
+    "height": 906
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/profile-pd.jpg": {
+    "width": 680,
+    "height": 906
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/range-explorer.png": {
+    "width": 2696,
+    "height": 1078
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/range-overview.png": {
+    "width": 1630,
+    "height": 1604
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/spacex.png": {
+    "width": 3840,
+    "height": 480
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/workflow-acquire.png": {
+    "width": 2346,
+    "height": 1774
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/workflow-attach-device.png": {
+    "width": 2346,
+    "height": 1774
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/landing/images/workflow-configure.png": {
+    "width": 1460,
+    "height": 1808
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/patrick_dotson_headshot.webp": {
+    "width": 400,
+    "height": 400
+  }
+}

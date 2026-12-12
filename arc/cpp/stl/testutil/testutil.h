@@ -125,9 +125,69 @@ std::shared_ptr<VarInput<T>> var_of(T value) {
     return v;
 }
 
+/// @brief returns the context of a cycle at elapsed for reason, whose callbacks do
+/// nothing.
+inline runtime::node::Context make_context(
+    const x::telem::TimeSpan elapsed = x::telem::TimeSpan(0),
+    const runtime::node::RunReason reason = runtime::node::RunReason::TimerTick
+) {
+    return runtime::node::Context{
+        .cycle = {.elapsed = elapsed, .reason = reason},
+        .mark_changed = [](size_t) {},
+        .mark_self_changed = [] {},
+        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
+        .report_error = [](const x::errors::Error &) {},
+    };
+}
+
+/// @brief builds a param with the given name, type, and configured value.
+inline types::Param
+param(std::string name, const types::Kind kind, x::json::json value = nullptr) {
+    types::Param p;
+    p.name = std::move(name);
+    p.type.kind = kind;
+    p.value = std::move(value);
+    return p;
+}
+
+/// @brief builds an IR node with the given key, type, inputs, and outputs.
+inline ir::Node make_node(
+    std::string key,
+    std::string type,
+    const std::vector<types::Param> &inputs,
+    const std::vector<types::Param> &outputs
+) {
+    ir::Node n;
+    n.key = std::move(key);
+    n.type = std::move(type);
+    for (const auto &p: inputs)
+        n.inputs.push_back(p);
+    for (const auto &p: outputs)
+        n.outputs.push_back(p);
+    return n;
+}
+
+/// @brief returns a string input param with the given name.
+inline types::Param str_input(const std::string &name) {
+    types::Param p;
+    p.name = name;
+    p.type = types::Type{.kind = types::Kind::String};
+    return p;
+}
+
 /// @brief the value for one declared input: a constant, or a VarInput the node reads
 /// live.
 using InputValue = std::variant<x::json::json, std::shared_ptr<VarBinding>>;
+
+/// @brief opens the runtime state of prog with no channels, and throws when it fails.
+inline std::shared_ptr<runtime::state::State> open_state(const ir::IR &prog) {
+    auto [state, err] = runtime::state::State::open(
+        runtime::state::Config{.ir = prog, .channels = {}},
+        runtime::errors::noop_handler
+    );
+    if (err) throw std::runtime_error(err.message());
+    return state;
+}
 
 /// @brief owns the IR and state a node config is built from. Both outlive every config
 /// and state node handed out, so a fixture must stay alive for the test's duration.
@@ -160,6 +220,15 @@ public:
         return runtime::node::Config(this->prog, this->ir_node(), this->make_node());
     }
 };
+
+/// @brief returns a fixture for a program that holds only node.
+inline Fixture fixture_of(ir::Node node) {
+    ir::IR prog;
+    std::string key = node.key;
+    prog.nodes.push_back(std::move(node));
+    auto state = open_state(prog);
+    return Fixture(std::move(prog), std::move(state), std::move(key));
+}
 
 /// @brief NodeSpec declares a native's shape for building test configs: its type,
 /// outputs, and input params (names and types; values come from config).
@@ -215,11 +284,7 @@ struct NodeSpec {
         consumer.inputs = std::move(params);
         consumer.outputs = this->outputs;
         prog.nodes.push_back(std::move(consumer));
-        auto [state, err] = runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        );
-        if (err) throw std::runtime_error(err.message());
+        auto state = open_state(prog);
         for (const auto &[binding, key]: binds)
             binding->bind(*state, key);
         return Fixture(std::move(prog), std::move(state), "n");

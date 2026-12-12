@@ -60,19 +60,11 @@ var _ = Describe("Where", Ordered, func() {
 		}
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[server.Where]) {
-			f := MustSucceed(server.MatchWhere(c.Where))
-			var res []server.Server
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, whereDB)).To(Succeed())
-			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
-		},
-		v.Entries(),
+	vectors.DescribeCases(
+		v,
+		server.MatchWhere,
+		func() server.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return whereDB },
 	)
 
 	It("Should return a path error for an invalid regex", func() {

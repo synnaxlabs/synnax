@@ -198,7 +198,6 @@ func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan, s.Edge}
 }
 
-// readServiceConfig returns the config of the read task config service.
 func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 	channels := icd.ReadChannels(cfg.Channel)
 	resolver := readResolver{
@@ -258,7 +257,6 @@ func writeServiceConfig(
 	}
 }
 
-// scanServiceConfig returns the config of the scan task config service.
 func scanServiceConfig(cfg ServiceConfig) config.ServiceConfig[ScanConfig] {
 	return config.ServiceConfig[ScanConfig]{
 		DB:              cfg.DB,
@@ -272,7 +270,6 @@ func scanServiceConfig(cfg ServiceConfig) config.ServiceConfig[ScanConfig] {
 	}
 }
 
-// edgeServiceConfig returns the config of the edge task config service.
 func edgeServiceConfig(cfg ServiceConfig) config.ServiceConfig[EdgeConfig] {
 	return config.ServiceConfig[EdgeConfig]{
 		DB:              cfg.DB,

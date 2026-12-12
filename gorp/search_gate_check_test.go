@@ -24,8 +24,8 @@ import (
 var _ = Describe("Check: the full-match gate of a search filter", func() {
 	var (
 		db    *gorp.DB
-		idx   *gorp.SearchIndex[int32, indexedEntry]
-		table *gorp.Table[int32, indexedEntry]
+		idx   *gorp.SearchIndex[int32, *indexedEntry]
+		table *gorp.Table[int32, *indexedEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(OpenGorpMsgpackDB())
@@ -34,23 +34,23 @@ var _ = Describe("Check: the full-match gate of a search filter", func() {
 		idx = newTextIndex()
 		table = DeferClose(openIndexedTable(ctx, db, idx))
 	})
-	refuse := func(ids ...int32) gorp.Filter[int32, indexedEntry] {
-		return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
-			return !slices.Contains(ids, e.ID), nil
+	refuse := func(ids ...int32) gorp.Filter[int32, *indexedEntry] {
+		return gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
+			return !slices.Contains(ids, (*e).ID), nil
 		})
 	}
 
 	It("Should keep a partial match that a commit makes a full match while the "+
 		"other filters refuse every full match", func(ctx SpecContext) {
 		armed := true
-		renaming := gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
-			if armed && e.ID == 1 {
+		renaming := gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
+			if armed && (*e).ID == 1 {
 				armed = false
 				committed := make(chan struct{})
 				go func() {
 					defer GinkgoRecover()
 					defer close(committed)
-					createIndexed(ctx, db, indexedEntry{
+					createIndexed(ctx, db, &indexedEntry{
 						ID:       4,
 						Name:     "pressure sensor gauge",
 						Category: "analog",
@@ -61,7 +61,7 @@ var _ = Describe("Check: the full-match gate of a search filter", func() {
 					Term: "pressure sensor",
 				})).Keys).To(ConsistOf(int32(1), int32(4)))
 			}
-			return e.ID != 1, nil
+			return (*e).ID != 1, nil
 		})
 		ids := retrieveIDs(ctx, db, table.NewRetrieve().
 			Where(idx.Filter("pressure sensor")).

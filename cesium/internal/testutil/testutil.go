@@ -12,9 +12,15 @@ package testutil
 
 import (
 	"sync/atomic"
+	"time"
 
 	"github.com/synnaxlabs/cesium"
 )
+
+// EventuallyTimeout is the default timeout of Eventually in Cesium specs. Specs wait on
+// work that Run, Close, and unlinks do in the background. The race build on a loaded CI
+// runner can stall that work past the 1 s default of Gomega.
+const EventuallyTimeout = 10 * time.Second
 
 var k atomic.Int64
 

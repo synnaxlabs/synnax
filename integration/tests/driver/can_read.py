@@ -47,6 +47,6 @@ class CANRead(BusReadCase[can.ReadTask]):
     def task(self, *, name: str, entries: list[sy.bus.ReadEntry]) -> can.ReadTask:
         return can.ReadTask(
             name=name,
-            device=self.retrieve_device().key,
+            device=self.client.can.buses.retrieve(name=self.device_name).key,
             entries=entries,
         )

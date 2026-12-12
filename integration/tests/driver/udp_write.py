@@ -22,11 +22,8 @@ class UDPWrite(BusWriteCase[udp.WriteTask]):
     channel_prefix = "udp_sim"
 
     def task(self, *, name: str, targets: list[sy.bus.WriteTarget]) -> udp.WriteTask:
-        return udp.WriteTask(
-            name=name,
-            device=self.retrieve_device().key,
-            targets=targets,
-        )
+        socket = self.client.udp.sockets.retrieve(name=self.device_name)
+        return udp.WriteTask(name=name, device=socket.key, targets=targets)
 
     def received(self) -> list[str]:
         return UDPSim.received()
