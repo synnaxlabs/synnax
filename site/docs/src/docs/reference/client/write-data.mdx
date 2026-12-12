@@ -275,7 +275,9 @@ the samples it wrote to that channel before it lost control, with two limits:
   timestamp for each of those samples, the Core stores none of them, and `close` raises
   an error.
 
-To keep every sample, commit before another writer can take control of a channel.
+That close can also store the samples that the writer in control wrote to the channel
+and has not committed. To keep every sample, commit before another writer can take
+control of a channel.
 
 The <Client.Var py="commit_result" ts="commitResult" /> method commits in the same way,
 and also tells you if the writer had control. It returns `end` and `authorized`. When
