@@ -15,6 +15,7 @@ import type { Priority } from "@/vis/render/loop";
 export const renderReasonZ = z.enum(["layout", "data", "tool"]);
 export type RenderReason = z.infer<typeof renderReasonZ>;
 
+/** Asks the view above a component for a frame. */
 export interface Requestor {
   /**
    * @param priority - Defaults to the priority of reason ({@link priorityOf}). A change
@@ -24,14 +25,29 @@ export interface Requestor {
   (reason: RenderReason, priority?: Priority): void;
 }
 
+/**
+ * Takes the frame requests of the components below a view. priority is that of the
+ * {@link Requestor}. key names the element that changed, and is absent when the change
+ * can reach any part of the view.
+ */
+export interface Controller {
+  (reason: RenderReason, priority?: Priority, key?: string): void;
+}
+
 const CONTEXT_KEY = "pluto-vis-renderer";
 
-export const control = (ctx: aether.Context, f: Requestor): void => {
+export const control = (ctx: aether.Context, f: Controller): void => {
   ctx.set(CONTEXT_KEY, f, false);
 };
 
-export const useRequestor = (ctx: aether.Context): Requestor =>
-  ctx.get<Requestor>(CONTEXT_KEY);
+/**
+ * @returns a requestor that asks the view above for a frame. With key, each request
+ * names the element with that key, so the view can redraw only what it changed.
+ */
+export const useRequestor = (ctx: aether.Context, key?: string): Requestor => {
+  const f = ctx.get<Controller>(CONTEXT_KEY);
+  return key == null ? f : (reason, priority) => f(reason, priority, key);
+};
 
 export const request = (
   ctx: aether.Context,
